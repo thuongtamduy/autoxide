@@ -6,6 +6,9 @@
 //!   sinh ra, không thuộc hợp đồng.
 //! - `raw-sql`: số chỗ gọi `.sql(` (SQL viết tay của lớp `db`) trong mã không phải test của module, theo
 //!   [`BASELINE`] chỉ được giảm: kiểm `:tenant` của nó chỉ là rào phụ, nên mỗi chỗ mới là một quyết định có lý do.
+//!   File migration (`src/migration.rs`, `src/migration/**`) không tính: `Plan::sql` và `DataStep` (qua
+//!   `db::MigrationDb::sql`) là cách làm đã chốt của lớp migration (`docs/DECISIONS.md` mục "Migration") — migration
+//!   chạy trên schema của thời nó nên không dùng `Record` được, và quét mọi khách theo thiết kế.
 
 use std::fs;
 use std::path::Path;
@@ -63,9 +66,10 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
             if is_test_file(&file) {
                 continue;
             }
+            let migration = is_migration_file(&file);
             for (index, line) in code_lines(&text) {
                 let location = format!("{}/{file}:{}", package.dir, index + 1);
-                if line.contains(".sql(") {
+                if !migration && line.contains(".sql(") {
                     violations.push(Violation {
                         rule: "raw-sql",
                         location: location.clone(),
@@ -494,6 +498,11 @@ fn single_copy_problems(lock: &str) -> Vec<Violation> {
         .collect()
 }
 
+/// File migration của module: `src/migration.rs` hay nằm trong `src/migration/`.
+fn is_migration_file(file: &str) -> bool {
+    file == "src/migration.rs" || file.starts_with("src/migration/")
+}
+
 /// File test của module: `tests.rs`, `*_tests.rs`, hay nằm trong thư mục `tests/`.
 fn is_test_file(file: &str) -> bool {
     let name = file.rsplit('/').next().unwrap_or(file);
@@ -604,5 +613,14 @@ mod tests {
         assert!(is_test_file("src/sync_tests.rs"));
         assert!(is_test_file("src/http/tests/list.rs"));
         assert!(!is_test_file("src/service.rs"));
+    }
+
+    #[test]
+    fn nhan_ra_file_migration() {
+        assert!(is_migration_file("src/migration.rs"));
+        assert!(is_migration_file("src/migration/m0005_fold_search_keys.rs"));
+        assert!(!is_migration_file("src/service.rs"));
+        assert!(!is_migration_file("src/http/migration.rs"));
+        assert!(!is_migration_file("src/migration_helpers.rs"));
     }
 }

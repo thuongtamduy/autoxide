@@ -94,6 +94,19 @@ impl JobHandler for Purge {
     }
 }
 
+/// Job xoá giỏ quá hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
+/// lúc bật, không cần service.
+pub(crate) struct DormantPurge;
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantPurge {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        crate::abandoned::purge_carts(&job.all_tenants("purge expired carts (module turned off)"))
+            .await
+            .map(|_| ())
+    }
+}
+
 struct ExpireUnpaid(Arc<OrdersService>);
 
 #[autoxide_kernel::async_trait]

@@ -9,17 +9,12 @@
 //! - `catalog_similar_products`: danh sách sản phẩm tương tự tính sẵn lúc lập index, để đọc công
 //!   khai không phải duyệt mọi vector.
 
+use autoxide_kernel::migration::Plan;
 use autoxide_kernel::migration::prelude::*;
 
 use super::{index, table};
 
 pub(super) struct CreateRecommendations;
-
-impl MigrationName for CreateRecommendations {
-    fn name(&self) -> &str {
-        "m0013_recommendations"
-    }
-}
 
 const TABLES: [&str; 5] = [
     "catalog_sold_products",
@@ -29,127 +24,116 @@ const TABLES: [&str; 5] = [
     "catalog_similar_products",
 ];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateRecommendations {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+impl autoxide_kernel::migration::Migration for CreateRecommendations {
+    fn name(&self) -> &'static str {
+        "m0013_recommendations"
+    }
+
+    fn up(&self, plan: &mut Plan) {
         let mut sold = table("catalog_sold_products");
-        sold.col(schema::uuid("order_id"))
-            .col(schema::uuid("product_id"))
-            .col(schema::big_integer("quantity"))
-            .col(schema::timestamp_with_time_zone("completed_at"));
-        manager.create_table(sold).await?;
+        sold = sold
+            .column(schema::uuid("order_id"))
+            .column(schema::uuid("product_id"))
+            .column(schema::big_integer("quantity"))
+            .column(schema::timestamp_with_time_zone("completed_at"));
+        plan.create_table(sold);
         let t = "catalog_sold_products";
-        index(manager, t, "catalog_sold_order_uq", &["tenant_id", "order_id", "product_id"], true)
-            .await?;
+        index(plan, t, "catalog_sold_order_uq", &["tenant_id", "order_id", "product_id"], true);
         index(
-            manager,
+            plan,
             t,
             "catalog_sold_product_idx",
             &["tenant_id", "product_id", "completed_at"],
             false,
-        )
-        .await?;
-        index(manager, t, "catalog_sold_completed_idx", &["tenant_id", "completed_at"], false)
-            .await?;
-
+        );
+        index(plan, t, "catalog_sold_completed_idx", &["tenant_id", "completed_at"], false);
         let mut stats = table("catalog_product_stats");
-        stats
-            .col(schema::uuid("product_id"))
-            .col(schema::big_integer("units_sold"))
-            .col(schema::big_integer("rating_count"))
-            .col(schema::big_integer("rating_sum"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(stats).await?;
+        stats = stats
+            .column(schema::uuid("product_id"))
+            .column(schema::big_integer("units_sold"))
+            .column(schema::big_integer("rating_count"))
+            .column(schema::big_integer("rating_sum"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(stats);
         index(
-            manager,
+            plan,
             "catalog_product_stats",
             "catalog_product_stats_uq",
             &["tenant_id", "product_id"],
             true,
-        )
-        .await?;
-
+        );
         let mut pairs = table("catalog_co_purchases");
-        pairs
-            .col(schema::uuid("product_id"))
-            .col(schema::uuid("other_product_id"))
-            .col(schema::big_integer("orders_count"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(pairs).await?;
+        pairs = pairs
+            .column(schema::uuid("product_id"))
+            .column(schema::uuid("other_product_id"))
+            .column(schema::big_integer("orders_count"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(pairs);
         index(
-            manager,
+            plan,
             "catalog_co_purchases",
             "catalog_co_purchases_uq",
             &["tenant_id", "product_id", "other_product_id"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             "catalog_co_purchases",
             "catalog_co_purchases_top_idx",
             &["tenant_id", "product_id", "orders_count"],
             false,
-        )
-        .await?;
-
+        );
         let mut vectors = table("catalog_embeddings");
-        vectors
-            .col(schema::uuid("product_id"))
-            .col(schema::string_len("locale", 16))
-            .col(schema::string_len("content_hash", 64))
-            .col(schema::string_len("model", 120))
-            .col(schema::integer("dimensions"))
-            .col(schema::binary("vector"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(vectors).await?;
+        vectors = vectors
+            .column(schema::uuid("product_id"))
+            .column(schema::string_len("locale", 16))
+            .column(schema::string_len("content_hash", 64))
+            .column(schema::string_len("model", 120))
+            .column(schema::integer("dimensions"))
+            .column(schema::binary("vector"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(vectors);
         index(
-            manager,
+            plan,
             "catalog_embeddings",
             "catalog_embeddings_uq",
             &["tenant_id", "product_id", "locale"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             "catalog_embeddings",
             "catalog_embeddings_locale_idx",
             &["tenant_id", "locale", "model"],
             false,
-        )
-        .await?;
-
+        );
         let mut similar = table("catalog_similar_products");
-        similar
-            .col(schema::uuid("product_id"))
-            .col(schema::string_len("locale", 16))
-            .col(schema::uuid("other_product_id"))
-            .col(schema::integer("score"))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(similar).await?;
+        similar = similar
+            .column(schema::uuid("product_id"))
+            .column(schema::string_len("locale", 16))
+            .column(schema::uuid("other_product_id"))
+            .column(schema::integer("score"))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(similar);
         index(
-            manager,
+            plan,
             "catalog_similar_products",
             "catalog_similar_uq",
             &["tenant_id", "product_id", "locale", "other_product_id"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             "catalog_similar_products",
             "catalog_similar_top_idx",
             &["tenant_id", "product_id", "locale", "score"],
             false,
-        )
-        .await
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for name in TABLES.iter().rev() {
-            manager.drop_table(Table::drop().table(Alias::new(*name)).to_owned()).await?;
+            plan.drop_table(*name);
         }
-        Ok(())
     }
 }

@@ -832,8 +832,8 @@ async fn duyet_trong_luc_don_thi_khong_xoa() {
             .await
             .unwrap();
         h.service.set_status(&h.tenant, &moderator, marked.id, Status::Spam, None).await.unwrap();
-        assert_eq!(h.service.expire(&h.tenant, &stale_approved).await.unwrap(), None);
-        assert_eq!(h.service.expire(&h.tenant, &stale_marked).await.unwrap(), None);
+        assert_eq!(h.service.sweep().expire(&h.tenant, &stale_approved).await.unwrap(), None);
+        assert_eq!(h.service.sweep().expire(&h.tenant, &stale_marked).await.unwrap(), None);
         assert_eq!(h.service.find(&h.tenant, approved.id).await.unwrap().status, "published");
         assert_eq!(h.service.find(&h.tenant, marked.id).await.unwrap().status, "spam");
         assert_eq!(counts(&h.database, POST).await, (1, 0));

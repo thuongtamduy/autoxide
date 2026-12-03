@@ -1,41 +1,37 @@
 //! m0017: `alt` của ảnh sản phẩm theo ngôn ngữ. `catalog_product_media.alt` giữ nghĩa bản
 //! ngôn ngữ mặc định; bản ghi đè theo ngôn ngữ nằm ở đây.
 
+use autoxide_kernel::migration::Plan;
 use autoxide_kernel::migration::prelude::*;
 
 use super::{index, table};
 
 pub(super) struct CreateMediaAlts;
 
-impl MigrationName for CreateMediaAlts {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateMediaAlts {
+    fn name(&self) -> &'static str {
         "m0017_media_alts"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateMediaAlts {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let mut alts = table("catalog_product_media_alts");
-        alts.col(schema::uuid("product_id"))
-            .col(schema::uuid("media_id"))
-            .col(schema::string_len("locale", 16))
-            .col(schema::string_len("alt", 500))
-            .col(schema::timestamp_with_time_zone("updated_at"));
-        manager.create_table(alts).await?;
+        alts = alts
+            .column(schema::uuid("product_id"))
+            .column(schema::uuid("media_id"))
+            .column(schema::string_len("locale", 16))
+            .column(schema::string_len("alt", 500))
+            .column(schema::timestamp_with_time_zone("updated_at"));
+        plan.create_table(alts);
         index(
-            manager,
+            plan,
             "catalog_product_media_alts",
             "catalog_product_media_alts_uq",
             &["tenant_id", "product_id", "media_id", "locale"],
             true,
-        )
-        .await
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_table(Table::drop().table(Alias::new("catalog_product_media_alts")).to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("catalog_product_media_alts");
     }
 }

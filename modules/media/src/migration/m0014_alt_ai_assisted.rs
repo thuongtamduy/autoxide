@@ -3,33 +3,23 @@
 //! (`POST /media/{id}/alt-suggestion`) để giao diện gắn nhãn. Tệp có sẵn: `false`.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0014_alt_ai_assisted"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("media_item")
-                    .add_column(schema::boolean("alt_ai_assisted").default(false))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("media_item")
+                .add_column(schema::boolean("alt_ai_assisted").default(false)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("media_item").drop_column("alt_ai_assisted").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("media_item").drop_column("alt_ai_assisted"));
     }
 }

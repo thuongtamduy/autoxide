@@ -6,17 +6,11 @@
 //! cả chuỗi — database gộp các nút rồi sắp (SQLite dùng `TEMP B-TREE`); vẫn đúng, nhưng chi phí tăng theo số
 //! câu của chuỗi nút chứ không chỉ theo cỡ trang.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::Plan;
 
 use super::m0001_create_support::index;
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0013_list_indexes"
-    }
-}
 
 /// `(bảng, tên index, cột)` thêm mới.
 const ADDED: [(&str, &str, &[&str]); 3] = [
@@ -40,29 +34,26 @@ const REPLACED: [(&str, &str, &[&str]); 3] = [
     ),
 ];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        for (table, name, columns) in ADDED {
-            index(manager, table, name, columns, false).await?;
-        }
-        for (table, name, _) in REPLACED {
-            manager
-                .drop_index(Index::drop().name(name).table(Alias::new(table)).to_owned())
-                .await?;
-        }
-        Ok(())
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0013_list_indexes"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
+        for (table, name, columns) in ADDED {
+            index(plan, table, name, columns, false);
+        }
+        for (table, name, _) in REPLACED {
+            plan.drop_index(name, table);
+        }
+    }
+
+    fn down(&self, plan: &mut Plan) {
         for (table, name, columns) in REPLACED {
-            index(manager, table, name, columns, false).await?;
+            index(plan, table, name, columns, false);
         }
         for (table, name, _) in ADDED {
-            manager
-                .drop_index(Index::drop().name(name).table(Alias::new(table)).to_owned())
-                .await?;
+            plan.drop_index(name, table);
         }
-        Ok(())
     }
 }

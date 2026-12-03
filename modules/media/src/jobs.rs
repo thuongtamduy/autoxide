@@ -19,13 +19,10 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
+use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, FileStore, TenantContext, TenantId,
-};
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, FileStore, TenantId};
 use uuid::Uuid;
 
 use crate::entity::item::{KEY_PREFIX, Model as Item};
@@ -76,64 +73,7 @@ impl MediaService {
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<u64, Error> {
-        let before = now - Duration::from_hours(24 * (i64::from(self.config.trash_days)));
-        // Khách có item quá hạn trên database này (quét cả database qua index `_sweep_idx`).
-        let tenants: Vec<(TenantKey,)> = all
-            .read()
-            .find::<Item>()
-            .filter(Item::TRASHED_AT.lt(Some(before)))
-            .select((Item::TENANT_ID,))
-            .group_by(Item::TENANT_ID)
-            .all()
-            .await?;
-        let mut purged = 0;
-        for (key,) in tenants {
-            let id = key.as_uuid();
-            match databases.tenant(TenantId::from_uuid(id)).await {
-                Ok(tenant) => purged += self.purge_expired_of(&tenant, before).await?,
-                // Khách đã bị xoá khỏi sổ: dữ liệu còn lại do việc xoá khách lo, không đoán ở đây.
-                Err(error) => {
-                    tracing::warn!(tenant_id = %id, error = %error, "media trash purge skipped a tenant");
-                }
-            }
-        }
-        if purged > 0 {
-            tracing::info!(items = purged, "expired media items purged from the trash");
-        }
-        Ok(purged)
-    }
-
-    /// Phần của khách `tenant`: xoá hẳn item vào thùng rác trước `before`.
-    async fn purge_expired_of(
-        &self,
-        tenant: &TenantContext,
-        before: Timestamp,
-    ) -> Result<u64, Error> {
-        let mut purged = 0;
-        loop {
-            // Kết nối ghi như trước: lượt sau thấy ngay các dòng vừa xoá.
-            let transaction = tenant.db().begin_write().await?;
-            let items = transaction
-                .find::<Item>()
-                .filter(Item::TRASHED_AT.lt(Some(before)))
-                .order_asc(Item::TRASHED_AT)
-                .limit(BATCH as u64)
-                .all()
-                .await?;
-            transaction.commit().await?;
-            if items.is_empty() {
-                break;
-            }
-            for item in &items {
-                if self.purge_item(tenant, Actor::system(), item).await? {
-                    purged += 1;
-                }
-            }
-            if items.len() < BATCH {
-                break;
-            }
-        }
-        Ok(purged)
+        self.trash_sweep().purge_expired(databases, all, now).await
     }
 
     /// Xoá nội dung mồ côi (của mọi khách) cũ hơn `now - ORPHAN_GRACE_HOURS`. Trả số khoá đã xoá.

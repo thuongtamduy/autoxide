@@ -32,7 +32,7 @@ use crate::permissions::{KYC_READ, KYC_REVIEW, KYC_SUBMIT};
 use crate::service::{ComplianceService, now, require_session};
 
 mod jobs;
-pub(crate) use jobs::{ExpiryJob, ProcessJob};
+pub(crate) use jobs::{DormantKycCleanup, ExpiryJob, ProcessJob};
 
 type Profile = kyc_profile::Model;
 type Attempt = kyc_attempt::Model;

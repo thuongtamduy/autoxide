@@ -10,7 +10,7 @@ use crate::runtime::{self, Migrations};
 use crate::settings;
 
 /// Mã thoát khi gọi sai (tên lệnh, tham số): như `EX_USAGE` của BSD.
-const EXIT_USAGE: u8 = 64;
+pub(crate) const EXIT_USAGE: u8 = 64;
 
 #[derive(Debug, clap::Args)]
 pub struct Arguments {
