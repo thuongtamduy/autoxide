@@ -13,29 +13,37 @@ use std::fs;
 use crate::boundaries::{Violation, rust_files};
 use crate::workspace::{Role, Workspace};
 
-/// Package mở được hạng nội bộ (feature `host`).
+/// Package mở được hạng nội bộ (feature `host`, hay `testing` kéo theo nó).
 const GATED: [&str; 1] = ["autoxide-kernel"];
 
-/// Mọi crate trừ kernel (nơi khai), `autoxide-host` (bên dùng duy nhất), công cụ và testkit (chỉ dùng hạng này bên
-/// trong, qua feature `testing`): không nhắc `autoxide_kernel::host` trong mã (cả test), không bật feature `host` của
-/// kernel trong `Cargo.toml`.
+/// File riêng tư duy nhất của testkit được nhắc hạng nội bộ (khai `mod host_bridge;`, mọi mục `pub(crate)`).
+const TESTKIT_BRIDGE: &str = "src/host_bridge.rs";
+
+/// Mọi crate trừ kernel (nơi khai), `autoxide-host` (bên dùng duy nhất) và công cụ: không nhắc `autoxide_kernel::host`
+/// trong mã (cả test), không bật feature `host` (hay `testing`) của kernel trong `Cargo.toml`. Testkit (bật `testing`
+/// để dựng app có placement) chỉ nhắc ở [`TESTKIT_BRIDGE`], file đó không có mục `pub` ra ngoài crate và không được
+/// khai `pub mod`.
 pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
     for package in &workspace.packages {
-        if matches!(
-            package.role,
-            Role::Kernel | Role::Host | Role::Macros | Role::Tool | Role::Cli | Role::Testkit
-        ) {
+        if matches!(package.role, Role::Kernel | Role::Host | Role::Macros | Role::Tool | Role::Cli)
+        {
             continue;
         }
         let dir = workspace.root.join(&package.dir);
         // Module ngoài repo (`cargo autoxide check`) có thể chưa có `Cargo.toml` trong thư mục tạm: bỏ qua phần đó.
         let manifest = fs::read_to_string(dir.join("Cargo.toml")).unwrap_or_default();
-        for index in enables_host(&manifest) {
+        let testkit = package.role == Role::Testkit;
+        if testkit {
+            violations.extend(bridge_problems(&dir, &package.dir)?);
+        }
+        // Testkit được bật `testing` (cũng là `host`) cho chính nó; mọi crate khác thì không.
+        for index in enables_host(&manifest).into_iter().filter(|_| !testkit) {
             violations.push(Violation {
                 rule: "host-tier",
                 location: format!("{}/Cargo.toml:{}", package.dir, index + 1),
-                message: "turns on the `host` feature (the kernel's internal tier): only `autoxide-host` may"
+                message: "turns on the kernel feature `host` (the internal tier; `testing` implies it): only \
+                          `autoxide-host` may"
                     .to_owned(),
             });
         }
@@ -58,6 +66,9 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
             files.push(("build.rs".to_owned(), dir.join("build.rs")));
         }
         for (shown, path) in files {
+            if testkit && shown == TESTKIT_BRIDGE {
+                continue;
+            }
             let text = fs::read_to_string(&path)
                 .map_err(|error| format!("{}: {error}", path.display()))?;
             for index in host_uses(&text, &crate_names) {
@@ -72,6 +83,44 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
         }
     }
     Ok(violations)
+}
+
+/// Cầu của testkit (`TESTKIT_BRIDGE`) phải riêng tư: `lib.rs` không khai `pub mod host_bridge`, file không có mục
+/// `pub` nào khác `pub(crate)` / `pub(super)` (hàm công khai của testkit không lộ được kiểu nội bộ qua đó).
+fn bridge_problems(dir: &std::path::Path, shown: &str) -> Result<Vec<Violation>, String> {
+    let mut found = Vec::new();
+    let bridge = dir.join(TESTKIT_BRIDGE);
+    if let Ok(text) = fs::read_to_string(&bridge) {
+        for (index, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or_default().trim_start();
+            if code.starts_with("pub ") || code.starts_with("pub(in") {
+                found.push(Violation {
+                    rule: "host-tier",
+                    location: format!("{shown}/{TESTKIT_BRIDGE}:{}", index + 1),
+                    message:
+                        "the test kit's bridge to the kernel's internal tier stays private: use \
+                              `pub(crate)`, never `pub`"
+                            .to_owned(),
+                });
+            }
+        }
+    }
+    let lib = dir.join("src/lib.rs");
+    if let Ok(text) = fs::read_to_string(&lib) {
+        for (index, line) in text.lines().enumerate() {
+            let compact: String = line.split_whitespace().collect::<Vec<_>>().join(" ");
+            if compact.starts_with("pub") && compact.contains("mod host_bridge") {
+                found.push(Violation {
+                    rule: "host-tier",
+                    location: format!("{shown}/src/lib.rs:{}", index + 1),
+                    message: "`host_bridge` (the test kit's bridge to the kernel's internal tier) stays a \
+                              private module"
+                        .to_owned(),
+                });
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// Số dòng (từ 0) nhắc tới hạng nội bộ qua tên crate kernel (`names`, cùng các bí danh khai trong file:
@@ -281,13 +330,13 @@ fn names_gated_package(text: &str) -> bool {
     GATED.iter().any(|name| compact.contains(&format!("package=\"{name}\"")))
 }
 
-/// Mục có bật feature `host`: `"host"` trong mảng `features`.
+/// Mục có bật feature `host`: `"host"`, hay `"testing"` (kéo theo `host`), trong mảng `features`.
 fn lists_host(text: &str) -> bool {
     let compact: String = text.chars().filter(|c| !c.is_whitespace()).collect();
     compact.find("features=[").is_some_and(|at| {
         let array = &compact[at..];
         let array = &array[..array.find(']').unwrap_or(array.len())];
-        array.contains("\"host\"")
+        array.contains("\"host\"") || array.contains("\"testing\"")
     })
 }
 
@@ -309,7 +358,10 @@ fn enables_host(manifest: &str) -> Vec<usize> {
         .collect();
     for entry in &entries {
         let compact: String = entry.text.chars().filter(|c| !c.is_whitespace()).collect();
-        let passthrough = GATED.iter().any(|name| compact.contains(&format!("\"{name}/host\"")));
+        let passthrough = GATED.iter().any(|name| {
+            compact.contains(&format!("\"{name}/host\""))
+                || compact.contains(&format!("\"{name}/testing\""))
+        });
         let key = entry_key(&compact);
         let inline_gated = is_dependency_list(&entry.table)
             && (GATED.iter().any(|name| key == *name || key.starts_with(&format!("{name}.")))
@@ -393,6 +445,34 @@ mod tests {
         assert_eq!(enables_host(manifest), [1, 6]);
         let default = "[features]\ndefault = [\"autoxide-kernel/host\"]\n";
         assert_eq!(enables_host(default), [1]);
+        // `testing` kéo theo `host`: bật nó cũng là bật hạng nội bộ.
+        let testing = "[dev-dependencies]\nk = { package = \"autoxide-kernel\", features = [\"testing\"] }\n\
+                       [features]\nx = [\"autoxide-kernel/testing\"]\n";
+        assert_eq!(enables_host(testing), [1, 3]);
+    }
+
+    #[test]
+    fn cau_cua_testkit_phai_rieng_tu() {
+        let dir = std::env::temp_dir().join(format!("host-tier-bridge-{}", std::process::id()));
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(
+            dir.join(TESTKIT_BRIDGE),
+            "// pub chú thích\npub(crate) use autoxide_kernel::host::tenancy::Placements;\n\
+             pub use autoxide_kernel::host::tenancy::NewPlacement;\n",
+        )
+        .unwrap();
+        fs::write(dir.join("src/lib.rs"), "mod app;\npub mod host_bridge;\n").unwrap();
+        let found = bridge_problems(&dir, "crates/testkit").unwrap();
+        let locations: Vec<&str> = found.iter().map(|v| v.location.as_str()).collect();
+        assert_eq!(
+            locations,
+            ["crates/testkit/src/host_bridge.rs:3", "crates/testkit/src/lib.rs:2"]
+        );
+        fs::write(dir.join("src/lib.rs"), "mod host_bridge;\n").unwrap();
+        fs::write(dir.join(TESTKIT_BRIDGE), "pub(crate) use autoxide_kernel::host::tenancy::X;\n")
+            .unwrap();
+        assert!(bridge_problems(&dir, "crates/testkit").unwrap().is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

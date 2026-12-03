@@ -43,13 +43,13 @@ use std::sync::Arc;
 
 use crate::statements::StatementLog;
 
+use crate::host_bridge::{self, NewPlacement};
 use crate::http::Method;
 use crate::mcp::{CallToolRequestParams, McpClient};
 use autoxide_kernel::access::{Authenticator, Grant, Principal};
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::host::tenancy::NewPlacement;
 use autoxide_kernel::http::{self, Extras};
 use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::module::{Module, Modules, Selection, StartContext};
@@ -259,8 +259,8 @@ impl TestApp {
     }
 
     // Quản lý placement là hạng nội bộ của kernel (chỉ binary dùng): module chỉ chạm nó qua hai hàm trên.
-    fn placements(&self) -> Result<autoxide_kernel::host::tenancy::Placements, Error> {
-        autoxide_kernel::host::tenancy::placements(&self.modules, &self.registry)
+    fn placements(&self) -> Result<host_bridge::Placements, Error> {
+        host_bridge::placements(&self.modules, &self.registry)
             .map_err(|error| Error::internal(error.to_string()))
     }
 
@@ -618,19 +618,15 @@ impl<'a> TestAppBuilder<'a> {
         // cả khoá gốc).
         let mut tenancy: TenancyConfig = config.tenancy.clone();
         tenancy.mode = if self.multi { TenancyMode::Multi } else { TenancyMode::Single };
-        let registry = autoxide_kernel::host::tenancy::registry(
-            database.clone(),
-            config.database.clone(),
-            tenancy,
-        );
+        let registry = host_bridge::registry(database.clone(), config.database.clone(), tenancy);
         let dns = FakeDns::default();
         modules.use_dns(Arc::new(dns.clone()));
         modules.start_in(&registry).map_err(|e| fail("start", e))?;
 
         let mut users = self.users;
         if !self.tenants.is_empty() || !self.placements.is_empty() {
-            let placements = autoxide_kernel::host::tenancy::placements(&modules, &registry)
-                .map_err(|e| fail("placements", e))?;
+            let placements =
+                host_bridge::placements(&modules, &registry).map_err(|e| fail("placements", e))?;
             let dedicated = self.tenants.iter().filter(|(_, dedicated, _)| *dedicated);
             let names = dedicated.map(|(slug, ..)| slug).chain(&self.placements);
             for name in names {
