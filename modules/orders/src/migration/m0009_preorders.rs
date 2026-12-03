@@ -57,10 +57,8 @@ impl MigrationTrait for Migration {
             schema::date_null("preorder_delayed_to").to_owned(),
             schema::timestamp_with_time_zone_null("preorder_accepted_at").to_owned(),
         ];
-        for ((table, _), mut column) in ADDED.into_iter().zip(columns) {
-            manager
-                .alter_table(Table::alter().table(table).add_column(&mut column).to_owned())
-                .await?;
+        for ((table, _), column) in ADDED.into_iter().zip(columns) {
+            manager.alter_table(Table::alter().table(table).add_column(column).to_owned()).await?;
         }
         Ok(())
     }
