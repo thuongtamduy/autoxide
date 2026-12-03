@@ -18,7 +18,7 @@ impl MigrationTrait for Migration {
         // `name_key` so sánh theo byte trên cả hai database, như ở m0001.
         let mut name_key = schema::text("name_key");
         if backend == DbBackend::Postgres {
-            name_key.extra("COLLATE \"C\"");
+            name_key = name_key.extra("COLLATE \"C\"");
         }
         manager
             .create_table(

@@ -11,6 +11,7 @@ api-approval DELETE /api/v1/kernel/shares/{id} # thu hồi chia sẻ bản ghi (
 api-approval DELETE /api/v1/auth/delegations/{id} # thu hồi uỷ quyền xuống khách con
 api-approval DELETE /api/v1/auth/invitations/{id} # thu hồi lời mời chưa nhận
 api-approval DELETE /api/v1/auth/me/oauth-grants/{id} # thu hồi client OAuth của chính mình
+api-approval DELETE /api/v1/auth/me/role-activations/{id} # kết thúc sớm lần nâng quyền của chính mình
 api-approval DELETE /api/v1/auth/me/sessions # đăng xuất các phiên của chính mình
 api-approval DELETE /api/v1/auth/me/sessions/{id} # đăng xuất một phiên của chính mình
 api-approval DELETE /api/v1/auth/oauth-grants/{id} # thu hồi client OAuth

@@ -42,14 +42,24 @@ impl crate::ops::work::WorkSource for ApprovalsWork {
             .into_iter()
             .take(usize::from(limit))
             .map(|approval| {
-                crate::ops::work::WorkItem::new(
-                    approval.id.to_string(),
-                    crate::ops::work::Severity::Attention,
-                    "An AI agent asks to run {command}",
-                    "home.work",
-                )
-                .param("command", approval.summary)
-                .due_at(Some(approval.expires_at))
+                let id = approval.id.to_string();
+                let severity = crate::ops::work::Severity::Attention;
+                let item = if approval.kind.is_some() {
+                    crate::ops::work::WorkItem::new(
+                        id,
+                        severity,
+                        "Approval asked: {command}",
+                        "home.work",
+                    )
+                } else {
+                    crate::ops::work::WorkItem::new(
+                        id,
+                        severity,
+                        "An AI agent asks to run {command}",
+                        "home.work",
+                    )
+                };
+                item.param("command", approval.summary).due_at(Some(approval.expires_at))
             })
             .collect())
     }

@@ -128,8 +128,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
-      - [ ] Migration: `migration/manager.rs` (28), `migration/schema.rs` (50) — `SchemaManager` / bộ dựng bảng còn
-            là kiểu của sea-query; cần lớp migration riêng của kernel (`migration::{Plan, Table, …}` đã có cho module)
+      - [x] Migration `schema.rs` (03/12/2026, a4cd272e): bộ dựng cột trả `schema::Column` của kernel, schema sinh ra
+            không đổi (ảnh chụp hai database giữ nguyên)
+      - [ ] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
+            (create / alter / drop table, index) và lối dữ liệu trong migration qua handle `db`; ~277 file, chia theo
+            module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
       - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
@@ -620,10 +623,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
-- [ ] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
+- [x] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
       thân nhận được có `"sandbox": true` và chữ ký đúng, khách thật `false`, cả hai database — test hiện tại dựng ngữ
       cảnh sandbox bằng tay (kiểm độc lập mục webhook của G17 đã đọc đường thật, không thấy lỗi); thêm test qua `Sender`
       cho dòng giao cũ thiếu `sandbox` (hiện chỉ test hàm `with_sandbox_flag`)
+      — xong 03/12/2026 (ee765d8a): `crates/app/src/e2e/sandbox_webhooks.rs` (khách thật / sandbox / URL chưa cho phép) và `dong_giao_cu_thieu_sandbox_duoc_them_co_qua_sender`; không lộ lỗi
 - [x] CodeQL: soát cảnh báo còn mở trên `main` — chủ dự án cho xem ngày 02/12/2026: không còn cảnh báo CodeQL nào (167
       đã đóng); còn 3 cảnh báo của OpenSSF Scorecard, không phải lỗi code: `Maintained` (repo mới hơn 90 ngày),
       `Vulnerabilities` (ba RUSTSEC đã chấp nhận có lý do trong `deny.toml`, chỉ đi qua `webauthn_rp`),
@@ -897,6 +901,14 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
       `comments`, `forms`, `newsletter`
 - [ ] Nâng quyền đúng lúc (role đủ điều kiện, kích hoạt có lý do, hạn, duyệt); tài khoản khẩn cấp; lệnh hai
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
+  - [x] Nâng quyền đúng lúc + tài khoản khẩn cấp (03/12/2026, 35be12c72): membership `eligible`, luật kích hoạt theo
+        role, `/me/role-activations`, duyệt qua yêu cầu duyệt của kernel (`unstable::approvals::raise`), job hết hạn,
+        `PUT /users/{id}/emergency` + event đăng nhập; kiểm độc lập 2 vòng đã sửa (vòng 3 đang chạy)
+  - [ ] Lệnh hai người và cặp quyền xung đột qua `Manifest`, ngưỡng là dữ liệu (2b)
+  - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
+        luật không kết thúc lần kích hoạt đang chạy; `GET /role-activations` chỉ cần `auth.users.read` ở bất kỳ nút;
+        huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
+        người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
 - [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong

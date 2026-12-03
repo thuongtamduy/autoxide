@@ -269,10 +269,10 @@ impl MigrationTrait for AddPrintExportArchive {
             schema::big_integer_null("base_total_minor"),
             schema::timestamp_with_time_zone_null("buyer_purged_at"),
         ];
-        for mut column in columns {
+        for column in columns {
             manager
                 .alter_table(
-                    Table::alter().table("invoices_documents").add_column(&mut column).to_owned(),
+                    Table::alter().table("invoices_documents").add_column(column).to_owned(),
                 )
                 .await?;
         }
