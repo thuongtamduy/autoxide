@@ -41,7 +41,7 @@ curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $KEY" -H "Idemp
 # expect: 403
 ```
 
-Request bằng API key có giới hạn riêng (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, mặc định 120). Vượt thì trả `429` kèm `Retry-After`; xem [lỗi](errors.vi.md).
+Request bằng API key có giới hạn riêng (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, mặc định 120). Vượt thì trả `429` `rate_limited` kèm `Retry-After`, thông báo nói "this API key". Giới hạn là đều 120 request mỗi phút, cho phép dồn 30 request một lúc (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST`). Giới hạn theo địa chỉ client (`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`, 600 mỗi phút, dồn 60) được kiểm trước, nên một địa chỉ gửi nhanh sẽ thấy "your address" thay vì "API key". Key đã thu hồi hay không tồn tại bị từ chối `401` trước khi tính vào giới hạn của key, trừ khi địa chỉ đó đã vượt giới hạn riêng (khi đó là `429`). Xem [lỗi](errors.vi.md).
 
 ## Xem và thu hồi
 
