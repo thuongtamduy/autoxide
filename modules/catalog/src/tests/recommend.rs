@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, EventInfo, Outbox};
-use autoxide_kernel::migration::MigrationTrait;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_testkit::ai::FakeEmbedder;
 use autoxide_testkit::http::StatusCode;
@@ -21,26 +21,25 @@ use crate::api::events::{ORDERS_ORDER_COMPLETED, ORDERS_REVIEW_PUBLISHED};
 struct FakeOrders(Arc<Mutex<Option<Outbox>>>);
 
 impl Module for FakeOrders {
-    fn name(&self) -> &'static str {
-        "orders"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("orders", "")
+            .migrations(|| {
+                vec![
+                    autoxide_kernel::event::outbox_migration("m0001_events", "orders"),
+                    autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", "orders"),
+                    autoxide_kernel::tenancy::migration::adopt(
+                        "m0003_tenancy_events",
+                        vec![autoxide_kernel::event::tenant_table("orders")],
+                    ),
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "orders"),
+                ]
+            })
+            .events([
+                EventInfo::new(ORDERS_ORDER_COMPLETED, "Test event."),
+                EventInfo::new(ORDERS_REVIEW_PUBLISHED, "Test event."),
+            ])
     }
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_events", "orders"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", "orders"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy_events",
-                vec![autoxide_kernel::event::tenant_table("orders")],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "orders"),
-        ]
-    }
-    fn events(&self) -> Vec<EventInfo> {
-        vec![
-            EventInfo::new(ORDERS_ORDER_COMPLETED, "Test event."),
-            EventInfo::new(ORDERS_REVIEW_PUBLISHED, "Test event."),
-        ]
-    }
+
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.0.lock().unwrap() = Some(context.outbox()?);
         Ok(())

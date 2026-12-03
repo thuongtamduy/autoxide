@@ -574,6 +574,8 @@ pub struct StartContext<'a> {
     declared: bool,
     /// What the module registered in `start` (routes, tools, subscriptions…), see `started.rs`.
     registered: started::Registered,
+    /// Registration steps that wait for the file storage (`StartContext::when_storage_known`, kernel only).
+    later: Vec<started::Later>,
     database: &'a Database,
     permissions: &'a PermissionCatalog,
     events: &'a EventCatalog,

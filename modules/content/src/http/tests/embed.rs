@@ -1,6 +1,7 @@
 //! Nhúng đối tượng của module khác (module `shop` giả) và tìm xuyên phân hệ.
 
 use super::*;
+use autoxide_kernel::module::Manifest;
 
 /// Module giả cung cấp `shop.item`: ID bắt đầu bằng `p` là công khai, `h` là đang ẩn, còn lại
 /// không có.
@@ -30,8 +31,8 @@ impl autoxide_kernel::resource::ResourceResolver for ShopItems {
 }
 
 impl autoxide_kernel::module::Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
     }
 
     fn start(

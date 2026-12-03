@@ -1,6 +1,7 @@
 //! Phiên bản kèm tên người sửa (module `auth` giả) và tìm chuyển hướng theo `q`.
 
 use super::*;
+use autoxide_kernel::module::Manifest;
 
 /// Module `auth` giả: chỉ đăng ký loại `auth.user` vào sổ đối tượng; người số 1 tên "Ada", người
 /// khác không có (như tài khoản đã xoá).
@@ -21,8 +22,8 @@ impl autoxide_kernel::resource::ResourceResolver for Names {
 }
 
 impl autoxide_kernel::module::Module for FakeAuth {
-    fn name(&self) -> &'static str {
-        "auth"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("auth", "")
     }
 
     fn start(

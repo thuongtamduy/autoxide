@@ -34,6 +34,7 @@
 //! `app.get(…).host("shop-a.test")` sends a request to that domain. The app never queries real DNS:
 //! the TXT record is set on `app.dns()` ([`FakeDns`]).
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::collections::HashMap;
@@ -554,7 +555,7 @@ impl<'a> TestAppBuilder<'a> {
             // Module tắt đi qua đúng bộ chọn của chương trình thật: `all` trừ từng tên.
             let mut selection = "all".to_owned();
             for module in &self.turned_off {
-                selection.push_str(&format!(",-{}", module.name()));
+                selection.push_str(&format!(",-{}", module.manifest().name()));
             }
             modules.extend(self.turned_off);
             let selection = Selection::parse(&selection).map_err(|e| fail("modules", e))?;
@@ -705,8 +706,8 @@ impl<'a> TestAppBuilder<'a> {
 struct Provider(Vec<Provision>);
 
 impl Module for Provider {
-    fn name(&self) -> &'static str {
-        "testkit"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("testkit", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

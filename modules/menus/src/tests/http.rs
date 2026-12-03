@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::usages::{ReferenceSource, Referrer};
@@ -20,12 +21,9 @@ struct Shop;
 // `#[cfg(test)]` (file đã chỉ có trong test): bộ kiểm bản dịch bỏ qua câu mô tả permission giả.
 #[cfg(test)]
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<autoxide_kernel::access::Permission> {
-        vec![autoxide_kernel::access::Permission::new("shop.read", "See the shop.")]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
+            .permissions([autoxide_kernel::access::Permission::new("shop.read", "See the shop.")])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

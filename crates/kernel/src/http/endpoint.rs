@@ -201,6 +201,11 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
         Routes(self.0.routes((doc.schemas, paths, router)))
     }
 
+    /// Routes the kernel built with `utoipa` directly (its own routes predate `#[endpoint]`).
+    pub(crate) fn from_router(router: OpenApiRouter<S>) -> Self {
+        Routes(router)
+    }
+
     /// Adds the routes of `other` (same state type), webhooks included.
     pub fn merge(self, mut other: Routes<S>) -> Self {
         // `merge` của utoipa bỏ phần `webhooks` của tài liệu được gộp vào: giữ lại rồi đặt lên bản đã gộp.

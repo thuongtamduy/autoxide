@@ -541,6 +541,7 @@ mod tests {
     }
 
     use super::*;
+    use autoxide_kernel::module::Manifest;
     use std::io::{Read, Write};
 
     use autoxide_kernel::config::ConfigSource;
@@ -575,12 +576,8 @@ mod tests {
     struct Notes;
 
     impl Module for Notes {
-        fn name(&self) -> &'static str {
-            "notes"
-        }
-
-        fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-            vec![Box::new(CreateNote)]
+        fn manifest(&self) -> Manifest {
+            Manifest::new("notes", "").migrations(|| vec![Box::new(CreateNote)])
         }
     }
 

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::unstable::blocks::{
     BlockCategory, BlockData, BlockRef, BlockRequest, BlockType,
@@ -60,16 +61,10 @@ struct Shop {
 }
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", "{}")]
-    }
-
-    fn blocks(&self) -> Vec<BlockType> {
-        // Nhãn mượn câu đã dịch của `content.section`: `cargo xtask check` đòi bản dịch cho mọi
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").translation("vi", "{}").unstable(|unstable| {
+            unstable.blocks({
+// Nhãn mượn câu đã dịch của `content.section`: `cargo xtask check` đòi bản dịch cho mọi
         // `BlockType::new` trong `src/`, kể cả module thử.
         let grid = BlockType::new(
             "shop.grid",
@@ -86,6 +81,8 @@ impl Module for Shop {
             GRID,
         );
         vec![grid.with_data(), broken.with_data()]
+})
+        })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

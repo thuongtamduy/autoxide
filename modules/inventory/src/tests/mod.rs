@@ -13,6 +13,7 @@ mod public;
 mod purchasing;
 mod reservations;
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -21,7 +22,6 @@ use autoxide_catalog::api::{BundleComponent, Catalog, ProductKind, VariantSnapsh
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, EventInfo, Outbox};
-use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_organizations::api::{EffectiveSetting, OrgDirectory, Unit};
@@ -284,23 +284,30 @@ impl Emitter {
 }
 
 impl Module for Emitter {
-    fn name(&self) -> &'static str {
-        self.name
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.name, "")
+            .migrations({
+                let name = self.name;
+                move || {
+                    vec![
+                        autoxide_kernel::event::outbox_migration("m0001_events", name),
+                        autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", name),
+                        autoxide_kernel::tenancy::migration::adopt(
+                            "m0003_tenancy_events",
+                            vec![autoxide_kernel::event::tenant_table(name)],
+                        ),
+                        autoxide_kernel::event::outbox_access_migration("k0001_event_access", name),
+                    ]
+                }
+            })
+            .events(
+                self.events
+                    .iter()
+                    .map(|name| EventInfo::new(name, "Test event."))
+                    .collect::<Vec<_>>(),
+            )
     }
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_events", self.name),
-            autoxide_kernel::event::outbox_actor_migration("m0002_event_actor", self.name),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy_events",
-                vec![autoxide_kernel::event::tenant_table(self.name)],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", self.name),
-        ]
-    }
-    fn events(&self) -> Vec<EventInfo> {
-        self.events.iter().map(|name| EventInfo::new(name, "Test event.")).collect()
-    }
+
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.outbox.lock().unwrap() = Some(context.outbox()?);
         Ok(())

@@ -528,6 +528,7 @@ impl Modules {
                 module: name,
                 declared: module.manifest().declared,
                 registered: super::started::Registered::default(),
+                later: Vec::new(),
                 database,
                 permissions: &self.permissions,
                 events: &self.events,
@@ -570,8 +571,9 @@ impl Modules {
             })?;
             // Thứ module đăng ký trong `start` giữ cạnh module; kernel đọc từ đó (`started.rs`).
             let registered = std::mem::take(&mut context.registered);
+            let later = std::mem::take(&mut context.later);
             drop(context);
-            module.started(registered).map_err(ModuleError)?;
+            module.started(registered, later).map_err(ModuleError)?;
         }
         let missing = blocks.missing_sources();
         if !missing.is_empty() {
@@ -610,6 +612,13 @@ impl Modules {
             }
         };
         registry.use_storage(storage, opener);
+        // Cấu hình cho giao diện của mọi module: đủ ngay sau khi mọi module đã khởi động.
+        self.client_configs.fill(&self.modules);
+        // Kho file đã biết: phần đăng ký chờ nó (route, tool, job xuất dữ liệu của kernel; tài liệu của
+        // `GET /kernel/client-config`, ghép từ cấu hình trên) chạy bây giờ.
+        for module in &mut self.modules {
+            module.run_later();
+        }
         self.apis = apis;
         self.tenancy = Some(registry.clone());
         // Sổ điều hướng (bước 51 P1): nhóm trùng phải khai giống hệt, mục không trùng.
@@ -646,7 +655,6 @@ impl Modules {
         }
         self.automations.fill(self.tools().unwrap_or_default(), templates);
         self.fill_sandbox()?;
-        self.client_configs.fill(&self.modules);
         let seeds = self.per_module::<dyn crate::tenancy::TenantSeed>("seed_tenant", |module| {
             module.registered().legacy.seed_tenant
         })?;
@@ -866,8 +874,8 @@ mod tests {
     struct Bare(&'static str);
 
     impl Module for Bare {
-        fn name(&self) -> &'static str {
-            self.0
+        fn manifest(&self) -> crate::module::Manifest {
+            crate::module::Manifest::new(self.0, "")
         }
     }
 
@@ -878,8 +886,8 @@ mod tests {
     }
 
     impl Module for Notes {
-        fn name(&self) -> &'static str {
-            "notes"
+        fn manifest(&self) -> crate::module::Manifest {
+            crate::module::Manifest::new("notes", "")
         }
 
         fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -892,16 +900,10 @@ mod tests {
     struct Shop(Vec<crate::resource::ResourceEvent>);
 
     impl Module for Shop {
-        fn name(&self) -> &'static str {
-            "shop"
-        }
-
-        fn events(&self) -> Vec<crate::event::EventInfo> {
-            vec![crate::event::EventInfo::new("shop.item_deleted", "An item was deleted.")]
-        }
-
-        fn resource_events(&self) -> Vec<crate::resource::ResourceEvent> {
-            self.0.clone()
+        fn manifest(&self) -> crate::module::Manifest {
+            crate::module::Manifest::new("shop", "")
+                .events([crate::event::EventInfo::new("shop.item_deleted", "An item was deleted.")])
+                .resource_events(self.0.clone())
         }
     }
 
@@ -926,8 +928,8 @@ mod tests {
     struct Tags;
 
     impl Module for Tags {
-        fn name(&self) -> &'static str {
-            "tags"
+        fn manifest(&self) -> crate::module::Manifest {
+            crate::module::Manifest::new("tags", "")
         }
 
         fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {

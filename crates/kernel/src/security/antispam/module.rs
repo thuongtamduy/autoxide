@@ -31,13 +31,12 @@ pub(crate) struct AntispamModule {
 }
 
 impl Module for AntispamModule {
-    fn name(&self) -> &'static str {
-        NAME
-    }
-
-    fn description(&self) -> &'static str {
-        "Spam protection shared by public forms: form tokens, proof-of-work challenges and \
-         rate limits."
+    fn manifest(&self) -> crate::module::Manifest {
+        crate::module::Manifest::new(
+            NAME,
+            "Spam protection shared by public forms: form tokens, proof-of-work challenges and \
+             rate limits.",
+        )
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -50,14 +49,10 @@ impl Module for AntispamModule {
         let config = self.config.clone().unwrap_or_default();
         let guard = Arc::new(SpamGuard::new((*secret).clone(), config));
         self.guard = Some(guard.clone());
-        context.provide::<SpamGuard>(guard)
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        match &self.guard {
-            Some(guard) => OpenApiRouter::new().routes(routes!(token)).with_state(guard.clone()),
-            None => OpenApiRouter::new(),
-        }
+        context.provide::<SpamGuard>(guard.clone())?;
+        context.routes(crate::http::Routes::from_router(
+            OpenApiRouter::new().routes(routes!(token)).with_state(guard),
+        ))
     }
 }
 
