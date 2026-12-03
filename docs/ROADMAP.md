@@ -287,10 +287,13 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `Manifest::graphql` cho quan hệ, `docs/schema.graphql` qua `regen`; kiểm độc lập 4 vòng, không còn mục mở
   - [x] Lô ghi đồng bộ `sync_router`: hạn từng lệnh bên trong lớp idempotency (`call_deadline`), lệnh bị cắt lưu "không
         rõ kết quả", lưu hỏng thì thử lại tới sát hết khoá; kiểm độc lập 5 vòng (9b493668)
-    - [ ] Rủi ro còn lại: store idempotency không rào theo lần chạy (lọc thêm `locked_until` / run token) và tắt êm chưa
-          chờ task đã tách (`TaskTracker`) → còn khe ghi hai lần khi database không tới được tới lúc hết khoá; lệnh tách
-          ra chạy tiếp sau khi client ngắt, không qua `max_connections` (cân semaphore); lệnh bị cắt và lệnh chưa chạy
-          cùng mã `request_timeout`; `TestApp::statements` không đếm câu trong task tách ra
+    - [x] Store idempotency rào theo lần chạy (nhận lại khoá hết hạn đổi `id` dòng = run token; `complete` / `abandon`
+          lọc `id` + `status IS NULL`), tắt êm chờ task đã tách (`http::DetachedTasks`) trước khi đóng database; testkit
+          `MemoryIdempotencyStore` có rào; kiểm độc lập (16ff728c)
+    - [ ] Rủi ro còn lại: lệnh tách ra chạy tiếp sau khi client ngắt, không qua `max_connections` (cần semaphore chung
+          lớp idempotency); chưa có test đầu-cuối qua `run_server` cho "chờ task rồi mới đóng database"; lệnh bị cắt và
+          lệnh chưa chạy cùng mã `request_timeout`; `TestApp::statements` không đếm câu trong task tách ra;
+          `crates/testkit/src/app.rs` 1027 dòng cần tách
   - [x] Tách `crates/kernel/src/http/mod.rs` theo trách nhiệm (a332ec1a, còn 641 dòng)
   - [x] Lỗi riêng của GraphQL qua lớp dịch (`Accept-Language`, 8 khoá vi) (198d3b4e); còn `approval_required` của
         GraphQL chỉ tiếng Anh
