@@ -111,8 +111,14 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `exports.rs` (REST/MCP)
       - [x] Crate `autoxide-host` (chỉ `autoxide` khai, gate `dependency` chặn): `logging`, bộ thu Prometheus + `/metrics`,
             xuất trace; kernel bỏ bốn thư viện
-      - [ ] Phần còn bị chính kernel gọi (`backup`, `transfer`, route của kernel `builtin`/`module_catalog`/`user_flags`,
-            `Migrator`): trước hết cho `Modules` nhận module nội bộ từ ngoài, rồi chuyển
+      - [x] Phần còn bị chính kernel gọi (`backup`, `transfer`, route của kernel `builtin`/`module_catalog`/`user_flags`,
+            `Migrator`): hạng nội bộ `autoxide_kernel::host::…` (feature `host`, chỉ host bật), binary dùng
+            `autoxide_host::{backup, transfer, migration}`, gate `host-tier`; code giữ ở kernel vì phần đa khách gọi nó,
+            `Migrator` ổn định vì module dùng, `builtin`/`module_catalog`/`user_flags` vốn `pub(crate)` (xem `DECISIONS.md`)
+      - [ ] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
+            `MigrationReport`, `UpgradeRun`, `DatabaseRegistry` phần vận hành…) và `migration::MigrationLock`
+            (`Placements` nhận nó): sang `autoxide_kernel::host` (binary qua `autoxide_host`) hay `unstable`; module
+            không dùng
 
 ### G2 — Không để thư viện níu chân
 
@@ -231,8 +237,8 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       `CLAUDE_CODE_OAUTH_TOKEN`, không chạy cho PR từ fork, hết hạn mức thì "bỏ qua"), gỡ đường gọi API cũ cùng đợt
 - [x] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript (`sdk/python`, `cargo xtask sdk`; job
       `sdk-python`; wheel đính kèm bản phát hành)
-- [ ] Đăng SDK Python lên PyPI: tạo dự án `autoxide-sdk` trên PyPI, bật Trusted Publishing (OIDC, không secret) cho
-      workflow `Release`, thêm bước `uv publish` sau bước dựng wheel (chủ dự án: tạo dự án và cấu hình trên PyPI)
+- [x] Đăng SDK Python lên PyPI: job `pypi` trong `release.yml` (Trusted Publishing, pending publisher đã tạo 03/12;
+      60b266d3) — chạy thật ở bản phát hành kế
 
 ### G5 — Mở rộng không cần Rust — **sau 1.0** (chủ dự án quyết)
 
@@ -329,8 +335,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đang chạy (ai, mail, SMS, lưu trữ); sổ xử lý gộp tự động; `doctor` cảnh báo bên nhận ngoài Việt Nam
 - [ ] LG-8 code (**sau 1.0**, cùng module sàn): phát `TaxWithheld` khi chi trả cho hộ kinh doanh, lập
       `withholding_certificate`, dữ liệu tờ khai khấu trừ thay
-- [ ] LG-1b: khi có văn bản gốc NĐ 248/2026 — thêm mục kiểm mới (tiêu chí xếp hạng, quy tắc điểm thưởng, báo cáo
-      định kỳ), xác nhận cơ quan tiếp nhận / online.gov.vn và hạn chuyển tiếp
+- [x] LG-1b: `moit.checklist.*` bản 3 (từ 01/7/2026): tiêu chí xếp hạng (Đ11), điểm thưởng (Đ10.3), báo cáo năm
+      15/02 và báo cáo tháng sàn lớn (Đ22), hạn chuyển tiếp 30/6/2027 (Đ53), cơ quan tiếp nhận; nhãn "Do AI rà"
+      (39795324)
+  - [ ] Đối chiếu bản công báo NĐ 248/2026 (Đ10, 11, 22, 53, mẫu logo) — nguồn hiện là bản đăng lại
+  - [ ] "Nền tảng số lớn" chưa tự xác định được (mục tay); nhắc hạn báo cáo 15/02 tự động — sau 1.0 nếu chủ dự án muốn
 
 ### G13 — Phát hành 1.0 (chủ dự án duyệt ngày 26/11/2026)
 
@@ -338,9 +347,16 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đánh dấu không dùng nữa (legacy, deprecated, baseline tạm trong `xtask/`, cầu nối); rút gọn `docs/DECISIONS.md`, tài
       liệu, lộ trình; lịch sử phát triển (`CHANGELOG.md` 0.x, `docs/roadmap/done.md`, `docs/research/`, báo cáo rà / dùng
       thử) chỉ giữ bản tóm lược cho người dùng
-- [ ] Phát hành gói từ `release.yml`: npm `@autoxide/sdk`, crates.io (`autoxide-cli` và crate công khai), PyPI
-      `autoxide-sdk` — Trusted Publishing (OIDC) nếu được, không thì token trong GitHub secret; chủ dự án đã có tài khoản
-      npm, crates.io, PyPI (03/12)
+- [x] Phát hành gói từ `release.yml`: job `npm` / `pypi` / `crates-io` sau `publish`, chỉ trên tag `v*`; OIDC, token
+      `NPM_TOKEN` / `CARGO_REGISTRY_TOKEN` dự phòng; 44 crate (`docs/RELEASING.md` "Đăng gói"; 60b266d3)
+  - [ ] Chủ dự án: ~~tạo environment `npm`, `crates-io`; giới hạn tag `v*` cho cả ba~~ (xong 03/12); tạo org `autoxide` trên npm; xác nhận
+        email crates.io (nên xin nâng giới hạn crate mới); sau bản đầu gắn Trusted Publisher rồi xoá hai secret token
+  - [ ] Sửa tài liệu cài đặt theo gói đã đăng: README `sdk/typescript`, `sdk/python` (còn ghi chưa có trên npm/PyPI),
+        README / GETTING-STARTED / writing-a-module / `examples/external-module` (đang cài bằng URL / git tag),
+        `crates/cli/src/scaffold.rs` (nguồn core theo crates.io); `ci.yml` còn trỏ mục cũ "Đăng lên crates.io"
+  - [ ] Đăng gói lần đầu ở bản 1.0 (chủ dự án): công tắc biến repo `PUBLISH_PACKAGES` (mặc định tắt). ~1 tuần trước
+        1.0 điều phối nhắc chủ dự án: gửi email help@crates.io xin nâng giới hạn crate mới (thư mẫu đã soạn 03/12),
+        kiểm token npm / crates.io, đặt `PUBLISH_PACKAGES=true`
 
 - [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
@@ -382,14 +398,17 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
   - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
         bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
+    - Hướng dẫn đã nêu con số ~30 phút debug / 4 lõi và cách giữ cache (57bb8e3d); còn: đo lại trên máy rảnh cho G9, thử
+      bản release và `sccache`
   - [x] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt, — #593
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`
   - [x] UT-9: tài liệu rate limit khớp hành vi (120/phút/key, thông báo nói key, key đã thu hồi ra 401); bỏ ID quyết định
         nội bộ khỏi dữ liệu công khai của `promotions`; sửa `sandbox.md` (số hoá đơn) và README của SDK (import,
         header tenant) — `api-keys.md`, `errors.md`, README SDK TypeScript; `sandbox.md` và `promotions` đã đúng từ trước
-    - [ ] Test e2e: key đã thu hồi trả 401 khi địa chỉ chưa chạm giới hạn (giới hạn theo địa chỉ chạy trước xác thực,
-          nên địa chỉ đã vượt nhận 429); ví dụ `fetch` gắn `Autoxide-Tenant` trong README SDK chưa qua `tsc`
+    - [x] Test e2e: key đã thu hồi trả 401 khi địa chỉ chưa chạm giới hạn (giới hạn theo địa chỉ chạy trước xác thực,
+          nên địa chỉ đã vượt nhận 429); ví dụ `fetch` gắn `Autoxide-Tenant` trong README SDK chưa qua `tsc` — 57bb8e3d
+          (`e2e/revoked_key.rs`, `sdk/typescript/examples/tenant-header.ts`)
 - [ ] Mô hình mối đe doạ của core (`docs/THREAT_MODEL.md`, EN + VI) làm đầu vào cho đợt kiểm thử bên ngoài; mã hoá ở mức
       trường cho dữ liệu cá nhân nhạy cảm (khoá quản lý được, xoay khoá); nhật ký kiểm toán khó sửa lén (chuỗi băm hay tương
       đương)
@@ -416,7 +435,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
 
-- [ ] G4 còn lại: đăng SDK Python lên PyPI (chủ dự án tạo dự án trên PyPI trước); chạy bộ eval agent với mô hình thật
+- [ ] G4 còn lại: ~~đăng SDK Python lên PyPI~~ (xong, job `pypi`); chạy bộ eval agent với mô hình thật
       (chủ dự án thêm secret). Đã xong: người duyệt phải phủ phạm vi của agent, `approve` gắn duyệt, `mcp-approval`
       đối chiếu tool ↔ endpoint, 5 tool trả kiểu có schema, chống prompt injection, `Problem.type` URI,
       `Idempotency-Key` bắt buộc, khung eval agent
@@ -537,9 +556,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         trong `.cargo/config.toml`, chữa cả `LIMIT ?`; ghi tài liệu cho người build binary riêng) hoặc vá sqlx + báo lỗi
         lên sqlx; test chạy lại cùng câu với tham số khác nhau. Không chạm bảo mật. Bác: guard SQL của khách (#624), đọc lại
         settings; chuỗi xác thực chỉ ~7%, middleware `from_fn` ~0,2 ms
-  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: ô tìm của module trên bảng lớn (`support` tickets, `forms`
-        submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`; chữ phổ biến tốn thêm ~1 ms cho câu
-        lấy mẫu chọn đường (`search/text_index.rs`) — đo lại trên dữ liệu thật
+  - [x] Đo ô tìm của module (`support` tickets, `LIKE` vs `SearchIndex`): **không chuyển sang `SearchIndex`** — phá hợp
+        đồng (phạm vi "của mình" thành "đúng nút" lộ phiếu, thứ tự theo hạng, bộ lọc không phải phép bằng, chỉ mục cập nhật
+        sau commit), cỡ vài nghìn dòng quét hết chỉ 1,6–2,1 ms (`docs/BENCHMARKS.md`, 9fb7538b)
+  - [ ] Khi khách thật vượt ~50k dòng một bảng: kernel mở `TextIndex` cho cột `fold` trên chính bảng của module (trigram
+        Postgres / FTS5 SQLite), ô tìm module dùng nó — không phải `SearchIndex`
+  - [ ] SQLite 50k dòng một khách: ô tìm phiếu tốn 19–37 ms mọi câu, chữ phổ biến (37 ms) chậm hơn quét hết (19 ms) —
+        xem `EXPLAIN QUERY PLAN` của `page` + `contains_verbatim`, sửa nếu có chỗ rẻ (bài đo `bench_search.rs` có sẵn)
   - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
         nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
         từ chối (413, 404, `%00`) giờ cũng trừ vào giới hạn API key (chặt hơn trước, vô hại)
@@ -567,8 +590,8 @@ Xong cả giai đoạn (33–37, 40): xem [`roadmap/done.md`](roadmap/done.md).
 Thứ cộng đồng cần là lý do để tin và đường để đóng góp. Không dựng module mới trước bản 1.0, trừ bộ nối nhà cung cấp
 thật (P7).
 
-- [ ] P5 — Đăng gói: SDK TypeScript lên npm, kernel và testkit lên crates.io, tự động lúc phát hành — **ghi nợ, làm
-      sau**; cần tài khoản npm và crates.io của chủ dự án
+- [x] P5 — Đăng gói: SDK TypeScript lên npm, các crate lên crates.io, tự động lúc phát hành (G13 "Phát hành gói",
+      60b266d3)
 - [ ] P7 — Bộ nối nhà cung cấp thật ở Việt Nam, mỗi bộ nối một module nhỏ sau trait của core,
       viết theo tài liệu công khai trước, hạng thử nghiệm cho tới khi chạy thử bằng tài khoản thật:
   - [x] Nền chung: tài khoản nhà cung cấp theo từng khách, khách tự cấu hình qua API (mã hoá, không trả lại secret),
@@ -1069,7 +1092,7 @@ Thứ tự ưu tiên chủ dự án đồng ý; mỗi mục khi làm thì ghi qu
 - [ ] `/kernel/find`, `/kernel/work` bỏ nguồn chậm khi máy bận: đo lại hạn mỗi nguồn và để client hiện rõ phần thiếu
 - [ ] Tách kernel (nút thắt build: sửa kernel phải build lại gần hết)
 - [ ] Phát hành thường hơn (1–2 tuần) cho CHANGELOG mỗi bản gọn (phát hành nay tự chạy khi merge PR phát hành); cài `cargo-semver-checks` cho bước phát hành — **chuyển thành P4 của bước 70** (xong)
-- [ ] Đăng SDK TypeScript lên npm (chờ tài khoản của chủ dự án) — **chuyển thành P5 của bước 70**
+- [x] Đăng SDK TypeScript lên npm — **chuyển thành P5 của bước 70** (xong)
 - [ ] Quét gitleaks định kỳ MỌI nhánh bằng một job riêng không chặn PR (nhánh chưa có PR không được quét)
 - [ ] Nợ nhỏ: tách các file `.rs` trên 800 dòng (đang làm); ~~`chrono` không còn bảo trì~~ — đã thay bằng `jiff`
 

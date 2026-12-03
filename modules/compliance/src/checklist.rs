@@ -3,7 +3,7 @@
 //! Danh sách kiểm là DỮ LIỆU: bản quy tắc `moit.checklist.<sales|platform>` hiệu lực hôm nay. Mỗi mục
 //! có `check.type` thuộc tập cố định trong code: `profile_field`, `page`, `document`, `kyc`, `policy`,
 //! `fact`, `manual`. Kết quả mỗi mục: `met`, `missing`, `unknown` (chưa trả lời được, vd chưa module
-//! nào khai "fact") hay `manual` (người tự kiểm).
+//! nào khai "fact") hay `manual` (người tự kiểm; mục có thể mang `hint` riêng trong dữ liệu).
 //!
 //! Bộ hồ sơ (`dossier`) điền từ dữ liệu thật: tờ khai, nháp đề án và quy chế (sàn) dạng Markdown, dựng
 //! bằng bộ dựng mẫu của kernel. Mọi thứ là bản nháp cần người có chuyên môn pháp lý duyệt;
@@ -430,7 +430,15 @@ impl ComplianceService {
                         },
                     }
                 }
-                _ => ("manual", Some("Check this yourself before submitting.".to_owned())),
+                // Mục người tự kiểm: gợi ý lấy từ dữ liệu (`hint`, tiếng Anh như các gợi ý khác) khi
+                // quy tắc có ghi — vd hạn báo cáo năm, hạn chuyển tiếp; không có thì câu mặc định.
+                _ => ("manual", Some(
+                    item["hint"]
+                        .as_str()
+                        .filter(|hint| !hint.trim().is_empty())
+                        .unwrap_or("Check this yourself before submitting.")
+                        .to_owned(),
+                )),
             };
             items.push(ChecklistItem {
                 key: item["key"].as_str().unwrap_or_default().to_owned(),

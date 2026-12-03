@@ -29,9 +29,12 @@ pub(crate) use contracts::{
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::sync;
 pub use data::{
-    backup, database, db, migration, numbering, pagination, reference, search, tenancy, transfer,
-    upload, version,
+    database, db, migration, numbering, pagination, reference, search, tenancy, upload, version,
 };
+// Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (dời / tách / xuất khách) nên code ở đây,
+// nhưng chỉ binary dùng — bên ngoài đi qua `autoxide_kernel::host::…` khi bật feature `host` (chỉ `autoxide-host`
+// bật). Tắt feature thì phần chỉ binary gọi thành "không ai gọi": `allow` là vì thế, không phải mã chết.
+pub(crate) use data::{backup, transfer};
 // Khoá dòng và cộng trừ có điều kiện trên câu SeaORM: chỉ kernel dùng (module dùng `Update::adjust`, `for_update`,
 // `Tx::lock_key` của `db`). Test của kernel (crate ngoài) gọi được khi bật feature `testing`.
 #[cfg(feature = "testing")]
@@ -54,6 +57,8 @@ pub use values::{csv, decimal, email, money, phone, public_url, slug, template, 
 pub mod config;
 pub mod error;
 pub mod event;
+#[cfg(feature = "host")]
+pub mod host;
 pub mod http;
 pub mod i18n;
 pub mod job;
