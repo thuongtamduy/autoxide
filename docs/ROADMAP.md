@@ -265,11 +265,19 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
       `telemetry::trace_context_migration` ở mọi module)
-- [ ] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
+- [x] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
       định, schema sinh ra và kiểm khớp code trong gate như `openapi.json`); rồi kernel + một module mẫu (`notes`), rồi
-      các module còn lại theo cụm; test cả SQLite và Postgres
+      các module còn lại theo cụm; test cả SQLite và Postgres — xong (7c18881e): `POST /api/v1/graphql`, schema chiếu từ
+      OpenAPI nên mọi module có sẵn, field chạy handler REST (permission, khách, idempotency, rate limit từng field),
+      `Manifest::graphql` cho quan hệ, `docs/schema.graphql` qua `regen`; kiểm độc lập 4 vòng, không còn mục mở
+  - [ ] Lô ghi đồng bộ `/api/v1/kernel/sync/batch` (`sync_router`): không có timeout bên trong lớp idempotency → hết giờ
+        giữa chừng có thể chạy lệnh ghi hai lần khi gửi lại; dùng lại `field_deadline` của `http/graphql.rs` (lỗi có sẵn,
+        kiểm độc lập G7 nêu; chạm idempotency — kiểm độc lập)
+  - [ ] Tách `crates/kernel/src/http/mod.rs` (~899 dòng, >800) theo trách nhiệm
+  - [ ] Lỗi riêng của GraphQL (`graphql_invalid_query`, `too_deep`…) chưa qua lớp dịch (chỉ tiếng Anh)
+  - [ ] **(Sau 1.0)** Module khai quan hệ `Manifest::graphql` (bắt đầu từ `notes`); quan hệ `one` chỉ đọc trang đầu
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
