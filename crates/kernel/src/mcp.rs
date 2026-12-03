@@ -634,18 +634,17 @@ mod tests {
     /// permission but an old authentication it gives `step_up_required`.
     #[test]
     fn tool_nhay_cam_doi_xac_nhan_lai_nhu_rest() {
-        let stale = StepUp {
-            authenticated_at: Some(
-                crate::time::Timestamp::now() - jiff::SignedDuration::from_hours(2),
-            ),
-            window: crate::time::Duration::from_mins(10),
-        };
+        let window = crate::time::Duration::from_mins(10);
+        let stale = StepUp::new(
+            Some(crate::time::Timestamp::now() - jiff::SignedDuration::from_hours(2)),
+            window,
+        );
         let person = Principal::new(uuid::Uuid::nil(), ["demo.drop".to_owned()]);
         let tool = tool();
-        assert!(tool.allows(&person.clone().with_step_up(stale)));
+        assert!(tool.allows(&person.clone().with_step_up(stale.clone())));
         let error = tool.authorize(&person.clone().with_step_up(stale)).unwrap_err();
         assert_eq!(error.code(), "step_up_required");
-        let fresh = StepUp { authenticated_at: Some(crate::time::Timestamp::now()), ..stale };
+        let fresh = StepUp::new(Some(crate::time::Timestamp::now()), window);
         tool.authorize(&person.clone().with_step_up(fresh)).unwrap();
         // Không gắn step-up (API key, job): như trước.
         tool.authorize(&person).unwrap();

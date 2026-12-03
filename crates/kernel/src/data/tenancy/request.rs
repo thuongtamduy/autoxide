@@ -42,6 +42,8 @@ pub(crate) const OPERATE: &str = "kernel.tenants.operate";
 pub struct TenantHint {
     host: Option<String>,
     tenant: Option<String>,
+    /// Address of the caller (behind trusted proxies, the forwarded one); `None` outside HTTP.
+    client: Option<std::net::IpAddr>,
 }
 
 impl TenantHint {
@@ -57,7 +59,20 @@ impl TenantHint {
             tenant: tenant
                 .map(|tenant| tenant.trim().to_owned())
                 .filter(|tenant| !tenant.is_empty()),
+            client: None,
         }
+    }
+
+    /// The same hint, from the caller's address `client` (conditions by network on a role, step 54 P5).
+    #[must_use]
+    pub fn with_client(mut self, client: Option<std::net::IpAddr>) -> Self {
+        self.client = client;
+        self
+    }
+
+    /// Address of the caller; `None` when unknown (not over HTTP).
+    pub fn client(&self) -> Option<std::net::IpAddr> {
+        self.client
     }
 
     /// A hint from the request's `Host` and `Autoxide-Tenant` headers.
@@ -71,13 +86,15 @@ impl TenantHint {
     /// The request's hint: the domain a trusted proxy forwards (`X-Forwarded-Host`, layer
     /// `client::attach`) or the `Host` header, and the `Autoxide-Tenant` header.
     pub(crate) fn of_request(headers: &HeaderMap, extensions: &Extensions) -> Self {
-        match extensions.get::<crate::http::ForwardedHost>() {
+        let client = extensions.get::<crate::http::ClientIp>().and_then(|ip| ip.0);
+        let hint = match extensions.get::<crate::http::ForwardedHost>() {
             Some(forwarded) => {
                 let tenant = headers.get(&TENANT_HEADER).and_then(|value| value.to_str().ok());
                 TenantHint::new(Some(forwarded.0.clone()), tenant.map(str::to_owned))
             }
             None => TenantHint::from_headers(headers),
-        }
+        };
+        hint.with_client(client)
     }
 
     /// Domain (lowercase, no port, no trailing dot).
@@ -204,7 +221,7 @@ async fn check(
             return Ok(principal);
         }
         // Đường vào do module xác thực quyết (uỷ quyền, hỗ trợ — bước 34).
-        if let Some(entered) = authenticator.enter(&principal, &target).await? {
+        if let Some(entered) = authenticator.enter(&principal, &target, hint).await? {
             tracing::info!(
                 user_id = %principal.user_id(),
                 tenant_id = %target.id(),

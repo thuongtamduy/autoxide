@@ -19,6 +19,7 @@ use uuid::Uuid;
 use super::HttpState;
 use super::roles::RoleResponse;
 use crate::permissions::{ROLES_MANAGE, USERS_READ};
+use crate::role::conditions::Conditions;
 use crate::role::{Membership, MembershipFilter, MembershipRow};
 
 pub(super) fn routes() -> Routes<Arc<HttpState>> {
@@ -47,6 +48,8 @@ pub(crate) struct MembershipResponse {
     /// The roles there, sorted by name. A role grants each permission at its scope from this
     /// unit (`unit`: this unit, `subtree`: this unit and the units below it).
     roles: Vec<RoleResponse>,
+    /// When the roles here take effect (IP ranges, working hours); `null`: always.
+    conditions: Option<Conditions>,
 }
 
 impl From<Membership> for MembershipResponse {
@@ -56,6 +59,7 @@ impl From<Membership> for MembershipResponse {
             org_name: None,
             org_unit_type: None,
             roles: membership.roles.into_iter().map(RoleResponse::from).collect(),
+            conditions: membership.conditions,
         }
     }
 }
@@ -98,6 +102,11 @@ pub(crate) struct MembershipRequest {
     org_id: Uuid,
     /// Ids of the roles in this unit.
     role_ids: Vec<Uuid>,
+    /// When the roles here take effect: only from some IP ranges and / or during working hours,
+    /// checked on every request. Leave out (or `null`) for always. Banned permissions of the roles
+    /// always apply.
+    #[serde(default)]
+    conditions: Option<Conditions>,
 }
 
 /// Every unit a user should work in, with the roles there.
@@ -204,10 +213,10 @@ async fn get_user_memberships(
     responses(
         (status = 200, description = "The user's memberships after the change.", body = Data<Vec<MembershipResponse>>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it).", body = Problem),
+        (status = 403, description = "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "The change would leave no active admin; code `auth.last_admin`.", body = Problem),
-        (status = 422, description = "A unit or role is unknown, outside your scope, or listed twice; see `errors`. Checked before the 403 for a role beyond you.", body = Problem),
+        (status = 422, description = "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you.", body = Problem),
     )
 )]
 async fn replace_user_memberships(
@@ -218,9 +227,12 @@ async fn replace_user_memberships(
     ValidJson(input): ValidJson<MembershipsRequest>,
 ) -> Result<Data<Vec<MembershipResponse>>, Error> {
     principal.require(&ROLES_MANAGE)?;
-    let wanted =
-        input.memberships.into_iter().map(|entry| (entry.org_id, entry.role_ids)).collect();
-    let list = state.roles.set_memberships(&tenant, &principal, id, wanted).await?;
+    let wanted = input
+        .memberships
+        .into_iter()
+        .map(|entry| (entry.org_id, entry.role_ids, entry.conditions.unwrap_or_default()))
+        .collect();
+    let list = state.roles.set_conditional_memberships(&tenant, &principal, id, wanted).await?;
     memberships(&state, &tenant, list).await
 }
 

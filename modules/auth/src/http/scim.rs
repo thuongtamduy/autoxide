@@ -194,8 +194,13 @@ pub(super) fn created(result: Result<Value, ScimError>) -> Reply {
 }
 
 /// Xác thực token SCIM của request.
-pub(super) async fn caller(state: &HttpState, headers: &Headers) -> Result<ScimCaller, ScimError> {
-    state.scim.authenticate(headers.get("authorization")).await
+pub(super) async fn caller(
+    state: &HttpState,
+    headers: &Headers,
+    client: &autoxide_kernel::http::ClientInfo,
+) -> Result<ScimCaller, ScimError> {
+    let facts = crate::role::conditions::RequestFacts::new(client.ip);
+    state.scim.authenticate(headers.get("authorization"), facts).await
 }
 
 /// Thân JSON của request (`application/scim+json` hay `application/json`).
@@ -228,10 +233,11 @@ pub(super) fn json_body(body: &[u8]) -> Result<Value, ScimError> {
 async fn scim_list_users(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Query(query): Query<ScimListQuery>,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         let (start, count) = query.page();
         let mut list =
             state.scim.list_users(&caller, query.filter.as_deref(), start, count).await?;
@@ -272,10 +278,11 @@ async fn scim_list_users(
 async fn scim_create_user(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     body: Body,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.create_user(&caller, &json_body(&body.0)?).await
     };
     created(result.await)
@@ -300,10 +307,11 @@ async fn scim_create_user(
 async fn scim_get_user(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Path(id): Path<String>,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.get_user(&caller, &id).await
     };
     respond(200, result.await)
@@ -334,11 +342,12 @@ async fn scim_get_user(
 async fn scim_replace_user(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Path(id): Path<String>,
     body: Body,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.replace_user(&caller, &id, &json_body(&body.0)?).await
     };
     respond(200, result.await)
@@ -370,11 +379,12 @@ async fn scim_replace_user(
 async fn scim_patch_user(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Path(id): Path<String>,
     body: Body,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.patch_user(&caller, &id, &json_body(&body.0)?).await
     };
     respond(200, result.await)
@@ -404,10 +414,11 @@ async fn scim_patch_user(
 async fn scim_delete_user(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Path(id): Path<String>,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.delete_user(&caller, &id).await
     };
     match result.await {

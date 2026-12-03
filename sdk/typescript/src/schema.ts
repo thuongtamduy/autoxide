@@ -4661,6 +4661,29 @@ export type ComplianceWebsiteStatusRequest = {
   status: string;
 };
 
+/**
+ * When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+ * Banned permissions of the roles (`effect = deny`) always apply.
+ */
+export type Conditions = {
+  /** Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address. */
+  allowed_ips?: string[];
+  /** Only during these working hours. */
+  hours?: {
+    /** Days of the week, `1` = Monday … `7` = Sunday (ISO 8601). */
+    days: number[];
+    /** Start, `HH:MM`, inclusive. */
+    from: string;
+    /** IANA time zone the hours are in. */
+    time_zone: string;
+    /**
+     * End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+     * not supported).
+     */
+    to: string;
+  } | null;
+};
+
 /** The token of a confirmation link. */
 export type ConfirmBody = {
   /**
@@ -14525,6 +14548,7 @@ export type Data_Vec_LedgerExchangeRate = {
 /** Envelope of a single result. */
 export type Data_Vec_MembershipResponse = {
   data: {
+    conditions?: Conditions | null;
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -18070,6 +18094,7 @@ export type MemberCountResponse = {
 
 /** The roles to give in one unit. */
 export type MembershipRequest = {
+  conditions?: Conditions | null;
   /** The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root. */
   org_id: string;
   /** Ids of the roles in this unit. */
@@ -18078,6 +18103,7 @@ export type MembershipRequest = {
 
 /** The roles a user has in one organization unit. */
 export type MembershipResponse = {
+  conditions?: Conditions | null;
   /** The unit; the root unit has the id of the tenant. */
   org_id: string;
   /**
@@ -24128,6 +24154,7 @@ export type Page_MemberCountResponse = {
 export type Page_MembershipResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    conditions?: Conditions | null;
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**

@@ -30,4 +30,6 @@ pub(crate) struct RefreshTokenRow {
     pub country: Option<String>,
     /// Lần đăng nhập hay xác nhận lại gần nhất của phiên (bước 54 P5); `None`: lúc phiên bắt đầu.
     pub authenticated_at: Option<Timestamp>,
+    /// Lần xác thực đó có yếu tố thứ hai hay passkey (`mfa`) hay không (`pwd`, `None`) — `acr` của RFC 9470.
+    pub authenticated_acr: Option<String>,
 }

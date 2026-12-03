@@ -39,7 +39,7 @@ mod stopped;
 pub use authenticator::Authenticator;
 pub use decision::Decision;
 pub use oauth::{AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows};
-pub use step_up::StepUp;
+pub use step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
 
 use crate::error::Error;
 use crate::module::is_identifier;

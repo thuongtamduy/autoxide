@@ -1,6 +1,7 @@
 //! Role: một nhóm permission đặt tên, gán cho người dùng. Người dùng có hợp các
 //! permission của mọi role của mình.
 
+pub(crate) mod conditions;
 pub(crate) mod entity;
 mod service;
 
@@ -11,5 +12,5 @@ pub(crate) use service::{
     forget_scim_grants, grant_admin, grant_problems, grantable, has_membership,
     has_second_factor_condition, holds_any_role, holds_mfa_role, last_admin, member_reference,
     passkey_required, passkey_required_error, refuse_grants, require_grantable, role_by_name,
-    role_grants, roles_blocked_by_mfa, root_roles,
+    role_grants, roles_blocked_by_mfa,
 };
