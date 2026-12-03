@@ -191,8 +191,8 @@ async fn list_shares(
         (status = 200, description = "Already shared with this subject and relation; the expiry is updated.", body = Data<Share>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "You lack the kind's manage permission (`permission_denied`) or a permission of the relation on this record (`kernel.share_escalation`).", body = Problem),
-        (status = 404, description = "The kind cannot be shared, or there is no such record for you. Codes `kernel.share_kind_unknown`, `kernel.share_object_not_found`.", body = Problem),
-        (status = 422, description = "`subject_kind`, `subject_id`, `relation` or `expires_at` is invalid; see `errors`.", body = Problem),
+        (status = 404, description = "There is no such record for you. Code `kernel.share_object_not_found`.", body = Problem),
+        (status = 422, description = "`object_kind` (code `kind_unknown`: the kind cannot be shared), `subject_kind`, `subject_id`, `relation` or `expires_at` is invalid; see `errors`.", body = Problem),
     )
 )]
 async fn create_share(
@@ -352,6 +352,7 @@ pub(crate) fn tools(shares: Shares) -> Vec<crate::mcp::Tool> {
             },
         )
         .for_any_signed_in()
-        .destructive(),
+        .destructive()
+        .requires_approval_for_agent(),
     ]
 }

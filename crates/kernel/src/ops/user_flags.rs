@@ -539,6 +539,7 @@ mod tests {
             adopt_tenancy(),
             Box::new(crate::ops::views::CreateSavedViews),
             Box::new(crate::ops::pins::CreatePins),
+            Box::new(crate::ops::shares::CreateShares),
         ];
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()

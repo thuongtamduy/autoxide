@@ -387,6 +387,12 @@ async fn key_chi_ban_ghi_dong_o_moi_duong_khac() {
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         let (status, _) = call(&app, "GET", &format!("/notes/{note}"), "key", None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        // Luồng thay đổi cho app ngoại tuyến không xét chia sẻ: key không nhận ghi chú nào (kể cả ID).
+        let (status, changes) = call(&app, "GET", "/notes/changes", "key", None).await;
+        assert_eq!(status, StatusCode::OK, "{changes}");
+        assert_eq!(changes["data"].as_array().unwrap().len(), 0, "{changes}");
+        let (_, own) = call(&app, "GET", "/notes/changes", "north", None).await;
+        assert_eq!(own["data"].as_array().unwrap().len(), 1, "{own}");
 
         // Luật tự động hoá lưu bằng key: quyền lúc chạy dựng lại từ chủ key, giới hạn bởi bản chụp — rào vẫn còn.
         let tenant = app.default_tenant();

@@ -410,7 +410,11 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   permission của loại chia sẻ được, mọi đường không xét chia sẻ (`check`, `scope`, `require_at`…) từ chối key đó (nên key
   không tạo bản ghi mới của loại đó), và quyền dựng lại từ bản chụp (`bounded_by`, luật tự động hoá) giữ rào. Thiếu dịch vụ
   chia sẻ thì từ chối key. Xoay vòng chép cờ và bản ghi (không còn bản ghi thì key mới không thấy gì); bản ghi của key cũ
-  hết hạn cùng key cũ. Đổi bản ghi = tạo key mới.
+  hết hạn cùng key cũ. Đổi bản ghi = tạo key mới. Đóng theo TÊN permission ở mọi đường (kể cả stream SSE, tìm kiếm của
+  kernel): permission của quan hệ còn gác thứ khác thì key đó mất luôn thứ đó — hướng an toàn. Module tự lọc bằng
+  `Principal::grants()` phải tự xét `has_record_fence` (hôm nay chưa module chia sẻ được nào làm vậy).
+- Luồng thay đổi cho app ngoại tuyến (`SyncLog`) không xét chia sẻ: người chỉ thấy bản ghi nhờ chia sẻ không nhận nó qua
+  sync (đóng, không lộ); key chỉ bản ghi đã chọn nhận rỗng.
 - Duyệt key: cài đặt khách `auth.api_keys.require_approval` (mặc định tắt) → key mới `pending`, dùng thì 401 `auth.api_key_pending` tới khi người có `auth.api_keys.approve` duyệt (`POST /all-api-keys/{id}/approve`, chỉ bằng phiên, không tool MCP); người giữ quyền duyệt tạo key thì active ngay; key xoay vòng giữ trạng thái key cũ; từ chối = `DELETE /all-api-keys/{id}`.
 - Rẽ nhánh theo `Principal::credential()` ở service: phiên thấy / thu hồi mọi key của mình; API key chỉ thấy / thu hồi chính nó; token OAuth không key nào; tạo / `rotate` chỉ phiên (khác → 403 `auth.api_key_cannot_create_keys`); id không được phép → 404 `auth.api_key_not_found`. `DELETE /all-api-keys/{id}` đòi `require_covers` chủ key, trừ chủ key gọi bằng phiên. `GET /me/passkeys` cần phiên.
 - Luật tự động hoá: tạo / sửa / bật chụp quyền người làm vào `run_as_limit` (API key thêm `run_as_api_key`); lúc chạy quyền = quyền hiện tại của `run_as` giao bản chụp theo cả phạm vi (`Principal::bounded_by`) — không bao giờ hơn lúc lưu. `auth.api_key_revoked` dừng luật mang key (`credential_revoked`); `auth.access_revoked` dừng luật có `run_as` đó (`owner_access_revoked`), mở khoá không tự bật lại; grant OAuth bị thu hồi dừng luật, chỉ hết hạn thì không. Luật rời `active` kết thúc mọi lần chạy dở (`automations.rule_not_active`); runner đọc lại luật qua kết nối ghi trước mỗi bước, đòi cùng `version`. `allowed_ips` không áp lúc chạy.

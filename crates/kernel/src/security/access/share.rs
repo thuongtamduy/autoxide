@@ -208,7 +208,7 @@ impl Principal {
 
     /// Whether `permission` is closed to the caller on the paths that ignore shares (an API key for selected
     /// records, and `permission` belongs to a shareable kind).
-    pub(super) fn fenced_out(&self, permission: &Permission) -> bool {
+    pub(crate) fn fenced_out(&self, permission: &Permission) -> bool {
         self.has_record_fence() && self.sharing.fenced.iter().any(|name| name == permission.name())
     }
 
@@ -327,6 +327,12 @@ impl Principal {
         T: crate::db::DbValue,
         U: crate::db::DbValue,
     {
+        // Câu con đọc chia sẻ của `tenant`, rào nút theo khách của người gọi: hai giá trị phải là một.
+        debug_assert_eq!(
+            tenant.id(),
+            self.tenant_id(),
+            "scope_on: the request's tenant is the caller's"
+        );
         let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
         self.fresh_for(permission)?;
         let relations = kind.relations_giving(permission);

@@ -213253,7 +213253,7 @@
                 }
               }
             },
-            "description": "The kind cannot be shared, or there is no such record for you. Codes `kernel.share_kind_unknown`, `kernel.share_object_not_found`."
+            "description": "There is no such record for you. Code `kernel.share_object_not_found`."
           },
           "422": {
             "content": {
@@ -213263,7 +213263,7 @@
                 }
               }
             },
-            "description": "`subject_kind`, `subject_id`, `relation` or `expires_at` is invalid; see `errors`."
+            "description": "`object_kind` (code `kind_unknown`: the kind cannot be shared), `subject_kind`, `subject_id`, `relation` or `expires_at` is invalid; see `errors`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
