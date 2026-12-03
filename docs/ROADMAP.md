@@ -346,7 +346,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       thử) chỉ giữ bản tóm lược cho người dùng
 - [x] Phát hành gói từ `release.yml`: job `npm` / `pypi` / `crates-io` sau `publish`, chỉ trên tag `v*`; OIDC, token
       `NPM_TOKEN` / `CARGO_REGISTRY_TOKEN` dự phòng; 44 crate (`docs/RELEASING.md` "Đăng gói"; 60b266d3)
-  - [ ] Chủ dự án: tạo environment `npm`, `crates-io`; giới hạn tag `v*` cho cả ba; tạo org `autoxide` trên npm; xác nhận
+  - [ ] Chủ dự án: ~~tạo environment `npm`, `crates-io`; giới hạn tag `v*` cho cả ba~~ (xong 03/12); tạo org `autoxide` trên npm; xác nhận
         email crates.io (nên xin nâng giới hạn crate mới); sau bản đầu gắn Trusted Publisher rồi xoá hai secret token
   - [ ] Sửa tài liệu cài đặt theo gói đã đăng: README `sdk/typescript`, `sdk/python` (còn ghi chưa có trên npm/PyPI),
         README / GETTING-STARTED / writing-a-module / `examples/external-module` (đang cài bằng URL / git tag),
