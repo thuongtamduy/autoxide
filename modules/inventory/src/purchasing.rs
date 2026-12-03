@@ -86,7 +86,10 @@ pub(crate) fn supplier_not_found(id: Uuid) -> Error {
 }
 
 /// Số tiền `currency` ghi được vào công nợ của nhà cung cấp `row` không: chỉ khi cùng tiền của nó (P17).
-pub(crate) fn check_supplier_currency(row: &supplier::Model, currency: Currency) -> Result<(), Error> {
+pub(crate) fn check_supplier_currency(
+    row: &supplier::Model,
+    currency: Currency,
+) -> Result<(), Error> {
     if row.currency == currency.code() {
         Ok(())
     } else {

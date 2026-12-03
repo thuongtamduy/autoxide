@@ -191,16 +191,21 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
         };
 
         // Đơn mua: tạo bằng USD bị từ chối; sửa đơn VND sang USD cũng vậy.
-        let order = |cost: &Value| json!({"org_id": a, "supplier_id": supplier,
-            "lines": [{"variant_id": tea, "quantity": 3, "unit_cost": cost}]});
-        let (status, problem) = call(&shop, "POST", "/purchase-orders", "boss", Some(order(&usd))).await;
+        let order = |cost: &Value| {
+            json!({"org_id": a, "supplier_id": supplier,
+            "lines": [{"variant_id": tea, "quantity": 3, "unit_cost": cost}]})
+        };
+        let (status, problem) =
+            call(&shop, "POST", "/purchase-orders", "boss", Some(order(&usd))).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         refused(&problem);
-        let (status, po) = call(&shop, "POST", "/purchase-orders", "boss", Some(order(&vnd(1_000)))).await;
+        let (status, po) =
+            call(&shop, "POST", "/purchase-orders", "boss", Some(order(&vnd(1_000)))).await;
         assert_eq!(status, StatusCode::CREATED, "{po}");
         let po = po["data"]["id"].as_str().unwrap().to_owned();
         let (status, problem) =
-            call(&shop, "PATCH", &format!("/purchase-orders/{po}"), "boss", Some(order(&usd))).await;
+            call(&shop, "PATCH", &format!("/purchase-orders/{po}"), "boss", Some(order(&usd)))
+                .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         refused(&problem);
         let (_, found) = call(&shop, "GET", &format!("/purchase-orders/{po}"), "boss", None).await;

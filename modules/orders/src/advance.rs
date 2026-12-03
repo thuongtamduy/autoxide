@@ -338,7 +338,11 @@ mod tests {
         assert_eq!(terms.retention(60_000, Currency::VND), 30_000);
         assert_eq!(terms.retention(100_000, Currency::VND), 40_000);
         assert_eq!(rate(3000).retention(100_000, Currency::VND), 0, "mặc định luôn hoàn đủ");
-        assert_eq!(terms.retention(100_000, Currency::USD), 0, "trần khác tiền của kế hoạch: hoàn đủ");
+        assert_eq!(
+            terms.retention(100_000, Currency::USD),
+            0,
+            "trần khác tiền của kế hoạch: hoàn đủ"
+        );
         let no_cap = Terms::parse(&json!({"rate_bp": 3000, "retention_bp": 5000})).unwrap();
         assert_eq!(no_cap.retention(100_000, Currency::USD), 50_000, "không có trần: theo tỉ lệ");
     }
