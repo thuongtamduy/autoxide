@@ -19,7 +19,7 @@ mod settings;
 mod shape;
 
 pub(crate) use execute::Caller;
-pub(crate) use limits::{classify_errors, expanded_size, nesting, root_fields};
+pub(crate) use limits::{classify_errors, expanded_size, localize, nesting, root_fields};
 pub(crate) use project::project;
 pub use relation::Relation;
 pub(crate) use settings::{GraphqlConfig, read_settings};

@@ -14,6 +14,8 @@ use axum::body::Body;
 use axum::extract::Request;
 use axum::http::{Extensions, HeaderMap, HeaderName, HeaderValue, Method, Version, header};
 use serde_json::Value as Json;
+
+use crate::error::{Error, ErrorKind};
 use tower::ServiceExt;
 
 use super::relation::Relation;
@@ -121,6 +123,8 @@ pub(crate) struct Caller {
     // Hạn chót của cả request GraphQL (theo timeout của request): field bắt đầu sau đó không chạy; field đang chạy bị
     // cắt bên trong lớp idempotency (`CallDeadline`) để kết quả "không rõ" được ghi lại như REST.
     deadline: tokio::time::Instant,
+    // Timeout của cả request, để nêu trong lỗi hết giờ.
+    limit: std::time::Duration,
     calls: AtomicUsize,
     permits: tokio::sync::Semaphore,
     output: AtomicUsize,
@@ -138,6 +142,7 @@ impl Caller {
         extensions: &Extensions,
         version: Version,
         deadline: tokio::time::Instant,
+        limit: std::time::Duration,
     ) -> Self {
         let mut own = HeaderMap::new();
         for (name, value) in headers {
@@ -165,6 +170,7 @@ impl Caller {
             version,
             batches: std::sync::Mutex::new(HashMap::new()),
             deadline,
+            limit,
             calls: AtomicUsize::new(0),
             permits: tokio::sync::Semaphore::new(MAX_CONCURRENT_CALLS),
             output: AtomicUsize::new(0),
@@ -177,10 +183,11 @@ impl Caller {
     pub(super) fn charge(&self, bytes: usize) -> Result<(), async_graphql::Error> {
         let used = self.output.fetch_add(bytes, Ordering::Relaxed).saturating_add(bytes);
         if used > MAX_OUTPUT_BYTES {
-            return Err(coded(
-                "The answer is too large; select fewer fields or ask for smaller pages.",
+            return Err(graphql_error(Error::new(
+                ErrorKind::PayloadTooLarge,
                 "graphql_response_too_large",
-            ));
+                "The answer is too large; select fewer fields or ask for smaller pages.",
+            )));
         }
         Ok(())
     }
@@ -199,19 +206,24 @@ pub(super) async fn call(
     args: &async_graphql::indexmap::IndexMap<Name, Value>,
 ) -> Result<Json, async_graphql::Error> {
     if caller.calls.fetch_add(1, Ordering::Relaxed) >= MAX_CALLS {
-        return Err(coded(
+        return Err(graphql_error(Error::new(
+            ErrorKind::BadRequest,
+            "graphql_too_many_calls",
             "This query makes too many REST calls (top-level fields and relation batches); split it into \
              several requests.",
-            "graphql_too_many_calls",
-        ));
+        )));
     }
     let mut request = rest_request(caller, operation, args)?;
     let _permit = caller.permits.acquire().await.map_err(|_| internal("permits closed"))?;
     if tokio::time::Instant::now() >= caller.deadline {
         // Hết giờ trước khi bắt đầu: chưa chạy gì, gọi lại an toàn.
-        return Err(coded(
-            "The request ran out of time before this field started; nothing was done. Send it again.",
-            "request_timeout",
+        return Err(graphql_error(
+            Error::unavailable(
+                "request_timeout",
+                "The request ran out of time ({seconds} seconds) before this field started; nothing was \
+                 done. Send it again.",
+            )
+            .with_param("seconds", caller.limit.as_secs()),
         ));
     }
     request.extensions_mut().insert(crate::http::CallDeadline(caller.deadline));
@@ -233,11 +245,12 @@ pub(super) async fn call(
         .map_err(|_| internal("the REST answer is too large for GraphQL"))?;
     let read = caller.bodies.fetch_add(bytes.len(), Ordering::Relaxed).saturating_add(bytes.len());
     if read > MAX_BODY_BYTES_TOTAL {
-        return Err(coded(
+        return Err(graphql_error(Error::new(
+            ErrorKind::PayloadTooLarge,
+            "graphql_response_too_large",
             "The REST answers behind this query are too large together; select fewer top-level fields or ask \
              for smaller pages.",
-            "graphql_response_too_large",
-        ));
+        )));
     }
     let json: Json = if bytes.is_empty() {
         Json::Null
@@ -420,35 +433,70 @@ fn problem(status: u16, body: &Json, retry_after: Option<u64>) -> async_graphql:
     })
 }
 
-fn invalid_argument(name: &str, problem: &str) -> async_graphql::Error {
-    async_graphql::Error::new(format!("The argument `{name}` {problem}.")).extend_with(
-        |_, extensions| {
-            extensions.set("code", "graphql_invalid_argument");
-        },
+fn invalid_argument(name: &str, problem: &'static str) -> async_graphql::Error {
+    graphql_error(
+        Error::new(
+            ErrorKind::Validation,
+            "graphql_invalid_argument",
+            "The argument `{name}` is invalid: it {problem}.",
+        )
+        .with_param("name", name)
+        .with_param("problem", problem),
     )
 }
 
 fn internal(message: &str) -> async_graphql::Error {
     tracing::warn!(reason = message, "GraphQL field failed");
-    async_graphql::Error::new("The server could not answer this field.").extend_with(
-        |_, extensions| {
-            extensions.set("code", "internal_error");
-            extensions.set("status", 500);
-        },
-    )
+    graphql_error(could_not_answer()).extend_with(|_, extensions| extensions.set("status", 500))
+}
+
+/// The error of a field the server failed to answer (the cause is only logged).
+pub(super) fn could_not_answer() -> Error {
+    Error::new(ErrorKind::Internal, "internal_error", "The server could not answer this field.")
+}
+
+/// Kinds of errors `async-graphql` reports itself (parsing, validation, limits).
+pub(super) enum LibraryError {
+    TooDeep,
+    TooComplex,
+    InvalidQuery,
+}
+
+// Lỗi thư viện báo, thành `Error` của kernel để dịch theo `code`. Ở file này (không ở `limits.rs`): luật `i18n` của
+// xtask đọc chuỗi mã ngay sau chỗ tạo lỗi, mà ký tự `'"'` trong bộ đếm ngoặc của `limits.rs` làm nó đọc lệch.
+pub(super) fn library_error(kind: LibraryError, detail: &str) -> Error {
+    match kind {
+        LibraryError::TooDeep => {
+            Error::new(ErrorKind::BadRequest, "graphql_too_deep", "The query is nested too deeply.")
+        }
+        LibraryError::TooComplex => {
+            Error::new(ErrorKind::BadRequest, "graphql_too_complex", "Query is too complex.")
+        }
+        LibraryError::InvalidQuery => Error::new(
+            ErrorKind::BadRequest,
+            "graphql_invalid_query",
+            "The query is invalid: {detail}",
+        )
+        .with_param("detail", detail),
+    }
+}
+
+/// A GraphQL error from a kernel [`Error`]: `extensions.code` is its `code`, the `Error` goes along as the
+/// source so the endpoint translates the message by `code` (`limits::localize`), like a REST problem.
+pub(super) fn graphql_error(error: Error) -> async_graphql::Error {
+    let code = error.code().to_owned();
+    let mut graphql = async_graphql::Error::new(error.message());
+    graphql.source = Some(Arc::new(error));
+    graphql.extend_with(|_, extensions| extensions.set("code", code))
 }
 
 // Như `text`, từ chối ký tự NUL như REST (lớp `refuse_nul_in_url`): tới database thì Postgres lỗi còn SQLite không.
 fn checked_text(value: &Value) -> Result<String, async_graphql::Error> {
     let text = text(value);
     if text.contains('\0') {
-        return Err(coded(&crate::http::nul_refused().message(), "invalid_character"));
+        return Err(graphql_error(crate::http::nul_refused()));
     }
     Ok(text)
-}
-
-fn coded(message: &str, code: &'static str) -> async_graphql::Error {
-    async_graphql::Error::new(message).extend_with(|_, extensions| extensions.set("code", code))
 }
 
 // Giá trị một đối số dạng chữ cho path / query / header.
@@ -598,11 +646,15 @@ async fn load(
             return Ok(items);
         }
     }
-    Err(async_graphql::Error::new(format!(
-        "Too many related records to load as `{}`; list them with `{}` instead.",
-        relation.field, relation.operation
+    Err(graphql_error(
+        Error::new(
+            ErrorKind::PayloadTooLarge,
+            "graphql_relation_too_large",
+            "Too many related records to load as `{field}`; list them with `{operation}` instead.",
+        )
+        .with_param("field", relation.field)
+        .with_param("operation", relation.operation),
     ))
-    .extend_with(|_, extensions| extensions.set("code", "graphql_relation_too_large")))
 }
 
 // Giá trị field quan hệ.

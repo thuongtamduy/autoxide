@@ -120,6 +120,7 @@ pub const GRAPHQL_PATH: &str = "/api/v1/graphql";
 pub(super) struct GraphqlState {
     pub(super) config: GraphqlConfig,
     pub(super) request_timeout: Duration,
+    pub(super) translations: Arc<crate::i18n::Translations>,
     pub(super) schema: OnceLock<async_graphql::dynamic::Schema>,
     pub(super) router: OnceLock<Router>,
 }
@@ -285,9 +286,19 @@ async fn graphql(
         return Err(Error::internal("the GraphQL schema is not built"));
     };
     // Trước khi parse: parser đệ quy theo độ lồng không giới hạn (tràn stack = cả tiến trình chết).
+    // Lỗi riêng của GraphQL dịch theo `code` như lỗi REST (lỗi trả bằng `Err` đi qua lớp ngôn ngữ của router).
+    let language = crate::i18n::Language::negotiate(
+        parts.headers.get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()),
+    );
+    let refuse =
+        |error: Error| refused(&state.translations.message(&error, language), error.code());
     let nesting_cap = state.config.max_depth.saturating_mul(2).saturating_add(16).max(64);
     if crate::graphql::nesting(&input.query) > nesting_cap {
-        return Ok(refused("The query nests brackets too deeply.", "graphql_too_deep"));
+        return Ok(refuse(Error::new(
+            ErrorKind::BadRequest,
+            "graphql_too_deep",
+            "The query nests brackets too deeply.",
+        )));
     }
     let mut request = async_graphql::Request::new(input.query);
     if let Some(name) = &input.operation_name {
@@ -301,19 +312,24 @@ async fn graphql(
         if root_fields(document, input.operation_name.as_deref())
             .is_some_and(|count| count > state.config.max_root_fields)
         {
-            return Ok(refused(
-                &format!(
-                    "The query selects more than {} top-level fields; split it into several requests.",
-                    state.config.max_root_fields
-                ),
-                "graphql_too_many_fields",
+            return Ok(refuse(
+                Error::new(
+                    ErrorKind::BadRequest,
+                    "graphql_too_many_fields",
+                    "The query selects more than {max} top-level fields; split it into several requests.",
+                )
+                .with_param("max", state.config.max_root_fields),
             ));
         }
         // Trước bước kiểm hợp lệ của `async-graphql`, vốn mở từng fragment và nổ lũy thừa với "fragment bomb".
         if crate::graphql::expanded_size(document, state.config.max_complexity)
             > state.config.max_complexity
         {
-            return Ok(refused("Query is too complex.", "graphql_too_complex"));
+            return Ok(refuse(Error::new(
+                ErrorKind::BadRequest,
+                "graphql_too_complex",
+                "Query is too complex.",
+            )));
         }
     }
     // Credential gửi kèm mà hỏng (hết hạn, bị thu hồi): trả 401 / 403 như REST ngay, để client làm mới token rồi gửi
@@ -330,9 +346,11 @@ async fn graphql(
         &parts.extensions,
         parts.version,
         deadline,
+        state.request_timeout,
     ));
     let mut response = schema.execute(request.data(caller)).await;
     classify_errors(&mut response.errors);
+    crate::graphql::localize(&mut response.errors, &state.translations, language);
     let errors: Vec<GraphqlError> = response
         .errors
         .into_iter()

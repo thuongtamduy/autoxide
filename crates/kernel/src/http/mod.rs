@@ -282,6 +282,7 @@ pub fn build(
     let graphql_state = Arc::new(graphql::GraphqlState {
         config: graphql_setup.config.clone(),
         request_timeout: config.request_timeout,
+        translations: Arc::new(extras.translations.clone()),
         schema: std::sync::OnceLock::new(),
         router: std::sync::OnceLock::new(),
     });
