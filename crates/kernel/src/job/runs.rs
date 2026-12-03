@@ -25,6 +25,7 @@ use crate::access::{Permission, Principal};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::migration::prelude::*;
+use crate::migration::{Alter, Plan};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 
@@ -622,55 +623,30 @@ impl MigrationTrait for CreateJobRuns {
 /// the cleanup job can find expired files.
 pub(crate) struct AddJobFiles;
 
-impl MigrationName for AddJobFiles {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddJobFiles {
+    fn name(&self) -> &'static str {
         "m0020_job_run_files"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddJobFiles {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // SQLite chỉ thêm một cột mỗi lệnh `ALTER TABLE`.
         for column in [
             schema::string_len_null("file_name", 200),
             schema::big_integer_null("file_size"),
             schema::timestamp_with_time_zone_null("file_expires_at"),
         ] {
-            manager
-                .alter_table(Table::alter().table(Alias::new(TABLE)).add_column(column).to_owned())
-                .await?;
+            plan.alter_table(Alter::table(TABLE).add_column(column));
         }
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_job_runs_file_sweep_idx")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("file_expires_at"))
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            crate::migration::Index::new("kernel_job_runs_file_sweep_idx")
+                .on(TABLE, ["file_expires_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_index(
-                Index::drop()
-                    .name("kernel_job_runs_file_sweep_idx")
-                    .table(Alias::new(TABLE))
-                    .to_owned(),
-            )
-            .await?;
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("kernel_job_runs_file_sweep_idx", TABLE);
         for column in ["file_expires_at", "file_size", "file_name"] {
-            manager
-                .alter_table(
-                    Table::alter()
-                        .table(Alias::new(TABLE))
-                        .drop_column(Alias::new(column))
-                        .to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table(TABLE).drop_column(column));
         }
-        Ok(())
     }
 }
