@@ -377,19 +377,23 @@ impl crate::migration::Migration for CreateSearchDocs {
 /// Migration adding the "contains" index of `fold_key` (tenant level, every data database).
 pub(crate) struct AddSearchTextIndex;
 
-impl MigrationName for AddSearchTextIndex {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddSearchTextIndex {
+    fn name(&self) -> &'static str {
         "k0004_search_text_index"
+    }
+
+    fn up(&self, plan: &mut crate::migration::Plan) {
+        text_index(db_backend(plan.backend())).create(plan, FOLD_TEXT);
+    }
+
+    fn down(&self, plan: &mut crate::migration::Plan) {
+        text_index(db_backend(plan.backend())).drop(plan, FOLD_TEXT);
     }
 }
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddSearchTextIndex {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        text_index(manager.get_database_backend()).create(manager, FOLD_TEXT).await
-    }
-
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        text_index(manager.get_database_backend()).drop(manager, FOLD_TEXT).await
+fn db_backend(backend: crate::config::DatabaseBackend) -> sea_orm::DbBackend {
+    match backend {
+        crate::config::DatabaseBackend::Sqlite => sea_orm::DbBackend::Sqlite,
+        crate::config::DatabaseBackend::Postgres => sea_orm::DbBackend::Postgres,
     }
 }
