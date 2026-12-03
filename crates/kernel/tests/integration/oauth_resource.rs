@@ -14,6 +14,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
 use autoxide_kernel::mcp::{NoInput, Tool};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
@@ -33,16 +34,15 @@ const NOTES_WRITE: Permission = Permission::new("notes.write", "Write notes.");
 struct Notes;
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "").permissions([NOTES_READ, NOTES_WRITE])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![NOTES_READ, NOTES_WRITE]
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        vec![
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.tools([
             Tool::new("list", "List notes.", |_: TenantContext, _: Principal, _: NoInput| async {
                 Ok(json!([]))
             })
@@ -54,7 +54,8 @@ impl Module for Notes {
                 |_: TenantContext, _: Principal, _: NoInput| async { Ok(json!({"written": true})) },
             )
             .requires(NOTES_WRITE),
-        ]
+        ])?;
+        Ok(())
     }
 }
 
@@ -132,7 +133,8 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
         .unwrap()
         .0;
     let database = Database::connect(&database).await.unwrap();
-    let modules = Modules::new(vec![Box::new(Notes)]).unwrap();
+    let mut modules = Modules::new(vec![Box::new(Notes)]).unwrap();
+    modules.start(&database).unwrap();
     let mut extras = http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())

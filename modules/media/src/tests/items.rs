@@ -765,9 +765,28 @@ async fn nguoi_ban_chi_thay_media_cua_minh() {
         let org = || OrgId::from_uuid(Uuid::now_v7());
         let (seller_a, seller_b) = (org(), org());
         let write = database.begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, seller_a, root, 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, seller_b, root, 8).await.unwrap();
+        let root =
+            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+                .await
+                .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            seller_a,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            seller_b,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
         let seller = |unit: OrgId| {
             Principal::with_grants(

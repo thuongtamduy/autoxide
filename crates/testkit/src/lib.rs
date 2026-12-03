@@ -156,6 +156,12 @@ impl From<DbErr> for TestDatabaseError {
     }
 }
 
+impl From<autoxide_kernel::error::Error> for TestDatabaseError {
+    fn from(error: autoxide_kernel::error::Error) -> Self {
+        TestDatabaseError(error.to_string())
+    }
+}
+
 impl From<std::io::Error> for TestDatabaseError {
     fn from(error: std::io::Error) -> Self {
         TestDatabaseError(error.to_string())

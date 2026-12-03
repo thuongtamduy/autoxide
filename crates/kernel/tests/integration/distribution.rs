@@ -10,8 +10,9 @@ use std::sync::{Arc, OnceLock};
 use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::job::{JobRegistration, jobs_migration};
+use autoxide_kernel::job::jobs_migration;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
@@ -138,28 +139,27 @@ impl DistributionApply for ApplyItem {
 struct Samples(Arc<OnceLock<Distributor>>);
 
 impl Module for Samples {
-    fn name(&self) -> &'static str {
-        "samples"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            Box::new(CreateItems),
-            distribution_migration("m0002_distributions", "samples"),
-            jobs_migration("m0003_jobs", "samples"),
-            adopt("m0004_tenancy_jobs", vec![autoxide_kernel::job::tenant_table("samples")]),
-        ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("samples", "").migrations(|| {
+            vec![
+                Box::new(CreateItems),
+                distribution_migration("m0002_distributions", "samples"),
+                jobs_migration("m0003_jobs", "samples"),
+                adopt("m0004_tenancy_jobs", vec![autoxide_kernel::job::tenant_table("samples")]),
+            ]
+        })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let _ = self.0.set(context.distributor());
-        Ok(())
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        self.0
+        for job in self
+            .0
             .get()
             .map_or_else(Vec::new, |distributor| vec![distributor.job(KIND, Arc::new(ApplyItem))])
+        {
+            context.job(job)?;
+        }
+        Ok(())
     }
 }
 
@@ -245,7 +245,13 @@ impl Chain {
         let transaction = self.parent.database().begin_write().await?;
         let id = self
             .distributor()
-            .publish(&transaction, &self.parent, Actor::system(), item, targets)
+            .publish(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &self.parent,
+                Actor::system(),
+                item,
+                targets,
+            )
             .await?;
         transaction.commit().await?;
         Ok(id)

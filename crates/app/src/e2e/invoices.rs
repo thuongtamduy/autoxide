@@ -60,10 +60,27 @@ pub(super) async fn setup_with(
     let app = builder.build().await.unwrap();
     let write = app.database().begin_write().await.unwrap();
     // Module `organizations` có thể đã tạo nút gốc.
-    let _ = OrgTree::insert_root(&write, DEFAULT_TENANT).await;
+    let _ = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+        .await;
     let root = root_of(DEFAULT_TENANT);
-    OrgTree::insert(&write, DEFAULT_TENANT, seller, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, market, root, 8).await.unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        seller,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        market,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     let pack: Value =
         serde_json::from_str(include_str!("../../../../modules/tax/packs/vn.json")).unwrap();
@@ -1065,7 +1082,7 @@ async fn huy_lai_sau_khi_dao_but_toan_hong_van_dao_dung_mot_lan() {
         let mut builder =
             TestApp::builder(test).user("clerk", 1, &PERMISSIONS).module(ledger.module());
         for module in crate::modules::all() {
-            if module.name() != "ledger" {
+            if module.manifest().name() != "ledger" {
                 builder = builder.boxed_module(module);
             }
         }

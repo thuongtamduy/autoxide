@@ -71,7 +71,16 @@ async fn emit<E: autoxide_kernel::event::Event>(
     let outbox = outbox.lock().unwrap().clone().unwrap();
     let transaction = app.database().begin_write().await.unwrap();
     let tenant = app.default_tenant();
-    outbox.record(&transaction, &tenant, Actor::system(), None, event).await.unwrap();
+    outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &tenant,
+            Actor::system(),
+            None,
+            event,
+        )
+        .await
+        .unwrap();
     transaction.commit().await.unwrap();
 }
 
@@ -270,7 +279,15 @@ async fn index_in_parallel(test: &TestDatabase, colors: &[&str], extra: usize) {
             let job = crate::similar::IndexJob { products: vec![id.parse().unwrap()] };
             for _ in 0..extra {
                 let options = autoxide_kernel::job::EnqueueOptions::default();
-                queue.enqueue(tenant.database().write(), &tenant, &job, options).await.unwrap();
+                queue
+                    .enqueue(
+                        &autoxide_kernel::db::executor_for_tests(tenant.database().write()),
+                        &tenant,
+                        &job,
+                        options,
+                    )
+                    .await
+                    .unwrap();
             }
         }
     }

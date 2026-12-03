@@ -19,6 +19,7 @@ use autoxide_kernel::http::{self, Deprecation};
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
@@ -94,63 +95,49 @@ struct Notes {
 }
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
+    fn manifest(&self) -> Manifest {
+        let second_migration = self.second_migration;
+        Manifest::new("notes", "")
+            .migrations(move || {
+                let mut migrations: Vec<Box<dyn MigrationTrait>> = vec![Box::new(CreateItems)];
+                if second_migration {
+                    migrations.push(Box::new(AddIndex));
+                }
+                migrations
+            })
+            .permissions([NOTES_WRITE])
+            .events([EventInfo::new("notes.note_created", "A note was created.")])
+            .schedules([Schedule::new(
+                "notes.nightly",
+                "notes.cleanup",
+                Duration::from_secs(86_400),
+            )])
+            .deprecations([Deprecation::new(Method::GET, "/{id}", "2026-11-01")
+                .successor("/api/v2/notes/{id}")])
+            .features([autoxide_kernel::entitlement::Feature::new(
+                "notes.sharing",
+                "Share notes by link.",
+            )])
+            .limits([
+                autoxide_kernel::entitlement::Limit::count("notes.notes", "Notes kept."),
+                autoxide_kernel::entitlement::Limit::amount("notes.bytes", "Text stored.", "bytes"),
+            ])
+            .translation("vi", "{}")
     }
 
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        let mut migrations: Vec<Box<dyn MigrationTrait>> = vec![Box::new(CreateItems)];
-        if self.second_migration {
-            migrations.push(Box::new(AddIndex));
-        }
-        migrations
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![NOTES_WRITE]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new("notes.note_created", "A note was created.")]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("notes.cleanup", Arc::new(Noop))]
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        vec![Schedule::new("notes.nightly", "notes.cleanup", Duration::from_secs(86_400))]
-    }
-
-    fn deprecations(&self) -> Vec<Deprecation> {
-        vec![Deprecation::new(Method::GET, "/{id}", "2026-11-01").successor("/api/v2/notes/{id}")]
-    }
-
-    fn features(&self) -> Vec<autoxide_kernel::entitlement::Feature> {
-        vec![autoxide_kernel::entitlement::Feature::new("notes.sharing", "Share notes by link.")]
-    }
-
-    fn limits(&self) -> Vec<autoxide_kernel::entitlement::Limit> {
-        vec![
-            autoxide_kernel::entitlement::Limit::count("notes.notes", "Notes kept."),
-            autoxide_kernel::entitlement::Limit::amount("notes.bytes", "Text stored.", "bytes"),
-        ]
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        vec![
-            Tool::new(
-                "count",
-                "Count notes.",
-                |_: TenantContext, _: Principal, _: NoInput| async { Ok(json!({ "count": 0 })) },
-            )
-            .requires(NOTES_WRITE)
-            .read_only(),
-        ]
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", "{}")]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.job(JobRegistration::new("notes.cleanup", Arc::new(Noop)))?;
+        context.tools([Tool::new(
+            "count",
+            "Count notes.",
+            |_: TenantContext, _: Principal, _: NoInput| async { Ok(json!({ "count": 0 })) },
+        )
+        .requires(NOTES_WRITE)
+        .read_only()])?;
+        Ok(())
     }
 }
 

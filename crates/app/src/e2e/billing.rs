@@ -50,7 +50,9 @@ async fn app_with(
     }
     // Bài này thu qua cổng giả; bộ nối thật `momo` cũng góp `dyn PaymentGateway`, mà có hai cổng thì
     // mỗi thanh toán phải nêu đối tác, nên không nạp nó ở đây.
-    for module in crate::modules::all().into_iter().filter(|module| module.name() != "momo") {
+    for module in
+        crate::modules::all().into_iter().filter(|module| module.manifest().name() != "momo")
+    {
         builder = builder.boxed_module(module);
     }
     builder.build().await.unwrap()

@@ -7,6 +7,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::Arc;
@@ -21,8 +22,6 @@ use autoxide_testkit::{TestApp, TestDatabase, tool};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, Query};
 use serde_json::{Value, json};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 const MANAGE: &str = "kernel.domains.manage";
@@ -31,10 +30,10 @@ const MANAGE: &str = "kernel.domains.manage";
 struct Probe;
 
 /// Tell which tenant the request reached.
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     get,
     path = "/",
-    extensions(("x-public" = json!(true))),
+    public,
     responses((status = 200, description = "The tenant of the request.", body = Data<Value>))
 )]
 async fn whoami(tenant: TenantContext) -> Result<Data<Value>, Error> {
@@ -42,12 +41,12 @@ async fn whoami(tenant: TenantContext) -> Result<Data<Value>, Error> {
 }
 
 impl Module for Probe {
-    fn name(&self) -> &'static str {
-        "probe"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("probe", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(whoami))
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![whoami])
     }
 }
 
@@ -570,8 +569,8 @@ impl OrgNodes for Orgs {
 struct OrgsModule(Vec<(&'static str, Uuid)>);
 
 impl Module for OrgsModule {
-    fn name(&self) -> &'static str {
-        "orgs"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("orgs", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

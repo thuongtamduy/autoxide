@@ -8,6 +8,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Permission;
 use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
 use autoxide_kernel::tenancy::TenantId;
@@ -21,23 +22,17 @@ const OFF_READ: Permission = Permission::new("off.read", "See the module that is
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_READ]
-    }
-
-    fn navigation(&self) -> Navigation {
-        Navigation::default()
-            .group(NavGroup::new("sales", "Sales", "cart", 20))
-            .item(NavItem::new("sales.orders", "sales", "Orders", 10).permissions(&[SHOP_READ]))
-            .item(
-                NavItem::new("sales.pos", "sales", "Point of sale", 20)
-                    .permissions(&[SHOP_READ])
-                    .feature("shop.pos"),
-            )
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_READ]).navigation(
+            Navigation::default()
+                .group(NavGroup::new("sales", "Sales", "cart", 20))
+                .item(NavItem::new("sales.orders", "sales", "Orders", 10).permissions(&[SHOP_READ]))
+                .item(
+                    NavItem::new("sales.pos", "sales", "Point of sale", 20)
+                        .permissions(&[SHOP_READ])
+                        .feature("shop.pos"),
+                ),
+        )
     }
 }
 
@@ -45,18 +40,12 @@ impl Module for Shop {
 struct Off;
 
 impl Module for Off {
-    fn name(&self) -> &'static str {
-        "off"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![OFF_READ]
-    }
-
-    fn navigation(&self) -> Navigation {
-        Navigation::default()
-            .group(NavGroup::new("sales", "Sales", "cart", 20))
-            .item(NavItem::new("sales.off", "sales", "Off", 30).permissions(&[OFF_READ]))
+    fn manifest(&self) -> Manifest {
+        Manifest::new("off", "").permissions([OFF_READ]).navigation(
+            Navigation::default()
+                .group(NavGroup::new("sales", "Sales", "cart", 20))
+                .item(NavItem::new("sales.off", "sales", "Off", 30).permissions(&[OFF_READ])),
+        )
     }
 }
 
@@ -67,43 +56,38 @@ const SECRET_READ: Permission = Permission::new("shop.secret", "See the secret s
 struct Phone;
 
 impl Module for Phone {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_READ, SECRET_READ]
-    }
-
-    fn navigation(&self) -> Navigation {
-        let mut navigation = Navigation::default().group(NavGroup::new("ops", "Ops", "cart", 20));
-        for (order, id) in
-            [(1, "ops.a"), (2, "ops.b"), (3, "ops.c"), (4, "ops.d"), (5, "ops.e"), (6, "ops.f")]
-        {
-            navigation = navigation.item(
-                NavItem::new(id, "ops", "Screen", 100 - order)
-                    .permissions(&[SHOP_READ])
-                    .mobile(MobilePlacement::Primary, order),
-            );
-        }
-        navigation
-            .item(
-                NavItem::new("ops.locked", "ops", "Locked", 1)
-                    .permissions(&[SHOP_READ])
-                    .feature("shop.pos")
-                    .mobile(MobilePlacement::Primary, 0),
-            )
-            .item(
-                NavItem::new("ops.secret", "ops", "Secret", 2)
-                    .permissions(&[SECRET_READ])
-                    .mobile(MobilePlacement::Primary, 0),
-            )
-            .item(
-                NavItem::new("ops.desk", "ops", "Desk only", 3)
-                    .permissions(&[SHOP_READ])
-                    .mobile(MobilePlacement::Hidden, 0),
-            )
-            .item(NavItem::new("ops.more", "ops", "More", 4).permissions(&[SHOP_READ]))
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_READ, SECRET_READ]).navigation({
+            let mut navigation =
+                Navigation::default().group(NavGroup::new("ops", "Ops", "cart", 20));
+            for (order, id) in
+                [(1, "ops.a"), (2, "ops.b"), (3, "ops.c"), (4, "ops.d"), (5, "ops.e"), (6, "ops.f")]
+            {
+                navigation = navigation.item(
+                    NavItem::new(id, "ops", "Screen", 100 - order)
+                        .permissions(&[SHOP_READ])
+                        .mobile(MobilePlacement::Primary, order),
+                );
+            }
+            navigation
+                .item(
+                    NavItem::new("ops.locked", "ops", "Locked", 1)
+                        .permissions(&[SHOP_READ])
+                        .feature("shop.pos")
+                        .mobile(MobilePlacement::Primary, 0),
+                )
+                .item(
+                    NavItem::new("ops.secret", "ops", "Secret", 2)
+                        .permissions(&[SECRET_READ])
+                        .mobile(MobilePlacement::Primary, 0),
+                )
+                .item(
+                    NavItem::new("ops.desk", "ops", "Desk only", 3)
+                        .permissions(&[SHOP_READ])
+                        .mobile(MobilePlacement::Hidden, 0),
+                )
+                .item(NavItem::new("ops.more", "ops", "More", 4).permissions(&[SHOP_READ]))
+        })
     }
 }
 

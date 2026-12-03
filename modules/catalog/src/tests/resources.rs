@@ -49,7 +49,9 @@ async fn san_pham_trong_so_doi_tuong_va_nhan_seller() {
         assert!(badges(Principal::customer(Uuid::from_u128(5))).await.is_empty());
 
         // Lưu trữ, xoá: event "đã gỡ" để `comments` đóng và ẩn hỏi đáp.
-        let events: Vec<(&str, ResourceChange)> = Module::resource_events(&crate::module())
+        let manifest = crate::module().manifest();
+        let events: Vec<(&str, ResourceChange)> = manifest
+            .declared_resource_events()
             .iter()
             .filter(|event| event.kind == "catalog.product")
             .map(|event| (event.event, event.change))

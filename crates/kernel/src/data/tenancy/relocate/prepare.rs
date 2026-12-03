@@ -205,7 +205,7 @@ impl TenantRelocations {
                 if let Ok(database) = &source_db
                     && (org == source.id
                         || !crate::tenancy::OrgTree::is_within(
-                            database.write(),
+                            &crate::db::Raw::of(database.write()),
                             TenantId::from_uuid(source.id),
                             OrgId::from_uuid(org),
                             &[OrgId::from_uuid(source.id)],
@@ -238,7 +238,7 @@ impl TenantRelocations {
                 let target_placement = self.placement_row(target.placement_id).await?;
                 if let Ok(database) = self.database(&target_placement).await {
                     let within = crate::tenancy::OrgTree::is_within(
-                        database.write(),
+                        &crate::db::Raw::of(database.write()),
                         TenantId::from_uuid(target.id),
                         OrgId::from_uuid(under),
                         &[OrgId::from_uuid(target.id)],

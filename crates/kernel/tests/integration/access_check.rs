@@ -76,7 +76,12 @@ struct World {
 
 async fn build(database: &Database, rng: &mut Rng) -> World {
     let transaction = database.begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&transaction, DEFAULT_TENANT).await.unwrap();
+    let root = OrgTree::insert_root(
+        &autoxide_kernel::db::executor_for_tests(&transaction),
+        DEFAULT_TENANT,
+    )
+    .await
+    .unwrap();
     let mut orgs = vec![root];
     let mut depths = vec![1u8];
     for _ in 0..ORGS {
@@ -84,7 +89,15 @@ async fn build(database: &Database, rng: &mut Rng) -> World {
         let open: Vec<usize> = (0..orgs.len()).filter(|&index| depths[index] < MAX_DEPTH).collect();
         let parent = rng.pick(&open);
         let id = OrgId::from_uuid(Uuid::now_v7());
-        OrgTree::insert(&transaction, DEFAULT_TENANT, id, orgs[parent], MAX_DEPTH).await.unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            id,
+            orgs[parent],
+            MAX_DEPTH,
+        )
+        .await
+        .unwrap();
         orgs.push(id);
         depths.push(depths[parent] + 1);
     }
@@ -182,7 +195,11 @@ async fn checked(
     let mut missing = false;
     for &(id, org, owner) in &world.records {
         let target = OrgTarget::new(org, with_owner.then_some(owner));
-        match principal.check(database.read(), &READ, target).await.unwrap() {
+        match principal
+            .check(&autoxide_kernel::db::executor_for_tests(database.read()), &READ, target)
+            .await
+            .unwrap()
+        {
             Decision::Allow => {
                 allowed.insert(id);
             }

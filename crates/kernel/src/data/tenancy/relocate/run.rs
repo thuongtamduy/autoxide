@@ -315,7 +315,7 @@ impl TenantRelocations {
         if state == store::PLANNED && enqueue {
             self.jobs
                 .enqueue_database(
-                    &transaction,
+                    &crate::db::Raw::of(&transaction),
                     &Relocate { relocation_id: id },
                     EnqueueOptions::default(),
                 )

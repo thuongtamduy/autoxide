@@ -29,7 +29,9 @@ pub(crate) async fn branch(
     tenant: TenantId,
     org: OrgId,
 ) -> Result<Vec<Uuid>, Error> {
-    let nodes = crate::tenancy::OrgTree::descendants(database.write(), tenant, &[org]).await?;
+    let nodes =
+        crate::tenancy::OrgTree::descendants(&crate::db::Raw::of(database.write()), tenant, &[org])
+            .await?;
     Ok(nodes.into_iter().map(|node| node.as_uuid()).collect())
 }
 

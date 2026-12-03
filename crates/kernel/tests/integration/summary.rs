@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
@@ -70,12 +71,8 @@ impl SummaryMetric for Slow {
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_READ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_READ])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

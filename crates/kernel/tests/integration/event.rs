@@ -5,6 +5,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -16,7 +17,6 @@ use autoxide_kernel::event::{
     Actor, Delivered, Event, EventHandler, EventInfo, MAX_ATTEMPTS, Outbox, Subscription,
     outbox_migration,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
@@ -38,25 +38,24 @@ impl Event for NoteCreated {
 struct Notes(Arc<Mutex<Option<Outbox>>>);
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            outbox_migration("m0001_create_events", "notes"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "notes"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy",
-                vec![autoxide_kernel::event::tenant_table("notes")],
-            ),
-            // Đường người làm vào khách (bước 34).
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![NOTE_CREATED]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
+            .migrations(|| {
+                vec![
+                    outbox_migration("m0001_create_events", "notes"),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0002_add_event_actor",
+                        "notes",
+                    ),
+                    autoxide_kernel::tenancy::migration::adopt(
+                        "m0003_tenancy",
+                        vec![autoxide_kernel::event::tenant_table("notes")],
+                    ),
+                    // Đường người làm vào khách (bước 34).
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
+                ]
+            })
+            .events([NOTE_CREATED])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -98,12 +97,13 @@ struct Listener {
 }
 
 impl Module for Listener {
-    fn name(&self) -> &'static str {
-        "listener"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("listener", "")
     }
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new(self.event, self.recorder.clone())]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.subscribe(Subscription::new(self.event, self.recorder.clone()))?;
+        Ok(())
     }
 }
 
@@ -134,7 +134,7 @@ async fn record(setup: &Setup, title: &str) {
     setup
         .outbox
         .record(
-            &transaction,
+            &autoxide_kernel::db::executor_for_tests(&transaction),
             &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
             actor,
             Some(format!("notes.note:{title}")),
@@ -158,7 +158,7 @@ async fn event_chi_ton_tai_khi_transaction_commit_roi_duoc_giao_mot_lan() {
         setup
             .outbox
             .record(
-                &transaction,
+                &autoxide_kernel::db::executor_for_tests(&transaction),
                 &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
                 Actor::system(),
                 None,
@@ -198,7 +198,7 @@ async fn nguoi_la_khac_he_thong() {
             setup
                 .outbox
                 .record(
-                    &transaction,
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
                     &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
                     actor,
                     None,
@@ -383,7 +383,13 @@ async fn khai_sai_thi_bao_ro() {
         }
         let error = setup
             .outbox
-            .record(setup.database.write(), &tenant, Actor::system(), None, &Foreign)
+            .record(
+                &autoxide_kernel::db::executor_for_tests(setup.database.write()),
+                &tenant,
+                Actor::system(),
+                None,
+                &Foreign,
+            )
             .await;
         assert_eq!(error.unwrap_err().code(), "internal_error");
     })
@@ -461,15 +467,15 @@ struct OptionalListener {
 }
 
 impl Module for OptionalListener {
-    fn name(&self) -> &'static str {
-        "listener"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("listener", "")
     }
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![
-            Subscription::optional("orders.order_confirmed", self.recorder.clone()),
-            Subscription::optional("notes.note_created", self.recorder.clone()),
-        ]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context
+            .subscribe(Subscription::optional("orders.order_confirmed", self.recorder.clone()))?;
+        context.subscribe(Subscription::optional("notes.note_created", self.recorder.clone()))?;
+        Ok(())
     }
 }
 
@@ -497,7 +503,7 @@ async fn subscription_optional_khong_loi_khoi_dong() {
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         outbox
             .record(
-                database.write(),
+                &autoxide_kernel::db::executor_for_tests(database.write()),
                 &tenant,
                 Actor::system(),
                 None,

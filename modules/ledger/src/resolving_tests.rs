@@ -65,7 +65,7 @@ impl autoxide_kernel::job::Job for FinishResolvingNow {
 async fn run_finish_job(app: &autoxide_testkit::TestApp) {
     autoxide_kernel::job::JobQueue::new("ledger")
         .enqueue_database(
-            app.database().write(),
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
             &FinishResolvingNow {},
             autoxide_kernel::job::EnqueueOptions::default(),
         )

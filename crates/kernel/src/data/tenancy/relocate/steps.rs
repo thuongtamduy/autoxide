@@ -121,7 +121,15 @@ impl TenantRelocations {
     ) -> Result<(), Error> {
         let context = self.registry.tenant(TenantId::from_uuid(tenant)).await?;
         let subject = Some(format!("kernel.relocation:{relocation}"));
-        self.outbox.record(context.database().write(), &context, actor, subject, event).await
+        self.outbox
+            .record(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                subject,
+                event,
+            )
+            .await
     }
 
     /// `planned` → `frozen`: the tenant becomes `maintenance` (requests get 503, workers keep running), waits

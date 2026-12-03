@@ -156,7 +156,11 @@ impl Job for ExpireNow {
 
 pub(super) async fn expire_now(app: &TestApp) {
     JobQueue::new("inventory")
-        .enqueue_database(app.database().write(), &ExpireNow {}, EnqueueOptions::default())
+        .enqueue_database(
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            &ExpireNow {},
+            EnqueueOptions::default(),
+        )
         .await
         .unwrap();
     drain(app).await;

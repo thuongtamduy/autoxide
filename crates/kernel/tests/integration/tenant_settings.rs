@@ -13,6 +13,7 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpCo
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{
     CONNECTION_GROUP, MAIN_PLACEMENT, TenantContext, TenantHint, TenantId, TenantSetting,
@@ -34,12 +35,8 @@ const GREETING: TenantSetting = TenantSetting::new("demo.greeting", "Greeting sh
 struct Demo;
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn tenant_settings(&self) -> Vec<TenantSetting> {
-        vec![API_KEY, GREETING]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").tenant_settings([API_KEY, GREETING])
     }
 }
 
@@ -57,12 +54,8 @@ const COLOR: TenantSetting = TenantSetting::new("demo.color", "Colour of the sit
 struct Renamed;
 
 impl Module for Renamed {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn tenant_settings(&self) -> Vec<TenantSetting> {
-        vec![PARTNER_KEY, PARTNER_ACCOUNT, COLOR]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").tenant_settings([PARTNER_KEY, PARTNER_ACCOUNT, COLOR])
     }
 }
 
@@ -262,11 +255,8 @@ async fn cau_hinh_la_hay_thieu_quyen_bi_tu_choi() {
 fn khai_cau_hinh_sai_bi_tu_choi() {
     struct Wrong;
     impl Module for Wrong {
-        fn name(&self) -> &'static str {
-            "wrong"
-        }
-        fn tenant_settings(&self) -> Vec<TenantSetting> {
-            vec![
+        fn manifest(&self) -> Manifest {
+            Manifest::new("wrong", "").tenant_settings([
                 TenantSetting::new("other.key", "Not mine."),
                 TenantSetting::new("wrong.Key", "Upper case."),
                 TenantSetting::new("wrong.empty", " "),
@@ -283,7 +273,7 @@ fn khai_cau_hinh_sai_bi_tu_choi() {
                     .secret()
                     .group(CONNECTION_GROUP),
                 TenantSetting::new("wrong.a.b", "Fine."),
-            ]
+            ])
         }
     }
     let error = Modules::new(vec![Box::new(Wrong)]).err().unwrap().to_string();

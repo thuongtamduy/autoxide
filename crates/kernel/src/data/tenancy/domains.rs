@@ -767,7 +767,15 @@ impl TenantDomains {
         event: &E,
     ) -> Result<(), Error> {
         let subject = format!("kernel.domain:{}", row.id);
-        self.outbox.record(tenant.database().write(), tenant, actor, Some(subject), event).await
+        self.outbox
+            .record(
+                &crate::db::Raw::of(tenant.database().write()),
+                tenant,
+                actor,
+                Some(subject),
+                event,
+            )
+            .await
     }
 }
 

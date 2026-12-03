@@ -631,7 +631,13 @@ impl SettingsService {
             .await?;
         let event = SettingChanged { name: name.to_owned(), set: true };
         self.outbox
-            .record(&transaction, tenant, Actor::from(principal), Some(subject(name)), &event)
+            .record(
+                &crate::db::Raw::of(&transaction),
+                tenant,
+                Actor::from(principal),
+                Some(subject(name)),
+                &event,
+            )
             .await?;
         transaction.commit().await?;
         self.forget(tenant.id());
@@ -684,7 +690,13 @@ impl SettingsService {
         if deleted.rows_affected > 0 {
             let event = SettingChanged { name: name.to_owned(), set: false };
             self.outbox
-                .record(&transaction, tenant, Actor::from(principal), Some(subject(name)), &event)
+                .record(
+                    &crate::db::Raw::of(&transaction),
+                    tenant,
+                    Actor::from(principal),
+                    Some(subject(name)),
+                    &event,
+                )
                 .await?;
         }
         transaction.commit().await?;

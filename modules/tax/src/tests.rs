@@ -40,10 +40,37 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         .await
         .unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, north, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, store, north, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, south, root, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        north,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        store,
+        north,
+        8,
+    )
+    .await
+    .unwrap();
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&write),
+        DEFAULT_TENANT,
+        south,
+        root,
+        8,
+    )
+    .await
+    .unwrap();
     write.commit().await.unwrap();
     let pack: Value = serde_json::from_str(crate::pack::BUNDLED_VN).unwrap();
     let (status, body) = call(&app, "POST", "/packs", "ops", Some(json!({"pack": pack}))).await;
@@ -107,6 +134,38 @@ async fn vn_gtgt_8_toi_het_2026_roi_10() {
         unknown["lines"][0]["category"] = json!("vat.nope");
         let (_, refused) = call(&app, "POST", "/quote", "ops", Some(unknown)).await;
         assert_eq!(refused["code"], "tax.category_unknown");
+    })
+    .await
+    .unwrap();
+}
+
+/// Loại người mua chỉ được ghi vào ảnh chụp: gói `vn` chưa có luật nào theo loại người mua (luật nông sản thô bán
+/// giữa doanh nghiệp — Luật 149/2025/QH15 — còn ở lộ trình), nên thuế và loại hoá đơn y hệt nhau.
+#[tokio::test]
+async fn loai_nguoi_mua_chi_ghi_vao_anh_chup() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let body = |kind: Option<&str>| {
+            let mut body = json!({"jurisdiction": "VN", "tax_point": "2026-06-01", "price_mode": "exclusive",
+                   "currency": "VND", "lines": [line("a", "vat.reduced_5", 1_000_000), line("b", "vat.standard", 3)]});
+            if let Some(kind) = kind {
+                body["buyer_kind"] = json!(kind);
+            }
+            body
+        };
+        let unspecified = quote(&app, "ops", body(None)).await;
+        let consumer = quote(&app, "ops", body(Some("consumer"))).await;
+        let business = quote(&app, "ops", body(Some("business"))).await;
+        assert_eq!(unspecified["snapshot"]["buyer_kind"], "consumer");
+        assert_eq!(consumer["snapshot"]["buyer_kind"], "consumer");
+        assert_eq!(business["snapshot"]["buyer_kind"], "business");
+        for field in ["lines", "totals", "net", "tax", "gross", "invoice_type", "regime"] {
+            assert_eq!(consumer[field], business[field], "{field}");
+            assert_eq!(consumer[field], unspecified[field], "{field}");
+        }
+        assert_eq!(amount(&business["tax"]), 50_000);
+        let (status, refused) = call(&app, "POST", "/quote", "ops", Some(body(Some("household")))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
     })
     .await
     .unwrap();

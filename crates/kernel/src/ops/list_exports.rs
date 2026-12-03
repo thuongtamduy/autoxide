@@ -396,11 +396,16 @@ async fn export_list(
     let transaction = tenant.database().begin_write().await?;
     let id = state
         .jobs
-        .enqueue(&transaction, &tenant, &job, EnqueueOptions::default().max_attempts(3))
+        .enqueue(
+            &crate::db::Raw::of(&transaction),
+            &tenant,
+            &job,
+            EnqueueOptions::default().max_attempts(3),
+        )
         .await?
         .ok_or_else(|| Error::internal("the export job was not queued"))?;
     runs::track(
-        &transaction,
+        &crate::db::Raw::of(&transaction),
         &tenant,
         crate::builtin::NAME,
         id,
@@ -532,7 +537,7 @@ impl JobHandler for ExportRunner {
                     written += 1;
                 }
                 sender.send(Ok(bytes::Bytes::from(chunk))).await.map_err(Error::internal)?;
-                runs::progress(database.write(), id, written, written).await?;
+                runs::progress(&crate::db::Raw::of(database.write()), id, written, written).await?;
                 match page.next {
                     Some(next) if !truncated => cursor = Some(next),
                     _ => break,
@@ -555,7 +560,7 @@ impl JobHandler for ExportRunner {
         };
         runs::set_file(database.write(), id, &file).await?;
         runs::set_result(
-            database.write(),
+            &crate::db::Raw::of(database.write()),
             id,
             &serde_json::json!({ "rows": rows, "truncated": truncated }),
         )

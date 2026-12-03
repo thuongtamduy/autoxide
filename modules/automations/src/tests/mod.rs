@@ -67,7 +67,7 @@ impl autoxide_organizations::api::OrgDirectory for TreeOrgs {
         root: autoxide_kernel::tenancy::OrgId,
     ) -> Result<bool, Error> {
         autoxide_kernel::tenancy::OrgTree::is_within(
-            tenant.database().read(),
+            &autoxide_kernel::db::executor_for_tests(tenant.database().read()),
             tenant.id(),
             id,
             &[root],
@@ -468,7 +468,16 @@ mod fixtures {
             let transaction = tenant.database().begin_write().await.unwrap();
             let payload =
                 json!({"total": Money::new(total, Currency::VND), "code": "DH1", "tags": ["new"]});
-            outbox.record(&transaction, tenant, actor, None, &OrderPlaced(payload)).await.unwrap();
+            outbox
+                .record(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    tenant,
+                    actor,
+                    None,
+                    &OrderPlaced(payload),
+                )
+                .await
+                .unwrap();
             transaction.commit().await.unwrap();
         }
 

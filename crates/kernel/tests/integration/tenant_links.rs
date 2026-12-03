@@ -1,6 +1,7 @@
 //! Link trong thư theo từng khách: khách đặt trang riêng có đường dẫn tuỳ
 //! ý, chỉ trên host khách sở hữu; khách A đặt không ảnh hưởng khách B; khách B không mượn được tên miền của A.
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{SiteLinks, TenantSetting};
 use autoxide_kernel::unstable::tenancy::TenantDomains;
@@ -20,12 +21,8 @@ const SERVER: &str = "https://www.example.com/confirm?token={token}";
 struct Linker;
 
 impl Module for Linker {
-    fn name(&self) -> &'static str {
-        "linker"
-    }
-
-    fn tenant_settings(&self) -> Vec<TenantSetting> {
-        vec![PAGE]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("linker", "").tenant_settings([PAGE])
     }
 }
 

@@ -2,10 +2,8 @@
 //! [`Manifest`](super::Manifest) registers on [`StartContext`] in `start` (routes, MCP tools, subscriptions, jobs…),
 //! and [`StartContext::kernel`], the one way to get a handle of the kernel.
 
-// Cài đặt: module kiểu mới đăng ký trong `start` vào `Registered` của `StartContext`; sau `start`, registry bọc
-// module trong [`Started`], kiểu trả các thứ đã đăng ký qua đúng các hàm cũ của `Module` mà kernel đang đọc
-// (`tools()`, `subscriptions()`…). Nhờ vậy kernel không phải sửa hàng trăm chỗ đọc trong lúc chuyển; khi module
-// cuối đã chuyển, các hàm cũ bị gỡ và kernel đọc thẳng.
+// Cài đặt: module đăng ký trong `start` vào `Registered` của `StartContext`; sau `start`, registry giữ nó trong
+// [`Loaded`] cạnh module, và kernel đọc thẳng từ đó (cùng `Loaded::manifest` cho phần khai báo tĩnh).
 
 use crate::error::Error;
 use crate::event::Subscription;
@@ -14,17 +12,30 @@ use crate::job::JobRegistration;
 use super::{ClientSection, Manifest, Module, StartContext};
 
 /// What a module built with a manifest registered in `start`.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Registered {
-    subscriptions: Vec<Subscription>,
-    routes: Option<crate::http::Routes>,
-    tools: Vec<crate::mcp::Tool>,
-    jobs: Vec<JobRegistration>,
-    tasks: Vec<crate::task::Task>,
-    checks: Vec<crate::doctor::Check>,
-    prompts: Vec<crate::mcp::Prompt>,
-    mcp_resources: Vec<crate::mcp::McpResource>,
-    client_config: Option<ClientSection>,
+    pub(crate) subscriptions: Vec<Subscription>,
+    pub(crate) routes: Option<crate::http::Routes>,
+    pub(crate) tools: Vec<crate::mcp::Tool>,
+    pub(crate) jobs: Vec<JobRegistration>,
+    pub(crate) tasks: Vec<crate::task::Task>,
+    pub(crate) checks: Vec<crate::doctor::Check>,
+    pub(crate) prompts: Vec<crate::mcp::Prompt>,
+    pub(crate) mcp_resources: Vec<crate::mcp::McpResource>,
+    pub(crate) client_config: Option<ClientSection>,
+    /// What a module still on the old functions answered through them (empty for a module with a manifest).
+    pub(crate) legacy: Legacy,
+}
+
+/// The old start-time answers that have no place in [`Registered`] (gone with the old functions).
+#[derive(Clone, Default)]
+pub(crate) struct Legacy {
+    pub(crate) routes: Option<utoipa_axum::router::OpenApiRouter>,
+    /// The error `Module::client_config` returned (the section is then left out).
+    pub(crate) client_config_error: Option<String>,
+    pub(crate) seed_tenant: Option<std::sync::Arc<dyn crate::tenancy::TenantSeed>>,
+    pub(crate) sample_data: Option<std::sync::Arc<dyn crate::tenancy::TenantSeed>>,
+    pub(crate) sandbox_copy: Option<std::sync::Arc<dyn crate::tenancy::sandbox::SandboxCopy>>,
 }
 
 impl StartContext<'_> {
@@ -53,13 +64,29 @@ impl StartContext<'_> {
 
     /// The module's REST endpoints (functions with `#[endpoint]`, listed in [`routes!`](crate::routes)), mounted
     /// under `/api/v1/<module name>`: `/` and `/{id}` of module `notes` become `/api/v1/notes` and
-    /// `/api/v1/notes/{id}`. Called once; a second call adds to the first.
+    /// `/api/v1/notes/{id}`. Usually called once; a second call adds to the first, and is an error when a route
+    /// (path and method, a path the router cannot hold next to an earlier one) or a webhook name collides.
     pub fn routes(&mut self, routes: crate::http::Routes) -> Result<(), Error> {
+        let module = self.module;
         let registered = self.registered("routes (`StartContext::routes`)")?;
-        registered.routes = Some(match registered.routes.take() {
-            Some(earlier) => earlier.merge(routes),
+        let merged = match registered.routes.take() {
+            Some(earlier) => {
+                // axum dừng tiến trình khi gộp hai route trùng: báo lỗi khởi động rõ ràng thay vì để panic.
+                let collisions =
+                    crate::http::route_collisions(earlier.as_router(), routes.as_router());
+                if !collisions.is_empty() {
+                    registered.routes = Some(earlier);
+                    return Err(Error::internal(format!(
+                        "routes of module `{module}` collide: {}; keep one route per path and method, one \
+                         webhook per name",
+                        collisions.join(", ")
+                    )));
+                }
+                earlier.merge(routes)
+            }
             None => routes,
-        });
+        };
+        registered.routes = Some(merged);
         Ok(())
     }
 
@@ -173,30 +200,164 @@ kernel_handles! {
     crate::tenancy::distribution::Distributor => |context| Ok(context.distributor());
 }
 
-/// A module built with a manifest, after `start`: answers the kernel's reads of the old start-time functions
-/// with what the module registered on [`StartContext`]. Every other read goes to the module's manifest.
-pub(crate) struct Started {
-    inner: Box<dyn Module>,
+/// A module in the registry: the module itself, its name, and what it registered on [`StartContext`] in `start`.
+/// The kernel reads the module's declarations through [`manifest`](Self::manifest) and its start-time registrations
+/// through [`registered`](Self::registered) - never through the module's other functions.
+pub(crate) struct Loaded {
+    name: &'static str,
+    module: Box<dyn Module>,
     registered: Registered,
 }
 
-impl Started {
-    /// Wraps `module` after its `start` when it is built with a manifest; a module still on the old functions
-    /// is returned as it is (it could not register anything, see `StartContext::registered`).
-    pub(crate) fn wrap(
-        module: Box<dyn Module>,
-        registered: Registered,
-    ) -> Result<Box<dyn Module>, String> {
-        if !module.manifest().declared {
-            return Ok(module);
+impl Loaded {
+    pub(crate) fn new(module: Box<dyn Module>) -> Self {
+        let name = manifest_of(module.as_ref()).name;
+        Loaded { name, module, registered: Registered::default() }
+    }
+
+    /// The module name (from the manifest, read once: it never changes).
+    pub(crate) fn name(&self) -> &'static str {
+        self.name
+    }
+
+    /// Everything the module declares. Read anew on every call, like the module answers it: part of it may come
+    /// from the module's configuration (retention periods, body limits…).
+    pub(crate) fn manifest(&self) -> Manifest {
+        manifest_of(self.module.as_ref())
+    }
+
+    /// The module's migrations, in order.
+    pub(crate) fn migrations(&self) -> Vec<Box<dyn crate::migration::MigrationTrait>> {
+        let manifest = self.module.manifest();
+        if manifest.declared {
+            manifest.migrations.map(|build| build()).unwrap_or_default()
+        } else {
+            self.module.migrations()
         }
-        // Vỏ trả thứ đăng ký trong `start` thay cho hàm cũ: module còn cài hàm cũ "gọi sau start" thì phần đó sẽ mất
-        // im lặng — báo lỗi khởi động thay vì bỏ qua.
-        let old = runtime_overrides(module.as_ref());
+    }
+
+    /// The module's data upgrades, in order.
+    pub(crate) fn upgrades(&self) -> Vec<Box<dyn crate::migration::DataUpgrade>> {
+        let manifest = self.module.manifest();
+        if manifest.declared {
+            manifest.upgrades.map(|build| build()).unwrap_or_default()
+        } else {
+            self.module.upgrades()
+        }
+    }
+
+    /// What the module registered in `start` (empty before `start`, and for a turned-off module). A module still
+    /// on the old functions registers nothing in `start` (see `StartContext::registered`): its old start-time
+    /// functions are asked instead, on every call, as before - their answers may change after its `start` (the
+    /// kernel module's export routes appear once the file storage is known).
+    pub(crate) fn registered(&self) -> Registered {
+        if self.module.manifest().declared {
+            self.registered.clone()
+        } else {
+            legacy_registered(self.module.as_ref())
+        }
+    }
+
+    pub(crate) fn module(&self) -> &dyn Module {
+        self.module.as_ref()
+    }
+
+    pub(crate) fn module_mut(&mut self) -> &mut dyn Module {
+        self.module.as_mut()
+    }
+
+    /// Keeps what the module registered in its `start`. A module with a manifest that still implements old
+    /// start-time functions is an error.
+    pub(crate) fn started(&mut self, registered: Registered) -> Result<(), String> {
+        if !self.module.manifest().declared {
+            return Ok(());
+        }
+        // Kernel chỉ đọc thứ đăng ký trong `start`: module còn cài hàm cũ "gọi sau start" thì phần đó sẽ mất im
+        // lặng — báo lỗi khởi động thay vì bỏ qua.
+        let old = runtime_overrides(self.module.as_ref());
         if !old.is_empty() {
-            return Err(mixed_message(module.name(), &old));
+            return Err(mixed_message(self.name, &old));
         }
-        Ok(Box::new(Started { inner: module, registered }))
+        self.registered = registered;
+        Ok(())
+    }
+}
+
+// Đường cũ (gỡ khi mọi module trong kernel và test đã khai bằng manifest): hai hàm dưới là chỗ DUY NHẤT kernel còn
+// gọi hàm khai báo cũ của `Module`.
+
+/// The manifest of `module`: its own, or - for a module still on the old functions - one assembled from them.
+pub(crate) fn manifest_of(module: &dyn Module) -> Manifest {
+    let manifest = module.manifest();
+    if manifest.declared {
+        return manifest;
+    }
+    Manifest {
+        name: module.name(),
+        description: module.description(),
+        declared: false,
+        stability: module.stability(),
+        essential: module.essential(),
+        always_enabled: module.always_enabled(),
+        depends_on: module.depends_on(),
+        // Không dựng được con trỏ hàm từ `&dyn Module`: migration đọc qua `Loaded::migrations` / `upgrades`.
+        migrations: None,
+        upgrades: None,
+        records: module.records(),
+        tenant_settings: module.tenant_settings(),
+        org_settings: module.org_settings(),
+        retained_tables: module.retained_tables(),
+        retention: module.retention(),
+        control_plane_tables: module.control_plane_tables(),
+        features: module.features(),
+        limits: module.limits(),
+        permissions: module.permissions(),
+        events: module.events(),
+        resource_events: module.resource_events(),
+        schedules: module.schedules(),
+        deprecations: module.deprecations(),
+        body_limits: module.body_limits(),
+        translations: module.translations(),
+        navigation: module.navigation(),
+        reason_lists: module.reason_lists(),
+        overridable_texts: module.overridable_texts(),
+        relocation: module.relocation(),
+        unstable: super::UnstableManifest {
+            custom_field_targets: module.custom_field_targets(),
+            facts: module.facts(),
+            analytics_events: module.analytics_events(),
+            funnels: module.funnels(),
+            automation_templates: module.automation_templates(),
+            promotable: module.promotable(),
+            sync_resources: module.sync_resources(),
+            blocks: module.blocks(),
+        },
+    }
+}
+
+/// What a module still on the old functions answers through its start-time functions.
+fn legacy_registered(module: &dyn Module) -> Registered {
+    let (client_config, client_config_error) = match module.client_config() {
+        Ok(section) => (section, None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    Registered {
+        subscriptions: module.subscriptions(),
+        routes: Some(module.endpoints()),
+        tools: module.tools(),
+        jobs: module.jobs(),
+        tasks: module.tasks(),
+        checks: module.checks(),
+        prompts: module.prompts(),
+        mcp_resources: module.mcp_resources(),
+        client_config,
+        legacy: Legacy {
+            routes: Some(module.routes()),
+            client_config_error,
+            seed_tenant: module.seed_tenant(),
+            sample_data: module.sample_data(),
+            sandbox_copy: module.sandbox_copy(),
+        },
     }
 }
 
@@ -292,72 +453,4 @@ fn runtime_overrides(module: &dyn Module) -> Vec<&'static str> {
     found("sample_data", module.sample_data().is_some());
     found("sandbox_copy", module.sandbox_copy().is_some());
     old
-}
-
-// Chỉ cài `manifest`, các hàm vòng đời và các hàm "gọi sau start". Hàm khai báo tĩnh (`permissions`, `events`…) để
-// mặc định: mặc định của trait đọc `self.manifest()`, tức manifest của module bên trong.
-impl Module for Started {
-    fn manifest(&self) -> Manifest {
-        self.inner.manifest()
-    }
-
-    fn configure(
-        &mut self,
-        reader: &mut crate::config::ConfigReader<'_>,
-    ) -> Result<(), crate::config::Invalid> {
-        self.inner.configure(reader)
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        self.inner.start(context)
-    }
-
-    fn dormant(&self, context: &mut super::DormantContext<'_>) -> Result<(), Error> {
-        self.inner.dormant(context)
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        self.registered.subscriptions.clone()
-    }
-
-    fn endpoints(&self) -> crate::http::Routes {
-        self.registered.routes.clone().unwrap_or_default()
-    }
-
-    fn tools(&self) -> Vec<crate::mcp::Tool> {
-        self.registered.tools.clone()
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        self.registered.jobs.clone()
-    }
-
-    fn tasks(&self) -> Vec<crate::task::Task> {
-        self.registered.tasks.clone()
-    }
-
-    fn checks(&self) -> Vec<crate::doctor::Check> {
-        self.registered.checks.clone()
-    }
-
-    fn prompts(&self) -> Vec<crate::mcp::Prompt> {
-        self.registered.prompts.clone()
-    }
-
-    fn mcp_resources(&self) -> Vec<crate::mcp::McpResource> {
-        self.registered.mcp_resources.clone()
-    }
-
-    fn client_config(&self) -> Result<Option<ClientSection>, Error> {
-        Ok(self.registered.client_config.clone())
-    }
-}
-
-/// Holds a module's place in the registry for the instant its wrapper is swapped in.
-pub(crate) struct Placeholder;
-
-impl Module for Placeholder {
-    fn name(&self) -> &'static str {
-        "placeholder"
-    }
 }

@@ -6,6 +6,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -125,46 +126,39 @@ impl MigrationTrait for CreateMark {
 }
 
 impl Module for Reports {
-    fn name(&self) -> &'static str {
-        "reports"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            jobs_migration("m0001_create_jobs", "reports"),
-            outbox_migration("m0002_create_events", "reports"),
-            Box::new(CreateMark),
-            autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "reports"),
-            adopt(
-                "m0005_tenancy",
+    fn manifest(&self) -> Manifest {
+        Manifest::new("reports", "")
+            .migrations(|| {
                 vec![
-                    autoxide_kernel::job::tenant_table("reports"),
-                    autoxide_kernel::event::tenant_table("reports"),
-                ],
-            ),
-            // Đường người làm vào khách (bước 34).
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "reports"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new("reports.made", "A report was made.")]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("reports.send", self.recorder.clone())]
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        self.schedules.clone()
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new("reports.made", self.recorder.clone())]
+                    jobs_migration("m0001_create_jobs", "reports"),
+                    outbox_migration("m0002_create_events", "reports"),
+                    Box::new(CreateMark),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0004_add_event_actor",
+                        "reports",
+                    ),
+                    adopt(
+                        "m0005_tenancy",
+                        vec![
+                            autoxide_kernel::job::tenant_table("reports"),
+                            autoxide_kernel::event::tenant_table("reports"),
+                        ],
+                    ),
+                    // Đường người làm vào khách (bước 34).
+                    autoxide_kernel::event::outbox_access_migration(
+                        "k0001_event_access",
+                        "reports",
+                    ),
+                ]
+            })
+            .events([EventInfo::new("reports.made", "A report was made.")])
+            .schedules(self.schedules.clone())
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        context.job(JobRegistration::new("reports.send", self.recorder.clone()))?;
+        context.subscribe(Subscription::new("reports.made", self.recorder.clone()))?;
         Ok(())
     }
 }
@@ -302,11 +296,27 @@ async fn worker_chia_luot_cong_bang() {
         let transaction = setup.control.begin_write().await.unwrap();
         for index in 0..1000 {
             let job = Send { to: format!("a-{index}") };
-            queue.enqueue(&transaction, &a, &job, EnqueueOptions::default()).await.unwrap();
+            queue
+                .enqueue(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &a,
+                    &job,
+                    EnqueueOptions::default(),
+                )
+                .await
+                .unwrap();
         }
         transaction.commit().await.unwrap();
         let job = Send { to: "b".to_owned() };
-        queue.enqueue(setup.control.write(), &b, &job, EnqueueOptions::default()).await.unwrap();
+        queue
+            .enqueue(
+                &autoxide_kernel::db::executor_for_tests(setup.control.write()),
+                &b,
+                &job,
+                EnqueueOptions::default(),
+            )
+            .await
+            .unwrap();
 
         let worker = setup.modules.worker(4).unwrap();
         // 4 job của `reports` và job lịch `kernel.verify_domains` (chế độ `multi`, database chính).
@@ -332,9 +342,32 @@ async fn job_trung_unique_key_khac_khach_deu_chay() {
         let unique = || EnqueueOptions::default().unique_key("daily");
         let write = setup.control.write();
         let job = |to: &str| Send { to: to.to_owned() };
-        assert!(queue.enqueue(write, &a, &job("a"), unique()).await.unwrap().is_some());
-        assert!(queue.enqueue(write, &b, &job("b"), unique()).await.unwrap().is_some());
-        assert!(queue.enqueue(write, &a, &job("again"), unique()).await.unwrap().is_none());
+        assert!(
+            queue
+                .enqueue(&autoxide_kernel::db::executor_for_tests(write), &a, &job("a"), unique())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            queue
+                .enqueue(&autoxide_kernel::db::executor_for_tests(write), &b, &job("b"), unique())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            queue
+                .enqueue(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &a,
+                    &job("again"),
+                    unique()
+                )
+                .await
+                .unwrap()
+                .is_none()
+        );
 
         let worker = setup.modules.worker(4).unwrap();
         assert_eq!(worker.run_once().await.unwrap(), 2 + KERNEL_JOBS);
@@ -390,13 +423,31 @@ async fn dispatcher_giao_event_tren_moi_database() {
         for (tenant, title) in [(&platform, "on main"), (&far, "on p1")] {
             let transaction = tenant.database().begin_write().await.unwrap();
             let event = Made { title: title.to_owned() };
-            setup.outbox.record(&transaction, tenant, Actor::system(), None, &event).await.unwrap();
+            setup
+                .outbox
+                .record(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    tenant,
+                    Actor::system(),
+                    None,
+                    &event,
+                )
+                .await
+                .unwrap();
             transaction.commit().await.unwrap();
         }
         // Job của khách trên placement riêng chạy trên database của placement đó.
         let job = Send { to: "far".to_owned() };
         let queue = JobQueue::new("reports");
-        queue.enqueue(far.database().write(), &far, &job, EnqueueOptions::default()).await.unwrap();
+        queue
+            .enqueue(
+                &autoxide_kernel::db::executor_for_tests(far.database().write()),
+                &far,
+                &job,
+                EnqueueOptions::default(),
+            )
+            .await
+            .unwrap();
 
         let dispatcher = setup.modules.dispatcher().unwrap();
         assert_eq!(dispatcher.run_once().await.unwrap(), 2);

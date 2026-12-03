@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use super::{ModuleError, Modules};
-use crate::module::Module;
+use crate::module::Loaded;
 
 impl Modules {
     /// One implementation per module, in registration order: from the old function `old` or from a
@@ -13,7 +13,7 @@ impl Modules {
     pub(super) fn per_module<T>(
         &self,
         what: &str,
-        old: impl Fn(&dyn Module) -> Option<Arc<T>>,
+        old: impl Fn(&Loaded) -> Option<Arc<T>>,
     ) -> Result<Vec<(&'static str, Arc<T>)>, ModuleError>
     where
         T: ?Sized + Send + Sync + 'static,
@@ -22,8 +22,17 @@ impl Modules {
         let mut found = Vec::new();
         for module in &self.modules {
             let name = module.name();
-            let new = contributed.iter().find(|(owner, _)| *owner == name).map(|(_, api)| api);
-            match (old(module.as_ref()), new) {
+            let mut own =
+                contributed.iter().filter(|(owner, _)| *owner == name).map(|(_, api)| api);
+            let new = own.next();
+            // Một module một bản cài: bản thứ hai sẽ bị bỏ qua im lặng — báo lỗi khởi động.
+            if own.next().is_some() {
+                return Err(ModuleError(format!(
+                    "module `{name}` contributes `{}` twice in `start`: contribute it once",
+                    std::any::type_name::<T>()
+                )));
+            }
+            match (old(module), new) {
                 (Some(_), Some(_)) => {
                     return Err(ModuleError(format!(
                         "module `{name}` implements `Module::{what}` and also contributes `{}` in `start`: \

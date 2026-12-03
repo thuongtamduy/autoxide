@@ -344,7 +344,10 @@ async fn lineage(
     if let Some(found) = entry.lineage.lock().unwrap_or_else(PoisonError::into_inner).get(&node) {
         return Ok(found.clone());
     }
-    let chain = Arc::new(OrgTree::ancestors(tenant.database().read(), tenant.id(), node).await?);
+    let chain = Arc::new(
+        OrgTree::ancestors(&crate::db::Raw::of(tenant.database().read()), tenant.id(), node)
+            .await?,
+    );
     if !chain.is_empty() {
         entry.lineage.lock().unwrap_or_else(PoisonError::into_inner).insert(node, chain.clone());
     }

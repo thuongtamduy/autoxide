@@ -4,6 +4,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::collections::HashMap;
@@ -18,7 +19,6 @@ use autoxide_kernel::job::{
     ClaimRequest, EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
     JobStatus, Schedule, claim_for, jobs_migration, tenant_table,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
@@ -65,23 +65,23 @@ struct Reports {
 }
 
 impl Module for Reports {
-    fn name(&self) -> &'static str {
-        "reports"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("reports", "")
+            .migrations(|| {
+                vec![
+                    jobs_migration("m0001_create_jobs", "reports"),
+                    adopt("m0002_tenancy", vec![tenant_table("reports")]),
+                ]
+            })
+            .schedules(self.schedules.clone())
     }
 
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            jobs_migration("m0001_create_jobs", "reports"),
-            adopt("m0002_tenancy", vec![tenant_table("reports")]),
-        ]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("reports.send", self.recorder.clone())]
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        self.schedules.clone()
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.job(JobRegistration::new("reports.send", self.recorder.clone()))?;
+        Ok(())
     }
 }
 
@@ -105,7 +105,12 @@ async fn enqueue(database: &Database, to: &str, options: EnqueueOptions) -> Opti
     let queue = JobQueue::new("reports");
     let tenant = TenantContext::default_on(database.clone());
     queue
-        .enqueue(database.write(), &tenant, &SendReport { to: to.to_owned() }, options)
+        .enqueue(
+            &autoxide_kernel::db::executor_for_tests(database.write()),
+            &tenant,
+            &SendReport { to: to.to_owned() },
+            options,
+        )
         .await
         .unwrap()
 }
@@ -131,7 +136,7 @@ async fn job_trong_transaction_bi_huy_thi_khong_ton_tai() {
         let draft = SendReport { to: "draft".to_owned() };
         queue
             .enqueue(
-                &transaction,
+                &autoxide_kernel::db::executor_for_tests(&transaction),
                 &TenantContext::default_on(database.clone()),
                 &draft,
                 EnqueueOptions::default(),
@@ -198,7 +203,7 @@ async fn trung_khoa_giua_transaction_khong_hong_transaction() {
         assert!(
             queue
                 .enqueue(
-                    &transaction,
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
                     &TenantContext::default_on(database.clone()),
                     &again,
                     unique("a")
@@ -211,7 +216,7 @@ async fn trung_khoa_giua_transaction_khong_hong_transaction() {
         assert!(
             queue
                 .enqueue(
-                    &transaction,
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
                     &TenantContext::default_on(database.clone()),
                     &next,
                     unique("b")

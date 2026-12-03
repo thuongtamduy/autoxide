@@ -422,6 +422,10 @@ impl TaxService {
                 "tax_point": request.tax_point.format("%Y-%m-%d").to_string(),
                 "pack_version": pack_versions.first(),
                 "regime": regime,
+                // Ghi giả định về người mua lúc tính: gói hiện chưa có luật nào theo loại người mua (xem
+                // docs/DECISIONS.md, mục thuế), nhưng ảnh chụp lưu cùng chứng từ phải cho biết thuế được tính
+                // cho ai khi luật đó có.
+                "buyer_kind": request.buyer_kind,
                 "rounding": "half_up_per_rate_group",
                 "rates": used,
             }),

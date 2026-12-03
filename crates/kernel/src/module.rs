@@ -56,10 +56,11 @@ pub use dormant::DormantContext;
 pub(crate) use dormant::installed;
 pub use later::Later;
 pub(crate) use later::{WeakSlot, stopped};
-pub use manifest::{Manifest, MigrationsFn, UnstableManifest, UpgradesFn};
+pub use manifest::{Manifest, UnstableManifest};
 pub use registry::{ModuleError, Modules};
 pub use selection::{DormantModule, InactiveModule, MODULES, Selection, SelectionError, Stability};
 pub use started::KernelHandle;
+pub(crate) use started::Loaded;
 
 /// What a module declares to the core.
 ///

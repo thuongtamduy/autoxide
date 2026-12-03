@@ -1,5 +1,5 @@
 {
-  "note": "Số đo gốc p95 (mili giây) của các đường nóng, đo bằng `LOADTEST_ONLY=hot scripts/loadtest.sh` trên runner ubuntu-24.04 của CI (.github/workflows/load.yml), mỗi database một cột. Điền ngày 02/12/2026 từ hai lần chạy `load.yml` trên cùng commit (bec6e1c8, sau các sửa hiệu năng G16), lấy số tệ hơn của hai lần: runner dùng chung dao động tới 2 lần giữa các lần chạy (chạy cùng lúc, `main` d3c12943 chậm hơn rõ). `cpu_ms_per_request`: thời gian CPU của máy chủ mỗi request, chỉ để xem, chưa chặn. Chỉ đo trên CI (máy cloud khác không đại diện). Chỉ được ĐỔI số này khi chủ ý chấp nhận một đường chậm đi, kèm lý do trong PR.",
+  "note": "Số đo gốc p95 (mili giây) của các đường nóng, đo bằng `LOADTEST_ONLY=hot scripts/loadtest.sh` trên runner ubuntu-24.04 của CI (.github/workflows/load.yml), mỗi database một cột. Điền ngày 02/12/2026 từ hai lần chạy `load.yml` trên cùng commit (bec6e1c8, sau các sửa hiệu năng G16), lấy số tệ hơn của hai lần: runner dùng chung dao động tới 2 lần giữa các lần chạy (chạy cùng lúc, `main` d3c12943 chậm hơn rõ). `cpu_ms_per_request`: thời gian CPU của máy chủ mỗi request, chỉ để xem, chưa chặn. Chỉ đo trên CI (máy cloud khác không đại diện). Dòng `create (file, 4 KiB)` đo lại ngày 03/12/2026 (run `load.yml` 46997014159) sau khi bộ đo ghi gửi `Idempotency-Key` khác nhau mỗi request (`scripts/load-write.py`): số cũ đo các câu trả lời 400, không phải ghi thật. Chỉ được ĐỔI số này khi chủ ý chấp nhận một đường chậm đi, kèm lý do trong PR.",
   "tolerance": 1.5,
   "floor_ms": 2,
   "p95_ms": {
@@ -7,14 +7,14 @@
       "login": 35.72,
       "read (auth/me)": 18.11,
       "list (page of 50)": 40.29,
-      "create (file, 4 KiB)": 47.86,
+      "create (file, 4 KiB)": 80.67,
       "mcp tools/call": 20.17
     },
     "postgres": {
       "login": 40.82,
       "read (auth/me)": 49.0,
       "list (page of 50)": 59.26,
-      "create (file, 4 KiB)": 54.0,
+      "create (file, 4 KiB)": 52.95,
       "mcp tools/call": 47.65
     }
   },
@@ -23,14 +23,14 @@
       "login": 33.233,
       "read (auth/me)": 0.749,
       "list (page of 50)": 2.096,
-      "create (file, 4 KiB)": 1.454,
+      "create (file, 4 KiB)": 1.948,
       "mcp tools/call": 0.871
     },
     "postgres": {
       "login": 31.7,
       "read (auth/me)": 0.83,
       "list (page of 50)": 1.225,
-      "create (file, 4 KiB)": 1.204,
+      "create (file, 4 KiB)": 1.062,
       "mcp tools/call": 0.882
     }
   }

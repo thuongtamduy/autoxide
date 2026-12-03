@@ -344,7 +344,11 @@ async fn nhac_qua_han_dung_moc_khong_trung() {
         set_time(&app, &id, case::Model::ACK_DUE_AT, "2020-01-01T00:00:00Z").await;
         for _ in 0..2 {
             JobQueue::new("compliance")
-                .enqueue_database(app.database().write(), &CaseDeadlines, EnqueueOptions::default())
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                    &CaseDeadlines,
+                    EnqueueOptions::default(),
+                )
                 .await
                 .unwrap();
             run_jobs(&app).await;
@@ -356,7 +360,11 @@ async fn nhac_qua_han_dung_moc_khong_trung() {
         set_time(&app, &id, case::Model::DECIDE_BY, "2020-01-02T00:00:00Z").await;
         for _ in 0..2 {
             JobQueue::new("compliance")
-                .enqueue_database(app.database().write(), &CaseDeadlines, EnqueueOptions::default())
+                .enqueue_database(
+                    &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                    &CaseDeadlines,
+                    EnqueueOptions::default(),
+                )
                 .await
                 .unwrap();
             run_jobs(&app).await;

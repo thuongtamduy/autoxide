@@ -7,8 +7,8 @@
 //! `access_check` test (randomly generated trees, grants and records) proves both paths give the same result
 //! on SQLite and Postgres.
 
+use sea_orm::ColumnTrait;
 use sea_orm::sea_query::{Condition, Expr, ExprTrait as _};
-use sea_orm::{ColumnTrait, ConnectionTrait};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
@@ -127,7 +127,7 @@ impl Reach {
     }
 
     /// Whether record `target` is inside this part, with the same meaning as [`condition`](Self::condition).
-    pub(super) async fn covers<D: ConnectionTrait>(
+    pub(super) async fn covers<D: crate::db::Executor>(
         &self,
         db: &D,
         target: OrgTarget,

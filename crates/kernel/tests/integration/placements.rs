@@ -9,6 +9,7 @@ use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, DatabaseConfig
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{
     DatabaseRegistry, NewPlacement, NewTenant, PlacementKind, Placements, SchemaState,
@@ -68,12 +69,8 @@ impl MigrationTrait for CreateOrder {
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(CreateItem), Box::new(CreateOrder)]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").migrations(|| vec![Box::new(CreateItem), Box::new(CreateOrder)])
     }
 }
 

@@ -157,16 +157,16 @@ pub use guard::register_tenant_tables_for_tests;
 pub(crate) use guard::{register_live_tenant_tables, register_tenant_tables};
 #[doc(hidden)]
 pub use handle::Connection;
-pub(crate) use handle::Via;
 pub use handle::{
     AcceptedBy, Access, AllTenants, AllTenantsLatest, AllTenantsRead, AllTenantsSnapshot,
     AllTenantsTx, ControlPlane, ControlPlaneOnly, EveryTenant, Executor, GlobalLatest, GlobalRead,
     GlobalTx, Handle, InTenant, Latest, Read, Snapshot, TenantDb, TenantLatest, TenantRead,
     TenantSnapshot, TenantTx, Tx,
 };
+pub(crate) use handle::{Raw, Via};
 #[cfg(feature = "testing")]
 #[doc(hidden)]
-pub use handle::{all_tenants_for_tests, control_plane_for_tests};
+pub use handle::{all_tenants_for_tests, control_plane_for_tests, executor_for_tests};
 pub use query::{Find, HasId, Queries, Sub, With};
 pub(crate) use record::scope_kernel_sub;
 pub use record::{

@@ -286,7 +286,10 @@ impl WorkState {
                 continue;
             }
             if source.for_any_signed_in()
-                || principal.require_at(read, &source.permission(), target).await.is_ok()
+                || principal
+                    .require_at(&crate::db::Raw::of(read), &source.permission(), target)
+                    .await
+                    .is_ok()
             {
                 allowed.push((module, source));
             }

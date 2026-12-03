@@ -26,7 +26,7 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, JobStatus,
     jobs_migration,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
@@ -117,36 +117,32 @@ struct Notes {
 }
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            outbox_migration("m0001_create_events", "notes"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "notes"),
-            jobs_migration("m0003_create_jobs", "notes"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0004_tenancy",
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
+            .migrations(|| {
                 vec![
-                    autoxide_kernel::event::tenant_table("notes"),
-                    autoxide_kernel::job::tenant_table("notes"),
-                ],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![NOTE_CREATED]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("notes.index", Arc::new(JobWork(self.jobs.clone())))]
+                    outbox_migration("m0001_create_events", "notes"),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0002_add_event_actor",
+                        "notes",
+                    ),
+                    jobs_migration("m0003_create_jobs", "notes"),
+                    autoxide_kernel::tenancy::migration::adopt(
+                        "m0004_tenancy",
+                        vec![
+                            autoxide_kernel::event::tenant_table("notes"),
+                            autoxide_kernel::job::tenant_table("notes"),
+                        ],
+                    ),
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
+                ]
+            })
+            .events([NOTE_CREATED])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        context.job(JobRegistration::new("notes.index", Arc::new(JobWork(self.jobs.clone()))))?;
         Ok(())
     }
 }
@@ -154,12 +150,16 @@ impl Module for Notes {
 struct Listener(Arc<Work>);
 
 impl Module for Listener {
-    fn name(&self) -> &'static str {
-        "listener"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("listener", "")
     }
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new("notes.note_created", Arc::new(EventWork(self.0.clone())))]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.subscribe(Subscription::new(
+            "notes.note_created",
+            Arc::new(EventWork(self.0.clone())),
+        ))?;
+        Ok(())
     }
 }
 
@@ -201,9 +201,23 @@ async fn write_note(
 ) -> Result<(), Error> {
     let tenant = TenantContext::default_on(server.database.clone());
     let event = NoteCreated { index, padding: "x".repeat(padding) };
-    server.outbox.record(transaction, &tenant, Actor::system(), None, &event).await?;
+    server
+        .outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(transaction),
+            &tenant,
+            Actor::system(),
+            None,
+            &event,
+        )
+        .await?;
     JobQueue::new("notes")
-        .enqueue(transaction, &tenant, &IndexNote { index }, EnqueueOptions::default())
+        .enqueue(
+            &autoxide_kernel::db::executor_for_tests(transaction),
+            &tenant,
+            &IndexNote { index },
+            EnqueueOptions::default(),
+        )
         .await?;
     Ok(())
 }

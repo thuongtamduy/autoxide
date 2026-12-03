@@ -34,7 +34,8 @@ async fn app(test: &TestDatabase, source: Arc<FakeExchangeRateSource>) -> TestAp
         .await
         .unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let _ = OrgTree::insert_root(&write, DEFAULT_TENANT).await;
+    let _ = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+        .await;
     write.commit().await.unwrap();
     app
 }
