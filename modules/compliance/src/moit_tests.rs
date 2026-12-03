@@ -249,10 +249,10 @@ async fn danh_sach_kiem_doi_theo_phien_ban_quy_tac() {
         let id = website(&app, "sales", "shop.example").await;
         let (_, before) =
             call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
-        assert_eq!(before["data"]["rule_version"], 2);
+        assert_eq!(before["data"]["rule_version"], 3);
         assert!(before["data"]["items"].as_array().unwrap().len() > 10);
         let pack = json!({"pack": {"jurisdiction": "vn", "rules": [{
-            "key": "moit.checklist.sales", "version": 3,
+            "key": "moit.checklist.sales", "version": 4,
             "effective_from": "2026-08-01T00:00:00Z", "effective_to": null,
             "body": {"registration": "notification", "status_when_done": "notified",
                 "logo": {"color": "blue", "link_hosts": ["online.gov.vn"], "image_hosts": ["online.gov.vn"]},
@@ -264,8 +264,72 @@ async fn danh_sach_kiem_doi_theo_phien_ban_quy_tac() {
         let (status, imported) = call(&app, "POST", "/rules", "staff", Some(pack)).await;
         assert_eq!(status, StatusCode::OK, "{imported}");
         let (_, after) = call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
-        assert_eq!(after["data"]["rule_version"], 3);
+        assert_eq!(after["data"]["rule_version"], 4);
         assert_eq!(after["data"]["items"].as_array().unwrap().len(), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Mục NĐ 248/2026 (LG-1b): tiêu chí ưu tiên hiển thị, điểm thưởng, báo cáo năm, hạn chuyển tiếp
+/// 30/6/2027 — mục người tự kiểm, mang gợi ý riêng từ dữ liệu; báo cáo tháng chỉ ở sàn.
+#[tokio::test]
+async fn danh_sach_kiem_co_muc_nd_248() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        for (kind, domain, form) in
+            [("sales", "shop.example", "Form 08"), ("platform", "san.example", "Form 09")]
+        {
+            let id = website(&app, kind, domain).await;
+            let (_, checklist) =
+                call(&app, "GET", &format!("/websites/{id}/checklist"), "admin", None).await;
+            let data = &checklist["data"];
+            assert_eq!(data["rule_version"], 3, "{kind}");
+            let items = statuses(data);
+            for key in [
+                "disclosure.display_ranking",
+                "disclosure.loyalty_points",
+                "report.annual",
+                "moit.transition_period",
+            ] {
+                assert_eq!(items[key], "manual", "{kind} {key}");
+            }
+            assert_eq!(
+                items.contains_key("report.monthly_large_platform"),
+                kind == "platform",
+                "{kind}"
+            );
+            let item = |key: &str| {
+                data["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|item| item["key"] == key)
+                    .unwrap()
+                    .clone()
+            };
+            let annual = item("report.annual");
+            assert!(annual["hint"].as_str().unwrap().contains("15 February"), "{annual}");
+            assert!(annual["hint"].as_str().unwrap().contains(form), "{annual}");
+            assert!(annual["legal_basis"].as_str().unwrap().contains("Điều 22"), "{annual}");
+            assert!(annual["legal_basis"].as_str().unwrap().contains("Do AI rà"), "{annual}");
+            assert_eq!(annual["needs_legal_review"], true);
+            let transition = item("moit.transition_period");
+            assert!(transition["hint"].as_str().unwrap().contains("30 June 2027"), "{transition}");
+            assert!(transition["legal_basis"].as_str().unwrap().contains("Điều 53"));
+            // Mục tay không ghi `hint` giữ câu mặc định.
+            if kind == "sales" {
+                assert_eq!(item("moit.account")["hint"], "Check this yourself before submitting.");
+            }
+            // Mục tay không tính vào `missing` / `unknown`.
+            let missing = data["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["status"] == "missing")
+                .count();
+            assert_eq!(data["missing"].as_u64().unwrap() as usize, missing);
+        }
     })
     .await
     .unwrap();
@@ -350,8 +414,8 @@ async fn snippet_logo_la_bi_tu_choi_va_badge_cong_khai_theo_ten_mien() {
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{submitted}");
-        // Phiên bản quy tắc đang hiệu lực: v2 từ 01/7/2026 (NĐ 248/2026).
-        assert_eq!(submitted["data"]["checklist_version"], 2);
+        // Phiên bản quy tắc đang hiệu lực: v3 từ 01/7/2026 (NĐ 248/2026, thêm mục LG-1b).
+        assert_eq!(submitted["data"]["checklist_version"], 3);
         let real = "<a href='http://online.gov.vn/Home/WebDetails/12345'><img alt='' title='' \
                     src='http://online.gov.vn/Content/EndUser/LogoCCDVSaleNoti/logoSaleNoti.png'/></a>";
         let (status, notified) = call(

@@ -24,6 +24,9 @@
 //!
 //! Thêm một chiều ngược: item **khai** trong mô-đun thử nghiệm mà đi tới được bằng đường ổn định (một `pub use` lạc)
 //! thì lặng lẽ thành hạng ổn định. Chỉ các item trong [`STABLE_FROM_UNSTABLE`] được cố ý như vậy.
+//!
+//! Luật `host-tier` ([`check_host`]): phần của hạng nội bộ (`crates/kernel/src/host.rs`) không đi tới được từ bản dựng
+//! mặc định.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -47,6 +50,10 @@ pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
         &std::fs::read_to_string(root.join(UNSTABLE_FILE))
             .map_err(|error| format!("{UNSTABLE_FILE}: {error}"))?,
     );
+    let host = unstable_modules(
+        &std::fs::read_to_string(root.join(HOST_FILE))
+            .map_err(|error| format!("{HOST_FILE}: {error}"))?,
+    );
     let target_dir = root.join("target").join("rustdoc-json");
     let mut violations = Vec::new();
     for (package, krate) in CRATES {
@@ -68,6 +75,7 @@ pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
         let json: Value = serde_json::from_str(&text)
             .map_err(|error| format!("{}: not JSON: {error}", path.display()))?;
         violations.extend(check(&json, &libraries, &unstable, &STABLE_FROM_UNSTABLE)?);
+        violations.extend(check_host(&json, &host)?);
     }
     Ok(violations)
 }
@@ -82,6 +90,9 @@ const STABLE_FROM_UNSTABLE: [&str; 3] = [
 
 /// Nơi mở hạng thử nghiệm của kernel.
 const UNSTABLE_FILE: &str = "crates/kernel/src/unstable.rs";
+
+/// Nơi mở hạng nội bộ của kernel (feature `host`); cùng cách đọc các dòng `pub use crate::…` như [`UNSTABLE_FILE`].
+const HOST_FILE: &str = "crates/kernel/src/host.rs";
 
 /// Đường khai báo của các mô-đun (hay item) thử nghiệm, từ các dòng `pub use crate::…` của [`UNSTABLE_FILE`]:
 /// `pub use crate::contracts::{sms, push};` → `autoxide_kernel::contracts::sms`, `…::push`; `pub use crate::data::sync;`
@@ -202,6 +213,53 @@ pub fn check(
                  move the `pub use` under `crates/kernel/src/unstable.rs`, or promote it to stable with a decision"
             ),
         });
+    }
+    violations.sort_by(|a, b| (&a.location, &a.message).cmp(&(&b.location, &b.message)));
+    violations.dedup();
+    Ok(violations)
+}
+
+/// Chiều âm của hạng nội bộ (luật `host-tier`): với feature mặc định, không item nào khai trong mô-đun của
+/// `autoxide_kernel::host` (`host` = đường khai báo đọc từ [`HOST_FILE`]) đi tới được bằng đường công khai, và không
+/// chữ ký ổn định nào nhắc kiểu của chúng. Thêm đường là thay đổi tương thích nên `cargo semver-checks` không bắt một
+/// `pub use crate::data::backup` lạc quay lại đường ổn định; luật này bắt.
+pub fn check_host(json: &Value, host: &[String]) -> Result<Vec<Violation>, String> {
+    let doc = Doc::new(json)?;
+    let reachable = doc.reachable();
+    let mut violations = Vec::new();
+    for id in &reachable.ids {
+        let Some(full) = doc.declared_path(id) else { continue };
+        if !is_unstable(&full, host) {
+            continue;
+        }
+        let at = doc.index.get(id).map(|item| location(item)).unwrap_or_else(|| full.clone());
+        violations.push(Violation {
+            rule: "host-tier",
+            location: at,
+            message: format!(
+                "`{full}` belongs to the kernel's internal tier (`autoxide_kernel::host`, feature `host`) but is \
+                 reachable from the default build — remove the stable `pub use`"
+            ),
+        });
+    }
+    for id in &reachable.checked {
+        let Some(item) = doc.index.get(id) else { continue };
+        let mut found = BTreeSet::new();
+        references(item.get("inner").unwrap_or(&Value::Null), &mut found);
+        for reference in found {
+            let full = doc.declared_path(&reference.id).unwrap_or_else(|| reference.path.clone());
+            if reachable.ids.contains(&reference.id) || !is_unstable(&full, host) {
+                continue;
+            }
+            violations.push(Violation {
+                rule: "host-tier",
+                location: location(item),
+                message: format!(
+                    "`{}` exposes `{full}`, which is the kernel's internal tier (`autoxide_kernel::host`)",
+                    doc.name(item)
+                ),
+            });
+        }
     }
     violations.sort_by(|a, b| (&a.location, &a.message).cmp(&(&b.location, &b.message)));
     violations.dedup();
@@ -574,6 +632,20 @@ mod tests {
         let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()], &["k::x::Shown"]).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].message.starts_with("`open`"));
+    }
+
+    #[test]
+    fn hang_noi_bo_lot_ra_ban_dung_mac_dinh_thi_bao() {
+        // `Shown` có `pub use` ở gốc: item nội bộ đi tới được bằng đường ổn định.
+        let found = check_host(&doc(), &["k::x::Shown".to_owned()]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].message.starts_with("`k::x::Shown` belongs"));
+        assert!(found.iter().all(|v| v.rule == "host-tier"));
+        // `open` trả `Hidden` (không đi tới được) khai trong mô-đun nội bộ: chữ ký ổn định lộ kiểu nội bộ.
+        let found = check_host(&doc(), &["k::x::Hidden".to_owned()]).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found[0].message.starts_with("`open` exposes `k::x::Hidden`"));
+        assert!(check_host(&doc(), &[]).unwrap().is_empty());
     }
 
     #[test]

@@ -87,6 +87,10 @@ Before you open a pull request: everything above, and every test on **both SQLit
 PostgreSQL** (the gate starts throwaway Docker containers). A change is merged only when
 this gate is green. On GitHub, a pull request can be merged when the `ci-ok` check is green (it sums up every CI job).
 
+Every REST endpoint and MCP tool needs a test that calls it successfully. CI checks this after the full test run
+(pushes to `main`, tags): a new endpoint without such a test turns it red. To check on your machine, run
+`cargo xtask coverage-api --run --check` (about one full `cargo xtask test-all`); it lists what is missing.
+
 When the gate is red, fix the code. Do not loosen the gate, turn off a lint or skip a test.
 
 A change that only touches files listed in [`scripts/rust-free-paths.txt`](scripts/rust-free-paths.txt)
