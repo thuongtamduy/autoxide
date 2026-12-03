@@ -385,6 +385,8 @@ async fn module_nhan_database_va_khai_route() {
                     "/domains/allowed".to_owned(),
                     "/domains/{id}".to_owned(),
                     "/domains/{id}/verify".to_owned(),
+                    "/dual-control".to_owned(),
+                    "/dual-control/thresholds".to_owned(),
                     "/events/stream".to_owned(),
                     "/events/ws".to_owned(),
                     "/exports".to_owned(),
