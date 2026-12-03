@@ -9,6 +9,7 @@ mod listing;
 mod migrations;
 mod pages;
 mod tenants;
+mod vn_2026;
 
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
@@ -725,10 +726,10 @@ async fn khau_tru_thay_duoi_nguong_thi_khong_khau_tru() {
     .unwrap();
 }
 
-/// Ngưỡng doanh thu của hai quy tắc hoá đơn (gói `vn`, NĐ 68/2026): dưới 500 triệu đ thì không bắt buộc hoá đơn
-/// điện tử (đúng 500 triệu là bắt buộc); từ 1 tỷ đ (gồm đúng 1 tỷ) hộ kinh doanh bán tại quầy dùng máy tính tiền;
-/// chỉ chế độ quy tắc nêu mới chịu; doanh thu khai bằng tiền khác thì không so với ngưỡng (coi như chưa khai: bắt
-/// buộc hoá đơn điện tử, không bắt máy tính tiền).
+/// Ngưỡng doanh thu của hai quy tắc hoá đơn (gói `vn`, NĐ 68/2026 sửa bởi NĐ 141/2026): từ 1 tỷ đ trở xuống (gồm
+/// đúng 1 tỷ) thì không bắt buộc hoá đơn điện tử; trên 1 tỷ đ thì bắt buộc, và hộ kinh doanh bán tại quầy dùng máy
+/// tính tiền; chỉ chế độ quy tắc nêu mới chịu; doanh thu khai bằng tiền khác thì không so với ngưỡng (coi như chưa
+/// khai: bắt buộc hoá đơn điện tử, không bắt máy tính tiền).
 #[tokio::test]
 async fn nguong_hoa_don_dung_bien_che_do_va_tien_te() {
     TestDatabase::run(async |test| {
@@ -748,19 +749,16 @@ async fn nguong_hoa_don_dung_bien_che_do_va_tien_te() {
             engine.invoice_advice(&tenant, tree.store, on, counter).await.unwrap().unwrap()
         };
 
-        set("household", "499999999", "VND").await;
+        set("household", "1000000000", "VND").await;
         assert!(!advice(false).await.einvoice_required);
-        set("household", "500000000", "VND").await;
-        assert!(advice(false).await.einvoice_required);
-
-        set("household", "999999999", "VND").await;
         assert!(!register().await.cash_register_required);
         // Bán tại quầy mà không phải dùng máy tính tiền: không có loại hoá đơn bắt buộc.
         assert_eq!(advice(true).await.kind, None);
-        set("household", "1000000000", "VND").await;
+        set("household", "1000000001", "VND").await;
+        assert!(advice(false).await.einvoice_required);
         let needs = register().await;
         assert!(needs.cash_register_required);
-        assert!(needs.legal_basis.is_some_and(|basis| basis.contains("68/2026")));
+        assert!(needs.legal_basis.is_some_and(|basis| basis.contains("141/2026")));
 
         set("vat_credit", "1500000000", "VND").await;
         assert!(!register().await.cash_register_required);

@@ -34,6 +34,7 @@ use crate::api::{
     SkipReason,
 };
 
+mod inbox;
 mod mobile;
 mod purge;
 mod templates;

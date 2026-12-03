@@ -9,8 +9,18 @@ chủ dự án hay phiên điều phối chủ ý chấp nhận kém đi (ghi l�
 | `mutation.json` | Phạm vi, số shard và ngưỡng mutant sống của mutation testing | `mutants.yml` (thứ Bảy) |
 | `load-baseline.json` | Số gốc p95 của các đường nóng, mỗi database một cột | `load.yml` (thứ Hai) |
 | `first-module-timing.json` | Số đo "người mới xong module đầu tiên" (người thật và agent, hai số riêng) | `release-metrics.yml` |
+| (không có file số; ngưỡng là 100%) | Độ phủ API: mọi endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` có test gọi thành công | `ci.yml` → `gate.yml`, job `api coverage` (push `main`, tag, chạy tay) |
 | `agent-eval.schema.json` | Định dạng file kết quả eval agent (`agent-eval.json`) | `release-metrics.yml` |
 | `evals/agent/tasks/*.json` (gốc repo) | Việc mẫu của eval agent thật (G4), mỗi việc một file | `agent-eval.yml` (hằng đêm) |
+
+## Độ phủ API (chặn)
+
+`cargo xtask coverage-api --run --check` chạy mọi test trên SQLite với `TEST_API_COVERAGE`, rồi đỏ nếu còn endpoint hay
+tool MCP nào không có test gọi thành công (status dưới 400, tool không `isError`); lỗi in `how to fix:`. Trên CI, shard
+SQLite của lần chạy đủ (push `main`, tag, chạy tay) ghi kết quả, job `api coverage` của `gate.yml` gộp rồi chạy
+`cargo xtask coverage-api --check` — không tốn thêm lần chạy test. Job chỉ chạy khi biến repo `API_COVERAGE_GATE` = `true`: bật khi số đo đạt 100% (còn 21 mục chưa phủ ở lần đo 03/12/2026, xem ROADMAP G9). Pull request thường chỉ chạy test của crate bị sửa nên
+không đo được; endpoint mới không test bị chặn ở lần chạy đủ đầu tiên (PR lô gộp vào `main` thì ngay trước phát hành).
+Trên máy: chạy `--run --check` khi thêm endpoint / tool (mất cỡ một lượt `cargo xtask test-all`). Gate nhanh không chạy.
 
 ## Đọc số mutation cho đúng
 

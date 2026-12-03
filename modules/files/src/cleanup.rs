@@ -113,15 +113,15 @@ impl FileService {
             }
             for chunk in candidates.chunks(BATCH) {
                 let ids: Vec<Uuid> = chunk.iter().map(|(_, id)| *id).collect();
-                // Kết nối ghi (transaction ngắn): dòng vừa lưu chưa tới read replica thì vẫn thấy.
-                let transaction = tenant.db().begin_write().await?;
-                let rows: Vec<(Uuid,)> = transaction
+                // `read_latest()`: dòng vừa lưu chưa tới read replica thì vẫn thấy, không chiếm khoá ghi.
+                let rows: Vec<(Uuid,)> = tenant
+                    .db()
+                    .read_latest()
                     .find::<FileRow>()
                     .filter(FileRow::ID.is_in(ids))
                     .select((FileRow::ID,))
                     .all()
                     .await?;
-                transaction.rollback().await?;
                 let known: HashSet<Uuid> = rows.into_iter().map(|(id,)| id).collect();
                 for (key, id) in chunk {
                     if known.contains(id) {

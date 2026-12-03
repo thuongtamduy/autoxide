@@ -370,3 +370,56 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index notifications_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index notifications_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0013_inbox_states
+~ table notifications_inbox
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column kind character varying(100) NOT NULL
+    column category character varying(16) NOT NULL
+    column title character varying(300) NOT NULL
+    column body text NOT NULL
+    column link character varying(2000) NULL
+    column read_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column reason character varying(32) NOT NULL DEFAULT 'activity'::character varying
+    column done boolean NOT NULL DEFAULT false
+    column done_at timestamp with time zone NULL
+    column saved boolean NOT NULL DEFAULT false
+    UNIQUE index (auto) (id)
+    index notifications_inbox_done_page_idx (tenant_id, user_id, done, id)
+    index notifications_inbox_done_sweep_idx (done_at)
+    index notifications_inbox_retention_sweep_idx (created_at)
+    index notifications_inbox_saved_page_idx (tenant_id, user_id, saved, id)
+    index notifications_inbox_unread_idx (tenant_id, user_id, read_at)
+    index notifications_inbox_user_idx (tenant_id, user_id, id)
+~ table notifications_messages
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column kind character varying(100) NOT NULL
+    column category character varying(16) NOT NULL
+    column channel character varying(16) NOT NULL
+    column user_id uuid NULL
+    column address character varying(320) NULL
+    column purpose character varying(64) NOT NULL
+    column locale character varying(16) NOT NULL
+    column params text NOT NULL
+    column link character varying(2000) NULL
+    column status character varying(16) NOT NULL
+    column skip_reason character varying(32) NOT NULL
+    column not_before timestamp with time zone NULL
+    column attempts integer NOT NULL
+    column provider_reference character varying(200) NULL
+    column error_code character varying(64) NULL
+    column unsubscribe_token_hash character varying(64) NULL
+    column dedupe_key character varying(200) NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column sent_at timestamp with time zone NULL
+    column reason character varying(32) NOT NULL DEFAULT 'activity'::character varying
+    UNIQUE index (auto) (id)
+    UNIQUE index notifications_messages_dedupe_idx (tenant_id, dedupe_key, channel)
+    index notifications_messages_retention_sweep_idx (created_at)
+    index notifications_messages_status_idx (tenant_id, status, not_before)
+    index notifications_messages_unsubscribe_idx (tenant_id, unsubscribe_token_hash)
+    index notifications_messages_user_idx (tenant_id, user_id, id)

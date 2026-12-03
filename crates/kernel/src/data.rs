@@ -3,6 +3,8 @@
 //!
 //! Step 33+ adds `tenancy` here; step 36 adds `numbering` (gap-free sequential numbering).
 
+// Hạng nội bộ: công khai chỉ khi bật feature `host` (xem `lib.rs`, `host.rs`).
+#[cfg_attr(not(feature = "host"), allow(unreachable_pub, dead_code))]
 pub mod backup;
 pub(crate) mod busy;
 pub mod database;
@@ -18,6 +20,7 @@ pub mod search;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod sync;
 pub mod tenancy;
+#[cfg_attr(not(feature = "host"), allow(unreachable_pub, dead_code))]
 pub mod transfer;
 pub mod upload;
 pub mod version;

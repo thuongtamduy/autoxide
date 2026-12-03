@@ -370,3 +370,56 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index notifications_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index notifications_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0013_inbox_states
+~ table notifications_inbox
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column kind varchar(100) NOT NULL
+    column category varchar(16) NOT NULL
+    column title varchar(300) NOT NULL
+    column body text NOT NULL
+    column link varchar(2000) NULL
+    column read_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column reason varchar(32) NOT NULL DEFAULT 'activity'
+    column done boolean NOT NULL DEFAULT FALSE
+    column done_at timestamp_with_timezone_text NULL
+    column saved boolean NOT NULL DEFAULT FALSE
+    UNIQUE index (auto) (id)
+    index notifications_inbox_done_page_idx (tenant_id, user_id, done, id)
+    index notifications_inbox_done_sweep_idx (done_at)
+    index notifications_inbox_retention_sweep_idx (created_at)
+    index notifications_inbox_saved_page_idx (tenant_id, user_id, saved, id)
+    index notifications_inbox_unread_idx (tenant_id, user_id, read_at)
+    index notifications_inbox_user_idx (tenant_id, user_id, id)
+~ table notifications_messages
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column kind varchar(100) NOT NULL
+    column category varchar(16) NOT NULL
+    column channel varchar(16) NOT NULL
+    column user_id uuid_text NULL
+    column address varchar(320) NULL
+    column purpose varchar(64) NOT NULL
+    column locale varchar(16) NOT NULL
+    column params text NOT NULL
+    column link varchar(2000) NULL
+    column status varchar(16) NOT NULL
+    column skip_reason varchar(32) NOT NULL
+    column not_before timestamp_with_timezone_text NULL
+    column attempts integer NOT NULL
+    column provider_reference varchar(200) NULL
+    column error_code varchar(64) NULL
+    column unsubscribe_token_hash varchar(64) NULL
+    column dedupe_key varchar(200) NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column sent_at timestamp_with_timezone_text NULL
+    column reason varchar(32) NOT NULL DEFAULT 'activity'
+    UNIQUE index (auto) (id)
+    UNIQUE index notifications_messages_dedupe_idx (tenant_id, dedupe_key, channel)
+    index notifications_messages_retention_sweep_idx (created_at)
+    index notifications_messages_status_idx (tenant_id, status, not_before)
+    index notifications_messages_unsubscribe_idx (tenant_id, unsubscribe_token_hash)
+    index notifications_messages_user_idx (tenant_id, user_id, id)

@@ -48,8 +48,9 @@ impl PersonalData for NotificationsPersonalData {
         // Không xuất secret: khoá `auth` của trình duyệt và token thiết bị.
         Ok(json!({
             "inbox": inbox.iter().map(|row| json!({
-                "id": row.id, "kind": row.kind, "title": row.title, "body": row.body,
-                "link": row.link, "read_at": row.read_at, "created_at": row.created_at,
+                "id": row.id, "kind": row.kind, "reason": row.reason, "title": row.title,
+                "body": row.body, "link": row.link, "read_at": row.read_at, "done": row.done,
+                "done_at": row.done_at, "saved": row.saved, "created_at": row.created_at,
             })).collect::<Vec<_>>(),
             "preferences": preferences.iter().map(|row| json!({
                 "target": row.target, "channel": row.channel, "enabled": row.enabled,

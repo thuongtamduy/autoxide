@@ -83,6 +83,10 @@ Trước khi mở pull request: mọi thứ ở trên, và mọi test trên **c�
 (gate tự dựng container Docker dùng xong bỏ). Một thay đổi chỉ được merge khi gate này xanh. Trên GitHub, pull request
 merge được khi check `ci-ok` xanh (nó gộp kết quả mọi job CI).
 
+Mọi endpoint REST và tool MCP cần một test gọi thành công. CI kiểm sau lần chạy đủ mọi test (push `main`, tag): endpoint
+mới không có test như vậy làm CI đỏ. Kiểm trên máy: `cargo xtask coverage-api --run --check` (mất cỡ một lượt
+`cargo xtask test-all`), lệnh liệt kê cái còn thiếu.
+
 Gate đỏ thì sửa code. Đừng nới gate, tắt lint hay bỏ qua test.
 
 Thay đổi chỉ chạm file có trong [`scripts/rust-free-paths.txt`](scripts/rust-free-paths.txt) (tài liệu, SDK

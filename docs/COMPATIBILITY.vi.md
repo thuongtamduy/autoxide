@@ -60,7 +60,9 @@ Các biến môi trường (`.env.example` liệt kê đủ), nghĩa và giá tr
 
 - Không bỏ hay đổi tên biến trong bản minor. Khi buộc phải đổi tên, tên mới được thêm và **tên cũ
   vẫn chạy**, kèm cảnh báo trong log khởi động nêu tên mới, ít nhất một bản minor và ít nhất sáu
-  tháng; tên cũ chỉ bị bỏ ở bản major.
+  tháng; tên cũ chỉ bị bỏ ở bản major. `autoxide config` và `autoxide doctor` hiện cùng cảnh báo,
+  `.env.example` ghi tên cũ cạnh tên mới. Đặt cả hai tên thì tên mới thắng (giá trị khác dưới tên cũ
+  được báo ra). Cảnh báo không bao giờ in giá trị.
 - Giá trị mặc định làm đổi hành vi (vd giới hạn chặt hơn) chỉ đổi ở bản major, trừ khi để vá lỗ hổng
   bảo mật; khi đó changelog ghi ở mục **Security**.
 - Biến mới luôn có mặc định, nên file `.env` sẵn có vẫn chạy.
@@ -145,7 +147,7 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 | ---- | ----- | ------- |
 | **Ổn định** | `autoxide_kernel::<mô-đun>`, `autoxide_testkit`, `autoxide::Autoxide`, `api` của module core và official | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
 | **Thử nghiệm** | `autoxide_kernel::unstable::<mô-đun>`, sau Cargo feature `unstable` của kernel (tắt mặc định) | Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì |
-| **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace; backup, transfer và route của kernel chuyển sang khi chính kernel không còn gọi chúng) | Không cam kết: module không được phụ thuộc |
+| **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace, và `autoxide_host::{backup, transfer, migration}`: sao lưu và khôi phục, chép dữ liệu giữa các database, rollback migration). Ba phần sau là code chính kernel cũng chạy, nên nằm trong kernel sau Cargo feature `host` (`autoxide_kernel::host::…`) mà chỉ `autoxide-host` bật | Không cam kết: module không được phụ thuộc, không được viết `autoxide_kernel::host` (`cargo autoxide check`, luật `host-tier`) |
 
 Hạng thử nghiệm gồm hợp đồng của bộ nối nhà cung cấp (`einvoice`, `zns`, `voice`, `sms`, `push`, `payment`), tính
 năng chưa chốt hình dạng (`blocks`, `analytics`, `report`, `automation`, `custom_fields`, `sync`, các công cụ vận hành như

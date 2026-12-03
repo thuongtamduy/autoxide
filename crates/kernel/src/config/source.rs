@@ -5,25 +5,62 @@ use std::path::Path;
 
 use super::{ConfigError, ConfigErrors};
 
-/// What is wrong in the `.env` file, WITHOUT echoing the line: it often holds a password. Names the variable (the text
-/// before the first `=`) so the reader knows which line to fix; `dotenvy` alone only gives a character index.
-fn dotenv_error_text(error: &dotenvy::Error) -> String {
+/// Names (never values) of the variables whose line in `content` carries `fragment`. `dotenvy` reports a bad VALUE
+/// (spaces outside quotes, an unclosed quote) with the value text only, not the line, so the name has to be found
+/// again in the file. Usually exactly one name; more when the same value is repeated on several lines.
+fn names_of_lines_with(content: &str, fragment: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    if fragment.is_empty() {
+        return names;
+    }
+    for (position, _) in content.match_indices(fragment) {
+        let line_start = content[..position].rfind('\n').map_or(0, |index| index + 1);
+        let prefix = content[line_start..position].trim_end();
+        // Chỉ khi phần đứng trước giá trị kết thúc bằng `=` (và tên hợp lệ) thì mới là một dòng `NAME=giá trị`.
+        let Some(name) = prefix.trim_end_matches(['"', '\'']).strip_suffix('=') else { continue };
+        let name = name.trim().trim_start_matches("export ").trim();
+        let valid = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        if valid && !names.iter().any(|known| known == name) {
+            names.push(name.to_owned());
+        }
+    }
+    names
+}
+
+/// What is wrong in the `.env` file, WITHOUT echoing the line: it often holds a password. Names the variable so the
+/// reader knows which line to fix; `dotenvy` alone only gives a character index. `content` is the file's text.
+fn dotenv_error_text(error: &dotenvy::Error, content: &str) -> String {
     match error {
-        dotenvy::Error::LineParse(line, index) => {
-            // Chỉ khi dòng CÓ dấu `=` thì phần trước nó mới là tên biến; dòng trần không có `=` (một mật khẩu
-            // lỡ xuống dòng, kết quả của `openssl rand …`) có thể chính là bí mật nên không bao giờ được in.
-            let name = line.split_once('=').map(|(name, _)| name.trim()).filter(|name| {
-                name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
-                    && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-            });
-            match name {
-                Some(name) => format!(
-                    "the line of `{name}` cannot be read (problem near character {index}); a value with spaces or \
-                     special characters must be in double quotes, for example {name}=\"my value\""
+        dotenvy::Error::LineParse(text, index) => {
+            // `text` là cả dòng (lỗi ở tên) hoặc chỉ phần giá trị (lỗi ở giá trị). Dòng trần không có `=` (một mật
+            // khẩu lỡ xuống dòng, kết quả của `openssl rand …`) có thể chính là bí mật nên không bao giờ in.
+            let mut names: Vec<String> = text
+                .split_once('=')
+                .map(|(name, _)| name.trim().trim_start_matches("export ").trim())
+                .filter(|name| {
+                    name.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+                })
+                .map(str::to_owned)
+                .into_iter()
+                .collect();
+            if names.is_empty() {
+                names = names_of_lines_with(content, text);
+            }
+            match names.as_slice() {
+                [name] => format!(
+                    "the line of `{name}` cannot be read (problem near character {index} of its value); a value \
+                     with spaces or special characters must be in double quotes, for example {name}=\"my value\""
                 ),
-                None => format!(
-                    "a line cannot be read (problem near character {index}); every line is NAME=value, and a value \
-                     with spaces or special characters must be in double quotes"
+                [] => format!(
+                    "a line cannot be read (problem near character {index}); every line is NAME=value, and a \
+                     value with spaces or special characters must be in double quotes"
+                ),
+                several => format!(
+                    "a line cannot be read (problem near character {index}); it is the line of one of {}; a \
+                     value with spaces or special characters must be in double quotes",
+                    several.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
                 ),
             }
         }
@@ -61,12 +98,15 @@ impl ConfigSource {
         let mut values = BTreeMap::new();
 
         if dotenv_path.exists() {
-            let file = std::fs::File::open(dotenv_path).map_err(|error| {
+            let content = std::fs::read_to_string(dotenv_path).map_err(|error| {
                 ConfigErrors::single(ConfigError::file(dotenv_path, error.to_string()))
             })?;
-            for pair in dotenvy::from_read_iter(file) {
+            for pair in dotenvy::from_read_iter(content.as_bytes()) {
                 let (name, value) = pair.map_err(|error| {
-                    ConfigErrors::single(ConfigError::file(dotenv_path, dotenv_error_text(&error)))
+                    ConfigErrors::single(ConfigError::file(
+                        dotenv_path,
+                        dotenv_error_text(&error, &content),
+                    ))
                 })?;
                 values.insert(name, value);
             }
@@ -119,6 +159,18 @@ impl ConfigSource {
     pub fn get(&self, name: &str) -> Option<&str> {
         self.values.get(name).map(|value| value.trim()).filter(|value| !value.is_empty())
     }
+
+    /// The value of `setting` as configured (no default): its name, or else the first of its old names that is
+    /// set ([`Setting::renamed_from`](super::Setting::renamed_from)). Use it instead of [`get`](Self::get) with
+    /// `setting.name`, which misses a value set under an old name.
+    pub fn get_setting(&self, setting: &super::Setting) -> Option<&str> {
+        self.get(setting.name).or_else(|| self.old_name_set(setting).map(|(_, value)| value))
+    }
+
+    /// The first old name of `setting` that is set, with its value.
+    pub(super) fn old_name_set(&self, setting: &super::Setting) -> Option<(&'static str, &str)> {
+        setting.old_names.iter().find_map(|old| self.get(old).map(|value| (*old, value)))
+    }
 }
 
 #[cfg(test)]
@@ -141,22 +193,43 @@ mod tests {
             "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
             "openssl",
         ] {
-            let text = dotenv_error_text(&dotenvy::Error::LineParse(line.to_owned(), 10));
+            let text = dotenv_error_text(&dotenvy::Error::LineParse(line.to_owned(), 10), line);
             assert!(!text.contains(line), "{text}");
         }
         // Có `=` nhưng tên không hợp lệ: cũng không in.
-        let text = dotenv_error_text(&dotenvy::Error::LineParse("1ST=value".to_owned(), 3));
+        let text =
+            dotenv_error_text(&dotenvy::Error::LineParse("1ST=value".to_owned(), 3), "1ST=value");
         assert!(!text.contains("1ST"), "{text}");
     }
 
     #[test]
     fn loi_dotenv_nem_ten_bien_khong_lo_mat_khau() {
         let error = dotenvy::Error::LineParse("ADMIN_PASSWORD=pass word secret".to_owned(), 18);
-        let text = dotenv_error_text(&error);
+        let text = dotenv_error_text(&error, "ADMIN_PASSWORD=pass word secret");
         assert!(text.contains("ADMIN_PASSWORD"), "{text}");
         assert!(!text.contains("secret"), "{text}");
         let nameless = dotenvy::Error::LineParse("???".to_owned(), 1);
-        assert!(!dotenv_error_text(&nameless).contains("???"));
+        assert!(!dotenv_error_text(&nameless, "???").contains("???"));
+    }
+
+    #[test]
+    fn loi_o_gia_tri_van_nem_ten_bien_that_su_doc_tu_file() {
+        // `dotenvy` 0.15 chỉ trả phần giá trị khi lỗi nằm ở giá trị: tên phải tìm lại trong file.
+        let directory = TempDir::new("value-error");
+        let dotenv = directory.0.join(".env");
+        std::fs::write(
+            &dotenv,
+            "AUTOXIDE_OK=1\nADMIN_PASSWORD=pass word hunter2\nexport OTHER=\"unclosed hunter3\n",
+        )
+        .unwrap();
+        let message = ConfigSource::load(&dotenv).unwrap_err().to_string();
+        assert!(message.contains("ADMIN_PASSWORD"), "{message}");
+        assert!(!message.contains("hunter2"), "{message}");
+
+        std::fs::write(&dotenv, "OTHER=\"unclosed hunter3\n").unwrap();
+        let message = ConfigSource::load(&dotenv).unwrap_err().to_string();
+        assert!(message.contains("OTHER"), "{message}");
+        assert!(!message.contains("hunter3"), "{message}");
     }
 
     #[test]

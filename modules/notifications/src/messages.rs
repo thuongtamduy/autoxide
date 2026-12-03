@@ -9,7 +9,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::resolve_link_token;
 use uuid::Uuid;
 
-use crate::api::{Category, Channel, Notification, Outcome};
+use crate::api::{Category, Channel, Notification, Outcome, Reason};
 use crate::entity::Message;
 use crate::permissions::{MESSAGES_READ, SEND, SEND_MARKETING};
 use crate::service::{NotificationsService, consent_subject, kind_unknown, link_invalid};
@@ -32,9 +32,10 @@ impl NotificationsService {
         &self,
         tenant: &TenantContext,
         principal: &Principal,
-        notification: Notification,
+        mut notification: Notification,
     ) -> Result<Outcome, Error> {
         principal.require(&SEND)?;
+        notification.reason = Some(Reason::Manual);
         let kind =
             self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
         if kind.category == Category::Marketing {

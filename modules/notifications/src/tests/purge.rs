@@ -11,6 +11,7 @@ fn message(tenant: Uuid, key: &str, created_at: Timestamp) -> Message {
         tenant_id: autoxide_kernel::db::TenantKey::new(TenantId::from_uuid(tenant)),
         kind: SHIPPED.key().to_owned(),
         category: "transactional".to_owned(),
+        reason: "activity".to_owned(),
         channel: "email".to_owned(),
         user_id: None,
         address: Some("someone@example.com".to_owned()),
@@ -38,10 +39,14 @@ fn inbox(tenant: Uuid, created_at: Timestamp) -> Inbox {
         user_id: Uuid::from_u128(2),
         kind: SHIPPED.key().to_owned(),
         category: "transactional".to_owned(),
+        reason: "activity".to_owned(),
         title: "Shipped".to_owned(),
         body: "Your order is on its way.".to_owned(),
         link: None,
         read_at: None,
+        done: false,
+        done_at: None,
+        saved: false,
         created_at,
     }
 }

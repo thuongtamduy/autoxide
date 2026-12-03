@@ -500,7 +500,7 @@ pub(crate) struct WithholdingInput {
     /// The payee's regime: `household`… (a business declares itself: nothing is withheld).
     #[schema(example = "household")]
     payee_regime: String,
-    /// `goods`, `services`, `production_transport` or `other`.
+    /// `goods`, `services`, `production_transport`, `other` or `digital_content`.
     #[schema(example = "goods")]
     business_line: String,
     amount: Money,
@@ -575,7 +575,7 @@ pub(crate) struct ProfileRequest {
     /// `vat_credit`, `vat_direct`, `household` or `exempt`.
     #[schema(example = "vat_credit")]
     regime: String,
-    /// `goods`, `services`, `production_transport`, `other`.
+    /// `goods`, `services`, `production_transport`, `other`, `digital_content`.
     #[serde(default)]
     business_lines: Vec<String>,
     /// Estimated revenue a year (thresholds such as cash register invoices).
