@@ -1,5 +1,5 @@
 //! Kỳ gia hạn (`renewal`): lập trước hạn, lập lại khi giá kỳ kế đổi, huỷ kỳ lệch giá (tách khỏi `lifecycle.rs` theo
-//! trách nhiệm; chỉ di chuyển code). Mọi hàm ghi ở đây chạy khi bên gọi giữ khoá dòng thuê bao.
+//! trách nhiệm). Mọi hàm ghi ở đây chạy khi bên gọi giữ khoá dòng thuê bao.
 
 use super::*;
 

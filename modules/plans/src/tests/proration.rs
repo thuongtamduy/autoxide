@@ -406,7 +406,10 @@ async fn ha_goi_hen_ap_khi_tra_gia_han_sau_ky_bu() {
         sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{past:?}'")).await;
         let all = periods(&app).await;
         let proration = all.iter().find(|p| p["kind"] == "proration").unwrap();
+        let changed = || super::store::events(&app, "plans.subscription_plan_changed");
+        let before = changed().await;
         pay(&app, proration["id"].as_str().unwrap(), "P").await;
+        assert_eq!(changed().await, before + 1, "đổi gói khi trả kỳ bù có event");
         let all = periods(&app).await;
         let renewal = all.iter().find(|p| p["kind"] == "renewal" && p["status"] == "open").unwrap();
         assert_eq!(renewal["amount"]["amount"], "100000");
@@ -418,6 +421,32 @@ async fn ha_goi_hen_ap_khi_tra_gia_han_sau_ky_bu() {
             "{sub}"
         );
         assert_eq!(sub["data"]["scheduled_plan_id"], Value::Null);
+    })
+    .await
+    .unwrap();
+}
+
+/// Hẹn huỷ cuối kỳ rồi trả kỳ bù sau khi kỳ đã hết: không lập kỳ gia hạn, bước vòng đời kế huỷ như hẹn.
+#[tokio::test]
+async fn hen_huy_cuoi_ky_tra_ky_bu_khong_lap_gia_han() {
+    TestDatabase::run(async |test| {
+        let app = app(test, &Arc::new(Outbox::default())).await;
+        let pro = plan_every(&app, "pro", 100_000, "month", "VND").await;
+        let max = plan_every(&app, "max", 300_000, "month", "VND").await;
+        assign(&app, &pro, false).await;
+        change(&app, &max).await;
+        tick(&app).await;
+        let body = json!({"at_period_end": true});
+        ok(&app, Method::POST, "/plans/subscription/cancel", "owner", Some(body)).await;
+        sql(&app, "UPDATE plans_subscription SET current_period_end = '2000-01-01T00:00:00Z'")
+            .await;
+        let all = periods(&app).await;
+        let proration = all.iter().find(|p| p["kind"] == "proration").unwrap();
+        pay(&app, proration["id"].as_str().unwrap(), "P").await;
+        assert!(renewals(&app).await.is_empty());
+        tick(&app).await;
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(sub["data"]["status"], "canceled", "{sub}");
     })
     .await
     .unwrap();

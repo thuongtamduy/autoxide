@@ -249,8 +249,10 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         kỳ để trả (kẹt tới huỷ) còn thuê bao `active` được lập lại kỳ ở lượt `run_renewals` kế — cần chốt "huỷ kỳ
         gia hạn = miễn kỳ đó" hay "lập lại" (cần cột lý do huỷ để phân biệt với huỷ khi đổi gói); kỳ `renewal` còn mở
         bỏ lại khi thuê bao chuyển `canceled` (vẫn nhắc và nhận tiền); kỳ huỷ trong `run_renewals` / `renew` (lập lại
-        theo giá mới) không huỷ lượt thu đang chờ (tiền về thì hoàn); `void_period` chạy cùng lúc `change` thì báo
-        nhầm `plans.renewal_already_paid`; nâng A → B → A → B trong cùng một giây gộp lần B thứ hai (lợi cho khách); lượt cấp phát của khách tự đăng ký bỏ dở
+        theo giá mới) không huỷ lượt thu đang chờ (tiền về thì hoàn); `void_period` chạy cùng lúc `change` / `mark_paid` thì báo
+        nhầm `plans.renewal_already_paid` (thử lại thì qua); trả kỳ gia hạn trước rồi trả kỳ bù sau khi kỳ gia hạn đó
+        cũng đã hết (khoá lâu hơn một kỳ) thì `renew` cho khoảng đã qua rồi đòi kỳ mới — khác thứ tự ngược lại (cho cả
+        kỳ từ lúc trả); `renew` áp gói hẹn khi kỳ kế đã trả (`active` → `active`) không ghi event đổi gói; nâng A → B → A → B trong cùng một giây gộp lần B thứ hai (lợi cho khách); lượt cấp phát của khách tự đăng ký bỏ dở
         không có job tự mở lại (chờ nhân sự `retry`); mốc kỳ ngày 29–31 trôi về 28 sau tháng 2 (`renew` cộng từ cuối kỳ
         trước đã kẹp — cần lưu ngày mốc gốc). Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ

@@ -651,7 +651,9 @@ impl PlansService {
                 if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id };
             let next_price = price_of(&transaction, next_price_id).await?;
             let mut renewal_owed = false;
+            // Hẹn huỷ cuối kỳ: không lập kỳ gia hạn — về `active` với mốc đã hết, bước vòng đời kế huỷ như hẹn.
             if paid.kind == "proration"
+                && !sub.cancel_at_period_end
                 && sub.current_period_end <= at
                 && next_price.as_ref().is_some_and(|row| row.amount_minor > 0)
             {
@@ -659,18 +661,29 @@ impl PlansService {
                     self.ensure_renewal(&transaction, &sub, next_plan, next_price.as_ref()).await?;
                 voided_renewal = voided;
                 renewal_owed = !found.is_some_and(|row| row.status == "paid");
-                if renewal_owed {
-                    transaction
-                        .update::<subscription::Model>()
-                        .set(subscription::Model::PLAN_ID, next_plan)
-                        .set(subscription::Model::PRICE_ID, next_price_id)
-                        .set(subscription::Model::SCHEDULED_PLAN_ID, None)
-                        .set(subscription::Model::SCHEDULED_PRICE_ID, None)
-                        .set(subscription::Model::UPDATED_AT, at)
-                        .filter(subscription::Model::ID.eq(sub.id))
-                        .filter(subscription::Model::TENANT_ID.eq(sub.tenant_id))
-                        .exec()
-                        .await?;
+                let plan_changed = next_plan != sub.plan_id || next_price_id != sub.price_id;
+                if renewal_owed && plan_changed {
+                    let before = subscription_json(&sub);
+                    let after = saved_subscription(
+                        transaction
+                            .update::<subscription::Model>()
+                            .set(subscription::Model::PLAN_ID, next_plan)
+                            .set(subscription::Model::PRICE_ID, next_price_id)
+                            .set(subscription::Model::SCHEDULED_PLAN_ID, None)
+                            .set(subscription::Model::SCHEDULED_PRICE_ID, None)
+                            .set(subscription::Model::UPDATED_AT, at)
+                            .filter(subscription::Model::ID.eq(sub.id))
+                            .filter(subscription::Model::TENANT_ID.eq(sub.tenant_id))
+                            .returning()
+                            .await?,
+                    )?;
+                    let tenant = sub.tenant_id.as_uuid();
+                    let event = events::SubscriptionPlanChanged(json!({
+                        "tenant_id": tenant, "before": before, "after": subscription_json(&after), "scheduled": false,
+                    }));
+                    self.record_event(&transaction, Actor::system(), tenant, &event).await?;
+                    let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+                    self.record_event(&transaction, Actor::system(), tenant, &event).await?;
                 }
             }
             // Còn kỳ đầu / kỳ tỉ lệ khác chưa trả tới hạn thì vẫn quá hạn.
