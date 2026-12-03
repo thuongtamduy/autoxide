@@ -374,10 +374,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         điều khoản chuyển tiếp)
   - [ ] Luật sửa Luật PCTH thuốc lá (cấm bán trên nền tảng từ 01/7/2027) lên Công báo: nhập gói mới có số hiệu, ngoại
         lệ hợp đồng điện tử B2B (gói hiện chọn mức chặt theo báo chí)
-  - [ ] Quy tắc `compliance` `vn` bản 5: thêm NĐ 248 Đ8 (chính sách giá, sàn báo trước 20 ngày khi đổi phí), Đ12
-        (livestream), Đ15–16 (dịch vụ), Đ22.3 (báo cáo gỡ bỏ 48 giờ), `owner.representative` cho checklist sales
-  - [ ] `load_restrictions` kiểm độ dài căn cứ (cột 300 ký tự) lúc nạp, trả lỗi rõ thay vì `internal_error` (Postgres)
-  - [ ] Gói thuế: giai đoạn 01/7–31/12/2025 thiếu dòng TTĐB bia (lỗi có từ trước)
+  - [x] Pháp lý đợt 2 (do AI rà 03/12, kiểm độc lập; 42e80457): `compliance` `vn` bản 5 thêm NĐ 248 Đ4.1, Đ8.1–8.2,
+        Đ12, Đ15–16, Đ22.3; gói catalog / thuế kiểm độ dài chuỗi lúc nạp (`catalog.restriction_pack_too_long`); gói thuế
+        `vn` bản 9 bù TTĐB bia 01/7–31/12/2025, test chặn lỗ / chồng thời gian
+  - [ ] NĐ 248 Đ17–18 (báo chí nói "gỡ bỏ trong 24 giờ"), Đ21.2–5 (mốc 24 giờ cho hạ tầng, logistics, thanh toán):
+        đọc nguyên văn, cần thì thêm mục checklist
   - [ ] Đọc bản gốc còn thiếu: NQ 173/2024, NQ 15/2026, NQ 204/2025, NĐ 98/2020 (điều khoản xử phạt), Luật 44/2024 sửa
         Luật Dược
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
