@@ -426,3 +426,28 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index invoices_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index invoices_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0010_line_not_declared
+~ table invoices_lines
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column document_id uuid NOT NULL
+    column line_no integer NOT NULL
+    column kind character varying(16) NOT NULL
+    column item_ref character varying(100) NULL
+    column description character varying(500) NOT NULL
+    column unit character varying(32) NULL
+    column quantity character varying(40) NOT NULL
+    column unit_price_minor bigint NOT NULL
+    column discount_minor bigint NOT NULL
+    column net_minor bigint NOT NULL
+    column tax_category character varying(64) NULL
+    column rate_percent character varying(16) NULL
+    column tax_minor bigint NOT NULL
+    column total_minor bigint NOT NULL
+    column tax_inclusive boolean NULL
+    column fixed_tax_minor bigint NULL
+    column vat_not_declared boolean NOT NULL DEFAULT false
+    UNIQUE index (auto) (id)
+    index invoices_lines_document_idx (tenant_id, document_id, line_no)
+    FOREIGN KEY (document_id) REFERENCES invoices_documents(id)
