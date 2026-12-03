@@ -276,7 +276,7 @@ impl Restore<'_> {
                 Ok(()) => Ok(done),
                 Err(error) => Err(describe(error)),
             },
-            Err(error) => match rollback(&self.migrator, self.target, &|_, _| false).await {
+            Err(error) => match rollback(self.migrator, self.target, &|_, _| false).await {
                 Ok(_) => Err(finish(
                     placements,
                     held,

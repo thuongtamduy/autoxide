@@ -201,7 +201,7 @@ async fn rollback_locked(
     for (name, database) in
         placements.iter().chain(std::iter::once(&("main".to_owned(), main.clone())))
     {
-        let plan = rollback_plan(&context.migrator, database, &keep, limits)
+        let plan = rollback_plan(context.migrator, database, &keep, limits)
             .await
             .map_err(|error| format!("{name}: {error}"))?;
         plans.push((name.clone(), plan));
@@ -277,7 +277,7 @@ async fn rollback_locked(
         }
         // `migrating` trong lúc lùi: khách nhận 503 thay vì lỗi SQL; tiến trình chết thì lượt sau đặt `behind`.
         context.placements.mark_rollback(lock, name, false).await.map_err(describe)?;
-        let reverted = rollback(&context.migrator, database, &keep).await;
+        let reverted = rollback(context.migrator, database, &keep).await;
         context.placements.mark_rollback(lock, name, true).await.map_err(describe)?;
         match reverted {
             Ok(reverted) => output.push_str(&format!("{name}: reverted {}\n", reverted.len())),
@@ -300,9 +300,7 @@ async fn rollback_locked(
         finish(None).await?;
     }
     let main_outcome = match main_lock.verify().await {
-        Ok(()) => {
-            rollback(&context.migrator, &main, &keep).await.map_err(|error| error.to_string())
-        }
+        Ok(()) => rollback(context.migrator, &main, &keep).await.map_err(|error| error.to_string()),
         Err(error) => Err(error.to_string()),
     };
     if finish_last {
