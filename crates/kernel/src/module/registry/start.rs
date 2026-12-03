@@ -33,6 +33,7 @@ impl Modules {
         let blocks = self.catalog.blocks();
         let probes = self.catalog.connection_probes();
         let taggables = self.catalog.taggables();
+        let shareables = self.catalog.shareables();
         let texts = self.catalog.text_overrides();
         let custom_fields = self.catalog.custom_fields();
         let references = self.catalog.references();
@@ -87,6 +88,7 @@ impl Modules {
                 reasons: &reasons,
                 probes: &probes,
                 taggables: &taggables,
+                shareables: &shareables,
                 texts: &texts,
                 custom_fields: &custom_fields,
                 references: &references,

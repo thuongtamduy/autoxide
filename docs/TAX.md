@@ -7,8 +7,9 @@ withholding rates for platforms, and rules (such as when cash register invoices 
 in a tax data pack, not in the code. The server ships with a pack for Vietnam. Other modules (sales,
 invoices, the ledger) compute taxes through `autoxide_tax::api::TaxEngine`.
 
-> Every rate in the shipped pack carries its legal basis and the note "needs checking against the
-> original document". Check them with someone qualified before using them in production.
+> Every rate and rule in the shipped pack carries its legal basis. Version 7 of the Vietnam pack was
+> reviewed by AI on 2026-12-03 against the texts in the Official Gazette (Công báo) and the consolidated
+> laws, as each legal basis says. It is not legal advice: you answer for the taxes you charge.
 
 ## The Vietnam pack
 
@@ -22,9 +23,9 @@ invoices, the ledger) compute taxes through `autoxide_tax::api::TaxEngine`.
 | `vat.farm_produce_trade` | 5%; **not declared** when sold to an `enterprise` from 2026-01-01 | raw farm products an enterprise or cooperative buys and resells, except wood and bamboo shoots (see below) |
 | `excise.beer` | 65% special consumption tax, then 10% VAT on the price including it | sample |
 
-**Raw farm products resold between enterprises** (pack `vn` version 6; Law 149/2025/QH15 and Decree
-359/2025/ND-CP, in force 2026-01-01; reviewed by AI, needs checking against the original document / a qualified legal
-professional). An enterprise, cooperative or union of cooperatives declaring VAT by credit that buys unprocessed (or
+**Raw farm products resold between enterprises** (pack `vn` version 6, legal basis updated in version 7; Law
+149/2025/QH15 and Decree 359/2025/ND-CP, in force 2026-01-01; reviewed by AI on 2026-12-03 against the original
+texts). An enterprise, cooperative or union of cooperatives declaring VAT by credit that buys unprocessed (or
 only usually pre-processed) crops, planted-forest products, livestock or aquatic products and sells them to another
 enterprise, cooperative or union of cooperatives neither declares nor pays VAT on that sale; sold to anyone else it
 is 5%. Put such products in `vat.farm_produce_trade` (a seller that is not an enterprise or cooperative uses
@@ -34,8 +35,8 @@ data, not code) then gives the line a VAT component with `not_declared: true`, r
 `buyer.kind` of an invoice, `invoice_request.kind` of an order with the enterprise's 10- or 13-digit tax code).
 `business` (a household business, a state agency, a buyer of unknown kind) and `consumer` pay 5%: tax not charged is
 the seller's to pay, so mark a buyer `enterprise` only when certain. Totals per rate keep these lines apart; invoice
-lines carry `vat_not_declared: true` and print `KKKNT`, and the SePay connector sends tax rate `-1` (the invoice mark
-needs checking by a qualified professional). In `orders`, a buyer's own claim is
+lines carry `vat_not_declared: true` and print `KKKNT`, and the SePay connector sends tax rate `-1` (`KKKNT` is the
+"not declared, not paid" value of the e-invoice data standard; SePay names `-1` the same way). In `orders`, a buyer's own claim is
 not proof (a 10-digit code also belongs to household businesses and state agencies), so it changes the tax only when
 the shop turns on the unit setting `orders.enterprise_buyers` (off by default: such orders pay 5% like any `business`).
 With it on, a shop shows the enterprise price with `GET /api/v1/orders/carts/{id}?buyer_kind=enterprise` and checks out
@@ -43,8 +44,8 @@ with `invoice_request: {"kind": "enterprise", "tax_code": …, "name": …}`; th
 buyer kind, and asking for that invoice again with another kind is refused. Point-of-sale orders are taxed for a
 consumer.
 
-Withholding by marketplaces with ordering and payment, for household businesses (pack `vn` version 5; reviewed by
-AI, needs checking against the original document / a qualified legal professional). Until 2026-06-30 under Decree
+Withholding by marketplaces with ordering and payment, for household businesses (pack `vn` version 5, legal basis updated in
+version 7; reviewed by AI on 2026-12-03 against the Official Gazette texts). Until 2026-06-30 under Decree
 117/2025/ND-CP (kept by Decree 68/2026/ND-CP Article 11); from 2026-07-01 under Decree 252/2026/ND-CP Articles 43 and
 44 (which replace Decree 117/2025), at the rates of the Law on VAT and the Law on personal income tax 109/2025/QH15:
 
@@ -56,7 +57,11 @@ AI, needs checking against the original document / a qualified legal professiona
 | `other` (other business) | 2% | 1% | 2026-07-01 |
 | `digital_content` (entertainment, games, films, photos, music, digital advertising) | 5% | 5% | 2026-07-01 |
 
-A business line not in the table withholds nothing; a platform that cannot tell the business line must withhold the
+Before 2026-07-01 Decree 117/2025/ND-CP has only the first three groups; a transaction outside them is withheld at
+the highest rates (Article 5 clause 2 point c), so `other` and `digital_content` withhold 5% VAT and 2% PIT until
+2026-06-30. Asset leasing and insurance, lottery and multi-level sales agents (PIT 5%) are not in the pack yet: do
+not withhold them as `services`. A business line not in the table withholds
+nothing; a platform that cannot tell the business line must withhold the
 highest rate — pass that line. Businesses declare themselves: nothing is withheld. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
 when a settlement asks for it (`ledger`, entry `TaxWithheld`). What it does **not** do yet (with the
 marketplace module, after 1.0): withhold by itself on every payout to a household seller, issue the
@@ -109,11 +114,13 @@ curl -X POST https://api.example.com/api/v1/tax/quote \
   they correct. Ledger entries of orders and invoices are dated with the same tax date. `autoxide doctor`
   warns when an imported tax jurisdiction declares no `tax_date.time_zone`. Vietnam's rule cites Decree 123/2020/ND-CP
   until 2026-06-30 and Decree 254/2026/ND-CP Article 9 (time of issuing invoices) from 2026-07-01; the zone is the same.
+  Article 9 clause 5 (a seller without automatic invoicing software may issue the invoice for a night sale by the next
+  working day) is a deadline, not another date: core issues invoices itself, so the pack has no rule for it.
 - **Cancelling a submitted e-invoice** is forbidden in Vietnam (pack rule `einvoice.cancel_after_submission`): Decree
   123/2020/ND-CP Article 19 as amended by Decree 70/2025/ND-CP until 2026-06-30, then Circular 91/2026/TT-BTC Article
   10 under Decree 254/2026/ND-CP — fix an invoice by an adjustment or a replacement (a cash register invoice only by a
-  replacement). Whether an invoice with the tax authority's code that was never sent to the buyer can still be
-  cancelled needs checking against the original circular.
+  replacement). This includes an invoice with the tax authority's code that was never sent to the buyer: Article 10
+  clause 1 covers every invoice with a code and offers no cancellation.
 - The answer has a `snapshot` (rates and their ids, pack version, rounding, `buyer_kind`, and the pack `rules` that
   changed a tax with their legal basis): keep it with the document.
 - **Invoice lines: price mode and fixed tax.** A document has a default price mode (`prices_include_tax`); a
@@ -144,11 +151,11 @@ with revenue above 1 billion VND a year issues cash register invoices at the cou
 as amended by Decree 141/2026/ND-CP from 2026-03-05 — "from 1 billion" before that day). From 2026-07-01 Decree
 254/2026/ND-CP replaces Decrees 123/2020 and 70/2025: such a household must still use e-invoices but chooses between
 invoices with the tax authority's code and cash register invoices (Article 6 clause 1 point d), so the pack no longer
-requires the cash register (reviewed by AI, needs checking against the original document / a qualified legal
-professional).
+requires the cash register (reviewed by AI on 2026-12-03 against the Official Gazette text).
 
 Household businesses under Decree 68/2026/ND-CP as amended by Decree 141/2026/ND-CP (in force 2026-01-01; pack `vn`
-version 5; reviewed by AI, needs checking against the original document / a qualified legal professional): revenue up
+version 5; reviewed by AI on 2026-12-03 against the Official Gazette texts; the laws let the Government set this
+threshold since Law 09/2026/QH16): revenue up
 to and including 1 billion VND a year pays no VAT or personal income tax for the whole 2026 tax year (rule
 `household.tax_free_revenue`, from 2026-01-01, counted once per household; tax already paid or withheld by a platform
 is offset or refunded — core does not do this yet), and up to 1 billion VND e-invoices are not mandatory (rule

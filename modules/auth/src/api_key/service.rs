@@ -40,6 +40,8 @@ const KEY_BYTES: usize = 32;
 const PREFIX_RANDOM_CHARS: usize = 8;
 const NAME_MAX_LENGTH: usize = 100;
 const MAX_PERMISSIONS: usize = 200;
+/// Số bản ghi tối đa của một key "chỉ bản ghi đã chọn".
+const MAX_RECORDS: usize = 100;
 /// Số key tối đa của một người dùng.
 const MAX_KEYS_PER_USER: i64 = 100;
 /// Ghi `last_used_at` nhiều nhất một lần mỗi chừng này giây cho mỗi key: biết key còn
@@ -73,6 +75,8 @@ pub(crate) struct ApiKey {
     pub created_at: Timestamp,
     /// `Human`, `Agent` hay `Service` (bước 51 P12).
     pub kind: ActorKind,
+    /// Key chỉ với tới bản ghi đã chọn (bước 54 P4).
+    pub records_only: bool,
 }
 
 /// Key vừa tạo, kèm phần bí mật — chỉ có ở lúc tạo.
@@ -99,6 +103,9 @@ pub(crate) struct NewApiKey {
     pub current_password: String,
     /// Xác nhận lại bằng mã TOTP hay passkey thay cho mật khẩu.
     pub second_factor: Option<Reauth>,
+    /// Key chỉ bản ghi đã chọn (bước 54 P4): bản ghi key được với tới, `(loại, ID, quan hệ)`; `None`: key không rào
+    /// theo bản ghi. `Some` rỗng (xoay vòng key mà mọi bản ghi đã bị thu hồi) vẫn là key rào: không thấy gì.
+    pub records: Option<Vec<(String, Uuid, String)>>,
 }
 
 /// Cách xác nhận lại không dùng mật khẩu.
@@ -122,6 +129,8 @@ pub(crate) struct ApiKeyService {
     max_days: i64,
     /// Cấu hình theo khách (`auth.api_keys.require_approval`); `None`: không cần duyệt.
     pub(super) settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
+    /// Chia sẻ bản ghi của kernel: bản ghi của key "chỉ bản ghi đã chọn" (bước 54 P4); `None`: không chọn được.
+    pub(super) shares: Option<Arc<autoxide_kernel::access::Shares>>,
 }
 
 /// Mặc định của `AUTOXIDE_AUTH_API_KEY_MAX_DAYS`.
@@ -143,6 +152,7 @@ impl ApiKeyService {
             passkeys,
             max_days: DEFAULT_MAX_DAYS,
             settings: None,
+            shares: None,
         }
     }
 
@@ -152,6 +162,12 @@ impl ApiKeyService {
         settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
     ) -> Self {
         self.settings = Some(settings);
+        self
+    }
+
+    /// Chia sẻ bản ghi của kernel, để tạo key "chỉ bản ghi đã chọn" (bước 54 P4).
+    pub(crate) fn with_shares(mut self, shares: Arc<autoxide_kernel::access::Shares>) -> Self {
+        self.shares = Some(shares);
         self
     }
 
@@ -211,6 +227,12 @@ impl ApiKeyService {
         let networks = super::rules::networks(&input.allowed_ips)
             .map_err(|problems| extra.extend(problems))
             .unwrap_or_default();
+        // Bản ghi của key (bước 54 P4): người tạo phải chia được từng bản ghi với quan hệ đó — không trao cho key
+        // thứ mình không có. Lỗi gom cùng các ô khác.
+        let records = match &input.records {
+            Some(records) => Some(self.records(tenant, creator, records, &mut extra).await?),
+            None => None,
+        };
         let mut checked = self.check(creator, input.name, input.permissions, extra);
         if let Some(problem) = fence_problem(tenant, creator, org_id).await? {
             checked = match checked {
@@ -304,11 +326,20 @@ impl ApiKeyService {
                 status: status.to_owned(),
                 approved_by: None,
                 approved_at: None,
+                records_only: input.records.is_some(),
             })
             .exec()
             .await?;
+        if let Some(records) = &records {
+            let shares = self.shares.as_ref().ok_or_else(|| {
+                Error::internal("API key records need the kernel's share service")
+            })?;
+            shares
+                .grant_to_key(&transaction, tenant, id, creator, records, Some(expires_at))
+                .await?;
+        }
         if let Some(replacing) = &replacing {
-            super::rotate::retire(&transaction, user_id, replacing).await?;
+            super::rotate::retire(&transaction, tenant, user_id, replacing).await?;
         }
         for permission in &permissions {
             transaction
@@ -332,6 +363,9 @@ impl ApiKeyService {
             "kind": input.kind.key_name(),
             "rotated_from": replacing.as_ref().map(|replacing| replacing.id),
             "status": status,
+            "records": input.records.iter().flatten().map(|(kind, record, relation)| {
+                json!({"kind": kind, "id": record, "relation": relation})
+            }).collect::<Vec<_>>(),
         });
         let event = events::ApiKeyCreated { before: None, after: Some(after) };
         self.outbox
@@ -355,6 +389,7 @@ impl ApiKeyService {
             last_used_at: None,
             created_at: now,
             kind: input.kind,
+            records_only: input.records.is_some(),
         };
         Ok(CreatedApiKey { key, secret })
     }
@@ -444,7 +479,7 @@ impl ApiKeyService {
         }
         let row = find.one().await?.ok_or_else(|| api_key_not_found(id))?;
         let user_id = row.user_id;
-        delete_key(&transaction, id).await?;
+        delete_key(&transaction, tenant, id).await?;
         let before = json!({"user_id": user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
         let event = events::ApiKeyRevoked { before: Some(before), after: None };
         self.outbox
@@ -453,6 +488,36 @@ impl ApiKeyService {
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, api_key_id = %id, "API key revoked");
         Ok(())
+    }
+
+    /// Bản ghi của key "chỉ bản ghi đã chọn" (bước 54 P4), đã kiểm với quyền của `creator`: `None` khi không chọn
+    /// bản ghi nào; lỗi của từng bản ghi thêm vào `problems` (ô `records[<vị trí>]`).
+    async fn records(
+        &self,
+        tenant: &TenantContext,
+        creator: &Principal,
+        records: &[(String, Uuid, String)],
+        problems: &mut Vec<FieldError>,
+    ) -> Result<autoxide_kernel::access::KeyShares, Error> {
+        if records.len() > MAX_RECORDS {
+            problems.push(
+                FieldError::new("records", "too_many", "must list at most {max} records")
+                    .with_param("max", MAX_RECORDS),
+            );
+            return Ok(Default::default());
+        }
+        // Không có dịch vụ chia sẻ thì không tạo được key rào theo bản ghi (không bao giờ mở rào).
+        let Some(shares) = &self.shares else {
+            return Err(Error::internal("API key records need the kernel's share service"));
+        };
+        match shares.prepare_for_key(tenant, creator, records).await {
+            Ok(prepared) => Ok(prepared),
+            Err(error) if error.kind() == ErrorKind::Validation => {
+                problems.extend(error.fields().iter().cloned());
+                Ok(Default::default())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Bên gọi của một request mang API key `secret`, tra ở khách `tenant` — khách ghi trong key
@@ -506,6 +571,14 @@ impl ApiKeyService {
             .with_actor_kind(ActorKind::of_key(&row.kind));
         if let Some(org) = row.org_id {
             principal = principal.with_fence(OrgId::from_uuid(org));
+        }
+        // Key chỉ bản ghi đã chọn (bước 54 P4): mọi loại bản ghi chia sẻ được chỉ còn bản ghi chia cho key.
+        if row.records_only {
+            // Không có dịch vụ chia sẻ thì từ chối key, không bao giờ mở rào.
+            let shares = self.shares.as_ref().ok_or_else(|| {
+                Error::internal("an API key for selected records needs the kernel's share service")
+            })?;
+            principal = principal.with_record_fence(shares.shared_permissions());
         }
         // Kernel kiểm địa chỉ của request với các dải này cho mọi endpoint (bước 54).
         principal = principal.with_networks(super::rules::parse_stored(row.allowed_ips.as_deref()));
@@ -640,6 +713,7 @@ pub(super) fn to_api_key(row: KeyRow, permissions: Vec<String>) -> ApiKey {
         last_used_at: row.last_used_at,
         created_at: row.created_at,
         kind: ActorKind::of_key(&row.kind),
+        records_only: row.records_only,
     }
 }
 
@@ -714,8 +788,11 @@ fn now() -> Timestamp {
 }
 
 /// Xoá dòng key `id` (permission của nó đi theo nhờ foreign key `ON DELETE CASCADE` của migration).
-async fn delete_key(transaction: &TenantTx, id: Uuid) -> Result<(), Error> {
+async fn delete_key(transaction: &TenantTx, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
     transaction.delete::<KeyRow>().filter(KeyRow::ID.eq(id)).exec().await?;
+    // Bản ghi của key (bước 54 P4) đi cùng key.
+    let key = autoxide_kernel::access::ShareSubject::ApiKey(id);
+    autoxide_kernel::access::Shares::forget_subject(transaction, tenant, key).await?;
     Ok(())
 }
 
@@ -730,7 +807,7 @@ pub(crate) async fn revoke_all_in(
 ) -> Result<u64, Error> {
     let rows = transaction.find::<KeyRow>().filter(KeyRow::USER_ID.eq(user_id)).all().await?;
     for row in &rows {
-        delete_key(transaction, row.id).await?;
+        delete_key(transaction, tenant, row.id).await?;
         let before = json!({"user_id": user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
         let event = events::ApiKeyRevoked { before: Some(before), after: None };
         outbox.record(transaction, tenant, actor, key_subject(row.id), &event).await?;

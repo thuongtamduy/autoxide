@@ -51,7 +51,6 @@
   "field:must be `me`, `none` or a user id": "phải là `me`, `none` hay ID người dùng",
   "field:must be `open` or `closed`": "phải là `open` hay `closed`",
   "field:must be at most {max} characters": "phải dài tối đa {max} ký tự",
-  "field:must be between -720 and 840": "phải từ -720 đến 840",
   "text:A call ended: direction, outcome, duration and whether it was recorded.": "Một cuộc gọi kết thúc: hướng, kết quả, thời lượng và có ghi âm hay không.",
   "text:A call of a conversation changed status (without phone numbers).": "Một cuộc gọi của cuộc trò chuyện đổi trạng thái (không kèm số điện thoại).",
   "text:A call recording was deleted (on request, at the end of its retention or with the account).": "Một bản ghi âm bị xoá (theo yêu cầu, hết hạn lưu hay cùng tài khoản).",

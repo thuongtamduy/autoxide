@@ -54,9 +54,10 @@ only and notify the colleagues listed in `mentions`. Signed-in customers attach 
 All settings are data of an organization unit and apply to the units below it unless they have their own.
 
 - **Policy** — `PUT /api/v1/support/policies/{org_id}`: ticket categories, minutes to the first answer and to solve
-  per priority (`low`, `normal`, `high`, `urgent`, counted in business time), business hours and days off, UTC offset,
+  per priority (`low`, `normal`, `high`, `urgent`, counted in business time), business hours and days off (local time of the unit,
+  its setting `organizations.timezone`; UTC when unset),
   days before a solved ticket closes, whether guests may open tickets, email replies, automatic answers. Defaults:
-  Monday–Friday 08:00–17:00 (UTC+7), first answer within 8 business hours and solved within 3 business days for
+  Monday–Friday 08:00–17:00, first answer within 8 business hours and solved within 3 business days for
   `normal`.
 - **Teams** — `POST /api/v1/support/teams`, members with `PUT /teams/{id}/members/{user_id}` (`accepting` new tickets;
   members switch it themselves). A member must be able to answer tickets of the unit.

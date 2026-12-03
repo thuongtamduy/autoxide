@@ -43,6 +43,8 @@ const RISKY_OPERATIONS: &[(&str, &str)] = &[
     ("post", "/api/v1/auth/delegations"),
     ("post", "/api/v1/auth/support-grants"),
     ("put", "/api/v1/auth/guardrails/{tenant_id}"),
+    // Chia một bản ghi cho người, cả một role hay một nút: cấp quyền trên bản ghi đó.
+    ("post", "/api/v1/kernel/shares"),
     // Đặt mật khẩu cho tài khoản chưa có: người đặt đăng nhập được thay chủ tài khoản.
     ("put", "/api/v1/auth/users/{id}/password"),
     // Nhà cung cấp đăng nhập: role mặc định cho người đăng nhập qua nó, liên kết tài khoản theo email (hôm nay chỉ phiên

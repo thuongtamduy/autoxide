@@ -293,5 +293,6 @@
   "field:must be an IANA time zone like `Asia/Ho_Chi_Minh`": "phải là múi giờ IANA, vd `Asia/Ho_Chi_Minh`",
   "field:must be at most {max} permission names like `customers.export`, comma-separated": "phải là tối đa {max} tên permission dạng `customers.export`, cách nhau bằng dấu phẩy",
   "field:must list days from 1 (Monday) to 7 (Sunday)": "phải liệt kê các ngày từ 1 (thứ Hai) đến 7 (Chủ nhật)",
-  "auth.own_conditions": "Membership của bạn có điều kiện (dải IP, giờ làm việc) nên bạn không tự cấp role hay đổi các điều kiện đó được. Hãy nhờ một quản trị viên khác."
+  "auth.own_conditions": "Membership của bạn có điều kiện (dải IP, giờ làm việc) nên bạn không tự cấp role hay đổi các điều kiện đó được. Hãy nhờ một quản trị viên khác.",
+  "field:must list at most {max} records": "chỉ được liệt kê tối đa {max} bản ghi"
 }

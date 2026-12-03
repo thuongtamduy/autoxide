@@ -16,7 +16,6 @@ pub struct Model {
     pub line_token_hash: String,
     pub recording_enabled: bool,
     pub callback_hours: String,
-    pub utc_offset_minutes: i32,
     pub active: bool,
     pub updated_at: Timestamp,
 }

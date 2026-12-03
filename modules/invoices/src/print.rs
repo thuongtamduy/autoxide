@@ -455,7 +455,7 @@ pub(crate) fn render_pdf(view: &Value) -> Result<Vec<u8>, Error> {
             if note { String::new() } else { money_text(&line["net"], locale) },
         ];
         if taxed {
-            // Không kê khai, tính nộp: ghi "KKKNT" như chuẩn dữ liệu hoá đơn điện tử (cần người có chuyên môn xác nhận).
+            // Không kê khai, tính nộp: ghi "KKKNT" như chuẩn dữ liệu hoá đơn điện tử (do AI rà 03/12/2026, `docs/DECISIONS.md`).
             let rate = if line["vat_not_declared"] == Value::Bool(true) {
                 "KKKNT".to_owned()
             } else {
