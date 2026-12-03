@@ -22,7 +22,16 @@ impl Modules {
         let mut found = Vec::new();
         for module in &self.modules {
             let name = module.name();
-            let new = contributed.iter().find(|(owner, _)| *owner == name).map(|(_, api)| api);
+            let mut own =
+                contributed.iter().filter(|(owner, _)| *owner == name).map(|(_, api)| api);
+            let new = own.next();
+            // Một module một bản cài: bản thứ hai sẽ bị bỏ qua im lặng — báo lỗi khởi động.
+            if own.next().is_some() {
+                return Err(ModuleError(format!(
+                    "module `{name}` contributes `{}` twice in `start`: contribute it once",
+                    std::any::type_name::<T>()
+                )));
+            }
             match (old(module), new) {
                 (Some(_), Some(_)) => {
                     return Err(ModuleError(format!(

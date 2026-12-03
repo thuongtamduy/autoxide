@@ -7,52 +7,53 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::access::Principal;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, allowed_while_read_only};
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 /// Module thử: một lệnh ghi được đánh dấu chạy cả khi khách chỉ đọc (như xuất dữ liệu), một lệnh
 /// ghi thường.
 struct Demo;
 
 /// Export the data of the tenant (test).
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     post,
     path = "/export",
-    extensions(("x-permissions" = json!([]))),
-    security(("bearer" = [])),
+    signed_in,
     responses((status = 204, description = "Exported."))
 )]
-async fn export(_tenant: TenantContext, _principal: Principal) -> axum::http::StatusCode {
-    axum::http::StatusCode::NO_CONTENT
+async fn export(_tenant: TenantContext, _principal: Principal) -> autoxide_kernel::http::NoContent {
+    autoxide_kernel::http::NoContent
 }
 
 /// Change something (test).
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     post,
     path = "/change",
-    extensions(("x-permissions" = json!([]))),
-    security(("bearer" = [])),
+    signed_in,
     responses((status = 204, description = "Changed."))
 )]
-async fn change(_tenant: TenantContext, _principal: Principal) -> axum::http::StatusCode {
-    axum::http::StatusCode::NO_CONTENT
+async fn change(_tenant: TenantContext, _principal: Principal) -> autoxide_kernel::http::NoContent {
+    autoxide_kernel::http::NoContent
 }
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new()
-            .routes(routes!(export))
-            .layer(allowed_while_read_only())
-            .routes(routes!(change))
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        context.routes(
+            autoxide_kernel::routes![export]
+                .allowed_while_read_only()
+                .merge(autoxide_kernel::routes![change]),
+        )
     }
 }
 
@@ -85,11 +86,8 @@ async fn edit(_tenant: TenantContext, _principal: Principal) -> autoxide_kernel:
 }
 
 impl Module for Marked {
-    fn manifest(&self) -> autoxide_kernel::module::Manifest {
-        autoxide_kernel::module::Manifest::new(
-            "marked",
-            "Test module with a route allowed while read-only.",
-        )
+    fn manifest(&self) -> Manifest {
+        Manifest::new("marked", "Test module with a route allowed while read-only.")
     }
 
     fn start(

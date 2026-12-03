@@ -13,6 +13,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::secret::{SecretKey, is_sealed};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
@@ -171,16 +172,13 @@ struct Vault {
 }
 
 impl Module for Vault {
-    fn name(&self) -> &'static str {
-        "vault"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![Box::new(CreateVault)]
-    }
-
-    fn upgrades(&self) -> Vec<Box<dyn DataUpgrade>> {
-        if self.upgraded { vec![Box::new(SealValues(self.runs.clone()))] } else { Vec::new() }
+    fn manifest(&self) -> Manifest {
+        Manifest::new("vault", "").migrations(|| vec![Box::new(CreateVault)]).upgrades({
+            let (upgraded, runs) = (self.upgraded, self.runs.clone());
+            move || {
+                if upgraded { vec![Box::new(SealValues(runs.clone()))] } else { Vec::new() }
+            }
+        })
     }
 }
 

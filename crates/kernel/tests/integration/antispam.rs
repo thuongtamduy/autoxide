@@ -6,6 +6,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,7 +18,6 @@ use autoxide_kernel::antispam::{
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
@@ -29,22 +29,20 @@ use uuid::Uuid;
 struct Demo;
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            throttle_migration("m0001_create_throttle", "demo"),
-            antispam_migration("m0002_create_nonces", "demo"),
-            adopt(
-                "m0003_tenancy",
-                vec![
-                    autoxide_kernel::throttle::tenant_table("demo"),
-                    autoxide_kernel::antispam::tenant_table("demo"),
-                ],
-            ),
-        ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").migrations(|| {
+            vec![
+                throttle_migration("m0001_create_throttle", "demo"),
+                antispam_migration("m0002_create_nonces", "demo"),
+                adopt(
+                    "m0003_tenancy",
+                    vec![
+                        autoxide_kernel::throttle::tenant_table("demo"),
+                        autoxide_kernel::antispam::tenant_table("demo"),
+                    ],
+                ),
+            ]
+        })
     }
 }
 

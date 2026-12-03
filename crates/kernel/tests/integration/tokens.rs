@@ -4,13 +4,13 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
@@ -21,15 +21,13 @@ use sea_orm::ConnectionTrait;
 struct Demo;
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            tokens_migration("m0001_create_tokens", "demo"),
-            adopt("m0002_tenancy", vec![tenant_table("demo")]),
-        ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").migrations(|| {
+            vec![
+                tokens_migration("m0001_create_tokens", "demo"),
+                adopt("m0002_tenancy", vec![tenant_table("demo")]),
+            ]
+        })
     }
 }
 

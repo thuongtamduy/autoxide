@@ -5,6 +5,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -16,7 +17,6 @@ use autoxide_kernel::event::{
     Actor, Delivered, Event, EventHandler, EventInfo, MAX_ATTEMPTS, Outbox, Subscription,
     outbox_migration,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
@@ -38,25 +38,24 @@ impl Event for NoteCreated {
 struct Notes(Arc<Mutex<Option<Outbox>>>);
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            outbox_migration("m0001_create_events", "notes"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "notes"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0003_tenancy",
-                vec![autoxide_kernel::event::tenant_table("notes")],
-            ),
-            // Đường người làm vào khách (bước 34).
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![NOTE_CREATED]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
+            .migrations(|| {
+                vec![
+                    outbox_migration("m0001_create_events", "notes"),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0002_add_event_actor",
+                        "notes",
+                    ),
+                    autoxide_kernel::tenancy::migration::adopt(
+                        "m0003_tenancy",
+                        vec![autoxide_kernel::event::tenant_table("notes")],
+                    ),
+                    // Đường người làm vào khách (bước 34).
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
+                ]
+            })
+            .events([NOTE_CREATED])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -98,12 +97,13 @@ struct Listener {
 }
 
 impl Module for Listener {
-    fn name(&self) -> &'static str {
-        "listener"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("listener", "")
     }
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new(self.event, self.recorder.clone())]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.subscribe(Subscription::new(self.event, self.recorder.clone()))?;
+        Ok(())
     }
 }
 
@@ -461,15 +461,15 @@ struct OptionalListener {
 }
 
 impl Module for OptionalListener {
-    fn name(&self) -> &'static str {
-        "listener"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("listener", "")
     }
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![
-            Subscription::optional("orders.order_confirmed", self.recorder.clone()),
-            Subscription::optional("notes.note_created", self.recorder.clone()),
-        ]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context
+            .subscribe(Subscription::optional("orders.order_confirmed", self.recorder.clone()))?;
+        context.subscribe(Subscription::optional("notes.note_created", self.recorder.clone()))?;
+        Ok(())
     }
 }
 

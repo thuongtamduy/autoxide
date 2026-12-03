@@ -11,6 +11,7 @@ use autoxide_kernel::entitlement::{
     Entitlements, Limit, PlanNeed, TenantEntitlements, UsageCounter,
 };
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -32,16 +33,8 @@ impl UsageCounter for Three {
 }
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_WRITE]
-    }
-
-    fn limits(&self) -> Vec<Limit> {
-        vec![ITEMS]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_WRITE]).limits([ITEMS])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

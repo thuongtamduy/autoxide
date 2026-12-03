@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Grant, Permission, Principal, Scope};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::pagination::{Order, Page, PageQuery, PageRequest, Pagination};
 use autoxide_kernel::search::{
@@ -67,12 +68,8 @@ impl SearchSource for Products {
 struct Shop(Arc<Products>);
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_READ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_READ])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -144,8 +141,8 @@ impl SearchBackend for FakeBackend {
 struct FakeSearch(Arc<FakeBackend>);
 
 impl Module for FakeSearch {
-    fn name(&self) -> &'static str {
-        "fakesearch"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("fakesearch", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

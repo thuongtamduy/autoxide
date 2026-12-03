@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::entitlement::Feature;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::unstable::blocks::{
@@ -64,44 +65,37 @@ struct Shop {
 }
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn features(&self) -> Vec<Feature> {
-        vec![VIP]
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", r#"{"text:Product grid": "Lưới sản phẩm"}"#)]
-    }
-
-    fn blocks(&self) -> Vec<BlockType> {
-        vec![
-            BlockType::new(
-                "shop.grid",
-                BlockCategory::Commerce,
-                "Product grid",
-                "Use to show several products.",
-                GRID_SCHEMA,
-            )
-            .with_data(),
-            BlockType::new(
-                "shop.text",
-                BlockCategory::Text,
-                "Text",
-                "Use for a paragraph.",
-                TEXT_SCHEMA,
-            ),
-            BlockType::new(
-                "shop.vip",
-                BlockCategory::Text,
-                "VIP",
-                "Use for VIP text.",
-                TEXT_SCHEMA,
-            )
-            .requires(VIP),
-        ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
+            .features([VIP])
+            .translation("vi", r#"{"text:Product grid": "Lưới sản phẩm"}"#)
+            .unstable(|unstable| {
+                unstable.blocks([
+                    BlockType::new(
+                        "shop.grid",
+                        BlockCategory::Commerce,
+                        "Product grid",
+                        "Use to show several products.",
+                        GRID_SCHEMA,
+                    )
+                    .with_data(),
+                    BlockType::new(
+                        "shop.text",
+                        BlockCategory::Text,
+                        "Text",
+                        "Use for a paragraph.",
+                        TEXT_SCHEMA,
+                    ),
+                    BlockType::new(
+                        "shop.vip",
+                        BlockCategory::Text,
+                        "VIP",
+                        "Use for VIP text.",
+                        TEXT_SCHEMA,
+                    )
+                    .requires(VIP),
+                ])
+            })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -188,12 +182,8 @@ async fn so_khoi_liet_ke_va_doc_du_lieu_theo_lo() {
 struct Broken(Vec<BlockType>, bool);
 
 impl Module for Broken {
-    fn name(&self) -> &'static str {
-        "broken"
-    }
-
-    fn blocks(&self) -> Vec<BlockType> {
-        self.0.clone()
+    fn manifest(&self) -> Manifest {
+        Manifest::new("broken", "").unstable(|unstable| unstable.blocks(self.0.clone()))
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

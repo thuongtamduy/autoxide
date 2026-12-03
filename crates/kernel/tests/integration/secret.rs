@@ -7,6 +7,7 @@
 
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::time::Timestamp;
@@ -102,8 +103,8 @@ fn khoa_ngan_bi_tu_choi_va_khong_bi_in_ra() {
 fn ten_kernel_danh_rieng() {
     struct Fake;
     impl autoxide_kernel::module::Module for Fake {
-        fn name(&self) -> &'static str {
-            "kernel"
+        fn manifest(&self) -> Manifest {
+            Manifest::new("kernel", "")
         }
     }
     let error = Modules::new(vec![Box::new(Fake)]).unwrap_err();

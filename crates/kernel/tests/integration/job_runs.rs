@@ -10,7 +10,7 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
     tenant_table,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_testkit::http::StatusCode;
@@ -36,24 +36,19 @@ impl JobHandler for Explodes {
 struct Demo(Arc<Mutex<Option<JobQueue>>>);
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").migrations(|| {
+            vec![
+                jobs_migration("m0001_create_jobs", "demo"),
+                adopt("m0002_tenancy", vec![tenant_table("demo")]),
+            ]
+        })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.0.lock().unwrap() = Some(context.jobs());
+        context.job(JobRegistration::new(Boom::KIND, Arc::new(Explodes)))?;
         Ok(())
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            jobs_migration("m0001_create_jobs", "demo"),
-            adopt("m0002_tenancy", vec![tenant_table("demo")]),
-        ]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new(Boom::KIND, Arc::new(Explodes))]
     }
 }
 

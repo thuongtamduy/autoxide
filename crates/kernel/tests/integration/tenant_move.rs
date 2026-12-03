@@ -7,6 +7,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
@@ -111,42 +112,32 @@ struct Shop {
 }
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            Box::new(CreateItems),
-            jobs_migration("m0002_create_jobs", "shop"),
-            outbox_migration("m0003_create_events", "shop"),
-            autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "shop"),
-            adopt(
-                "m0005_tenancy",
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
+            .migrations(|| {
                 vec![
-                    autoxide_kernel::job::tenant_table("shop"),
-                    autoxide_kernel::event::tenant_table("shop"),
-                ],
-            ),
-            // Đường người làm vào khách (bước 34).
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "shop"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new("shop.made", "An item was made.")]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("shop.ship", self.recorder.clone())]
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new("shop.made", self.recorder.clone())]
+                    Box::new(CreateItems),
+                    jobs_migration("m0002_create_jobs", "shop"),
+                    outbox_migration("m0003_create_events", "shop"),
+                    autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "shop"),
+                    adopt(
+                        "m0005_tenancy",
+                        vec![
+                            autoxide_kernel::job::tenant_table("shop"),
+                            autoxide_kernel::event::tenant_table("shop"),
+                        ],
+                    ),
+                    // Đường người làm vào khách (bước 34).
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "shop"),
+                ]
+            })
+            .events([EventInfo::new("shop.made", "An item was made.")])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        context.job(JobRegistration::new("shop.ship", self.recorder.clone()))?;
+        context.subscribe(Subscription::new("shop.made", self.recorder.clone()))?;
         Ok(())
     }
 }
