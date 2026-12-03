@@ -27,7 +27,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use sea_orm::{ConnectionTrait, DbBackend, QueryResult, Statement};
 
 use super::DEFAULT_TENANT;
+use crate::db::{MigrationDb, Via};
+use crate::error::Error;
 use crate::migration::prelude::*;
+use crate::migration::{DataStep, Plan as MigrationPlan};
 
 /// One table to upgrade, with its keys and indexes after the upgrade.
 #[derive(Debug, Clone)]
@@ -134,43 +137,24 @@ struct ListIndex {
     tables: Vec<&'static str>,
 }
 
-impl MigrationName for ListIndex {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for ListIndex {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for ListIndex {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut MigrationPlan) {
         for table in &self.tables {
-            manager
-                .create_index(
-                    // Đường dẫn đủ: tên `Index` trong file này là kiểu riêng.
-                    sea_orm::sea_query::Index::create()
-                        .name(format!("{table}_tenant_list_idx"))
-                        .table(Alias::new(*table))
-                        .col("tenant_id")
-                        .col("id")
-                        .to_owned(),
-                )
-                .await?;
+            plan.create_index(
+                crate::migration::Index::new(format!("{table}_tenant_list_idx"))
+                    .on(*table, ["tenant_id", "id"]),
+            );
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut MigrationPlan) {
         for table in &self.tables {
-            manager
-                .drop_index(
-                    sea_orm::sea_query::Index::drop()
-                        .name(format!("{table}_tenant_list_idx"))
-                        .table(Alias::new(*table))
-                        .to_owned(),
-                )
-                .await?;
+            plan.drop_index(format!("{table}_tenant_list_idx"), *table);
         }
-        Ok(())
     }
 }
 
@@ -184,164 +168,193 @@ struct Adopt {
     tables: Vec<TenantTable>,
 }
 
-impl MigrationName for Adopt {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for Adopt {
+    fn name(&self) -> &'static str {
         self.name
+    }
+
+    fn up(&self, plan: &mut MigrationPlan) {
+        plan.data(AdoptStep { tables: self.tables.clone(), up: true });
+    }
+
+    fn down(&self, plan: &mut MigrationPlan) {
+        plan.data(AdoptStep { tables: self.tables.clone(), up: false });
     }
 }
 
-#[async_trait::async_trait]
-impl MigrationTrait for Adopt {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        let connection = manager.get_connection();
-        let backend = manager.get_database_backend();
-        let mut plans = Vec::new();
-        for table in &self.tables {
-            table.check()?;
-            let old = describe(connection, backend, &table.name).await?;
-            if old.columns.iter().any(|column| column.name == "tenant_id") {
-                return Err(custom(format!("{}: already has `tenant_id`", table.name)));
-            }
-            let declared: BTreeSet<&str> = table
-                .indexes
-                .iter()
-                .map(|index| index.name.as_str())
-                .chain(table.drops.iter().map(String::as_str))
-                .collect();
-            for index in &old.indexes {
-                if index.inline {
-                    // Ràng buộc unique viết liền trong `CREATE TABLE` (không có tên ổn định): phải
-                    // có index unique khai thay, cùng cột sau `tenant_id`.
-                    let replaced = table.indexes.iter().any(|declared| {
-                        declared.unique && declared.columns[1..] == index.columns_str()[..]
-                    });
-                    if !replaced {
-                        return Err(custom(format!(
-                            "{}: the unique constraint on ({}) is not declared again; add \
-                             `.unique(…, [\"tenant_id\", …])`",
-                            table.name,
-                            index.columns.join(", ")
-                        )));
-                    }
-                } else if !declared.contains(index.name.as_str()) {
-                    return Err(custom(format!(
-                        "{}: index `{}` is not declared again; declare it (`unique` / `index` / \
-                         `sweep_index` with the same name) or drop it on purpose (`drop_index`)",
-                        table.name, index.name
-                    )));
-                }
-            }
-            let mut columns = vec![Column {
-                name: "tenant_id".to_owned(),
-                kind: uuid_type(backend).to_owned(),
-                not_null: true,
-                default: None,
-            }];
-            columns.extend(old.columns.iter().cloned());
-            let primary_key = match &table.primary_key {
-                Some(key) => key.iter().map(|column| (*column).to_owned()).collect(),
-                None if old.primary_key == ["id"] => old.primary_key.clone(),
-                None => {
-                    return Err(custom(format!(
-                        "{}: the primary key ({}) must start with `tenant_id`; declare it with \
-                         `.primary_key([\"tenant_id\", …])`",
-                        table.name,
-                        old.primary_key.join(", ")
-                    )));
-                }
-            };
-            let indexes = table
-                .indexes
-                .iter()
-                .map(|index| Index {
-                    name: index.name.clone(),
-                    columns: index.columns.iter().map(|column| (*column).to_owned()).collect(),
-                    unique: index.unique,
-                    inline: false,
-                })
-                .collect();
-            plans.push(Plan {
-                table: table.name.clone(),
-                columns,
-                primary_key,
-                foreign_keys: old.foreign_keys,
-                indexes,
-                copy: Copy::AddDefaultTenant,
-            });
-        }
-        refuse_outside_references(connection, backend, &plans).await?;
-        rebuild(connection, backend, plans).await
-    }
+/// Bước dữ liệu của `adopt`: đọc catalog rồi dựng lại bảng — phải hỏi database lúc chạy.
+struct AdoptStep {
+    tables: Vec<TenantTable>,
+    up: bool,
+}
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        let connection = manager.get_connection();
-        let backend = manager.get_database_backend();
-        let mut plans = Vec::new();
-        let mut duplicates: Vec<(String, Vec<Vec<String>>)> = Vec::new();
-        for table in &self.tables {
-            // Dòng `NO_TENANT` (job theo lịch, việc của cả database) thuộc bản cài, không thuộc khách nào: bản trước khi
-            // có khách vẫn giữ được chúng (ma trận nâng cấp: `rollback --to 0.14.0` từng từ chối vì `newsletter_jobs`).
-            let others = count(
-                connection,
-                backend,
-                &format!(
-                    "SELECT COUNT(*) FROM {} WHERE tenant_id <> {} AND tenant_id <> {}",
-                    quote(&table.name),
-                    placeholder(backend, 1),
-                    placeholder(backend, 2)
-                ),
-                vec![DEFAULT_TENANT.as_uuid().into(), crate::tenancy::NO_TENANT.as_uuid().into()],
-            )
-            .await?;
-            if others > 0 {
+#[async_trait::async_trait]
+impl DataStep for AdoptStep {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let connection = Via::of(db);
+        let backend = connection.get_database_backend();
+        if self.up {
+            adopt_up(&self.tables, &connection, backend).await?;
+        } else {
+            adopt_down(&self.tables, &connection, backend).await?;
+        }
+        Ok(())
+    }
+}
+
+async fn adopt_up<C: ConnectionTrait>(
+    tables: &[TenantTable],
+    connection: &C,
+    backend: DbBackend,
+) -> Result<(), DbErr> {
+    let mut plans = Vec::new();
+    for table in tables {
+        table.check()?;
+        let old = describe(connection, backend, &table.name).await?;
+        if old.columns.iter().any(|column| column.name == "tenant_id") {
+            return Err(custom(format!("{}: already has `tenant_id`", table.name)));
+        }
+        let declared: BTreeSet<&str> = table
+            .indexes
+            .iter()
+            .map(|index| index.name.as_str())
+            .chain(table.drops.iter().map(String::as_str))
+            .collect();
+        for index in &old.indexes {
+            if index.inline {
+                // Ràng buộc unique viết liền trong `CREATE TABLE` (không có tên ổn định): phải
+                // có index unique khai thay, cùng cột sau `tenant_id`.
+                let replaced = table.indexes.iter().any(|declared| {
+                    declared.unique && declared.columns[1..] == index.columns_str()[..]
+                });
+                if !replaced {
+                    return Err(custom(format!(
+                        "{}: the unique constraint on ({}) is not declared again; add \
+                             `.unique(…, [\"tenant_id\", …])`",
+                        table.name,
+                        index.columns.join(", ")
+                    )));
+                }
+            } else if !declared.contains(index.name.as_str()) {
                 return Err(custom(format!(
-                    "{}: {others} row(s) belong to tenants other than the default one; moving \
-                     back would lose them. Delete or move those tenants first",
-                    table.name
+                    "{}: index `{}` is not declared again; declare it (`unique` / `index` / \
+                         `sweep_index` with the same name) or drop it on purpose (`drop_index`)",
+                    table.name, index.name
                 )));
             }
-            let current = describe(connection, backend, &table.name).await?;
-            let without = |columns: &[String]| -> Vec<String> {
-                columns.iter().filter(|column| *column != "tenant_id").cloned().collect()
-            };
-            // Khoá duy nhất khi đã bỏ `tenant_id` (unique index và khoá chính). Giới hạn: `describe` không đọc điều kiện
-            // của unique index một phần (`WHERE`) hay cột biểu thức (Postgres) — coi như index thường trên các cột đó;
-            // helper không tạo loại index đó.
-            let mut keys: Vec<Vec<String>> = current
-                .indexes
-                .iter()
-                .filter(|index| index.unique)
-                .map(|index| without(&index.columns))
-                .collect();
-            keys.push(without(&current.primary_key));
-            keys.retain(|key| !key.is_empty());
-            duplicates.push((table.name.clone(), keys));
-            let columns =
-                current.columns.into_iter().filter(|column| column.name != "tenant_id").collect();
-            let indexes = current
-                .indexes
-                .iter()
-                .map(|index| Index {
-                    name: index.name.clone(),
-                    columns: without(&index.columns),
-                    unique: index.unique,
-                    inline: false,
-                })
-                .filter(|index| !index.columns.is_empty())
-                .collect();
-            plans.push(Plan {
-                table: table.name.clone(),
-                columns,
-                primary_key: without(&current.primary_key),
-                foreign_keys: current.foreign_keys,
-                indexes,
-                copy: Copy::DropTenant,
-            });
         }
-        refuse_outside_references(connection, backend, &plans).await?;
-        drop_no_tenant_twins(connection, backend, &plans, &duplicates).await?;
-        rebuild(connection, backend, plans).await
+        let mut columns = vec![Column {
+            name: "tenant_id".to_owned(),
+            kind: uuid_type(backend).to_owned(),
+            not_null: true,
+            default: None,
+        }];
+        columns.extend(old.columns.iter().cloned());
+        let primary_key = match &table.primary_key {
+            Some(key) => key.iter().map(|column| (*column).to_owned()).collect(),
+            None if old.primary_key == ["id"] => old.primary_key.clone(),
+            None => {
+                return Err(custom(format!(
+                    "{}: the primary key ({}) must start with `tenant_id`; declare it with \
+                         `.primary_key([\"tenant_id\", …])`",
+                    table.name,
+                    old.primary_key.join(", ")
+                )));
+            }
+        };
+        let indexes = table
+            .indexes
+            .iter()
+            .map(|index| Index {
+                name: index.name.clone(),
+                columns: index.columns.iter().map(|column| (*column).to_owned()).collect(),
+                unique: index.unique,
+                inline: false,
+            })
+            .collect();
+        plans.push(Plan {
+            table: table.name.clone(),
+            columns,
+            primary_key,
+            foreign_keys: old.foreign_keys,
+            indexes,
+            copy: Copy::AddDefaultTenant,
+        });
     }
+    refuse_outside_references(connection, backend, &plans).await?;
+    rebuild(connection, backend, plans).await
+}
+
+async fn adopt_down<C: ConnectionTrait>(
+    tables: &[TenantTable],
+    connection: &C,
+    backend: DbBackend,
+) -> Result<(), DbErr> {
+    let mut plans = Vec::new();
+    let mut duplicates: Vec<(String, Vec<Vec<String>>)> = Vec::new();
+    for table in tables {
+        // Dòng `NO_TENANT` (job theo lịch, việc của cả database) thuộc bản cài, không thuộc khách nào: bản trước khi
+        // có khách vẫn giữ được chúng (ma trận nâng cấp: `rollback --to 0.14.0` từng từ chối vì `newsletter_jobs`).
+        let others = count(
+            connection,
+            backend,
+            &format!(
+                "SELECT COUNT(*) FROM {} WHERE tenant_id <> {} AND tenant_id <> {}",
+                quote(&table.name),
+                placeholder(backend, 1),
+                placeholder(backend, 2)
+            ),
+            vec![DEFAULT_TENANT.as_uuid().into(), crate::tenancy::NO_TENANT.as_uuid().into()],
+        )
+        .await?;
+        if others > 0 {
+            return Err(custom(format!(
+                "{}: {others} row(s) belong to tenants other than the default one; moving \
+                     back would lose them. Delete or move those tenants first",
+                table.name
+            )));
+        }
+        let current = describe(connection, backend, &table.name).await?;
+        let without = |columns: &[String]| -> Vec<String> {
+            columns.iter().filter(|column| *column != "tenant_id").cloned().collect()
+        };
+        // Khoá duy nhất khi đã bỏ `tenant_id` (unique index và khoá chính). Giới hạn: `describe` không đọc điều kiện
+        // của unique index một phần (`WHERE`) hay cột biểu thức (Postgres) — coi như index thường trên các cột đó;
+        // helper không tạo loại index đó.
+        let mut keys: Vec<Vec<String>> = current
+            .indexes
+            .iter()
+            .filter(|index| index.unique)
+            .map(|index| without(&index.columns))
+            .collect();
+        keys.push(without(&current.primary_key));
+        keys.retain(|key| !key.is_empty());
+        duplicates.push((table.name.clone(), keys));
+        let columns =
+            current.columns.into_iter().filter(|column| column.name != "tenant_id").collect();
+        let indexes = current
+            .indexes
+            .iter()
+            .map(|index| Index {
+                name: index.name.clone(),
+                columns: without(&index.columns),
+                unique: index.unique,
+                inline: false,
+            })
+            .filter(|index| !index.columns.is_empty())
+            .collect();
+        plans.push(Plan {
+            table: table.name.clone(),
+            columns,
+            primary_key: without(&current.primary_key),
+            foreign_keys: current.foreign_keys,
+            indexes,
+            copy: Copy::DropTenant,
+        });
+    }
+    refuse_outside_references(connection, backend, &plans).await?;
+    drop_no_tenant_twins(connection, backend, &plans, &duplicates).await?;
+    rebuild(connection, backend, plans).await
 }
 
 // Dòng `NO_TENANT` trùng một khoá duy nhất (khi đã bỏ `tenant_id`) với một dòng của khách mặc định: cùng một việc của cả
