@@ -206,13 +206,13 @@ async fn hang_co_dieu_kien_can_giay_to_con_han() {
     TestDatabase::run(async |test| {
         let (app, tree) = app(test).await;
         load_pack(&app).await;
-        let wine = category(&app, "Rượu").await;
-        let body = json!({"rule_codes": ["alcohol"]});
+        let drugs = category(&app, "Thuốc").await;
+        let body = json!({"rule_codes": ["medicines"]});
         let (status, _) =
-            call(&app, "PUT", &format!("/categories/{wine}/restrictions"), "boss", Some(body)).await;
+            call(&app, "PUT", &format!("/categories/{drugs}/restrictions"), "boss", Some(body)).await;
         assert_eq!(status, StatusCode::OK);
-        let (product, _) = create_product(&app, "boss", tree.a, "WINE-1", "Rượu vang").await;
-        in_category(&app, &product, &wine).await;
+        let (product, _) = create_product(&app, "boss", tree.a, "DRUG-1", "Thuốc ho").await;
+        in_category(&app, &product, &drugs).await;
         assert_eq!(readiness(&app, &product).await, "missing_documents");
         let (status, problem) = publish(&app, &product).await;
         assert_eq!((status, problem["code"].as_str()), (StatusCode::CONFLICT, Some("catalog.documents_required")));
@@ -221,14 +221,14 @@ async fn hang_co_dieu_kien_can_giay_to_con_han() {
         let documents = format!("/products/{product}/documents");
         // Giấy phép đã hết hạn: vẫn thiếu.
         let expired = json!({
-            "document_type": "alcohol_retail_licence", "number": "01/GP", "issued_by": "Sở Công Thương",
+            "document_type": "pharmacy_business_certificate", "number": "01/ĐKKDD", "issued_by": "Sở Y tế",
             "issued_on": today.checked_sub_days(400).unwrap(), "expires_on": today.checked_sub_days(1).unwrap(),
         });
         let (status, _) = call(&app, "POST", &documents, "boss", Some(expired)).await;
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(readiness(&app, &product).await, "missing_documents");
         let valid = json!({
-            "document_type": "alcohol_retail_licence", "number": "02/GP", "issued_by": "Sở Công Thương",
+            "document_type": "pharmacy_business_certificate", "number": "02/ĐKKDD", "issued_by": "Sở Y tế",
             "issued_on": today.checked_sub_days(10).unwrap(), "expires_on": today.checked_add_days(365).unwrap(),
         });
         let (status, made) = call(&app, "POST", &documents, "boss", Some(valid)).await;
@@ -245,6 +245,17 @@ async fn hang_co_dieu_kien_can_giay_to_con_han() {
         let (status, _) = call(&app, "DELETE", &format!("{documents}/{id}"), "boss", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(readiness(&app, &product).await, "missing_documents");
+
+        // Rượu: từ 01/7/2026 không còn giấy phép bán lẻ (NQ 66.18/2026/NQ-CP, rồi Luật 24/2026/QH16) — mở bán được
+        // mà không cần giấy tờ.
+        let wine = category(&app, "Rượu").await;
+        let body = json!({"rule_codes": ["alcohol"]});
+        let (status, _) =
+            call(&app, "PUT", &format!("/categories/{wine}/restrictions"), "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (bottle, _) = create_product(&app, "boss", tree.a, "WINE-1", "Rượu vang").await;
+        in_category(&app, &bottle, &wine).await;
+        assert_eq!(readiness(&app, &bottle).await, "ready");
     })
     .await
     .unwrap();
@@ -286,7 +297,10 @@ fn goi_vn_chia_theo_ngay_hieu_luc() {
         let code = rule["code"].as_str().unwrap();
         let from = rule["effective_from"].as_str().unwrap();
         assert_eq!(at(code, from).len(), 1, "{code} chồng ngày ở {from}");
-        assert!(!rule["legal_basis"].as_str().unwrap().is_empty(), "{code}");
+        // Cột `legal_basis`, `source_url` là varchar(300): Postgres từ chối chuỗi dài hơn, SQLite thì không.
+        let basis = rule["legal_basis"].as_str().unwrap();
+        assert!(!basis.is_empty() && basis.chars().count() <= 300, "{code} {from}");
+        assert!(rule["source_url"].as_str().unwrap().chars().count() <= 300, "{code}");
     }
     let documents = |code: &str, on: &str| -> Vec<String> {
         let found = at(code, on);
