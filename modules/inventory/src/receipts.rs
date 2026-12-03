@@ -382,12 +382,13 @@ impl InventoryService {
                     .await?;
             }
             if let Some(id) = supplier_id {
-                transaction
+                let supplier = transaction
                     .find::<supplier::Model>()
                     .filter(supplier::Model::ID.eq(id))
                     .one()
                     .await?
                     .ok_or_else(|| supplier_not_found(id))?;
+                crate::purchasing::check_supplier_currency(&supplier, currency)?;
             }
             let posts = self.ledger.is_some() && supplier_id.is_some() && amount.is_positive();
             let stamp = now();
@@ -678,6 +679,7 @@ impl InventoryService {
                     "every line must use the same currency",
                 )]));
             }
+            crate::purchasing::check_supplier_currency(&supplier, currency)?;
             let amount = total(
                 input.lines.iter().map(|line| (line.quantity, costs[&line.variant_id])),
                 currency,

@@ -52,6 +52,25 @@ pub(crate) fn purchase_order_currency_mismatch(
     .with_param("given", given.code())
 }
 
+/// Chứng từ ghi công nợ phải trả của nhà cung cấp (đơn mua, phiếu nhập, phiếu trả hàng) khác tiền tệ của
+/// nhà cung cấp (P17): công nợ của nhà cung cấp chỉ đọc tài khoản theo tiền của nó, nên số tiền khác tiền
+/// tệ sẽ thành một khoản nợ không ai thấy.
+pub(crate) fn supplier_currency_mismatch(
+    supplier: Uuid,
+    expected: &str,
+    given: autoxide_kernel::money::Currency,
+) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "inventory.supplier_currency_mismatch",
+        "The amounts are in {given}, but the payable of supplier `{supplier_id}` is kept in {currency}; \
+         give the amounts in {currency}, or change the supplier's `currency` first.",
+    )
+    .with_param("supplier_id", supplier)
+    .with_param("currency", expected.to_owned())
+    .with_param("given", given.code())
+}
+
 pub(crate) fn variant_not_found(id: Uuid) -> Error {
     Error::not_found("inventory.variant_not_found", "There is no product variant `{id}`.")
         .with_param("id", id)

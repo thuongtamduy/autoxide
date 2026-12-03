@@ -220,6 +220,9 @@ pub(crate) struct CartResponse {
     /// Pre-ordered items paid in part (when paying online; not with cash on delivery): what is
     /// paid now and what is asked once the items are ready. Show it, then send
     /// `accept_preorder_terms: true` at checkout. This is an advance payment, not a deposit.
+    /// `null` also when the store's advance terms are in another currency than the cart: paying
+    /// online is then refused at checkout with `orders.advance_currency_mismatch` until the store
+    /// fixes its setting `orders.preorder_advance`.
     advance: Option<CartAdvanceResponse>,
     /// The most each other way to pay can cover for this cart, before checkout (e.g. the most loyalty
     /// points usable). Only ways the shop offers and that can tell without more input appear (a gift

@@ -135,12 +135,14 @@ impl Terms {
         })
     }
 
-    /// Phần giữ lại khi người mua huỷ dòng có phần trả trước `advance` sau mốc chốt.
-    pub(crate) fn retention(&self, advance: i64) -> i64 {
+    /// Phần giữ lại khi người mua huỷ dòng có phần trả trước `advance` (tiền `currency` của kế hoạch) sau
+    /// mốc chốt. Trần `retention_max` khác tiền của kế hoạch (kế hoạch lập trước khi `split` kiểm tiền tệ,
+    /// P17) không so được: không giữ lại gì — hoàn đủ, nghiêng về người mua.
+    pub(crate) fn retention(&self, advance: i64, currency: Currency) -> i64 {
         let share = i128::from(advance) * i128::from(self.retention_bp) / 10_000;
         let mut keep = i64::try_from(share).unwrap_or(advance);
         if let Some(max) = self.retention_max {
-            keep = keep.min(max.minor());
+            keep = if max.currency() == currency { keep.min(max.minor()) } else { 0 };
         }
         keep.clamp(0, advance.max(0))
     }
@@ -333,9 +335,12 @@ mod tests {
         let terms = Terms::parse(&json!({"rate_bp": 3000, "retention_bp": 5000,
             "retention_max": {"amount": "40000", "currency": "VND"}}))
         .unwrap();
-        assert_eq!(terms.retention(60_000), 30_000);
-        assert_eq!(terms.retention(100_000), 40_000);
-        assert_eq!(rate(3000).retention(100_000), 0, "mặc định luôn hoàn đủ");
+        assert_eq!(terms.retention(60_000, Currency::VND), 30_000);
+        assert_eq!(terms.retention(100_000, Currency::VND), 40_000);
+        assert_eq!(rate(3000).retention(100_000, Currency::VND), 0, "mặc định luôn hoàn đủ");
+        assert_eq!(terms.retention(100_000, Currency::USD), 0, "trần khác tiền của kế hoạch: hoàn đủ");
+        let no_cap = Terms::parse(&json!({"rate_bp": 3000, "retention_bp": 5000})).unwrap();
+        assert_eq!(no_cap.retention(100_000, Currency::USD), 50_000, "không có trần: theo tỉ lệ");
     }
 
     /// Thuộc tính: với mọi đơn, `upfront + balance = total`, `0 ≤ advance < phần đặt trước`, tổng

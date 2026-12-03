@@ -7,7 +7,7 @@
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::money::Money;
+use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine};
@@ -27,11 +27,16 @@ pub(crate) const CANCELLATION_INCOME: &str = "orders.cancellation_income";
 
 /// Phần giữ lại khi huỷ lúc `at`: mỗi dòng đặt trước đã qua mốc chốt giữ `retention` của phần trả
 /// trước của dòng.
-pub(crate) fn retention_of(terms: &Terms, lines: &[line::Model], at: Timestamp) -> i64 {
+pub(crate) fn retention_of(
+    terms: &Terms,
+    currency: Currency,
+    lines: &[line::Model],
+    at: Timestamp,
+) -> i64 {
     lines
         .iter()
         .filter(|line| line.preorder_commit_at.is_some_and(|commit| commit <= at))
-        .map(|line| terms.retention(line.advance_minor.unwrap_or(0)))
+        .map(|line| terms.retention(line.advance_minor.unwrap_or(0), currency))
         .sum()
 }
 
@@ -51,7 +56,7 @@ impl OrdersService {
             .filter(Line::SALE_MODE.eq("preorder".to_owned()))
             .all()
             .await?;
-        Ok(retention_of(&terms, &lines, now()))
+        Ok(retention_of(&terms, Currency::parse(&plan.currency)?, &lines, now()))
     }
 
     /// Ghi phần giữ lại: Nợ `receivable.customer` / Có `orders.cancellation_income` (khoản đã thu
@@ -172,7 +177,7 @@ impl OrdersService {
         let keep = if terms.overdue_action == "cancel_full_refund" {
             0
         } else {
-            retention_of(&terms, &lines, at)
+            retention_of(&terms, Currency::parse(&plan.currency)?, &lines, at)
         };
         let ids: Vec<Uuid> = lines.iter().map(|line| line.id).collect();
         self.cancel_preorder_lines(

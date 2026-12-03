@@ -174,3 +174,63 @@ async fn khong_co_ledger_thi_khong_ghi_so() {
     .await
     .unwrap();
 }
+
+/// P17: công nợ của nhà cung cấp giữ theo tiền của nó; đơn mua, phiếu nhập trực tiếp và phiếu trả hàng bằng
+/// tiền khác bị từ chối (trước đây thành khoản nợ USD mà công nợ VND của nhà cung cấp không thấy).
+#[tokio::test]
+async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (shop, ledger) = shop_with_ledger(test).await;
+        let tea = shop.catalog.item();
+        let a = shop.tree.a.as_uuid();
+        let supplier = supplier(&shop, "S-VND").await;
+        let usd = json!({"amount": "2", "currency": "USD"});
+        let refused = |problem: &Value| {
+            assert_eq!(problem["code"], "inventory.supplier_currency_mismatch", "{problem}");
+            assert!(problem["detail"].as_str().unwrap().contains("kept in VND"), "{problem}");
+        };
+
+        // Đơn mua: tạo bằng USD bị từ chối; sửa đơn VND sang USD cũng vậy.
+        let order = |cost: &Value| json!({"org_id": a, "supplier_id": supplier,
+            "lines": [{"variant_id": tea, "quantity": 3, "unit_cost": cost}]});
+        let (status, problem) = call(&shop, "POST", "/purchase-orders", "boss", Some(order(&usd))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        refused(&problem);
+        let (status, po) = call(&shop, "POST", "/purchase-orders", "boss", Some(order(&vnd(1_000)))).await;
+        assert_eq!(status, StatusCode::CREATED, "{po}");
+        let po = po["data"]["id"].as_str().unwrap().to_owned();
+        let (status, problem) =
+            call(&shop, "PATCH", &format!("/purchase-orders/{po}"), "boss", Some(order(&usd))).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        refused(&problem);
+        let (_, found) = call(&shop, "GET", &format!("/purchase-orders/{po}"), "boss", None).await;
+        assert_eq!(found["data"]["total"], vnd(3_000), "đơn giữ nguyên");
+
+        // Phiếu nhập trực tiếp bằng USD: không nhập, không ghi sổ.
+        let receipt = json!({"org_id": a, "supplier_id": supplier, "reference": "GRN-USD",
+            "lines": [{"variant_id": tea, "quantity": 5, "unit_cost": usd}]});
+        let (status, problem) = call(&shop, "POST", "/receipts", "boss", Some(receipt)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        refused(&problem);
+        assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"], 0);
+
+        // Nhập VND rồi trả hàng bằng USD: bị từ chối, tồn và công nợ giữ nguyên.
+        let receipt = json!({"org_id": a, "supplier_id": supplier, "reference": "GRN-VND",
+            "lines": [{"variant_id": tea, "quantity": 5, "unit_cost": vnd(10_000)}]});
+        let (status, made) = call(&shop, "POST", "/receipts", "boss", Some(receipt)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        drain(&shop).await;
+        let back = json!({"org_id": a, "supplier_id": supplier, "reference": "RET-USD",
+            "lines": [{"variant_id": tea, "quantity": 2, "unit_cost": usd}]});
+        let (status, problem) = call(&shop, "POST", "/supplier-returns", "boss", Some(back)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        refused(&problem);
+        assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"], 5);
+        let (_, found) = call(&shop, "GET", &format!("/suppliers/{supplier}"), "boss", None).await;
+        assert_eq!(found["data"]["payable"], vnd(50_000));
+        assert_eq!(ledger.references().len(), 1, "chỉ phiếu nhập VND được ghi sổ");
+        assert_consistent(&shop).await;
+    })
+    .await
+    .unwrap();
+}

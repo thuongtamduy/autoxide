@@ -347,7 +347,7 @@ async fn dieu_khoan_tra_truoc_khac_tien_te_cua_don_bi_tu_choi_luc_dat() {
         let buyer = Call::as_user(&shop, "buyer1");
         let (status, seen) = buyer.send("GET", &format!("/carts/{cart}"), None).await;
         assert_eq!(status, StatusCode::OK, "{seen}");
-        assert!(seen["data"]["advance"].is_null(), "{seen}");
+        assert_eq!(seen["data"].get("advance"), Some(&Value::Null), "{seen}");
 
         let mut request = body(&cart, &quote, "card");
         request["accept_preorder_terms"] = json!(true);
@@ -365,6 +365,8 @@ async fn dieu_khoan_tra_truoc_khac_tien_te_cua_don_bi_tu_choi_luc_dat() {
             "orders.preorder_advance",
             json!({"fixed": {"amount": "50000", "currency": "VND"}}),
         );
+        let (_, seen) = buyer.send("GET", &format!("/carts/{cart}"), None).await;
+        assert_eq!(minor(&seen["data"]["advance"]["lines"][0]["amount"]), 50_000, "{seen}");
         let (id, paid) = place_paid(&shop, &[(phone, 1)]).await;
         assert_eq!(paid, 50_000, "chỉ thu phần trả trước");
         assert_eq!(mine(&shop, id).await["advance"]["status"], "advance_paid");

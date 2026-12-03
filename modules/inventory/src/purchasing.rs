@@ -85,6 +85,15 @@ pub(crate) fn supplier_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
+/// Số tiền `currency` ghi được vào công nợ của nhà cung cấp `row` không: chỉ khi cùng tiền của nó (P17).
+pub(crate) fn check_supplier_currency(row: &supplier::Model, currency: Currency) -> Result<(), Error> {
+    if row.currency == currency.code() {
+        Ok(())
+    } else {
+        Err(crate::errors::supplier_currency_mismatch(row.id, &row.currency, currency))
+    }
+}
+
 pub(crate) fn purchase_order_not_found(id: Uuid) -> Error {
     Error::not_found(
         "inventory.purchase_order_not_found",
@@ -455,6 +464,7 @@ impl InventoryService {
             supplier_not_found(supplier.id)
         })
         .await?;
+        check_supplier_currency(&supplier, total.currency())?;
         let stamp = now();
         let row = purchase_order::Model {
             id: Uuid::now_v7(),
@@ -544,6 +554,13 @@ impl InventoryService {
         if row.status != status::DRAFT {
             return Err(invalid_transition(&row.status, status::DRAFT));
         }
+        let supplier = transaction
+            .find::<supplier::Model>()
+            .filter(supplier::Model::ID.eq(row.supplier_id))
+            .one()
+            .await?
+            .ok_or_else(|| supplier_not_found(row.supplier_id))?;
+        check_supplier_currency(&supplier, total.currency())?;
         use purchase_order::Model as Order;
         let row = transaction
             .update::<Order>()
