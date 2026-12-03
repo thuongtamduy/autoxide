@@ -1,1 +1,1 @@
-Docs now match the real behaviour: rate limits per address (600/min) and per API key (120/min) with which message each gives, revoked keys answer `401`; the TypeScript SDK README uses a relative import and shows how to send the `Autoxide-Tenant` header.
+- Docs now match the real behaviour: rate limits per address (600/min) and per API key (120/min) with which message each gives, revoked keys answer `401`; the TypeScript SDK README uses a relative import and shows how to send the `Autoxide-Tenant` header.
