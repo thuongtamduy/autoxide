@@ -918,10 +918,16 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
   - [x] Nâng quyền đúng lúc + tài khoản khẩn cấp (03/12/2026, 35be12c72): membership `eligible`, luật kích hoạt theo
         role, `/me/role-activations`, duyệt qua yêu cầu duyệt của kernel (`unstable::approvals::raise`), job hết hạn,
-        `PUT /users/{id}/emergency` + event đăng nhập; kiểm độc lập 2 vòng đã sửa (vòng 3 đang chạy)
-  - [ ] Lệnh hai người và cặp quyền xung đột qua `Manifest`, ngưỡng là dữ liệu (2b)
+        `PUT /users/{id}/emergency` + event đăng nhập; kiểm độc lập 3 vòng đã sửa (e15fca742)
+  - [x] Lệnh hai người và cặp quyền xung đột qua `Manifest` (`conflicts`, `dual_control`), ngưỡng theo khách + lệnh +
+        tiền tệ có ngày hiệu lực (`kernel_dual_control_thresholds`, nâng ngưỡng hiệu lực sau ≥ 24 giờ),
+        `unstable::approvals::second_person` (e15fca742); chưa module nào dùng (`orders.refund` sẽ dùng)
+  - [ ] Lỗ: người đang kích hoạt role tự chia sẻ bản ghi cho mình / role mình giữ, không hạn → còn quyền sau khi hết
+        kích hoạt (đang sửa, phiên bước 54)
+  - [ ] Rủi ro thấp (2b): agent gọi lệnh vừa `x-approval: agent` vừa hai người sẽ kẹt (chung header
+        `Autoxide-Approval`); cảnh báo `conflicts` không trừ `denies`; `reason` chỉ tiếng Anh
   - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
-        luật không kết thúc lần kích hoạt đang chạy; `GET /role-activations` chỉ cần `auth.users.read` ở bất kỳ nút;
+        luật không kết thúc lần kích hoạt đang chạy; 
         huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
         người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
