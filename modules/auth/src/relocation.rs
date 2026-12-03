@@ -13,6 +13,8 @@ pub(crate) fn relocation() -> Relocation {
         .referenced("auth_user", "auth_user_role", "user_id")
         .copy_on_split(&["auth_role", "auth_oidc_provider"])
         .follow("auth_role_permission", "role_id", "auth_role")
+        // Luật kích hoạt là cấu hình của role: đi theo role.
+        .follow("auth_role_activation_rules", "role_id", "auth_role")
         .by_org(&["auth_api_key", "auth_user_role", "auth_invitation"])
         .follow("auth_api_key_permission", "api_key_id", "auth_api_key")
         .follow("auth_totp", "user_id", "auth_user")
@@ -21,6 +23,8 @@ pub(crate) fn relocation() -> Relocation {
         .follow("auth_identity", "user_id", "auth_user")
         // Uỷ quyền cấp cho khách con là của khách nguồn.
         .stay(&["auth_delegation"])
+        // Tài khoản khẩn cấp do admin của khách nguồn chỉ định: khách mới tự chỉ định lại, không thừa hưởng.
+        .stay(&["auth_emergency_accounts"])
         // Kết nối SCIM (token, liên kết tài khoản) là của khách nguồn: token mang ID khách đó.
         .stay(&[
             "auth_scim_tokens",
@@ -37,6 +41,8 @@ pub(crate) fn relocation() -> Relocation {
             "auth_mfa_challenge",
             "auth_passkey_ceremony",
             "auth_support_grant",
+            // Lần kích hoạt role có hạn ngắn và gắn yêu cầu duyệt của khách nguồn: người dùng kích hoạt lại ở khách mới.
+            "auth_role_activations",
             // Grant OAuth và token của nó gắn với khách lúc duyệt (token mang ID khách): người dùng duyệt lại ở khách
             // mới. Client đăng ký động thuộc issuer của nền tảng.
             "auth_oauth_grants",
