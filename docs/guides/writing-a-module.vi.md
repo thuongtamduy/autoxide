@@ -295,8 +295,8 @@ Các trait module hay gọi khác cũng có bản giả như vậy: `autoxide_no
 Trong repo Autoxide, `cargo xtask check` giữ các luật của module. Với một crate ở nơi khác, `cargo autoxide check` (cài như ở mục 1, đúng tag bạn dựa vào) chạy đúng các luật đọc mã nguồn đó và in cách sửa từng lỗi:
 
 ```bash
-cd /path/to/acme && cargo autoxide check      # mọi crate module của repo
-cargo autoxide check bookmarks                # một crate
+cd /path/to/acme && cargo autoxide check      # every module crate of the repository
+cargo autoxide check bookmarks                # one crate
 ```
 
 Nó kiểm: crate chỉ mở `pub mod api` và `pub fn module`; `api` không với vào phần bên trong của crate; route đi qua `routes!`; handler và tool không chạm database; các lint an toàn không bị tắt trong `src/`; cấu hình không đọc bằng `std::env::var`; câu SQL viết tay dựng bằng `autoxide_kernel::database::statement`; mọi mã lỗi và mô tả có câu tiếng Việt; entity có `tenant_id`; truy vấn lọc theo khách; tool MCP truyền người gọi vào service ở chỗ REST giới hạn theo phạm vi.

@@ -113,12 +113,18 @@ mod tests {
 
     #[tokio::test]
     async fn chay_moi_task_reseal_secrets() {
-        let modules = Modules::new(vec![Box::new(Vault)]).unwrap();
-        assert_eq!(
-            reseal(&modules).await.unwrap(),
-            "vault.reseal_secrets: 2 secret(s) encrypted again"
-        );
-        let none = Modules::new(Vec::new()).unwrap();
-        assert!(reseal(&none).await.unwrap().contains("nothing to do"));
+        // Task chỉ đăng ký trong `start`: khởi động module trên database thử rồi mới chạy.
+        autoxide_testkit::TestDatabase::run(async |database| {
+            let modules =
+                crate::commands::task::tests::started(database.url(), vec![Box::new(Vault)]).await;
+            assert_eq!(
+                reseal(&modules).await.unwrap(),
+                "vault.reseal_secrets: 2 secret(s) encrypted again"
+            );
+            let none = crate::commands::task::tests::started(database.url(), Vec::new()).await;
+            assert!(reseal(&none).await.unwrap().contains("nothing to do"));
+        })
+        .await
+        .unwrap();
     }
 }

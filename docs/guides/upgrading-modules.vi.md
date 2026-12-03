@@ -46,7 +46,7 @@ Module của bạn biên dịch theo **hợp đồng module**: `autoxide-kernel`
 4. **Chạy luật mã nguồn** của bản mới trên crate của bạn — luật được thêm giữa các bản:
 
    ```bash
-   cargo install --git https://github.com/thuongtamduy/autoxide --tag v<bản mới> autoxide-cli
+   cargo install --git https://github.com/thuongtamduy/autoxide --tag v<new version> autoxide-cli
    cargo autoxide check
    ```
 
