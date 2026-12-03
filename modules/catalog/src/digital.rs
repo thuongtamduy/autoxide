@@ -315,6 +315,7 @@ impl CatalogService {
         let now = now();
         let mut issued = Vec::new();
         let mut fresh = Vec::new();
+        let mut fresh_orgs = std::collections::BTreeSet::new();
         for line in lines {
             for asset in assets.iter().filter(|asset| asset.variant_id == line.variant_id) {
                 let Some(org) = orgs.get(&asset.product_id) else { continue };
@@ -354,6 +355,7 @@ impl CatalogService {
                     .ok_or_else(|| Error::internal("download grant missing after insert"))?;
                 let token = (inserted > 0).then_some(token);
                 if token.is_some() {
+                    fresh_orgs.insert(grant.org_id);
                     fresh.push(json!({
                         "grant_id": grant.id, "asset_id": grant.asset_id,
                         "variant_id": grant.variant_id, "order_line_id": grant.order_line_id,
@@ -364,7 +366,9 @@ impl CatalogService {
             }
         }
         if !fresh.is_empty() {
-            let after = json!({"order_id": order_id, "buyer_id": buyer_id, "grants": fresh});
+            let after = json!({
+                "order_id": order_id, "org_id": single_org(&fresh_orgs), "buyer_id": buyer_id, "grants": fresh,
+            });
             let event = DownloadsIssued(Change { before: None, after: Some(after) });
             let subject = Some(format!("orders.order:{order_id}"));
             self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
@@ -397,7 +401,17 @@ impl CatalogService {
         }
         let revoked = update.exec().await?;
         if revoked > 0 {
-            let after = json!({"order_id": order_id, "revoked": revoked, "reason": reason});
+            let orgs: std::collections::BTreeSet<Uuid> = transaction
+                .find::<DownloadGrantRow>()
+                .filter(DownloadGrantRow::ORDER_ID.eq(order_id))
+                .all()
+                .await?
+                .into_iter()
+                .map(|grant| grant.org_id)
+                .collect();
+            let after = json!({
+                "order_id": order_id, "org_id": single_org(&orgs), "revoked": revoked, "reason": reason,
+            });
             let event = DownloadsRevoked(Change { before: None, after: Some(after) });
             let subject = Some(format!("orders.order:{order_id}"));
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
@@ -459,4 +473,13 @@ pub(crate) fn files_unavailable() -> Error {
         "catalog.files_unavailable",
         "Digital products need module `files` to receive the uploaded file.",
     )
+}
+
+/// Đơn vị của event về quyền tải một đơn: đơn vị chung của mọi quyền, hay `None` (`null`, cả khách) khi
+/// các file thuộc sản phẩm của nhiều đơn vị.
+fn single_org(orgs: &std::collections::BTreeSet<Uuid>) -> Option<Uuid> {
+    match orgs.len() {
+        1 => orgs.first().copied(),
+        _ => None,
+    }
 }

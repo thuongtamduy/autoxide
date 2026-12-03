@@ -293,6 +293,11 @@ impl InventoryService {
         if input.supplier_id.is_some() || input.purchase_order_id.is_some() {
             self.require_feature(tenant, &crate::service::PURCHASING_FEATURE).await?;
         }
+        // Nêu thẳng nhà cung cấp: không có `purchasing.read` ở đâu cả thì từ chối trước khi tra, để 403 / 404
+        // không cho biết một ID nhà cung cấp có thật hay không.
+        if input.supplier_id.is_some() {
+            principal.require(&PURCHASING_READ)?;
+        }
         self.ensure_warehouse(tenant, input.org_id).await?;
         let amount =
             total(input.lines.iter().map(|line| (line.quantity, line.unit_cost)), currency)?;
@@ -330,12 +335,13 @@ impl InventoryService {
                     .one()
                     .await?
                     .ok_or_else(|| purchase_order_not_found(order))?;
-                readable(principal, &transaction, &PURCHASING_READ, po.org_id, || purchase_order_not_found(order))
-                    .await
-                    .or(Ok::<(), Error>(()))?;
-                if po.org_id != input.org_id
-                    || !(po.status == po_status::ORDERED || po.status == po_status::PARTIALLY_RECEIVED)
-                {
+                // Nhập theo đơn đặt hàng chỉ cần `inventory.receive` ở nút nhận: người nhập không chọn nhà cung
+                // cấp, đơn phải cùng nút với phiếu (kiểm ngay dưới).
+                // Đơn của nút khác như không có ở kho này (không lộ đơn của nhánh khác).
+                if po.org_id != input.org_id {
+                    return Err(purchase_order_not_found(order));
+                }
+                if !(po.status == po_status::ORDERED || po.status == po_status::PARTIALLY_RECEIVED) {
                     return Err(crate::transfers::invalid_transition(&po.status, po_status::RECEIVED));
                 }
                 // Giá nhập phải cùng tiền tệ với đơn mua (P17): công nợ và giá vốn ghi theo tiền của phiếu.
@@ -390,6 +396,12 @@ impl InventoryService {
                     .one()
                     .await?
                     .ok_or_else(|| supplier_not_found(id))?;
+                // Nhập trực tiếp nêu thẳng nhà cung cấp: người nhập phải được xem nhà cung cấp đó, như khi tạo đơn
+                // đặt hàng. Ngoài phạm vi → 404 (không lộ có hay không); thiếu permission → 403.
+                if input.purchase_order_id.is_none() {
+                    readable(principal, &transaction, &PURCHASING_READ, supplier.org_id, || supplier_not_found(id))
+                        .await?;
+                }
                 crate::purchasing::check_supplier_currency(&supplier, currency)?;
             }
             let posts = self.ledger.is_some() && supplier_id.is_some() && amount.is_positive();
@@ -614,6 +626,8 @@ impl InventoryService {
             return Err(Error::internal("reference checked without a problem"));
         };
         self.require_feature(tenant, &crate::service::PURCHASING_FEATURE).await?;
+        // Như phiếu nhập nêu thẳng nhà cung cấp: thiếu `purchasing.read` ở mọi nơi thì 403 trước khi tra.
+        principal.require(&PURCHASING_READ)?;
         self.check_stock_unit(tenant, input.org_id).await?;
         let fingerprint = reference::fingerprint(&ReturnFingerprint {
             org_id: input.org_id,
@@ -647,6 +661,21 @@ impl InventoryService {
                 .one()
                 .await?
                 .ok_or_else(|| supplier_not_found(input.supplier_id))?;
+            readable(principal, &transaction, &PURCHASING_READ, supplier.org_id, || {
+                supplier_not_found(input.supplier_id)
+            })
+            .await?;
+            // Phiếu nhập gốc (khi nêu): phải là phiếu của cùng kho và cùng nhà cung cấp.
+            if let Some(receipt_id) = input.receipt_id {
+                transaction
+                    .find::<receipt::Model>()
+                    .filter(receipt::Model::ID.eq(receipt_id))
+                    .filter(receipt::Model::ORG_ID.eq(input.org_id))
+                    .filter(receipt::Model::SUPPLIER_ID.eq(Some(supplier.id)))
+                    .one()
+                    .await?
+                    .ok_or_else(|| receipt_not_found(receipt_id))?;
+            }
             let mut ordered = Vec::with_capacity(input.lines.len());
             for line in &input.lines {
                 ordered.push((

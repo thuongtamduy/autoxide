@@ -12213,7 +12213,8 @@ class Operations:
         """`POST /api/v1/inventory/receipts`: Receive goods into a warehouse, against a purchase order or directly.
 
         Requires `inventory.receive` covering the warehouse (and the plan feature
-        `inventory.purchasing` when a supplier or purchase order is given). Each line updates the
+        `inventory.purchasing` when a supplier or purchase order is given); naming a supplier directly
+        also requires `inventory.purchasing.read` covering the supplier. Each line updates the
         average cost; a purchase order can be received in parts, never beyond what was ordered. With
         a supplier and module `ledger`, a job posts Debit inventory / Credit supplier payable. Send the
         same `reference` and content again to get the receipt already made (`200`).
@@ -12271,7 +12272,8 @@ class Operations:
     ) -> InventorySupplierReturn:
         """`POST /api/v1/inventory/supplier-returns`: Return goods to a supplier.
 
-        Requires `inventory.purchasing.manage` covering the warehouse. Takes only stock not reserved
+        Requires `inventory.purchasing.manage` covering the warehouse and `inventory.purchasing.read`
+        covering the supplier. Takes only stock not reserved
         for orders; with module `ledger`, a job reverses the receipt posting (Debit supplier payable /
         Credit inventory). Send the same `reference` and content again to get the return already made
         (`200`).
@@ -19090,6 +19092,7 @@ class Operations:
         id: str,
         *,
         cart_token: str | None = None,
+        buyer_kind: TaxBuyerKind | None = None,
     ) -> OrdersCart:
         """`GET /api/v1/orders/carts/{id}`: Read a cart with its quote.
 
@@ -19100,7 +19103,7 @@ class Operations:
         """
         return cast(
             'OrdersCart',
-            self._call('get', '/api/v1/orders/carts/{id}', path_params={'id': id}, headers={'Cart-Token': cart_token}),
+            self._call('get', '/api/v1/orders/carts/{id}', path_params={'id': id}, query={'buyer_kind': buyer_kind}, headers={'Cart-Token': cart_token}),
         )
 
     def orders_get_orders_public_payment(

@@ -17,7 +17,7 @@
 
 use std::sync::Arc;
 
-use autoxide_invoices::api::{Buyer, Document, NewDocument, NewDocumentLine, RenderFormat};
+use autoxide_invoices::api::{Document, NewDocument, NewDocumentLine, RenderFormat};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
@@ -25,30 +25,24 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_tax::api::BuyerKind;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, events as names};
-use crate::checkout::Contact;
 use crate::entity::invoice_link::{self, Model as InvoiceLink};
 use crate::entity::line::{self, Model as Line};
+use crate::entity::line_tax::Model as LineTax;
 use crate::entity::order::{self, Model as Order};
 use crate::entity::return_request::Model as ReturnRequest;
 use crate::errors;
 use crate::events::{Change, InvoiceLinked};
+pub(crate) use crate::invoice_request::InvoiceRequest;
+use crate::invoice_request::buyer_of;
 use crate::policy::{INVOICE_KIND, INVOICE_TIMING};
 use crate::service::{OrdersService, now};
-
-/// Thông tin xuất hoá đơn cho doanh nghiệp người mua đưa lúc đặt hay xin sau (`invoice_request`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
-pub(crate) struct InvoiceRequest {
-    pub tax_code: Option<String>,
-    pub name: Option<String>,
-    pub address: Option<String>,
-    pub email: Option<String>,
-}
 
 /// Mốc của đơn có thể lập hoá đơn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -405,6 +399,24 @@ impl OrdersService {
         Ok(link)
     }
 
+    /// Đơn `id` đã được tính thuế cho người mua `enterprise`: có dòng thuế "không kê khai, tính nộp". Đơn cho doanh
+    /// nghiệp mà không có hàng thuộc quy tắc đó thì thuế như mọi người mua, nên coi là không — kết quả như nhau.
+    pub(crate) async fn priced_for_enterprise(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<bool, Error> {
+        let read = tenant.db().read();
+        let lines = read.sub(Line::ID).filter(Line::ORDER_ID.eq(id));
+        Ok(read
+            .find::<LineTax>()
+            .filter(LineTax::LINE_ID.in_sub(lines))
+            .filter(LineTax::NOT_DECLARED.eq(true))
+            .one()
+            .await?
+            .is_some())
+    }
+
     /// Lập và phát hành hoá đơn của đơn `id` (gọi lại: trả hoá đơn đã có). `invoices` chưa cài →
     /// `None`.
     pub(crate) async fn issue_invoice(
@@ -508,7 +520,7 @@ impl OrdersService {
             OrgId::from_uuid(row.org_id),
             kind.clone(),
             currency,
-            buyer_of(&row),
+            buyer_of(&row, self.priced_for_enterprise(tenant, id).await?),
             document_lines,
             "orders",
             reference.clone(),
@@ -720,16 +732,19 @@ impl OrdersService {
             return Err(errors::invoices_unavailable());
         }
         let mut problems = Vec::new();
-        if let Some(code) = request.tax_code.as_deref() {
-            let digits: String = code.chars().filter(|c| *c != '-').collect();
-            if !(digits.len() == 10 || digits.len() == 12 || digits.len() == 13)
-                || !digits.bytes().all(|b| b.is_ascii_digit())
-            {
-                problems.push(FieldError::new("tax_code", "invalid", "is not a tax code"));
-            }
-            if request.name.as_deref().is_none_or(|name| name.trim().is_empty()) {
-                problems.push(FieldError::new("name", "required", "is required with a tax code"));
-            }
+        request.check("", &mut problems);
+        // Đơn đã tính thuế cho người mua `enterprise` (có dòng thuế "không kê khai"): hoá đơn phải cùng loại người mua,
+        // không thì tổng hoá đơn lệch số người mua đã trả.
+        // Chỉ khi thông tin tự nó hợp lệ: mã số thuế sai đã có lỗi riêng, không báo thêm lỗi `kind` cùng nguyên nhân.
+        if problems.is_empty()
+            && self.priced_for_enterprise(tenant, row.id).await?
+            && request.buyer_kind() != BuyerKind::Enterprise
+        {
+            problems.push(FieldError::new(
+                "kind",
+                "invalid",
+                "must be `enterprise` with the enterprise's tax code: the order was priced for an enterprise buyer",
+            ));
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));
@@ -850,32 +865,6 @@ impl OrdersService {
 struct ReturnedLine {
     line_id: Uuid,
     quantity: i64,
-}
-
-/// Người mua trên hoá đơn: doanh nghiệp khi có mã số thuế, không thì người tiêu dùng.
-fn buyer_of(row: &order::Model) -> Buyer {
-    let request: Option<InvoiceRequest> =
-        row.invoice_request.as_deref().and_then(|raw| serde_json::from_str(raw).ok());
-    let contact: Option<Contact> = serde_json::from_str(&row.contact).ok();
-    match request {
-        Some(InvoiceRequest { tax_code: Some(code), name, address, email }) => {
-            let mut buyer = Buyer::business(name.unwrap_or_default(), code);
-            if let Some(address) = address {
-                buyer = buyer.address(address);
-            }
-            if let Some(email) = email.or_else(|| contact.and_then(|contact| contact.email)) {
-                buyer = buyer.email(email);
-            }
-            buyer
-        }
-        _ => {
-            let mut buyer = Buyer::consumer(contact.as_ref().map(|contact| contact.name.clone()));
-            if let Some(email) = contact.and_then(|contact| contact.email) {
-                buyer = buyer.email(email);
-            }
-            buyer
-        }
-    }
 }
 
 #[cfg(test)]

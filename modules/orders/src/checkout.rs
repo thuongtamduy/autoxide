@@ -21,6 +21,7 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_promotions::api::ReserveRequest as PromotionHold;
+use autoxide_tax::api::BuyerKind;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -35,6 +36,7 @@ use crate::entity::line_tax::Model as LineTax;
 use crate::entity::order::Model as Order;
 use crate::entity::payment::Model as Payment;
 use crate::errors;
+use crate::invoicing::InvoiceRequest;
 use crate::lifecycle::{self, Cause, Transition};
 use crate::payments::{self, Method};
 use crate::pricing::{self, Quote, QuotedLine};
@@ -192,7 +194,7 @@ impl OrdersService {
             "cart_id": input.cart_id, "quote": pricing::token_fingerprint(&input.quote_token),
             "payment_method": input.payment_method, "contact": input.contact, "note": input.note,
             "custom_fields": input.custom_fields, "installment": input.installment,
-            "tenders": input.tenders,
+            "tenders": input.tenders, "invoice_request": input.invoice_request,
         }))?;
         if let Some(existing) = self.find_checkout(tenant, &key, reference).await? {
             return self.replay(existing, &fingerprint, reference);
@@ -220,23 +222,34 @@ impl OrdersService {
         let method = Method::parse(&input.payment_method);
         let mut price_input = self.price_input(tenant, &row, owner, &lines).await?;
         price_input.payment_method = Some(input.payment_method.clone());
+        // Thông tin xuất hoá đơn đưa lúc đặt quyết loại người mua tính thuế (giỏ phải xem với cùng `?buyer_kind=`).
+        // Sai thì loại người mua khác đi, báo giá lệch: không so báo giá, báo lỗi của trường cùng mọi lỗi khác một lần —
+        // không phải `orders.quote_changed`.
+        let mut problems = Vec::new();
+        let invoice_request = InvoiceRequest::parse(input.invoice_request.as_ref(), &mut problems);
+        let request_valid = problems.is_empty();
+        let asked =
+            invoice_request.as_ref().map_or(BuyerKind::Consumer, InvoiceRequest::buyer_kind);
+        price_input.buyer_kind =
+            self.taxed_buyer_kind(tenant, OrgId::from_uuid(row.org_id), asked).await?;
         let quote =
             pricing::quote(&self.sources, tenant, &price_input, self.config.quote_ttl_minutes)
                 .await?;
-        let Some((expires, expected)) = pricing::parse_token(&input.quote_token) else {
-            return Err(errors::quote_changed());
-        };
-        if expires < crate::service::now() {
-            return Err(errors::quote_expired());
+        if request_valid {
+            let Some((expires, expected)) = pricing::parse_token(&input.quote_token) else {
+                return Err(errors::quote_changed());
+            };
+            if expires < crate::service::now() {
+                return Err(errors::quote_expired());
+            }
+            // Dòng hết hàng / ngừng bán báo trước (rõ hơn "giá đổi").
+            if let Some(error) = quote.lines.iter().find_map(pricing::line_error) {
+                return Err(error);
+            }
+            if quote.fingerprint() != expected {
+                return Err(errors::quote_changed());
+            }
         }
-        // Dòng hết hàng / ngừng bán báo trước (rõ hơn "giá đổi").
-        if let Some(error) = quote.lines.iter().find_map(pricing::line_error) {
-            return Err(error);
-        }
-        if quote.fingerprint() != expected {
-            return Err(errors::quote_changed());
-        }
-        let mut problems = Vec::new();
         check_contact(&input.contact, &mut problems);
         if quote.has_preorder() && !input.accept_preorder_terms {
             problems.push(FieldError::new(
@@ -871,6 +884,7 @@ pub(crate) fn quoted_rows(
                     tax_code: tax.tax_kind.clone(),
                     rate: tax.rate_percent.clone(),
                     exempt: tax.exempt,
+                    not_declared: tax.not_declared,
                     base_minor: quoted.net.minor(),
                     amount_minor: tax.amount.minor(),
                 })

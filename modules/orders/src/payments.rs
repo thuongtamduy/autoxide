@@ -404,6 +404,7 @@ impl OrdersService {
                 .checked_add(amount)?
                 .minor();
                 let order_id = current.id;
+                let org_id = current.org_id;
                 // Trả trước một phần: khoản lúc đặt → `partially_paid`; phần còn lại →
                 // `paid`, đơn đã xác nhận từ trước nên không chuyển trạng thái.
                 let balance = purpose == crate::advance::PURPOSE_BALANCE;
@@ -456,7 +457,7 @@ impl OrdersService {
                     }
                 }
                 let event = PaymentRecorded(Change::after(json!({
-                    "order_id": order_id, "payment_id": payment_id, "amount": amount, "late": late,
+                    "order_id": order_id, "org_id": org_id, "payment_id": payment_id, "amount": amount, "late": late,
                 })));
                 outbox
                     .record(

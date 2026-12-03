@@ -175,9 +175,8 @@ impl TenantSetting {
         }
     }
 
-    /// Setting or removing the value needs the session's recent authentication (step-up), like a sensitive
-    /// action: for a setting that weakens security when changed (e.g. the step-up policy itself), so a stolen
-    /// old session cannot switch the protection off first.
+    /// Setting or removing the value needs the session's recent authentication (step-up): for a setting whose
+    /// change weakens security (e.g. the step-up policy), so a stolen old session cannot switch it off first.
     pub const fn needs_step_up(mut self) -> Self {
         self.step_up = true;
         self
@@ -716,10 +715,9 @@ impl SettingsService {
     }
 }
 
-/// Setting / removing a field of a partner connection (group `connection`) changes where money arrives or
-/// where data goes: it requires the session's recent authentication (step-up) like a sensitive action, even
-/// though `kernel.settings.manage` is not a high-risk kind. So does a setting marked
-/// [`TenantSetting::needs_step_up`]. Ordinary settings are not required to.
+/// A partner connection field (group `connection`: where money arrives, where data goes) and a setting marked
+/// [`TenantSetting::needs_step_up`] need the session's recent authentication, though `kernel.settings.manage` is
+/// not a high-risk kind.
 fn connection_step_up(setting: &TenantSetting, principal: &Principal) -> Result<(), Error> {
     if setting.group == Some(CONNECTION_GROUP) || setting.step_up {
         principal.require_fresh(&SETTINGS_MANAGE)?;

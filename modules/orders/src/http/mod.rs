@@ -5,7 +5,7 @@
 mod carts;
 pub(crate) mod dto;
 mod guests;
-mod invoices;
+pub(crate) mod invoices;
 pub(crate) mod lifecycle;
 mod orders;
 mod pickups;

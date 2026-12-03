@@ -80,10 +80,13 @@ pub(crate) fn schema() -> TemplateSchema {
         Variable::optional(
             "lines",
             "Lines: line_no, kind, item_ref, description, unit, quantity, unit_price, discount, net, \
-             tax_category, rate_percent, tax, total.",
+             tax_category, rate_percent, vat_not_declared, tax, total.",
         ),
         Variable::optional("totals", "Totals: subtotal, tax, total, base_total."),
-        Variable::optional("taxes", "Totals per VAT rate: rate_percent, net, tax."),
+        Variable::optional(
+            "taxes",
+            "Totals per VAT rate: rate_percent, vat_not_declared, net, tax.",
+        ),
         Variable::optional(
             "labels",
             "Printed words in the language of the print (titles per kind, column names).",
@@ -95,19 +98,28 @@ pub(crate) fn schema() -> TemplateSchema {
 /// View model của chứng từ `document` theo ngôn ngữ `locale`.
 pub(crate) fn view_model(document: &Document, locale: &str) -> Value {
     let mut taxes: Vec<Value> = Vec::new();
-    let mut groups: Vec<(Option<String>, i64, i64)> = Vec::new();
+    // Theo (thuế suất, không kê khai): dòng KKKNT và dòng không chịu thuế đều không có thuế suất nhưng là hai dòng tổng.
+    let mut groups: Vec<(Option<String>, bool, i64, i64)> = Vec::new();
     for line in document.lines.iter().filter(|line| line.kind != "note") {
-        match groups.iter_mut().find(|group| group.0 == line.rate_percent) {
+        match groups
+            .iter_mut()
+            .find(|group| group.0 == line.rate_percent && group.1 == line.vat_not_declared)
+        {
             Some(group) => {
-                group.1 = group.1.saturating_add(line.net.minor());
-                group.2 = group.2.saturating_add(line.tax.minor());
+                group.2 = group.2.saturating_add(line.net.minor());
+                group.3 = group.3.saturating_add(line.tax.minor());
             }
-            None => groups.push((line.rate_percent.clone(), line.net.minor(), line.tax.minor())),
+            None => groups.push((
+                line.rate_percent.clone(),
+                line.vat_not_declared,
+                line.net.minor(),
+                line.tax.minor(),
+            )),
         }
     }
     let currency = document.subtotal.currency();
-    for (rate, net, tax) in groups {
-        taxes.push(json!({"rate_percent": rate, "net": Money::new(net, currency), "tax": Money::new(tax, currency)}));
+    for (rate, not_declared, net, tax) in groups {
+        taxes.push(json!({"rate_percent": rate, "vat_not_declared": not_declared, "net": Money::new(net, currency), "tax": Money::new(tax, currency)}));
     }
     json!({
         "document": {
@@ -443,9 +455,13 @@ pub(crate) fn render_pdf(view: &Value) -> Result<Vec<u8>, Error> {
             if note { String::new() } else { money_text(&line["net"], locale) },
         ];
         if taxed {
-            cells.push(
-                line["rate_percent"].as_str().map(|rate| format!("{rate}%")).unwrap_or_default(),
-            );
+            // Không kê khai, tính nộp: ghi "KKKNT" như chuẩn dữ liệu hoá đơn điện tử (do AI rà 03/12/2026, `docs/DECISIONS.md`).
+            let rate = if line["vat_not_declared"] == Value::Bool(true) {
+                "KKKNT".to_owned()
+            } else {
+                line["rate_percent"].as_str().map(|rate| format!("{rate}%")).unwrap_or_default()
+            };
+            cells.push(rate);
             cells.push(if note { String::new() } else { money_text(&line["tax"], locale) });
         }
         painter.row(&columns, &cells, false);

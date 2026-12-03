@@ -57,12 +57,46 @@ pub struct EventInfo {
     stream: Option<crate::access::Permission>,
     /// The event also reaches the people named in the payload's `audience` field (step 61).
     audience: bool,
+    /// Whether the event is about data of one organization unit; `None`: not declared.
+    scope: Option<EventScope>,
+}
+
+/// What an event is about, as declared with [`EventInfo::about_unit`] or [`EventInfo::about_tenant`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[non_exhaustive]
+pub enum EventScope {
+    /// Data of one organization unit: the payload states `org_id` (see [`Delivered::org_id`]).
+    Unit,
+    /// The whole tenant: the payload has no `org_id`.
+    Tenant,
 }
 
 impl EventInfo {
     /// `name`: `<module>.<action>` (lowercase, digits, `_`). `description`: an English sentence.
     pub const fn new(name: &'static str, description: &'static str) -> Self {
-        EventInfo { name, description, activity: None, stream: None, audience: false }
+        EventInfo { name, description, activity: None, stream: None, audience: false, scope: None }
+    }
+
+    /// The event is about data of one organization unit: its payload states the unit as `org_id` - at the top,
+    /// in `after` or in `before` (read by [`Delivered::org_id`]); `null` when the record belongs to no unit.
+    /// Rules limited to a branch (e.g. automations of a child unit) see the event only through this field.
+    /// [`Outbox::record`] refuses such an event whose payload does not state `org_id`.
+    pub const fn about_unit(mut self) -> Self {
+        self.scope = Some(EventScope::Unit);
+        self
+    }
+
+    /// The event concerns the whole tenant, not one organization unit (e.g. a user account, a plan): it
+    /// carries no `org_id`, and only tenant-wide consumers see it.
+    pub const fn about_tenant(mut self) -> Self {
+        self.scope = Some(EventScope::Tenant);
+        self
+    }
+
+    /// What the event is about, when declared with [`about_unit`](Self::about_unit) or
+    /// [`about_tenant`](Self::about_tenant).
+    pub fn scope(&self) -> Option<EventScope> {
+        self.scope
     }
 
     /// This event appears in "recent activity" (step 51 P5, `GET /api/v1/audit/activity`) with the English
@@ -410,6 +444,15 @@ impl EventCatalog {
     /// Streamable events (step 40 P5): (emitting module, event), in name order.
     pub fn streamable(&self) -> Vec<(&'static str, EventInfo)> {
         self.events.iter().filter(|(_, event)| event.stream.is_some()).copied().collect()
+    }
+
+    /// The events of `module` declared [`EventInfo::about_unit`].
+    pub(crate) fn unit_events(&self, module: &str) -> Arc<[&'static str]> {
+        self.events
+            .iter()
+            .filter(|(owner, event)| *owner == module && event.scope == Some(EventScope::Unit))
+            .map(|(_, event)| event.name)
+            .collect()
     }
 
     /// Modules that emit at least one event (i.e. that have a `<module>_events` table).

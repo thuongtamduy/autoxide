@@ -373,6 +373,7 @@ impl OrgService {
         let describe = |row: Option<&ProfileRow>| {
             row.map(|row| {
                 json!({
+                    "org_id": unit_id,
                     "public": row.public,
                     "display_name": row.display_name,
                     "address": address_of(row),

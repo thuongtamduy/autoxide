@@ -76,7 +76,7 @@ pub(crate) struct DraftInput {
     kind: String,
     /// e.g. `VND`.
     currency: String,
-    /// `consumer` (default) or `business`.
+    /// `consumer` (default), `business` or `enterprise`.
     buyer_kind: Option<String>,
     /// Name of the buyer (person or company).
     buyer_name: Option<String>,

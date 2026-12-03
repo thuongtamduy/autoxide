@@ -84,7 +84,17 @@ impl PromotionView {
         Status::parse(&self.row.status).unwrap_or(Status::Draft)
     }
 
-    /// Ảnh chụp đủ để dựng lại chương trình (lưu vết, event).
+    /// Ảnh chụp cho event: [`snapshot`](Self::snapshot) kèm `org_id` ở đầu — luật tự động hoá của đơn vị con chỉ
+    /// thấy event nêu đơn vị ở `/after/org_id` (bản lưu vết không cần, `promotion` đã có).
+    pub(crate) fn event_snapshot(&self) -> Value {
+        let mut snapshot = self.snapshot();
+        if let Value::Object(fields) = &mut snapshot {
+            fields.insert("org_id".to_owned(), json!(self.row.org_id));
+        }
+        snapshot
+    }
+
+    /// Ảnh chụp đủ để dựng lại chương trình (lưu vết).
     pub(crate) fn snapshot(&self) -> Value {
         json!({
             "promotion": store::row_json(&self.row),
@@ -184,7 +194,7 @@ impl PromotionsService {
                 tenant,
                 actor,
                 events::promotion_subject(id),
-                &events::PromotionCreated(Change::after(view.snapshot())),
+                &events::PromotionCreated(Change::after(view.event_snapshot())),
             )
             .await?;
         transaction.commit().await?;
@@ -551,8 +561,8 @@ async fn record_change<C: Executor>(
             actor,
             events::promotion_subject(after.row.id),
             &events::PromotionUpdated(Change {
-                before: Some(before.snapshot()),
-                after: Some(after.snapshot()),
+                before: Some(before.event_snapshot()),
+                after: Some(after.event_snapshot()),
             }),
         )
         .await

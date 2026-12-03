@@ -211,7 +211,7 @@ impl ContentService {
                 events::entry_subject(source.id),
                 &events::TranslationRequested(Change {
                     before: None,
-                    after: Some(describe(&request)),
+                    after: Some(describe(&request, source.org_id)),
                     published: None,
                 }),
             )
@@ -543,7 +543,8 @@ impl ContentService {
             .one()
             .await?
             .ok_or_else(|| request_not_found(request.id))?;
-        let change = Change { before: None, after: Some(describe(&done)), published: None };
+        let org_id = crate::entries::entry_org(&transaction, done.source_entry_id).await?;
+        let change = Change { before: None, after: Some(describe(&done, org_id)), published: None };
         let subject = events::entry_subject(done.source_entry_id);
         if outcome.is_ok() {
             self.outbox
@@ -739,9 +740,11 @@ fn batch_prompt(batch: &[Segment], from: &str, to: &str, size: usize) -> Prompt 
 }
 
 /// Dữ liệu của yêu cầu cho event và audit.
-fn describe(request: &TranslationRequest) -> Value {
+/// `org_id`: đơn vị của bài gốc.
+fn describe(request: &TranslationRequest, org_id: Option<Uuid>) -> Value {
     json!({
         "request_id": request.id,
+        "org_id": org_id,
         "source_entry_id": request.source_entry_id,
         "source_revision_id": request.source_revision_id,
         "target_locale": request.target_locale,

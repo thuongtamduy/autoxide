@@ -143,7 +143,7 @@ impl CustomersService {
                         actor,
                         Some(subject(row.id)),
                         &ProfileLinked(Change::after(
-                            json!({"profile_id": row.id, "user_id": user_id}),
+                            json!({"profile_id": row.id, "org_id": row.org_id, "user_id": user_id}),
                         )),
                     )
                     .await?;
@@ -448,7 +448,9 @@ impl CustomersService {
                 tenant,
                 actor,
                 Some(subject(id)),
-                &ProfileUpdated(Change::after(json!({"profile_id": id, "changed": changed}))),
+                &ProfileUpdated(Change::after(json!({
+                    "profile_id": id, "org_id": updated.org_id, "changed": changed,
+                }))),
             )
             .await?;
         transaction.commit().await?;
@@ -474,7 +476,8 @@ impl CustomersService {
                 Actor::user(principal.user_id()),
                 Some(subject(id)),
                 &crate::events::ContactRevealed(Change::after(json!({
-                    "profile_id": id, "viewer_id": principal.user_id(), "reason": reason,
+                    "profile_id": id, "org_id": row.org_id, "viewer_id": principal.user_id(),
+                    "reason": reason,
                 }))),
             )
             .await?;

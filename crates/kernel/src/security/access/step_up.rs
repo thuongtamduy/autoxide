@@ -141,6 +141,20 @@ impl Principal {
     /// A caller without [`StepUp`] attached (API key, job) is not asked,
     /// like [`require`](Self::require).
     pub fn require_fresh(&self, permission: &Permission) -> Result<(), Error> {
+        self.fresh_named(permission.name())
+    }
+
+    /// `Ok` unless the tenant marked the permission `name` as sensitive and the authentication is not recent (or
+    /// strong) enough: the HTTP permission layer checks the tenant's marked permissions this way for every route,
+    /// also where the service later decides with `has` (step 54 P5).
+    pub(super) fn fresh_if_marked(&self, name: &str) -> Result<(), Error> {
+        match &self.step_up {
+            Some(step_up) if step_up.is_marked(name) => self.fresh_named(name),
+            _ => Ok(()),
+        }
+    }
+
+    fn fresh_named(&self, name: &str) -> Result<(), Error> {
         let Some(step_up) = self.step_up.as_ref().filter(|step_up| step_up.enforced) else {
             return Ok(());
         };
@@ -164,7 +178,7 @@ impl Principal {
              `POST /api/v1/auth/me/reauth` using one of the `method`s {methods}, then retry with the \
              access token it returns. A confirmation lasts {minutes} minutes.",
         )
-        .with_param("permission", permission.name())
+        .with_param("permission", name)
         .with_param("methods", methods)
         .with_param("minutes", seconds / 60)
         .with_challenge(format!(
@@ -252,6 +266,11 @@ mod tests {
             .with_marked(["demo.list".to_owned()]);
         let both = off.strictest(&strict);
         assert!(both.is_enforced() && both.require_multi_factor && both.is_marked("demo.list"));
-        assert!(principal.with_step_up(both).require(&DROP).is_err());
+        assert!(principal.clone().with_step_up(both.clone()).require(&DROP).is_err());
+        // Lớp permission của HTTP cũng đòi cho permission khách đánh dấu (dịch vụ hay quyết bằng `has`).
+        let names = ["demo.list".to_owned()];
+        assert!(principal.clone().with_step_up(both).require_any_named(&names).is_err());
+        let unmarked = StepUp::new(None, window);
+        assert!(principal.with_step_up(unmarked).require_any_named(&names).is_ok());
     }
 }

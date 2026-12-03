@@ -376,9 +376,16 @@ impl FormsService {
                 done.row_count = Some(i64::try_from(*count).map_err(Error::internal)?);
                 done.size = Some(i64::try_from(*size).map_err(Error::internal)?);
                 done.storage_key = Some(key.clone());
+                // Đơn vị của form cho event (luật tự động hoá của nút con). Form đã bị xoá thì `null`.
+                let org_id = transaction
+                    .find::<form::Model>()
+                    .filter(form::Model::ID.eq(row.form_id))
+                    .one()
+                    .await?
+                    .and_then(|form| form.org_id);
                 let change = Change {
                     before: None,
-                    after: Some(json!({"export_id": row.id, "row_count": count})),
+                    after: Some(json!({"export_id": row.id, "org_id": org_id, "row_count": count})),
                 };
                 let actor = row.requested_by.map_or_else(Actor::system, Actor::user);
                 service

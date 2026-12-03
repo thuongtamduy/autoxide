@@ -13,16 +13,43 @@ use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack
-/// depends on it yet, so today it changes neither the rates nor the invoice type. Known gap: from
-/// 2026-01-01 Vietnam does not charge VAT on raw farm products resold between enterprises (Law
-/// 149/2025/QH15); the pack has no category for that case yet.
+/// Who buys. Recorded in the quote snapshot. A pack rule `vat.not_declared` may depend on it: in the bundled
+/// `vn` pack, from 2026-01-01 raw farm products resold by an enterprise to an `enterprise` buyer carry VAT
+/// "not declared, not paid" instead of 5% (Law 149/2025/QH15). Only a buyer marked `enterprise` gets that
+/// treatment: a `business` buyer of unknown kind pays the full rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
 #[serde(rename_all = "snake_case")]
 #[schema(as = TaxBuyerKind)]
 pub enum BuyerKind {
+    /// A person buying for their own use, or a buyer of unknown kind.
     Consumer,
+    /// A business or organization with a tax code that is not known to be an `enterprise`: household
+    /// business, state agency, public service unit, association…
     Business,
+    /// An enterprise, cooperative or union of cooperatives (Vietnam: a 10- or 13-digit tax code of such an
+    /// entity). Mark a buyer so only when this is certain: tax not charged because of it is the seller's to pay.
+    Enterprise,
+}
+
+impl BuyerKind {
+    /// The name used in the API and in pack rules (`consumer`, `business`, `enterprise`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BuyerKind::Consumer => "consumer",
+            BuyerKind::Business => "business",
+            BuyerKind::Enterprise => "enterprise",
+        }
+    }
+
+    /// The kind named `name`, if any.
+    pub fn parse(name: &str) -> Option<BuyerKind> {
+        match name {
+            "consumer" => Some(BuyerKind::Consumer),
+            "business" => Some(BuyerKind::Business),
+            "enterprise" => Some(BuyerKind::Enterprise),
+            _ => None,
+        }
+    }
 }
 
 /// Whether the line amounts include the taxes.
@@ -108,8 +135,9 @@ impl TaxQuoteRequest {
         }
     }
 
-    pub fn for_business(mut self) -> Self {
-        self.buyer_kind = BuyerKind::Business;
+    /// Who buys (default `consumer`).
+    pub fn buyer(mut self, kind: BuyerKind) -> Self {
+        self.buyer_kind = kind;
         self
     }
 }
@@ -126,6 +154,11 @@ pub struct TaxComponent {
     pub rate_percent: String,
     /// `true`: not subject to this tax (shown as such on the invoice, not as 0%).
     pub exempt: bool,
+    /// `true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale
+    /// (Vietnam: raw farm products resold between enterprises from 2026-01-01; "KKKNT" on the invoice). The
+    /// amount is 0 and `rate_percent` is `"0"`; it is neither `exempt` nor a 0% rate.
+    #[serde(default)]
+    pub not_declared: bool,
     pub amount: Money,
 }
 
@@ -149,6 +182,9 @@ pub struct TaxTotal {
     pub tax_kind: String,
     pub rate_percent: String,
     pub exempt: bool,
+    /// Not declared, not paid (see [`TaxComponent::not_declared`]).
+    #[serde(default)]
+    pub not_declared: bool,
     /// Amount the tax is computed on.
     pub base: Money,
     pub amount: Money,

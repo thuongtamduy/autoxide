@@ -8,18 +8,20 @@ pub(crate) const ENTRY_POSTED: EventInfo = EventInfo::new(
     "ledger.entry_posted",
     "An entry was posted (`entry_id`, `book_id`, `org_id`, `effective_date`, `source_module`, \
      `source_kind`, `source_id`, `reference`, `total`, `lines` — each `purpose`, `side`, `amount`).",
-);
+).about_unit();
 
 pub(crate) const ENTRY_REVERSED: EventInfo = EventInfo::new(
     "ledger.entry_reversed",
     "An entry was reversed (`entry_id` of the reversal, `reversed_entry_id`, `book_id`, `org_id`, \
      `effective_date`, `lines` — each `purpose`, `side`, `amount`).",
-);
+)
+.about_unit();
 
 pub(crate) const PERIOD_CLOSED: EventInfo = EventInfo::new(
     "ledger.period_closed",
     "An accounting period was closed (`period_id`, `book_id`, `org_id`, `starts_on`, `ends_on`).",
-);
+)
+.about_unit();
 
 #[derive(Debug, Serialize)]
 pub(crate) struct EntryPosted(pub Value);
@@ -46,51 +48,57 @@ pub(crate) const PAYMENT_CREATED: EventInfo = EventInfo::new(
     "ledger.payment_created",
     "A payment was created (`payment_id`, `org_id`, `provider`, `amount`, `source_module`, \
      `source_id`, `reference`).",
-);
+)
+.about_unit();
 
 pub(crate) const PAYMENT_SUCCEEDED: EventInfo = EventInfo::new(
     "ledger.payment_succeeded",
     "The partner collected a payment (`payment_id`, `org_id`, `provider`, `provider_ref`, `amount`, \
      `source_module`, `source_id`, `reference`).",
-);
+).about_unit();
 
 pub(crate) const PAYMENT_FAILED: EventInfo = EventInfo::new(
     "ledger.payment_failed",
     "A payment failed or expired (`payment_id`, `org_id`, `reason`, `source_module`, `source_id`, \
      `reference`).",
-);
+)
+.about_unit();
 
 pub(crate) const PAYMENT_REFUNDED: EventInfo = EventInfo::new(
     "ledger.payment_refunded",
-    "A refund was paid back (`payment_id`, `refund_id`, `amount`, `source_module`, `source_id`).",
-);
+    "A refund was paid back (`payment_id`, `org_id`, `refund_id`, `amount`, `source_module`, `source_id`).",
+).about_unit();
 
 pub(crate) const EXCEPTION_OPENED: EventInfo = EventInfo::new(
     "ledger.exception_opened",
     "A difference needs a person (`exception_id`, `kind`, `subject`).",
-);
+)
+.about_tenant();
 
 pub(crate) const EXCEPTION_RESOLVED: EventInfo = EventInfo::new(
     "ledger.exception_resolved",
     "A difference was resolved (`exception_id`, `kind`, `subject`, `resolution`).",
-);
+)
+.about_tenant();
 
 pub(crate) const PAYOUT_SENT: EventInfo = EventInfo::new(
     "ledger.payout_sent",
     "The payout partner paid a seller (`payout_id`, `org_id`, `payee_org_id`, `amount`, `provider`).",
-);
+).about_unit();
 
 pub(crate) const PAYOUT_FAILED: EventInfo = EventInfo::new(
     "ledger.payout_failed",
     "The payout partner refused a payout; the amount is back on the seller's available balance \
      (`payout_id`, `org_id`, `payee_org_id`, `amount`, `provider`, `reason`).",
-);
+)
+.about_unit();
 
 pub(crate) const HOLD_RELEASED: EventInfo = EventInfo::new(
     "ledger.hold_released",
     "Held seller money became available (`hold_id`, `org_id`, `seller_org_id`, `amount`, \
      `source_module`, `source_id`).",
-);
+)
+.about_unit();
 
 /// Một kiểu event (thân JSON) cho mỗi tên.
 macro_rules! event {

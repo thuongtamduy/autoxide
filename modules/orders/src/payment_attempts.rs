@@ -157,7 +157,7 @@ impl OrdersService {
     ) -> Result<(), Error> {
         let db = tenant.db();
         let transaction = db.begin_write().await?;
-        crate::lifecycle::lock(&transaction, row.order_id).await?;
+        let order = crate::lifecycle::lock(&transaction, row.order_id).await?;
         let stored = transaction
             .find::<Payment>()
             .filter(Payment::ID.eq(row.id))
@@ -176,7 +176,7 @@ impl OrdersService {
                 .exec()
                 .await?;
             let event = PaymentRecorded(Change::after(json!({
-                "order_id": row.order_id, "payment_id": row.id, "amount": amount,
+                "order_id": row.order_id, "org_id": order.org_id, "payment_id": row.id, "amount": amount,
                 "late": true, "superseded": true,
             })));
             self.outbox

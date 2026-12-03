@@ -46,7 +46,7 @@ description: Gate, commit, nhánh, gộp develop → main và phát hành của 
      khuôn `.github/pull_request_template.md`. Nhánh lô không nhận commit mới, nên CI chạy trọn.
   2. CI đỏ vì code: sửa trên `develop` (phiên con hay phiên điều phối), rồi đẩy commit sửa đó lên nhánh lô (cherry-pick
      hay merge `develop` vào nhánh lô).
-  3. Chỉ gộp khi chủ dự án bảo ("gộp main"). PR đã xanh (trạng thái `clean`) thì gộp thẳng:
+  3. Lô xanh thì phiên điều phối tự gộp, không chờ chủ dự án bảo (chủ dự án, 03/12/2026). PR đã xanh (trạng thái `clean`) thì gộp thẳng:
      `gh api -X PUT repos/<owner>/<repo>/pulls/<số>/merge -f merge_method=merge`; chưa xanh thì bật auto-merge
      (`gh api -X PUT repos/<owner>/<repo>/pulls/<số>/ccr/auto_merge -f merge_method=merge`) rồi làm tiếp, không ngồi chờ
      CI. `main` bắt check `ci-ok` xanh nên GitHub chỉ gộp khi CI xanh.

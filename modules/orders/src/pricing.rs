@@ -24,7 +24,9 @@ use autoxide_promotions::api::{
     Cart as PromotionCart, CartLine as PromotionLine, Evaluation, GiftSelection, Promotions,
 };
 use autoxide_shipping::api::{Address, QuoteItem, QuoteRequest, ShippingOption, ShippingRates};
-use autoxide_tax::api::{PriceMode, TaxComponent, TaxEngine, TaxQuoteRequest, TaxableLine};
+use autoxide_tax::api::{
+    BuyerKind, PriceMode, TaxComponent, TaxEngine, TaxQuoteRequest, TaxableLine,
+};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -67,6 +69,9 @@ pub(crate) struct PriceInput {
     pub client: Option<String>,
     pub first_order: bool,
     pub at: Timestamp,
+    /// Loại người mua để tính thuế (quy tắc "không kê khai" của gói thuế phụ thuộc nó): giỏ xem với
+    /// `?buyer_kind=`, lượt đặt theo `invoice_request` — hai bên phải cùng loại thì báo giá mới khớp.
+    pub buyer_kind: BuyerKind,
 }
 
 /// Vì sao một dòng chưa đặt được.
@@ -560,7 +565,8 @@ async fn apply_tax(
             mode,
             input.currency,
             taxable,
-        );
+        )
+        .buyer(input.buyer_kind);
         let taxed = engine.quote(tenant, request).await?;
         for taxed_line in taxed.lines {
             let line_tax = Money::sum(input.currency, taxed_line.taxes.iter().map(|t| t.amount))?;
