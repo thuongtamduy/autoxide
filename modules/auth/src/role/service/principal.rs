@@ -310,7 +310,7 @@ pub(super) async fn principal_from_rows(
     // Role bắt buộc MFA: chỉ khi có role như vậy mới tra MFA của tài khoản — đường
     // nóng của mọi người khác giữ một câu.
     let mut has_mfa = None;
-    if rows.iter().any(|row| row.requires_mfa == Some(true)) {
+    if potential == Potential::No && rows.iter().any(|row| row.requires_mfa == Some(true)) {
         has_mfa = Some(has_second_factor(tenant, user_id).await?);
     }
     // Membership đủ điều kiện (bước 54 P6): chỉ khi có mới đọc lần kích hoạt đang có hiệu lực — đường nóng của
@@ -335,7 +335,8 @@ pub(super) async fn principal_from_rows(
             denied.extend(permission);
             continue;
         }
-        if row.requires_mfa == Some(true) && has_mfa == Some(false) {
+        // Quyền tiềm năng tính cả role đang chờ MFA: chiếm tài khoản rồi bật MFA là có role đó.
+        if potential == Potential::No && row.requires_mfa == Some(true) && has_mfa == Some(false) {
             continue;
         }
         if let (Some(facts), Some(conditions)) =

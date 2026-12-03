@@ -280,6 +280,24 @@ pub(crate) fn self_loosens(
     })
 }
 
+/// Người `user_id` có membership giới hạn (điều kiện, role đủ điều kiện — bước 54) VÀ đang giữ role `role_id`: người
+/// đó không sửa role này — nới nó là giữ lại quyền của lần kích hoạt có hạn sau khi hết hạn, hay ra ngoài điều kiện.
+pub(crate) async fn restricted_holder<H: Handle<Access = InTenant>>(
+    connection: &H,
+    user_id: Uuid,
+    role_id: Uuid,
+) -> Result<bool, Error> {
+    if !holds_conditions(connection, user_id).await? {
+        return Ok(false);
+    }
+    connection
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::ROLE_ID.eq(role_id))
+        .exists()
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

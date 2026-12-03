@@ -412,6 +412,13 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(role_beyond_you(root_of(tenant.id()).as_uuid(), id));
         }
+        if let Some(authority) = authority
+            && crate::role::conditions::restricted_holder(&transaction, authority.user_id(), id)
+                .await?
+        {
+            transaction.rollback().await?;
+            return Err(crate::role::conditions::own_conditions());
+        }
         if let Some(authority) = authority {
             let mut rules = permissions_of(&transaction, [id]).await?;
             let held = rules.remove(&id).unwrap_or_default();

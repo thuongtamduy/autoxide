@@ -408,3 +408,45 @@ async fn nguoi_duyet_ngoai_pham_vi_thi_tu_choi() {
     .await
     .unwrap();
 }
+
+/// Người đang giữ role đủ điều kiện không sửa role thường trực mình giữ (thêm quyền để giữ lại sau khi hết hạn); hai
+/// lần kích hoạt cùng lúc chỉ một lần thành (khoá dòng người dùng), trên cả SQLite và Postgres.
+#[tokio::test]
+async fn khong_sua_role_minh_giu_va_kich_hoat_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, ada, reader) = eligible_ada(&app, &services, false).await;
+        let ada_user = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+        let unit = tenant.id().as_uuid();
+        // Ada giữ thường trực `staff` (có `auth.roles.manage`) và đủ điều kiện cho `reader`.
+        let body = json!({"name": "staff", "permissions": ["auth.roles.manage", "auth.roles.read"]});
+        let (_, _, staff) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        let memberships = format!("/users/{}/memberships", ada_user.id);
+        let both = json!({"memberships": [{"org_id": unit, "role_ids": [staff["data"]["id"], reader], "eligible_role_ids": [reader]}]});
+        let (status, _, saved) = call(&app, "PUT", &memberships, Some(&admin), Some(both)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let ada = {
+            let _ = ada;
+            bearer(&app, "ada@example.com", PASSWORD).await
+        };
+        // Hai lần kích hoạt cùng lúc: đúng một lần thành.
+        let one = call(&app, "POST", "/me/role-activations", Some(&ada), Some(activation(&reader, &tenant, 30)));
+        let two = call(&app, "POST", "/me/role-activations", Some(&ada), Some(activation(&reader, &tenant, 30)));
+        let ((first, _, _), (second, _, _)) = tokio::join!(one, two);
+        let mut statuses = [first, second];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::CREATED, StatusCode::CONFLICT]);
+        // Đang kích hoạt `reader` (có `auth.users.read`): không thêm được nó vào `staff` để giữ mãi.
+        let path = format!("/roles/{}", staff["data"]["id"].as_str().unwrap());
+        let wider = json!({"name": "staff", "permissions": ["auth.roles.manage", "auth.roles.read", "auth.users.read"]});
+        let (status, _, refused) = call(&app, "PUT", &path, Some(&ada), Some(wider)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_conditions")),
+            "{refused}"
+        );
+    })
+    .await
+    .unwrap();
+}
