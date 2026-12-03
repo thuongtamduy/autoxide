@@ -10868,7 +10868,7 @@ class Data_SummaryView(TypedDict):
 class Data_SupportAllowedResponse(TypedDict):
     """Envelope of a single result."""
 
-    #: Whether a tenant lets platform staff in for support.
+    #: How a tenant lets platform staff in for support.
     data: SupportAllowedResponse
 
 
@@ -10908,6 +10908,13 @@ class Data_SupportMessage(TypedDict):
     data: SupportMessage
 
 
+class Data_SupportModeResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: How platform staff may enter this tenant's data for support.
+    data: SupportModeResponse
+
+
 class Data_SupportOpenedTicket(TypedDict):
     """Envelope of a single result."""
 
@@ -10934,6 +10941,13 @@ class Data_SupportReport(TypedDict):
 
     #: Support figures for tickets created in a period.
     data: SupportReport
+
+
+class Data_SupportRequestResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A platform staff request to enter a tenant's data.
+    data: SupportRequestResponse
 
 
 class Data_SupportRoutingRule(TypedDict):
@@ -20486,6 +20500,10 @@ Page_SupportReplyDraft: TypeAlias = 'Page[SupportReplyDraft]'
 
 
 # One page of a list.
+Page_SupportRequestResponse: TypeAlias = 'Page[SupportRequestResponse]'
+
+
+# One page of a list.
 Page_SupportRoutingRule: TypeAlias = 'Page[SupportRoutingRule]'
 
 
@@ -27453,11 +27471,11 @@ class SummaryView(TypedDict):
 
 
 class SupportAllowedResponse(TypedDict):
-    """Whether a tenant lets platform staff in for support."""
+    """How a tenant lets platform staff in for support."""
 
-    #: The tenant's setting `auth.support_access`: `false` means only a `legal_request` grant can
-    #: be made (a `support` one is refused with `auth.support_access_disabled`).
-    support_access: bool
+    #: The tenant's support access mode: `disabled` (only a `legal_request` grant), `per_request`
+    #: (send a request the tenant approves) or `standing` (a `support` grant may be made directly).
+    mode: str
 
     tenant_id: str
 
@@ -27531,8 +27549,9 @@ SupportEscalation: TypeAlias = 'Literal["consumer_complaint", "platform"]'
 class SupportGrantRequest(TypedDict):
     """A new support access grant."""
 
-    #: `support` (the tenant must allow it with the setting `auth.support_access`) or
-    #: `legal_request` (a request of a competent authority; needs `legal_reference`).
+    #: `support` (only for a tenant whose support access mode is `standing`; otherwise send a request,
+    #: `POST /api/v1/auth/support-requests`) or `legal_request` (a request of a competent authority;
+    #: needs `legal_reference`; allowed whatever the mode).
     basis: str
 
     #: How long, 1 to `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` hours.
@@ -27547,11 +27566,18 @@ class SupportGrantRequest(TypedDict):
     #: A role of the platform tenant: its permissions apply in the tenant, at its root unit.
     role_id: str
 
+    #: `read` (only permissions that view) or `write` (default: every permission of the role).
+    scope: NotRequired[str]
+
     #: A staff account of the platform tenant.
     staff_user_id: str
 
     #: The tenant to enter.
     tenant_id: str
+
+    #: Only for `legal_request`: the authority's document forbids telling the tenant, so the tenant does not
+    #: see the grant or its events until it is disclosed (`POST /support-grants/{id}/disclose`).
+    withhold_notice: NotRequired[bool]
 
 
 class SupportGrantResponse(TypedDict):
@@ -27577,6 +27603,9 @@ class SupportGrantResponse(TypedDict):
 
     reason: str
 
+    #: The request the tenant approved that made this grant; `null` when granted directly.
+    request_id: NotRequired[str | None]
+
     revoked_at: NotRequired[str | None]
 
     #: `true` when the tenant revoked it.
@@ -27584,6 +27613,9 @@ class SupportGrantResponse(TypedDict):
 
     #: The role of the platform tenant whose permissions they get.
     role_id: str
+
+    #: `read` (only permissions that view) or `write` (every permission of the role).
+    scope: str
 
     #: Display name of that staff member, so the tenant knows who may enter; `null` when the
     #: account no longer exists.
@@ -27596,6 +27628,10 @@ class SupportGrantResponse(TypedDict):
 
     #: The tenant the staff may enter.
     tenant_id: str
+
+    #: `legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees
+    #: such a grant.
+    withhold_notice: bool
 
 
 class SupportHandoffRequest(TypedDict):
@@ -27675,6 +27711,27 @@ class SupportMessage(TypedDict):
 
 # Who sees a message.
 SupportMessageKind: TypeAlias = 'Literal["public", "internal", "system"]'
+
+
+class SupportModeRequest(TypedDict):
+    """The new support access mode."""
+
+    #: `disabled`, `per_request` or `standing`.
+    mode: str
+
+
+class SupportModeResponse(TypedDict):
+    """How platform staff may enter this tenant's data for support."""
+
+    #: `disabled` (never, except a request of a competent authority), `per_request` (default: only after a
+    #: person of this tenant approves each request) or `standing` (whenever the platform grants it, for a
+    #: limited time).
+    mode: str
+
+    updated_at: NotRequired[str | None]
+
+    #: Who set it last; `null` when never set (the default applies).
+    updated_by: NotRequired[str | None]
 
 
 class SupportOpenedTicket(TypedDict):
@@ -27882,6 +27939,74 @@ class SupportReport(TypedDict):
 
     #: Tickets created in the period.
     tickets: int
+
+
+class SupportRequestInput(TypedDict):
+    """A new request to enter a tenant's data."""
+
+    #: How long once approved, 1 to 4 hours.
+    hours: int
+
+    #: Why, 10 to 500 characters; the tenant sees it.
+    reason: str
+
+    #: A role of the platform tenant: its permissions apply in the tenant, at its root unit.
+    role_id: str
+
+    #: `read` (only permissions that view) or `write` (every permission of the role).
+    scope: str
+
+    #: The tenant to enter.
+    tenant_id: str
+
+    #: Number of the support ticket, at most 64 characters.
+    ticket_reference: NotRequired[str | None]
+
+
+class SupportRequestResponse(TypedDict):
+    """A platform staff request to enter a tenant's data."""
+
+    #: The approval request in the tenant (`GET /api/v1/kernel/approvals/{id}` there).
+    approval_id: NotRequired[str | None]
+
+    created_at: str
+
+    #: The person of the tenant who decided.
+    decided_by: NotRequired[str | None]
+
+    #: Until when it waits for a decision.
+    expires_at: str
+
+    #: The grant made when approved.
+    grant_id: NotRequired[str | None]
+
+    hours: int
+
+    id: str
+
+    reason: str
+
+    #: Why it was rejected (`approver_out_of_scope`: the person who approved lacked the permission at the
+    #: tenant's root; `support_access_disabled`: the tenant turned support access off meanwhile).
+    reject_reason: NotRequired[str | None]
+
+    #: The role of the platform tenant whose permissions they would get.
+    role_id: str
+
+    #: `read` or `write`.
+    scope: str
+
+    #: The staff account that asked.
+    staff_user_id: str
+
+    #: `pending`, `approved`, `rejected`, `cancelled` or `expired`.
+    status: str
+
+    #: The tenant asked.
+    tenant_id: str
+
+    #: Number of the support ticket.
+    ticket_reference: NotRequired[str | None]
 
 
 class SupportRequester(TypedDict):

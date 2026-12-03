@@ -82,6 +82,8 @@ mod step_up;
 mod step_up_tests;
 mod support;
 #[cfg(test)]
+mod support_request_tests;
+#[cfg(test)]
 mod support_tests;
 #[cfg(test)]
 mod tenancy_tests;
@@ -148,7 +150,11 @@ impl Module for AuthModule {
         .retention(self.retention())
         .permissions(permissions::all())
         .events(events::all())
-        .schedules([cleanup::schedule(), role::activation::sweep_schedule()])
+        .schedules([
+            cleanup::schedule(),
+            role::activation::sweep_schedule(),
+            support::requests::sweep_schedule(),
+        ])
         .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(navigation())
@@ -296,9 +302,10 @@ impl Module for AuthModule {
         let support = Arc::new(support::SupportService {
             databases: databases.clone(),
             outbox: outbox.clone(),
-            orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             max_hours: config.support_max_hours,
             catalog: context.permissions().clone(),
+            jobs: jobs.clone(),
+            roles: roles.clone(),
         });
         let guardrails = Arc::new(guardrail::GuardrailService::new(
             databases.clone(),
@@ -521,6 +528,18 @@ impl AuthModule {
         for subscription in role::activation::subscriptions(state.roles.clone()) {
             context.subscribe(subscription)?;
         }
+        // Khách duyệt từng lần khi nhân sự nền tảng xin vào (bước 54 P12).
+        context.job(JobRegistration::new(
+            support::requests::OPEN_APPROVAL,
+            Arc::new(support::requests::ApprovalOpener(state.support.clone())),
+        ))?;
+        context.job(JobRegistration::new(
+            support::requests::SWEEP,
+            Arc::new(support::requests::SupportSweep(state.support.clone())),
+        ))?;
+        for subscription in support::requests::subscriptions(state.support.clone()) {
+            context.subscribe(subscription)?;
+        }
         context
             .job(JobRegistration::new(reset::SEND_RESET, Arc::new(reset::ResetMailer(resets))))?;
         context.job(JobRegistration::new(
@@ -642,6 +661,8 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
         autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
         autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<support::requests::SupportRequestRow>(),
+        autoxide_kernel::db::RecordInfo::of::<support::policy::SupportPolicyRow>(),
         autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRuleRow>(),
         autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRow>(),
         autoxide_kernel::db::RecordInfo::of::<role::service::emergency::EmergencyRow>(),

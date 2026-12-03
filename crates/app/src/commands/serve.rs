@@ -18,6 +18,9 @@ use crate::runtime::{self, Migrations, Runtime};
 use crate::settings::{self, Settings};
 use crate::startup;
 
+mod detached;
+mod open_files;
+
 pub fn run() -> ExitCode {
     let settings = match settings::load() {
         Ok(settings) => settings,
@@ -215,6 +218,7 @@ where
     // nó (Rust chỉ giải phóng phần còn lại của `api` khi hàm này kết thúc, tức lúc tắt máy) tốn ~70 MiB heap suốt đời
     // tiến trình (đo bằng valgrind massif lúc rảnh).
     let router = api.router;
+    let detached = api.detached;
     drop(api.openapi);
     let address = listener.local_addr().map_err(|error| format!("http: {error}"))?;
     let role = config.process.role;
@@ -322,11 +326,13 @@ where
     // Tín hiệu dừng tới thì chưa ngừng nhận kết nối ngay: bật cờ để `/health/ready` trả 503, vẫn
     // phục vụ thêm `drain` để bộ cân bằng tải kịp chuyển request sang tiến trình khác. Hết khoảng
     // đó future này mới xong, và `http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
-    warn_if_over_open_files(config.http.max_connections);
+    open_files::warn_if_over_open_files(config.http.max_connections);
     let drain = config.http.drain;
     // Stream event (SSE) không tự kết thúc: đóng chúng ngay khi bắt đầu tắt, client nối lại sang
     // máy chủ khác bằng `Last-Event-ID` (bước 40 P5).
     let streams = modules.api::<autoxide_kernel::event::StreamHub>();
+    // Lúc máy chủ bắt đầu tắt (hết `drain`): hạn `shutdown_grace` tính từ đó cho cả request lẫn task tách ra.
+    let (closing_tx, closing) = tokio::sync::oneshot::channel();
     let shutdown = async move {
         shutdown.await;
         draining.start();
@@ -337,6 +343,7 @@ where
             tracing::info!(drain_seconds = drain.as_secs(), "shutting down: draining");
             tokio::time::sleep(drain).await;
         }
+        let _ = closing_tx.send(tokio::time::Instant::now());
     };
     let outcome = http::serve_with_limit(
         listener,
@@ -354,6 +361,12 @@ where
         ),
         Err(_) => {}
     }
+    // Task request để lại chạy tiếp (lệnh có `Idempotency-Key` mà client đã ngắt, cùng việc lưu kết quả của nó): chờ
+    // trong phần còn lại của `shutdown_grace`, trước khi đóng database — không thì kết quả đã làm mất, key bị khoá tới
+    // hết hạn khoá.
+    let deadline =
+        closing.await.unwrap_or_else(|_| tokio::time::Instant::now()) + config.http.shutdown_grace;
+    let finished = detached::wait(&detached, deadline).await;
     let _ = stop_background.send(true);
     while let Some(result) = background.join_next().await {
         if let Err(error) = result {
@@ -364,7 +377,9 @@ where
     // về) rồi mới bỏ module, như `Runtime::close` — chỉ khi máy chủ dừng êm: request bị cắt khi quá hạn vẫn chạy nền
     // và có thể giữ kết nối placement, chờ chúng thì tiến trình không bao giờ thoát. Khi đó bỏ module là đủ (pool tự
     // đóng khi bản sao cuối bị bỏ).
+    // Task tách ra chưa xong cũng có thể giữ kết nối placement: như request bị cắt.
     if matches!(outcome, Ok(Shutdown::Graceful))
+        && finished
         && let Some(registry) = modules.tenancy()
     {
         autoxide_host::tenancy::close_placements(&registry).await;
@@ -373,42 +388,6 @@ where
     let closed = database.close().await.map_err(|error| format!("database: {error}"));
     outcome.map_err(|error| format!("http: {error}"))?;
     closed
-}
-
-// Chỗ dành cho file descriptor ngoài các kết nối HTTP (database, file log, cổng `/metrics`, file tải lên…).
-const SPARE_FILES: usize = 64;
-
-// Cảnh báo khi `AUTOXIDE_HTTP_MAX_CONNECTIONS` không chặn được trước giới hạn file mở của process (`ulimit -n`): khi
-// đó hết file descriptor vẫn xảy ra trước, giới hạn của Autoxide không có tác dụng (L-10). Chỉ Linux có
-// `/proc/self/limits`; nơi khác bỏ qua.
-fn warn_if_over_open_files(max_connections: usize) {
-    // `0`: người vận hành tắt giới hạn (để reverse proxy lo) — không có gì để so.
-    if max_connections == 0 {
-        return;
-    }
-    let Ok(limits) = std::fs::read_to_string("/proc/self/limits") else { return };
-    if let Some(open_files) = soft_open_files(&limits)
-        && over_open_files(max_connections, open_files)
-    {
-        tracing::warn!(
-            max_connections,
-            open_files,
-            "AUTOXIDE_HTTP_MAX_CONNECTIONS is not below the open file limit (ulimit -n); raise the limit \
-             (systemd LimitNOFILE, docker --ulimit nofile) or lower the setting so new connections wait \
-             instead of failing"
-        );
-    }
-}
-
-// Giới hạn kết nối cộng chỗ dự phòng không thấp hơn giới hạn file mở.
-fn over_open_files(max_connections: usize, open_files: usize) -> bool {
-    max_connections.saturating_add(SPARE_FILES) > open_files
-}
-
-// Giới hạn mềm "Max open files" trong nội dung của `/proc/self/limits` (`unlimited` hay không đọc được: `None`).
-fn soft_open_files(limits: &str) -> Option<usize> {
-    let line = limits.lines().find(|line| line.starts_with("Max open files"))?;
-    line.trim_start_matches("Max open files").split_whitespace().next()?.parse().ok()
 }
 
 #[cfg(test)]
@@ -534,21 +513,6 @@ mod tests {
         assert!(error.contains("cannot listen"), "{error}");
         assert!(file.exists(), "tệp có bảng phải còn");
         let _ = std::fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn doc_gioi_han_file_mo() {
-        let limits = "Limit                     Soft Limit           Hard Limit           Units     \n\
-                      Max processes             63000                63000                processes \n\
-                      Max open files            1024                 524288               files     \n";
-        assert_eq!(super::soft_open_files(limits), Some(1024));
-        let unlimited =
-            "Max open files            unlimited            unlimited            files\n";
-        assert_eq!(super::soft_open_files(unlimited), None);
-        assert_eq!(super::soft_open_files(""), None);
-        assert!(super::over_open_files(4096, 1024));
-        assert!(!super::over_open_files(4096, 8192));
-        assert!(super::over_open_files(usize::MAX, 8192), "không tràn số");
     }
 
     use super::*;

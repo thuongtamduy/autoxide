@@ -45,6 +45,7 @@ mod compression;
 mod conditional;
 mod cors;
 mod deprecation;
+mod detached;
 mod discovery;
 mod disposition;
 mod endpoint;
@@ -139,6 +140,7 @@ pub(crate) use client::ClientIp;
 pub(crate) use client::ForwardedHost;
 pub(crate) use cors::OriginGrant;
 pub use deprecation::Deprecation;
+pub use detached::DetachedTasks;
 pub use discovery::{API_CATALOG_PATH, LLMS_FULL_PATH};
 pub use disposition::{Disposition, content_disposition};
 pub(crate) use endpoint::route_collisions;
@@ -214,6 +216,9 @@ pub struct Api {
     /// described wrongly. Empty means pass; the `autoxide openapi` command (and the test keeping
     /// `docs/openapi.json` in sync with the code) treats this as an error.
     pub schema_conflicts: Vec<String>,
+    /// The tasks requests leave running (idempotent commands and their saved results); the server waits for them
+    /// on shutdown before closing the database.
+    pub detached: DetachedTasks,
     // Endpoint GraphQL (bước 71 G7): giữ để lệnh `autoxide graphql-schema` in schema đã chiếu.
     graphql: Arc<graphql::GraphqlState>,
     graphql_problems: Vec<String>,
@@ -485,9 +490,11 @@ pub fn build(
 
     // `None` khi rate limiting bị tắt; lớp vẫn có mặt và cho mọi request đi qua.
     let body_limits = Arc::new(body_limit::BodyLimits::new(config.body_limit, &extras.body_limits));
+    let detached = DetachedTasks::default();
     let idempotency = extras.idempotency.map(|store| {
         Arc::new(idempotency::Settings {
             store,
+            detached: detached.clone(),
             authenticator: idempotency_authenticator,
             body_limits: body_limits.clone(),
             request_timeout: config.request_timeout,
@@ -621,6 +628,7 @@ pub fn build(
         router: AppRouter(router),
         openapi,
         schema_conflicts,
+        detached,
         graphql: graphql_state,
         graphql_problems,
     }

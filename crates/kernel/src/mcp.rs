@@ -484,6 +484,10 @@ impl Tool {
     /// sensitive permission through [`Principal::require`]. The tool runner calls this before running -
     /// `allows` is only for filtering the tool list.
     pub fn authorize(&self, principal: &Principal) -> Result<(), Error> {
+        // Quyền chỉ đọc (bước 54): tool ghi bị từ chối như lệnh ghi qua REST.
+        if principal.is_read_only() && !self.is_read_only() {
+            return Err(crate::access::read_only_access());
+        }
         let Some(permission) = self.permission else { return Ok(()) };
         if principal.has(&permission) {
             return principal.require(&permission);

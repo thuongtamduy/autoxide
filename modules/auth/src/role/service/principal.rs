@@ -319,7 +319,7 @@ pub(super) async fn principal_from_rows(
     {
         super::activation::active_pairs(tenant, user_id).await?
     } else {
-        std::collections::HashSet::new()
+        std::collections::HashMap::new()
     };
     let root = root_of(tenant.id());
     let mut grants = Vec::with_capacity(rows.len());
@@ -329,7 +329,23 @@ pub(super) async fn principal_from_rows(
     // chưa bật MFA, điều kiện IP / khung giờ không thoả, role đủ điều kiện chưa kích hoạt thì không tính, như
     // permission của nó.
     let mut roles: Vec<Uuid> = Vec::new();
+    // Quyền tạm (bước 54): hạn sớm nhất của lần kích hoạt đang góp quyền, và có membership có điều kiện đang góp
+    // quyền không — để chia sẻ bản ghi cho chính mình không kéo dài quyền tạm (`Principal::with_temporary_access`).
+    let mut temporary_until: Option<autoxide_kernel::time::Timestamp> = None;
+    let mut conditional = false;
+    // Mọi role và nút của các membership, có hiệu lực lúc này hay không: chia sẻ cho chúng rồi cũng tới chính mình.
+    let mut own_roles: Vec<Uuid> = Vec::new();
+    let mut own_units: Vec<Uuid> = Vec::new();
     for row in rows {
+        if let Some(role) = row.role
+            && !own_roles.contains(&role)
+        {
+            own_roles.push(role);
+        }
+        let own_unit = row.org.unwrap_or_else(|| root_of(tenant.id()).as_uuid());
+        if !own_units.contains(&own_unit) {
+            own_units.push(own_unit);
+        }
         let Some(all_permissions) = row.all_permissions else {
             continue;
         };
@@ -340,9 +356,19 @@ pub(super) async fn principal_from_rows(
         let mfa_blocked =
             potential == Potential::No && row.requires_mfa == Some(true) && has_mfa == Some(false);
         let unit = row.org.unwrap_or_else(|| root.as_uuid());
-        let dormant = potential == Potential::No
-            && row.eligible == Some(true)
-            && !row.role.is_some_and(|role| active.contains(&(role, unit)));
+        let activation_end = row.role.and_then(|role| active.get(&(role, unit)).copied());
+        let dormant =
+            potential == Potential::No && row.eligible == Some(true) && activation_end.is_none();
+        if !mfa_blocked && conditions_hold && !dormant && row.effect.as_deref() != Some(DENY) {
+            if row.eligible == Some(true)
+                && let Some(end) = activation_end
+            {
+                temporary_until = Some(temporary_until.map_or(end, |until| Ord::min(until, end)));
+            }
+            if Conditions::from_stored(row.conditions.as_deref()).is_some() {
+                conditional = true;
+            }
+        }
         if let Some(role) = row.role
             && !mfa_blocked
             && conditions_hold
@@ -370,7 +396,7 @@ pub(super) async fn principal_from_rows(
         let org_id = row.org.unwrap_or_else(|| root.as_uuid());
         if potential == Potential::No
             && row.eligible == Some(true)
-            && !row.role.is_some_and(|role| active.contains(&(role, org_id)))
+            && !row.role.is_some_and(|role| active.contains_key(&(role, org_id)))
         {
             continue;
         }
@@ -393,7 +419,11 @@ pub(super) async fn principal_from_rows(
         Principal::with_grants(user_id, grants)
     };
     // `in_tenant` trước `without`: người toàn quyền mở ra grant ở nút gốc của đúng khách.
-    Ok(principal.in_tenant(tenant.id()).without(denied, catalog).with_roles(roles))
+    Ok(principal
+        .in_tenant(tenant.id())
+        .without(denied, catalog)
+        .with_roles(roles)
+        .with_temporary_access(temporary_until, conditional, own_roles, own_units))
 }
 
 /// Role trong `ids` (của khách `tenant`) bắt buộc MFA mà người dùng `user_id` của khách đó

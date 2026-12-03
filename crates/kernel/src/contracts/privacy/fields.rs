@@ -121,6 +121,17 @@ impl SensitiveReads {
         if ids.is_empty() {
             return Ok(());
         }
+        // Lần vào giữ kín với khách (yêu cầu của cơ quan có thẩm quyền cấm thông báo, bước 54): không ghi vào outbox
+        // của khách; lần cấp và người cấp đã ghi ở khách nền tảng.
+        if principal.is_concealed() {
+            tracing::info!(
+                module,
+                kind,
+                records = ids.len(),
+                "sensitive read kept from the tenant"
+            );
+            return Ok(());
+        }
         let subject = match ids {
             [one] => Some(format!("{kind}:{one}")),
             _ => None,

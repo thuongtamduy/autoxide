@@ -25,6 +25,9 @@ pub(crate) fn relocation() -> Relocation {
         .stay(&["auth_delegation"])
         // Tài khoản khẩn cấp do admin của khách nguồn chỉ định: khách mới tự chỉ định lại, không thừa hưởng.
         .stay(&["auth_emergency_accounts"])
+        // Chế độ vào hỗ trợ do chủ khách nguồn chọn: khách mới bắt đầu ở mặc định chặt `per_request` và tự chọn lại;
+        // gộp giữ chế độ của khách nhận.
+        .stay(&["auth_support_policy"])
         // Kết nối SCIM (token, liên kết tài khoản) là của khách nguồn: token mang ID khách đó.
         .stay(&[
             "auth_scim_tokens",
@@ -41,6 +44,8 @@ pub(crate) fn relocation() -> Relocation {
             "auth_mfa_challenge",
             "auth_passkey_ceremony",
             "auth_support_grant",
+            // Yêu cầu vào nằm ở database nền tảng, gắn yêu cầu duyệt ở khách nguồn: xin lại ở khách mới.
+            "auth_support_requests",
             // Lần kích hoạt role có hạn ngắn và gắn yêu cầu duyệt của khách nguồn: người dùng kích hoạt lại ở khách mới.
             "auth_role_activations",
             // Grant OAuth và token của nó gắn với khách lúc duyệt (token mang ID khách): người dùng duyệt lại ở khách

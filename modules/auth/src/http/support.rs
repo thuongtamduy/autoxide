@@ -27,7 +27,8 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
         list_support_grants,
         grant_support,
         support_allowed,
-        revoke_support_grant
+        revoke_support_grant,
+        disclose_support_grant
     ]
 }
 
@@ -61,6 +62,14 @@ pub(crate) struct SupportGrantResponse {
     /// `true` when the tenant revoked it.
     revoked_by_tenant: bool,
     created_at: Timestamp,
+    /// `read` (only permissions that view) or `write` (every permission of the role).
+    #[schema(example = "read")]
+    scope: String,
+    /// The request the tenant approved that made this grant; `null` when granted directly.
+    request_id: Option<Uuid>,
+    /// `legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees
+    /// such a grant.
+    withhold_notice: bool,
 }
 
 impl From<SupportGrant> for SupportGrantResponse {
@@ -81,6 +90,9 @@ impl From<SupportGrant> for SupportGrantResponse {
             revoked_at: row.revoked_at,
             revoked_by_tenant: row.revoked_by_tenant,
             created_at: row.created_at,
+            scope: row.scope,
+            request_id: row.request_id,
+            withhold_notice: row.withhold_notice,
         }
     }
 }
@@ -95,8 +107,9 @@ pub(crate) struct SupportGrantRequest {
     staff_user_id: Uuid,
     /// A role of the platform tenant: its permissions apply in the tenant, at its root unit.
     role_id: Uuid,
-    /// `support` (the tenant must allow it with the setting `auth.support_access`) or
-    /// `legal_request` (a request of a competent authority; needs `legal_reference`).
+    /// `support` (only for a tenant whose support access mode is `standing`; otherwise send a request,
+    /// `POST /api/v1/auth/support-requests`) or `legal_request` (a request of a competent authority;
+    /// needs `legal_reference`; allowed whatever the mode).
     #[schema(example = "support")]
     basis: String,
     /// Why, 10 to 500 characters; the tenant sees it.
@@ -106,6 +119,18 @@ pub(crate) struct SupportGrantRequest {
     /// How long, 1 to `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` hours.
     #[schema(example = 4)]
     hours: u32,
+    /// `read` (only permissions that view) or `write` (default: every permission of the role).
+    #[serde(default = "default_scope")]
+    #[schema(example = "write")]
+    scope: String,
+    /// Only for `legal_request`: the authority's document forbids telling the tenant, so the tenant does not
+    /// see the grant or its events until it is disclosed (`POST /support-grants/{id}/disclose`).
+    #[serde(default)]
+    withhold_notice: bool,
+}
+
+fn default_scope() -> String {
+    crate::support::WRITE.to_owned()
 }
 
 #[derive(Debug, Deserialize, Params)]
@@ -122,13 +147,14 @@ pub(crate) struct GrantsQuery {
     tenant_id: Option<Uuid>,
 }
 
-/// Whether a tenant lets platform staff in for support.
+/// How a tenant lets platform staff in for support.
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct SupportAllowedResponse {
     tenant_id: Uuid,
-    /// The tenant's setting `auth.support_access`: `false` means only a `legal_request` grant can
-    /// be made (a `support` one is refused with `auth.support_access_disabled`).
-    support_access: bool,
+    /// The tenant's support access mode: `disabled` (only a `legal_request` grant), `per_request`
+    /// (send a request the tenant approves) or `standing` (a `support` grant may be made directly).
+    #[schema(example = "per_request")]
+    mode: String,
 }
 
 /// Câu trả lời kèm tên nhân sự (một câu cho mọi dòng).
@@ -180,7 +206,7 @@ async fn list_support_access(
 ) -> Result<Page<SupportGrantResponse>, Error> {
     principal.require(&SUPPORT_ACCESS_READ)?;
     let page = PageRequest::try_from(page)?;
-    let rows = state.support.grants_page(Some(tenant.id()), &page).await?;
+    let rows = state.support.grants_page(Some(tenant.id()), true, &page).await?;
     described_page(&state, rows).await
 }
 
@@ -248,14 +274,15 @@ async fn list_support_grants(
     principal.require(&SUPPORT_GRANT)?;
     state.support.require_platform(&principal)?;
     let page = PageRequest::try_from(page)?;
-    let rows = state.support.grants_page(query.tenant_id.map(TenantId::from_uuid), &page).await?;
+    let rows =
+        state.support.grants_page(query.tenant_id.map(TenantId::from_uuid), false, &page).await?;
     described_page(&state, rows).await
 }
 
-/// Tell whether a tenant lets platform staff in for support (platform).
+/// Tell how a tenant lets platform staff in for support (platform).
 ///
-/// Requires `auth.support.grant`, in the platform tenant. Read it before granting: a tenant that
-/// turned the setting `auth.support_access` off accepts only `legal_request` grants.
+/// Requires `auth.support.grant`, in the platform tenant. Read it before granting: `standing` accepts a
+/// `support` grant, `per_request` only a request the tenant approves, `disabled` only `legal_request`.
 #[endpoint(
     get,
     path = "/support-grants/allowed",
@@ -276,9 +303,9 @@ async fn support_allowed(
 ) -> Result<Data<SupportAllowedResponse>, Error> {
     principal.require(&SUPPORT_GRANT)?;
     state.support.require_platform(&principal)?;
-    let allowed = state.support.allowed(TenantId::from_uuid(query.tenant_id)).await?;
+    let mode = state.support.mode_of(TenantId::from_uuid(query.tenant_id)).await?;
     Ok(Data {
-        data: SupportAllowedResponse { tenant_id: query.tenant_id, support_access: allowed },
+        data: SupportAllowedResponse { tenant_id: query.tenant_id, mode: mode.as_str().to_owned() },
     })
 }
 
@@ -300,6 +327,7 @@ async fn support_allowed(
         (status = 201, description = "The grant is in force.", body = Data<SupportGrantResponse>, headers(("Location" = String, description = "Address of the grant."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission (`permission_denied`), not called in the platform tenant (`auth.support_platform_only`), or the tenant turned support access off and the basis is not `legal_request` (`auth.support_access_disabled`).", body = Problem),
+        (status = 409, description = "The tenant approves each support access (mode `per_request`) and the basis is `support`: send a request instead; code `auth.support_request_required`.", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), or the duration is too long (`auth.support_duration_exceeded`).", body = Problem),
     )
 )]
@@ -317,6 +345,8 @@ async fn grant_support(
         reason: input.reason,
         legal_reference: input.legal_reference,
         hours: input.hours,
+        scope: input.scope,
+        withhold_notice: input.withhold_notice,
     };
     let row = state.support.grant(&principal, input).await?;
     let path = format!("/auth/support-grants/{}", row.id);
@@ -350,5 +380,35 @@ async fn revoke_support_grant(
     state.support.require_platform(&principal)?;
     let target = TenantId::from_uuid(query.tenant_id);
     let row = state.support.revoke(target, &principal, id, false).await?;
+    Ok(Data { data: described_one(&state, row).await? })
+}
+
+/// Disclose a support access grant kept from the tenant (platform).
+///
+/// Requires `auth.support.grant`, in the platform tenant. For a `legal_request` granted with
+/// `withhold_notice`, once the authority's document no longer forbids telling the tenant: the tenant then sees
+/// the grant and gets its event. A grant not kept from the tenant is returned unchanged.
+#[endpoint(
+    post,
+    path = "/support-grants/{id}/disclose",
+    permission = "auth.support.grant",
+    operation_id = "disclose_support_grant",
+    params(("id" = Uuid, Path, description = "Id of the grant."), TenantQuery),
+    responses(
+        (status = 200, description = "The grant, now shown to the tenant.", body = Data<SupportGrantResponse>),
+        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 403, description = "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`).", body = Problem),
+        (status = 404, description = "No grant with this id for this tenant; code `auth.support_grant_not_found`.", body = Problem),
+    )
+)]
+async fn disclose_support_grant(
+    State(state): State<Arc<HttpState>>,
+    principal: Principal,
+    Path(id): Path<Uuid>,
+    Query(query): Query<TenantQuery>,
+) -> Result<Data<SupportGrantResponse>, Error> {
+    principal.require(&SUPPORT_GRANT)?;
+    let target = TenantId::from_uuid(query.tenant_id);
+    let row = state.support.disclose(target, &principal, id).await?;
     Ok(Data { data: described_one(&state, row).await? })
 }
