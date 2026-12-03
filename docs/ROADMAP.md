@@ -486,6 +486,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         rồi cắt chuỗi về đúng checkpoint cuối trước khi bỏ chặn: không để lại dấu (doctor chỉ đỏ nếu chạy trong lúc bị
         chặn). Sửa: nhịp tim ký ở nơi lưu (mỗi lượt job, kể cả không có dòng mới) để `verify_anchors` thấy khoảng trống
         thời gian, hay hẹn giờ trong tiến trình thay hàng đợi trong database
+  - [ ] Neo, kiểm độc lập vòng 4 (03/12), để lại: sau tách / gộp khách, dòng ghi lại giữ `recorded_at` gốc nên doctor
+        báo "chưa neo" tới lượt job kế (≤ 15 phút); đổi trạng thái khách trong sổ sang `moving` / `provisioning` kéo
+        hạn báo lên 24 giờ (khách bị ngừng phục vụ nên lộ); Postgres đọc qua bản sao trễ có thể báo nhầm "chuỗi bị cắt"
   - [ ] Mã hoá theo trường: codec `enc:v1`, `Sensitive<T, C>` / `BlindIndex<T>` trong lớp `db` (`Col<R, T, K>`),
         `kernel_field_states`, job `kernel.fields.rekey`, `keys finalize`, `reveal` có kiểm quyền + audit (cần bước egress
         §14.1); rồi `compliance` (KYC) và `ledger` (số tài khoản chi trả). Chạm `crates/kernel/src/data/db/` và hai module

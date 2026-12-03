@@ -35,6 +35,9 @@ pub(crate) const EVERY: Duration = Duration::from_secs(15 * 60);
 /// Dòng audit quá tuổi này mà chưa có checkpoint thì doctor báo (ba chu kỳ: chịu được một lượt trễ, một lượt lỗi).
 pub(crate) const LATE: autoxide_kernel::time::Duration =
     autoxide_kernel::time::Duration::from_mins(45);
+/// Hạn cho khách đang dời / đang khởi tạo (job bỏ qua khách đó cho tới khi xong).
+pub(crate) const LATE_WHILE_MOVING: autoxide_kernel::time::Duration =
+    autoxide_kernel::time::Duration::from_hours(24);
 
 pub(crate) const ANCHOR_DIR: Setting = Setting::new(
     "AUTOXIDE_AUDIT_ANCHOR_DIR",
@@ -151,6 +154,35 @@ impl AuditAnchor for DirectoryAnchor {
         .await
     }
 
+    async fn latest(&self, tenant: TenantId) -> Result<Option<Checkpoint>, Error> {
+        // Tên file là số thứ tự 20 chữ số: file lớn nhất theo tên là checkpoint mới nhất, chỉ đọc file đó.
+        let dir = self.dir.join(tenant.as_uuid().to_string());
+        blocking(move || {
+            let entries = match std::fs::read_dir(&dir) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            let mut newest: Option<String> = None;
+            for entry in entries {
+                let name = entry?.file_name().to_string_lossy().into_owned();
+                let numbered = name.len() == 25
+                    && name.ends_with(".json")
+                    && name.bytes().take(20).all(|byte| byte.is_ascii_digit());
+                if numbered && newest.as_ref().is_none_or(|current| name > *current) {
+                    newest = Some(name);
+                }
+            }
+            match newest {
+                Some(name) => serde_json::from_slice(&std::fs::read(dir.join(name))?)
+                    .map(Some)
+                    .map_err(std::io::Error::other),
+                None => Ok(None),
+            }
+        })
+        .await
+    }
+
     async fn checkpoints(&self, tenant: TenantId) -> Result<Vec<Checkpoint>, Error> {
         let dir = self.dir.join(tenant.as_uuid().to_string());
         let mut found: Vec<Checkpoint> = blocking(move || {
@@ -213,11 +245,12 @@ impl JobHandler for AnchorJob {
         for (key,) in tenants {
             let id = TenantId::from_uuid(key.as_uuid());
             let tenant = match self.databases.tenant(id).await {
-                // Khách đang dời / bảo trì / chưa xong khởi tạo: để lượt sau (khoá ký đầu tiên không được tạo trên bản
+                // Khách đang dời / chưa xong khởi tạo: để lượt sau (khoá ký đầu tiên không được tạo trên bản
                 // sắp bỏ). Khách đã xoá / gộp: không còn chuỗi để neo.
                 Ok(tenant) => match tenant.status() {
                     autoxide_kernel::tenancy::TenantStatus::Active
-                    | autoxide_kernel::tenancy::TenantStatus::Suspended => tenant,
+                    | autoxide_kernel::tenancy::TenantStatus::Suspended
+                    | autoxide_kernel::tenancy::TenantStatus::Maintenance => tenant,
                     _ => continue,
                 },
                 Err(error) => {

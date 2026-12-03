@@ -86,7 +86,9 @@ pub trait AuditAnchor: Send + Sync + 'static {
     /// Short name for logs and `autoxide doctor` (`directory`, `s3-object-lock`…).
     fn name(&self) -> &'static str;
 
-    /// Stores `checkpoint` for good. Storing the same checkpoint again is not an error.
+    /// Stores `checkpoint` for good. Storing a checkpoint again for the same tenant and sequence with the same chain
+    /// hash (a retry, or two servers) is not an error, even with another `at` or signature; another chain hash for
+    /// the same sequence is.
     async fn publish(&self, checkpoint: &Checkpoint) -> Result<(), Error>;
 
     /// Every tenant that has at least one checkpoint here (also tenants whose chain is gone from the database).
