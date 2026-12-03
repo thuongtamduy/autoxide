@@ -470,9 +470,12 @@ impl SessionService {
             .filter(|agent| !agent.is_empty())
             .map(|agent| agent.chars().take(USER_AGENT_MAX_CHARS).collect());
         let family_id = Uuid::now_v7();
+        // Đăng nhập có yếu tố thứ hai hay bằng passkey: `acr` = `mfa` (bước 54 P5).
+        let multi_factor = matches!(method, "password_and_mfa" | "passkey");
         let session = SessionDetails {
             started_at: now,
             authenticated_at: now,
+            multi_factor,
             user_agent,
             sign_in_method: Some(method.to_owned()),
             country: None,
@@ -513,7 +516,7 @@ impl SessionService {
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
         transaction.commit().await?;
         tracing::info!(user_id = %user_id, "signed in");
-        let session = Stamp { id: family_id, authenticated_at: now };
+        let session = Stamp { id: family_id, authenticated_at: now, multi_factor };
         self.tokens(tenant, user_id, session, &refresh_token, expires_at, now)
     }
 
@@ -566,15 +569,13 @@ impl SessionService {
         refresh_token_expires_at: Timestamp,
         now: Timestamp,
     ) -> Result<Tokens, Error> {
-        let Stamp { id: session_id, authenticated_at } = session;
-        let access_token =
-            self.access_tokens.issue(tenant.id(), user_id, now, session_id, authenticated_at)?;
+        let access_token = self.access_tokens.issue(tenant.id(), user_id, now, session)?;
         Ok(Tokens {
             access_token,
             expires_in: self.access_tokens.ttl().as_secs(),
             refresh_token: link_token(tenant, refresh_token),
             refresh_token_expires_at,
-            session_id,
+            session_id: session.id,
         })
     }
 }
@@ -650,15 +651,19 @@ fn live_tokens(user_id: Uuid, now: Timestamp) -> autoxide_kernel::db::Cond<Refre
 /// Thông tin của một phiên, chép sang mỗi refresh token của nó.
 /// Phiên (họ refresh token) và lần xác thực gần nhất của nó, cho access token sắp cấp.
 #[derive(Clone, Copy)]
-struct Stamp {
-    id: Uuid,
-    authenticated_at: Timestamp,
+pub(crate) struct Stamp {
+    pub id: Uuid,
+    pub authenticated_at: Timestamp,
+    /// Lần xác thực đó có yếu tố thứ hai hay passkey (`acr` = `mfa`).
+    pub multi_factor: bool,
 }
 
 struct SessionDetails {
     started_at: Timestamp,
     /// Lần xác thực gần nhất (đăng nhập, xác nhận lại).
     authenticated_at: Timestamp,
+    /// Lần đó có yếu tố thứ hai hay passkey.
+    multi_factor: bool,
     user_agent: Option<String>,
     sign_in_method: Option<String>,
     country: Option<String>,
@@ -689,8 +694,18 @@ fn new_refresh_token(
         sign_in_method: session.sign_in_method,
         country: session.country,
         authenticated_at: Some(session.authenticated_at),
+        authenticated_acr: Some(acr(session.multi_factor).to_owned()),
     };
     Ok((token, row))
+}
+
+/// Giá trị cột `authenticated_acr` / claim `acr`.
+pub(crate) fn acr(multi_factor: bool) -> &'static str {
+    if multi_factor {
+        autoxide_kernel::access::ACR_MULTI_FACTOR
+    } else {
+        autoxide_kernel::access::ACR_SINGLE_FACTOR
+    }
 }
 
 /// Lấy token từ giá trị header `Authorization: Bearer <token>` (RFC 6750). Chữ

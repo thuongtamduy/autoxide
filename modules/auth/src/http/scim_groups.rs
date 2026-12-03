@@ -72,10 +72,11 @@ pub(crate) struct ScimGroup {
 async fn scim_list_groups(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Query(query): Query<ScimListQuery>,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         let (start, count) = query.page();
         let members = !query.excludes("members");
         state.scim.list_groups(&caller, query.filter.as_deref(), start, count, members).await
@@ -106,10 +107,11 @@ async fn scim_list_groups(
 async fn scim_create_group(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     body: Body,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.create_group(&caller, &json_body(&body.0)?).await
     };
     created(result.await)
@@ -134,11 +136,12 @@ async fn scim_create_group(
 async fn scim_get_group(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Path(id): Path<String>,
     Query(query): Query<ScimListQuery>,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.get_group(&caller, &id, !query.excludes("members")).await
     };
     respond(200, result.await)
@@ -169,11 +172,12 @@ async fn scim_get_group(
 async fn scim_replace_group(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Path(id): Path<String>,
     body: Body,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.replace_group(&caller, &id, &json_body(&body.0)?).await
     };
     respond(200, result.await)
@@ -205,11 +209,12 @@ async fn scim_replace_group(
 async fn scim_patch_group(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Path(id): Path<String>,
     body: Body,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.patch_group(&caller, &id, &json_body(&body.0)?).await
     };
     respond(200, result.await)
@@ -238,10 +243,11 @@ async fn scim_patch_group(
 async fn scim_delete_group(
     State(state): State<Arc<HttpState>>,
     headers: Headers,
+    client: autoxide_kernel::http::ClientInfo,
     Path(id): Path<String>,
 ) -> Reply {
     let result = async {
-        let caller = caller(&state, &headers).await?;
+        let caller = caller(&state, &headers, &client).await?;
         state.scim.delete_group(&caller, &id).await
     };
     match result.await {

@@ -8280,6 +8280,82 @@ input ComplianceWebsiteStatusRequestInput {
 }
 
 """
+When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+Banned permissions of the roles (`effect = deny`) always apply.
+"""
+type Conditions {
+	"""
+	Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.
+	"""
+	allowed_ips: [String]
+	"""
+	Only during these working hours.
+	"""
+	hours: ConditionsHours
+}
+
+"""
+Only during these working hours.
+"""
+type ConditionsHours {
+	"""
+	Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).
+	"""
+	days: [Int]
+	"""
+	Start, `HH:MM`, inclusive.
+	"""
+	from: String
+	"""
+	IANA time zone the hours are in.
+	"""
+	time_zone: String
+	"""
+	End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+	not supported).
+	"""
+	to: String
+}
+
+"""
+Only during these working hours.
+"""
+input ConditionsHoursInput {
+	"""
+	Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).
+	"""
+	days: [Int]
+	"""
+	Start, `HH:MM`, inclusive.
+	"""
+	from: String
+	"""
+	IANA time zone the hours are in.
+	"""
+	time_zone: String
+	"""
+	End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+	not supported).
+	"""
+	to: String
+}
+
+"""
+When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+Banned permissions of the roles (`effect = deny`) always apply.
+"""
+input ConditionsInput {
+	"""
+	Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.
+	"""
+	allowed_ips: [String]
+	"""
+	Only during these working hours.
+	"""
+	hours: ConditionsHoursInput
+}
+
+"""
 The token of a confirmation link.
 """
 input ConfirmBodyInput {
@@ -16344,6 +16420,7 @@ type MemberCountResponseEdge {
 The roles to give in one unit.
 """
 input MembershipRequestInput {
+	conditions: ConditionsInput
 	"""
 	The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.
 	"""
@@ -16358,6 +16435,7 @@ input MembershipRequestInput {
 The roles a user has in one organization unit.
 """
 type MembershipResponse {
+	conditions: Conditions
 	"""
 	The unit; the root unit has the id of the tenant.
 	"""

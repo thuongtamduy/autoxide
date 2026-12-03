@@ -27,13 +27,15 @@ pub trait Authenticator: Send + Sync {
     /// `Autoxide-Tenant`, step 34): delegation from the parent tenant, or time-limited support access. Returns
     /// a new `Principal` in tenant `target` (permissions by route of entry, [`Principal::with_access`]) or
     /// `None` when there is no route in. Recomputed on every request: revocation and expiry take effect
-    /// on the next request. Default: no route in.
+    /// on the next request. `hint` is the request's own hint (its caller address decides conditions on the
+    /// route in, step 54). Default: no route in.
     async fn enter(
         &self,
         principal: &Principal,
         target: &TenantContext,
+        hint: &TenantHint,
     ) -> Result<Option<Principal>, Error> {
-        let _ = (principal, target);
+        let _ = (principal, target, hint);
         Ok(None)
     }
 

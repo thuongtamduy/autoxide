@@ -854,8 +854,13 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Cache quyền theo phiên bản quyền của khách (P11): chỉ làm khi benchmark bước 39 cho thấy câu nạp quyền
       đáng kể
 - [ ] API key chọn bản ghi cụ thể (qua `kernel_shares` với `subject_kind = api_key`): làm cùng mục chia sẻ bản ghi
-- [ ] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
-      trên gán role — đã có: xác nhận lại cho việc nhạy cảm
+- [x] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
+      trên gán role — xong (eb16746b): `acr`, `auth.step_up` = `multi_factor`, `auth.step_up_permissions`, `conditions`
+      trên membership kiểm mỗi request (kể cả API key, OAuth, SCIM, uỷ quyền); kiểm độc lập 2 vòng đã sửa, vòng 3 đang chạy
+  - [ ] Rủi ro còn lại của điều kiện membership: quyền vào hỗ trợ không theo điều kiện; WebSocket hub không lọc lại topic
+        khi điều kiện hết thoả giữa chừng; dời khách có thể để nút có điều kiện lẫn nhau; múi giờ khung giờ nhập trên điều
+        kiện, không đọc từ nút; đường không có request (job, `principal_of`, người mời, owner SCIM) coi điều kiện là thoả;
+        API key có `kernel.settings.manage` đổi được `auth.step_up` (đúng đặc tả: key không step-up)
 - [ ] Chia sẻ bản ghi có hạn cho người, nhóm, nút, key (module khai quan hệ `viewer` / `editor`…), không
       trao quyền mình không có
 - [ ] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi

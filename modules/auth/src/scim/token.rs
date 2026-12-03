@@ -200,6 +200,7 @@ impl ScimService {
     pub(crate) async fn authenticate(
         &self,
         authorization: Option<&str>,
+        facts: crate::role::conditions::RequestFacts,
     ) -> Result<ScimCaller, ScimError> {
         let secret =
             crate::session::bearer_token(authorization).map_err(|_| ScimError::unauthorized())?;
@@ -241,7 +242,7 @@ impl ScimService {
             }
         }
         tracing::debug!(token_id = %row.id, "SCIM request authenticated");
-        Ok(ScimCaller { tenant, created_by: row.created_by })
+        Ok(ScimCaller { tenant, created_by: row.created_by, facts })
     }
 }
 

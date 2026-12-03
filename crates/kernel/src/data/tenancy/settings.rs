@@ -147,6 +147,8 @@ pub struct TenantSetting {
     group: Option<&'static str>,
     /// Placeholders a link setting must contain ([`TenantSetting::link`]).
     placeholders: &'static [&'static str],
+    /// Changing it needs the session's recent authentication ([`TenantSetting::needs_step_up`]).
+    step_up: bool,
 }
 
 // So theo tên (tên là duy nhất trong sổ); không so con trỏ hàm của bộ kiểm.
@@ -169,7 +171,16 @@ impl TenantSetting {
             check: None,
             group: None,
             placeholders: &[],
+            step_up: false,
         }
+    }
+
+    /// Setting or removing the value needs the session's recent authentication (step-up), like a sensitive
+    /// action: for a setting that weakens security when changed (e.g. the step-up policy itself), so a stolen
+    /// old session cannot switch the protection off first.
+    pub const fn needs_step_up(mut self) -> Self {
+        self.step_up = true;
+        self
     }
 
     /// A link in mail the tenant may point at its own page (group [`LINK_GROUP`], see [`SiteLinks::link`]):
@@ -707,10 +718,10 @@ impl SettingsService {
 
 /// Setting / removing a field of a partner connection (group `connection`) changes where money arrives or
 /// where data goes: it requires the session's recent authentication (step-up) like a sensitive action, even
-/// though `kernel.settings.manage` is not a high-risk kind. Ordinary
-/// settings are not required to.
+/// though `kernel.settings.manage` is not a high-risk kind. So does a setting marked
+/// [`TenantSetting::needs_step_up`]. Ordinary settings are not required to.
 fn connection_step_up(setting: &TenantSetting, principal: &Principal) -> Result<(), Error> {
-    if setting.group == Some(CONNECTION_GROUP) {
+    if setting.group == Some(CONNECTION_GROUP) || setting.step_up {
         principal.require_fresh(&SETTINGS_MANAGE)?;
     }
     Ok(())

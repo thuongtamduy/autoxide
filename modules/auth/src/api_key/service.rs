@@ -462,6 +462,7 @@ impl ApiKeyService {
         &self,
         tenant: &TenantContext,
         secret: &str,
+        facts: &crate::role::conditions::RequestFacts,
     ) -> Result<Principal, Error> {
         let now = now();
         let read = tenant.db().read();
@@ -481,7 +482,12 @@ impl ApiKeyService {
             ));
         }
         let (user, owner) =
-            self.roles.user_principal(tenant, row.user_id).await?.ok_or_else(invalid_api_key)?;
+            // Quyền của chủ key tại địa chỉ và giờ của request: điều kiện trên membership (bước 54 P5) cũng
+            // áp cho key, không thì key là đường vòng qua điều kiện.
+            self.roles
+                .user_principal_at(tenant, row.user_id, facts)
+                .await?
+                .ok_or_else(invalid_api_key)?;
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }

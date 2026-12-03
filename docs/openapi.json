@@ -14574,6 +14574,79 @@
         ],
         "type": "object"
       },
+      "Conditions": {
+        "additionalProperties": false,
+        "description": "When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.\nBanned permissions of the roles (`effect = deny`) always apply.",
+        "properties": {
+          "allowed_ips": {
+            "description": "Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.",
+            "example": [
+              "203.0.113.0/24"
+            ],
+            "items": {
+              "type": "string",
+              "x-autoxide-untrusted": true
+            },
+            "type": "array"
+          },
+          "hours": {
+            "description": "Only during these working hours.",
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "description": "Working hours in a time zone: the days and the time of day the roles take effect.",
+                "properties": {
+                  "days": {
+                    "description": "Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).",
+                    "example": [
+                      1,
+                      2,
+                      3,
+                      4,
+                      5
+                    ],
+                    "items": {
+                      "format": "int32",
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "type": "array"
+                  },
+                  "from": {
+                    "description": "Start, `HH:MM`, inclusive.",
+                    "example": "08:00",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "time_zone": {
+                    "description": "IANA time zone the hours are in.",
+                    "example": "Asia/Ho_Chi_Minh",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "to": {
+                    "description": "End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is\nnot supported).",
+                    "example": "18:00",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "days",
+                  "from",
+                  "to",
+                  "time_zone"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ConfirmBody": {
         "additionalProperties": false,
         "description": "The token of a confirmation link.",
@@ -46034,6 +46107,17 @@
             "items": {
               "description": "The roles a user has in one organization unit.",
               "properties": {
+                "conditions": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conditions",
+                      "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -56970,6 +57054,17 @@
         "additionalProperties": false,
         "description": "The roles to give in one unit.",
         "properties": {
+          "conditions": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Conditions",
+                "description": "When the roles here take effect: only from some IP ranges and / or during working hours,\nchecked on every request. Leave out (or `null`) for always. Banned permissions of the roles\nalways apply."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "org_id": {
             "description": "The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.",
             "format": "uuid",
@@ -56993,6 +57088,17 @@
       "MembershipResponse": {
         "description": "The roles a user has in one organization unit.",
         "properties": {
+          "conditions": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Conditions",
+                "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "org_id": {
             "description": "The unit; the root unit has the id of the tenant.",
             "format": "uuid",
@@ -77130,6 +77236,17 @@
             "items": {
               "description": "The roles a user has in one organization unit.",
               "properties": {
+                "conditions": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Conditions",
+                      "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -128353,7 +128470,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it)."
+            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`)."
           },
           "404": {
             "content": {
@@ -128383,7 +128500,7 @@
                 }
               }
             },
-            "description": "A unit or role is unknown, outside your scope, or listed twice; see `errors`. Checked before the 403 for a role beyond you."
+            "description": "A unit or role is unknown, outside your scope, or listed twice, or a condition is malformed (`memberships[i].conditions.…`: an IP range, a day, a time or a time zone); see `errors`. Checked before the 403 for a role beyond you."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -212649,7 +212766,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -212763,7 +212880,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -216639,7 +216756,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -216782,7 +216899,7 @@
                 }
               }
             },
-            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (code `unauthorized` or the code of the authentication module), or a setting of the `connection` group (or another security setting such as `auth.step_up`) needs a recent sign-in: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
