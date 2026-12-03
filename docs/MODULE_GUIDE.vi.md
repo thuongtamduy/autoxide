@@ -915,7 +915,7 @@ Dùng phiên bản Rust của bản phát hành đó (`rust-toolchain.toml`) ho�
 phiên bản lớn của các thư viện từ vựng (bảng bên dưới), nếu không trình biên dịch báo
 hai bản của cùng một kiểu.
 
-`cargo xtask check-module <thư mục>` (chạy từ một bản checkout của repo này) áp các luật đọc mã
+`cargo autoxide check [<thư mục>]` (lệnh `cargo autoxide`, `crates/cli`; không cần bản checkout) áp các luật đọc mã
 nguồn module của `cargo xtask check` cho một crate ở bất cứ đâu: hai thứ công khai, mọi route
 qua `routes!`, handler và tool không chạm database, mã lỗi có bản dịch, entity có `tenant_id`,
 truy vấn lọc theo khách. Thứ nằm trong database — tiền tố bảng, không foreign key sang module
@@ -935,7 +935,7 @@ Hai loại thư viện:
 | Loại | Thư viện | Module… |
 | --- | --- | --- |
 | Từ vựng — thuộc hợp đồng | `serde`, `serde_json` 1, `uuid` 1 (v7), `tokio` 1, `tracing` 0.1, `futures-core`, `bytes` 1 | khai trực tiếp; được xuất hiện trong chữ ký của kernel (không có kiểu nào của `tokio`) |
-| Nằm sau lớp của kernel — không thuộc hợp đồng | `sea-orm`, `sea-query`, `sqlx` → `autoxide_kernel::db`, `migration`; `axum`, `axum-core`, `http`, `matchit`, `tower`, `utoipa`, `utoipa-axum`, `validator` → `autoxide_kernel::http` (`#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`, `Query`, `State`); `jiff` → `autoxide_kernel::time`; `async-trait` → `autoxide_kernel::async_trait` | **không** khai (`cargo xtask check` / `check-module`: luật `wrapped-libraries`); `tower` được ở `[dev-dependencies]` |
+| Nằm sau lớp của kernel — không thuộc hợp đồng | `sea-orm`, `sea-query`, `sqlx` → `autoxide_kernel::db`, `migration`; `axum`, `axum-core`, `http`, `matchit`, `tower`, `utoipa`, `utoipa-axum`, `validator` → `autoxide_kernel::http` (`#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`, `Query`, `State`); `jiff` → `autoxide_kernel::time`; `async-trait` → `autoxide_kernel::async_trait` | **không** khai (`cargo xtask check` / `cargo autoxide check`: luật `wrapped-libraries`); `tower` được ở `[dev-dependencies]` |
 
 Thư viện khác (`reqwest`, `image`, `argon2`…) là việc riêng của module: module tự khai, tự nâng, và
 không để kiểu của chúng lọt ra `api`. Danh sách thư viện đã bọc nằm ở một file,

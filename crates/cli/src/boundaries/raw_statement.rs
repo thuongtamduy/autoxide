@@ -18,8 +18,8 @@ const ALLOWED_FILE: &str = "src/data/database.rs";
 
 /// Kiểm `src/` và `tests/` của một crate.
 pub(super) fn check(root: &Path, package: &Package) -> Result<Vec<Violation>, String> {
-    // xtask chỉ nói VỀ lời gọi này (thông báo, test của luật), không chạy SQL.
-    if package.role == Role::Tool {
+    // xtask và CLI chỉ nói VỀ lời gọi này (thông báo, test của luật), không chạy SQL.
+    if matches!(package.role, Role::Tool | Role::Cli) {
         return Ok(Vec::new());
     }
     let crate_dir = root.join(&package.dir);

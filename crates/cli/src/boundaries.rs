@@ -105,7 +105,7 @@ pub fn check_workspace(workspace: &Workspace) -> Result<Vec<Violation>, String> 
     Ok(violations)
 }
 
-/// Các luật của file này áp cho MỘT module nằm ngoài repo (`cargo xtask check-module`, xem
+/// Các luật của file này áp cho MỘT module nằm ngoài repo (`cargo autoxide check`, xem
 /// `external.rs`): `workspace` chỉ có module đó. Không kiểm `layout`, `license`, `lints`,
 /// `dependency`, `test-binary` — quy ước của workspace này — và `module-import` (không biết các
 /// module khác; trình biên dịch vẫn chặn phần riêng tư của chúng).
@@ -136,7 +136,7 @@ pub fn check_manifest(package: &Package, manifest: &str) -> Vec<Violation> {
             location: location.clone(),
             message:
                 "crate must live in crates/kernel, crates/macros, crates/host, crates/testkit, crates/app, \
-                      modules/<name> or xtask"
+                      crates/cli, modules/<name> or xtask"
                     .to_owned(),
         });
     }
@@ -335,6 +335,14 @@ fn forbidden_dependency(from: Role, to: Role, kind: DepKind) -> Option<&'static 
         // Vị trí lạ đã bị luật `layout` báo; không báo chồng.
         (Role::Unknown, _) | (_, Role::Unknown) => None,
         (_, Role::App) => Some("the binary is the top of the graph; nothing depends on it"),
+        // xtask chạy chung luật với `cargo autoxide`; ngoài nó, không ai dùng thư viện của CLI.
+        (Role::Tool, Role::Cli) => None,
+        (_, Role::Cli) => {
+            Some("crates/cli is the `cargo autoxide` tool; only xtask uses its library")
+        }
+        (Role::Cli, _) => Some(
+            "crates/cli must not depend on the core: it installs in seconds and works without the core's source",
+        ),
         (_, Role::Tool) => Some("xtask is developer tooling, not a library"),
         (Role::Tool, _) => Some("xtask must stay independent of the code it checks"),
         (_, Role::Testkit) if kind != DepKind::Dev => Some(
@@ -495,7 +503,7 @@ fn read(path: &Path) -> Result<String, String> {
 }
 
 /// Mọi file `.rs` dưới `src_dir`, trả về dạng `src/...` dùng `/`, đã sắp xếp.
-pub(crate) fn rust_files(src_dir: &Path) -> Result<Vec<String>, String> {
+pub fn rust_files(src_dir: &Path) -> Result<Vec<String>, String> {
     let mut files = Vec::new();
     collect_rust_files(src_dir, "src", &mut files)?;
     files.sort();

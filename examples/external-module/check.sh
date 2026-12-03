@@ -28,6 +28,12 @@ fi
 
 echo "== format"
 cargo fmt --check -p acme-bookmarks -p acme-hello -p acme-server
+echo "== rules of the core"
+if command -v cargo-autoxide >/dev/null 2>&1; then
+  cargo autoxide check
+else
+  echo "skipped: install the \`cargo autoxide\` command to run them (README.md, \"Next\")"
+fi
 echo "== lints"
 cargo clippy --workspace --all-targets ${PROFILE[@]+"${PROFILE[@]}"} -- -D warnings
 echo "== tests on SQLite"

@@ -169,6 +169,17 @@ a reverse proxy with HTTPS, updates and restore, see [`docs/DEPLOY.md`](docs/DEP
 (SQLite) or [B+](docs/DEPLOY.md#b-one-binary-with-postgresql-from-scratch) (PostgreSQL). The two secrets go in `.env`,
 `autoxide migrate up` runs before `autoxide serve`, and `AUTOXIDE_HTTP_ADDRESS` changes the address.
 
+## Your own module
+
+```bash
+cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
+cargo autoxide new bookmarks && cd bookmarks && ./check.sh
+```
+
+creates the repository of a module — the module, a server that runs it next to the official modules, tests on SQLite
+and PostgreSQL, CI, README and rules for AI agents — and `cargo autoxide check` checks it against the rules of the core.
+No checkout of Autoxide needed: [`docs/GETTING-STARTED.md`](docs/GETTING-STARTED.md#3-your-own-module-cargo-autoxide-new).
+
 ## Project layout
 
 | Path             | What it is                                                              |
@@ -177,6 +188,7 @@ a reverse proxy with HTTPS, updates and restore, see [`docs/DEPLOY.md`](docs/DEP
 | `crates/app`     | The `autoxide` binary: the one place where modules are registered.      |
 | `crates/testkit` | Test support: an isolated database per test, on SQLite or PostgreSQL.   |
 | `modules/<name>` | One crate per module, each owning its tables (`auth` accounts and sign-in, `audit`, `files`, `mail`, `webhooks`, `content`, `media`, `catalog`, `orders`… — about thirty; `ls modules` lists them, the sections above say what each does). |
+| `crates/cli`     | The `cargo autoxide` command: create (`new`) and check (`check`) a module in a repository of your own. |
 | `xtask`          | Developer tooling: `cargo xtask check` enforces the workspace boundaries. |
 | `gate.sh`        | The quality gate. A change is done only when this is green.             |
 

@@ -36,6 +36,8 @@ cargo run -p acme-server -- migrate up        # create the tables
 cargo run -p acme-server -- serve             # run the server
 ```
 
-The architecture rules of the core are checked from a checkout of Autoxide:
-`cargo xtask check-module <path to this repository>/bookmarks`. A change is done when `./check.sh` is
-green on both databases and `check-module` reports no violations.
+The architecture rules of the core are checked by `cargo autoxide check` (install once:
+`cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, the tag of
+`Cargo.toml`); every finding comes with how to fix it, and `./check.sh` runs it when it is installed. A
+change is done when `./check.sh` is green on both databases and `cargo autoxide check` reports no
+violations.

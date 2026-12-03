@@ -26,8 +26,9 @@ Tài liệu API ở `/api/v1/openapi.json`, MCP endpoint ở `/mcp`.
 
 1. Viết lại bảng, service, mô tả và `bookmarks/locales/vi.json` cho tính năng của bạn, và đổi `acme` thành
    tên của bạn.
-2. Kiểm luật kiến trúc từ một bản checkout của Autoxide:
-   `cargo xtask check-module <đường dẫn>/bookmarks`.
+2. Kiểm luật kiến trúc: `cargo autoxide check` (cài một lần bằng
+   `cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, cùng tag với
+   `Cargo.toml`; `./check.sh` tự chạy nó khi đã cài).
 3. Nâng Autoxide: đổi `tag` ở ba dòng `autoxide*` trong `Cargo.toml`.
 
 Mọi phần được giải thích trong hướng dẫn

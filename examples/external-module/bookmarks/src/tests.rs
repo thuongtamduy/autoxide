@@ -267,10 +267,14 @@ async fn the_retention_job_deletes_old_bookmarks() {
         old_bookmark(&tenant, ADA, 31).await;
         old_bookmark(&tenant, ADA, 29).await;
 
+        // A database-wide job belongs to no tenant: write it through the handle across every tenant.
+        let transaction =
+            autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         JobQueue::new("bookmarks")
-            .enqueue_database(app.database().write(), &CleanupNow {}, EnqueueOptions::default())
+            .enqueue_database(&transaction, &CleanupNow {}, EnqueueOptions::default())
             .await
             .unwrap();
+        transaction.commit().await.unwrap();
         let worker = app.modules().worker(1).unwrap();
         assert_eq!(worker.run_once().await.unwrap(), 1);
 

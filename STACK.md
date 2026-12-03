@@ -54,7 +54,7 @@ mới nhất ngày 11/11/2026; **`Cargo.lock` là nguồn sự thật** sau khi 
 | Trang xem API      | `utoipa-scalar`                 | 0.4       | Tắt mặc định; bật bằng `AUTOXIDE_HTTP_API_DOCS=true` |
 | JSON               | `serde` + `serde_json`          | 1.0       |                                                     |
 | Validate đầu vào   | `validator`                     | 0.21      | Chỉ dev-dependency của kernel: test so luật của `#[derive(Validate)]` (kernel tự kiểm, `http::check`) với luật cũ của `validator` |
-| Tên miền quốc tế (IDNA) | `idna`                     | 1.1       | `auth` và `#[validate(email)]` của kernel kiểm tên miền Unicode qua UTS 46; đã có trong cây phụ thuộc qua `url` |
+| Tên miền quốc tế (IDNA) | `idna`                     | 1.1       | `auth` và luật email của kernel (`email::is_valid`) kiểm tên miền Unicode qua UTS 46; đã có trong cây phụ thuộc qua `url` |
 | ID                 | `uuid` (v7)                     | 1.29      |                                                     |
 | Thời gian          | `jiff` qua `autoxide_kernel::time` (`Timestamp`, `Date`, `Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`) | 1.0 | Lưu UTC; dạng lưu, JSON, OpenAPI như `chrono` trước đây (giá trị đối chiếu ở `crates/kernel/src/values/time/golden.json`). `chrono` / `chrono-tz` đã gỡ khỏi cây phụ thuộc |
 | Số thập phân       | `rust_decimal` (chỉ `std`)      | 1.43      | Chỉ để TÍNH tiền, thuế, tỉ giá; lưu tiền vẫn là số nguyên `Money`, lưu số thập phân dạng chữ. Đã có trong cây phụ thuộc qua SeaORM |
@@ -201,7 +201,7 @@ repo này; giao diện là dự án riêng dùng API.
 | Cache lớp Docker      | `cargo-chef` 0.1.78 (cài trong Dockerfile bằng `cargo install --locked`, không cần cài ở máy dev) — tách build thư viện ngoài khỏi build code của mình để cache gha giữ được lớp thư viện |
 | Database cho test   | `autoxide-testkit` — mỗi test một database trống        |
 | Kiểm ranh giới      | `cargo xtask check` — bố cục, license, lint, chiều phụ thuộc, bề mặt module |
-| Module ở repo riêng | `cargo xtask check-module <thư mục>` — các luật đọc mã nguồn module của `check`, trên crate ngoài repo; ví dụ chạy thật ở `examples/external-module` (workspace Cargo riêng, `./gate.sh --only example`); `cargo xtask publish-check` — đóng gói và build thử mọi crate như trên crates.io, lúc phát hành |
+| Module ở repo riêng | `cargo autoxide new` / `cargo autoxide check` (`crates/cli`, cài bằng `cargo install`, không phụ thuộc core; `clap`) — sinh repo module từ khuôn nhúng, chạy các luật đọc mã nguồn module của `check` trên crate ngoài repo; ví dụ chạy thật ở `examples/external-module` (workspace Cargo riêng, `./gate.sh --only example`); `cargo xtask publish-check` — đóng gói và build thử mọi crate như trên crates.io, lúc phát hành |
 | Kiểm phụ thuộc      | `cargo-deny` (license, lỗ hổng đã công bố, nguồn) — cấu hình `deny.toml`, chạy trong gate |
 | Postgres cho test   | Docker — `gate.sh` tự dựng một container dùng xong bỏ           |
 | Hợp đồng Rust       | `cargo-semver-checks` 0.51.0 (`cargo install cargo-semver-checks --version 0.51.0 --locked`) — `cargo xtask semver` báo thay đổi phá vỡ của kernel, testkit, `autoxide` và module core / official ở job CI `semver` (PR chạm phần công khai và PR phát hành), không trong gate; từ 1.0 thì chặn |

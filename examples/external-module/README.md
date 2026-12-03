@@ -26,8 +26,9 @@ The API document is at `/api/v1/openapi.json` and the MCP endpoint at `/mcp`.
 
 1. Rewrite the table, the service, the descriptions and `bookmarks/locales/vi.json` for your feature,
    and rename `acme` to a name of your own.
-2. Check the architecture rules from a checkout of Autoxide:
-   `cargo xtask check-module <path>/bookmarks`.
+2. Check the architecture rules: `cargo autoxide check` (install once with
+   `cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, the same tag
+   as in `Cargo.toml`; `./check.sh` runs it when it is installed).
 3. To upgrade Autoxide, change the `tag` of the three `autoxide*` lines in `Cargo.toml`.
 
 Every part is explained in the guide

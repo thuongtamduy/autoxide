@@ -172,6 +172,9 @@ impl PlansService {
             .await?;
         let period_end = period_end(at, chosen_price.as_ref())?;
         let subject = format!("plans.subscription:{tenant}");
+        // Kỳ gia hạn kế đã lập theo giá cũ thì lập lại theo giá vừa gán (như khách tự đổi gói); kỳ đã huỷ thì huỷ lượt
+        // thu còn chờ của nó sau commit.
+        let mut voided = None;
         let row = match current {
             None => {
                 let trial = input.trial && chosen.trial_days > 0;
@@ -210,6 +213,21 @@ impl PlansService {
                 return Err(invalid_transition(&current.status));
             }
             Some(current) => {
+                // Không đổi tiền tệ giữa chừng (kỳ đang chạy, kỳ gia hạn đã lập tính bằng tiền cũ).
+                if current.status != "canceled"
+                    && let (Some(price_id), Some(new)) = (current.price_id, &chosen_price)
+                    && let Some(old) = transaction
+                        .find::<price::Model>()
+                        .filter(price::Model::ID.eq(price_id))
+                        .one()
+                        .await?
+                    && old.amount_currency != new.amount_currency
+                {
+                    return Err(crate::lifecycle::currency_mismatch(
+                        &new.amount_currency,
+                        &old.amount_currency,
+                    ));
+                }
                 let before = subscription_json(&current);
                 let from_status = current.status.clone();
                 let mut update = transaction
@@ -242,6 +260,11 @@ impl PlansService {
                     "after": subscription_json(&row),
                 }));
                 self.record(&transaction, actor, subject.clone(), &event).await?;
+                if from_status != "canceled" {
+                    voided = self
+                        .rebill_renewal(&transaction, &row, chosen.id, chosen_price.as_ref())
+                        .await?;
+                }
                 if from_status != row.status {
                     let event = events::SubscriptionStatusChanged(json!({
                         "tenant_id": tenant, "from": from_status, "to": row.status,
@@ -273,6 +296,9 @@ impl PlansService {
         self.record(&transaction, actor, subject, &event).await?;
         transaction.commit().await?;
         self.cache.forget(tenant);
+        if let Some(period) = voided {
+            self.cancel_period_payments(period).await;
+        }
         tracing::info!(tenant_id = %tenant, plan_id = %row.plan_id, status = %row.status, "subscription assigned");
         self.subscription(tenant).await?.ok_or_else(subscription_not_found)
     }

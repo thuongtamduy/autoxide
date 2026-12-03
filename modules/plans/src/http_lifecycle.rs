@@ -152,8 +152,11 @@ async fn own_subscription(
 
 /// Move your tenant to another plan.
 ///
-/// Requires `plans.billing.manage`. A plan that costs at least as much per month applies at once
-/// (a `proration` billing period charges the rest of the current period); a cheaper one applies
+/// Requires `plans.billing.manage`. Both prices are priced over the current period by the calendar
+/// (whole cycles of the price plus the rest by the second: a yearly period holds 12 monthly cycles).
+/// A price costing at least as much applies at once (a `proration` billing period charges the
+/// difference for the rest of the period, rounded down to the minor unit; the new cycle starts at
+/// the next renewal); a cheaper one applies
 /// when the current period ends (`scheduled_plan_id`). Usage above the new limits removes nothing,
 /// it only stops new use. Sending the same change again (a retry after a lost answer) changes
 /// nothing more: no new charge, no new event.
@@ -172,7 +175,7 @@ async fn own_subscription(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `plans.billing.manage`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No subscription (`plans.subscription_not_found`), plan (`plans.plan_not_found`) or price (`plans.price_not_found`).", body = Problem),
-        (status = 409, description = "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store.", body = Problem),
+        (status = 409, description = "The plan is not sold (`plans.plan_not_active`), or the subscription is not trialing or active (`plans.invalid_transition`), or it is paid through an app store (`plans.store_billed`): change it in the store, or the price is in another currency than the current one (`plans.currency_mismatch`), or the next period is already paid at the current price (`plans.renewal_already_paid`): change once it has started.", body = Problem),
         (status = 422, description = "A value is invalid (see `errors`), or an add-on is of the wrong kind (`plans.addon_not_allowed`).", body = Problem),
     )
 )]

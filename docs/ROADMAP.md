@@ -158,15 +158,22 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
             cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
-- [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `check-module` chặn phụ thuộc trực tiếp vào
+- [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `cargo autoxide check` chặn phụ thuộc trực tiếp vào
       thư viện đã có lớp
       - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
             `catalog` đã chuyển
-      - [ ] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
+      - [x] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
             xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
             `#[validate(email)]` (`http::check::email`, luật HTML5) từ chối; `billing_email` của `plans` vẫn kiểm
             bằng luật sau. `http::check::email` đã là hàm của kernel (không còn `validator`); còn gộp về một luật,
-            chặn thêm ký tự định dạng (Cf) ở `email::is_valid`
+            chặn thêm ký tự định dạng (Cf) ở `email::is_valid` — xong: `http::check::email` gọi
+            `email::is_valid` trên dạng chuẩn hoá; chặn ký tự vô hình / giả dạng, tên miền Unicode phải ở dạng chuẩn IDNA
+      - [ ] Rủi ro nhỏ (kiểm độc lập G2 email): `auth` còn luật email HTML5 riêng (`html5_email`,
+            `modules/auth/src/user/service.rs`) — chuyển sang `email::is_valid` (đổi luật đăng ký tài khoản: cần kiểm
+            độc lập); tên miền IDN trông giống chữ Latin (Cyrillic `е`) vẫn hợp lệ — việc của nhà đăng ký tên miền;
+            dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`normalize` chưa đưa về một dạng), `İ`
+            trong tên miền thành `i̇`; phần trước `@` còn nhận điểm mã chưa gán và dấu giống dấu chấm hợp lệ trong
+            chữ khác (U+0660, U+00B7)
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng
@@ -240,11 +247,22 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         trống) không có lối ra qua API (lịch bỏ qua, sửa tay); lượt hoàn của `orders` đã sửa (ghi cùng transaction huỷ, job
         `orders.resend_refunds`), mục `resolving` của `ledger` (lịch `ledger.finish_resolving`), `bookings.cancel_booking`
         và `ledger.simulate_payment` gọi lại trả bản hiện có, `plans.change_subscription` gọi lại không đổi gì (bỏ
-        `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id); lỗi tiền có từ trước
-        thấy khi kiểm `plans` (ngoài phạm vi "gọi lại", chưa sửa): kỳ tỉ lệ khi đổi giữa giá khác chu kỳ (tháng ↔ năm)
-        lấy `amount_minor` thô, không quy cùng chu kỳ — thu quá hay thu thiếu (mã kỳ tỉ lệ trùng giây đã sửa: thêm giá
-        đích); lượt cấp phát tạo bằng CLI (`tenant create`, không qua job) kẹt `pending` / `running` khi tiến trình chết
-        giữa chừng thì không đường nào chạy tiếp (`retry` chỉ nhận `failed`). Đã sửa: lọc trường nhạy cảm của elicitation tách
+        `reference`), `plans.provision_tenant` gọi lại cùng nội dung trả lượt cấp phát đã có (id), kỳ tỉ lệ khi đổi giữa giá
+        khác chu kỳ (tháng ↔ năm) quy cùng thời gian, giá khác tiền tệ bị từ chối, lượt cấp phát bỏ dở (CLI chết giữa
+        chừng) chạy tiếp được bằng `retry` hay chạy lại lệnh, kỳ gia hạn lập sẵn theo giá cũ lập lại khi đổi gói; còn
+        lại (rủi ro nhỏ, có từ trước): tiến trình chết ngay sau khi kernel tạo khách mà chưa ghi bước thì lần chạy lại
+        gặp `tenant_slug_taken` (cần ID khách xác định từ lượt cấp phát), chết giữa lúc mời và lúc ghi bước — hay một
+        bước treo quá 1 giờ rồi bị mở lại — thì có thể gửi hai lời mời (lời mời của `auth` chưa nhận khoá chống trùng);
+        nhà vận hành huỷ (`void`) kỳ `renewal` chưa trả thì thuê bao `past_due` không còn
+        kỳ để trả (kẹt tới huỷ) còn thuê bao `active` được lập lại kỳ ở lượt `run_renewals` kế — cần chốt "huỷ kỳ
+        gia hạn = miễn kỳ đó" hay "lập lại" (cần cột lý do huỷ để phân biệt với huỷ khi đổi gói); kỳ `renewal` còn mở
+        bỏ lại khi thuê bao chuyển `canceled` (vẫn nhắc và nhận tiền); kỳ huỷ trong `run_renewals` / `renew` (lập lại
+        theo giá mới) không huỷ lượt thu đang chờ (tiền về thì hoàn); `void_period` chạy cùng lúc `change` / `mark_paid` thì báo
+        nhầm `plans.renewal_already_paid` (thử lại thì qua); trả kỳ gia hạn trước rồi trả kỳ bù sau khi kỳ gia hạn đó
+        cũng đã hết (khoá lâu hơn một kỳ) thì `renew` cho khoảng đã qua rồi đòi kỳ mới — khác thứ tự ngược lại (cho cả
+        kỳ từ lúc trả); `renew` áp gói hẹn khi kỳ kế đã trả (`active` → `active`) không ghi event đổi gói; nâng A → B → A → B trong cùng một giây gộp lần B thứ hai (lợi cho khách); lượt cấp phát của khách tự đăng ký bỏ dở
+        không có job tự mở lại (chờ nhân sự `retry`); mốc kỳ ngày 29–31 trôi về 28 sau tháng 2 (`renew` cộng từ cuối kỳ
+        trước đã kẹp — cần lưu ngày mốc gốc). Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
 - [x] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi
@@ -272,8 +290,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G6 — Mọi trình độ dùng được (người mới, người code bằng AI)
 
-- [ ] Công cụ dòng lệnh độc lập (`autoxide new`, `autoxide check`, cài bằng `cargo install`): tạo và kiểm module không cần
-      tải mã nguồn core
+- [x] Công cụ dòng lệnh độc lập — xong: `cargo autoxide new` / `check` (`crates/cli`), chi tiết ở `docs/roadmap/done.md`
+- [ ] `cargo autoxide make <loại>` kiểu `artisan make:` (thêm thực thể / endpoint / migration vào module có sẵn),
+      `cargo autoxide doctor` (máy người viết module), `migrate-module` (sửa module sang hợp đồng mới); đăng
+      `autoxide-cli` lên crates.io (chủ dự án, `docs/RELEASING.md`)
 
 ### G7 — Chuẩn giao thức còn thiếu
 
@@ -393,7 +413,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
     - [ ] Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
   - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
-        bản dựng sẵn hay cache, một cách gọi `check-module`; đo lại cho G9 trên máy rảnh
+        bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
   - [ ] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt,
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`

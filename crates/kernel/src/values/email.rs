@@ -4,7 +4,14 @@
 //! The rules are sufficient rather than the full RFC 5322: enough to block junk text and to be sure mail can
 //! be delivered. Length is counted in BYTES like the mail sender (`lettre`) and RFC 5321: the whole address
 //! is at most [`MAX_LENGTH`] bytes, the part before `@` is 1-64 bytes, the domain has at least one dot, and
-//! each label is 1-63 bytes of letters, digits or `-` (not at the start or end of a label).
+//! each label is 1-63 bytes of letters, digits or `-` (not at the start or end of a label). A domain with letters
+//! outside ASCII (`ví-dụ.vn`) must be in the canonical IDNA form (UTS 46: lowercase, NFC, no fullwidth or
+//! compatibility letters), and its ASCII form (`xn--…`) must fit the same limits. The part before `@` has no
+//! whitespace, no control character, no invisible character (Unicode `Cf` and `Default_Ignorable_Code_Point`, such as
+//! U+202E, U+200D, variation selectors, Hangul fillers; private-use characters and U+FFFD too), no look-alike of `@`
+//! or `.`, and none of `<>()[]\\,;:"@`.
+//!
+//! This is the only email rule of the kernel: `#[validate(email)]` uses it too.
 
 use crate::error::FieldError;
 
@@ -31,18 +38,104 @@ pub fn is_valid(email: &str) -> bool {
         && !local.starts_with('.')
         && !local.ends_with('.')
         && !local.contains("..")
-        && local
-            .chars()
-            .all(|c| !c.is_whitespace() && !c.is_control() && !LOCAL_FORBIDDEN.contains(c));
+        && local.chars().all(|c| {
+            !c.is_whitespace() && !c.is_control() && !is_hidden(c) && !LOCAL_FORBIDDEN.contains(c)
+        });
+    local_ok && domain_ok(local.len(), domain)
+}
+
+// Tên miền ASCII: các nhãn chữ / số / `-`. Tên miền có chữ ngoài ASCII: phải đúng dạng chuẩn của IDNA (UTS 46) — đổi
+// sang ASCII rồi đổi lại ra đúng chuỗi cũ. Nhờ vậy chữ fullwidth (`ｅｘａｍｐｌｅ`), chữ toán học, `²`, `½`, dạng NFD,
+// ký tự vô hình đều bị từ chối thay vì thành một địa chỉ khác của cùng hộp thư; dạng ASCII (`xn--…`, thứ máy gửi thư
+// dùng) phải vừa giới hạn độ dài.
+fn domain_ok(local_len: usize, domain: &str) -> bool {
+    // Nhãn `xn--` là tên miền Unicode viết dạng ASCII: cũng kiểm như tên miền Unicode (punycode giải ra ký tự ẩn hay
+    // dạng không chuẩn thì bị từ chối).
+    let punycode = domain
+        .split('.')
+        .any(|label| label.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("xn--")));
+    if domain.is_ascii() && !punycode {
+        return ascii_domain(domain);
+    }
+    // IDNA vẫn nhận vài ký tự trông như ô trống (U+2800): chặn cùng tập với phần trước `@`.
+    if domain.chars().any(is_hidden) {
+        return false;
+    }
+    let Ok(ascii) = idna::domain_to_ascii_strict(domain) else { return false };
+    let (unicode, result) = idna::domain_to_unicode(&ascii);
+    // So không phân biệt hoa thường: chỗ gọi trên giá trị chưa chuẩn hoá vẫn nhận `Ví-Dụ.vn` như trước.
+    let lower = domain.to_lowercase();
+    let canonical = if punycode { ascii == lower } else { unicode == lower };
+    result.is_ok()
+        && !unicode.chars().any(is_hidden)
+        && canonical
+        && ascii_domain(&ascii)
+        // Giữ cả giới hạn cũ: mỗi nhãn dạng Unicode cũng tối đa 63 byte UTF-8 (module dựa vào nó; bên gửi thư có thể
+        // dùng dạng Unicode khi máy chủ nhận hỗ trợ SMTPUTF8).
+        && domain.split('.').all(|label| label.len() <= LABEL_MAX)
+        && local_len + 1 + ascii.len() <= MAX_LENGTH
+}
+
+fn ascii_domain(domain: &str) -> bool {
     let labels: Vec<&str> = domain.split('.').collect();
-    let domain_ok = labels.len() >= 2
+    labels.len() >= 2
         && labels.iter().all(|label| {
             (1..=LABEL_MAX).contains(&label.len())
                 && !label.starts_with('-')
                 && !label.ends_with('-')
-                && label.chars().all(|c| c.is_alphanumeric() || c == '-')
-        });
-    local_ok && domain_ok
+                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+}
+
+// Ký tự không thấy hay giả dạng trong phần trước `@`. Tự liệt kê thay vì thêm thư viện bảng Unicode: các nhóm này ít
+// và hiếm khi đổi (theo Unicode 16).
+// - Nhóm `Cf` và `Default_Ignorable_Code_Point`: không hiện ra nhưng đổi cách chữ được hiện hay so (đảo hướng chữ
+//   U+202E làm địa chỉ trông như địa chỉ khác, U+200D nối vô hình, bộ chọn biến thể, ký tự lấp Hangul).
+// - Vùng dùng riêng (private use), U+FFFD (ký tự thay thế), U+2800 (ô chữ nổi trống): hiện thành ô trống hay dấu hỏi.
+// - Ký tự trông như `@` hay `.` (`evil＠bank.com@attacker.com`).
+fn is_hidden(c: char) -> bool {
+    // Noncharacter (U+FDD0–FDEF, và hai điểm cuối mọi mặt phẳng: …FFFE, …FFFF).
+    (u32::from(c) & 0xFFFE) == 0xFFFE
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{0600}'..='\u{0605}'
+                | '\u{061C}'
+                | '\u{06DD}'
+                | '\u{070F}'
+                | '\u{0890}'..='\u{0891}'
+                | '\u{08E2}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{E000}'..='\u{F8FF}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFFD}'
+                | '\u{110BD}'
+                | '\u{110CD}'
+                | '\u{13430}'..='\u{1343F}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{FDD0}'..='\u{FDEF}'
+                | '\u{E0000}'..='\u{E0FFF}'
+                | '\u{F0000}'..='\u{10FFFF}'
+                // Trông như `@` và `.`.
+                | '\u{FF20}'
+                | '\u{FE6B}'
+                | '\u{FF0E}'
+                | '\u{FE52}'
+                | '\u{3002}'
+                | '\u{FF61}'
+                | '\u{2024}'
+        )
 }
 
 /// Error of field `field` when the email has the wrong shape (code `email`).
@@ -101,6 +194,110 @@ mod tests {
         ] {
             assert!(!is_valid(email), "{email:?}");
         }
+    }
+
+    // Ký tự định dạng vô hình (Cf) bị từ chối ở mọi vị trí của phần trước `@`; chữ có dấu, chữ của hệ chữ khác (kể cả
+    // chữ Ả Rập, nơi U+200C/U+200D hay dùng) không có ký tự Cf thì vẫn nhận.
+    #[test]
+    fn ky_tu_dinh_dang_bi_tu_choi() {
+        let format_chars = [
+            '\u{00AD}',
+            '\u{061C}',
+            '\u{180E}',
+            '\u{200B}',
+            '\u{200C}',
+            '\u{200D}',
+            '\u{200E}',
+            '\u{200F}',
+            '\u{202A}',
+            '\u{202E}',
+            '\u{2060}',
+            '\u{2066}',
+            '\u{2069}',
+            '\u{206F}',
+            '\u{FEFF}',
+            '\u{FFF9}',
+            '\u{110BD}',
+            '\u{1D173}',
+            '\u{E0001}',
+            '\u{E0041}',
+            '\u{E007F}',
+        ];
+        for c in format_chars {
+            for email in [
+                format!("{c}name@example.com"),
+                format!("na{c}me@example.com"),
+                format!("name{c}@example.com"),
+                format!("name@exa{c}mple.com"),
+            ] {
+                assert!(!is_valid(&email), "U+{:04X} in {email:?}", u32::from(c));
+            }
+        }
+        // Ngay sát biên của các khoảng: không phải Cf thì không bị chặn vì luật này.
+        for email in
+            ["nguyễn@example.com", "\u{0628}\u{0627}@example.com", "a\u{2070}b@example.com"]
+        {
+            let blocked = email.chars().any(is_hidden);
+            assert!(!blocked, "{email:?}");
+        }
+        assert!(is_valid("nguyễn@example.com"));
+        assert!(is_valid("\u{0628}\u{0627}@example.com"));
+    }
+
+    // Ký tự vô hình hay giả dạng ngoài nhóm Cf (kiểm độc lập tìm ra): bị từ chối ở phần trước `@` và ở tên miền.
+    #[test]
+    fn ky_tu_vo_hinh_va_gia_dang_bi_tu_choi() {
+        for c in [
+            '\u{034F}',
+            '\u{115F}',
+            '\u{3164}',
+            '\u{FFA0}',
+            '\u{17B4}',
+            '\u{180B}',
+            '\u{FE00}',
+            '\u{FE0F}',
+            '\u{E0100}',
+            '\u{2800}',
+            '\u{E000}',
+            '\u{FFFD}',
+            '\u{FF20}',
+            '\u{FE6B}',
+            '\u{FF0E}',
+            '\u{3002}',
+            '\u{2024}',
+        ] {
+            for email in [format!("na{c}me@example.com"), format!("name@exa{c}mple.com")] {
+                assert!(!is_valid(&email), "U+{:04X} in {email:?}", u32::from(c));
+            }
+        }
+        assert!(!is_valid("evil\u{FF20}bank.com@attacker.com"));
+        assert!(!is_valid("a\u{FDD0}b@example.com"));
+        assert!(!is_valid("a\u{FFFF}b@example.com"));
+    }
+
+    // Tên miền Unicode phải ở dạng chuẩn IDNA: dạng khác của cùng tên miền không thành địa chỉ khác.
+    #[test]
+    fn ten_mien_unicode_phai_o_dang_chuan() {
+        assert!(is_valid("name@ví-dụ.vn"));
+        assert!(is_valid("name@xn--v-d-0ua.vn"));
+        for email in [
+            "name@\u{FF45}xample.com",       // ｅ fullwidth
+            "name@\u{1D41E}xample.com",      // 𝐞 chữ toán học
+            "name@ex\u{00B2}mple.com",       // ²
+            "name@\u{00BD}.com",             // ½
+            "name@\u{2170}.com",             // ⅰ số La Mã
+            "name@vi\u{0301}-du\u{0323}.vn", // dạng NFD
+        ] {
+            assert!(!is_valid(email), "{email:?}");
+        }
+        // Nhãn `xn--` giải ra ký tự ẩn hay dạng không chuẩn: từ chối như dạng Unicode của nó.
+        assert!(!is_valid("a@xn--example-j06c.com"));
+        // Chỗ gọi trên giá trị chưa chuẩn hoá: tên miền Unicode chữ hoa vẫn nhận như trước.
+        assert!(is_valid("name@Ví-Dụ.vn"));
+        // Nhãn 63 byte UTF-8 nhưng dạng `xn--` dài hơn 63: máy gửi thư không gửi được.
+        assert!(!is_valid(&format!("a@{}ệ.com", "a".repeat(60))));
+        // Dạng `xn--` ngắn nhưng dạng Unicode quá 63 byte: vẫn từ chối như luật cũ.
+        assert!(!is_valid(&format!("a@{}.com", "é".repeat(32))));
     }
 
     #[test]

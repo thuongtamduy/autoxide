@@ -8,6 +8,7 @@ mod invoicing;
 mod lifecycle;
 mod pages;
 mod payments;
+mod proration;
 mod provisioning;
 mod signup;
 mod store;

@@ -940,7 +940,7 @@ Use the Rust version of that release (`rust-toolchain.toml`) or newer, and the s
 major versions of the vocabulary libraries (table below), or the compiler reports two
 copies of the same type.
 
-`cargo xtask check-module <dir>` (run from a checkout of this repository) applies the rules of
+`cargo autoxide check [<dir>]` (the `cargo autoxide` command, `crates/cli`; no checkout needed) applies the rules of
 `cargo xtask check` that read a module's source to a crate anywhere: the two public items, every
 route through `routes!`, no database access in handlers and tools, translated error codes,
 `tenant_id` on entities, queries filtered by tenant. What lives in the database — the table
@@ -961,7 +961,7 @@ Two kinds of libraries:
 | Kind | Libraries | A module… |
 | --- | --- | --- |
 | Vocabulary — part of the contract | `serde`, `serde_json` 1, `uuid` 1 (v7), `tokio` 1, `tracing` 0.1, `futures-core`, `bytes` 1 | declares them directly; they may appear in kernel signatures (no `tokio` type does) |
-| Behind a kernel layer — not part of the contract | `sea-orm`, `sea-query`, `sqlx` → `autoxide_kernel::db`, `migration`; `axum`, `axum-core`, `http`, `matchit`, `tower`, `utoipa`, `utoipa-axum`, `validator` → `autoxide_kernel::http` (`#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`, `Query`, `State`); `jiff` → `autoxide_kernel::time`; `async-trait` → `autoxide_kernel::async_trait` | does **not** declare them (`cargo xtask check` / `check-module`: rule `wrapped-libraries`); `tower` is allowed in `[dev-dependencies]` |
+| Behind a kernel layer — not part of the contract | `sea-orm`, `sea-query`, `sqlx` → `autoxide_kernel::db`, `migration`; `axum`, `axum-core`, `http`, `matchit`, `tower`, `utoipa`, `utoipa-axum`, `validator` → `autoxide_kernel::http` (`#[endpoint]`, `routes!`, `Schema`, `Params`, `Validate`, `Path`, `Query`, `State`); `jiff` → `autoxide_kernel::time`; `async-trait` → `autoxide_kernel::async_trait` | does **not** declare them (`cargo xtask check` / `cargo autoxide check`: rule `wrapped-libraries`); `tower` is allowed in `[dev-dependencies]` |
 
 Any other library (`reqwest`, `image`, `argon2`…) is the module's own business: it declares and
 upgrades it, and keeps its types out of its `api`. The list of wrapped libraries lives in one file,
