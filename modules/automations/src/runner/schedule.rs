@@ -127,31 +127,54 @@ impl Automations {
 
     /// Xoá nhật ký lần chạy đã xong quá hạn lưu của `database`.
     pub(crate) async fn prune(&self, database: &AllTenants<'_>) -> Result<(), Error> {
-        let before = now() - Duration::from_hours(24 * self.config.run_retention_days);
-        // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
-        // Mỗi bảng một transaction ngắn (như các câu DELETE riêng trước đây): không giữ khoá ghi (SQLite: cả
-        // database) suốt lượt dọn.
-        let transaction = database.begin_write().await?;
-        let deleted = transaction
-            .delete::<run::Model>()
-            .filter(run::Model::CREATED_AT.lt(before))
-            .filter(run::Model::STATUS.is_in([
-                SUCCEEDED.to_owned(),
-                FAILED.to_owned(),
-                SKIPPED.to_owned(),
-            ]))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        let transaction = database.begin_write().await?;
-        transaction
-            .delete::<run_key::Model>()
-            .filter(run_key::Model::CREATED_AT.lt(before))
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        self.prune_metrics(database).await?;
-        tracing::info!(runs = deleted, "old automation runs removed");
-        Ok(())
+        prune(self.config.run_retention_days, database).await
     }
+}
+
+/// Job dọn nhật ký khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với lúc
+/// bật, chỉ cần số ngày giữ — nhật ký lần chạy giữ dữ liệu event (có thể là dữ liệu cá nhân), không được giữ quá hạn
+/// chỉ vì module tắt.
+pub(crate) struct DormantPrune {
+    pub run_retention_days: i64,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantPrune {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        prune(
+            self.run_retention_days,
+            &job.all_tenants("old automation runs and figures (module turned off)"),
+        )
+        .await
+    }
+}
+
+/// Xoá nhật ký lần chạy đã xong quá `run_retention_days` ngày của `database`, cùng khoá chống chạy trùng và số liệu cũ.
+async fn prune(run_retention_days: i64, database: &AllTenants<'_>) -> Result<(), Error> {
+    let before = now() - Duration::from_hours(24 * run_retention_days);
+    // tenant-scope: việc nền quét mọi khách của database, chủ ý không lọc khách (dọn theo hạn lưu).
+    // Mỗi bảng một transaction ngắn (như các câu DELETE riêng trước đây): không giữ khoá ghi (SQLite: cả
+    // database) suốt lượt dọn.
+    let transaction = database.begin_write().await?;
+    let deleted = transaction
+        .delete::<run::Model>()
+        .filter(run::Model::CREATED_AT.lt(before))
+        .filter(run::Model::STATUS.is_in([
+            SUCCEEDED.to_owned(),
+            FAILED.to_owned(),
+            SKIPPED.to_owned(),
+        ]))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    let transaction = database.begin_write().await?;
+    transaction
+        .delete::<run_key::Model>()
+        .filter(run_key::Model::CREATED_AT.lt(before))
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    crate::metrics::record::prune_metrics(database).await?;
+    tracing::info!(runs = deleted, "old automation runs removed");
+    Ok(())
 }

@@ -90,3 +90,114 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
     .await
     .unwrap();
 }
+
+/// Module tắt vẫn dọn theo hạn (`DormantContext::retention_job`): worker chạy `comments.cleanup` theo lịch của nó ở
+/// database có bảng của `comments` — bình luận chờ duyệt quá hạn bị xoá, dấu vết IP quá hạn bị xoá khỏi bình luận
+/// còn lại, dù module không chạy (không ghi event: không ai giao event của module tắt).
+#[tokio::test]
+async fn module_tat_van_don_theo_han() {
+    use autoxide_kernel::db::TenantKey;
+    use autoxide_kernel::job::JobStatus;
+    use autoxide_kernel::time::Duration;
+
+    use crate::entity::{comment, target};
+
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .module(Stand("mail"))
+            .module_turned_off(crate::module())
+            // Database chưa từng có bảng của `comments`: worker bỏ qua nó, không lỗi.
+            .placement("spare")
+            .build()
+            .await
+            .unwrap();
+        let migrator = Modules::new(vec![Box::new(crate::module())]).unwrap().migrator().unwrap();
+        migrator.up(app.database()).await.unwrap();
+        let tenant = app.default_tenant();
+        let now = Timestamp::now();
+        let old = now - Duration::from_hours(24 * 2000);
+        let tenant_key = TenantKey::new(tenant.id());
+        let row = |status: &str, published: bool, fingerprint: bool, at: Timestamp| {
+            let id = Uuid::now_v7();
+            comment::Model {
+                id,
+                tenant_id: tenant_key,
+                target_type: "post".into(),
+                target_id: "p1".into(),
+                root_id: id,
+                parent_id: None,
+                reply_to_id: None,
+                depth: 0,
+                author_kind: "guest".into(),
+                user_id: None,
+                author_name: Some("Guest".into()),
+                author_email: None,
+                email_verified: false,
+                search_key: String::new(),
+                match_key: id.to_string(),
+                content_hash: id.to_string(),
+                body: "hello".into(),
+                format: "text".into(),
+                status: status.into(),
+                hold_reason: None,
+                edit_token_hash: None,
+                edited_at: None,
+                published_at: published.then_some(at),
+                ip_fingerprint: fingerprint.then(|| "fp".to_owned()),
+                locale: None,
+                badges: String::new(),
+                reply_count: 0,
+                report_count: 0,
+                reports_held_at: None,
+                restricted_status: None,
+                created_at: at,
+                updated_at: at,
+            }
+        };
+        let pending_old = row("pending", false, true, old);
+        let published_old = row("published", true, true, old);
+        let pending_new = row("pending", false, true, now);
+        let (pending_old_id, published_old_id, pending_new_id) =
+            (pending_old.id, published_old.id, pending_new.id);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .insert(target::Model {
+                tenant_id: tenant_key,
+                target_type: "post".into(),
+                target_id: "p1".into(),
+                uid: Some(Uuid::now_v7()),
+                state: "open".into(),
+                hidden: false,
+                closes_at: None,
+                published_count: 1,
+                pending_count: 2,
+                published_thread_count: 1,
+                pending_thread_count: 2,
+                created_at: old,
+                updated_at: old,
+            })
+            .exec()
+            .await
+            .unwrap();
+        for comment in [pending_old, published_old, pending_new] {
+            transaction.insert(comment).exec().await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+
+        let worker = app.modules().worker(1).unwrap();
+        worker.run_once().await.unwrap();
+        let done = worker.list("comments", JobStatus::Completed, 10).await.unwrap();
+        assert!(done.iter().any(|job| job.kind == "comments.cleanup"), "{done:?}");
+        assert!(worker.list("comments", JobStatus::Failed, 10).await.unwrap().is_empty());
+
+        let rows = tenant.db().read().find::<comment::Model>().all().await.unwrap();
+        // Chờ duyệt quá hạn bị xoá; bình luận đã từng hiện hay còn mới thì giữ.
+        assert!(rows.iter().all(|row| row.id != pending_old_id), "{rows:?}");
+        let published = rows.iter().find(|row| row.id == published_old_id).unwrap();
+        assert_eq!(published.ip_fingerprint, None, "an expired IP trace is cleared");
+        let fresh = rows.iter().find(|row| row.id == pending_new_id).unwrap();
+        assert_eq!(fresh.ip_fingerprint.as_deref(), Some("fp"));
+    })
+    .await
+    .unwrap();
+}

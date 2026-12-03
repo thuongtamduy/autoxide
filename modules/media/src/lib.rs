@@ -27,6 +27,7 @@ mod resource;
 mod service;
 mod summary;
 mod tools;
+mod trash;
 
 #[cfg(test)]
 mod tests;
@@ -198,7 +199,23 @@ impl Module for MediaModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(service::DormantPrivacy))?;
-        context.on_user_deleted(Arc::new(service::DormantPrivacy))
+        context.on_user_deleted(Arc::new(service::DormantPrivacy))?;
+        // Thùng rác quá hạn vẫn được xoá khi module tắt (ảnh có thể chụp người), theo lịch `media.purge_trash`, chỉ ở
+        // database có bảng của `media` (`trash.rs`).
+        if let Some(config) = &self.config {
+            context.retention_job(autoxide_kernel::job::JobRegistration::new(
+                PURGE_TRASH,
+                Arc::new(trash::DormantPurgeTrash {
+                    trash_days: config.trash_days,
+                    databases: context.tenancy(),
+                }),
+            ))?;
+        } else {
+            tracing::warn!(
+                "turned-off module `media` has no readable configuration: its trash clean-up does not run"
+            );
+        }
+        Ok(())
     }
 }
 

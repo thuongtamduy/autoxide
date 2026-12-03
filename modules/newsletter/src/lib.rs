@@ -234,7 +234,24 @@ impl Module for NewsletterModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::DormantPrivacy))?;
-        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))
+        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))?;
+        // Dọn theo hạn vẫn chạy khi module tắt (đăng ký chưa xác nhận quá hạn, người không còn đăng ký nào), theo
+        // lịch `newsletter.cleanup`, chỉ ở database có bảng của `newsletter` (`retention.rs`).
+        if let Some(config) = &self.config {
+            context.retention_job(JobRegistration::new(
+                retention::CLEANUP,
+                Arc::new(retention::DormantCleanup {
+                    config: config.clone(),
+                    databases: context.tenancy(),
+                    guard: context.api::<autoxide_kernel::antispam::SpamGuard>(),
+                }),
+            ))?;
+        } else {
+            tracing::warn!(
+                "turned-off module `newsletter` has no readable configuration: its retention clean-up does not run"
+            );
+        }
+        Ok(())
     }
 }
 

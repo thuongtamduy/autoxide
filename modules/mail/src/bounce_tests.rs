@@ -278,3 +278,54 @@ async fn loi_ben_gui_khong_vao_so_doi() {
         .unwrap();
     }
 }
+
+/// Module tắt vẫn dọn sổ thư bị dội theo hạn (`DormantContext::retention_job`): worker chạy `mail.bounces_cleanup` theo
+/// lịch của nó ở database có bảng của `mail` — dòng quá `AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS` bị xoá (địa chỉ email
+/// không được giữ chỉ vì module tắt), dòng mới giữ nguyên.
+#[tokio::test]
+async fn module_tat_van_don_so_doi_theo_han() {
+    use autoxide_kernel::job::JobStatus;
+    use autoxide_kernel::module::Modules;
+    use autoxide_kernel::time::{Duration, Timestamp};
+
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .module_turned_off(crate::module())
+            // Database chưa từng có bảng của `mail`: worker bỏ qua nó, không lỗi.
+            .placement("spare")
+            .build()
+            .await
+            .unwrap();
+        let migrator = Modules::new(vec![Box::new(crate::module())]).unwrap().migrator().unwrap();
+        migrator.up(app.database()).await.unwrap();
+        let tenant = app.default_tenant();
+        let service = bounces(5);
+        for (address, days) in [("old@example.com", 1000), ("new@example.com", 0)] {
+            let at = Timestamp::now() - Duration::from_hours(24 * days);
+            let transaction = tenant.db().begin_write().await.unwrap();
+            service.record_hard_at(&transaction, &tenant, address, "550 5.1.1", at).await.unwrap();
+            transaction.commit().await.unwrap();
+        }
+
+        let worker = app.modules().worker(1).unwrap();
+        worker.run_once().await.unwrap();
+        let done = worker.list("mail", JobStatus::Completed, 10).await.unwrap();
+        assert!(done.iter().any(|job| job.kind == "mail.bounces_cleanup"), "{done:?}");
+        assert!(worker.list("mail", JobStatus::Failed, 10).await.unwrap().is_empty());
+
+        use autoxide_kernel::db::Queries as _;
+        let left: Vec<String> = tenant
+            .db()
+            .read()
+            .find::<crate::bounces::entity::MailBounce>()
+            .all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.address)
+            .collect();
+        assert_eq!(left, vec!["new@example.com".to_owned()]);
+    })
+    .await
+    .unwrap();
+}

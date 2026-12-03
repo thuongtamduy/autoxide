@@ -462,21 +462,27 @@ impl Bounces {
 
     /// Xoá dòng quá thời hạn giữ của mọi khách trên database của `sweep`, tính từ lần dội và lần bỏ thư cuối.
     pub(crate) async fn cleanup(&self, sweep: AllTenants<'_>, at: Timestamp) -> Result<u64, Error> {
-        let cutoff = at - Duration::from_hours(24 * i64::from(self.retention_days));
-        let transaction = sweep.begin_write().await?;
-        let deleted = transaction
-            .delete::<Row>()
-            .filter(Row::LAST_AT.lt(cutoff))
-            .filter(
-                Cond::any()
-                    .with(Row::LAST_SKIPPED_AT.is_null())
-                    .with(Row::LAST_SKIPPED_AT.lt(Some(cutoff))),
-            )
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        Ok(deleted)
+        cleanup(self.retention_days, sweep, at).await
     }
+}
+
+/// Xoá dòng quá thời hạn giữ (`retention_days` ngày) của mọi khách trên database của `sweep`, tính từ lần dội và lần
+/// bỏ thư cuối. Dùng chung cho module bật ([`Cleanup`]) và tắt ([`DormantCleanup`]).
+async fn cleanup(retention_days: u32, sweep: AllTenants<'_>, at: Timestamp) -> Result<u64, Error> {
+    let cutoff = at - Duration::from_hours(24 * i64::from(retention_days));
+    let transaction = sweep.begin_write().await?;
+    let deleted = transaction
+        .delete::<Row>()
+        .filter(Row::LAST_AT.lt(cutoff))
+        .filter(
+            Cond::any()
+                .with(Row::LAST_SKIPPED_AT.is_null())
+                .with(Row::LAST_SKIPPED_AT.lt(Some(cutoff))),
+        )
+        .exec()
+        .await?;
+    transaction.commit().await?;
+    Ok(deleted)
 }
 
 /// Loại job dọn hằng ngày.
@@ -491,6 +497,23 @@ impl JobHandler for Cleanup {
         let sweep = job.all_tenants("mail bounce records past retention, every tenant");
         let deleted = self.0.cleanup(sweep, now()).await?;
         tracing::info!(deleted, "mail bounce records past their retention deleted");
+        Ok(())
+    }
+}
+
+/// Job dọn sổ dội khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với lúc
+/// bật, chỉ cần số ngày giữ — địa chỉ email của người nhận không được giữ quá hạn chỉ vì module tắt.
+pub(crate) struct DormantCleanup(pub u32);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantCleanup {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let sweep = job.all_tenants("mail bounce records past retention (module turned off)");
+        let deleted = cleanup(self.0, sweep, now()).await?;
+        tracing::info!(
+            deleted,
+            "mail bounce records past their retention deleted (module turned off)"
+        );
         Ok(())
     }
 }

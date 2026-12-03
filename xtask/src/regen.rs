@@ -4,6 +4,7 @@
 //! - `docs/openapi.json` ← `autoxide openapi`
 //! - `docs/mcp-tools.json` ← `autoxide mcp-manifest`
 //! - `docs/schema.graphql` ← `autoxide graphql-schema`
+//! - `docs/cli.json` ← `autoxide cli-manifest`
 //! - `.env.example` ← `autoxide config --env-example`
 //! - `docs/error-codes.md` ← mã nguồn (`error_catalog.rs`, không cần binary)
 //! - `crates/cli/src/template.bundle` ← `examples/external-module` + tên `modules/*` (khuôn nhúng của
@@ -11,7 +12,7 @@
 //! - `sdk/typescript/src/schema.ts`, `sdk/python/src/autoxide_sdk/{schema,operations}.py` ← `cargo xtask sdk` (đọc
 //!   `docs/openapi.json` vừa sinh, nên đứng sau nó)
 //!
-//! `--check`: chỉ so bốn file đầu (cần dựng binary `autoxide`, cùng bản dựng mà bước test sau đó dùng) và in ĐÚNG
+//! `--check`: chỉ so năm file đầu (cần dựng binary `autoxide`, cùng bản dựng mà bước test sau đó dùng) và in ĐÚNG
 //! lệnh phải chạy khi lệch, không ghi gì. SDK đã có `cargo xtask sdk --check` riêng, rẻ hơn.
 //!
 //! Binary chạy CÔ LẬP: thư mục tạm rỗng làm thư mục hiện tại và môi trường trống. Lý do: `autoxide` đọc `.env` ở thư
@@ -30,6 +31,7 @@ const OUTPUTS: &[(&str, &[&str])] = &[
     ("docs/openapi.json", &["openapi"]),
     ("docs/mcp-tools.json", &["mcp-manifest"]),
     ("docs/schema.graphql", &["graphql-schema"]),
+    ("docs/cli.json", &["cli-manifest"]),
     (".env.example", &["config", "--env-example"]),
 ];
 
@@ -41,7 +43,7 @@ pub fn stale_message(file: &str) -> String {
     format!("[generated-file] {file}: out of date — run `{FIX_COMMAND}` and commit the result")
 }
 
-/// Sinh (hay so) bốn file từ binary `autoxide`. Trả danh sách file lệch (rỗng: khớp hết); không `check` thì đã ghi.
+/// Sinh (hay so) năm file từ binary `autoxide`. Trả danh sách file lệch (rỗng: khớp hết); không `check` thì đã ghi.
 pub fn outputs(root: &Path, check: bool) -> Result<Vec<&'static str>, String> {
     let binary = build_binary(root)?;
     let sandbox = Sandbox::new()?;

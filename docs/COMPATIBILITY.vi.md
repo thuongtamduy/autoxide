@@ -99,9 +99,44 @@ mới, và event cũ vẫn được phát tới bản major kế tiếp.
 
 ### Dòng lệnh
 
-Các lệnh và tuỳ chọn `autoxide` có trong tài liệu, mã thoát của chúng và đầu ra của tuỳ chọn `--json`
-theo luật như cấu hình: thêm ở bản minor, bỏ hay đổi chỉ ở bản major. Chữ in ra cho người đọc có thể
-đổi.
+Hợp đồng là `docs/cli.json`, do `autoxide cli-manifest` in ra và sinh từ chính khai báo của các lệnh:
+mọi lệnh và lệnh con, mọi tuỳ chọn và tham số vị trí (tên, dạng ngắn, bí danh, vị trí, có bắt buộc hay
+nhận giá trị không, các giá trị nhận được, giá trị mặc định, biến môi trường nó đọc) và các mã thoát cùng
+ý nghĩa. Đầu ra của tuỳ chọn `--json` cũng thuộc hợp đồng.
+
+- Lệnh, tuỳ chọn và mã thoát theo luật như cấu hình: thêm ở bản minor, bỏ hay đổi chỉ ở bản major. Tuỳ
+  chọn đổi tên giữ tên cũ làm bí danh.
+- Bản minor không bao giờ thêm tham số bắt buộc vào lệnh đã có, không đổi giá trị mặc định, vị trí tham
+  số, hay việc một tuỳ chọn có nhận giá trị không, và không thôi nhận một giá trị.
+- Mã thoát: `0` (thành công), `1` (hỏng lúc chạy), `2` (cấu hình sai hay gõ sai dòng lệnh), thêm `3`
+  cho `upgrade` (xong trừ vài database của khách) và `64` cho `task` (sai tên lệnh hay tham số). Mã thoát
+  giữ nguyên nghĩa.
+- Lệnh và tuỳ chọn ẩn, chữ của `--help` và mọi chữ in ra cho người đọc có thể đổi.
+- `cargo xtask api-diff` so `docs/cli.json` với bản phát hành trước như với HTTP API: trước 1.0 chỉ báo
+  phá vỡ; từ 1.0 phá vỡ làm gate đỏ.
+
+### File sao lưu và file xuất dữ liệu
+
+File Autoxide ghi ra cho bạn giữ: thư mục sao lưu của `autoxide backup` (và job sao lưu định kỳ) và file
+xuất dữ liệu của một khách (`exports/<id>.jsonl`, tải qua `/api/v1/tenant/exports`).
+
+- **Mỗi file ghi số phiên bản định dạng của nó.** Bản sao lưu có `"format": N` trong `backup.json`; file
+  xuất bắt đầu bằng dòng đầu `{"format": "autoxide-tenant-export", "version": N, "tenant_id": …,
+  "created_at": …}`.
+- **Bản mới đọc được mọi file cũ.** Bản 1.x nào cũng khôi phục được bản sao lưu do mọi bản 1.y trước nó
+  làm (khôi phục đưa dữ liệu lên bằng migration, như khi nâng cấp). Gặp bản sao lưu có số định dạng mới
+  hơn số nó biết thì dừng trước khi chạm database đích và nêu bản đã ghi nó.
+- Số định dạng chỉ tăng khi bộ đọc đang có không đọc được file nữa. Thêm trường vào `backup.json` hay dòng
+  đầu của file xuất không đổi số; bộ đọc bỏ qua trường nó không biết.
+- **Bố cục** là hợp đồng: `backup.json`, `database.sqlite` và `files/` trong bản sao lưu; dòng đầu và mỗi
+  dòng một `{"table": …, "row": {…}}` trong file xuất (id là chuỗi UUID, thời điểm RFC 3339, ngày
+  `YYYY-MM-DD`, byte base64). **Bảng và cột** bên trong thì không: chúng theo luật ở
+  [Database và migration](#database-và-migration).
+- Test giữ lời hứa này: một bản sao lưu mẫu nhỏ và một file xuất mẫu của mỗi định dạng nằm trong repo
+  (`crates/app/fixtures/`, `crates/kernel/fixtures/`), không bao giờ sửa sau khi phát hành, và mọi bản phát
+  hành phải đọc được chúng.
+- Bản sao lưu chỉ khôi phục được bằng đúng bản đã làm ra nó hay bản mới hơn; quay về bản cũ hơn đi qua
+  `autoxide rollback`, không qua bản sao lưu cũ.
 
 ### Rust API cho module
 
@@ -215,7 +250,7 @@ Những thứ sau có thể đổi ở bất kỳ bản nào, kể cả bản pa
 - Dòng log: định dạng, câu và trường. Tên và nhãn của số đo (metric) được ghi trong changelog khi đổi
   nhưng không bị đóng băng.
 - Chữ cho người đọc: `message` của lỗi, bản dịch, mô tả trong OpenAPI và MCP, đầu ra CLI không có
-  `--json`.
+  `--json`, chữ của `--help`.
 - Bảng, cột và index của database (xem trên), thứ tự phần tử ở chỗ API không hứa thứ tự, và số đo
   hiệu năng.
 

@@ -105,3 +105,94 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
     .await
     .unwrap();
 }
+
+/// Module tắt vẫn dọn thùng rác theo hạn (`DormantContext::retention_job`): worker chạy `media.purge_trash` theo
+/// lịch của nó ở database có bảng của `media` — item nằm trong thùng rác quá `AUTOXIDE_MEDIA_TRASH_DAYS` bị xoá cả
+/// dòng lẫn nội dung dù module không chạy; item mới vào thùng rác giữ nguyên.
+#[tokio::test]
+async fn module_tat_van_don_thung_rac_theo_han() {
+    use std::sync::Arc;
+
+    use autoxide_kernel::job::JobStatus;
+    use autoxide_kernel::storage::{Storage, TenantStorage};
+    use autoxide_kernel::time::Duration;
+
+    use crate::entity::item::{Model as Item, storage_key};
+
+    TestDatabase::run(async |test| {
+        let storage: Arc<dyn Storage> = Arc::new(autoxide_testkit::MemoryStorage::default());
+        let app = TestApp::builder(test)
+            .module(Stand("ai"))
+            .module(Stand("files"))
+            .provide::<dyn Storage>(storage.clone())
+            .module_turned_off(crate::module())
+            // Database chưa từng có bảng của `media`: worker bỏ qua nó, không lỗi.
+            .placement("spare")
+            .build()
+            .await
+            .unwrap();
+        let migrator = Modules::new(vec![Box::new(crate::module())]).unwrap().migrator().unwrap();
+        migrator.up(app.database()).await.unwrap();
+        let tenant = app.default_tenant();
+        let now = Timestamp::now();
+        let item = |name: &str, trashed_at: Timestamp| Item {
+            id: Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            folder_id: crate::entity::ROOT,
+            name: name.into(),
+            name_key: name.into(),
+            content_type: "image/png".into(),
+            size: 3,
+            sha256: name.into(),
+            width: None,
+            height: None,
+            alt: String::new(),
+            title: String::new(),
+            caption: String::new(),
+            decorative: false,
+            alt_ai_assisted: false,
+            visibility: "private".into(),
+            version_id: Uuid::now_v7(),
+            uploaded_by: None,
+            org_id: Some(tenant.id().as_uuid()),
+            created_at: trashed_at,
+            updated_at: trashed_at,
+            trashed_at: Some(trashed_at),
+        };
+        let expired = item("old.png", now - Duration::from_hours(24 * 400));
+        let fresh = item("new.png", now);
+        let store = TenantStorage::new(storage.clone(), &tenant);
+        for row in [&expired, &fresh] {
+            let body = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"png"))]);
+            store.put(&storage_key(row.id, row.version_id), Box::pin(body)).await.unwrap();
+        }
+        let (expired_key, fresh_key) = (expired.storage_key(), fresh.storage_key());
+        let fresh_id = fresh.id;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(expired).exec().await.unwrap();
+        transaction.insert(fresh).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+
+        let worker = app.modules().worker(1).unwrap();
+        worker.run_once().await.unwrap();
+        let done = worker.list("media", JobStatus::Completed, 10).await.unwrap();
+        assert!(done.iter().any(|job| job.kind == "media.purge_trash"), "{done:?}");
+        assert!(worker.list("media", JobStatus::Failed, 10).await.unwrap().is_empty());
+
+        let left: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<Item>()
+            .all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        assert_eq!(left, vec![fresh_id]);
+        assert!(store.get(&expired_key).await.unwrap().is_none(), "the expired content is deleted");
+        assert!(store.get(&fresh_key).await.unwrap().is_some());
+    })
+    .await
+    .unwrap();
+}

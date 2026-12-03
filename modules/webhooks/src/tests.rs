@@ -1026,3 +1026,86 @@ fn than_cu_duoc_them_co_sandbox() {
     let current = r#"{"data":{},"sandbox":false,"timestamp":"t","type":"x"}"#;
     assert_eq!(crate::delivery::with_sandbox_flag(current, true), current);
 }
+
+/// Module tắt vẫn dọn lịch sử gửi theo hạn (`DormantContext::retention_job`): worker chạy `webhooks.cleanup` theo lịch
+/// của nó ở database có bảng của `webhooks` — lần gửi đã xong quá `KEEP_DELIVERIES_DAYS` bị xoá (thân event có thể
+/// chứa dữ liệu cá nhân), lần gửi còn chờ hay còn mới giữ nguyên.
+#[tokio::test]
+async fn module_tat_van_don_lich_su_gui_theo_han() {
+    use autoxide_kernel::job::JobStatus;
+    use autoxide_kernel::module::Modules;
+
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .module_turned_off(crate::module())
+            // Database chưa từng có bảng của `webhooks`: worker bỏ qua nó, không lỗi.
+            .placement("spare")
+            .build()
+            .await
+            .unwrap();
+        let migrator = Modules::new(vec![Box::new(crate::module())]).unwrap().migrator().unwrap();
+        migrator.up(app.database()).await.unwrap();
+        let tenant = app.default_tenant();
+        let now = Timestamp::now();
+        let long_ago = now - Duration::from_hours(24 * 400);
+        let endpoint = EndpointRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            url: "https://hooks.example.com/in".into(),
+            description: String::new(),
+            secret: "sealed:v1:x".into(),
+            events: "[]".into(),
+            disabled_at: None,
+            created_at: now,
+            updated_at: now,
+        };
+        let delivery = |status: &str, at: Timestamp| DeliveryRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            endpoint_id: endpoint.id,
+            event_id: Uuid::now_v7(),
+            event_name: "orders.order_placed".into(),
+            body: "{}".into(),
+            status: status.into(),
+            attempts: 1,
+            response_status: Some(200),
+            last_error: None,
+            created_at: at,
+            last_attempt_at: Some(at),
+            delivered_at: Some(at),
+        };
+        let old_done = delivery("delivered", long_ago);
+        let old_pending = delivery("pending", long_ago);
+        let recent = delivery("delivered", now);
+        let keep: Vec<Uuid> = vec![old_pending.id, recent.id];
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(endpoint.clone()).exec().await.unwrap();
+        for row in [old_done, old_pending, recent] {
+            transaction.insert(row).exec().await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+
+        let worker = app.modules().worker(1).unwrap();
+        worker.run_once().await.unwrap();
+        let done = worker.list("webhooks", JobStatus::Completed, 10).await.unwrap();
+        assert!(done.iter().any(|job| job.kind == "webhooks.cleanup"), "{done:?}");
+        assert!(worker.list("webhooks", JobStatus::Failed, 10).await.unwrap().is_empty());
+
+        let mut left: Vec<Uuid> = tenant
+            .db()
+            .read()
+            .find::<DeliveryRow>()
+            .all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.id)
+            .collect();
+        let mut keep = keep;
+        left.sort();
+        keep.sort();
+        assert_eq!(left, keep);
+    })
+    .await
+    .unwrap();
+}
