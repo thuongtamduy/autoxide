@@ -3,7 +3,9 @@
 pub mod ai;
 pub mod backup;
 mod backup_checks;
+mod backup_format;
 pub(crate) mod backup_placements;
+pub mod cli_manifest;
 pub mod config;
 pub mod copy;
 pub mod demo;
@@ -47,6 +49,41 @@ pub fn report_invalid_configuration(errors: &ConfigErrors) -> ExitCode {
 
 /// Mã thoát khi lệnh hỏng lúc chạy (không kết nối được database, migration lỗi…).
 pub const EXIT_FAILURE: u8 = 1;
+
+/// Một mã thoát của CLI, ghi vào `docs/cli.json` (hợp đồng: script dựa vào nó).
+pub struct ExitCodeInfo {
+    pub code: u8,
+    /// Ý nghĩa, tiếng Anh (cho người viết script).
+    pub meaning: &'static str,
+    /// Lệnh dùng mã này; rỗng: mọi lệnh.
+    pub commands: &'static [&'static str],
+}
+
+/// Mọi mã thoát chương trình dùng. Thêm mã mới thì thêm vào đây (`cargo xtask regen` ghi lại `docs/cli.json`); mã đã
+/// phát hành không đổi nghĩa.
+pub const EXIT_CODES: [ExitCodeInfo; 5] = [
+    ExitCodeInfo { code: 0, meaning: "the command succeeded", commands: &[] },
+    ExitCodeInfo {
+        code: EXIT_FAILURE,
+        meaning: "the command failed while running (database unreachable, a check failed, the server is not healthy…)",
+        commands: &[],
+    },
+    ExitCodeInfo {
+        code: EXIT_INVALID_CONFIGURATION,
+        meaning: "the configuration is invalid, or the command line is wrong (unknown command or option, missing value)",
+        commands: &[],
+    },
+    ExitCodeInfo {
+        code: upgrade::EXIT_PARTIAL,
+        meaning: "the main database was upgraded but some tenant databases were not; run the command again",
+        commands: &["upgrade"],
+    },
+    ExitCodeInfo {
+        code: task::EXIT_USAGE,
+        meaning: "the task or one of its arguments is wrong",
+        commands: &["task"],
+    },
+];
 
 /// In lỗi lúc chạy ra stderr và trả mã thoát tương ứng.
 pub fn report_failure(error: &str) -> ExitCode {
