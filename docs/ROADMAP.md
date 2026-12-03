@@ -354,7 +354,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [ ] Sửa tài liệu cài đặt theo gói đã đăng: README `sdk/typescript`, `sdk/python` (còn ghi chưa có trên npm/PyPI),
         README / GETTING-STARTED / writing-a-module / `examples/external-module` (đang cài bằng URL / git tag),
         `crates/cli/src/scaffold.rs` (nguồn core theo crates.io); `ci.yml` còn trỏ mục cũ "Đăng lên crates.io"
-  - [ ] Bản đầu có đăng gói nên là bản chính thức (npm gắn `latest` cho bản đầu tiên kể cả rc)
+  - [ ] Đăng gói lần đầu ở bản 1.0 (chủ dự án): công tắc biến repo `PUBLISH_PACKAGES` (mặc định tắt). ~1 tuần trước
+        1.0 điều phối nhắc chủ dự án: gửi email help@crates.io xin nâng giới hạn crate mới (thư mẫu đã soạn 03/12),
+        kiểm token npm / crates.io, đặt `PUBLISH_PACKAGES=true`
 
 - [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
