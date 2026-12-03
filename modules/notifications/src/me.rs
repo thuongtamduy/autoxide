@@ -1,4 +1,4 @@
-//! Phần của chính người dùng: hộp thư trong ứng dụng, tuỳ chọn nhận, đăng ký web push, token thiết bị.
+//! Phần của chính người dùng: tuỳ chọn nhận, đăng ký web push, token thiết bị (hộp thư ở `inbox`).
 //! Chỉ cần đăng nhập; mỗi người chỉ thấy và sửa phần của mình.
 
 use autoxide_kernel::access::Principal;
@@ -12,16 +12,9 @@ use uuid::Uuid;
 
 use crate::api::{Category, Channel};
 use crate::delivery::{DEVICE_TOKEN_PURPOSE, PUSH_AUTH_PURPOSE};
-use crate::entity::{DeviceToken, Inbox, Preference, PushSubscription};
+use crate::entity::{DeviceToken, Preference, PushSubscription};
 use crate::events;
 use crate::service::{NotificationsService, now};
-
-pub(crate) fn inbox_not_found() -> Error {
-    Error::not_found(
-        "notifications.inbox_not_found",
-        "There is no such notification in your inbox.",
-    )
-}
 
 pub(crate) fn preference_locked() -> Error {
     Error::new(
@@ -84,83 +77,6 @@ fn base64url(text: &str, min: usize, max: usize) -> bool {
 }
 
 impl NotificationsService {
-    // ---- Hộp thư ---------------------------------------------------------------------------------
-
-    pub(crate) async fn inbox(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        unread_only: bool,
-        page: &PageRequest,
-    ) -> Result<Page<Inbox>, Error> {
-        let db = tenant.db();
-        let read = db.read();
-        let mut select = read.find::<Inbox>().filter(Inbox::USER_ID.eq(principal.user_id()));
-        if unread_only {
-            select = select.filter(Inbox::READ_AT.is_null());
-        }
-        select.page(Inbox::ID, page).await
-    }
-
-    pub(crate) async fn unread_count(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-    ) -> Result<u64, Error> {
-        let count = tenant
-            .db()
-            .read()
-            .find::<Inbox>()
-            .filter(Inbox::USER_ID.eq(principal.user_id()))
-            .filter(Inbox::READ_AT.is_null())
-            .count()
-            .await?;
-        Ok(u64::try_from(count).unwrap_or_default())
-    }
-
-    /// Đánh dấu đã đọc (gọi lại vô hại); trả dòng sau khi đổi.
-    pub(crate) async fn mark_read(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        id: Uuid,
-    ) -> Result<Inbox, Error> {
-        let transaction = tenant.db().begin_write().await?;
-        transaction
-            .update::<Inbox>()
-            .set(Inbox::READ_AT, Some(now()))
-            .filter(Inbox::ID.eq(id))
-            .filter(Inbox::USER_ID.eq(principal.user_id()))
-            .filter(Inbox::READ_AT.is_null())
-            .exec()
-            .await?;
-        let row = transaction
-            .find::<Inbox>()
-            .filter(Inbox::ID.eq(id))
-            .filter(Inbox::USER_ID.eq(principal.user_id()))
-            .one()
-            .await?;
-        transaction.commit().await?;
-        row.ok_or_else(inbox_not_found)
-    }
-
-    pub(crate) async fn mark_all_read(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-    ) -> Result<u64, Error> {
-        let transaction = tenant.db().begin_write().await?;
-        let changed = transaction
-            .update::<Inbox>()
-            .set(Inbox::READ_AT, Some(now()))
-            .filter(Inbox::USER_ID.eq(principal.user_id()))
-            .filter(Inbox::READ_AT.is_null())
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        Ok(changed)
-    }
-
     // ---- Tuỳ chọn nhận ---------------------------------------------------------------------------
 
     pub(crate) async fn my_preferences(

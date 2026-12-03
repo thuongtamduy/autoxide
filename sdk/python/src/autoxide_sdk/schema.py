@@ -16754,6 +16754,12 @@ class NotificationInboxItem(TypedDict):
 
     created_at: str
 
+    #: `true`: you marked it done; it left the main inbox and is deleted 90 days later unless saved.
+    done: bool
+
+    #: When you marked it done.
+    done_at: NotRequired[str | None]
+
     id: str
 
     kind: str
@@ -16763,7 +16769,25 @@ class NotificationInboxItem(TypedDict):
     #: When you read it; `null`: unread.
     read_at: NotRequired[str | None]
 
+    #: Why you received it: `security`, `activity` (something you did or asked for), `assigned`, `mentioned`,
+    #: `subscribed`, `role` (because of your role) or `manual` (sent by hand).
+    reason: str
+
+    #: `true`: you saved it; it is kept until you unsave it.
+    saved: bool
+
     title: str
+
+
+class NotificationInboxItemUpdate(TypedDict):
+    """New state of one of your notifications (send at least one field)."""
+
+    #: `true`: done (also marks it read; it leaves the main inbox and is deleted 90 days later unless
+    #: saved). `false`: back to the main inbox.
+    done: NotRequired[bool | None]
+
+    #: `true`: keep it until you unsave it. `false`: unsave.
+    saved: NotRequired[bool | None]
 
 
 class NotificationKindInfo(TypedDict):
@@ -16837,6 +16861,9 @@ class NotificationMessage(TypedDict):
     not_before: NotRequired[str | None]
 
     provider_reference: NotRequired[str | None]
+
+    #: Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`).
+    reason: str
 
     sent_at: NotRequired[str | None]
 
