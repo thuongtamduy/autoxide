@@ -18,7 +18,7 @@ async fn as_user(
     uri: &str,
     body: Option<Value>,
 ) -> Value {
-    let method = Method::from_name(&method).unwrap();
+    let method = Method::from_name(method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/invoices{uri}")).token(token);
     if let Some(body) = body {
         request = request.json(body);

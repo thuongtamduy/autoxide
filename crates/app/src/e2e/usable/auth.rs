@@ -28,7 +28,7 @@ async fn token_mailed(app: &TestApp, mail_dir: &std::path::Path, to: &str) -> St
 }
 
 async fn scim(app: &TestApp, method: &str, path: &str, token: &str, body: Value) -> Value {
-    let method = autoxide_testkit::http::Method::from_name(&method).unwrap();
+    let method = autoxide_testkit::http::Method::from_name(method).unwrap();
     let answer = app
         .request(method, &format!("/api/v1/auth/scim/v2{path}"))
         .token(token)
