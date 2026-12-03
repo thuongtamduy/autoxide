@@ -136,15 +136,6 @@ impl CommentsService {
     ) -> Result<Cleaned, Error> {
         self.sweep().cleanup(databases, database, all, now).await
     }
-
-    /// Dọn MỘT bình luận hết hạn; xem [`Sweep::expire`].
-    pub(crate) async fn expire(
-        &self,
-        tenant: &TenantContext,
-        row: &comment::Model,
-    ) -> Result<Option<Expired>, Error> {
-        self.sweep().expire(tenant, row).await
-    }
 }
 
 impl Sweep<'_> {
