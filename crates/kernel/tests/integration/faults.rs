@@ -201,9 +201,23 @@ async fn write_note(
 ) -> Result<(), Error> {
     let tenant = TenantContext::default_on(server.database.clone());
     let event = NoteCreated { index, padding: "x".repeat(padding) };
-    server.outbox.record(transaction, &tenant, Actor::system(), None, &event).await?;
+    server
+        .outbox
+        .record(
+            &autoxide_kernel::db::executor_for_tests(transaction),
+            &tenant,
+            Actor::system(),
+            None,
+            &event,
+        )
+        .await?;
     JobQueue::new("notes")
-        .enqueue(transaction, &tenant, &IndexNote { index }, EnqueueOptions::default())
+        .enqueue(
+            &autoxide_kernel::db::executor_for_tests(transaction),
+            &tenant,
+            &IndexNote { index },
+            EnqueueOptions::default(),
+        )
         .await?;
     Ok(())
 }

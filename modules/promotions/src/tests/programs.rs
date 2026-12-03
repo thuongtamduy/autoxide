@@ -558,7 +558,7 @@ async fn nhac_khi_flash_sale_bat_dau_gui_mot_lan_kem_dong_y_rieng() {
         for _ in 0..2 {
             autoxide_kernel::job::JobQueue::new("promotions")
                 .enqueue_database(
-                    setup.app.database().write(),
+                    &autoxide_kernel::db::executor_for_tests(setup.app.database().write()),
                     &SendRemindersNow {},
                     autoxide_kernel::job::EnqueueOptions::default(),
                 )

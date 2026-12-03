@@ -245,7 +245,10 @@ impl SummaryState {
                 continue;
             }
             if self.entitlements.module_enabled(tenant.id(), module).await?
-                && principal.require_at(read, &metric.permission(), target).await.is_ok()
+                && principal
+                    .require_at(&crate::db::Raw::of(read), &metric.permission(), target)
+                    .await
+                    .is_ok()
             {
                 allowed.push(metric);
             }

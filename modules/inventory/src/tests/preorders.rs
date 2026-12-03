@@ -124,7 +124,7 @@ async fn shop_allocate_again(app: &TestApp, org: OrgId, variant: Uuid) {
     let level_id: Uuid = found["id"].as_str().unwrap().parse().unwrap();
     JobQueue::new("inventory")
         .enqueue(
-            app.database().write(),
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
             &app.default_tenant(),
             &AllocatePreorders { level_id },
             EnqueueOptions::default(),

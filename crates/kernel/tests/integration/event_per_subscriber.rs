@@ -145,7 +145,7 @@ async fn record(setup: &Setup, title: &str) {
     setup
         .outbox
         .record(
-            &transaction,
+            &autoxide_kernel::db::executor_for_tests(&transaction),
             &TenantContext::default_on(setup.database.clone()),
             Actor::system(),
             None,

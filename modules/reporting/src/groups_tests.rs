@@ -79,9 +79,15 @@ async fn fixture(test: &TestDatabase) -> Fixture {
     let parent = app.tenant("parent").await.unwrap();
     let shop_a = app.tenant("shop-a").await.unwrap();
     let write = parent.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, parent.id()).await.unwrap();
-    OrgTree::insert(&write, parent.id(), north, root, 8).await.unwrap();
-    OrgTree::insert(&write, parent.id(), south, root, 8).await.unwrap();
+    let root = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), parent.id())
+        .await
+        .unwrap();
+    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), parent.id(), north, root, 8)
+        .await
+        .unwrap();
+    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), parent.id(), south, root, 8)
+        .await
+        .unwrap();
     write.commit().await.unwrap();
     let vnd = |minor| Money::new(minor, Currency::VND);
     sales.sell(&parent, Some(north), vnd(100)).await;

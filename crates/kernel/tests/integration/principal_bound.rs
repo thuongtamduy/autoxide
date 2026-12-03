@@ -34,10 +34,30 @@ async fn gioi_han_giu_ca_pham_vi() {
         let root = root_of(DEFAULT_TENANT);
         let (a, a1, b) = (org(), org(), org());
         let write = app.database().begin_write().await.unwrap();
-        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, a1, a, 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            a,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, a1, a, 8)
+            .await
+            .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            b,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
         let user = Uuid::now_v7();
         let g = |permission: &Permission, org, scope| {

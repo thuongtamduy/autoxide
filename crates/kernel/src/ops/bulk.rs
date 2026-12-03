@@ -342,11 +342,16 @@ async fn run_bulk_action(
     let transaction = tenant.database().begin_write().await?;
     let id = state
         .jobs
-        .enqueue(&transaction, &tenant, &job, EnqueueOptions::default().max_attempts(3))
+        .enqueue(
+            &crate::db::Raw::of(&transaction),
+            &tenant,
+            &job,
+            EnqueueOptions::default().max_attempts(3),
+        )
         .await?
         .ok_or_else(|| Error::internal("the bulk job was not queued"))?;
     runs::track(
-        &transaction,
+        &crate::db::Raw::of(&transaction),
         &tenant,
         crate::builtin::NAME,
         id,
@@ -454,12 +459,14 @@ impl JobHandler for BulkRunner {
             items.push(item);
             if done % 20 == 19 {
                 let done = u64::try_from(done + 1).unwrap_or(u64::MAX);
-                runs::progress(tenant.database().write(), job.id, done, total).await?;
+                runs::progress(&crate::db::Raw::of(tenant.database().write()), job.id, done, total)
+                    .await?;
             }
         }
-        runs::progress(tenant.database().write(), job.id, total, total).await?;
+        runs::progress(&crate::db::Raw::of(tenant.database().write()), job.id, total, total)
+            .await?;
         runs::set_result(
-            tenant.database().write(),
+            &crate::db::Raw::of(tenant.database().write()),
             job.id,
             &serde_json::json!({ "ok": ok, "skipped": skipped, "failed": failed, "items": items }),
         )

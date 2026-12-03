@@ -422,7 +422,7 @@ async fn gia_tam_thoi_het_han_storefront_ve_gia_cu() {
         tokio::time::sleep(left + std::time::Duration::from_millis(500)).await;
         let queue = autoxide_kernel::job::JobQueue::new("catalog");
         queue
-            .enqueue_database(app.database().write(), &Tick, Default::default())
+            .enqueue_database(&autoxide_kernel::db::executor_for_tests(app.database().write()), &Tick, Default::default())
             .await
             .unwrap();
         drain(&app).await;

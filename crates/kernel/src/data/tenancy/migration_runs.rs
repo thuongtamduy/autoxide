@@ -379,7 +379,11 @@ impl MigrationRuns {
         let options =
             EnqueueOptions { max_attempts: Some(RUN_ATTEMPTS), ..EnqueueOptions::default() };
         self.jobs
-            .enqueue_database(&transaction, &MigratePlacements { run_id: row.id }, options)
+            .enqueue_database(
+                &crate::db::Raw::of(&transaction),
+                &MigratePlacements { run_id: row.id },
+                options,
+            )
             .await?;
         transaction.commit().await?;
         tracing::info!(run_id = %row.id, placement = ?row.placement, "placement migration run requested");

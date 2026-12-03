@@ -296,11 +296,27 @@ async fn worker_chia_luot_cong_bang() {
         let transaction = setup.control.begin_write().await.unwrap();
         for index in 0..1000 {
             let job = Send { to: format!("a-{index}") };
-            queue.enqueue(&transaction, &a, &job, EnqueueOptions::default()).await.unwrap();
+            queue
+                .enqueue(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &a,
+                    &job,
+                    EnqueueOptions::default(),
+                )
+                .await
+                .unwrap();
         }
         transaction.commit().await.unwrap();
         let job = Send { to: "b".to_owned() };
-        queue.enqueue(setup.control.write(), &b, &job, EnqueueOptions::default()).await.unwrap();
+        queue
+            .enqueue(
+                &autoxide_kernel::db::executor_for_tests(setup.control.write()),
+                &b,
+                &job,
+                EnqueueOptions::default(),
+            )
+            .await
+            .unwrap();
 
         let worker = setup.modules.worker(4).unwrap();
         // 4 job của `reports` và job lịch `kernel.verify_domains` (chế độ `multi`, database chính).
@@ -326,9 +342,32 @@ async fn job_trung_unique_key_khac_khach_deu_chay() {
         let unique = || EnqueueOptions::default().unique_key("daily");
         let write = setup.control.write();
         let job = |to: &str| Send { to: to.to_owned() };
-        assert!(queue.enqueue(write, &a, &job("a"), unique()).await.unwrap().is_some());
-        assert!(queue.enqueue(write, &b, &job("b"), unique()).await.unwrap().is_some());
-        assert!(queue.enqueue(write, &a, &job("again"), unique()).await.unwrap().is_none());
+        assert!(
+            queue
+                .enqueue(&autoxide_kernel::db::executor_for_tests(write), &a, &job("a"), unique())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            queue
+                .enqueue(&autoxide_kernel::db::executor_for_tests(write), &b, &job("b"), unique())
+                .await
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            queue
+                .enqueue(
+                    &autoxide_kernel::db::executor_for_tests(write),
+                    &a,
+                    &job("again"),
+                    unique()
+                )
+                .await
+                .unwrap()
+                .is_none()
+        );
 
         let worker = setup.modules.worker(4).unwrap();
         assert_eq!(worker.run_once().await.unwrap(), 2 + KERNEL_JOBS);
@@ -384,13 +423,31 @@ async fn dispatcher_giao_event_tren_moi_database() {
         for (tenant, title) in [(&platform, "on main"), (&far, "on p1")] {
             let transaction = tenant.database().begin_write().await.unwrap();
             let event = Made { title: title.to_owned() };
-            setup.outbox.record(&transaction, tenant, Actor::system(), None, &event).await.unwrap();
+            setup
+                .outbox
+                .record(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    tenant,
+                    Actor::system(),
+                    None,
+                    &event,
+                )
+                .await
+                .unwrap();
             transaction.commit().await.unwrap();
         }
         // Job của khách trên placement riêng chạy trên database của placement đó.
         let job = Send { to: "far".to_owned() };
         let queue = JobQueue::new("reports");
-        queue.enqueue(far.database().write(), &far, &job, EnqueueOptions::default()).await.unwrap();
+        queue
+            .enqueue(
+                &autoxide_kernel::db::executor_for_tests(far.database().write()),
+                &far,
+                &job,
+                EnqueueOptions::default(),
+            )
+            .await
+            .unwrap();
 
         let dispatcher = setup.modules.dispatcher().unwrap();
         assert_eq!(dispatcher.run_once().await.unwrap(), 2);

@@ -91,7 +91,11 @@ impl Job for RemindNow {
 
 async fn remind_now(app: &TestApp) {
     JobQueue::new("bookings")
-        .enqueue_database(app.database().write(), &RemindNow {}, EnqueueOptions::default())
+        .enqueue_database(
+            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            &RemindNow {},
+            EnqueueOptions::default(),
+        )
         .await
         .unwrap();
     drain(app).await;

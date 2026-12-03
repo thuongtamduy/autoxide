@@ -969,9 +969,22 @@ mod tests {
             let services = services(test).await;
             let tenant = &services.tenant;
             let write = services.database.begin_write().await.unwrap();
-            let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+            let root = OrgTree::insert_root(
+                &autoxide_kernel::db::executor_for_tests(&write),
+                DEFAULT_TENANT,
+            )
+            .await
+            .unwrap();
             let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
-            OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+            OrgTree::insert(
+                &autoxide_kernel::db::executor_for_tests(&write),
+                DEFAULT_TENANT,
+                branch,
+                root,
+                8,
+            )
+            .await
+            .unwrap();
             write.commit().await.unwrap();
             let scoped = |name: &str, grants: &[(&str, Scope)]| RoleInput {
                 denies: Vec::new(),

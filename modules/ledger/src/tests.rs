@@ -46,9 +46,16 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         .await
         .unwrap();
     let write = app.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, x, root, 8).await.unwrap();
-    OrgTree::insert(&write, DEFAULT_TENANT, y, root, 8).await.unwrap();
+    let root =
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+            .await
+            .unwrap();
+    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, x, root, 8)
+        .await
+        .unwrap();
+    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, y, root, 8)
+        .await
+        .unwrap();
     write.commit().await.unwrap();
     (app, Tree { x, y })
 }

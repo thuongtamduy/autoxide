@@ -262,19 +262,40 @@ async fn luat_cheo_theo_cay_tren_duong_cua_module_giu_kho() {
         assert!(system.has_rules(LIMIT.key()) && !system.has_rules("rulez.other"));
         let stored = vec![StoredOrgSetting::new(root, CAP.key(), json!(6))];
         let tx = setup.database.begin_write().await.unwrap();
-        system.lock(&tx, tenant).await.unwrap();
+        system.lock(&autoxide_kernel::db::executor_for_tests(&tx), tenant).await.unwrap();
         // Trần 6 tại gốc: mức 7 bị chặn, mức 6 được; bỏ mức (về mặc định 5) được.
         let error = system
-            .check_org_change(&tx, tenant, root, LIMIT.key(), Some(&json!(7)), stored.clone())
+            .check_org_change(
+                &autoxide_kernel::db::executor_for_tests(&tx),
+                tenant,
+                root,
+                LIMIT.key(),
+                Some(&json!(7)),
+                stored.clone(),
+            )
             .await
             .unwrap_err();
         assert_eq!(error.code(), "validation_failed");
         system
-            .check_org_change(&tx, tenant, root, LIMIT.key(), Some(&json!(6)), stored.clone())
+            .check_org_change(
+                &autoxide_kernel::db::executor_for_tests(&tx),
+                tenant,
+                root,
+                LIMIT.key(),
+                Some(&json!(6)),
+                stored.clone(),
+            )
             .await
             .unwrap();
         system
-            .check_org_change(&tx, tenant, root, LIMIT.key(), None, stored.clone())
+            .check_org_change(
+                &autoxide_kernel::db::executor_for_tests(&tx),
+                tenant,
+                root,
+                LIMIT.key(),
+                None,
+                stored.clone(),
+            )
             .await
             .unwrap();
         // Hạ trần dưới mức đang đặt: bị chặn.
@@ -284,7 +305,14 @@ async fn luat_cheo_theo_cay_tren_duong_cua_module_giu_kho() {
         ];
         assert!(
             system
-                .check_org_change(&tx, tenant, root, CAP.key(), Some(&json!(4)), with_limit)
+                .check_org_change(
+                    &autoxide_kernel::db::executor_for_tests(&tx),
+                    tenant,
+                    root,
+                    CAP.key(),
+                    Some(&json!(4)),
+                    with_limit
+                )
                 .await
                 .is_err()
         );

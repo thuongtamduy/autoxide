@@ -134,7 +134,7 @@ async fn record(setup: &Setup, title: &str) {
     setup
         .outbox
         .record(
-            &transaction,
+            &autoxide_kernel::db::executor_for_tests(&transaction),
             &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
             actor,
             Some(format!("notes.note:{title}")),
@@ -158,7 +158,7 @@ async fn event_chi_ton_tai_khi_transaction_commit_roi_duoc_giao_mot_lan() {
         setup
             .outbox
             .record(
-                &transaction,
+                &autoxide_kernel::db::executor_for_tests(&transaction),
                 &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
                 Actor::system(),
                 None,
@@ -198,7 +198,7 @@ async fn nguoi_la_khac_he_thong() {
             setup
                 .outbox
                 .record(
-                    &transaction,
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
                     &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
                     actor,
                     None,
@@ -383,7 +383,13 @@ async fn khai_sai_thi_bao_ro() {
         }
         let error = setup
             .outbox
-            .record(setup.database.write(), &tenant, Actor::system(), None, &Foreign)
+            .record(
+                &autoxide_kernel::db::executor_for_tests(setup.database.write()),
+                &tenant,
+                Actor::system(),
+                None,
+                &Foreign,
+            )
             .await;
         assert_eq!(error.unwrap_err().code(), "internal_error");
     })
@@ -497,7 +503,7 @@ async fn subscription_optional_khong_loi_khoi_dong() {
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         outbox
             .record(
-                database.write(),
+                &autoxide_kernel::db::executor_for_tests(database.write()),
                 &tenant,
                 Actor::system(),
                 None,

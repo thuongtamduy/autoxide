@@ -260,13 +260,14 @@ impl<A: Access> Tx<A> {
 // Trường thứ hai: khách của handle (`None` cho control-plane, mọi khách và kết nối cũ) — mọi câu chạy qua đây được
 // chốt chặn lúc chạy kiểm trước (`super::guard`).
 // Trường thứ ba: handle của `ControlPlane::tenant` — chốt lúc chạy từ chối bảng cấp khách không phải control-plane.
+#[derive(Clone, Copy)]
 pub struct Connection<'a>(Inner<'a>, Option<Uuid>, bool);
 
 #[derive(Clone, Copy)]
 enum Inner<'a> {
     Read(&'a DatabaseConnection),
     Write(&'a DatabaseTransaction),
-    // Kết nối của đường cũ (`Database::read()`, `begin_write()`…) đi qua `Executor` trong lúc chuyển.
+    // Kết nối thô của chính kernel (`Raw`): không gắn khách, nên chốt chặn khách không áp.
     Legacy(&'a (dyn RawConnection + 'a)),
     // `Latest`: kết nối thấy mọi commit; `true` = mỗi câu bọc transaction READ ONLY (kết nối không tự cấm ghi).
     Latest(&'a DatabaseConnection, bool),
@@ -533,6 +534,16 @@ pub fn all_tenants_for_tests(database: &Database) -> AllTenants<'_> {
     AllTenants { database }
 }
 
+/// Only for tests: a raw SeaORM connection or transaction of `Database` (`read()`, `begin_write()`…) as an
+/// [`Executor`], for a test that mixes hand-written SQL with a kernel function on the same transaction. No tenant, no
+/// tenant guard (like [`all_tenants_for_tests`]). Turned on by `autoxide-testkit` (feature `testing`); never in an
+/// application, where only the handles of `db` are `Executor`.
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub fn executor_for_tests<C: ConnectionTrait>(connection: &C) -> impl Executor + '_ {
+    Raw::of(connection)
+}
+
 /// Only for tests: the control-plane handle module `module` gets at start, for a test that builds a service by
 /// hand. Turned on by `autoxide-testkit` (feature `testing`); never in an application.
 #[cfg(feature = "testing")]
@@ -555,28 +566,16 @@ where
 /// by tenant themselves: through `Executor`, a handle only runs the kernel's own statements. Pass a write
 /// transaction to a function that writes; a read handle refuses writes when the statement runs.
 ///
-/// Until every module has moved to `db`, the connections of the old path (`Database::read()`,
-/// `Database::begin_write()`) are accepted too; that part is not in the contract and goes away before 1.0.
+/// Sealed: only the handles of `db` are `Executor`; another crate cannot implement it, and a raw database
+/// connection is not one.
 pub trait Executor: sealed_executor::Sealed + Sync {
     #[doc(hidden)]
     fn executor(&self) -> Connection<'_>;
 }
 
 mod sealed_executor {
-    // Niêm phong một nửa: module ngoài không cài thẳng `Executor` được, nhưng impl chung dưới đây cho mọi kiểu có
-    // `ConnectionTrait` — crate ngoài tự cài `ConnectionTrait` cho kiểu của mình vẫn thành `Executor`. Thành niêm
-    // phong thật khi gỡ impl chung.
+    // Niêm phong: chỉ handle của `db` (cài ở cuối file) là `Executor`; crate ngoài không cài được.
     pub trait Sealed {}
-    impl<C: sea_orm::ConnectionTrait> Sealed for C {}
-}
-
-// Kết nối SeaORM thô (`Database::read()`, `begin_write()`) là `Executor`: chỉ còn mã của kernel và test dùng (module
-// không khai SeaORM). Handle của `db` có `impl Executor` riêng ở cuối file — không cài `ConnectionTrait` cho handle,
-// nên hai impl không chồng nhau. Impl chung gỡ khi `Database` thôi trả kết nối SeaORM.
-impl<C: ConnectionTrait> Executor for C {
-    fn executor(&self) -> Connection<'_> {
-        Connection(Inner::Legacy(self), None, false)
-    }
 }
 
 // Phần gọi được qua `dyn` của `ConnectionTrait` (trait đó có hàm generic nên không dùng `dyn` trực tiếp được).
@@ -605,6 +604,26 @@ impl<C: ConnectionTrait> RawConnection for C {
     }
     async fn raw_query_all(&self, statement: Statement) -> Result<Vec<QueryResult>, DbErr> {
         ConnectionTrait::query_all_raw(self, statement).await
+    }
+}
+
+/// A raw connection of the kernel (`Database::read()`, `begin_write()`…) as an [`Executor`], for the kernel's own
+/// code that mixes SeaORM statements with a kernel function taking an `Executor` on the same transaction. No tenant:
+/// the tenant guard does not apply, as on a raw connection. Kernel-only: outside the kernel only the handles of `db`
+/// are `Executor`.
+pub(crate) struct Raw<'a>(&'a (dyn RawConnection + 'a));
+
+impl<'a> Raw<'a> {
+    pub(crate) fn of<C: ConnectionTrait>(connection: &'a C) -> Self {
+        Raw(connection)
+    }
+}
+
+impl sealed_executor::Sealed for Raw<'_> {}
+
+impl Executor for Raw<'_> {
+    fn executor(&self) -> Connection<'_> {
+        Connection(Inner::Legacy(self.0), None, false)
     }
 }
 
@@ -698,6 +717,16 @@ impl ConnectionTrait for Via<'_> {
 
 // Handle của `db` là `Executor`: hàm kernel tự dựng câu và tự lọc khách nhận handle của module (gắn vào transaction
 // của module). Không cài `ConnectionTrait` (trait của SeaORM) cho handle: module không chạy câu SeaORM tự dựng trên đó.
+// `Via` (kết nối của một `Executor` khi kernel cần `ConnectionTrait`) vẫn là `Executor` với đúng khách và chốt chặn
+// của handle gốc: hàm kernel gọi hàm kernel khác trên cùng transaction.
+impl sealed_executor::Sealed for Via<'_> {}
+
+impl Executor for Via<'_> {
+    fn executor(&self) -> Connection<'_> {
+        self.0
+    }
+}
+
 impl<A: Access> sealed_executor::Sealed for Read<'_, A> {}
 impl<A: Access> sealed_executor::Sealed for Tx<A> {}
 

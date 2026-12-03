@@ -896,7 +896,10 @@ pub(crate) struct DeadlinesJob(pub Arc<ComplianceService>);
 #[autoxide_kernel::async_trait]
 impl JobHandler for DeadlinesJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        self.0.guard.purge_nonces(job.database.write(), "compliance").await?;
+        // Nonce của token form không gắn một khách: dọn trên handle quét mọi khách, trong một transaction ngắn.
+        let sweep = job.all_tenants("expired form nonces").begin_write().await?;
+        self.0.guard.purge_nonces(&sweep, "compliance").await?;
+        sweep.commit().await?;
         self.0.remind_cases(&job.all_tenants("cases past a deadline")).await.map(|_| ())
     }
 }

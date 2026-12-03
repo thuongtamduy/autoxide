@@ -350,7 +350,7 @@ async fn create_record_note(
     state
         .outbox
         .record(
-            &transaction,
+            &crate::db::Raw::of(&transaction),
             &tenant,
             Actor::from(&principal),
             Some(format!("{kind}:{id}")),

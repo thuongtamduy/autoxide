@@ -240,11 +240,22 @@ async fn create_note(server: &Server, index: usize) {
     let transaction = server.database.begin_write().await.unwrap();
     server
         .outbox
-        .record(&transaction, &tenant, Actor::system(), None, &NoteCreated { index })
+        .record(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &tenant,
+            Actor::system(),
+            None,
+            &NoteCreated { index },
+        )
         .await
         .unwrap();
     JobQueue::new("notes")
-        .enqueue(&transaction, &tenant, &IndexNote { index }, EnqueueOptions::default())
+        .enqueue(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &tenant,
+            &IndexNote { index },
+            EnqueueOptions::default(),
+        )
         .await
         .unwrap();
     transaction.commit().await.unwrap();

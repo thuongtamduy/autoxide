@@ -101,7 +101,12 @@ async fn setup(test: &TestDatabase) -> (Database, Modules, Outbox) {
 async fn enqueue(database: &Database, options: EnqueueOptions) {
     let tenant = TenantContext::default_on(database.clone());
     JobQueue::new("reports")
-        .enqueue(database.write(), &tenant, &SendReport, options)
+        .enqueue(
+            &autoxide_kernel::db::executor_for_tests(database.write()),
+            &tenant,
+            &SendReport,
+            options,
+        )
         .await
         .unwrap();
 }
@@ -179,7 +184,16 @@ async fn ton_dong_dem_event_chua_giao() {
         for _ in 0..2 {
             let transaction = database.begin_write().await.unwrap();
             let tenant = TenantContext::default_on(database.clone());
-            outbox.record(&transaction, &tenant, Actor::system(), None, &ReportSent).await.unwrap();
+            outbox
+                .record(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &tenant,
+                    Actor::system(),
+                    None,
+                    &ReportSent,
+                )
+                .await
+                .unwrap();
             transaction.commit().await.unwrap();
         }
         execute(

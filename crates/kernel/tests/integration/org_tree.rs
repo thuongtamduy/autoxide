@@ -59,7 +59,14 @@ async fn add(
     parent: OrgId,
 ) -> Result<(), autoxide_kernel::error::Error> {
     let transaction = database.begin_write().await?;
-    OrgTree::insert(&transaction, DEFAULT_TENANT, id, parent, MAX_DEPTH).await?;
+    OrgTree::insert(
+        &autoxide_kernel::db::executor_for_tests(&transaction),
+        DEFAULT_TENANT,
+        id,
+        parent,
+        MAX_DEPTH,
+    )
+    .await?;
     transaction.commit().await?;
     Ok(())
 }
@@ -70,7 +77,14 @@ async fn relocate(
     parent: OrgId,
 ) -> Result<(), autoxide_kernel::error::Error> {
     let transaction = database.begin_write().await?;
-    OrgTree::move_subtree(&transaction, DEFAULT_TENANT, id, parent, MAX_DEPTH).await?;
+    OrgTree::move_subtree(
+        &autoxide_kernel::db::executor_for_tests(&transaction),
+        DEFAULT_TENANT,
+        id,
+        parent,
+        MAX_DEPTH,
+    )
+    .await?;
     transaction.commit().await?;
     Ok(())
 }
@@ -79,9 +93,19 @@ async fn tree(test: &TestDatabase) -> (TestApp, Tree) {
     let app = TestApp::builder(test).build().await.unwrap();
     let database = app.database().clone();
     let transaction = database.begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&transaction, DEFAULT_TENANT).await.unwrap();
+    let root = OrgTree::insert_root(
+        &autoxide_kernel::db::executor_for_tests(&transaction),
+        DEFAULT_TENANT,
+    )
+    .await
+    .unwrap();
     assert_eq!(
-        OrgTree::insert_root(&transaction, DEFAULT_TENANT).await.unwrap(),
+        OrgTree::insert_root(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT
+        )
+        .await
+        .unwrap(),
         root,
         "chạy lại được"
     );
@@ -215,34 +239,94 @@ async fn do_sau_quyet_dinh_dieu_kien_loc() {
         // Kiểm một bản ghi: cùng nghĩa.
         let read = database.read();
         let at = |org: OrgId, owner: Uuid| OrgTarget::new(org, Some(owner));
-        assert!(own.require_at(read, &READ, at(tree.b, ann)).await.is_ok(), "own: của mình");
-        assert_eq!(
-            own.require_at(read, &READ, at(tree.a, bob)).await.unwrap_err().code(),
-            "org_out_of_scope"
-        );
-        assert!(unit.require_at(read, &READ, at(tree.a, bob)).await.is_ok());
-        assert_eq!(
-            unit.require_at(read, &READ, at(tree.a1, bob)).await.unwrap_err().code(),
-            "org_out_of_scope"
-        );
-        assert!(subtree.require_at(read, &READ, at(tree.a1, bob)).await.is_ok());
-        assert_eq!(
-            subtree.require_at(read, &READ, at(tree.b, cat)).await.unwrap_err().code(),
-            "org_out_of_scope"
+        assert!(
+            own.require_at(&autoxide_kernel::db::executor_for_tests(read), &READ, at(tree.b, ann))
+                .await
+                .is_ok(),
+            "own: của mình"
         );
         assert_eq!(
-            subtree.require_at(read, &READ, at(tree.root, ann)).await.unwrap_err().code(),
+            own.require_at(&autoxide_kernel::db::executor_for_tests(read), &READ, at(tree.a, bob))
+                .await
+                .unwrap_err()
+                .code(),
+            "org_out_of_scope"
+        );
+        assert!(
+            unit.require_at(&autoxide_kernel::db::executor_for_tests(read), &READ, at(tree.a, bob))
+                .await
+                .is_ok()
+        );
+        assert_eq!(
+            unit.require_at(
+                &autoxide_kernel::db::executor_for_tests(read),
+                &READ,
+                at(tree.a1, bob)
+            )
+            .await
+            .unwrap_err()
+            .code(),
+            "org_out_of_scope"
+        );
+        assert!(
+            subtree
+                .require_at(&autoxide_kernel::db::executor_for_tests(read), &READ, at(tree.a1, bob))
+                .await
+                .is_ok()
+        );
+        assert_eq!(
+            subtree
+                .require_at(&autoxide_kernel::db::executor_for_tests(read), &READ, at(tree.b, cat))
+                .await
+                .unwrap_err()
+                .code(),
+            "org_out_of_scope"
+        );
+        assert_eq!(
+            subtree
+                .require_at(
+                    &autoxide_kernel::db::executor_for_tests(read),
+                    &READ,
+                    at(tree.root, ann)
+                )
+                .await
+                .unwrap_err()
+                .code(),
             "org_out_of_scope",
             "không lên cha"
         );
-        assert!(tenant.require_at(read, &READ, at(tree.b, cat)).await.is_ok());
+        assert!(
+            tenant
+                .require_at(&autoxide_kernel::db::executor_for_tests(read), &READ, at(tree.b, cat))
+                .await
+                .is_ok()
+        );
         assert_eq!(
-            none.require_at(read, &READ, at(tree.a, ann)).await.unwrap_err().code(),
+            none.require_at(&autoxide_kernel::db::executor_for_tests(read), &READ, at(tree.a, ann))
+                .await
+                .unwrap_err()
+                .code(),
             "permission_denied"
         );
         // Bản ghi không có người sở hữu: `own` hiểu như `unit`.
-        assert!(own.require_at(read, &READ, OrgTarget::new(tree.a, None)).await.is_ok());
-        assert!(own.require_at(read, &READ, OrgTarget::new(tree.b, None)).await.is_err());
+        assert!(
+            own.require_at(
+                &autoxide_kernel::db::executor_for_tests(read),
+                &READ,
+                OrgTarget::new(tree.a, None)
+            )
+            .await
+            .is_ok()
+        );
+        assert!(
+            own.require_at(
+                &autoxide_kernel::db::executor_for_tests(read),
+                &READ,
+                OrgTarget::new(tree.b, None)
+            )
+            .await
+            .is_err()
+        );
     })
     .await
     .unwrap();
@@ -265,9 +349,24 @@ async fn hang_rao_api_key_cat_quyen() {
             "admin qua key gắn A chỉ thấy nhánh A"
         );
         let read = tree.database.read();
-        assert!(key.require_at(read, &READ, OrgTarget::new(tree.a1, None)).await.is_ok());
+        assert!(
+            key.require_at(
+                &autoxide_kernel::db::executor_for_tests(read),
+                &READ,
+                OrgTarget::new(tree.a1, None)
+            )
+            .await
+            .is_ok()
+        );
         assert_eq!(
-            key.require_at(read, &READ, OrgTarget::new(tree.b, None)).await.unwrap_err().code(),
+            key.require_at(
+                &autoxide_kernel::db::executor_for_tests(read),
+                &READ,
+                OrgTarget::new(tree.b, None)
+            )
+            .await
+            .unwrap_err()
+            .code(),
             "org_out_of_scope"
         );
         // Key gắn gốc: không rào.
@@ -290,7 +389,16 @@ async fn permission_khong_scoped_co_hieu_luc_toan_khach() {
         let principal = member(ann, &SETTINGS, tree.a1, Scope::Unit);
         assert_eq!(principal.grants(&SETTINGS), vec![Grant::new(tree.root, Scope::Tenant)]);
         let read = tree.database.read();
-        assert!(principal.require_at(read, &SETTINGS, OrgTarget::new(tree.b, None)).await.is_ok());
+        assert!(
+            principal
+                .require_at(
+                    &autoxide_kernel::db::executor_for_tests(read),
+                    &SETTINGS,
+                    OrgTarget::new(tree.b, None)
+                )
+                .await
+                .is_ok()
+        );
         let condition = principal.scope_condition(&SETTINGS, record::Column::OrgId, None).unwrap();
         assert!(condition.is_empty(), "không giới hạn");
         // Permission scoped thì giữ đúng nút.
@@ -308,26 +416,70 @@ async fn nut_bi_khoa_thi_ca_nhanh_khong_ghi_duoc() {
         let (_app, tree) = tree(test).await;
         let admin = Principal::with_all_permissions(Uuid::now_v7());
         let transaction = tree.database.begin_write().await.unwrap();
-        OrgTree::set_writable(&transaction, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        OrgTree::set_writable(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            tree.a,
+            false,
+        )
+        .await
+        .unwrap();
         transaction.commit().await.unwrap();
 
         let transaction = tree.database.begin_write().await.unwrap();
         for frozen in [tree.a, tree.a1] {
             let error = admin
-                .require_write_at(&transaction, &READ, OrgTarget::new(frozen, None))
+                .require_write_at(
+                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &READ,
+                    OrgTarget::new(frozen, None),
+                )
                 .await
                 .unwrap_err();
             assert_eq!(error.code(), "org_frozen", "kể cả admin");
         }
-        admin.require_write_at(&transaction, &READ, OrgTarget::new(tree.b, None)).await.unwrap();
-        admin.require_write_at(&transaction, &READ, OrgTarget::new(tree.root, None)).await.unwrap();
+        admin
+            .require_write_at(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &READ,
+                OrgTarget::new(tree.b, None),
+            )
+            .await
+            .unwrap();
+        admin
+            .require_write_at(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &READ,
+                OrgTarget::new(tree.root, None),
+            )
+            .await
+            .unwrap();
         // Nút không có trong cây (khách chưa dựng cây cho bản ghi này) coi như ghi được.
-        OrgTree::ensure_writable(&transaction, DEFAULT_TENANT, org()).await.unwrap();
+        OrgTree::ensure_writable(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            org(),
+        )
+        .await
+        .unwrap();
         transaction.commit().await.unwrap();
 
         let transaction = tree.database.begin_write().await.unwrap();
-        OrgTree::set_writable(&transaction, DEFAULT_TENANT, tree.a, true).await.unwrap();
-        OrgTree::ensure_writable(&transaction, DEFAULT_TENANT, tree.a1).await.unwrap();
+        OrgTree::set_writable(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            tree.a,
+            true,
+        )
+        .await
+        .unwrap();
+        OrgTree::ensure_writable(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            tree.a1,
+        )
+        .await
+        .unwrap();
         transaction.commit().await.unwrap();
     })
     .await
@@ -352,13 +504,23 @@ async fn khong_tao_duoc_vong() {
         assert_eq!(add(&tree.database, org(), org()).await.unwrap_err().code(), "org_not_found");
         // Dời hợp lệ: A (kèm A1) xuống dưới B.
         relocate(&tree.database, tree.a, tree.b).await.unwrap();
-        let lineage =
-            OrgTree::ancestors(tree.database.read(), DEFAULT_TENANT, tree.a1).await.unwrap();
+        let lineage = OrgTree::ancestors(
+            &autoxide_kernel::db::executor_for_tests(tree.database.read()),
+            DEFAULT_TENANT,
+            tree.a1,
+        )
+        .await
+        .unwrap();
         assert_eq!(lineage, vec![tree.a1, tree.a, tree.b, tree.root]);
         assert!(
-            OrgTree::is_within(tree.database.read(), DEFAULT_TENANT, tree.a1, &[tree.b])
-                .await
-                .unwrap()
+            OrgTree::is_within(
+                &autoxide_kernel::db::executor_for_tests(tree.database.read()),
+                DEFAULT_TENANT,
+                tree.a1,
+                &[tree.b]
+            )
+            .await
+            .unwrap()
         );
     })
     .await
@@ -388,8 +550,13 @@ async fn vuot_do_sau_bi_tu_choi() {
             );
         }
         relocate(&tree.database, tree.a1, tree.b).await.unwrap();
-        let deepest =
-            OrgTree::ancestors(tree.database.read(), DEFAULT_TENANT, parent).await.unwrap();
+        let deepest = OrgTree::ancestors(
+            &autoxide_kernel::db::executor_for_tests(tree.database.read()),
+            DEFAULT_TENANT,
+            parent,
+        )
+        .await
+        .unwrap();
         assert_eq!(deepest.len(), usize::from(MAX_DEPTH) + 1);
         let leaf = org();
         assert_eq!(
@@ -461,8 +628,13 @@ async fn doi_nhanh_cap_nhat_bang_to_tien() {
         assert!(moved > 50 && refused > 0, "moved {moved}, refused {refused}");
         // Bảng tổ tiên khớp với cây tính lại từ `parent_id`, từng nút.
         for id in nodes.iter().copied().chain([tree.root]) {
-            let stored =
-                OrgTree::ancestors(tree.database.read(), DEFAULT_TENANT, id).await.unwrap();
+            let stored = OrgTree::ancestors(
+                &autoxide_kernel::db::executor_for_tests(tree.database.read()),
+                DEFAULT_TENANT,
+                id,
+            )
+            .await
+            .unwrap();
             assert_eq!(stored, chain(&parents, id), "tổ tiên của {id:?}");
             assert!(stored.len() <= usize::from(MAX_DEPTH) + 1);
         }
@@ -486,8 +658,20 @@ async fn doi_nut_cheo_nhau_dong_thoi_khong_tao_vong() {
                 .filter_map(|result| result.as_ref().err().map(|error| error.code()))
                 .collect();
             assert_eq!(codes, ["org_cycle"], "đúng một bên thành công: {first:?} {second:?}");
-            let lx = OrgTree::ancestors(tree.database.read(), DEFAULT_TENANT, x).await.unwrap();
-            let ly = OrgTree::ancestors(tree.database.read(), DEFAULT_TENANT, y).await.unwrap();
+            let lx = OrgTree::ancestors(
+                &autoxide_kernel::db::executor_for_tests(tree.database.read()),
+                DEFAULT_TENANT,
+                x,
+            )
+            .await
+            .unwrap();
+            let ly = OrgTree::ancestors(
+                &autoxide_kernel::db::executor_for_tests(tree.database.read()),
+                DEFAULT_TENANT,
+                y,
+            )
+            .await
+            .unwrap();
             assert_eq!(lx.last(), Some(&tree.root));
             assert_eq!(ly.last(), Some(&tree.root));
             assert!(lx.len() == 3 || ly.len() == 3, "một nút nằm dưới nút kia: {lx:?} {ly:?}");
@@ -516,7 +700,13 @@ async fn khoa_nut_va_ghi_du_lieu_dong_thoi() {
                     // Lần ghi bắt đầu SAU khi lệnh khoá đã commit thì phải bị từ chối.
                     let after_lock = locked.load(Ordering::SeqCst);
                     let Ok(transaction) = database.begin_write().await else { continue };
-                    let allowed = admin.require_write_at(&transaction, &READ, target).await;
+                    let allowed = admin
+                        .require_write_at(
+                            &autoxide_kernel::db::executor_for_tests(&transaction),
+                            &READ,
+                            target,
+                        )
+                        .await;
                     match allowed {
                         Ok(()) => {
                             insert_record(
@@ -540,7 +730,14 @@ async fn khoa_nut_va_ghi_du_lieu_dong_thoi() {
         }
         tokio::task::yield_now().await;
         let transaction = database.begin_write().await.unwrap();
-        OrgTree::set_writable(&transaction, DEFAULT_TENANT, tree.a, false).await.unwrap();
+        OrgTree::set_writable(
+            &autoxide_kernel::db::executor_for_tests(&transaction),
+            DEFAULT_TENANT,
+            tree.a,
+            false,
+        )
+        .await
+        .unwrap();
         transaction.commit().await.unwrap();
         locked.store(true, Ordering::SeqCst);
         for writer in writers {
@@ -553,7 +750,11 @@ async fn khoa_nut_va_ghi_du_lieu_dong_thoi() {
         );
         let transaction = database.begin_write().await.unwrap();
         let error = admin
-            .require_write_at(&transaction, &READ, OrgTarget::new(tree.a1, None))
+            .require_write_at(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &READ,
+                OrgTarget::new(tree.a1, None),
+            )
             .await
             .unwrap_err();
         assert_eq!(error.code(), "org_frozen");

@@ -61,10 +61,10 @@ async fn khau_tru_thay_chi_cho_ho_kinh_doanh() {
         let ids = || OrgId::from_uuid(Uuid::now_v7());
         let (market, household, company) = (ids(), ids(), ids());
         let write = app.database().begin_write().await.unwrap();
-        let _ = OrgTree::insert_root(&write, DEFAULT_TENANT).await;
-        OrgTree::insert(&write, DEFAULT_TENANT, market, root_of(DEFAULT_TENANT), 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, household, market, 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, company, market, 8).await.unwrap();
+        let _ = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT).await;
+        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, market, root_of(DEFAULT_TENANT), 8).await.unwrap();
+        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, household, market, 8).await.unwrap();
+        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, company, market, 8).await.unwrap();
         write.commit().await.unwrap();
         let pack: Value =
             serde_json::from_str(include_str!("../../../../modules/tax/packs/vn.json")).unwrap();

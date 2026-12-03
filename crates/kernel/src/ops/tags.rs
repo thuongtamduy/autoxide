@@ -853,7 +853,7 @@ async fn set_record_tags(
         state
             .outbox
             .record(
-                &transaction,
+                &crate::db::Raw::of(&transaction),
                 &tenant,
                 Actor::from(&principal),
                 Some(format!("{kind}:{id}")),
@@ -994,7 +994,7 @@ async fn apply_tag(
         state
             .outbox
             .record(
-                &transaction,
+                &crate::db::Raw::of(&transaction),
                 &tenant,
                 Actor::from(&principal),
                 Some(format!("{kind}:{id}")),
@@ -1023,7 +1023,7 @@ async fn apply_tag(
         state
             .outbox
             .record(
-                &transaction,
+                &crate::db::Raw::of(&transaction),
                 &tenant,
                 Actor::from(&principal),
                 Some(format!("{kind}:{id}")),

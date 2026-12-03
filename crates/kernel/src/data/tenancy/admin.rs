@@ -729,7 +729,13 @@ impl TenantAdmin {
             reason: None,
         });
         self.outbox
-            .record(context.database().write(), &context, actor, Some(subject(id)), &event)
+            .record(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                Some(subject(id)),
+                &event,
+            )
             .await?;
         tracing::info!(tenant_id = %id, "tenant provisioned");
         Ok(tenant)
@@ -825,7 +831,13 @@ impl TenantAdmin {
             reason,
         });
         self.outbox
-            .record(context.database().write(), &context, actor, Some(subject(id)), &event)
+            .record(
+                &crate::db::Raw::of(context.database().write()),
+                &context,
+                actor,
+                Some(subject(id)),
+                &event,
+            )
             .await?;
         tracing::info!(
             tenant_id = %id,

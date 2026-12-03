@@ -56,7 +56,9 @@ async fn app(test: &TestDatabase) -> (TestApp, FakeProviderServer, FakeProviderS
     for slug in ["one", "two"] {
         let tenant = app.tenant(slug).await.unwrap();
         let write = tenant.database().begin_write().await.unwrap();
-        OrgTree::insert_root(&write, tenant.id()).await.unwrap();
+        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), tenant.id())
+            .await
+            .unwrap();
         write.commit().await.unwrap();
     }
     (app, server, staging)

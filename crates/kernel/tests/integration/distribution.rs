@@ -245,7 +245,13 @@ impl Chain {
         let transaction = self.parent.database().begin_write().await?;
         let id = self
             .distributor()
-            .publish(&transaction, &self.parent, Actor::system(), item, targets)
+            .publish(
+                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &self.parent,
+                Actor::system(),
+                item,
+                targets,
+            )
             .await?;
         transaction.commit().await?;
         Ok(id)

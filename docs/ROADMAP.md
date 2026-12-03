@@ -140,10 +140,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm)
-      - [ ] Phần còn lại sau khi gỡ cầu `ConnectionTrait` (xong, xem `docs/roadmap/done.md`): impl chung
+      - [x] Phần còn lại sau khi gỡ cầu `ConnectionTrait` (xong, xem `docs/roadmap/done.md`): impl chung
             `impl<C: ConnectionTrait> Executor for C` còn cho kết nối thô của kernel và test (`Database::read()`,
             `begin_write()`) — gỡ khi `Database` thôi trả kết nối SeaORM (chữ ký `database.rs` trong
-            `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật
+            `xtask/stable-signatures-baseline.txt`); `Executor` khi đó mới niêm phong thật — xong: impl chung gỡ,
+            `Executor` niêm phong; kết nối thô của `Database` chỉ có khi bật `unstable` (`docs/DECISIONS.md`)
       - [x] Rủi ro nhỏ (kiểm độc lập G2 gỡ cầu): clippy / check của gate chạy `--workspace`, nên feature `testing` của
             kernel luôn bật (testkit là thành viên) — code của binary gọi API chỉ công khai khi `testing` (vd
             `TenantContext::database()`) qua gate, chỉ vỡ khi dựng `-p autoxide`. Thêm bước `cargo check -p autoxide`
@@ -294,11 +295,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
 - [ ] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
-      — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; còn: lần chạy CI đầu để đặt số gốc trong
-      `docs/quality/load-baseline.json` (đang `null`, chưa chặn được hồi quy nào)
-      - [ ] `scripts/loadtest.sh` gửi `POST /files` không kèm `Idempotency-Key`: từ khi POST cần quyền bắt buộc khoá
-            (G4) đo này nhận 400 thay vì ghi thật; `oha` không sinh khoá khác nhau mỗi request (cùng một khoá thì thành
-            phát lại, đo sai). Cần công cụ / cách đo ghi khác rồi chạy lại `load.yml` và sửa số gốc của các dòng ghi
+      — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; số gốc đã đặt (02–03/12/2026)
 - [ ] Chỉ số đo mỗi bản phát hành, ngưỡng cho 1.0: tải về tới request đầu tiên dưới 5 phút; người mới xong module đầu
       tiên dưới 30 phút; nâng cấp trong CI 100% thành công kể cả nhiều khách; agent thật làm xong việc mẫu trên 90%; p95
       đường nóng không tệ đi giữa hai bản

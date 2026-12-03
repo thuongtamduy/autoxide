@@ -375,9 +375,28 @@ async fn menu_theo_website_va_nhanh() {
             .await
             .unwrap();
         let write = app.database().begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
-        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        let root =
+            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
+                .await
+                .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            a,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
+        OrgTree::insert(
+            &autoxide_kernel::db::executor_for_tests(&write),
+            DEFAULT_TENANT,
+            b,
+            root,
+            8,
+        )
+        .await
+        .unwrap();
         write.commit().await.unwrap();
 
         let menu = |label: &str, org_id: Option<OrgId>| {
