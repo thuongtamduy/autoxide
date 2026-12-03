@@ -139,7 +139,7 @@ curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Ide
 **Tax profile** — who sells and under which tax rules. Tax on the cart and the seller on every invoice (name,
 tax code, address) come from it; without it tax is computed as `vat_credit` and invoices carry no seller
 details. `regime` is `vat_credit`, `vat_direct`, `household` or `exempt`; `business_lines` are `goods`,
-`services`, `production_transport` or `other`:
+`services`, `production_transport`, `other` or `digital_content`:
 
 ```bash
 curl -sS -X PUT "$API/api/v1/tax/profiles/$ORG" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \

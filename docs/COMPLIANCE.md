@@ -34,17 +34,28 @@ complaints, and tracking tags with cookie consent.
 
 Vietnamese law (from 1 July 2026 the E-commerce Law 122/2025/QH15 and Decree 248/2026/ND-CP, which
 replaces Decrees 52/2013/ND-CP and 85/2021/ND-CP; before that, those two decrees — check the originals)
-requires the items below. The rules `moit.checklist.*` version 2 apply from 1 July 2026. A website notified or
-registered before then files again under the new decree within the transition period (one summary says 30 June
-2027 — not confirmed); electronic identity checks of sellers and livestreamers apply from 1 January 2027. Which
-authority receives the files, whether online.gov.vn and the logos stay, is not confirmed yet — check.
+requires the items below. The rules `moit.checklist.*` version 3 apply from 1 July 2026. A website notified or
+registered before then keeps operating on its confirmed content until 30 June 2027 and amends its file under
+the new decree by then (Decree 248/2026 Article 53); electronic identity checks of sellers and livestreamers
+apply from 1 January 2027 (Article 52). A sales website is notified and confirmed by the provincial People's
+Committee (Articles 23–24); a marketplace or other intermediary registers with the ministry (Article 25); both
+file on the e-commerce management system at online.gov.vn (Article 45). The logos after the decree are not
+confirmed. These points were reviewed by AI from a republished full text, not the official gazette — check
+the original text with a legal professional.
 
 - a **sales website** (you sell your own goods) to be **notified** to the ministry — it then shows a
   blue "Đã thông báo Bộ Công Thương" logo;
 - a **marketplace or other intermediary** (others sell through you) to be **registered** — red "Đã đăng
   ký Bộ Công Thương" logo; the file includes a service project plan and operating regulations;
 - the website to show the owner's information and its policies (general conditions, shipping, payment,
-  returns, inspection, personal data protection, complaints).
+  returns, inspection, personal data protection, complaints);
+- if an algorithm ranks or recommends what is shown, the main ranking criteria to be published (Article 11);
+  if customers earn points, how points are earned, used, converted and capped — never redeemable for cash
+  (Article 10 clause 3);
+- a yearly report of last year's results on online.gov.vn before 15 February (Article 22 clause 1); a large
+  digital platform with online ordering also reports every month before the 15th (Article 22 clause 2).
+
+Autoxide does not build ranking or points features; these are `manual` checklist items with a `hint`.
 
 A person submits on [online.gov.vn](https://online.gov.vn); there is no public API. Autoxide keeps the
 data, tells you what is missing, drafts the dossier and shows the logo once you record the result.
@@ -117,7 +128,7 @@ the rule `moit.checklist.sales` or `moit.checklist.platform` in force, each with
 | `met` | Done. |
 | `missing` | To do; `hint` says which endpoint to call. |
 | `unknown` | Autoxide cannot tell yet (e.g. no installed module answers "each product page shows its seller") — check it yourself. |
-| `manual` | Always checked by a person (e.g. your account on online.gov.vn). |
+| `manual` | Always checked by a person (e.g. your account on online.gov.vn, the yearly report); `hint` says what and by when. |
 
 Each item carries its `legal_basis`. When the rules change, platform staff import a new version
 (`POST /api/v1/compliance/rules`) and the checklist follows — no upgrade needed.

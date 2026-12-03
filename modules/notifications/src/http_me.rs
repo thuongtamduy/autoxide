@@ -9,7 +9,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{
-    NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
+    NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest, page_of};
 use autoxide_kernel::response::{Created, Data, Problem};
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::{Category, Channel, NotificationKind};
-use crate::entity::{DeviceToken, Inbox, Preference, PushSubscription};
+use crate::entity::{DeviceToken, Preference, PushSubscription};
 use crate::me::{
     NewDeviceToken, NewPushSubscription, PreferenceChange, device_token_not_found,
     push_subscription_not_found,
@@ -30,10 +30,6 @@ use crate::service::NotificationsService;
 pub(crate) fn routes(service: Arc<NotificationsService>) -> Routes {
     routes![
         list_kinds,
-        my_inbox,
-        unread_count,
-        mark_read,
-        mark_all_read,
         my_preferences,
         set_my_preferences,
         add_push_subscription,
@@ -109,154 +105,6 @@ pub(crate) fn kind_page(
 ) -> Result<Page<KindResponse>, Error> {
     let kinds = service.kinds.all().iter().map(describe_kind).collect();
     page_of(kinds, |kind: &KindResponse| kind.key.clone(), page)
-}
-
-// ---- Hộp thư -------------------------------------------------------------------------------------
-
-/// A notification in your in-app inbox.
-#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
-#[schema(as = NotificationInboxItem)]
-pub(crate) struct InboxItem {
-    id: Uuid,
-    kind: String,
-    category: String,
-    title: String,
-    body: String,
-    link: Option<String>,
-    /// When you read it; `null`: unread.
-    read_at: Option<Timestamp>,
-    created_at: Timestamp,
-}
-
-impl From<Inbox> for InboxItem {
-    fn from(row: Inbox) -> Self {
-        InboxItem {
-            id: row.id,
-            kind: row.kind,
-            category: row.category,
-            title: row.title,
-            body: row.body,
-            link: row.link,
-            read_at: row.read_at,
-            created_at: row.created_at,
-        }
-    }
-}
-
-/// Inbox filter.
-#[derive(Debug, Deserialize, Params)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct InboxQuery {
-    /// `true`: only unread notifications.
-    #[serde(default)]
-    unread: bool,
-}
-
-/// List your in-app notifications.
-///
-/// Any signed-in user; newest first.
-#[endpoint(
-    get,
-    path = "/me/inbox",
-    signed_in,
-    operation_id = "list_my_notifications",
-    params(InboxQuery, PageQuery),
-    responses(
-        (status = 200, description = "One page of your notifications.", body = Page<InboxItem>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 422, description = "A paging parameter is invalid; see `errors`.", body = Problem),
-    )
-)]
-async fn my_inbox(
-    State(service): State<Arc<NotificationsService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Query(filter): Query<InboxQuery>,
-    Query(page): Query<PageQuery>,
-) -> Result<Page<InboxItem>, Error> {
-    let page =
-        service.inbox(&tenant, &principal, filter.unread, &PageRequest::try_from(page)?).await?;
-    Ok(page.map(InboxItem::from))
-}
-
-/// How many notifications you have not read.
-#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
-#[schema(as = NotificationUnreadCount)]
-pub(crate) struct UnreadCount {
-    unread: u64,
-}
-
-/// Count your unread notifications.
-///
-/// Any signed-in user. Cheap enough to poll for a badge.
-#[endpoint(
-    get,
-    path = "/me/inbox/unread-count",
-    signed_in,
-    operation_id = "count_my_unread_notifications",
-    responses(
-        (status = 200, description = "The count.", body = Data<UnreadCount>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-    )
-)]
-async fn unread_count(
-    State(service): State<Arc<NotificationsService>>,
-    tenant: TenantContext,
-    principal: Principal,
-) -> Result<Data<UnreadCount>, Error> {
-    Ok(Data { data: UnreadCount { unread: service.unread_count(&tenant, &principal).await? } })
-}
-
-/// Mark one of your notifications as read.
-///
-/// Any signed-in user. Calling again changes nothing.
-#[endpoint(
-    post,
-    path = "/me/inbox/{id}/read",
-    signed_in,
-    operation_id = "mark_my_notification_read",
-    params(("id" = Uuid, Path, description = "Id of the notification.")),
-    responses(
-        (status = 200, description = "The notification, read.", body = Data<InboxItem>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 404, description = "Not in your inbox; code `notifications.inbox_not_found`.", body = Problem),
-    )
-)]
-async fn mark_read(
-    State(service): State<Arc<NotificationsService>>,
-    tenant: TenantContext,
-    principal: Principal,
-    Path(id): Path<Uuid>,
-) -> Result<Data<InboxItem>, Error> {
-    Ok(Data { data: service.mark_read(&tenant, &principal, id).await?.into() })
-}
-
-/// How many notifications were marked read.
-#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
-#[schema(as = NotificationReadAll)]
-pub(crate) struct ReadAll {
-    updated: u64,
-}
-
-/// Mark all your notifications as read.
-///
-/// Any signed-in user.
-#[endpoint(
-    post,
-    path = "/me/inbox/read-all",
-    signed_in,
-    operation_id = "mark_all_my_notifications_read",
-    responses(
-        (status = 200, description = "How many were unread.", body = Data<ReadAll>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-    )
-)]
-async fn mark_all_read(
-    State(service): State<Arc<NotificationsService>>,
-    tenant: TenantContext,
-    principal: Principal,
-) -> Result<Data<ReadAll>, Error> {
-    Ok(Data { data: ReadAll { updated: service.mark_all_read(&tenant, &principal).await? } })
 }
 
 // ---- Tuỳ chọn nhận -------------------------------------------------------------------------------

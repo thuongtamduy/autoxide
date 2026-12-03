@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use autoxide_kernel::config::{
-    Config, ConfigError, ConfigErrors, ConfigReader, ConfigSource, Invalid, SettingValue,
+    Config, ConfigError, ConfigErrors, ConfigReader, ConfigSource, Invalid, Setting, SettingValue,
 };
 use autoxide_kernel::module::{MODULES, Module, Modules, Selection, SelectionError};
 
@@ -59,7 +59,8 @@ fn read_selected(
     let startup = StartupConfig::read(reader);
     // Luôn đọc qua `reader` để biến hiện ở `autoxide config` và `.env.example`.
     let configured = reader.get_with(&MODULES, Selection::parse);
-    let unset = source.get(MODULES.name).is_none();
+    // Tên cũ của biến (nếu sau này đổi tên) cũng tính là đã đặt.
+    let unset = source.get_setting(&MODULES).is_none();
     let selection = match choice {
         Choice::Everything => Ok(Selection::all()),
         #[cfg(test)]
@@ -151,8 +152,35 @@ pub fn load_everything() -> Result<Settings, ConfigErrors> {
 /// cổng mặc định), nên `config` và `serve` nói ra.
 pub fn unknown_variables() -> Vec<(String, Option<String>)> {
     let Ok(source) = ConfigSource::load(Path::new(DOTENV_FILE)) else { return Vec::new() };
-    let known: Vec<&'static str> = describe().iter().map(|value| value.setting.name).collect();
-    unknown_in(&source, &known)
+    let settings: Vec<Setting> = describe().iter().map(|value| value.setting).collect();
+    unknown_in_settings(&source, &settings)
+}
+
+/// [`unknown_in`] cho danh sách biến `settings`: tên cũ của biến đã đổi tên (`Setting::renamed_from`) không lạ — cảnh
+/// báo riêng của nó nói tên mới — nhưng cũng không dùng để gợi ý "ý bạn là…" (gợi ý tên cũ là dẫn người dùng đi lùi).
+fn unknown_in_settings(
+    source: &ConfigSource,
+    settings: &[Setting],
+) -> Vec<(String, Option<String>)> {
+    let current: Vec<&'static str> = settings.iter().map(|setting| setting.name).collect();
+    let old: Vec<&'static str> =
+        settings.iter().flat_map(|setting| setting.old_names.iter().copied()).collect();
+    unknown_in(source, &current)
+        .into_iter()
+        .filter(|(name, _)| !old.contains(&name.as_str()))
+        .collect()
+}
+
+/// Mọi cảnh báo về biến đặt bằng tên cũ (`Setting::renamed_from`) trong `values`: tên cũ → tên mới, không bao giờ kèm
+/// giá trị. `serve` ghi vào log, `config` và `doctor` in ra.
+pub fn rename_warnings(values: &[SettingValue]) -> Vec<(&'static str, &'static str, String)> {
+    values
+        .iter()
+        .filter_map(|value| {
+            let renamed = value.renamed?;
+            Some((renamed.old_name(), value.setting.name, value.rename_warning()?))
+        })
+        .collect()
 }
 
 /// Biến của `compose` hay công cụ khác dùng chung tiền tố `AUTOXIDE_`, không phải cấu hình của chương trình.
@@ -223,7 +251,6 @@ pub fn describe() -> Vec<SettingValue> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::Setting;
     use autoxide_kernel::module::Manifest;
 
     #[test]
@@ -251,6 +278,59 @@ mod tests {
             unknown_in(&source, &["AUTOXIDE_LOG_LEVEL"]),
             vec![("AUTOXIDE_PORT".to_owned(), None)]
         );
+    }
+
+    #[test]
+    fn ten_cu_cua_bien_khong_trung_ten_dang_dung() {
+        let values = describe();
+        let names: Vec<&str> = values.iter().map(|value| value.setting.name).collect();
+        let mut old_names = std::collections::BTreeSet::new();
+        for value in &values {
+            for old in value.setting.old_names {
+                assert_ne!(*old, value.setting.name);
+                assert!(!names.contains(old), "{old} is still the name of a setting");
+                assert!(old_names.insert(*old), "{old} is the old name of two settings");
+            }
+        }
+    }
+
+    const RENAMED: Setting = Setting::new("AUTOXIDE_HELLO_LIMIT", "Limit.")
+        .with_default("5")
+        .renamed_from(&["AUTOXIDE_HELLO_MAX"]);
+
+    #[test]
+    fn ten_cu_khong_bi_bao_la_va_khong_duoc_goi_y() {
+        let settings = [RENAMED, GREETING];
+        let source = ConfigSource::from_pairs([
+            ("AUTOXIDE_HELLO_MAX", "3"),
+            ("AUTOXIDE_HELLO_MAZ", "3"),
+            ("AUTOXIDE_HELLO_GREETING", "hi"),
+        ]);
+        // Tên cũ đã khai không lạ; tên gõ sai gần tên cũ được gợi ý tên hiện tại gần nhất, không phải tên cũ.
+        let unknown = unknown_in_settings(&source, &settings);
+        assert_eq!(unknown.len(), 1, "{unknown:?}");
+        assert_eq!(unknown[0].0, "AUTOXIDE_HELLO_MAZ");
+        assert_ne!(unknown[0].1.as_deref(), Some("AUTOXIDE_HELLO_MAX"));
+    }
+
+    #[test]
+    fn canh_bao_ten_cu_neu_ten_cu_va_ten_moi_khong_neu_gia_tri() {
+        let source = ConfigSource::from_pairs([("AUTOXIDE_HELLO_MAX", "31337")]);
+        let mut reader = ConfigReader::new(&source);
+        let value: u32 = reader.get(&RENAMED).unwrap();
+        assert_eq!(value, 31337);
+
+        let warnings = rename_warnings(reader.values());
+
+        assert_eq!(warnings.len(), 1);
+        let (old, new, message) = &warnings[0];
+        assert_eq!((*old, *new), ("AUTOXIDE_HELLO_MAX", "AUTOXIDE_HELLO_LIMIT"));
+        assert!(!message.contains("31337"), "{message}");
+        // Không đặt tên cũ thì không cảnh báo.
+        let source = ConfigSource::from_pairs([("AUTOXIDE_HELLO_LIMIT", "1")]);
+        let mut reader = ConfigReader::new(&source);
+        let _: u32 = reader.get(&RENAMED).unwrap();
+        assert!(rename_warnings(reader.values()).is_empty());
     }
 
     #[test]

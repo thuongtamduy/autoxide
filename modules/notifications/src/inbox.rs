@@ -1,0 +1,303 @@
+//! Hộp thư trong ứng dụng của chính người dùng (bước 52 mục 4): đọc theo bộ lọc (trạng thái, chưa đọc, loại,
+//! nhóm, lý do nhận), đánh dấu đã đọc / xong / lưu. Bộ lọc đã lưu là saved view chung của kernel
+//! (`/api/v1/me/views`, resource `notifications.list_my_notifications`): không có bảng riêng.
+//!
+//! Chỉ cần đăng nhập; mọi truy vấn lọc theo người gọi (`user_id`) trên handle của khách (`tenant.db()`, tự lọc
+//! `tenant_id`): không ai thấy hay sửa tin của người khác — tin không phải của mình trả 404 như tin không có.
+
+use autoxide_kernel::access::Principal;
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::{Error, FieldError};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::pagination::{Page, PageRequest};
+use autoxide_kernel::tenancy::TenantContext;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::api::{Category, Reason};
+use crate::entity::Inbox;
+use crate::service::{NotificationsService, now};
+
+pub(crate) fn inbox_not_found() -> Error {
+    Error::not_found(
+        "notifications.inbox_not_found",
+        "There is no such notification in your inbox.",
+    )
+}
+
+/// Which part of the inbox: `inbox` (not done), `done`, `saved` or `all`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Schema)]
+#[serde(rename_all = "snake_case")]
+#[schema(as = NotificationInboxState)]
+pub(crate) enum InboxState {
+    /// Chưa xong (mặc định).
+    #[default]
+    Inbox,
+    /// Đã xong.
+    Done,
+    /// Đã lưu (xong hay chưa).
+    Saved,
+    /// Tất cả.
+    All,
+}
+
+impl InboxState {
+    pub(crate) const ALL: [InboxState; 4] =
+        [InboxState::Inbox, InboxState::Done, InboxState::Saved, InboxState::All];
+
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            InboxState::Inbox => "inbox",
+            InboxState::Done => "done",
+            InboxState::Saved => "saved",
+            InboxState::All => "all",
+        }
+    }
+
+    fn parse(raw: &str) -> Option<Self> {
+        InboxState::ALL.into_iter().find(|state| state.as_str() == raw)
+    }
+}
+
+/// Bộ lọc hộp thư như người gọi gửi lên (chuỗi thô; service kiểm).
+#[derive(Debug, Clone, Default)]
+pub(crate) struct InboxView {
+    pub state: Option<String>,
+    pub unread: bool,
+    pub kind: Option<String>,
+    pub category: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// Bộ lọc đã kiểm.
+#[derive(Debug, Clone, Default)]
+struct CheckedView {
+    state: InboxState,
+    unread: bool,
+    kind: Option<String>,
+    category: Option<Category>,
+    reason: Option<Reason>,
+}
+
+/// Kiểm bộ lọc; lỗi của mọi trường gom vào `problems`.
+fn check_view(view: &InboxView, problems: &mut Vec<FieldError>) -> CheckedView {
+    let state = match view.state.as_deref() {
+        None => InboxState::Inbox,
+        Some(raw) => InboxState::parse(raw).unwrap_or_else(|| {
+            problems.push(FieldError::new(
+                "state",
+                "invalid",
+                "must be `inbox`, `done`, `saved` or `all`",
+            ));
+            InboxState::Inbox
+        }),
+    };
+    let kind = view.kind.as_deref().map(str::trim).filter(|kind| !kind.is_empty());
+    let category = view.category.as_deref().and_then(|raw| {
+        let parsed = Category::parse(raw);
+        if parsed.is_none() {
+            problems.push(FieldError::new(
+                "category",
+                "invalid",
+                "must be `security`, `transactional` or `marketing`",
+            ));
+        }
+        parsed
+    });
+    let reason = view.reason.as_deref().and_then(|raw| {
+        let parsed = Reason::parse(raw);
+        if parsed.is_none() {
+            problems.push(FieldError::new(
+                "reason",
+                "invalid",
+                "must be `security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` or `manual`",
+            ));
+        }
+        parsed
+    });
+    CheckedView { state, unread: view.unread, kind: kind.map(str::to_owned), category, reason }
+}
+
+impl NotificationsService {
+    /// Một trang hộp thư của người gọi, mới nhất trước. Bộ lọc mặc định (`state=inbox`) và `state=saved` có index
+    /// khớp (`tenant_id`, `user_id`, `done` / `saved`, `id`); `all` dùng (`tenant_id`, `user_id`, `id`).
+    pub(crate) async fn inbox(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        view: &InboxView,
+        page: &PageRequest,
+    ) -> Result<Page<Inbox>, Error> {
+        let mut problems = Vec::new();
+        let view = check_view(view, &mut problems);
+        if !problems.is_empty() {
+            return Err(Error::validation(problems));
+        }
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<Inbox>().filter(Inbox::USER_ID.eq(principal.user_id()));
+        select = match view.state {
+            InboxState::Inbox => select.filter(Inbox::DONE.eq(false)),
+            InboxState::Done => select.filter(Inbox::DONE.eq(true)),
+            InboxState::Saved => select.filter(Inbox::SAVED.eq(true)),
+            InboxState::All => select,
+        };
+        if view.unread {
+            select = select.filter(Inbox::READ_AT.is_null());
+        }
+        if let Some(kind) = view.kind {
+            select = select.filter(Inbox::KIND.eq(kind));
+        }
+        if let Some(category) = view.category {
+            select = select.filter(Inbox::CATEGORY.eq(category.as_str().to_owned()));
+        }
+        if let Some(reason) = view.reason {
+            select = select.filter(Inbox::REASON.eq(reason.as_str().to_owned()));
+        }
+        select.page(Inbox::ID, page).await
+    }
+
+    /// Số tin chưa đọc và chưa xong.
+    pub(crate) async fn unread_count(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+    ) -> Result<u64, Error> {
+        let count = tenant
+            .db()
+            .read()
+            .find::<Inbox>()
+            .filter(Inbox::USER_ID.eq(principal.user_id()))
+            .filter(Inbox::READ_AT.is_null())
+            .filter(Inbox::DONE.eq(false))
+            .count()
+            .await?;
+        Ok(u64::try_from(count).unwrap_or_default())
+    }
+
+    /// Đánh dấu đã đọc (gọi lại vô hại); trả dòng sau khi đổi.
+    pub(crate) async fn mark_read(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Inbox, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Inbox>()
+            .set(Inbox::READ_AT, Some(now()))
+            .filter(Inbox::ID.eq(id))
+            .filter(Inbox::USER_ID.eq(principal.user_id()))
+            .filter(Inbox::READ_AT.is_null())
+            .exec()
+            .await?;
+        let row = transaction
+            .find::<Inbox>()
+            .filter(Inbox::ID.eq(id))
+            .filter(Inbox::USER_ID.eq(principal.user_id()))
+            .one()
+            .await?;
+        transaction.commit().await?;
+        row.ok_or_else(inbox_not_found)
+    }
+
+    pub(crate) async fn mark_all_read(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+    ) -> Result<u64, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let changed = transaction
+            .update::<Inbox>()
+            .set(Inbox::READ_AT, Some(now()))
+            .filter(Inbox::USER_ID.eq(principal.user_id()))
+            .filter(Inbox::READ_AT.is_null())
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        Ok(changed)
+    }
+
+    /// Đổi trạng thái xong / lưu của một tin (gọi lại cùng giá trị vô hại). Đánh dấu xong cũng đánh dấu đã đọc;
+    /// bỏ xong đưa tin về hộp thư chính (vẫn đã đọc).
+    pub(crate) async fn update_inbox_item(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+        done: Option<bool>,
+        saved: Option<bool>,
+    ) -> Result<Inbox, Error> {
+        if done.is_none() && saved.is_none() {
+            return Err(Error::validation(vec![FieldError::new(
+                "done",
+                "required",
+                "send `done`, `saved` or both",
+            )]));
+        }
+        let user = principal.user_id();
+        let at = now();
+        let transaction = tenant.db().begin_write().await?;
+        match done {
+            // Chỉ đổi dòng chưa xong: gọi lại không dời `done_at` (hạn dọn tính từ lần đánh dấu đầu).
+            Some(true) => {
+                transaction
+                    .update::<Inbox>()
+                    .set(Inbox::DONE, true)
+                    .set(Inbox::DONE_AT, Some(at))
+                    .filter(Inbox::ID.eq(id))
+                    .filter(Inbox::USER_ID.eq(user))
+                    .filter(Inbox::DONE.eq(false))
+                    .exec()
+                    .await?;
+                transaction
+                    .update::<Inbox>()
+                    .set(Inbox::READ_AT, Some(at))
+                    .filter(Inbox::ID.eq(id))
+                    .filter(Inbox::USER_ID.eq(user))
+                    .filter(Inbox::READ_AT.is_null())
+                    .exec()
+                    .await?;
+            }
+            Some(false) => {
+                transaction
+                    .update::<Inbox>()
+                    .set(Inbox::DONE, false)
+                    .set(Inbox::DONE_AT, None)
+                    .filter(Inbox::ID.eq(id))
+                    .filter(Inbox::USER_ID.eq(user))
+                    .exec()
+                    .await?;
+            }
+            None => {}
+        }
+        if let Some(saved) = saved {
+            transaction
+                .update::<Inbox>()
+                .set(Inbox::SAVED, saved)
+                .filter(Inbox::ID.eq(id))
+                .filter(Inbox::USER_ID.eq(user))
+                .exec()
+                .await?;
+            // Bỏ lưu một tin đã xong: hạn 90 ngày tính lại từ lúc bỏ lưu, để tin không bị xoá ngay ở lần dọn kế.
+            if !saved && done != Some(true) {
+                transaction
+                    .update::<Inbox>()
+                    .set(Inbox::DONE_AT, Some(at))
+                    .filter(Inbox::ID.eq(id))
+                    .filter(Inbox::USER_ID.eq(user))
+                    .filter(Inbox::DONE.eq(true))
+                    .exec()
+                    .await?;
+            }
+        }
+        let row = transaction
+            .find::<Inbox>()
+            .filter(Inbox::ID.eq(id))
+            .filter(Inbox::USER_ID.eq(user))
+            .one()
+            .await?;
+        transaction.commit().await?;
+        row.ok_or_else(inbox_not_found)
+    }
+}

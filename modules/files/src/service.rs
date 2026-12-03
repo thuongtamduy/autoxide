@@ -483,16 +483,16 @@ async fn erase_deleted_user(
     let store = TenantStorage::new(storage.clone(), tenant);
     let mut removed: u64 = 0;
     loop {
-        // Đọc trong transaction ghi ngắn (kết nối ghi): thấy ngay lượt xoá trước, không qua bản sao đọc.
-        let transaction = tenant.db().begin_write().await?;
-        let files = transaction
+        // `read_latest()`: thấy ngay lượt xoá trước (không qua bản sao đọc) mà không chiếm khoá ghi.
+        let files = tenant
+            .db()
+            .read_latest()
             .find::<FileRow>()
             .filter(FileRow::OWNER_ID.eq(user_id))
             .order_asc(FileRow::ID)
             .limit(ERASE_BATCH)
             .all()
             .await?;
-        transaction.rollback().await?;
         if files.is_empty() {
             break;
         }

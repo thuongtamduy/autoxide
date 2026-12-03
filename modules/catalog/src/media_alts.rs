@@ -113,7 +113,7 @@ impl CatalogService {
         // Phiên bản mới của sản phẩm (ETag, `If-Match`) và event `catalog.product_updated`.
         let after = self.touch(&transaction, tenant, actor, &before, expected).await?;
         transaction.commit().await?;
-        self.detail(tenant, after).await
+        self.detail_latest(tenant, after).await
     }
 }
 

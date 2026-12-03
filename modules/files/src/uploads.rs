@@ -256,10 +256,9 @@ impl FileService {
         principal: &Principal,
         id: Uuid,
     ) -> Result<FileRecord, Error> {
-        // Kết nối ghi (transaction ngắn): bản ghi vừa tạo bởi lệnh xác nhận khác vẫn thấy.
-        let transaction = tenant.db().begin_write().await?;
-        let file = transaction.find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
-        transaction.rollback().await?;
+        // `read_latest()`: bản ghi vừa tạo bởi lệnh xác nhận khác vẫn thấy, không chiếm khoá ghi.
+        let file =
+            tenant.db().read_latest().find::<FileRow>().filter(FileRow::ID.eq(id)).one().await?;
         let file = file.ok_or_else(|| file_not_found(id))?;
         self.get(tenant, principal, file.id).await
     }
