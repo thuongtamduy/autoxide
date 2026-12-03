@@ -3,6 +3,7 @@
 //! người đăng nhập, cổng KYC theo quy tắc có ngày hiệu lực, văn bản có phiên bản + chấp nhận lại, sổ
 //! đồng ý (rút ở khoá rộng hơn thắng), nhập quy tắc chỉ thêm.
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
@@ -519,8 +520,8 @@ impl autoxide_kernel::resource::ResourceResolver for FakeNames {
 }
 
 impl autoxide_kernel::module::Module for FakeAuth {
-    fn name(&self) -> &'static str {
-        "auth"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("auth", "")
     }
 
     fn start(

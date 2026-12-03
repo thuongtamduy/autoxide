@@ -9,6 +9,7 @@ mod rules;
 mod runs;
 
 use autoxide_kernel::http::{Schema, Validate};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -19,7 +20,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
 use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::mcp::Tool;
-use autoxide_kernel::migration::MigrationTrait;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
@@ -305,12 +305,9 @@ mod fixtures {
     }
 
     impl Module for Shop {
-        fn name(&self) -> &'static str {
-            "shop"
-        }
-
-        fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-            vec![
+        fn manifest(&self) -> Manifest {
+            Manifest::new("shop", "")
+.migrations(|| vec![
                 autoxide_kernel::event::outbox_migration("m0001_events", "shop"),
                 autoxide_kernel::event::outbox_actor_migration("m0002_actor", "shop"),
                 autoxide_kernel::tenancy::migration::adopt(
@@ -318,30 +315,14 @@ mod fixtures {
                     vec![autoxide_kernel::event::tenant_table("shop")],
                 ),
                 autoxide_kernel::event::outbox_access_migration("k0001_access", "shop"),
-            ]
-        }
-
-        fn permissions(&self) -> Vec<Permission> {
-            vec![SHOP_WRITE, SHOP_READ, SHOP_REFUND]
-        }
-
-        fn events(&self) -> Vec<EventInfo> {
-            vec![
+            ])
+.permissions([SHOP_WRITE, SHOP_READ, SHOP_REFUND])
+.events([
                 EventInfo::new("shop.order_placed", "An order was placed (`total`, `code`).")
                     .streamable(SHOP_READ),
-            ]
-        }
-
-        fn facts(&self) -> Vec<FactSource> {
-            vec![FactSource::new("shop.order_placed", vec![REVENUE], revenue)]
-        }
-
-        // Bốn mẫu gắn nhãn đơn (lưu được khi có `shop.write`) và một mẫu xoá đơn (`shop.purge` — cũng
-        // `shop.write`); `shop.refund` chỉ người có quyền hoàn tiền mới thấy.
-        fn automation_templates(
-            &self,
-        ) -> Vec<autoxide_kernel::unstable::automation::AutomationTemplate> {
-            let tag = |tag: &str| {
+            ])
+.unstable(|unstable| unstable.facts([FactSource::new("shop.order_placed", vec![REVENUE], revenue)]).automation_templates({
+let tag = |tag: &str| {
                 json!({
                     "trigger": {"type": "event", "event": "shop.order_placed"},
                     "actions": [{"tool": "shop.tag_order", "arguments": {"order_id": "{{ event.code }}", "tag": tag}}],
@@ -359,105 +340,111 @@ mod fixtures {
                 Template::new("shop.tag_big", "Tag big", "Tag every order big.", tag("big")),
                 Template::new("shop.tag_gift", "Tag gift", "Tag every order gift.", tag("gift")),
             ]
+}))
         }
 
         fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
             let _ = self.outbox.set(context.outbox()?);
-            context.summary_metric(Arc::new(Pending(self.counters.clone())))
-        }
-
-        fn tools(&self) -> Vec<Tool> {
-            let (tag, place, flaky, purge) =
-                (self.clone(), self.clone(), self.clone(), self.clone());
-            vec![
-                Tool::new(
-                    "tag_order",
-                    "Tag an order.",
-                    move |tenant: TenantContext, _: Principal, input: TagInput| {
-                        let shop = tag.clone();
-                        async move {
-                            shop.counters.tagged.fetch_add(1, Ordering::SeqCst);
-                            // Nhãn `pause-rules`: tạm dừng mọi luật của khách ngay giữa lần chạy (test kiểm runner
-                            // xem lại trạng thái luật trước mỗi bước).
-                            // Nhãn `reenable-rules`: như có người tạm dừng rồi bật lại luật (phiên bản tăng, `run_as`
-                            // đổi) ngay giữa lần chạy.
-                            if input.tag == "reenable-rules" {
-                                use crate::entity::rule::Model as Rule;
-                                use autoxide_kernel::db::Expr;
-                                let transaction = tenant.db().begin_write().await?;
-                                transaction
-                                    .update::<Rule>()
-                                    .set_expr(Rule::VERSION, Rule::VERSION.expr() + Expr::value(1))
-                                    .set(Rule::RUN_AS, uuid::Uuid::from_u128(9))
-                                    .exec()
-                                    .await?;
-                                transaction.commit().await?;
+            context.summary_metric(Arc::new(Pending(self.counters.clone())))?;
+            context.tools({
+                let (tag, place, flaky, purge) =
+                    (self.clone(), self.clone(), self.clone(), self.clone());
+                vec![
+                    Tool::new(
+                        "tag_order",
+                        "Tag an order.",
+                        move |tenant: TenantContext, _: Principal, input: TagInput| {
+                            let shop = tag.clone();
+                            async move {
+                                shop.counters.tagged.fetch_add(1, Ordering::SeqCst);
+                                // Nhãn `pause-rules`: tạm dừng mọi luật của khách ngay giữa lần chạy (test kiểm runner
+                                // xem lại trạng thái luật trước mỗi bước).
+                                // Nhãn `reenable-rules`: như có người tạm dừng rồi bật lại luật (phiên bản tăng, `run_as`
+                                // đổi) ngay giữa lần chạy.
+                                if input.tag == "reenable-rules" {
+                                    use crate::entity::rule::Model as Rule;
+                                    use autoxide_kernel::db::Expr;
+                                    let transaction = tenant.db().begin_write().await?;
+                                    transaction
+                                        .update::<Rule>()
+                                        .set_expr(
+                                            Rule::VERSION,
+                                            Rule::VERSION.expr() + Expr::value(1),
+                                        )
+                                        .set(Rule::RUN_AS, uuid::Uuid::from_u128(9))
+                                        .exec()
+                                        .await?;
+                                    transaction.commit().await?;
+                                }
+                                if input.tag == "pause-rules" {
+                                    use crate::entity::rule::Model as Rule;
+                                    let transaction = tenant.db().begin_write().await?;
+                                    transaction
+                                        .update::<Rule>()
+                                        .set(Rule::STATUS, "paused".to_owned())
+                                        .exec()
+                                        .await?;
+                                    transaction.commit().await?;
+                                }
+                                Ok::<_, Error>(
+                                    json!({"order_id": input.order_id, "tag": input.tag}),
+                                )
                             }
-                            if input.tag == "pause-rules" {
-                                use crate::entity::rule::Model as Rule;
-                                let transaction = tenant.db().begin_write().await?;
-                                transaction
-                                    .update::<Rule>()
-                                    .set(Rule::STATUS, "paused".to_owned())
-                                    .exec()
-                                    .await?;
-                                transaction.commit().await?;
+                        },
+                    )
+                    .requires(SHOP_WRITE),
+                    Tool::new(
+                        "place_order",
+                        "Place an order.",
+                        move |tenant: TenantContext, principal: Principal, _: Nothing| {
+                            let shop = place.clone();
+                            async move {
+                                shop.counters.placed.fetch_add(1, Ordering::SeqCst);
+                                shop.place_as(&tenant, Actor::from(&principal), 100).await;
+                                Ok::<_, Error>(json!({"placed": true}))
                             }
-                            Ok::<_, Error>(json!({"order_id": input.order_id, "tag": input.tag}))
-                        }
-                    },
-                )
-                .requires(SHOP_WRITE),
-                Tool::new(
-                    "place_order",
-                    "Place an order.",
-                    move |tenant: TenantContext, principal: Principal, _: Nothing| {
-                        let shop = place.clone();
-                        async move {
-                            shop.counters.placed.fetch_add(1, Ordering::SeqCst);
-                            shop.place_as(&tenant, Actor::from(&principal), 100).await;
-                            Ok::<_, Error>(json!({"placed": true}))
-                        }
-                    },
-                )
-                .requires(SHOP_WRITE),
-                Tool::new(
-                    "flaky",
-                    "Fail the first time.",
-                    move |_: TenantContext, _: Principal, _: Nothing| {
-                        let shop = flaky.clone();
-                        async move {
-                            if shop.counters.flaky.fetch_add(1, Ordering::SeqCst) == 0 {
-                                return Err(Error::conflict("shop.busy", "Busy; try again."));
+                        },
+                    )
+                    .requires(SHOP_WRITE),
+                    Tool::new(
+                        "flaky",
+                        "Fail the first time.",
+                        move |_: TenantContext, _: Principal, _: Nothing| {
+                            let shop = flaky.clone();
+                            async move {
+                                if shop.counters.flaky.fetch_add(1, Ordering::SeqCst) == 0 {
+                                    return Err(Error::conflict("shop.busy", "Busy; try again."));
+                                }
+                                Ok(json!({"ok": true}))
                             }
-                            Ok(json!({"ok": true}))
-                        }
-                    },
-                )
-                .requires(SHOP_WRITE),
-                Tool::new(
-                    "purge",
-                    "Delete every order.",
-                    move |_: TenantContext, _: Principal, _: Nothing| {
-                        let shop = purge.clone();
-                        async move {
-                            shop.counters.purged.fetch_add(1, Ordering::SeqCst);
-                            Ok::<_, Error>(json!({"purged": true}))
-                        }
-                    },
-                )
-                .requires(SHOP_WRITE)
-                .destructive(),
-                Tool::new(
-                    "refund",
-                    "Refund an order.",
-                    move |_: TenantContext, _: Principal, _: Nothing| async move {
-                        Ok::<_, Error>(json!({"refunded": true}))
-                    },
-                )
-                .requires(SHOP_REFUND)
-                .destructive(),
-            ]
+                        },
+                    )
+                    .requires(SHOP_WRITE),
+                    Tool::new(
+                        "purge",
+                        "Delete every order.",
+                        move |_: TenantContext, _: Principal, _: Nothing| {
+                            let shop = purge.clone();
+                            async move {
+                                shop.counters.purged.fetch_add(1, Ordering::SeqCst);
+                                Ok::<_, Error>(json!({"purged": true}))
+                            }
+                        },
+                    )
+                    .requires(SHOP_WRITE)
+                    .destructive(),
+                    Tool::new(
+                        "refund",
+                        "Refund an order.",
+                        move |_: TenantContext, _: Principal, _: Nothing| async move {
+                            Ok::<_, Error>(json!({"refunded": true}))
+                        },
+                    )
+                    .requires(SHOP_REFUND)
+                    .destructive(),
+                ]
+            })?;
+            Ok(())
         }
     }
 

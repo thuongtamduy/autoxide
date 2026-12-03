@@ -3,6 +3,7 @@
 //! hồi sau hạn bị từ chối, quyết định cần phiên người, nhắc quá hạn không trùng, cung cấp thông tin
 //! cho cơ quan chỉ lưu tên trường, lý do được ẩn đánh giá.
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -47,8 +48,8 @@ impl ResourceResolver for Items {
 struct FakeShop;
 
 impl Module for FakeShop {
-    fn name(&self) -> &'static str {
-        "shop"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

@@ -224,6 +224,7 @@ pub fn describe() -> Vec<SettingValue> {
 mod tests {
     use super::*;
     use autoxide_kernel::config::Setting;
+    use autoxide_kernel::module::Manifest;
 
     #[test]
     fn bien_la_duoc_bao_kem_goi_y() {
@@ -270,8 +271,8 @@ mod tests {
     }
 
     impl Module for Hello {
-        fn name(&self) -> &'static str {
-            "hello"
+        fn manifest(&self) -> Manifest {
+            Manifest::new("hello", "")
         }
 
         fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -314,8 +315,8 @@ mod tests {
     fn ten_module_sai_la_loi_cau_hinh() {
         struct Bad;
         impl Module for Bad {
-            fn name(&self) -> &'static str {
-                "Not Valid"
+            fn manifest(&self) -> Manifest {
+                Manifest::new("Not Valid", "")
             }
         }
 

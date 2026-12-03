@@ -182,7 +182,7 @@ pub(crate) mod test_support {
     use autoxide_kernel::access::Permission;
     use autoxide_kernel::event::Actor;
     use autoxide_kernel::mail::Mailer;
-    use autoxide_kernel::module::Module;
+    use autoxide_kernel::module::{Manifest, Module};
     use autoxide_testkit::http::{Method, StatusCode};
     use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
     use serde_json::Value;
@@ -197,15 +197,11 @@ pub(crate) mod test_support {
     struct NotesPermissions;
 
     impl Module for NotesPermissions {
-        fn name(&self) -> &'static str {
-            "notes"
-        }
-
-        fn permissions(&self) -> Vec<Permission> {
-            vec![
+        fn manifest(&self) -> Manifest {
+            Manifest::new("notes", "").permissions([
                 Permission::new("notes.read", "Read notes."),
                 Permission::new("notes.write", "Write notes."),
-            ]
+            ])
         }
     }
 

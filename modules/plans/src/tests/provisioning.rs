@@ -2,6 +2,7 @@
 //! gói bật → mời quản trị viên; bước hỏng thì `failed`, chạy lại tiếp từ bước đã ghi; hai lượt cùng
 //! slug không cùng nhận một khách. Cả SQLite và Postgres.
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -9,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use autoxide_auth::api::{InvitationSummary, Invitations, NewInvitation};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Module;
-use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
+use autoxide_kernel::tenancy::{SampleData, TenantContext, TenantId};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -55,8 +56,8 @@ struct Sample(Arc<Mutex<Vec<TenantId>>>);
 struct SampleSeed(Arc<Mutex<Vec<TenantId>>>);
 
 #[autoxide_kernel::async_trait]
-impl TenantSeed for SampleSeed {
-    async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
+impl SampleData for SampleSeed {
+    async fn sample(&self, tenant: &TenantContext) -> Result<(), Error> {
         let mut seeded = self.0.lock().unwrap();
         if !seeded.contains(&tenant.id()) {
             seeded.push(tenant.id());
@@ -66,12 +67,15 @@ impl TenantSeed for SampleSeed {
 }
 
 impl Module for Sample {
-    fn name(&self) -> &'static str {
-        "sample"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("sample", "")
     }
 
-    fn sample_data(&self) -> Option<Arc<dyn TenantSeed>> {
-        Some(Arc::new(SampleSeed(self.0.clone())))
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.contribute::<dyn SampleData>(Arc::new(SampleSeed(self.0.clone())))
     }
 }
 

@@ -103,6 +103,7 @@ mod tests {
     use autoxide_kernel::task::{TaskArgs, TaskArgument, TaskRun};
 
     use super::*;
+    use autoxide_kernel::module::Manifest;
 
     struct Count;
 
@@ -119,16 +120,20 @@ mod tests {
     struct Counter;
 
     impl Module for Counter {
-        fn name(&self) -> &'static str {
-            "counter"
+        fn manifest(&self) -> Manifest {
+            Manifest::new("counter", "")
         }
 
-        fn tasks(&self) -> Vec<Task> {
-            vec![
+        fn start(
+            &mut self,
+            context: &mut autoxide_kernel::module::StartContext<'_>,
+        ) -> Result<(), Error> {
+            context.task(
                 Task::new("count", "Counts things.", Arc::new(Count))
                     .argument(TaskArgument::required("what", "What to count."))
                     .argument(TaskArgument::optional("fail", "`true` to fail.")),
-            ]
+            )?;
+            Ok(())
         }
     }
 

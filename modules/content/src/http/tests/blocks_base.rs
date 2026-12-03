@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::unstable::blocks::{
     BlockCategory, BlockData, BlockRef, BlockRequest, BlockType,
@@ -41,16 +42,10 @@ impl BlockData for Footer {
 }
 
 impl Module for Compliance {
-    fn name(&self) -> &'static str {
-        "compliance"
-    }
-
-    fn translations(&self) -> Vec<(&'static str, &'static str)> {
-        vec![("vi", "{}")]
-    }
-
-    fn blocks(&self) -> Vec<BlockType> {
-        // Nhãn mượn câu đã dịch của `content.section` (`cargo xtask check` đòi bản dịch).
+    fn manifest(&self) -> Manifest {
+        Manifest::new("compliance", "").translation("vi", "{}").unstable(|unstable| {
+            unstable.blocks({
+// Nhãn mượn câu đã dịch của `content.section` (`cargo xtask check` đòi bản dịch).
         let footer = BlockType::new(
             "compliance.legal_footer",
             BlockCategory::Legal,
@@ -59,6 +54,8 @@ impl Module for Compliance {
             r#"{"type": "object", "additionalProperties": false, "properties": {}}"#,
         );
         vec![footer.with_data()]
+})
+        })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

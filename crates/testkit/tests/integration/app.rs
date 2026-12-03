@@ -9,13 +9,12 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::State;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::extract::State;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 use uuid::Uuid;
 
 /// Trait một module "khác" công bố; ở đây test đưa vào bằng `provide`.
@@ -41,8 +40,8 @@ struct Greet {
 }
 
 impl Module for Greet {
-    fn name(&self) -> &'static str {
-        "greet"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("greet", "")
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -58,27 +57,23 @@ impl Module for Greet {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         self.greeting = Some(context.require::<dyn Greeting>()?);
-        Ok(())
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        let text = format!(
-            "{} {}",
-            self.greeting.as_ref().map_or_else(String::new, |g| g.text()),
-            self.name
-        );
-        OpenApiRouter::new().routes(routes!(greet)).with_state(Arc::new(text))
+        context.routes({
+            let text = format!(
+                "{} {}",
+                self.greeting.as_ref().map_or_else(String::new, |g| g.text()),
+                self.name
+            );
+            autoxide_kernel::routes![greet].with_state(Arc::new(text))
+        })
     }
 }
 
 /// Greet the caller.
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     get,
     path = "/",
-    responses(
-        (status = 200, description = "The greeting.", body = Data<String>),
-        (status = 401, description = "Not signed in.", body = autoxide_kernel::response::Problem),
-    )
+    signed_in,
+    responses((status = 200, description = "The greeting.", body = Data<String>))
 )]
 async fn greet(State(text): State<Arc<String>>, _principal: Principal) -> Data<String> {
     Data { data: text.as_str().to_owned() }
@@ -117,19 +112,20 @@ async fn dung_app_goi_rest_voi_token_da_khai() {
 struct WhoAmI;
 
 impl Module for WhoAmI {
-    fn name(&self) -> &'static str {
-        "whoami"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("whoami", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(who_am_i)).routes(routes!(count_bytes))
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![who_am_i, count_bytes])
     }
 }
 
 /// Count the bytes of the request body.
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     post,
     path = "/bytes",
+    public,
     responses((status = 200, description = "Number of bytes received.", body = Data<usize>))
 )]
 async fn count_bytes(body: String) -> Data<usize> {
@@ -137,13 +133,11 @@ async fn count_bytes(body: String) -> Data<usize> {
 }
 
 /// Who is calling: user id and API key id (`null` without one).
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     get,
     path = "/",
-    responses(
-        (status = 200, description = "User id, then API key id.", body = Data<Vec<Option<String>>>),
-        (status = 401, description = "Not signed in.", body = autoxide_kernel::response::Problem),
-    )
+    signed_in,
+    responses((status = 200, description = "User id, then API key id.", body = Data<Vec<Option<String>>>))
 )]
 async fn who_am_i(principal: Principal) -> Data<Vec<Option<String>>> {
     let key = principal.api_key_id().map(|id| id.to_string());
@@ -214,19 +208,20 @@ async fn cau_hinh_sai_hay_thieu_trait_thi_bao_ro() {
 struct Liar;
 
 impl Module for Liar {
-    fn name(&self) -> &'static str {
-        "liar"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("liar", "")
     }
 
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(lie))
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![lie])
     }
 }
 
 /// Promise a string.
-#[utoipa::path(
+#[autoxide_kernel::http::endpoint(
     get,
     path = "/",
+    public,
     responses((status = 200, description = "A string, supposedly.", body = Data<String>))
 )]
 async fn lie() -> Data<i32> {

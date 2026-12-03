@@ -11,6 +11,7 @@ use autoxide_kernel::ai::Prompt;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::resource::{Resource, ResourceResolver};
 use serde::Deserialize;
@@ -56,20 +57,14 @@ impl ResourceResolver for PromotionResolver {
 }
 
 impl Module for Promotions {
-    fn name(&self) -> &'static str {
-        "promotions"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![PROMOTIONS_READ]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("promotions", "").permissions([PROMOTIONS_READ])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.resource_type("promotions.promotion", Arc::new(PromotionResolver))
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        let known = self.id;
+        context.resource_type("promotions.promotion", Arc::new(PromotionResolver))?;
+        context.tools({
+let known = self.id;
         vec![
             Tool::new(
                 "get_promotion",
@@ -90,6 +85,8 @@ impl Module for Promotions {
             .requires(PROMOTIONS_READ)
             .read_only(),
         ]
+})?;
+        Ok(())
     }
 }
 
@@ -98,36 +95,35 @@ struct Newsletter {
 }
 
 impl Module for Newsletter {
-    fn name(&self) -> &'static str {
-        "newsletter"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("newsletter", "").permissions([NEWSLETTER_MANAGE])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![NEWSLETTER_MANAGE]
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        let sent = self.sent.clone();
-        vec![
-            Tool::new(
-                "create_campaign",
-                "Write a draft campaign.",
-                move |_: TenantContext, _: Principal, input: CampaignInput| {
-                    let sent = sent.clone();
-                    async move {
-                        sent.lock().unwrap().push(json!({
-                            "list_id": input.list_id, "subject": input.subject,
-                            "preheader": input.preheader, "body_text": input.body_text,
-                            "locale": input.locale, "advertising": input.advertising,
-                        }));
-                        Ok::<_, Error>(
-                            json!({"id": Uuid::now_v7(), "status": "draft", "version": "1"}),
-                        )
-                    }
-                },
-            )
-            .requires(NEWSLETTER_MANAGE),
-        ]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.tools({
+            let sent = self.sent.clone();
+            vec![
+                Tool::new(
+                    "create_campaign",
+                    "Write a draft campaign.",
+                    move |_: TenantContext, _: Principal, input: CampaignInput| {
+                        let sent = sent.clone();
+                        async move {
+                            sent.lock().unwrap().push(json!({
+                                "list_id": input.list_id, "subject": input.subject,
+                                "preheader": input.preheader, "body_text": input.body_text,
+                                "locale": input.locale, "advertising": input.advertising,
+                            }));
+                            Ok::<_, Error>(
+                                json!({"id": Uuid::now_v7(), "status": "draft", "version": "1"}),
+                            )
+                        }
+                    },
+                )
+                .requires(NEWSLETTER_MANAGE),
+            ]
+        })?;
+        Ok(())
     }
 }
 
