@@ -18,7 +18,7 @@ chủ dự án hay phiên điều phối chủ ý chấp nhận kém đi (ghi l�
 `cargo xtask coverage-api --run --check` chạy mọi test trên SQLite với `TEST_API_COVERAGE`, rồi đỏ nếu còn endpoint hay
 tool MCP nào không có test gọi thành công (status dưới 400, tool không `isError`); lỗi in `how to fix:`. Trên CI, shard
 SQLite của lần chạy đủ (push `main`, tag, chạy tay) ghi kết quả, job `api coverage` của `gate.yml` gộp rồi chạy
-`cargo xtask coverage-api --check` — không tốn thêm lần chạy test. Job chỉ chạy khi biến repo `API_COVERAGE_GATE` = `true`: bật khi số đo đạt 100% (còn 21 mục chưa phủ ở lần đo 03/12/2026, xem ROADMAP G9). Pull request thường chỉ chạy test của crate bị sửa nên
+`cargo xtask coverage-api --check` — không tốn thêm lần chạy test. Job chỉ chạy khi biến repo `API_COVERAGE_GATE` = `true`: bật khi số đo đạt 100% (lần đo 03/12/2026 trên SQLite thiếu 21 mục; 14 mục đã có test, còn 7 mục tải lên của `files` / `media` cần đo trên CI có S3, xem ROADMAP G9). Pull request thường chỉ chạy test của crate bị sửa nên
 không đo được; endpoint mới không test bị chặn ở lần chạy đủ đầu tiên (PR lô gộp vào `main` thì ngay trước phát hành).
 Trên máy: chạy `--run --check` khi thêm endpoint / tool (mất cỡ một lượt `cargo xtask test-all`). Gate nhanh không chạy.
 

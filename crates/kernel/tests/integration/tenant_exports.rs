@@ -231,6 +231,22 @@ async fn huy_luot_xuat_qua_rest_va_task_mcp() {
             mcp.request("tasks/get", serde_json::json!({"taskId": task_id})).await.unwrap();
         assert_eq!(polled["status"], "cancelled", "{polled}");
 
+        // Tool `cancel_tenant_export` gọi thẳng: cùng service với REST; gọi lại trả đúng lượt đã huỷ.
+        let (_, pending) = call(&app, Method::POST, &base, "owner", None).await;
+        let pending = pending["data"]["id"].as_str().unwrap().to_owned();
+        let direct = app.mcp("owner").await.unwrap();
+        for _ in 0..2 {
+            let result = direct
+                .call_tool(autoxide_testkit::tool(
+                    "kernel.cancel_tenant_export",
+                    serde_json::json!({"export_id": pending}),
+                ))
+                .await
+                .unwrap();
+            assert_ne!(result.is_error, Some(true), "{result:?}");
+            assert!(format!("{result:?}").contains("cancelled"), "{result:?}");
+        }
+
         // Lượt đã xong: không huỷ được.
         let (_, ready) = call(&app, Method::POST, &base, "owner", None).await;
         while worker.run_once().await.unwrap() > 0 {}
