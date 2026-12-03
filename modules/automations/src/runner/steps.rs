@@ -201,14 +201,22 @@ impl Automations {
             Begin::Started { id } => {
                 let result =
                     self.directory.call(tool, tenant.clone(), principal.clone(), arguments).await;
-                match &result {
+                let kept = match &result {
                     Ok(value) => {
                         let body = serde_json::to_vec(value).map_err(Error::internal)?;
                         let stored = StoredResponse::new(200, Vec::new(), body);
-                        store.complete(tenant, id, stored).await?;
+                        store.complete(tenant, id, stored).await?
                     }
                     // Bước hỏng không đổi gì: bỏ ghi nhận để chạy lại được.
                     Err(_) => store.abandon(tenant, id).await?,
+                };
+                // Bước chạy quá hạn khoá và lần chạy khác đã nhận lại key: nơi lưu giữ kết quả của lần đó (rào theo
+                // lần chạy), lần này không ghi đè.
+                if !kept {
+                    tracing::warn!(
+                        step_key = key,
+                        "the step lost its idempotency key to a later run"
+                    );
                 }
                 result
             }

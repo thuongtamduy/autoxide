@@ -35,8 +35,10 @@ impl StoredResponse {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Begin {
-    /// First time: run the request, then call [`IdempotencyStore::complete`] (or `abandon`)
-    /// with this `id`.
+    /// First time (or the previous run's lock expired): run the request, then call
+    /// [`IdempotencyStore::complete`] (or `abandon`) with this `id`. The `id` names this run, not only the key:
+    /// a run that takes over an expired lock gets a new `id`, so a late write from the run before it has no
+    /// effect (fencing).
     Started { id: uuid::Uuid },
     /// A result already exists: return it.
     Replay(StoredResponse),
@@ -59,14 +61,19 @@ pub trait IdempotencyStore: Send + Sync {
         locked_until: Timestamp,
     ) -> Result<Begin, Error>;
 
-    /// Stores the response of run `id`.
+    /// Stores the response of run `id`. `Ok(false)` and nothing changes when run `id` no longer holds the key
+    /// (another run took the expired lock over, or the key was removed) or a result is already stored: the store
+    /// changes the row only while its run is still `id` and has no result (`UPDATE ... WHERE id = <run> AND
+    /// <no result>`), so it never overwrites the result of a later run nor a result already stored (the HTTP layer
+    /// stores "outcome unknown" after a save whose outcome it could not tell).
     async fn complete(
         &self,
         tenant: &TenantContext,
         id: uuid::Uuid,
         response: StoredResponse,
-    ) -> Result<(), Error>;
+    ) -> Result<bool, Error>;
 
-    /// Run `id` failed on the server side: removes the registration so the client can resend.
-    async fn abandon(&self, tenant: &TenantContext, id: uuid::Uuid) -> Result<(), Error>;
+    /// Run `id` failed on the server side: removes the registration so the client can resend. `Ok(false)` and
+    /// nothing changes when run `id` no longer holds the key, as for [`complete`](Self::complete).
+    async fn abandon(&self, tenant: &TenantContext, id: uuid::Uuid) -> Result<bool, Error>;
 }

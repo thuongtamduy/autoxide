@@ -11,7 +11,6 @@ mod runs;
 
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -19,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use autoxide_kernel::access::{Authenticator, Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
-use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
+use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
@@ -128,7 +127,9 @@ impl Harness {
         let (module, shared) = crate::module_with_service();
         let mut builder = TestApp::builder(test)
             .provide::<dyn Authenticator>(Arc::new(people.clone()))
-            .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+            .provide::<dyn IdempotencyStore>(Arc::new(
+                autoxide_testkit::MemoryIdempotencyStore::default(),
+            ))
             .module(shop.clone());
         if orgs {
             builder = builder
@@ -512,53 +513,6 @@ let tag = |tag: &str| {
             user_id: Uuid,
         ) -> Result<Option<Principal>, Error> {
             Ok(self.0.lock().unwrap().get(&user_id).cloned())
-        }
-    }
-
-    /// Nơi lưu idempotency key trong bộ nhớ (như module `idempotency`), cho test chạy lại bước.
-    #[derive(Default)]
-    pub(crate) struct MemoryStore(Mutex<HashMap<String, (Uuid, Option<StoredResponse>)>>);
-
-    #[autoxide_kernel::async_trait]
-    impl IdempotencyStore for MemoryStore {
-        async fn begin(
-            &self,
-            _: &TenantContext,
-            scope: &str,
-            key: &str,
-            _: &str,
-            _: Timestamp,
-        ) -> Result<Begin, Error> {
-            let mut keys = self.0.lock().unwrap();
-            let entry = format!("{scope}|{key}");
-            match keys.get(&entry) {
-                Some((_, Some(stored))) => Ok(Begin::Replay(stored.clone())),
-                Some((_, None)) => Ok(Begin::InProgress),
-                None => {
-                    let id = Uuid::now_v7();
-                    keys.insert(entry, (id, None));
-                    Ok(Begin::Started { id })
-                }
-            }
-        }
-
-        async fn complete(
-            &self,
-            _: &TenantContext,
-            id: Uuid,
-            response: StoredResponse,
-        ) -> Result<(), Error> {
-            for value in self.0.lock().unwrap().values_mut() {
-                if value.0 == id {
-                    value.1 = Some(response.clone());
-                }
-            }
-            Ok(())
-        }
-
-        async fn abandon(&self, _: &TenantContext, id: Uuid) -> Result<(), Error> {
-            self.0.lock().unwrap().retain(|_, value| value.0 != id);
-            Ok(())
         }
     }
 }
