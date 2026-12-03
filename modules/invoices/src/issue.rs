@@ -6,7 +6,8 @@
 //! (ngoài transaction). Ghi sổ sau khi commit, theo `reference` ổn định (gọi lại không ghi trùng).
 //!
 //! Bị từ chối: sửa người mua rồi phát hành lại → gửi lại **cùng số**. Đã chấp nhận: chỉ sửa bằng chứng
-//! từ điều chỉnh / thay thế, hay huỷ (NĐ 123/2020 Điều 19 sửa bởi NĐ 70/2025 — cần đối chiếu).
+//! từ điều chỉnh / thay thế, hay huỷ (NĐ 123/2020 Điều 19 sửa bởi NĐ 70/2025; từ 01/7/2026 TT 91/2026/TT-BTC
+//! Điều 10 — do AI rà 03/12/2026).
 
 use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
@@ -863,7 +864,7 @@ impl InvoicesService {
             }
         }
         // Hoá đơn điện tử đã (hay sắp) gửi cơ quan thuế: luật của vùng thuế có thể cấm huỷ — Việt Nam từ
-        // 01/6/2025 (NĐ 70/2025) chỉ điều chỉnh hay thay thế (LG-9). Bị cơ quan thuế từ chối thì chưa có hoá đơn
+        // 01/6/2025 (NĐ 70/2025), từ 01/7/2026 TT 91/2026 Điều 10, chỉ điều chỉnh hay thay thế (LG-9). Bị cơ quan thuế từ chối thì chưa có hoá đơn
         // hợp lệ nào, huỷ ở đây không cần báo nhà cung cấp.
         let provider = match row.series_id {
             Some(series_id) => db
@@ -878,7 +879,8 @@ impl InvoicesService {
         if let Some(name) = provider.filter(|_| row.status != "rejected") {
             let seller = OrgId::from_uuid(row.on_behalf_of_org_id.unwrap_or(row.org_id));
             // Luật áp ở thời điểm huỷ (chặt hơn: hoá đơn lập trước mốc vẫn không huỷ được sau mốc) — ngày
-            // thuế của lúc này, theo múi giờ vùng thuế (cần đối chiếu quy định chuyển tiếp của NĐ 70/2025).
+            // thuế của lúc này, theo múi giờ vùng thuế (TT 91/2026 Điều 24 khoản 2: hoá đơn lập theo NĐ 123 / 70
+            // cũng chỉ điều chỉnh hay thay thế — do AI rà 03/12/2026).
             let on = self.tax.tax_date(tenant, seller, Timestamp::now()).await?;
             if let Some(basis) = self.tax.einvoice_cancel_forbidden(tenant, seller, on).await? {
                 return Err(einvoice_not_cancellable(basis));

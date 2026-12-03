@@ -1,7 +1,7 @@
 //! Nông sản thô doanh nghiệp bán cho doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026):
 //! quy tắc `vat.not_declared` của gói `vn` đổi GTGT 5% của nhóm `vat.farm_produce_trade` thành "không kê khai, tính
-//! nộp" chỉ khi người bán khấu trừ và người mua được đánh dấu rõ `enterprise`. Căn cứ do AI rà, cần đối chiếu văn bản
-//! gốc / người có chuyên môn pháp lý (`docs/DECISIONS.md`, mục thuế).
+//! nộp" chỉ khi người bán khấu trừ và người mua được đánh dấu rõ `enterprise`. Căn cứ do AI rà 03/12/2026 trên văn
+//! bản gốc (`docs/DECISIONS.md`, mục thuế).
 
 use super::*;
 
