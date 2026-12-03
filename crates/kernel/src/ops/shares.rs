@@ -748,15 +748,17 @@ async fn upsert<E: crate::db::Executor>(
         granted_by: Set(row.granted_by),
         created_at: Set(row.created_at),
     };
-    let inserted: Result<_, Error> =
-        Entity::insert(active).exec_without_returning(connection).await.map_err(Error::from);
-    match inserted {
+    match Entity::insert(active).exec_without_returning(connection).await {
         Ok(_) => Ok((Share::from(row), true)),
-        Err(error) if crate::db::is_unique_violation(&error) => Err(Error::conflict(
-            "kernel.share_busy",
-            "This record was being shared with the same subject at the same moment. Send the request again.",
-        )),
-        Err(error) => Err(error),
+        Err(error)
+            if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) =>
+        {
+            Err(Error::conflict(
+                "kernel.share_busy",
+                "This record was being shared with the same subject at the same moment. Send the request again.",
+            ))
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
