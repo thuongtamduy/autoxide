@@ -8999,7 +8999,7 @@ type ConversationVoiceInfo {
 	"""
 	browser_calls: Boolean
 	"""
-	When the shop calls back (local time of the shop).
+	When the shop calls back (local time of the unit: its setting `organizations.timezone`).
 	"""
 	callback_hours: [CallbackHoursRange]
 	"""
@@ -9011,7 +9011,6 @@ type ConversationVoiceInfo {
 	"""
 	recording: Boolean
 	recording_notice: String
-	utc_offset_minutes: Int
 }
 
 """
@@ -9019,13 +9018,15 @@ The phone line of a unit.
 """
 type ConversationVoiceLine {
 	active: Boolean
+	"""
+	Call-back hours, in the local time of the unit (its setting `organizations.timezone`).
+	"""
 	callback_hours: [CallbackHoursRange]
 	hotline: String
 	org_id: ID
 	provider: String
 	recording_enabled: Boolean
 	updated_at: String
-	utc_offset_minutes: Int
 	"""
 	Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
 	new token was made — keep it, it is not shown again.
@@ -56948,7 +56949,8 @@ The phone line of a unit.
 input SetConversationVoiceLineRequestInput {
 	active: Boolean
 	"""
-	Call-back hours (default 08:00–20:00 every day).
+	Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+	`organizations.timezone`).
 	"""
 	callback_hours: [CallbackHoursRangeInput]
 	"""
@@ -56967,10 +56969,6 @@ input SetConversationVoiceLineRequestInput {
 	Make a new webhook token (the old one stops working).
 	"""
 	rotate_token: Boolean
-	"""
-	Minutes from UTC of the hours (default 420, Vietnam).
-	"""
-	utc_offset_minutes: Int
 }
 
 """
@@ -59789,10 +59787,6 @@ input SupportPolicyInput {
 	count.
 	"""
 	resolve_minutes: JSON!
-	"""
-	Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-	"""
-	utc_offset_minutes: Int!
 }
 
 """

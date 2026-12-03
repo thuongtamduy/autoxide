@@ -24,13 +24,21 @@ pub(crate) struct PolicyResponse {
     org_id: Uuid,
     /// The unit whose own policy applies; empty: the defaults.
     defined_at: Option<Uuid>,
+    /// Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+    /// are local to it; change it through the organization settings.
+    timezone: String,
     #[serde(flatten)]
     policy: Policy,
 }
 
 impl PolicyResponse {
     fn new(org_id: Uuid, effective: Effective) -> Self {
-        PolicyResponse { org_id, defined_at: effective.from, policy: effective.policy }
+        PolicyResponse {
+            org_id,
+            defined_at: effective.from,
+            timezone: effective.policy.zone.name().to_owned(),
+            policy: effective.policy,
+        }
     }
 }
 

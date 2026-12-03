@@ -5002,26 +5002,25 @@ export type ConversationVoiceInfo = {
   available: boolean;
   /** Calling from the browser or app works. */
   browser_calls: boolean;
-  /** When the shop calls back (local time of the shop). */
+  /** When the shop calls back (local time of the unit: its setting `organizations.timezone`). */
   callback_hours: CallbackHoursRange[];
   /** "Call me back" works. */
   callbacks: boolean;
   /** Calls are recorded: show `recording_notice` and send `recording_ack: true`. */
   recording: boolean;
   recording_notice?: string | null;
-  utc_offset_minutes?: number | null;
 };
 
 /** The phone line of a unit. */
 export type ConversationVoiceLine = {
   active: boolean;
+  /** Call-back hours, in the local time of the unit (its setting `organizations.timezone`). */
   callback_hours: CallbackHoursRange[];
   hotline: string;
   org_id: string;
   provider: string;
   recording_enabled: boolean;
   updated_at: string;
-  utc_offset_minutes: number;
   /**
    * Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
    * new token was made — keep it, it is not shown again.
@@ -8453,14 +8452,13 @@ export type Data_ConversationVoiceInfo = {
     available: boolean;
     /** Calling from the browser or app works. */
     browser_calls: boolean;
-    /** When the shop calls back (local time of the shop). */
+    /** When the shop calls back (local time of the unit: its setting `organizations.timezone`). */
     callback_hours: CallbackHoursRange[];
     /** "Call me back" works. */
     callbacks: boolean;
     /** Calls are recorded: show `recording_notice` and send `recording_ack: true`. */
     recording: boolean;
     recording_notice?: string | null;
-    utc_offset_minutes?: number | null;
   };
 };
 
@@ -8469,13 +8467,13 @@ export type Data_ConversationVoiceLine = {
   /** The phone line of a unit. */
   data: {
     active: boolean;
+    /** Call-back hours, in the local time of the unit (its setting `organizations.timezone`). */
     callback_hours: CallbackHoursRange[];
     hotline: string;
     org_id: string;
     provider: string;
     recording_enabled: boolean;
     updated_at: string;
-    utc_offset_minutes: number;
     /**
      * Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
      * new token was made — keep it, it is not shown again.
@@ -13600,6 +13598,11 @@ export type Data_SupportPolicyInForce = {
     defined_at?: string | null;
     /** The unit asked about. */
     org_id: string;
+    /**
+     * Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+     * are local to it; change it through the organization settings.
+     */
+    timezone: string;
   };
 };
 
@@ -31206,7 +31209,10 @@ export type SessionResponse = {
 /** The phone line of a unit. */
 export type SetConversationVoiceLineRequest = {
   active?: boolean;
-  /** Call-back hours (default 08:00–20:00 every day). */
+  /**
+   * Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+   * `organizations.timezone`).
+   */
   callback_hours?: CallbackHoursRange[] | null;
   /** Public number of the shop; customers see it when called back. */
   hotline: string;
@@ -31216,8 +31222,6 @@ export type SetConversationVoiceLineRequest = {
   recording_enabled?: boolean;
   /** Make a new webhook token (the old one stops working). */
   rotate_token?: boolean;
-  /** Minutes from UTC of the hours (default 420, Vietnam). */
-  utc_offset_minutes?: number | null;
 };
 
 /** Referral of the cart. */
@@ -32840,8 +32844,6 @@ export type SupportPolicy = {
    * count.
    */
   resolve_minutes: Record<string, unknown>;
-  /** Offset of the unit's local time from UTC, in minutes (Vietnam: 420). */
-  utc_offset_minutes: number;
 };
 
 /** The policy in force at a unit, and where it comes from. */
@@ -32850,6 +32852,11 @@ export type SupportPolicyInForce = SupportPolicy & {
   defined_at?: string | null;
   /** The unit asked about. */
   org_id: string;
+  /**
+   * Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+   * are local to it; change it through the organization settings.
+   */
+  timezone: string;
 };
 
 /** How urgent a ticket is. */

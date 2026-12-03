@@ -15589,7 +15589,7 @@
             "type": "boolean"
           },
           "callback_hours": {
-            "description": "When the shop calls back (local time of the shop).",
+            "description": "When the shop calls back (local time of the unit: its setting `organizations.timezone`).",
             "items": {
               "$ref": "#/components/schemas/CallbackHoursRange"
             },
@@ -15609,13 +15609,6 @@
               "null"
             ],
             "x-autoxide-untrusted": true
-          },
-          "utc_offset_minutes": {
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
           }
         },
         "required": [
@@ -15634,6 +15627,7 @@
             "type": "boolean"
           },
           "callback_hours": {
+            "description": "Call-back hours, in the local time of the unit (its setting `organizations.timezone`).",
             "items": {
               "$ref": "#/components/schemas/CallbackHoursRange"
             },
@@ -15658,10 +15652,6 @@
             "format": "date-time",
             "type": "string"
           },
-          "utc_offset_minutes": {
-            "format": "int32",
-            "type": "integer"
-          },
           "webhook_path": {
             "description": "Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a\nnew token was made — keep it, it is not shown again.",
             "type": [
@@ -15677,7 +15667,6 @@
           "hotline",
           "recording_enabled",
           "callback_hours",
-          "utc_offset_minutes",
           "active",
           "updated_at"
         ],
@@ -26539,7 +26528,7 @@
                 "type": "boolean"
               },
               "callback_hours": {
-                "description": "When the shop calls back (local time of the shop).",
+                "description": "When the shop calls back (local time of the unit: its setting `organizations.timezone`).",
                 "items": {
                   "$ref": "#/components/schemas/CallbackHoursRange"
                 },
@@ -26559,13 +26548,6 @@
                   "null"
                 ],
                 "x-autoxide-untrusted": true
-              },
-              "utc_offset_minutes": {
-                "format": "int32",
-                "type": [
-                  "integer",
-                  "null"
-                ]
               }
             },
             "required": [
@@ -26593,6 +26575,7 @@
                 "type": "boolean"
               },
               "callback_hours": {
+                "description": "Call-back hours, in the local time of the unit (its setting `organizations.timezone`).",
                 "items": {
                   "$ref": "#/components/schemas/CallbackHoursRange"
                 },
@@ -26617,10 +26600,6 @@
                 "format": "date-time",
                 "type": "string"
               },
-              "utc_offset_minutes": {
-                "format": "int32",
-                "type": "integer"
-              },
               "webhook_path": {
                 "description": "Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a\nnew token was made — keep it, it is not shown again.",
                 "type": [
@@ -26636,7 +26615,6 @@
               "hotline",
               "recording_enabled",
               "callback_hours",
-              "utc_offset_minutes",
               "active",
               "updated_at"
             ],
@@ -43082,10 +43060,16 @@
                     "description": "The unit asked about.",
                     "format": "uuid",
                     "type": "string"
+                  },
+                  "timezone": {
+                    "description": "Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`\nare local to it; change it through the organization settings.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
                   }
                 },
                 "required": [
-                  "org_id"
+                  "org_id",
+                  "timezone"
                 ],
                 "type": "object"
               }
@@ -99762,7 +99746,7 @@
             "type": "boolean"
           },
           "callback_hours": {
-            "description": "Call-back hours (default 08:00–20:00 every day).",
+            "description": "Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting\n`organizations.timezone`).",
             "items": {
               "$ref": "#/components/schemas/CallbackHoursRange"
             },
@@ -99788,14 +99772,6 @@
           "rotate_token": {
             "description": "Make a new webhook token (the old one stops working).",
             "type": "boolean"
-          },
-          "utc_offset_minutes": {
-            "description": "Minutes from UTC of the hours (default 420, Vietnam).",
-            "format": "int32",
-            "type": [
-              "integer",
-              "null"
-            ]
           }
         },
         "required": [
@@ -104980,11 +104956,6 @@
           "resolve_minutes": {
             "description": "Business minutes to solve the ticket, per priority; time waiting for the customer does not\ncount.",
             "type": "object"
-          },
-          "utc_offset_minutes": {
-            "description": "Offset of the unit's local time from UTC, in minutes (Vietnam: 420).",
-            "format": "int32",
-            "type": "integer"
           }
         },
         "required": [
@@ -104993,7 +104964,6 @@
           "resolve_minutes",
           "business_hours",
           "holidays",
-          "utc_offset_minutes",
           "auto_close_days",
           "guest_tickets",
           "inbound_email",
@@ -105023,10 +104993,16 @@
                 "description": "The unit asked about.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "timezone": {
+                "description": "Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`\nare local to it; change it through the organization settings.",
+                "type": "string",
+                "x-autoxide-untrusted": true
               }
             },
             "required": [
-              "org_id"
+              "org_id",
+              "timezone"
             ],
             "type": "object"
           }

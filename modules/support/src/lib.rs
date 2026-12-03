@@ -119,6 +119,7 @@ impl Module for SupportModule {
                 .require::<autoxide_kernel::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
+            orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
         };
         let service = Arc::new(SupportService::new(parts, config));
         context.contribute::<dyn PersonalData>(service.clone())?;

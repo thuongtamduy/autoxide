@@ -6636,7 +6636,7 @@ class ConversationVoiceInfo(TypedDict):
     #: Calling from the browser or app works.
     browser_calls: bool
 
-    #: When the shop calls back (local time of the shop).
+    #: When the shop calls back (local time of the unit: its setting `organizations.timezone`).
     callback_hours: list[CallbackHoursRange]
 
     #: "Call me back" works.
@@ -6647,14 +6647,13 @@ class ConversationVoiceInfo(TypedDict):
 
     recording_notice: NotRequired[str | None]
 
-    utc_offset_minutes: NotRequired[int | None]
-
 
 class ConversationVoiceLine(TypedDict):
     """The phone line of a unit."""
 
     active: bool
 
+    #: Call-back hours, in the local time of the unit (its setting `organizations.timezone`).
     callback_hours: list[CallbackHoursRange]
 
     hotline: str
@@ -6666,8 +6665,6 @@ class ConversationVoiceLine(TypedDict):
     recording_enabled: bool
 
     updated_at: str
-
-    utc_offset_minutes: int
 
     #: Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
     #: new token was made — keep it, it is not shown again.
@@ -25283,7 +25280,8 @@ class SetConversationVoiceLineRequest(TypedDict):
 
     active: NotRequired[bool]
 
-    #: Call-back hours (default 08:00–20:00 every day).
+    #: Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+    #: `organizations.timezone`).
     callback_hours: NotRequired[list[CallbackHoursRange] | None]
 
     #: Public number of the shop; customers see it when called back.
@@ -25297,9 +25295,6 @@ class SetConversationVoiceLineRequest(TypedDict):
 
     #: Make a new webhook token (the old one stops working).
     rotate_token: NotRequired[bool]
-
-    #: Minutes from UTC of the hours (default 420, Vietnam).
-    utc_offset_minutes: NotRequired[int | None]
 
 
 class SetOrdersCartAttributionRequest(TypedDict):
@@ -25405,9 +25400,6 @@ class SetSupportPolicyRequest(TypedDict):
     #: Business minutes to solve the ticket, per priority; time waiting for the customer does not
     #: count.
     resolve_minutes: dict[str, Any]
-
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
 
 
 class SetSupportTeamMemberRequest(TypedDict):
@@ -27611,9 +27603,6 @@ class SupportPolicy(TypedDict):
     #: count.
     resolve_minutes: dict[str, Any]
 
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
-
 
 class SupportPolicyInForce(TypedDict):
     """The policy in force at a unit, and where it comes from."""
@@ -27655,14 +27644,15 @@ class SupportPolicyInForce(TypedDict):
     #: count.
     resolve_minutes: dict[str, Any]
 
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
-
     #: The unit whose own policy applies; empty: the defaults.
     defined_at: NotRequired[str | None]
 
     #: The unit asked about.
     org_id: str
+
+    #: Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+    #: are local to it; change it through the organization settings.
+    timezone: str
 
 
 # How urgent a ticket is.
