@@ -147,7 +147,7 @@ async fn router(test: &TestDatabase, board: Board) -> axum::Router {
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router
+    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
 }
 
 fn with_tasks(client: McpClient) -> McpClient {
@@ -167,8 +167,16 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
     TestDatabase::run(async |test| {
         let board = Board::default();
         let router = router(test, board.clone()).await;
-        let plain = McpClient::new(router.clone(), "/mcp", Some("runner"));
-        let runner = with_tasks(McpClient::new(router.clone(), "/mcp", Some("runner")));
+        let plain = McpClient::new(
+            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            "/mcp",
+            Some("runner"),
+        );
+        let runner = with_tasks(McpClient::new(
+            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            "/mcp",
+            Some("runner"),
+        ));
 
         // Máy chủ khai extension; client không khai thì nhận kết quả như cũ.
         let discovered = plain.discover().await.unwrap();
@@ -218,7 +226,11 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
         assert_eq!(body["state"]["data"]["status"], "broken");
 
         // Người không có permission, hay id giả: như task không tồn tại.
-        let other = with_tasks(McpClient::new(router.clone(), "/mcp", Some("other")));
+        let other = with_tasks(McpClient::new(
+            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            "/mcp",
+            Some("other"),
+        ));
         let refused = get(&other, &id).await.unwrap_err();
         assert_eq!(refused.error.unwrap()["code"], -32602);
         let forged = get(&runner, "bm90LWEtdGFzaw").await.unwrap_err();
@@ -232,7 +244,14 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
         assert_eq!(runner.request("tasks/cancel", json!({"taskId": id})).await.unwrap(), json!({}));
 
         // Bản cũ không có extension này.
-        let legacy = McpClient::legacy(router, "/mcp", Some("runner"), "2025-11-25").await.unwrap();
+        let legacy = McpClient::legacy(
+            autoxide_kernel::http::AppRouter::from_axum(router),
+            "/mcp",
+            Some("runner"),
+            "2025-11-25",
+        )
+        .await
+        .unwrap();
         let missing = legacy.request("tasks/get", json!({"taskId": id})).await.unwrap_err();
         assert_eq!(missing.error.unwrap()["code"], -32601);
     })

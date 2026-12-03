@@ -280,8 +280,8 @@ impl fmt::Debug for Client {
 
 impl Client {
     /// A client of `router` (the `router` field of what `autoxide_kernel::http::build` returns).
-    pub fn new(router: axum::Router) -> Client {
-        Client { router }
+    pub fn new(router: autoxide_kernel::http::AppRouter) -> Client {
+        Client { router: router.into_axum() }
     }
 
     /// Sends one request and reads the whole answer: its status and body.

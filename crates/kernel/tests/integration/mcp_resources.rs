@@ -151,7 +151,7 @@ async fn router(test: &TestDatabase, settings: &[(&str, &str)]) -> axum::Router 
         .prompts(modules.prompts().unwrap())
         .modules(modules.descriptions())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router
+    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
 }
 
 /// Router của app và đường dẫn MCP. Client của testkit gửi request thẳng vào router, không cần mở
@@ -167,7 +167,11 @@ async fn serve(test: &TestDatabase) -> Endpoint {
 }
 
 async fn client(endpoint: &Endpoint, token: &str) -> McpClient {
-    McpClient::new(endpoint.router.clone(), &endpoint.path, Some(token))
+    McpClient::new(
+        autoxide_kernel::http::AppRouter::from_axum(endpoint.router.clone()),
+        &endpoint.path,
+        Some(token),
+    )
 }
 
 fn text(contents: &[ResourceContents]) -> &str {

@@ -152,9 +152,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] Lớp HTTP: `#[endpoint]` (khai rõ ai được gọi, 401/403 chuẩn tự sinh), `routes!`, `Routes`,
             `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`, `NoContent`, `Download`, `async_trait`;
             `notes` không còn khai thư viện bọc ở `[dependencies]`
-      - [ ] Testkit còn lộ `axum`: `http::Client::new(axum::Router)` và `TestApp::router()` — đổi khi
+      - [x] Testkit còn lộ `axum`: `http::Client::new(axum::Router)` và `TestApp::router()` — đổi khi
             `autoxide_kernel::http::build` thôi trả `axum::Router` (phần `TestResponse` / `TestRequest` /
-            `McpClientError` đã bọc xong, xem `docs/roadmap/done.md`)
+            `McpClientError` đã bọc xong, xem `docs/roadmap/done.md`) — xong: `http::AppRouter` kín; `serve` nhận nó
       - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
             cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)

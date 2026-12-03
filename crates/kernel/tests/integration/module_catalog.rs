@@ -193,7 +193,7 @@ async fn start(db: &Database, second_migration: bool) -> (Modules, Router) {
         extras,
     )
     .router;
-    (modules, router)
+    (modules, router.into_axum())
 }
 
 async fn get(app: Router, path: &str, token: Option<&str>) -> (StatusCode, Value) {

@@ -240,8 +240,8 @@ impl TestApp {
     }
 
     /// The full router (every HTTP layer of the kernel), for sending requests yourself when the helpers are not enough.
-    pub fn router(&self) -> Router {
-        self.router.clone()
+    pub fn router(&self) -> autoxide_kernel::http::AppRouter {
+        autoxide_kernel::http::AppRouter::from_axum(self.router.clone())
     }
 
     /// The app's OpenAPI document.
@@ -327,7 +327,7 @@ impl TestApp {
     /// After connecting it calls `server/discover` (as a client does in its handshake): a caller that cannot
     /// reach the endpoint (wrong token, locked tenant…) fails right here.
     pub async fn mcp_at(&self, token: &str, path: &str) -> Result<McpClient, TestAppError> {
-        let client = McpClient::new(self.router.clone(), path, Some(token));
+        let client = McpClient::new(self.router(), path, Some(token));
         client.discover().await.map_err(|e| fail("mcp", e))?;
         Ok(client)
     }
@@ -687,7 +687,7 @@ impl<'a> TestAppBuilder<'a> {
         }
         let contract = serde_json::to_value(&api.openapi).map_err(|e| fail("openapi", e))?;
         Ok(TestApp {
-            router: api.router,
+            router: api.router.into_axum(),
             openapi: api.openapi,
             contract,
             modules,

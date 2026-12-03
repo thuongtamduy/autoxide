@@ -148,7 +148,7 @@ async fn start(test: &TestDatabase) -> Setup {
     )
     .router;
     let system = system.get().unwrap().clone();
-    Setup { database: db, tenant, router, store, system }
+    Setup { database: db, tenant, router: router.into_axum(), store, system }
 }
 
 async fn put(router: &Router, name: &str, value: Option<&str>) -> (StatusCode, Value) {

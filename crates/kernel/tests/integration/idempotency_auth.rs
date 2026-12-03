@@ -158,6 +158,7 @@ fn app_with(
             .tenancy(registry),
     )
     .router
+    .into_axum()
 }
 
 async fn post(app: &Router, headers: &[(&str, &str)]) -> (StatusCode, Value, bool) {

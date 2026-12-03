@@ -110,7 +110,7 @@ async fn start_with(test: &TestDatabase, module: Box<dyn Module>) -> (Database, 
         extras,
     )
     .router;
-    (db, modules, router)
+    (db, modules, router.into_axum())
 }
 
 async fn call(

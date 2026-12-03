@@ -691,7 +691,7 @@ mod tests {
                 .header("content-type", "application/json")
                 .body(axum::body::Body::from(login.to_string()))
                 .unwrap();
-            let response = runtime.api.router.clone().oneshot(request).await.unwrap();
+            let response = runtime.api.router.clone().into_axum().oneshot(request).await.unwrap();
             let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
             let token = body["data"]["access_token"].as_str().unwrap().to_owned();

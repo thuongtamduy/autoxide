@@ -46,14 +46,14 @@ const KEEP_ALIVE_TIMEOUT: Duration = Duration::from_secs(20);
 /// limit on the number of open connections; [`serve_with_limit`] sets one.
 pub async fn serve<F>(
     listener: TcpListener,
-    router: Router,
+    router: super::AppRouter,
     shutdown: F,
     grace: Duration,
 ) -> std::io::Result<Shutdown>
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    serve_with(listener, router, shutdown, grace, HEADER_READ_TIMEOUT, 0).await
+    serve_with(listener, router.0, shutdown, grace, HEADER_READ_TIMEOUT, 0).await
 }
 
 /// Like [`serve`], but keeps at most `max_connections` connections open at once (`0`: no limit,
@@ -63,7 +63,7 @@ where
 /// operating system's accept queue rather than being refused, and nothing blocks a thread.
 pub async fn serve_with_limit<F>(
     listener: TcpListener,
-    router: Router,
+    router: super::AppRouter,
     shutdown: F,
     grace: Duration,
     max_connections: usize,
@@ -71,7 +71,7 @@ pub async fn serve_with_limit<F>(
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    serve_with(listener, router, shutdown, grace, HEADER_READ_TIMEOUT, max_connections).await
+    serve_with(listener, router.0, shutdown, grace, HEADER_READ_TIMEOUT, max_connections).await
 }
 
 // `serve` với timeout đọc header `header_timeout` (test dùng số nhỏ) và giới hạn số kết nối
