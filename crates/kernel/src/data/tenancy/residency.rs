@@ -11,6 +11,7 @@
 //!
 //! Both columns are control plane; country codes are ISO 3166-1 alpha-2, uppercase.
 
+use crate::migration::{Alter, Plan};
 use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 
 use super::admin::{placement, tenant};
@@ -160,52 +161,25 @@ impl Placements {
 /// of step 33.
 pub(crate) struct AddDataResidency;
 
-impl crate::migration::prelude::MigrationName for AddDataResidency {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddDataResidency {
+    fn name(&self) -> &'static str {
         "m0021_data_residency"
     }
-}
 
-#[async_trait::async_trait]
-impl crate::migration::prelude::MigrationTrait for AddDataResidency {
-    async fn up(
-        &self,
-        manager: &crate::migration::prelude::SchemaManager,
-    ) -> Result<(), crate::migration::prelude::DbErr> {
-        use crate::migration::prelude::*;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_placements")
-                    .add_column(schema::string_len_null("country_code", 2))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_tenants")
-                    .add_column(schema::string_len_null("data_residency", 2))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        use crate::migration::schema;
+        plan.alter_table(
+            Alter::table("kernel_placements")
+                .add_column(schema::string_len_null("country_code", 2)),
+        );
+        plan.alter_table(
+            Alter::table("kernel_tenants").add_column(schema::string_len_null("data_residency", 2)),
+        );
     }
 
-    async fn down(
-        &self,
-        manager: &crate::migration::prelude::SchemaManager,
-    ) -> Result<(), crate::migration::prelude::DbErr> {
-        use crate::migration::prelude::*;
-        manager
-            .alter_table(
-                Table::alter().table("kernel_tenants").drop_column("data_residency").to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter().table("kernel_placements").drop_column("country_code").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("kernel_tenants").drop_column("data_residency"));
+        plan.alter_table(Alter::table("kernel_placements").drop_column("country_code"));
     }
 }
 

@@ -636,74 +636,46 @@ pub fn root_immutable() -> Error {
 pub(crate) struct CreateOrgTree;
 
 mod migration {
-    use crate::migration::prelude::*;
+    use crate::migration::schema;
+    use crate::migration::{Index, Plan, Table};
 
-    impl MigrationName for super::CreateOrgTree {
-        fn name(&self) -> &str {
+    impl crate::migration::Migration for super::CreateOrgTree {
+        fn name(&self) -> &'static str {
             "m0014_create_org_tree"
         }
-    }
 
-    #[async_trait::async_trait]
-    impl MigrationTrait for super::CreateOrgTree {
-        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager
-                .create_table(
-                    Table::create()
-                        .table("kernel_org_units")
-                        .col(schema::uuid("tenant_id"))
-                        .col(schema::uuid("id"))
-                        .col(schema::uuid_null("parent_id"))
-                        .col(schema::integer("depth"))
-                        .col(schema::boolean("writable"))
-                        .col(schema::timestamp_with_time_zone("updated_at"))
-                        .primary_key(Index::create().col("tenant_id").col("id"))
-                        .to_owned(),
-                )
-                .await?;
-            manager
-                .create_index(
-                    Index::create()
-                        .name("kernel_org_units_parent_idx")
-                        .table("kernel_org_units")
-                        .col("tenant_id")
-                        .col("parent_id")
-                        .to_owned(),
-                )
-                .await?;
-            manager
-                .create_table(
-                    Table::create()
-                        .table("kernel_org_closure")
-                        .col(schema::uuid("tenant_id"))
-                        .col(schema::uuid("ancestor_id"))
-                        .col(schema::uuid("descendant_id"))
-                        .col(schema::integer("depth"))
-                        .primary_key(
-                            Index::create()
-                                .col("tenant_id")
-                                .col("ancestor_id")
-                                .col("descendant_id"),
-                        )
-                        .to_owned(),
-                )
-                .await?;
-            manager
-                .create_index(
-                    Index::create()
-                        .name("kernel_org_closure_descendant_idx")
-                        .table("kernel_org_closure")
-                        .col("tenant_id")
-                        .col("descendant_id")
-                        .col("depth")
-                        .to_owned(),
-                )
-                .await
+        fn up(&self, plan: &mut Plan) {
+            plan.create_table(
+                Table::new("kernel_org_units")
+                    .column(schema::uuid("tenant_id"))
+                    .column(schema::uuid("id"))
+                    .column(schema::uuid_null("parent_id"))
+                    .column(schema::integer("depth"))
+                    .column(schema::boolean("writable"))
+                    .column(schema::timestamp_with_time_zone("updated_at"))
+                    .primary_key(["tenant_id", "id"]),
+            );
+            plan.create_index(
+                Index::new("kernel_org_units_parent_idx")
+                    .on("kernel_org_units", ["tenant_id", "parent_id"]),
+            );
+            plan.create_table(
+                Table::new("kernel_org_closure")
+                    .column(schema::uuid("tenant_id"))
+                    .column(schema::uuid("ancestor_id"))
+                    .column(schema::uuid("descendant_id"))
+                    .column(schema::integer("depth"))
+                    .primary_key(["tenant_id", "ancestor_id", "descendant_id"]),
+            );
+            plan.create_index(
+                Index::new("kernel_org_closure_descendant_idx")
+                    .on("kernel_org_closure", ["tenant_id", "descendant_id", "depth"]),
+            );
         }
 
-        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager.drop_table(Table::drop().table("kernel_org_closure").to_owned()).await?;
-            manager.drop_table(Table::drop().table("kernel_org_units").to_owned()).await
+        fn down(&self, plan: &mut Plan) {
+            plan.drop_table("kernel_org_closure");
+            plan.drop_table("kernel_org_units");
         }
     }
 }
