@@ -62,7 +62,7 @@
       <td class="num">{{ line.unit_price|money }}</td>
       <td class="num">{{ line.net|money }}</td>
       {% endif %}
-      {% if document.taxed %}<td class="num">{% if line.rate_percent %}{{ line.rate_percent }}%{% endif %}</td><td class="num">{{ line.tax|money }}</td>{% endif %}
+      {% if document.taxed %}<td class="num">{% if line.vat_not_declared %}KKKNT{% elif line.rate_percent %}{{ line.rate_percent }}%{% endif %}</td><td class="num">{{ line.tax|money }}</td>{% endif %}
     </tr>
   {% endfor %}
   </tbody>

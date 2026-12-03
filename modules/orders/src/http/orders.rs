@@ -63,8 +63,10 @@ pub(crate) struct CheckoutRequest {
     /// Required `true` when the cart has pre-order items: you showed their terms and expected
     /// dates (`preorder` of each cart line) to the buyer, who agreed.
     accept_preorder_terms: Option<bool>,
-    /// Company details for a VAT invoice (tax code, name, address).
-    #[schema(value_type = Option<Object>)]
+    /// Company details for a VAT invoice (`tax_code`, `name`, `address`, `email`, `kind`). With `kind`
+    /// `enterprise` (and the shop's `orders.enterprise_buyers` on) the order is taxed for an enterprise: read the cart
+    /// with `?buyer_kind=enterprise` to get the matching `quote_token`.
+    #[schema(value_type = Option<crate::http::invoices::InvoiceRequestBody>)]
     invoice_request: Option<serde_json::Value>,
     /// Where the payment partner sends the buyer back: an `https://` address on one of the shop's
     /// verified domains, or on an origin listed in `ledger.payments.return_origins`; any other address

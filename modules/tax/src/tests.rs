@@ -5,6 +5,7 @@
 mod bundled;
 mod doctor;
 mod engine_api;
+mod farm_produce;
 mod listing;
 mod migrations;
 mod pages;
@@ -140,8 +141,8 @@ async fn vn_gtgt_8_toi_het_2026_roi_10() {
     .unwrap();
 }
 
-/// Loại người mua chỉ được ghi vào ảnh chụp: gói `vn` chưa có luật nào theo loại người mua (luật nông sản thô bán
-/// giữa doanh nghiệp — Luật 149/2025/QH15 — còn ở lộ trình), nên thuế và loại hoá đơn y hệt nhau.
+/// Loại người mua được ghi vào ảnh chụp; với nhóm thuế không có quy tắc theo loại người mua (mọi nhóm trừ
+/// `vat.farm_produce_trade`, xem `tests/farm_produce.rs`) thuế và loại hoá đơn y hệt nhau.
 #[tokio::test]
 async fn loai_nguoi_mua_chi_ghi_vao_anh_chup() {
     TestDatabase::run(async |test| {

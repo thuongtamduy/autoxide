@@ -5,6 +5,7 @@
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::tenancy::{OrgId, OrgSetting, TenantContext};
+use autoxide_tax::api::BuyerKind;
 use serde_json::Value;
 
 use crate::api::OrderStatus;
@@ -127,6 +128,24 @@ pub(crate) const INVOICE_TIMING: OrgSetting = OrgSetting::new(
     _ => Err("must be `on_confirm`, `on_delivered`, `on_complete` or `on_request`".to_owned()),
 });
 
+/// Nhận người mua tự khai là doanh nghiệp (`invoice_request.kind = enterprise`) để tính thuế: tắt (mặc định) thì vẫn
+/// tính như `business` — thuế đủ. Lý do: người mua tự khai một mã 10 chữ số không chứng minh được là doanh nghiệp (mã
+/// 10 số còn của hộ kinh doanh, cơ quan nhà nước…), mà thu thiếu GTGT thì người bán chịu; cửa hàng bán buôn cho doanh
+/// nghiệp đã biết khách thì bật.
+pub(crate) const ENTERPRISE_BUYERS: OrgSetting = OrgSetting::new(
+    "orders.enterprise_buyers",
+    "Whether a buyer's own `invoice_request.kind` = `enterprise` changes the tax of an order (from 2026-01-01 raw \
+     farm products sold to an enterprise carry no VAT in Vietnam). Off (default): such orders are taxed like any \
+     business buyer, because tax not charged is the seller's to pay; turn it on for a shop that knows its \
+     enterprise buyers.",
+)
+.with_default("false")
+.with_schema(r#"{"type":"boolean"}"#)
+.checked(|value| match value.as_bool() {
+    Some(_) => Ok(value.clone()),
+    None => Err("must be `true` or `false`".to_owned()),
+});
+
 /// Loại hoá đơn của đơn bán online (theo phương pháp tính thuế của người bán).
 pub(crate) const INVOICE_KIND: OrgSetting = OrgSetting::new(
     "orders.invoice_kind",
@@ -203,6 +222,7 @@ pub(crate) fn all() -> Vec<OrgSetting> {
         PICKUP_EXPIRED_ACTION,
         INVOICE_TIMING,
         INVOICE_KIND,
+        ENTERPRISE_BUYERS,
         CASH_VARIANCE_APPROVAL_MINOR,
         WARRANTY_CLAIM_DAYS,
         PREORDER_ADVANCE,
@@ -239,6 +259,25 @@ impl Policy {
 }
 
 impl OrdersService {
+    /// Loại người mua dùng để tính thuế đơn của cửa hàng `org`: `enterprise` chỉ khi cửa hàng bật
+    /// [`ENTERPRISE_BUYERS`], không thì `business`.
+    pub(crate) async fn taxed_buyer_kind(
+        &self,
+        tenant: &TenantContext,
+        org: OrgId,
+        asked: BuyerKind,
+    ) -> Result<BuyerKind, Error> {
+        if asked != BuyerKind::Enterprise {
+            return Ok(asked);
+        }
+        let enabled = self
+            .setting(tenant, org, &ENTERPRISE_BUYERS)
+            .await?
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
+        Ok(if enabled { BuyerKind::Enterprise } else { BuyerKind::Business })
+    }
+
     pub(crate) async fn setting(
         &self,
         tenant: &TenantContext,

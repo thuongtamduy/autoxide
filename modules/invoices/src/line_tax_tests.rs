@@ -8,8 +8,8 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Date;
 use autoxide_tax::api::{
-    InvoiceRequirements, InvoiceType, PriceMode, TaxEngine, TaxProfile, TaxQuote, TaxQuoteRequest,
-    WithholdingQuote, WithholdingRequest,
+    BuyerKind, InvoiceRequirements, InvoiceType, PriceMode, TaxEngine, TaxProfile, TaxQuote,
+    TaxQuoteRequest, WithholdingQuote, WithholdingRequest,
 };
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -33,9 +33,14 @@ impl TaxEngine for Engine {
         let mut lines = Vec::new();
         let (mut net_sum, mut tax_sum) = (0, 0);
         for line in &request.lines {
+            // `vat.farm`: 5%, người mua `enterprise` thì không kê khai (như quy tắc `vat.not_declared` của gói `vn`).
+            let not_declared =
+                line.category == "vat.farm" && request.buyer_kind == BuyerKind::Enterprise;
             let (rate, exempt) = match line.category.as_str() {
                 "vat.10" => (10, false),
                 "vat.zero" => (0, false),
+                "vat.farm" if not_declared => (0, false),
+                "vat.farm" => (5, false),
                 _ => (0, true),
             };
             let amount = line.amount.minor();
@@ -55,7 +60,8 @@ impl TaxEngine for Engine {
                 "line_id": line.line_id,
                 "category": line.category,
                 "net": vnd(net),
-                "taxes": [{"tax_kind": "vat", "rate_percent": rate.to_string(), "exempt": exempt, "amount": vnd(tax)}],
+                "taxes": [{"tax_kind": "vat", "rate_percent": rate.to_string(), "exempt": exempt,
+                           "not_declared": not_declared, "amount": vnd(tax)}],
                 "gross": vnd(net + tax),
             }));
         }
@@ -108,6 +114,7 @@ fn computed(input: NewDocumentLine) -> ComputedLine {
         discount: vnd(0),
         net,
         rate_percent: None,
+        vat_not_declared: false,
         tax: vnd(0),
         total: net,
     }
@@ -119,13 +126,22 @@ async fn compute(
     inclusive: bool,
     inputs: Vec<NewDocumentLine>,
 ) -> (Vec<ComputedLine>, super::Taxed) {
+    compute_for(tenant, inclusive, BuyerKind::Consumer, inputs).await
+}
+
+async fn compute_for(
+    tenant: &TenantContext,
+    inclusive: bool,
+    buyer: BuyerKind,
+    inputs: Vec<NewDocumentLine>,
+) -> (Vec<ComputedLine>, super::Taxed) {
     let request = Request {
         jurisdiction: "VN",
         on: Date::new(2026, 12, 1).unwrap(),
         seller: OrgId::from_uuid(uuid::Uuid::now_v7()),
         currency: Currency::VND,
         prices_include_tax: inclusive,
-        for_business: false,
+        buyer,
     };
     let mut lines: Vec<ComputedLine> = inputs.into_iter().map(computed).collect();
     let taxed = tax_lines(&Engine, tenant, &request, &mut lines).await.unwrap();
@@ -284,4 +300,23 @@ fn don_gia_gui_di_la_gia_chua_thue() {
     assert_eq!(price(22_000, "1", 1_100, 19_000, 20_900, true), 20_000);
     // Dòng không chịu thuế (chưa thuế = tổng): nguyên đơn giá.
     assert_eq!(price(50_000, "1.5", 0, 75_000, 75_000, true), 50_000);
+}
+
+/// Loại người mua của chứng từ đi tới engine; dòng engine trả "không kê khai" thì dòng chứng từ không có thuế suất và
+/// mang cờ `vat_not_declared` (KKKNT), khác dòng không chịu thuế.
+#[tokio::test]
+async fn nguoi_mua_doanh_nghiep_dong_khong_ke_khai() {
+    with_tenant(async |tenant| {
+        let inputs = || vec![line(1_000_000, "vat.farm"), line(1_000, "vat.exempt")];
+        let (lines, taxed) = compute_for(&tenant, false, BuyerKind::Enterprise, inputs()).await;
+        assert_eq!(taxed.tax, vnd(0));
+        assert!(lines[0].vat_not_declared);
+        assert_eq!(lines[0].rate_percent, None);
+        assert!(!lines[1].vat_not_declared, "không chịu thuế không phải không kê khai");
+        let (lines, taxed) = compute_for(&tenant, false, BuyerKind::Business, inputs()).await;
+        assert_eq!(taxed.tax, vnd(50_000));
+        assert!(!lines[0].vat_not_declared);
+        assert_eq!(lines[0].rate_percent.as_deref(), Some("5"));
+    })
+    .await;
 }

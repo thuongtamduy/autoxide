@@ -135,7 +135,7 @@
   "orders.preorder_closed": "Đã quá thời hạn đặt trước.",
   "orders.promotion_unavailable": "Một khuyến mại của giỏ đã hết lượt hoặc kết thúc: hãy đọc lại giỏ hàng.",
   "orders.quantity_invalid": "Số lượng phải từ 1 đến {max}.",
-  "orders.quote_changed": "Giá, giảm giá hoặc phí đã thay đổi: hãy đọc lại giỏ hàng và cho người mua xem trước khi đặt.",
+  "orders.quote_changed": "Giá, giảm giá hoặc phí đã thay đổi: hãy đọc lại giỏ hàng (kèm `?buyer_kind=enterprise` khi `invoice_request` có `kind` là `enterprise`) và cho người mua xem trước khi đặt.",
   "orders.quote_expired": "Báo giá đã hết hạn: hãy đọc lại giỏ hàng.",
   "orders.refund_exceeds_paid": "Số tiền hoàn lớn hơn phần còn hoàn được ({remaining}); mỗi lượt hoàn lấy từ một khoản thanh toán của đơn.",
   "orders.return_invalid_transition": "Yêu cầu trả hàng đang {from}; không chuyển sang {to} được.",
