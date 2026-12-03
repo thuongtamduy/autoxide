@@ -313,7 +313,7 @@ async fn client_bo_di_lenh_van_chay_xong_va_luu() {
                 .send()
                 .await
                 .unwrap();
-            if answer.status_code() != StatusCode::CONFLICT {
+            if answer.json()["code"] != "idempotency_key_in_progress" {
                 again = Some(answer);
                 break;
             }
