@@ -85,7 +85,7 @@ async fn doi_ho_tro_cau_tra_loi_mau_chia_phieu_va_phieu_khach_vang_lai() {
         let policy_path = format!("/api/v1/support/policies/{}", root.as_str().unwrap());
         let mut policy = get(app, admin, &policy_path).await["data"].clone();
         let object = policy.as_object_mut().unwrap();
-        for key in ["org_id", "inherited", "source", "updated_at", "version", "defined_at"] {
+        for key in ["org_id", "inherited", "source", "updated_at", "version", "defined_at", "timezone"] {
             object.remove(key);
         }
         policy["guest_tickets"] = json!(true);
