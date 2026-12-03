@@ -124661,7 +124661,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
           },
           "404": {
             "content": {

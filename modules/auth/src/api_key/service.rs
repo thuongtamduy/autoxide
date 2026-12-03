@@ -482,8 +482,7 @@ impl ApiKeyService {
             ));
         }
         let (user, owner) =
-            // Quyền của chủ key tại địa chỉ và giờ của request: điều kiện trên membership (bước 54 P5) cũng
-            // áp cho key, không thì key là đường vòng qua điều kiện.
+            // Điều kiện membership của chủ key (bước 54 P5) cũng áp cho key: không là đường vòng.
             self.roles
                 .user_principal_at(tenant, row.user_id, facts)
                 .await?
