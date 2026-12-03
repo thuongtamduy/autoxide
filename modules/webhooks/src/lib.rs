@@ -125,4 +125,13 @@ impl Module for WebhooksModule {
         context.tools(http::tools(service.clone()))?;
         context.routes(http::routes(service))
     }
+
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), Error> {
+        // Lịch sử gửi (thân event, có thể chứa dữ liệu cá nhân) quá hạn giữ vẫn được xoá khi module tắt, theo lịch
+        // `webhooks.cleanup`, chỉ ở database có bảng của `webhooks`. Việc gửi webhook không chạy.
+        context.retention_job(JobRegistration::new(CLEANUP_KIND, Arc::new(Cleanup)))
+    }
 }

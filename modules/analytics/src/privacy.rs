@@ -48,20 +48,44 @@ impl JobHandler for Cleanup {
     }
 }
 
+/// Job dọn theo hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
+/// lúc bật, chỉ cần cấu hình — dữ liệu quá hạn lưu không được giữ chỉ vì module tắt.
+pub(crate) struct DormantCleanup(pub crate::config::AnalyticsConfig);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantCleanup {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let all = job.all_tenants(
+            "analytics cleanup (module turned off): retention applies to the whole installation",
+        );
+        cleanup(&self.0, &job.database, all, now()).await.map(|_| ())
+    }
+}
+
 impl AnalyticsService {
-    /// Dọn `database` theo hạn lưu, coi `now` là bây giờ (test truyền thời điểm tương lai). Hạn
-    /// lưu là của cả bản cài, nên quét cả database (index có `tenant_id` đứng đầu vẫn dùng được cho
-    /// điều kiện ngày).
+    /// Dọn `database` theo hạn lưu, coi `now` là bây giờ (test truyền thời điểm tương lai).
     pub(crate) async fn cleanup(
         &self,
         database: &Database,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
-        let raw_before =
-            now - Duration::from_hours(24 * (i64::from(self.config.raw_retention_days)));
+        cleanup(&self.config, database, all, now).await
+    }
+}
+
+/// Dọn `database` theo hạn lưu của `config`. Hạn lưu là của cả bản cài, nên quét cả database (index có `tenant_id`
+/// đứng đầu vẫn dùng được cho điều kiện ngày). Dùng chung cho module bật (service) và tắt ([`DormantCleanup`]).
+async fn cleanup(
+    config: &crate::config::AnalyticsConfig,
+    database: &Database,
+    all: AllTenants<'_>,
+    now: Timestamp,
+) -> Result<Cleaned, Error> {
+    {
+        let raw_before = now - Duration::from_hours(24 * (i64::from(config.raw_retention_days)));
         let kept_before =
-            day_of(now - Duration::from_hours(24 * (i64::from(self.config.retention_days))));
+            day_of(now - Duration::from_hours(24 * (i64::from(config.retention_days))));
         let today = day_of(now);
         // Handle mọi khách (`JobContext::all_tenants`): hạn lưu là của cả bản cài, cố ý không lọc theo khách.
         let tx = all.begin_write().await?;
@@ -83,7 +107,9 @@ impl AnalyticsService {
         }
         Ok(cleaned)
     }
+}
 
+impl AnalyticsService {
     /// Gỡ `user_id` khỏi sự kiện của mọi người ở khách `tenant` không còn đồng ý theo dõi theo
     /// người; trả số sự kiện đã gỡ.
     pub(crate) async fn forget_withdrawn(&self, tenant: &TenantContext) -> Result<u64, Error> {

@@ -227,7 +227,24 @@ impl Module for CommentsModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::DormantPrivacy::new()))?;
-        context.on_user_deleted(Arc::new(privacy::DormantPrivacy::new()))
+        context.on_user_deleted(Arc::new(privacy::DormantPrivacy::new()))?;
+        // Dọn theo hạn vẫn chạy khi module tắt (bình luận chờ duyệt quá hạn, dấu vết IP, khoá người báo), theo lịch
+        // `comments.cleanup`, chỉ ở database có bảng của `comments` (`retention.rs`).
+        if let Some(config) = &self.config {
+            context.retention_job(JobRegistration::new(
+                retention::CLEANUP,
+                Arc::new(retention::DormantCleanup {
+                    config: config.clone(),
+                    databases: context.tenancy(),
+                    guard: context.api::<autoxide_kernel::antispam::SpamGuard>(),
+                }),
+            ))?;
+        } else {
+            tracing::warn!(
+                "turned-off module `comments` has no readable configuration: its retention clean-up does not run"
+            );
+        }
+        Ok(())
     }
 }
 

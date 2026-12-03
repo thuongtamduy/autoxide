@@ -49,6 +49,8 @@ pub fn module() -> impl Module {
 #[derive(Default)]
 struct AutomationsModule {
     config: AutomationsConfig,
+    /// `configure` đọc được cấu hình (module tắt mà cấu hình hỏng thì không dọn theo hạn mặc định).
+    configured: bool,
     /// Bản service cho test của crate gọi thẳng (lịch, kiểm số liệu ở một mốc chọn trước).
     shared: Arc<std::sync::OnceLock<Arc<Automations>>>,
 }
@@ -100,6 +102,7 @@ impl Module for AutomationsModule {
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         self.config = config::read(reader)?;
+        self.configured = true;
         Ok(())
     }
 
@@ -157,5 +160,25 @@ impl Module for AutomationsModule {
         ))?;
         context.tools(tools::all(&service))?;
         context.routes(http::routes(service))
+    }
+
+    fn dormant(
+        &self,
+        context: &mut autoxide_kernel::module::DormantContext<'_>,
+    ) -> Result<(), Error> {
+        // Nhật ký lần chạy (giữ dữ liệu event, có thể là dữ liệu cá nhân) quá hạn lưu vẫn được xoá khi module tắt, theo
+        // lịch `automations.prune`, chỉ ở database có bảng của `automations`. Luật không chạy khi tắt.
+        if !self.configured {
+            tracing::warn!(
+                "turned-off module `automations` has no readable configuration: its run-log clean-up does not run"
+            );
+            return Ok(());
+        }
+        context.retention_job(JobRegistration::new(
+            runner::schedule::PRUNE,
+            Arc::new(runner::schedule::DormantPrune {
+                run_retention_days: self.config.run_retention_days,
+            }),
+        ))
     }
 }

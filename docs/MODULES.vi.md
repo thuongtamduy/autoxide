@@ -164,8 +164,14 @@ không tool MCP, không job nào ngoài việc dọn theo thời hạn lưu, kh�
 - xoá hẳn một khách thì trước hết xoá thứ module giữ ngoài database và kho của khách: `conversations` xoá bản
   ghi âm còn ở nhà cung cấp thoại qua bộ nối thoại đang bật; bộ nối đó tắt thì việc xoá dừng trước khi xoá gì
   và khách vẫn ở trạng thái tạm khoá, bật bộ nối rồi chạy lại;
-- module có thể giữ việc dọn theo thời hạn lưu chạy cả khi tắt: `forms` vẫn xoá bài quá thời hạn giữ, dấu vết
-  IP hết hạn và bản xuất CSV quá hạn, theo lịch thường lệ và chỉ ở database có bảng của nó.
+- module có thể giữ việc dọn theo thời hạn lưu chạy cả khi tắt, theo lịch thường lệ và chỉ ở database có bảng của
+  nó: `forms` xoá bài quá thời hạn giữ, dấu vết IP hết hạn và bản xuất CSV quá hạn; `conversations` tin nhắn và
+  ghi âm; `analytics` sự kiện thô và số gộp; `comments` bình luận chưa hiện và dấu vết IP; `newsletter` người đăng
+  ký chưa xác nhận; `notifications` địa chỉ người nhận và hộp thư; `media` thùng rác quá hạn (cả file đã lưu);
+  `customers` sản phẩm đã xem gần đây; `orders` giỏ hàng quá hạn; `mail` sổ thư bị dội; `webhooks` lịch sử gửi;
+  `automations` nhật ký lần chạy; `compliance` callback của nhà cung cấp định danh và mã xác thực điện thoại. Việc
+  cần logic nghiệp vụ của module thì không chạy khi tắt: bằng chứng đồng ý cookie của `compliance` (hạn giữ là
+  quy tắc pháp lý do chính module đọc), hết hạn hồ sơ KYC, hết hạn điểm thưởng, nhắc giỏ bỏ dở.
 
 Đây là nghĩa vụ của pháp luật bảo vệ dữ liệu cá nhân (Việt Nam: Luật 91/2025/QH15, Nghị định
 356/2025/NĐ-CP), nên không phụ thuộc bạn còn dùng module hay không. Những việc vẫn chưa làm khi tắt:
