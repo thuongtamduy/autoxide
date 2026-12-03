@@ -153,6 +153,8 @@ fn snapshot(reservation: &Reservation) -> serde_json::Value {
     json!({
         "id": reservation.id,
         "order_id": reservation.order_id,
+        // Đơn vị bán (chủ của đơn): luật tự động hoá của nhánh đó thấy event giữ hàng của đơn mình.
+        "org_id": reservation.selling_org_id,
         "selling_org_id": reservation.selling_org_id,
         "status": reservation.status.as_str(),
         "expires_at": reservation.expires_at,

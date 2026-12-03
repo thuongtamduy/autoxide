@@ -389,9 +389,13 @@ impl ContentService {
                 .exec()
                 .await?;
         }
+        // Vị trí không thuộc đơn vị nào: event nêu đơn vị khi mọi banner của vị trí cùng một
+        // đơn vị, còn lại `org_id: null` (không của riêng đơn vị nào).
+        let orgs: HashSet<Uuid> = rows.iter().map(|row| row.org_id).collect();
+        let org_id = if orgs.len() == 1 { orgs.into_iter().next() } else { None };
         let event = events::BannerChanged(Change {
             before: None,
-            after: Some(json!({"placement": found.key, "order": order})),
+            after: Some(json!({"placement": found.key, "org_id": org_id, "order": order})),
             published: None,
         });
         self.outbox

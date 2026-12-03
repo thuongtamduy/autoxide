@@ -226,8 +226,8 @@ impl OrgService {
         }
         let old = before.and_then(|row| serde_json::from_str::<Value>(&row.value).ok());
         let change = Change {
-            before: Some(json!({"key": key, "value": old})),
-            after: Some(json!({"key": key, "value": checked})),
+            before: Some(json!({"org_id": unit_id, "key": key, "value": old})),
+            after: Some(json!({"org_id": unit_id, "key": key, "value": checked})),
         };
         self.outbox
             .record(

@@ -325,6 +325,9 @@ impl CustomersService {
                 self.add_lot(transaction, tenant, lot).await?;
             }
         }
+        // Đơn vị của event: đơn vị hồ sơ người giới thiệu (chủ thể của event).
+        let org_id =
+            crate::loyalty::points::profile_org(transaction, row.referrer_profile_id).await?;
         self.outbox
             .record(
                 transaction,
@@ -332,7 +335,8 @@ impl CustomersService {
                 Actor::system(),
                 Some(subject(row.referrer_profile_id)),
                 &ReferralRewarded(Change::after(json!({
-                    "referral_id": row.id, "referrer_profile_id": row.referrer_profile_id,
+                    "referral_id": row.id, "org_id": org_id,
+                    "referrer_profile_id": row.referrer_profile_id,
                     "referee_profile_id": row.referee_profile_id, "order_id": fact.order_id,
                 }))),
             )

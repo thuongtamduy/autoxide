@@ -351,9 +351,11 @@ pub(crate) async fn insert_variant(
 }
 
 /// Những gì audit (và module nghe event) cần biết về một biến thể.
-pub(crate) fn snapshot(row: &VariantRow) -> Value {
+/// `org_id`: đơn vị của sản phẩm chứa biến thể (bảng biến thể không giữ cột này).
+pub(crate) fn snapshot(row: &VariantRow, org_id: Uuid) -> Value {
     json!({
         "id": row.id,
+        "org_id": org_id,
         "product_id": row.product_id,
         "sku": row.sku,
         "barcode": row.barcode,
@@ -686,7 +688,10 @@ impl CatalogService {
             .await?;
         let position = i32::try_from(count).unwrap_or(i32::MAX);
         let row = insert_variant(&transaction, tenant, product_id, &checked, position).await?;
-        let event = events::VariantCreated(Change { before: None, after: Some(snapshot(&row)) });
+        let event = events::VariantCreated(Change {
+            before: None,
+            after: Some(snapshot(&row, product.org_id)),
+        });
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(product_id), &event)
             .await?;
@@ -802,16 +807,16 @@ impl CatalogService {
         }
         let subject = events::product_subject(product.id);
         let event = events::VariantUpdated(Change {
-            before: Some(snapshot(&before)),
-            after: Some(snapshot(&after)),
+            before: Some(snapshot(&before, product.org_id)),
+            after: Some(snapshot(&after, product.org_id)),
         });
         self.outbox.record(&transaction, tenant, actor, subject.clone(), &event).await?;
         if before.preorder_available_on != after.preorder_available_on
             && before.sale_mode == "preorder"
         {
             let event = events::PreorderDateChanged(Change {
-                before: Some(snapshot(&before)),
-                after: Some(snapshot(&after)),
+                before: Some(snapshot(&before, product.org_id)),
+                after: Some(snapshot(&after, product.org_id)),
             });
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
@@ -855,7 +860,10 @@ impl CatalogService {
             .filter(ProductMediaRow::VARIANT_ID.eq(Some(id)))
             .exec()
             .await?;
-        let event = events::VariantDeleted(Change { before: Some(snapshot(&row)), after: None });
+        let event = events::VariantDeleted(Change {
+            before: Some(snapshot(&row, product.org_id)),
+            after: None,
+        });
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(product.id), &event)
             .await?;

@@ -6,11 +6,11 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) const NOTE_CREATED: EventInfo =
-    EventInfo::new("notes.note_created", "A note was created.");
+    EventInfo::new("notes.note_created", "A note was created.").about_unit();
 pub(crate) const NOTE_UPDATED: EventInfo =
-    EventInfo::new("notes.note_updated", "A note's title or body changed.");
+    EventInfo::new("notes.note_updated", "A note's title or body changed.").about_unit();
 pub(crate) const NOTE_DELETED: EventInfo =
-    EventInfo::new("notes.note_deleted", "A note was deleted.");
+    EventInfo::new("notes.note_deleted", "A note was deleted.").about_unit();
 
 /// Dữ liệu chung của mọi event của module.
 #[derive(Debug, Default, Serialize)]

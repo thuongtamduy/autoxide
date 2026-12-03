@@ -623,6 +623,13 @@ impl ScimService {
             transaction.rollback().await?;
             return Err(super::mappings::group_not_found(group_id));
         }
+        // Tự duyệt mình vào nhóm cấp role mà đang có membership có điều kiện (bước 54 P5): như tự cấp role.
+        if principal.user_id() == user_id
+            && crate::role::conditions::holds_conditions(&transaction, user_id).await?
+        {
+            transaction.rollback().await?;
+            return Err(crate::role::conditions::own_conditions());
+        }
         // Khoá dòng người dùng NGAY sau dòng nhóm, trước mọi dòng khác của người đó (thứ tự khoá cố định, tránh
         // deadlock với xoá tài khoản trên Postgres), rồi so email người duyệt đã thấy với email hiện tại: người duyệt
         // bảo lãnh đúng email đó — token khác đổi email ngay trước khi duyệt thì từ chối.

@@ -6,43 +6,52 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) const UNIT_CREATED: EventInfo =
-    EventInfo::new("organizations.unit_created", "An organization unit was created.");
+    EventInfo::new("organizations.unit_created", "An organization unit was created.").about_unit();
 pub(crate) const UNIT_UPDATED: EventInfo = EventInfo::new(
     "organizations.unit_updated",
     "An organization unit was renamed or its code changed.",
-);
+)
+.about_unit();
 pub(crate) const UNIT_MOVED: EventInfo = EventInfo::new(
     "organizations.unit_moved",
     "An organization unit, with everything below it, moved under another parent.",
-);
+)
+.about_unit();
 pub(crate) const UNIT_STATUS_CHANGED: EventInfo = EventInfo::new(
     "organizations.unit_status_changed",
     "An organization unit was approved, suspended, archived or reactivated.",
-);
+)
+.about_unit();
 pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::new(
     "organizations.setting_changed",
     "A unit set or cleared a setting; units below that do not set it themselves follow.",
-);
+)
+.about_unit();
 pub(crate) const PUBLIC_PROFILE_UPDATED: EventInfo = EventInfo::new(
     "organizations.public_profile_updated",
     "The public profile of a unit changed (shown on websites: name, address, opening hours, pickup).",
-);
+).about_unit();
 pub(crate) const UNIT_TYPE_CHANGED: EventInfo = EventInfo::new(
     "organizations.unit_type_changed",
     "A unit type was created, renamed or deleted.",
-);
+)
+.about_tenant();
 pub(crate) const GROUP_CREATED: EventInfo =
-    EventInfo::new("organizations.group_created", "A unit group for reports was created.");
+    EventInfo::new("organizations.group_created", "A unit group for reports was created.")
+        .about_tenant();
 pub(crate) const GROUP_UPDATED: EventInfo = EventInfo::new(
     "organizations.group_updated",
     "A unit group was renamed or its description changed.",
-);
+)
+.about_tenant();
 pub(crate) const GROUP_DELETED: EventInfo =
-    EventInfo::new("organizations.group_deleted", "A unit group was deleted (report facts stay).");
+    EventInfo::new("organizations.group_deleted", "A unit group was deleted (report facts stay).")
+        .about_tenant();
 pub(crate) const GROUP_MEMBERS_CHANGED: EventInfo = EventInfo::new(
     "organizations.group_members_changed",
     "Units were added to or removed from a unit group (`added`, `removed`).",
-);
+)
+.about_tenant();
 
 /// Dữ liệu chung của mọi event của module.
 #[derive(Debug, Default, Serialize)]

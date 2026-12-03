@@ -504,7 +504,7 @@ fn not_found(id: Uuid) -> Error {
 
 /// Những gì audit cần biết về một ghi chú.
 fn snapshot(note: &Note) -> Value {
-    json!({"title": note.title, "body": note.body})
+    json!({"org_id": note.org_id, "title": note.title, "body": note.body})
 }
 
 /// Bây giờ, cắt tới micro giây: Postgres lưu tới micro giây, SQLite lưu nguyên. Cắt

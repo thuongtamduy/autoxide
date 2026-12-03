@@ -422,7 +422,7 @@ impl InvoicesService {
                         return Err(not_correctable(&now_status));
                     }
                     let event = events::DocumentCorrected(json!({
-                        "document_id": original, "relation": relation, "by_document_id": saved.id,
+                        "document_id": original, "org_id": saved.org_id, "relation": relation, "by_document_id": saved.id,
                     }));
                     outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{original}")), &event).await?;
                 }
@@ -755,11 +755,13 @@ impl InvoicesService {
             let subject = Some(format!("invoices.document:{id}"));
             if next == "accepted" {
                 let event = events::DocumentAccepted(
-                    json!({"document_id": id, "authority_code": authority}),
+                    json!({"document_id": id, "org_id": row.org_id, "authority_code": authority}),
                 );
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             } else {
-                let event = events::DocumentRejected(json!({"document_id": id, "reason": reason}));
+                let event = events::DocumentRejected(
+                    json!({"document_id": id, "org_id": row.org_id, "reason": reason}),
+                );
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             }
             transaction.commit().await?;
@@ -919,7 +921,7 @@ impl InvoicesService {
                         .await?,
                 )?;
                 let event = events::DocumentCancelled(json!({
-                    "document_id": id, "source_module": saved.source_module, "source_id": saved.source_id,
+                    "document_id": id, "org_id": saved.org_id, "source_module": saved.source_module, "source_id": saved.source_id,
                 }));
                 outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{id}")), &event).await?;
                 transaction.commit().await?;

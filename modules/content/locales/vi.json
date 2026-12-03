@@ -170,7 +170,7 @@
   "field:there is no `{kind}` `{id}`": "không có `{kind}` `{id}`",
   "field:with `content.write_own` you may only add author profiles linked to your own account": "với `content.write_own`, bạn chỉ thêm được hồ sơ tác giả gắn với tài khoản của chính bạn",
   "field:you work in several organization units: choose the unit of the entry": "bạn làm ở nhiều nút tổ chức: hãy chọn nút của bài",
-  "text:A banner was created, changed, reordered, archived (also when the promotion it links to ended) or deleted.": "Một banner được tạo, sửa, sắp lại, lưu trữ (cả khi chương trình khuyến mại nó trỏ tới kết thúc) hay bị xoá.",
+  "text:A banner was created, changed, reordered, archived (also when the promotion it links to ended) or deleted; a reorder names the unit (`org_id`) only when every banner of the placement belongs to one.": "Một banner được tạo, sửa, sắp lại, lưu trữ (cả khi chương trình khuyến mại nó trỏ tới kết thúc) hay bị xoá; lần sắp lại chỉ nêu đơn vị (`org_id`) khi mọi banner của vị trí cùng thuộc một đơn vị.",
   "text:A category or tag was created, changed or deleted.": "Một danh mục hay thẻ được tạo, sửa hay xoá.",
   "text:A display placement for banners was created, changed or deleted.": "Một vị trí hiển thị banner được tạo, sửa hay xoá.",
   "text:A page moved under another parent; its address and those of its subpages may have changed.": "Một trang được chuyển sang trang cha khác; địa chỉ của nó và các trang con có thể đã đổi.",

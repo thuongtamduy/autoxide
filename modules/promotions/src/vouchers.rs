@@ -277,7 +277,7 @@ impl PromotionsService {
                 actor,
                 Some(format!("promotions.voucher:{id}")),
                 &events::VoucherIssued(Change::after(json!({
-                    "id": id, "promotion_id": promotion_id, "user_id": user_id,
+                    "id": id, "promotion_id": promotion_id, "org_id": program.org_id, "user_id": user_id,
                     "source": source_str(source), "source_ref": source_ref, "reason": reason,
                 }))),
             )

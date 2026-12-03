@@ -185,6 +185,16 @@ impl RoleService {
         // kiểm trước khi ghi nhóm; ở đây chỉ còn trạng thái do người khác đặt (luật mới đặt đồng
         // thời, lần đồng bộ trước lỗi) — để cho lần đồng bộ của người có quyền đó.
         let mut kept_add = Vec::new();
+        // Người có membership có điều kiện không tự cấp role cho mình qua SCIM (bước 54 P5): đường vòng qua điều kiện.
+        let add = if authority.user_id() == user_id
+            && !add.is_empty()
+            && crate::role::conditions::holds_conditions(&transaction, user_id).await?
+        {
+            tracing::warn!(%user_id, "SCIM sync left roles its own conditioned account may not give itself");
+            Vec::new()
+        } else {
+            add
+        };
         for pair in add {
             if grantable(&transaction, tenant, authority, pair, true).await? {
                 kept_add.push(pair);
