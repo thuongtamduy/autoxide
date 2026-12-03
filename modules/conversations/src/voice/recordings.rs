@@ -166,7 +166,9 @@ impl ConversationsService {
         let transaction = tenant.db().begin_write().await?;
         let event = events::RecordingOpened(Change {
             before: None,
-            after: Some(json!({"call_id": call_id, "thread_id": row.thread_id})),
+            after: Some(
+                json!({"call_id": call_id, "org_id": row.org_id, "thread_id": row.thread_id}),
+            ),
             audience: Vec::new(),
         });
         let subject = events::thread_subject(row.thread_id);
@@ -237,7 +239,9 @@ impl ConversationsService {
         clear_recording(&transaction, row.id).await?;
         let event = events::RecordingDeleted(Change {
             before: None,
-            after: Some(json!({"call_id": row.id, "thread_id": row.thread_id, "reason": reason})),
+            after: Some(
+                json!({"call_id": row.id, "org_id": row.org_id, "thread_id": row.thread_id, "reason": reason}),
+            ),
             audience: Vec::new(),
         });
         let subject = events::thread_subject(row.thread_id);

@@ -458,8 +458,8 @@ impl OrgService {
             .next()
             .ok_or_else(|| not_found(id))?;
         let change = Change {
-            before: Some(json!({"parent_id": before.parent_id})),
-            after: Some(json!({"parent_id": after.parent_id})),
+            before: Some(json!({"org_id": before.id, "parent_id": before.parent_id})),
+            after: Some(json!({"org_id": after.id, "parent_id": after.parent_id})),
         };
         self.outbox
             .record(
@@ -581,8 +581,10 @@ impl OrgService {
             .next()
             .ok_or_else(|| not_found(id))?;
         let change = Change {
-            before: Some(json!({"status": before.status})),
-            after: Some(json!({"status": after.status, "reason": after.status_reason})),
+            before: Some(json!({"org_id": before.id, "status": before.status})),
+            after: Some(
+                json!({"org_id": after.id, "status": after.status, "reason": after.status_reason}),
+            ),
         };
         self.outbox
             .record(
@@ -985,8 +987,10 @@ fn check_type(
     Ok((name.map(str::to_owned), description.map(str::to_owned)))
 }
 
+/// `org_id`: chính nút này (event của một nút thuộc nhánh của nút đó và các nút cha).
 fn snapshot(row: &UnitRow) -> Value {
     json!({
+        "org_id": row.id,
         "parent_id": row.parent_id,
         "unit_type": row.unit_type,
         "name": row.name,

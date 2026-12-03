@@ -19,7 +19,7 @@ pub(crate) struct Change {
 }
 
 macro_rules! events {
-    ($(($kind:ident, $name:literal, $description:literal)),* $(,)?) => {
+    ($(($kind:ident, $scope:ident, $name:literal, $description:literal)),* $(,)?) => {
         $(
             #[derive(Debug, Serialize)]
             #[serde(transparent)]
@@ -31,21 +31,21 @@ macro_rules! events {
         )*
 
         pub(crate) fn all() -> Vec<EventInfo> {
-            vec![$(EventInfo::new($name, $description)),*]
+            vec![$(EventInfo::new($name, $description).$scope()),*]
         }
     };
 }
 
 events! {
-    (FormCreated, "forms.form_created", "A form was created."),
-    (FormUpdated, "forms.form_updated", "A form changed (a new `version` when its fields changed)."),
-    (FormDeleted, "forms.form_deleted", "A form was deleted, with all its submissions."),
-    (SubmissionReceived, "forms.submission_received", "A submission reached the inbox: sent and accepted, or moved out of spam. Spam never raises it. No answers in the payload."),
-    (SubmissionStatusChanged, "forms.submission_status_changed", "A submission was marked read, archived, spam or not spam."),
-    (SubmissionDeleted, "forms.submission_deleted", "A submission was deleted by hand."),
-    (SubmissionsErased, "forms.submissions_erased", "Every submission of one email address was deleted (a data subject request); the address is not in the payload."),
-    (SubmissionsExpired, "forms.submissions_expired", "The daily job deleted submissions past their retention time."),
-    (SubmissionsExported, "forms.submissions_exported", "A CSV export made in the background is ready (who asked, which form, how many rows); the file holds personal data, the payload does not."),
+    (FormCreated, about_unit, "forms.form_created", "A form was created."),
+    (FormUpdated, about_unit, "forms.form_updated", "A form changed (a new `version` when its fields changed)."),
+    (FormDeleted, about_unit, "forms.form_deleted", "A form was deleted, with all its submissions."),
+    (SubmissionReceived, about_unit, "forms.submission_received", "A submission reached the inbox: sent and accepted, or moved out of spam. Spam never raises it. No answers in the payload."),
+    (SubmissionStatusChanged, about_unit, "forms.submission_status_changed", "A submission was marked read, archived, spam or not spam."),
+    (SubmissionDeleted, about_unit, "forms.submission_deleted", "A submission was deleted by hand."),
+    (SubmissionsErased, about_tenant, "forms.submissions_erased", "Every submission of one email address was deleted (a data subject request); the address is not in the payload."),
+    (SubmissionsExpired, about_unit, "forms.submissions_expired", "The daily job deleted submissions past their retention time."),
+    (SubmissionsExported, about_unit, "forms.submissions_exported", "A CSV export made in the background is ready (who asked, which form, how many rows); the file holds personal data, the payload does not."),
 }
 
 /// Chủ thể (subject) của event về form `id`.

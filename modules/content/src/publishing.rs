@@ -265,8 +265,15 @@ impl ContentService {
         } else {
             &[Action::Publish]
         };
-        self.cancel_pending_schedules(tenant, &transaction, Actor::from(principal), id, actions)
-            .await?;
+        self.cancel_pending_schedules(
+            tenant,
+            &transaction,
+            Actor::from(principal),
+            id,
+            current.org_id,
+            actions,
+        )
+        .await?;
         let mut after = current.clone();
         after.status = to.as_str().to_owned();
         after.has_unpublished_changes = false;

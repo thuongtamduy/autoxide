@@ -197,7 +197,8 @@ impl PromotionsService {
                 )
                 .with_param("code", text));
             };
-            self.codes_event(&transaction, tenant, actor, promotion_id, 1).await?;
+            self.codes_event(&transaction, tenant, actor, promotion_id, Some(program.org_id), 1)
+                .await?;
             transaction.commit().await?;
             return Ok(Generated::Created(vec![row]));
         }
@@ -215,7 +216,15 @@ impl PromotionsService {
             return Ok(Generated::Queued { count });
         }
         let rows = self.insert_batch(&transaction, tenant, &job).await?;
-        self.codes_event(&transaction, tenant, actor, promotion_id, rows.len()).await?;
+        self.codes_event(
+            &transaction,
+            tenant,
+            actor,
+            promotion_id,
+            Some(program.org_id),
+            rows.len(),
+        )
+        .await?;
         transaction.commit().await?;
         Ok(Generated::Created(rows))
     }
@@ -256,6 +265,7 @@ impl PromotionsService {
         tenant: &TenantContext,
         actor: Actor,
         promotion_id: Uuid,
+        org_id: Option<Uuid>,
         count: usize,
     ) -> Result<(), Error> {
         self.outbox
@@ -264,7 +274,9 @@ impl PromotionsService {
                 tenant,
                 actor,
                 crate::events::promotion_subject(promotion_id),
-                &events::CodesGenerated(Change::after(json!({"id": promotion_id, "count": count}))),
+                &events::CodesGenerated(Change::after(
+                    json!({"id": promotion_id, "org_id": org_id, "count": count}),
+                )),
             )
             .await
     }
@@ -345,8 +357,16 @@ impl JobHandler for GenerateCodesJob {
             job.tenant.as_ref().ok_or_else(|| Error::internal("code job without a tenant"))?;
         let transaction = tenant.db().begin_write().await?;
         let rows = self.0.insert_batch(&transaction, tenant, &payload).await?;
+        // Đơn vị của chương trình cho event (chương trình đã bị xoá: `null`).
+        let org_id = transaction
+            .find::<promotion::Model>()
+            .filter(promotion::Model::ID.eq(payload.promotion_id))
+            .one()
+            .await?
+            .map(|row| row.org_id);
+        let promotion_id = payload.promotion_id;
         self.0
-            .codes_event(&transaction, tenant, Actor::system(), payload.promotion_id, rows.len())
+            .codes_event(&transaction, tenant, Actor::system(), promotion_id, org_id, rows.len())
             .await?;
         transaction.commit().await?;
         Ok(())

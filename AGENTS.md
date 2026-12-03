@@ -52,7 +52,8 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
     `docs/ROADMAP.md` only. A module of your own lives in your own repository (see the last section).
 11. **Vietnamese law.** Features about e-commerce, personal data, tax, invoices or payments follow the regulations in
     force; rules that change (rates, deadlines, document lists) are data with an effective date, never hard-coded; write the
-    legal basis in `docs/DECISIONS.md`. Unsure: say "needs checking against the source text or a lawyer".
+    legal basis in `docs/DECISIONS.md`. Agents decide without waiting for a lawyer: research the latest version from
+    primary sources (official gazette, amending and replacing texts), label the result "AI-reviewed <date>" with the sources read.
 12. **A red gate is fixed in the code**, never by loosening a lint or skipping a test. When `cargo xtask check`
     reports a violation it prints a `how to fix:` line.
 13. **Keep the kernel clean.** When you change how something is done, remove the old way in the same change: no

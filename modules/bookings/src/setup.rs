@@ -889,12 +889,13 @@ impl BookingsService {
             transaction.insert_many(rows).exec().await?;
         }
         let after = Self::schedule_rows(&transaction, &[resource_id]).await?;
+        let org_id = row.org_id;
         let snapshot = |rows: &[schedule::Model]| {
-            Value::from(
-                rows.iter()
-                    .map(|row| json!([row.weekday, row.start_minute, row.end_minute]))
-                    .collect::<Vec<_>>(),
-            )
+            let ranges: Vec<Value> = rows
+                .iter()
+                .map(|row| json!([row.weekday, row.start_minute, row.end_minute]))
+                .collect();
+            json!({"org_id": org_id, "ranges": ranges})
         };
         let event = events::ScheduleReplaced(Change {
             before: Some(snapshot(&before)),
@@ -961,7 +962,7 @@ impl BookingsService {
         transaction.insert(row.clone()).exec().await?;
         let event = events::ExceptionCreated(Change {
             before: None,
-            after: Some(exception_snapshot(&row)),
+            after: Some(exception_snapshot(&row, resource.org_id)),
         });
         self.outbox
             .record(
@@ -1006,7 +1007,7 @@ impl BookingsService {
             return Err(exception_not_found(id));
         }
         let event = events::ExceptionDeleted(Change {
-            before: Some(exception_snapshot(&row)),
+            before: Some(exception_snapshot(&row, resource.org_id)),
             after: None,
         });
         self.outbox
@@ -1063,6 +1064,6 @@ impl BookingsService {
     }
 }
 
-fn exception_snapshot(row: &exception::Model) -> Value {
-    json!({"id": row.id, "kind": row.kind, "starts_at": row.starts_at, "ends_at": row.ends_at, "reason": row.reason})
+fn exception_snapshot(row: &exception::Model, org_id: Uuid) -> Value {
+    json!({"id": row.id, "org_id": org_id, "kind": row.kind, "starts_at": row.starts_at, "ends_at": row.ends_at, "reason": row.reason})
 }

@@ -56,59 +56,74 @@ pub(crate) fn all() -> Vec<EventInfo> {
             "catalog.downloads_issued",
             "Download rights of a digital product were given for a paid order (`after.grants`; \
              never the download token).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "catalog.downloads_revoked",
             "Download rights of an order were revoked (order cancelled or refunded, or by staff).",
-        ),
-        EventInfo::new(names::PRODUCT_CREATED, "A product was created."),
-        EventInfo::new(names::PRODUCT_UPDATED, "A product's details, texts or images changed."),
+        )
+        .about_unit(),
+        EventInfo::new(names::PRODUCT_CREATED, "A product was created.").about_unit(),
+        EventInfo::new(names::PRODUCT_UPDATED, "A product's details, texts or images changed.")
+            .about_unit(),
         EventInfo::new(
             names::PRODUCT_STATUS_CHANGED,
             "A product's sale status changed (draft, active, inactive, archived).",
-        ),
-        EventInfo::new(names::PRODUCT_ARCHIVED, "A product was archived."),
-        EventInfo::new(names::PRODUCT_DELETED, "A product that was never on sale was deleted."),
-        EventInfo::new(names::VARIANT_CREATED, "A product variant was created."),
+        )
+        .about_unit(),
+        EventInfo::new(names::PRODUCT_ARCHIVED, "A product was archived.").about_unit(),
+        EventInfo::new(names::PRODUCT_DELETED, "A product that was never on sale was deleted.")
+            .about_unit(),
+        EventInfo::new(names::VARIANT_CREATED, "A product variant was created.").about_unit(),
         EventInfo::new(
             names::VARIANT_UPDATED,
             "A variant's SKU, barcode, sale mode, size or weight changed.",
-        ),
-        EventInfo::new(names::VARIANT_DELETED, "A product variant was deleted."),
+        )
+        .about_unit(),
+        EventInfo::new(names::VARIANT_DELETED, "A product variant was deleted.").about_unit(),
         EventInfo::new(
             names::PRICE_CHANGED,
             "Prices were added to a price list (price list, variant, new price, start).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::PRICE_EFFECTIVE,
             "A scheduled price started or a temporary price ended (variants, time window).",
-        ),
+        )
+        .about_tenant(),
         EventInfo::new(
             "catalog.category_changed",
             "A category was created, changed, moved or deleted.",
-        ),
+        )
+        .about_tenant(),
         EventInfo::new(
             "catalog.price_list_changed",
             "A price list was created or changed (name, priority, customer group, on / off).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "catalog.preorder_date_changed",
             "The expected availability date of a pre-order variant changed.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::DISPLAY_PRICE_CHANGED,
             "The public price of a product on a website changed (unit, product, price before and \
              after; `null` when not on sale there).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "catalog.import_completed",
             "A CSV import finished (status, rows read, rows written, error count).",
-        ),
-        EventInfo::new("catalog.export_completed", "A CSV export finished (status, rows written)."),
+        )
+        .about_unit(),
+        EventInfo::new("catalog.export_completed", "A CSV export finished (status, rows written).")
+            .about_unit(),
         EventInfo::new(
             "catalog.collection_changed",
             "A product collection was created, changed, given other products or deleted.",
-        ),
+        )
+        .about_unit(),
     ]
 }
 

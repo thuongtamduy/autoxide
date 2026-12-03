@@ -14,12 +14,15 @@ use autoxide_kernel::time::{Date, Timestamp};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+use autoxide_tax::api::BuyerKind;
+
 use crate::api::{Buyer, Document, KINDS, NewDocument, NewDocumentLine, is_sales_kind};
+use crate::buyer::check_buyer;
 use crate::entity::{document, line};
 use crate::permissions::{READ, WRITE};
 use crate::service::{
     InvoicesService, describe, describe_fresh, document_not_found, fresh, next_version, not_draft,
-    now, retention_hold, submit_once, valid_tax_code,
+    now, retention_hold, submit_once,
 };
 
 /// Một dòng đã tính.
@@ -31,6 +34,8 @@ pub(crate) struct ComputedLine {
     pub discount: Money,
     pub net: Money,
     pub rate_percent: Option<String>,
+    /// GTGT "không kê khai, tính nộp" (engine thuế trả `not_declared`); `rate_percent` rỗng.
+    pub vat_not_declared: bool,
     pub tax: Money,
     pub total: Money,
 }
@@ -75,37 +80,6 @@ pub(crate) struct DocumentFilter {
     pub status: Option<String>,
     pub source_module: Option<String>,
     pub source_id: Option<String>,
-}
-
-/// Kiểm người mua; lỗi vào `problems`.
-pub(crate) fn check_buyer(buyer: &Buyer, kind: &str, problems: &mut Vec<FieldError>) {
-    if !["consumer", "business"].contains(&buyer.kind.as_str()) {
-        problems.push(FieldError::new("buyer.kind", "invalid", "must be `consumer` or `business`"));
-    }
-    if buyer.name.as_ref().is_some_and(|name| !(1..=200).contains(&name.chars().count())) {
-        problems.push(FieldError::new("buyer.name", "length", "must be 1 to 200 characters long"));
-    }
-    if buyer.address.as_ref().is_some_and(|text| text.chars().count() > 400) {
-        problems.push(FieldError::new(
-            "buyer.address",
-            "length",
-            "must be at most 400 characters long",
-        ));
-    }
-    if let Some(email) = &buyer.email {
-        autoxide_kernel::email::checked(email, "buyer.email", problems);
-    }
-    match &buyer.tax_code {
-        Some(code) if !valid_tax_code(code) => problems.push(FieldError::new(
-            "buyer.tax_code",
-            "format",
-            "must have 10 or 13 digits (10-3), or be a 12-digit personal id",
-        )),
-        None if buyer.kind == "business" && kind == "vat_invoice" => problems.push(
-            FieldError::new("buyer.tax_code", "required", "is required for a business buyer"),
-        ),
-        _ => {}
-    }
 }
 
 impl InvoicesService {
@@ -155,6 +129,7 @@ impl InvoicesService {
                     discount: zero,
                     net: zero,
                     rate_percent: None,
+                    vat_not_declared: false,
                     tax: zero,
                     total: zero,
                 });
@@ -221,6 +196,7 @@ impl InvoicesService {
                 discount,
                 net,
                 rate_percent: None,
+                vat_not_declared: false,
                 tax: zero,
                 total: net,
             });
@@ -250,7 +226,7 @@ impl InvoicesService {
             seller,
             currency,
             prices_include_tax,
-            for_business: buyer.kind == "business",
+            buyer: BuyerKind::parse(&buyer.kind).unwrap_or(BuyerKind::Consumer),
         };
         let taxed =
             crate::line_tax::tax_lines(self.tax.as_ref(), tenant, &request, &mut computed).await?;
@@ -294,6 +270,7 @@ impl InvoicesService {
                 net_minor: item.net.minor(),
                 tax_category: item.input.tax_category.clone(),
                 rate_percent: item.rate_percent.clone(),
+                vat_not_declared: item.vat_not_declared,
                 tax_minor: item.tax.minor(),
                 total_minor: item.total.minor(),
                 tax_inclusive: item.input.prices_include_tax,

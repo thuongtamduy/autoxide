@@ -224,7 +224,7 @@ impl OrdersService {
                 .remove(&line_id)
                 .unwrap_or_default();
             let event = LineSerialsRecorded(Change::after(json!({
-                "order_id": id, "line_id": line_id, "line_key": item.line_key,
+                "order_id": id, "org_id": row.org_id, "line_id": line_id, "line_key": item.line_key,
                 "delivered_quantity": delivered, "serials": serials,
             })));
             self.outbox

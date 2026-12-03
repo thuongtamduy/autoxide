@@ -16555,7 +16555,12 @@ export type InvoicesBuyer = {
   /** One line, up to 400 characters. */
   address?: string | null;
   email?: string | null;
-  /** `consumer` or `business`. */
+  /**
+   * `consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state
+   * agency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax
+   * code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT "not
+   * declared, not paid" in Vietnam; mark a buyer so only when certain.
+   */
   kind?: string;
   /** Up to 200 characters. */
   name?: string | null;
@@ -16714,13 +16719,18 @@ export type InvoicesLine = {
   /** The line's own price mode (`true`: its price includes tax); `null`: the document's. */
   prices_include_tax?: boolean | null;
   quantity: string;
-  /** VAT rate applied, e.g. `"8"`; `null` when not taxed. */
+  /** VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`. */
   rate_percent?: string | null;
   tax: Money;
   tax_category?: string | null;
   total: Money;
   unit?: string | null;
   unit_price: Money;
+  /**
+   * `true`: VAT "not declared, not paid" on this line (Vietnam: raw farm products resold by an enterprise to an
+   * enterprise buyer from 2026-01-01; "KKKNT" on the invoice). The tax is 0 and it is not "not subject to VAT".
+   */
+  vat_not_declared?: boolean;
 };
 
 /** One line of a document to write. */
@@ -16913,11 +16923,13 @@ export type InvoicesVatSummaryRow = {
   net: Money;
   /**
    * VAT rate in percent as written on the lines, e.g. `"10"`; `null` for lines without a rate
-   * (not subject to VAT).
+   * (not subject to VAT, or not declared).
    */
   rate_percent?: string | null;
   /** VAT: increases minus decrease adjustments. */
   tax: Money;
+  /** `true`: lines with VAT "not declared, not paid" (raw farm products resold between enterprises in Vietnam). */
+  vat_not_declared: boolean;
 };
 
 /** A gift card to issue. */
@@ -19730,8 +19742,7 @@ export type OrdersCheckoutRequest = {
    */
   custom_fields?: Record<string, unknown> | null;
   installment?: OrdersInstallmentRequest | null;
-  /** Company details for a VAT invoice (tax code, name, address). */
-  invoice_request?: Record<string, unknown> | null;
+  invoice_request?: OrdersInvoiceRequest | null;
   note?: string | null;
   /**
    * `cod`, `bank_transfer` (VietQR to the seller's account) or a method of the payment
@@ -19925,6 +19936,14 @@ export type OrdersInstallmentRequest = {
 export type OrdersInvoiceRequest = {
   address?: string | null;
   email?: string | null;
+  /**
+   * `business` (default with a tax code: a household business, state agency or other buyer not known to be an
+   * enterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit
+   * tax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in
+   * Vietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout
+   * needs `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).
+   */
+  kind?: string | null;
   /** Company name, required with `tax_code`. */
   name?: string | null;
   /**
@@ -32914,12 +32933,12 @@ export type TargetRequest = {
 export type TargetState = "public" | "not_public" | "missing" | "unknown_kind";
 
 /**
- * Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack
- * depends on it yet, so today it changes neither the rates nor the invoice type. Known gap: from
- * 2026-01-01 Vietnam does not charge VAT on raw farm products resold between enterprises (Law
- * 149/2025/QH15); the pack has no category for that case yet.
+ * Who buys. Recorded in the quote snapshot. A pack rule `vat.not_declared` may depend on it: in the bundled
+ * `vn` pack, from 2026-01-01 raw farm products resold by an enterprise to an `enterprise` buyer carry VAT
+ * "not declared, not paid" instead of 5% (Law 149/2025/QH15). Only a buyer marked `enterprise` gets that
+ * treatment: a `business` buyer of unknown kind pays the full rate.
  */
-export type TaxBuyerKind = "consumer" | "business";
+export type TaxBuyerKind = "consumer" | "business" | "enterprise";
 
 /** A tax category. */
 export type TaxCategoryResponse = {
@@ -32936,6 +32955,12 @@ export type TaxComponent = {
   amount: Money;
   /** `true`: not subject to this tax (shown as such on the invoice, not as 0%). */
   exempt: boolean;
+  /**
+   * `true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale
+   * (Vietnam: raw farm products resold between enterprises from 2026-01-01; "KKKNT" on the invoice). The
+   * amount is 0 and `rate_percent` is `"0"`; it is neither `exempt` nor a 0% rate.
+   */
+  not_declared?: boolean;
   /** Rate in percent as a decimal string, e.g. `"8"`; `"0"` for a per-unit or exempt tax. */
   rate_percent: string;
   /** `vat`, `excise`, `pit`… */
@@ -33098,6 +33123,8 @@ export type TaxTotal = {
   /** Amount the tax is computed on. */
   base: Money;
   exempt: boolean;
+  /** Not declared, not paid (see [`TaxComponent::not_declared`]). */
+  not_declared?: boolean;
   rate_percent: string;
   tax_kind: string;
 };
@@ -49271,9 +49298,10 @@ export interface paths {
   "/api/v1/orders/carts/{id}": {
     /** Read a cart with its quote. */
     get: {
-      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: TaxBuyerKind }; };
       responses: {
         200: Data_OrdersCart;
+        400: Problem;
         401: Problem;
         403: Problem;
         404: Problem;

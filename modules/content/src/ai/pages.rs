@@ -445,10 +445,11 @@ impl ContentService {
         .exec()
         .await?;
         if succeeded {
+            let org_id = crate::entries::entry_org(&transaction, after.entry_id).await?;
             let event = events::AiDraftReady(Change {
                 before: None,
                 after: Some(
-                    json!({"turn_id": after.id, "entry_id": after.entry_id, "kind": after.kind, "revision_id": after.revision_id}),
+                    json!({"turn_id": after.id, "entry_id": after.entry_id, "org_id": org_id, "kind": after.kind, "revision_id": after.revision_id}),
                 ),
                 published: None,
             });

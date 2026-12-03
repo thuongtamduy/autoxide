@@ -58,61 +58,76 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::new(
             names::LEVEL_CHANGED,
             "The stock of a variant in a warehouse changed (on hand, available).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::LOW_STOCK,
             "The available stock of a variant in a warehouse fell to its reorder point or below.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::OUT_OF_STOCK,
             "The available stock of a variant in a warehouse fell to zero or below.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::MOVEMENT_RECORDED,
             "A line was added to the stock movement ledger (receipt, sale, return, adjustment…).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::COST_CHANGED,
             "The weighted average unit cost of a variant in a warehouse changed.",
-        ),
-        EventInfo::new(names::RESERVATION_HELD, "Stock was reserved for an order."),
+        )
+        .about_unit(),
+        EventInfo::new(names::RESERVATION_HELD, "Stock was reserved for an order.").about_unit(),
         EventInfo::new(
             names::RESERVATION_CONFIRMED,
             "A stock reservation was confirmed: the order was placed.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::RESERVATION_RELEASED,
             "A stock reservation was released (order cancelled, payment failed, released by hand).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::RESERVATION_EXPIRED,
             "A stock reservation expired before the order was confirmed.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "inventory.transfer_shipped",
             "A stock transfer left its source warehouse and is in transit.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "inventory.transfer_received",
             "Goods of a stock transfer arrived at the destination (all or part).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "inventory.count_applied",
             "A stock count was applied: its differences were written to the ledger.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "inventory.lot_expired",
             "A lot passed its expiry date and its units were written off the stock.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::PREORDER_ALLOCATED,
             "Arrived stock was allocated to a pre-order line, in the order pre-orders were placed.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "inventory.goods_received",
             "Goods were received into a warehouse with a goods receipt.",
-        ),
-        EventInfo::new("inventory.supplier_returned", "Goods were returned to a supplier."),
+        )
+        .about_unit(),
+        EventInfo::new("inventory.supplier_returned", "Goods were returned to a supplier.")
+            .about_unit(),
     ]
 }
 
