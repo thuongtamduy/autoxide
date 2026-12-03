@@ -230,11 +230,10 @@ async fn quy_tac_ra_phap_ly_vong_1_theo_ngay_hieu_luc() {
         let rules = app.api::<dyn ComplianceRules>().unwrap();
         let before = Timestamp::from_utc(2026, 6, 30, 16, 59, 0).unwrap();
         let after = Timestamp::from_utc(2026, 6, 30, 17, 0, 0).unwrap();
-        // Danh sách kiểm Bộ Công Thương: bản 4 (căn cứ đối chiếu bản Công báo NĐ 248/2026, câu chú thích
-        // "bán trước khi được xác nhận" theo Điều 23, 25) thay bản 2, 3 cùng ngày hiệu lực; khoá cùng ngày thì chọn
-        // phiên bản lớn nhất.
+        // Danh sách kiểm Bộ Công Thương: bản 5 (thêm mục NĐ 248/2026 Điều 4, 8, 12, 15–16, 22 khoản 3 theo bản
+        // Công báo) thay bản 2–4 cùng ngày hiệu lực; khoá cùng ngày thì chọn phiên bản lớn nhất.
         for (key, version) in
-            [("moit.checklist.sales", 4), ("moit.checklist.platform", 4), ("cases.deadlines", 2)]
+            [("moit.checklist.sales", 5), ("moit.checklist.platform", 5), ("cases.deadlines", 2)]
         {
             let old = rules.effective(DEFAULT_TENANT, key, before).await.unwrap().unwrap();
             assert_eq!(old.version, 1, "{key}");

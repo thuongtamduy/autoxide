@@ -26,6 +26,8 @@ use crate::entity::{Category, Jurisdiction, Pack as PackRow, Rate, Rule, Withhol
 use crate::events;
 use crate::service::{TaxService, now};
 
+mod lengths;
+
 /// Gói đi kèm.
 pub(crate) const BUNDLED_VN: &str = include_str!("../packs/vn.json");
 
@@ -144,6 +146,7 @@ pub(crate) fn parse_pack(text: &str) -> Result<Pack, Error> {
     if pack.version < 1 {
         problems.push("`version` must be at least 1".to_owned());
     }
+    lengths::problems(&pack, &mut problems);
     let jurisdictions: BTreeSet<&str> =
         pack.jurisdictions.iter().map(|found| found.code.as_str()).collect();
     for found in &pack.jurisdictions {
