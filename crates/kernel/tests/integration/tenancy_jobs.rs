@@ -21,7 +21,7 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, Schedule,
     jobs_migration,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Plan;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{
@@ -97,31 +97,17 @@ struct Reports {
 
 struct CreateMark;
 
-impl autoxide_kernel::migration::prelude::MigrationName for CreateMark {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateMark {
+    fn name(&self) -> &'static str {
         "m0003_create_mark"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateMark {
-    async fn up(
-        &self,
-        manager: &autoxide_kernel::migration::prelude::SchemaManager,
-    ) -> Result<(), autoxide_kernel::migration::prelude::DbErr> {
-        manager
-            .get_connection()
-            .execute_unprepared("CREATE TABLE reports_mark (name TEXT)")
-            .await?;
-        Ok(())
+    fn up(&self, plan: &mut Plan) {
+        plan.sql("CREATE TABLE reports_mark (name TEXT)");
     }
 
-    async fn down(
-        &self,
-        manager: &autoxide_kernel::migration::prelude::SchemaManager,
-    ) -> Result<(), autoxide_kernel::migration::prelude::DbErr> {
-        manager.get_connection().execute_unprepared("DROP TABLE reports_mark").await?;
-        Ok(())
+    fn down(&self, plan: &mut Plan) {
+        plan.sql("DROP TABLE reports_mark");
     }
 }
 

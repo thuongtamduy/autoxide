@@ -33,6 +33,7 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::http::ValidJson;
 use crate::i18n::{Language, Translations};
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 
@@ -531,46 +532,30 @@ pub(crate) fn routes(state: ReasonsState) -> OpenApiRouter {
 /// Migration that creates the table `kernel_reason_codes` (tenant level, every data database).
 pub(crate) struct CreateReasonCodes;
 
-impl MigrationName for CreateReasonCodes {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateReasonCodes {
+    fn name(&self) -> &'static str {
         "m0025_create_reason_codes"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateReasonCodes {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("list", 128))
-                    .col(schema::string_len("code", 64))
-                    .col(schema::text("labels"))
-                    .col(schema::boolean("active"))
-                    .col(schema::integer("position"))
-                    .col(schema::boolean("builtin"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_reason_codes_code")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("list"))
-                    .col(Alias::new("code"))
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("list", 128))
+                .column(schema::string_len("code", 64))
+                .column(schema::text("labels"))
+                .column(schema::boolean("active"))
+                .column(schema::integer("position"))
+                .column(schema::boolean("builtin"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        plan.create_index(
+            Index::unique("kernel_reason_codes_code").on(TABLE, ["tenant_id", "list", "code"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }
