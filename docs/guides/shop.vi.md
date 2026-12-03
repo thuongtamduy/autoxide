@@ -137,7 +137,7 @@ curl -sS "$API/api/v1/invoices/series" -H "Authorization: Bearer $TOKEN" -H "Ide
 **Hồ sơ thuế** — ai bán và theo quy tắc thuế nào. Thuế của giỏ hàng và thông tin người bán trên mọi hoá đơn (tên,
 mã số thuế, địa chỉ) lấy từ đây; chưa có thì thuế tính theo `vat_credit` và hoá đơn không có thông tin người bán.
 `regime` là `vat_credit`, `vat_direct`, `household` hay `exempt`; `business_lines` là `goods`, `services`,
-`production_transport` hay `other`:
+`production_transport`, `other` hay `digital_content`:
 
 ```bash
 curl -sS -X PUT "$API/api/v1/tax/profiles/$ORG" -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \

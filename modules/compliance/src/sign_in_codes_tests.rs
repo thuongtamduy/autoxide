@@ -378,6 +378,22 @@ async fn sai_lien_tiep_toi_tran_cung_thi_khoa_den_khi_mo_khoa() {
         let back = codes.send(&tenant, "0912000555", home).await.unwrap();
         codes.verify(&tenant, back.id, &code_in(&sms, "+84912000555")).await.unwrap();
 
+        // Tool MCP `unlock_phone`: cùng service, cùng permission; số đang bị khoá thì mở được.
+        let locked = codes.send(&tenant, "0912000555", home).await.unwrap();
+        let wrong = wrong_for(&code_in(&sms, "+84912000555"));
+        codes.verify(&tenant, locked.id, &wrong).await.unwrap_err();
+        set_failures(&tenant, 100).await;
+        let mcp = app.mcp("admin").await.unwrap();
+        let result = mcp
+            .call_tool(autoxide_testkit::tool(
+                "compliance.unlock_phone",
+                serde_json::json!({"phone": "0912000555"}),
+            ))
+            .await
+            .unwrap();
+        assert_ne!(result.is_error, Some(true), "{result:?}");
+        assert_eq!(unlock_events(&app).await, 2, "the MCP unlock is in the audit log too");
+
         // Chủ số xác thực lại số từ tài khoản cũng mở khoá — và, như mọi lần đúng, cho hết hạn mã đăng nhập còn mở của số.
         let pending = codes.send(&tenant, "0912000555", ip("198.51.100.60")).await.unwrap();
         let pending_code = code_in(&sms, "+84912000555");

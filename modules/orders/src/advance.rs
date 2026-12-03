@@ -12,7 +12,7 @@
 //!   với người mua tới khi giao (không cần tài khoản `orders.customer_advance` riêng).
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::money::Money;
+use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -112,6 +112,16 @@ impl Terms {
         if problems.is_empty() { Ok(terms) } else { Err(format!("needs {}", problems.join("; "))) }
     }
 
+    /// Tiền tệ của các số tiền trong điều khoản (`fixed`, `min`, `max`, `retention_max` — `parse` đã buộc
+    /// cùng một tiền tệ); `None` khi điều khoản chỉ có `rate_bp`, dùng được với đơn tiền nào cũng được.
+    pub(crate) fn currency(&self) -> Option<Currency> {
+        [self.fixed, self.min, self.max, self.retention_max]
+            .into_iter()
+            .flatten()
+            .map(|amount| amount.currency())
+            .next()
+    }
+
     /// Mốc chốt của một dòng: hạn nhận đặt của biến thể, không có thì ngày có hàng trừ
     /// `commit_days`; không có cả hai thì không có mốc (người mua huỷ luôn được hoàn đủ).
     pub(crate) fn commit_at(
@@ -125,12 +135,14 @@ impl Terms {
         })
     }
 
-    /// Phần giữ lại khi người mua huỷ dòng có phần trả trước `advance` sau mốc chốt.
-    pub(crate) fn retention(&self, advance: i64) -> i64 {
+    /// Phần giữ lại khi người mua huỷ dòng có phần trả trước `advance` (tiền `currency` của kế hoạch) sau
+    /// mốc chốt. Trần `retention_max` khác tiền của kế hoạch (kế hoạch lập trước khi `split` kiểm tiền tệ,
+    /// P17) không so được: không giữ lại gì — hoàn đủ, nghiêng về người mua.
+    pub(crate) fn retention(&self, advance: i64, currency: Currency) -> i64 {
         let share = i128::from(advance) * i128::from(self.retention_bp) / 10_000;
         let mut keep = i64::try_from(share).unwrap_or(advance);
         if let Some(max) = self.retention_max {
-            keep = keep.min(max.minor());
+            keep = if max.currency() == currency { keep.min(max.minor()) } else { 0 };
         }
         keep.clamp(0, advance.max(0))
     }
@@ -167,6 +179,13 @@ pub(crate) fn split(
     let currency = total.currency();
     if !lines.iter().any(|line| line.preorder) {
         return Ok(None);
+    }
+    // Số tiền của điều khoản chỉ so được với đơn cùng tiền tệ (P17): trước đây `fixed` / `min` / `max`
+    // bằng VND bị dùng thẳng như số đơn vị nhỏ nhất của đơn USD.
+    if let Some(terms_currency) = terms.currency()
+        && terms_currency != currency
+    {
+        return Err(crate::errors::advance_currency_mismatch(terms_currency, currency));
     }
     let goods = Money::sum(currency, lines.iter().map(|line| line.gross))?;
     // Phí giao (sau giảm, gồm thuế) chia theo tiền hàng của từng dòng.
@@ -224,7 +243,6 @@ pub(crate) fn split(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::money::Currency;
     use serde_json::json;
 
     fn vnd(minor: i64) -> Money {
@@ -270,6 +288,31 @@ mod tests {
     }
 
     #[test]
+    fn dieu_khoan_khac_tien_te_cua_don_bi_tu_choi() {
+        let lines = [SplitLine { gross: Money::new(10_000, Currency::USD), preorder: true }];
+        let usd_total = Money::new(10_000, Currency::USD);
+        for terms in [
+            json!({"fixed": {"amount": "200000", "currency": "VND"}}),
+            json!({"rate_bp": 3000, "min": {"amount": "1", "currency": "VND"}}),
+            json!({"rate_bp": 3000, "retention_bp": 5000,
+                "retention_max": {"amount": "1", "currency": "VND"}}),
+        ] {
+            let terms = Terms::parse(&terms).unwrap();
+            let error = split(&lines, usd_total, &terms).unwrap_err();
+            assert_eq!(error.code(), "orders.advance_currency_mismatch", "{terms:?}");
+        }
+        // Chỉ có tỉ lệ: không có tiền tệ, áp cho đơn tiền nào cũng được.
+        let split_usd = split(&lines, usd_total, &rate(3000)).unwrap().unwrap();
+        assert_eq!(split_usd.advance, Money::new(3_000, Currency::USD));
+        // Cùng tiền tệ vẫn chạy.
+        let terms = Terms::parse(&json!({"fixed": {"amount": "2000", "currency": "USD"}})).unwrap();
+        assert_eq!(
+            split(&lines, usd_total, &terms).unwrap().unwrap().advance,
+            Money::new(2_000, Currency::USD)
+        );
+    }
+
+    #[test]
     fn dieu_kien_sai_bao_mot_lan() {
         let error =
             Terms::parse(&json!({"rate_bp": 0, "retention_bp": 20000, "overdue_action": "keep"}))
@@ -292,9 +335,16 @@ mod tests {
         let terms = Terms::parse(&json!({"rate_bp": 3000, "retention_bp": 5000,
             "retention_max": {"amount": "40000", "currency": "VND"}}))
         .unwrap();
-        assert_eq!(terms.retention(60_000), 30_000);
-        assert_eq!(terms.retention(100_000), 40_000);
-        assert_eq!(rate(3000).retention(100_000), 0, "mặc định luôn hoàn đủ");
+        assert_eq!(terms.retention(60_000, Currency::VND), 30_000);
+        assert_eq!(terms.retention(100_000, Currency::VND), 40_000);
+        assert_eq!(rate(3000).retention(100_000, Currency::VND), 0, "mặc định luôn hoàn đủ");
+        assert_eq!(
+            terms.retention(100_000, Currency::USD),
+            0,
+            "trần khác tiền của kế hoạch: hoàn đủ"
+        );
+        let no_cap = Terms::parse(&json!({"rate_bp": 3000, "retention_bp": 5000})).unwrap();
+        assert_eq!(no_cap.retention(100_000, Currency::USD), 50_000, "không có trần: theo tỉ lệ");
     }
 
     /// Thuộc tính: với mọi đơn, `upfront + balance = total`, `0 ≤ advance < phần đặt trước`, tổng

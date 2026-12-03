@@ -79,6 +79,18 @@ impl OrdersService {
             return Ok(None);
         }
         let Some(terms) = self.advance_terms(tenant, org).await? else { return Ok(None) };
+        if let Some(currency) = terms.currency()
+            && currency != quote.total.currency()
+        {
+            // Lỗi cấu hình của cửa hàng mà người mua không sửa được: để người vận hành thấy trong log.
+            // `split` trả `orders.advance_currency_mismatch`.
+            tracing::warn!(
+                org_id = %org,
+                terms_currency = currency.code(),
+                order_currency = quote.total.currency().code(),
+                "pre-order advance terms are in another currency than the cart; pre-orders cannot be placed"
+            );
+        }
         let Some(split) = advance::split(&split_lines(quote), quote.total, &terms)? else {
             return Ok(None);
         };

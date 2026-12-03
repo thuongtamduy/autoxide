@@ -701,9 +701,17 @@ async fn nguoi_van_hanh_ghi_ket_qua_hoan_tu_doi_tac() {
         assert_eq!(status, StatusCode::OK, "{again}");
         assert_eq!(again["data"]["resolution"], "refunded");
 
-        let (status, settled) = settle(&items[1], json!({"outcome": "partner_not_refunded"})).await;
-        assert_eq!(status, StatusCode::OK, "{settled}");
-        assert_eq!(settled["data"]["resolution"], "failed");
+        // Mục thứ hai qua tool MCP `settle_refund`: cùng service, cùng permission với REST.
+        let client = app.mcp("cashier").await.unwrap();
+        let answer = client
+            .call_tool(autoxide_testkit::tool(
+                "ledger.settle_refund",
+                json!({"exception_id": items[1], "outcome": "partner_not_refunded"}),
+            ))
+            .await
+            .unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        assert_eq!(answer.structured_content.unwrap()["data"]["resolution"], "failed");
         let failed =
             ledger.refund_by_reference(&tenant, payments[1].id, "R-S-2").await.unwrap().unwrap();
         assert_eq!(failed.status, "failed");

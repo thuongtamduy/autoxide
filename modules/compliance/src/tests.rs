@@ -230,17 +230,46 @@ async fn quy_tac_ra_phap_ly_vong_1_theo_ngay_hieu_luc() {
         let rules = app.api::<dyn ComplianceRules>().unwrap();
         let before = Timestamp::from_utc(2026, 6, 30, 16, 59, 0).unwrap();
         let after = Timestamp::from_utc(2026, 6, 30, 17, 0, 0).unwrap();
-        for key in ["moit.checklist.sales", "moit.checklist.platform", "cases.deadlines"] {
+        // Danh sách kiểm Bộ Công Thương: bản 3 (thêm mục NĐ 248/2026 Điều 10, 11, 22, 53 — LG-1b) thay
+        // bản 2 cùng ngày hiệu lực; khoá cùng ngày thì chọn phiên bản lớn nhất.
+        for (key, version) in
+            [("moit.checklist.sales", 3), ("moit.checklist.platform", 3), ("cases.deadlines", 2)]
+        {
             let old = rules.effective(DEFAULT_TENANT, key, before).await.unwrap().unwrap();
             assert_eq!(old.version, 1, "{key}");
             let new = rules.effective(DEFAULT_TENANT, key, after).await.unwrap().unwrap();
-            assert_eq!(new.version, 2, "{key}");
+            assert_eq!(new.version, version, "{key}");
             assert!(new.legal_basis.contains("248/2026"), "{key}: {}", new.legal_basis);
             assert!(new.needs_legal_review, "{key}");
         }
         let checklist =
             rules.effective(DEFAULT_TENANT, "moit.checklist.sales", after).await.unwrap().unwrap();
         let items = checklist.body["items"].as_array().unwrap();
+        // Mục mới của NĐ 248/2026 có từ 00:00 ngày 01/7/2026 giờ Việt Nam, bản cũ không có.
+        let keys = |items: &[serde_json::Value]| -> Vec<String> {
+            items.iter().map(|item| item["key"].as_str().unwrap().to_owned()).collect()
+        };
+        let old_items = rules
+            .effective(DEFAULT_TENANT, "moit.checklist.platform", before)
+            .await
+            .unwrap()
+            .unwrap();
+        let new_items = rules
+            .effective(DEFAULT_TENANT, "moit.checklist.platform", after)
+            .await
+            .unwrap()
+            .unwrap();
+        for key in [
+            "disclosure.display_ranking",
+            "disclosure.loyalty_points",
+            "report.annual",
+            "report.monthly_large_platform",
+            "moit.transition_period",
+        ] {
+            assert!(!keys(old_items.body["items"].as_array().unwrap()).contains(&key.to_owned()));
+            assert!(keys(new_items.body["items"].as_array().unwrap()).contains(&key.to_owned()));
+        }
+        assert!(new_items.body["transition_note"].as_str().unwrap().contains("30/6/2027"));
         assert!(
             items
                 .iter()

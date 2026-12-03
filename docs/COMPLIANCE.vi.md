@@ -34,17 +34,26 @@ Hướng dẫn này nói về thủ tục với Bộ Công Thương cùng mẫu 
 
 Pháp luật Việt Nam (từ 01/7/2026 là Luật Thương mại điện tử 122/2025/QH15 và NĐ 248/2026/NĐ-CP, thay NĐ
 52/2013/NĐ-CP và NĐ 85/2021/NĐ-CP; trước đó là hai nghị định này — đối chiếu văn bản gốc) yêu cầu các mục dưới
-đây. Quy tắc `moit.checklist.*` phiên bản 2 áp dụng từ 01/7/2026. Website đã thông báo hay đăng ký trước ngày đó
-làm lại hồ sơ theo nghị định mới trong hạn chuyển tiếp (một bản tổng quan nêu 30/6/2027 — chưa xác nhận); định danh
-điện tử người bán, người livestream áp dụng từ 01/01/2027. Cơ quan tiếp nhận hồ sơ, việc còn dùng online.gov.vn và
-logo chưa xác nhận — cần đối chiếu.
+đây. Quy tắc `moit.checklist.*` phiên bản 3 áp dụng từ 01/7/2026. Website đã thông báo hay đăng ký trước ngày đó
+tiếp tục hoạt động theo nội dung đã xác nhận đến hết 30/6/2027 và phải sửa đổi, bổ sung hồ sơ theo nghị định mới
+trong thời gian đó (NĐ 248/2026 Điều 53); xác thực điện tử người bán, người livestream áp dụng từ 01/01/2027
+(Điều 52). Website bán hàng thông báo, UBND cấp tỉnh xác nhận (Điều 23–24); sàn hay trung gian đăng ký với Bộ Công
+Thương (Điều 25); cả hai nộp trên Hệ thống quản lý hoạt động thương mại điện tử online.gov.vn (Điều 45). Mẫu logo
+sau nghị định chưa xác nhận. Các điểm này do AI rà từ bản toàn văn đăng lại, chưa đối chiếu công báo — cần đối
+chiếu văn bản gốc / người có chuyên môn pháp lý.
 
 - **website bán hàng** (bạn bán hàng của mình) phải **thông báo** với Bộ — sau đó gắn logo xanh "Đã thông
   báo Bộ Công Thương";
 - **sàn hay trung gian** (người khác bán qua bạn) phải **đăng ký** — logo đỏ "Đã đăng ký Bộ Công Thương";
   hồ sơ có đề án cung cấp dịch vụ và quy chế quản lý hoạt động;
 - website công khai thông tin chủ sở hữu và các chính sách (điều kiện giao dịch chung, vận chuyển, thanh
-  toán, đổi trả, kiểm hàng, bảo vệ dữ liệu cá nhân, khiếu nại).
+  toán, đổi trả, kiểm hàng, bảo vệ dữ liệu cá nhân, khiếu nại);
+- nếu dùng thuật toán xếp hạng, gợi ý hiển thị: công khai các tiêu chí chính (Điều 11); nếu có tích điểm: công
+  khai cách hình thành, sử dụng, tỉ lệ và giới hạn quy đổi — điểm không quy đổi rút tiền mặt (Điều 10 khoản 3);
+- báo cáo kết quả hoạt động năm trước trên online.gov.vn trước ngày 15/02 hằng năm (Điều 22 khoản 1); nền tảng số
+  lớn có đặt hàng trực tuyến còn báo cáo tháng, trước ngày 15 hằng tháng (Điều 22 khoản 2).
+
+Autoxide không dựng tính năng xếp hạng hay điểm thưởng; đây là mục kiểm `manual` có `hint`.
 
 Con người nộp hồ sơ trên [online.gov.vn](https://online.gov.vn); không có API công khai. Autoxide giữ dữ liệu,
 báo còn thiếu gì, soạn nháp bộ hồ sơ và hiện logo khi bạn ghi kết quả.
@@ -114,7 +123,7 @@ tắc `moit.checklist.sales` hoặc `moit.checklist.platform` đang hiệu lực
 | `met` | Đã xong. |
 | `missing` | Cần làm; `hint` nói endpoint cần gọi. |
 | `unknown` | Autoxide chưa trả lời được (vd chưa module nào trả lời "trang sản phẩm hiện người bán") — tự kiểm. |
-| `manual` | Luôn do người kiểm (vd tài khoản của bạn trên online.gov.vn). |
+| `manual` | Luôn do người kiểm (vd tài khoản của bạn trên online.gov.vn, báo cáo năm); `hint` nói việc gì, hạn nào. |
 
 Mỗi mục kèm `legal_basis`. Khi quy định đổi, nhân sự nền tảng nhập phiên bản quy tắc mới
 (`POST /api/v1/compliance/rules`) và danh sách kiểm đổi theo — không cần nâng cấp.

@@ -27,10 +27,11 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let version = crate::semver::workspace_version(&workspace.root)?;
     let mut violations = check_internal_versions(&root_manifest, &version);
     for package in &workspace.packages {
+        let manifest = read(&workspace.root.join(&package.dir).join("Cargo.toml"))?;
         if UNPUBLISHED.contains(&package.name.as_str()) {
+            violations.extend(check_unpublished(&package.dir, &manifest));
             continue;
         }
-        let manifest = read(&workspace.root.join(&package.dir).join("Cargo.toml"))?;
         violations.extend(check_metadata(&package.dir, &manifest));
     }
     Ok(violations)
@@ -93,32 +94,34 @@ pub fn check_metadata(dir: &str, manifest: &str) -> Vec<Violation> {
     }]
 }
 
+/// Crate không đăng tự khai `publish = false`: workspace khai `publish = true` (release.yml đăng cả workspace),
+/// nên thiếu dòng này thì `cargo publish --workspace` gõ tay sẽ đăng nhầm nó.
+pub fn check_unpublished(dir: &str, manifest: &str) -> Vec<Violation> {
+    if manifest.lines().any(|line| line.trim() == "publish = false") {
+        return Vec::new();
+    }
+    vec![Violation {
+        rule: "publish-ready",
+        location: format!("{dir}/Cargo.toml"),
+        message: "this crate is never published: write `publish = false` under [package] (the \
+                  workspace says `publish = true`)"
+            .to_owned(),
+    }]
+}
+
 /// `cargo package` cho mọi crate sẽ đăng. `verify`: build từng gói từ bản đã đóng.
 ///
-/// Chạy trên một BẢN SAO của mã nguồn (mọi file git theo dõi, lấy từ thư mục làm việc) ở
-/// `target/publish-check/source`, trong đó `publish = false` của workspace đổi thành `true`: với `publish =
-/// false`, cargo không cho các crate của workspace thấy nhau lúc đóng gói ("no matching package named
-/// `autoxide-kernel`"), nên không kiểm được. Bản thật giữ nguyên `publish = false` — lệnh gõ nhầm
-/// `cargo publish` ở repo vẫn bị từ chối.
+/// `--allow-dirty`: kiểm cả thay đổi chưa commit (lệnh chạy trên máy người phát triển lẫn CI).
 pub fn run(root: &Path, verify: bool) -> Result<(), String> {
-    let copy = root.join("target/publish-check/source");
-    copy_tracked_files(root, &copy)?;
-    let manifest = copy.join("Cargo.toml");
-    let text = read(&manifest)?;
-    let allowed = allow_publish(&text)
-        .ok_or("Cargo.toml: no `publish = false` line under [workspace.package] to lift")?;
-    std::fs::write(&manifest, allowed)
-        .map_err(|error| format!("cannot write {}: {error}", manifest.display()))?;
-
     forget_local_registries();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
     let mut command = Command::new(&cargo);
     // `--exclude-lockfile`: gói thư viện trên crates.io không dùng lock file của mình; bỏ nó thì bản
     // build thử dùng phiên bản thư viện mới nhất hợp lệ — đúng thứ người phụ thuộc vào crate nhận được.
     command
-        .current_dir(&copy)
+        .current_dir(root)
         .env("CARGO_TARGET_DIR", root.join("target/publish-check/target"))
-        .args(["package", "--workspace", "--exclude-lockfile"]);
+        .args(["package", "--workspace", "--exclude-lockfile", "--allow-dirty"]);
     for name in UNPUBLISHED {
         command.args(["--exclude", name]);
     }
@@ -160,72 +163,6 @@ fn forget_local_registries() {
     }
 }
 
-/// Manifest gốc với `publish = false` của `[workspace.package]` đổi thành `publish = true` (crate con
-/// thừa hưởng nên dòng phải còn); `None` nếu không có dòng đó.
-pub fn allow_publish(root_manifest: &str) -> Option<String> {
-    let mut in_package = false;
-    let mut lifted = false;
-    let mut lines = Vec::new();
-    for line in root_manifest.lines() {
-        if line.starts_with('[') {
-            in_package = line.trim() == "[workspace.package]";
-        }
-        if in_package && line.trim() == "publish = false" {
-            lifted = true;
-            lines.push("publish = true");
-            continue;
-        }
-        lines.push(line);
-    }
-    lifted.then(|| lines.join("\n") + "\n")
-}
-
-/// Chép mọi file git theo dõi (nội dung đang có trên đĩa, kể cả chưa commit) từ `root` sang `target`
-/// (xoá bản cũ trước). Symlink được giữ là symlink: `crates/kernel/CHANGELOG.md` trỏ lên gốc.
-fn copy_tracked_files(root: &Path, target: &Path) -> Result<(), String> {
-    let listed = Command::new("git")
-        .current_dir(root)
-        // Cả file mới chưa `git add` (trừ file bị .gitignore bỏ qua).
-        .args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
-        .output()
-        .map_err(|error| format!("cannot run `git ls-files`: {error}"))?;
-    if !listed.status.success() {
-        return Err("`git ls-files` failed: publish-check needs a git checkout".to_owned());
-    }
-    if target.exists() {
-        std::fs::remove_dir_all(target)
-            .map_err(|error| format!("cannot remove {}: {error}", target.display()))?;
-    }
-    for name in String::from_utf8_lossy(&listed.stdout).split('\0').filter(|name| !name.is_empty())
-    {
-        let (from, to) = (root.join(name), target.join(name));
-        let failed = |error: std::io::Error| format!("cannot copy {name}: {error}");
-        // File đã xoá ở thư mục làm việc nhưng chưa `git rm`: bỏ qua.
-        let Ok(metadata) = std::fs::symlink_metadata(&from) else {
-            continue;
-        };
-        if let Some(parent) = to.parent() {
-            std::fs::create_dir_all(parent).map_err(failed)?;
-        }
-        if metadata.file_type().is_symlink() {
-            link(&std::fs::read_link(&from).map_err(failed)?, &to).map_err(failed)?;
-        } else if metadata.is_file() {
-            std::fs::copy(&from, &to).map_err(failed)?;
-        }
-    }
-    Ok(())
-}
-
-#[cfg(unix)]
-fn link(target: &Path, link: &Path) -> std::io::Result<()> {
-    std::os::unix::fs::symlink(target, link)
-}
-
-#[cfg(not(unix))]
-fn link(_target: &Path, _link: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::other("publish-check needs symbolic links; run it on Linux, macOS or WSL"))
-}
-
 fn read(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path)
         .map_err(|error| format!("cannot read {}: {error}", path.display()))
@@ -257,14 +194,9 @@ mod tests {
     }
 
     #[test]
-    fn ban_sao_bo_publish_false_cua_workspace() {
-        let manifest =
-            "[workspace.package]\nversion = \"1.0.0\"\npublish = false\n\n[x]\npublish = false\n";
-        assert_eq!(
-            allow_publish(manifest).unwrap(),
-            "[workspace.package]\nversion = \"1.0.0\"\npublish = true\n\n[x]\npublish = false\n"
-        );
-        assert_eq!(allow_publish("[workspace.package]\nversion = \"1.0.0\"\n"), None);
+    fn crate_khong_dang_phai_tu_khai_publish_false() {
+        assert_eq!(check_unpublished("xtask", "[package]\npublish = false\n"), Vec::new());
+        assert_eq!(check_unpublished("modules/notes", "publish.workspace = true\n").len(), 1);
     }
 
     #[test]

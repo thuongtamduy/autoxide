@@ -27,7 +27,7 @@ pub use http::{
 pub use log::{LogConfig, LogFormat, LogLevel};
 pub use process::{ProcessConfig, ProcessRole};
 pub use reader::{
-    ConfigError, ConfigErrors, ConfigReader, Invalid, Origin, SettingValue, parse_bool,
+    ConfigError, ConfigErrors, ConfigReader, Invalid, Origin, Renamed, SettingValue, parse_bool,
     parse_in_range,
 };
 pub use setting::Setting;

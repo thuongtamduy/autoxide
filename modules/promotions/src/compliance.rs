@@ -184,8 +184,7 @@ impl PromotionsService {
                     continue;
                 }
                 let discount = per_unit_discount(program, reference.variant_id, price);
-                let bp = i32::try_from(discount.saturating_mul(10_000) / price).unwrap_or(i32::MAX);
-                worst = worst.max(bp);
+                worst = worst.max(discount_bp(discount, price));
             }
         }
         let over = worst > limit.max_bp;
@@ -611,18 +610,34 @@ impl PromotionsService {
 fn per_unit_discount(program: &Program, variant: Uuid, price: i64) -> i64 {
     if let Some(item) = program.flash_item(variant) {
         if let Some(sale) = item.sale_price_minor {
-            return (price - sale).max(0);
+            return price.saturating_sub(sale).max(0);
         }
         if let Some(bp) = item.value_bp {
-            return price * i64::from(bp) / 10_000;
+            return percent_of(price, bp);
         }
     }
     match program.kind {
         Kind::AmountOff => program.value_minor.unwrap_or(0).min(price),
-        Kind::FixedPrice => (price - program.value_minor.unwrap_or(price)).max(0),
-        Kind::PercentOff => price * i64::from(program.value_bp.unwrap_or(0)) / 10_000,
+        Kind::FixedPrice => price.saturating_sub(program.value_minor.unwrap_or(price)).max(0),
+        Kind::PercentOff => percent_of(price, program.value_bp.unwrap_or(0)),
         _ => 0,
     }
+}
+
+/// `bp` phần vạn của `price`, làm tròn xuống. Nhân trong `i128` (P17): `i64 × i32` không tràn ở đó; trước
+/// đây nhân thẳng trong `i64` thì giá rất lớn làm phép nhân tràn (panic khi debug, sai số khi release).
+fn percent_of(price: i64, bp: i32) -> i64 {
+    // Phần vạn trong 0..=10000 (đã kiểm lúc lưu) thì kết quả không vượt `price` nên luôn vừa `i64`.
+    i64::try_from(i128::from(price) * i128::from(bp) / 10_000).unwrap_or(price)
+}
+
+/// Mức giảm `discount` trên giá `price > 0` tính bằng phần vạn. Nhân trong `i128` (P17): trước đây
+/// `discount.saturating_mul(10_000)` bão hoà lặng lẽ ở giá rất lớn nên mức giảm bị tính thấp hơn thật —
+/// chương trình vượt trần luật có thể lọt kiểm. Kết quả vượt `i32` (giảm hơn 21 triệu lần giá) kẹp ở
+/// `i32::MAX`: vẫn bị coi là vượt trần.
+fn discount_bp(discount: i64, price: i64) -> i32 {
+    let bp = i128::from(discount) * 10_000 / i128::from(price.max(1));
+    i32::try_from(bp).unwrap_or(if bp < 0 { 0 } else { i32::MAX })
 }
 
 /// Hai chương trình chung mục tiêu (không mục tiêu = mọi hàng).
@@ -694,8 +709,29 @@ pub(crate) fn activation_error(failed: &[&Check]) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use super::days_in_year;
+    use super::{days_in_year, discount_bp, percent_of};
     use autoxide_kernel::time::Timestamp;
+
+    #[test]
+    fn muc_giam_phan_van_khong_bao_hoa_o_gia_rat_lon() {
+        // Giá gần trần `i64`: `discount × 10_000` vượt `i64`. Trước đây bão hoà ở `i64::MAX` nên giảm
+        // 100% chỉ được tính ~1% — chương trình vượt trần luật lọt kiểm.
+        let price = i64::MAX / 100;
+        assert_eq!(discount_bp(price, price), 10_000);
+        assert_eq!(discount_bp(price / 2, price), 5_000);
+        assert_eq!(discount_bp(i64::MAX, i64::MAX), 10_000);
+        assert_eq!(discount_bp(i64::MAX, 1), i32::MAX, "vượt `i32` thì kẹp, vẫn là vượt trần");
+        assert_eq!(discount_bp(0, 100), 0);
+        assert_eq!(discount_bp(3_000, 10_000), 3_000);
+    }
+
+    #[test]
+    fn phan_van_cua_gia_rat_lon_khong_tran() {
+        assert_eq!(percent_of(i64::MAX, 10_000), i64::MAX);
+        assert_eq!(percent_of(i64::MAX, 5_000), i64::MAX / 2);
+        assert_eq!(percent_of(100_000, 3_000), 30_000);
+        assert_eq!(percent_of(i64::MAX, i32::MAX), i64::MAX, "phần vạn hỏng: kẹp ở giá");
+    }
 
     #[test]
     fn dem_ngay_theo_gio_viet_nam() {

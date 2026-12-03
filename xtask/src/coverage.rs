@@ -10,7 +10,9 @@
 //! Đo trên SQLite là đủ: mọi test chạy trên SQLite cũng chạy trên Postgres ở gate đầy đủ (luật số một),
 //! nên một endpoint được phủ ở đây là được phủ trên cả hai database.
 //!
-//! Chưa chặn gì (chỉ báo): đề xuất bật chặn endpoint mới không test khi đã phủ 100% (xem quyết định).
+//! - `--check`: còn endpoint / tool chưa phủ thì thoát lỗi (in cách sửa). CI chạy ở lần chạy đủ mọi test
+//!   (push `main`, chạy tay, tag), đọc kết quả ghi của các shard test; gate nhanh và PR thường không chạy
+//!   (đo độ phủ cần chạy mọi test).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -42,7 +44,20 @@ pub struct Report {
     pub missing_tools: BTreeMap<String, Vec<String>>,
 }
 
+/// Cách sửa khi `--check` đỏ.
+pub const HOW_TO_FIX: &str = "coverage-api: some endpoints or MCP tools have no test that calls them successfully.
+how to fix: add an end-to-end test next to the module's existing ones that calls each item listed above with
+`TestApp::builder(test)` and a `TestRequest` / `McpClient::call_tool` that succeeds (status below 400, no
+`isError`); then run `cargo xtask coverage-api --run --check`. Do not drop an endpoint from the OpenAPI document
+to get green. A call made without `TestRequest` (a stream, a real port) is recorded with
+`autoxide_testkit::record_response`.";
+
 impl Report {
+    /// Mọi endpoint và tool đã được phủ.
+    pub fn is_complete(&self) -> bool {
+        self.missing_endpoint_count() == 0 && self.missing_tool_count() == 0
+    }
+
     fn missing_endpoint_count(&self) -> usize {
         self.missing_endpoints.values().map(Vec::len).sum()
     }
@@ -241,5 +256,18 @@ mod tests {
         );
         assert_eq!(report.missing_endpoints["core"][0].path, "/health");
         assert_eq!(report.missing_tools["notes"], vec!["notes.create".to_owned()]);
+        assert!(!report.is_complete());
+        let all: BTreeSet<String> = [
+            "http GET /api/v1/notes",
+            "http POST /api/v1/notes",
+            "http GET /api/v1/notes/{id}",
+            "http GET /health",
+            "tool notes.list",
+            "tool notes.create",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        assert!(compare(&endpoints(&openapi), &tools(&manifest), &all).is_complete());
     }
 }

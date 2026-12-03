@@ -328,3 +328,50 @@ async fn link_phan_con_lai_bi_thay_thu_muon_thi_hoan() {
     .await
     .unwrap();
 }
+
+/// P17: điều khoản trả trước có số tiền khác tiền tệ của đơn không bị dùng như tiền của đơn — giỏ vẫn
+/// xem được (không công bố kế hoạch), đặt bị 422 và không để lại chỗ giữ hàng.
+#[tokio::test]
+async fn dieu_khoan_tra_truoc_khac_tien_te_cua_don_bi_tu_choi_luc_dat() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        shop.orgs.set(
+            shop.tree.a,
+            "orders.preorder_advance",
+            json!({"fixed": {"amount": "2000", "currency": "USD"}}),
+        );
+        let shirt = shop.catalog.add(shop.tree.a, 100_000);
+        shop.inventory.stock(shop.tree.a, shirt, 10);
+        let phone = preorder_item(&shop, 300_000);
+        let (cart, quote) = cart_of(&shop, &[(shirt, 1), (phone, 1)]).await;
+        let buyer = Call::as_user(&shop, "buyer1");
+        let (status, seen) = buyer.send("GET", &format!("/carts/{cart}"), None).await;
+        assert_eq!(status, StatusCode::OK, "{seen}");
+        assert_eq!(seen["data"].get("advance"), Some(&Value::Null), "{seen}");
+
+        let mut request = body(&cart, &quote, "card");
+        request["accept_preorder_terms"] = json!(true);
+        let (status, problem) = checkout(&buyer, Some(&Uuid::now_v7().to_string()), request).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["code"], "orders.advance_currency_mismatch");
+        let detail = problem["detail"].as_str().unwrap();
+        assert!(detail.contains("are in USD") && detail.contains("order is in VND"), "{detail}");
+        assert_eq!(shop.inventory.available(shop.tree.a, shirt), 10, "không giữ chỗ hàng nào");
+        assert!(shop.ledger.payments().is_empty(), "không mở khoản thu nào");
+
+        // Cửa hàng sửa điều khoản sang tiền của đơn: đặt lại được.
+        shop.orgs.set(
+            shop.tree.a,
+            "orders.preorder_advance",
+            json!({"fixed": {"amount": "50000", "currency": "VND"}}),
+        );
+        let (_, seen) = buyer.send("GET", &format!("/carts/{cart}"), None).await;
+        assert_eq!(minor(&seen["data"]["advance"]["lines"][0]["amount"]), 50_000, "{seen}");
+        // Hàng sẵn 100.000 + phần phí giao 7.500, cộng trả trước cố định 50.000.
+        let (id, paid) = place_paid(&shop, &[(shirt, 1), (phone, 1)]).await;
+        assert_eq!(paid, 157_500, "hàng sẵn + phần trả trước");
+        assert_eq!(mine(&shop, id).await["advance"]["status"], "advance_paid");
+    })
+    .await
+    .unwrap();
+}

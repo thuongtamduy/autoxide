@@ -27,6 +27,9 @@ pub fn render_env_example(values: &[SettingValue]) -> String {
             output.push_str(&line);
             output.push('\n');
         }
+        for old in setting.old_names {
+            output.push_str(&format!("# Formerly {old} (still read, with a warning).\n"));
+        }
         match (setting.default, value.optional) {
             (Some(default), _) => {
                 output.push_str(&format!("# Default: {default}\n#{}={default}\n", setting.name));
@@ -90,6 +93,24 @@ mod tests {
         // File mẫu chỉ chứa mặc định và ví dụ, không bao giờ chứa giá trị đang đặt.
         assert!(!rendered.contains("real-secret"));
         assert!(!rendered.contains("9999"));
+    }
+
+    #[test]
+    fn bien_doi_ten_neu_ten_cu() {
+        const RENAMED: Setting = Setting::new("NEW_PORT", "Port.")
+            .with_default("8080")
+            .renamed_from(&["MID_PORT", "OLD_PORT"]);
+        let source = ConfigSource::default();
+        let mut reader = ConfigReader::new(&source);
+        let _ = reader.get::<u16>(&RENAMED);
+
+        let body = render_env_example(reader.values()).strip_prefix(HEADER).unwrap().to_owned();
+
+        assert_eq!(
+            body,
+            "\n# Port.\n# Formerly MID_PORT (still read, with a warning).\n\
+             # Formerly OLD_PORT (still read, with a warning).\n# Default: 8080\n#NEW_PORT=8080\n"
+        );
     }
 
     #[test]
