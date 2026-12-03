@@ -47,10 +47,9 @@ impl MigrationTrait for RuleCredential {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         // Mỗi lệnh một cột: SQLite chỉ thêm được một cột mỗi `ALTER TABLE`.
         for column in [schema::uuid_null("run_as_api_key"), schema::text_null("run_as_limit")] {
-            let mut column = column;
             manager
                 .alter_table(
-                    Table::alter().table("automations_rules").add_column(&mut column).to_owned(),
+                    Table::alter().table("automations_rules").add_column(column).to_owned(),
                 )
                 .await?;
         }

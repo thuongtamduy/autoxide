@@ -20,10 +20,10 @@ impl MigrationName for Migration {
 }
 
 /// Cột `name_key`: chữ so sánh theo byte trên cả hai database.
-fn name_key(backend: DbBackend) -> ColumnDef {
+fn name_key(backend: DbBackend) -> schema::Column {
     let mut column = schema::text("name_key");
     if backend == DbBackend::Postgres {
-        column.extra("COLLATE \"C\"");
+        column = column.extra("COLLATE \"C\"");
     }
     column
 }

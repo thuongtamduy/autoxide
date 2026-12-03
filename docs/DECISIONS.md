@@ -136,6 +136,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 
 ### Migration
 - Mỗi migration schema chạy cùng dòng lịch sử trong MỘT transaction trên cả hai database; data upgrade (`Manifest::upgrades`, `DataUpgrade::after`) chạy ngoài transaction, chạy lại được, có `down`. Kernel tự giữ bộ chạy (không `sea-orm-migration`).
+- Bộ dựng cột `migration::schema::{uuid, string_len, …}` nhận tên cột `impl AsRef<str>` và trả `schema::Column` của kernel (bọc `ColumnDef`; `primary_key`, `unique_key`, `default` nhận `DefaultValue` từ `bool`/số nguyên/chuỗi, `extra` cho SQL riêng một database như `COLLATE "C"`), không trả kiểu sea-query: chữ ký ổn định không lộ thư viện. `impl From<Column> for ColumnDef` để bộ dựng bảng của prelude vẫn nhận thẳng `Column`, nên SQL sinh ra không đổi (ảnh chụp `xtask/migration-schema/` giữ nguyên). `SchemaManager` và bộ dựng bảng / index của prelude còn là sea-query, chờ lớp migration riêng (G2).
 - Luật sở hữu bảng kiểm bằng cách hỏi database sau khi migrate (`schema_ownership_violations`): bảng thiếu tiền tố, foreign key sang module khác.
 - Migration đã commit chỉ được viết lại mã Rust (vd sang API `Plan`) khi file chụp schema `xtask/migration-schema/<module>.<sqlite|postgres>.txt` không đổi; test `e2e::migration_schema` chụp schema sau từng bước (cả `down`) trên hai database, sinh lại bằng `cargo xtask migration-schema`. Tên migration không bao giờ đổi.
 - "Chưa phát hành" của gate `migration-safety` = chưa có trong `crates/app/migration-releases.json`. Trước 1.0 gate này chỉ cảnh báo, từ 1.0 chặn.
