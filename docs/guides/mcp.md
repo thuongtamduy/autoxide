@@ -72,7 +72,7 @@ Limits:
 **Retrying a write safely.** Two mechanisms exist, and a tool uses one of them:
 
 - The tools that take a `reference` field (`catalog.add_prices`, `inventory.adjust_stock`, `inventory.create_receipt`, `inventory.create_transfer`, `invoices.create_draft`, `orders.refund_order`, `ledger.post_entry` and the other tools whose input lists `reference`) make the write once per reference: the same `reference` with the same content returns the first result; the same `reference` with different content is the error `reference_reused`. Choose a stable reference for the business fact (an order number, a supplier delivery note), not a random one per attempt.
-- Any other write is made safe to retry by the HTTP header `Idempotency-Key` on the `tools/call` request: the same key with the same call returns the first result (with the response header `Idempotent-Replayed: true`); the same key with a different call is a tool error with `code` `idempotency_key_reused` (`isError`), so send a new key for each distinct call.
+- Any other write is made safe to retry by the HTTP header `Idempotency-Key` on the `tools/call` request: the same key with the same call returns the first result (resend the identical request body, JSON-RPC `id` included: a client that numbers requests anew must reuse the `id` when it retries) (with the response header `Idempotent-Replayed: true`); the same key with a different call is a tool error with `code` `idempotency_key_reused` (`isError`), so send a new key for each distinct call.
 
 The tools of this version, by module (`docs/mcp-tools.json` has their full input schemas):
 

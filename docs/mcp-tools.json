@@ -11195,7 +11195,7 @@
             ]
           },
           "kind": {
-            "description": "Only products of this kind (`physical`, `digital`, `service`).",
+            "description": "Only products of this kind (`physical`, `digital`, `service`, `bundle`).",
             "oneOf": [
               {
                 "description": "Kind of product: `physical` (shipped, stocked), `digital` (downloaded), `service` (not\nshipped), `bundle` (takes stock from each component).",
@@ -11237,14 +11237,14 @@
             ]
           },
           "readiness": {
-            "description": "Only products with this readiness: `ready` (can be sold) or `incomplete` (something is missing).",
+            "description": "Only products with this readiness: `ready`, `missing_attributes`, `missing_documents` or `restricted`.",
             "type": [
               "string",
               "null"
             ]
           },
           "status": {
-            "description": "Only products with this status (`draft`, `active`, `archived`).",
+            "description": "Only products with this status (`draft`, `active`, `inactive`, `archived`).",
             "oneOf": [
               {
                 "description": "Sale status: `draft`, `active` (on sale), `inactive` (stopped), `archived`.",

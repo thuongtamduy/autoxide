@@ -330,8 +330,8 @@ impl Tool {
         self
     }
 
-    /// A tool that always fails for a caller using an API key (it needs a password session, e.g. creating a
-    /// key): API-key callers do not see it in `tools/list`, and calling it answers "unknown tool", like a tool
+    /// A tool that always fails unless the caller is signed in with a password session (e.g. creating an API key):
+    /// API keys and OAuth clients do not see it in `tools/list`, and calling it answers "unknown tool", like a tool
     /// they lack the permission for.
     pub fn not_for_api_keys(mut self) -> Self {
         self.not_for_api_keys = true;
@@ -473,7 +473,7 @@ impl Tool {
 
     /// Whether the caller may see and call the tool.
     pub fn allows(&self, principal: &Principal) -> bool {
-        if self.not_for_api_keys && principal.api_key_id().is_some() {
+        if self.not_for_api_keys && !principal.is_session() {
             return false;
         }
         self.permission.is_none_or(|permission| principal.has(&permission))

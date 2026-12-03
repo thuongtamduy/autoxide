@@ -36,16 +36,16 @@ use crate::service::CatalogService;
 #[schema(as = CatalogListProductsInput)]
 pub(crate) struct ListProductsInput {
     #[schema(inline)]
-    /// Only products with this status (`draft`, `active`, `archived`).
+    /// Only products with this status (`draft`, `active`, `inactive`, `archived`).
     pub status: Option<StatusDto>,
     #[schema(inline)]
-    /// Only products of this kind (`physical`, `digital`, `service`).
+    /// Only products of this kind (`physical`, `digital`, `service`, `bundle`).
     pub kind: Option<KindDto>,
     /// Only this organization (branch, store or warehouse). Omit for every organization the caller may see.
     pub org_id: Option<Uuid>,
     /// Only products in this category.
     pub category_id: Option<Uuid>,
-    /// Only products with this readiness: `ready` (can be sold) or `incomplete` (something is missing).
+    /// Only products with this readiness: `ready`, `missing_attributes`, `missing_documents` or `restricted`.
     pub readiness: Option<String>,
     /// Words in the name, SKU or short description.
     pub q: Option<String>,

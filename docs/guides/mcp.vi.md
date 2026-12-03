@@ -72,7 +72,7 @@ Giới hạn:
 **Gọi lại lệnh ghi an toàn.** Có hai cơ chế, mỗi tool dùng một:
 
 - Tool có trường `reference` (`catalog.add_prices`, `inventory.adjust_stock`, `inventory.create_receipt`, `inventory.create_transfer`, `invoices.create_draft`, `orders.refund_order`, `ledger.post_entry` và các tool khác có `reference` ở đầu vào) chỉ ghi một lần cho mỗi reference: cùng `reference` và cùng nội dung trả kết quả lần đầu; cùng `reference` mà nội dung khác là lỗi `reference_reused`. Chọn reference ổn định theo sự việc nghiệp vụ (số đơn, số phiếu giao của nhà cung cấp), không phải chuỗi ngẫu nhiên mỗi lần thử.
-- Lệnh ghi khác an toàn khi gọi lại nhờ header HTTP `Idempotency-Key` trên request `tools/call`: cùng key và cùng lời gọi trả kết quả lần đầu (kèm header trả lời `Idempotent-Replayed: true`); cùng key mà lời gọi khác là lỗi tool với `code` `idempotency_key_reused` (`isError`) — mỗi lời gọi khác nhau dùng một key mới.
+- Lệnh ghi khác an toàn khi gọi lại nhờ header HTTP `Idempotency-Key` trên request `tools/call`: cùng key và cùng lời gọi trả kết quả lần đầu (gửi lại nguyên thân request, kể cả `id` JSON-RPC: client đánh số request mới mỗi lần phải dùng lại `id` khi thử lại) (kèm header trả lời `Idempotent-Replayed: true`); cùng key mà lời gọi khác là lỗi tool với `code` `idempotency_key_reused` (`isError`) — mỗi lời gọi khác nhau dùng một key mới.
 
 Tool của phiên bản này, theo module (`docs/mcp-tools.json` có đủ schema đầu vào):
 

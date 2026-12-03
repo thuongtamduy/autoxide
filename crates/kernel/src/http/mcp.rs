@@ -86,8 +86,6 @@ pub(super) struct McpCatalog {
 const STALE_VERSION: &str = "The record changed since you read it. Read it again, reapply your change, and \
      pass the new `version`.";
 
-const STALE_VERSION_VI: &str = "Bản ghi đã bị sửa từ lúc bạn đọc nó. Hãy đọc lại, áp lại thay đổi của bạn, rồi gửi `version` mới.";
-
 /// Names of the modules that have an MCP endpoint (`/mcp/<module>`): at least one tool, resource or prompt.
 pub(super) fn endpoint_modules(
     tools: &[Tool],
@@ -328,11 +326,10 @@ impl McpServer {
         }
         // Câu của `precondition_failed` nhắc header `If-Match`, vô nghĩa với agent MCP: ở đây nói tham số `version`.
         let message = if error.code() == "precondition_failed" {
-            match language {
-                Language::En => STALE_VERSION,
-                Language::Vi => STALE_VERSION_VI,
-            }
-            .to_owned()
+            // Chỉ để tra câu và bản dịch theo mã riêng; `code` trả về vẫn là `precondition_failed`.
+            let variant =
+                Error::new(ErrorKind::PreconditionFailed, "kernel.version_changed", STALE_VERSION);
+            self.translations.message(&variant, language)
         } else {
             self.translations.message(error, language)
         };

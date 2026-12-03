@@ -353,6 +353,10 @@ impl CatalogService {
             Some(org) => OrgId::from_uuid(org),
             None => default_org(tenant, principal, &PRODUCTS_WRITE)?,
         };
+        // Kiểm quyền ở nút trước: người không có quyền nhận `permission_denied`, không dò được hồ sơ thuế của nút.
+        principal
+            .require_at(&tenant.db().read(), &PRODUCTS_WRITE, crate::service::at(org.as_uuid()))
+            .await?;
         // Mã nhóm thuế phải có trong engine thuế ngay lúc tạo, không đợi tới lúc mở bán.
         self.check_tax_category_known(tenant, org, &input.tax_category).await?;
         let key = reference(id);
