@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::backup::{
-    BACKUP_PREFIX, BackupManifest, DATABASE_FILE, MANIFEST, StorageSink, open_sqlite, write_backup,
-};
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::host::backup::{
+    BACKUP_PREFIX, BackupManifest, DATABASE_FILE, MANIFEST, StorageSink, open_sqlite, write_backup,
+};
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::storage::Storage;

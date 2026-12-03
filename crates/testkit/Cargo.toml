@@ -15,6 +15,9 @@ publish.workspace = true
 # The experimental tier: fakes of the kernel's `unstable::` contracts (SMS, push, payment,
 # e-invoice, voice, app stores) and the helpers that return `unstable::` types. Off by default.
 unstable = []
+# Only for the kernel's own tests: turns on the kernel's internal tier (`autoxide_kernel::host::…`) so they can test
+# backup, transfer and migration rollback. Modules must not turn it on (`cargo xtask check`, rule `host-tier`).
+host = ["autoxide-kernel/host"]
 
 [dependencies]
 async-trait.workspace = true

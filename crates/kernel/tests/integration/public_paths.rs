@@ -3,7 +3,8 @@
 //! (`contracts/`, `data/`, `security/`, `ops/`, `values/`), nhưng đường dẫn công khai thì không đổi.
 //! Test này `use` mọi module công khai cùng một kiểu tiêu biểu của nó: mất đường dẫn nào là lỗi
 //! biên dịch. Hạng thử nghiệm nằm ở `autoxide_kernel::unstable::…` (feature `unstable`;
-//! test của kernel có nó qua `autoxide-testkit`).
+//! test của kernel có nó qua `autoxide-testkit`). Hạng nội bộ ở `autoxide_kernel::host::…` (feature `host`, cũng qua
+//! testkit): `backup`, `transfer` không còn ở đường ổn định.
 
 #![allow(unused_imports)]
 
@@ -17,6 +18,9 @@ use autoxide_kernel::doctor::CHECK_TIMEOUT;
 use autoxide_kernel::email::MAX_LENGTH as EMAIL_MAX_LENGTH;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::EventInfo;
+use autoxide_kernel::host::backup::BackupManifest;
+use autoxide_kernel::host::migration::{RollbackPlan, pending_error};
+use autoxide_kernel::host::transfer::TransferError;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::idempotency::IdempotencyStore;
@@ -47,7 +51,6 @@ use autoxide_kernel::throttle::Outcome;
 use autoxide_kernel::time::{Date, ParseError as TimeParseError, Timestamp};
 use autoxide_kernel::tls::install_crypto_provider;
 use autoxide_kernel::tokens::Issued;
-use autoxide_kernel::transfer::TransferError;
 use autoxide_kernel::unstable::analytics::AnalyticsCatalog;
 use autoxide_kernel::unstable::automation::AutomationDirectory;
 use autoxide_kernel::unstable::blocks::BlockData;

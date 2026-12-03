@@ -34,8 +34,12 @@ use crate::secret::{KeyConfig, SecretKey};
 mod helpers;
 mod lock;
 mod manager;
-mod rollback;
-pub use rollback::{DryRunLimits, LostData, RollbackPlan, RollbackStep};
+// Rollback và câu báo "chưa migrate" của lệnh CLI chỉ binary dùng: hạng nội bộ, chỉ có khi bật feature `host`
+// (đường `autoxide_kernel::host::migration`, binary dùng qua `autoxide_host::migration`).
+#[cfg(feature = "host")]
+pub(crate) mod pending;
+#[cfg(feature = "host")]
+pub(crate) mod rollback;
 pub mod schema;
 pub use helpers::{HelperTable, helper_tables};
 pub use lock::MigrationLock;
@@ -628,29 +632,6 @@ impl Entry {
             }
         }
     }
-}
-
-/// The "database not migrated" error (`kernel.migrations_pending`) for CLI commands: states only the COUNT
-/// of pending migrations and the first few names, plus the command to run. It does not list them all; a
-/// brand-new database has hundreds of migrations and a multi-KB error line would hide the fix command.
-/// Full list: `autoxide migrate status`.
-pub fn pending_error(pending: &[MigrationState]) -> Error {
-    const SHOWN: usize = 3;
-    let first: Vec<String> = pending
-        .iter()
-        .take(SHOWN)
-        .map(|state| format!("{}/{}", state.module, state.name))
-        .collect();
-    let more = pending.len().saturating_sub(SHOWN);
-    let first =
-        if more == 0 { first.join(", ") } else { format!("{}, and {more} more", first.join(", ")) };
-    Error::conflict(
-        "kernel.migrations_pending",
-        "{count} migration(s) have not been applied to the database (first: {first}); run \
-         `autoxide migrate up` first, or `autoxide migrate status` to list them",
-    )
-    .with_param("count", pending.len())
-    .with_param("first", first)
 }
 
 #[cfg(test)]

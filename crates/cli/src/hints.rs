@@ -93,6 +93,10 @@ const FIXES: &[(&str, &str)] = &[
         "Run `cargo xtask regen` and commit the files it rewrites; never edit a generated file by hand.",
     ),
     (
+        "host-tier",
+        "Use the stable path of the kernel in a module (`autoxide_kernel::<module>::…`) and `autoxide_host::…` in the binary; remove the `host` feature from the crate's Cargo.toml. `autoxide_kernel::host` is the internal tier, used only by `autoxide-host`.",
+    ),
+    (
         "i18n",
         "Add the error code to the module's `locales/vi.json` (the code is the i18n key) and list it in `Manifest::translation`; a translation for a code that no longer exists is deleted from the file.",
     ),
