@@ -31,6 +31,8 @@ pub(crate) struct KeyRow {
     /// Người duyệt và lúc duyệt; NULL khi key không cần duyệt.
     pub approved_by: Option<Uuid>,
     pub approved_at: Option<Timestamp>,
+    /// Key chỉ với tới bản ghi đã chọn (bước 54 P4): bản ghi nằm trong `kernel_shares` (`subject_kind = api_key`).
+    pub records_only: bool,
 }
 
 /// Một permission đã trao cho một key (`auth_api_key_permission`).

@@ -6,7 +6,8 @@
 //! (ngoài transaction). Ghi sổ sau khi commit, theo `reference` ổn định (gọi lại không ghi trùng).
 //!
 //! Bị từ chối: sửa người mua rồi phát hành lại → gửi lại **cùng số**. Đã chấp nhận: chỉ sửa bằng chứng
-//! từ điều chỉnh / thay thế, hay huỷ (NĐ 123/2020 Điều 19 sửa bởi NĐ 70/2025 — cần đối chiếu).
+//! từ điều chỉnh / thay thế, hay huỷ (NĐ 123/2020 Điều 19 sửa bởi NĐ 70/2025; từ 01/7/2026 TT 91/2026/TT-BTC
+//! Điều 10 — do AI rà 03/12/2026).
 
 use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
@@ -422,7 +423,7 @@ impl InvoicesService {
                         return Err(not_correctable(&now_status));
                     }
                     let event = events::DocumentCorrected(json!({
-                        "document_id": original, "relation": relation, "by_document_id": saved.id,
+                        "document_id": original, "org_id": saved.org_id, "relation": relation, "by_document_id": saved.id,
                     }));
                     outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{original}")), &event).await?;
                 }
@@ -544,14 +545,23 @@ impl InvoicesService {
                     tax,
                 )
                 .unit(item.unit.clone())
-                .rate_percent(item.rate_percent.clone()),
+                .rate_percent(item.rate_percent.clone())
+                .not_declared(item.vat_not_declared),
             );
-            match totals.iter_mut().find(|total| total.rate_percent == item.rate_percent) {
+            // Tổng theo thuế suất: dòng "không kê khai" (KKKNT) tách khỏi dòng không chịu thuế (KCT) dù cả hai không có
+            // thuế suất.
+            match totals.iter_mut().find(|total| {
+                total.rate_percent == item.rate_percent
+                    && total.not_declared == item.vat_not_declared
+            }) {
                 Some(total) => {
                     total.net = total.net.checked_add(net)?;
                     total.tax = total.tax.checked_add(tax)?;
                 }
-                None => totals.push(EInvoiceTaxTotal::new(item.rate_percent.clone(), net, tax)),
+                None => totals.push(
+                    EInvoiceTaxTotal::new(item.rate_percent.clone(), net, tax)
+                        .not_declared(item.vat_not_declared),
+                ),
             }
         }
         let (seller_party, on_behalf_of) = match row.on_behalf_of_org_id {
@@ -746,11 +756,13 @@ impl InvoicesService {
             let subject = Some(format!("invoices.document:{id}"));
             if next == "accepted" {
                 let event = events::DocumentAccepted(
-                    json!({"document_id": id, "authority_code": authority}),
+                    json!({"document_id": id, "org_id": row.org_id, "authority_code": authority}),
                 );
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             } else {
-                let event = events::DocumentRejected(json!({"document_id": id, "reason": reason}));
+                let event = events::DocumentRejected(
+                    json!({"document_id": id, "org_id": row.org_id, "reason": reason}),
+                );
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             }
             transaction.commit().await?;
@@ -852,7 +864,7 @@ impl InvoicesService {
             }
         }
         // Hoá đơn điện tử đã (hay sắp) gửi cơ quan thuế: luật của vùng thuế có thể cấm huỷ — Việt Nam từ
-        // 01/6/2025 (NĐ 70/2025) chỉ điều chỉnh hay thay thế (LG-9). Bị cơ quan thuế từ chối thì chưa có hoá đơn
+        // 01/6/2025 (NĐ 70/2025), từ 01/7/2026 TT 91/2026 Điều 10, chỉ điều chỉnh hay thay thế (LG-9). Bị cơ quan thuế từ chối thì chưa có hoá đơn
         // hợp lệ nào, huỷ ở đây không cần báo nhà cung cấp.
         let provider = match row.series_id {
             Some(series_id) => db
@@ -867,7 +879,8 @@ impl InvoicesService {
         if let Some(name) = provider.filter(|_| row.status != "rejected") {
             let seller = OrgId::from_uuid(row.on_behalf_of_org_id.unwrap_or(row.org_id));
             // Luật áp ở thời điểm huỷ (chặt hơn: hoá đơn lập trước mốc vẫn không huỷ được sau mốc) — ngày
-            // thuế của lúc này, theo múi giờ vùng thuế (cần đối chiếu quy định chuyển tiếp của NĐ 70/2025).
+            // thuế của lúc này, theo múi giờ vùng thuế (TT 91/2026 Điều 24 khoản 2: hoá đơn lập theo NĐ 123 / 70
+            // cũng chỉ điều chỉnh hay thay thế — do AI rà 03/12/2026).
             let on = self.tax.tax_date(tenant, seller, Timestamp::now()).await?;
             if let Some(basis) = self.tax.einvoice_cancel_forbidden(tenant, seller, on).await? {
                 return Err(einvoice_not_cancellable(basis));
@@ -910,7 +923,7 @@ impl InvoicesService {
                         .await?,
                 )?;
                 let event = events::DocumentCancelled(json!({
-                    "document_id": id, "source_module": saved.source_module, "source_id": saved.source_id,
+                    "document_id": id, "org_id": saved.org_id, "source_module": saved.source_module, "source_id": saved.source_id,
                 }));
                 outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{id}")), &event).await?;
                 transaction.commit().await?;

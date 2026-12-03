@@ -3,11 +3,12 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use autoxide_host::tenancy::NewPlacement;
 use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{DataUpgrade, ModuleMigrations, UpgradeContext};
-use autoxide_kernel::tenancy::{NewPlacement, PlacementKind, TenancyConfig, TenancyMode};
+use autoxide_kernel::tenancy::{PlacementKind, TenancyConfig, TenancyMode};
 use autoxide_testkit::TestDatabase;
 
 /// Migration cũ nhất của kernel có ở bản "mới" của bảng phiên bản giả; mọi migration kernel sau nó cũng thuộc bản
@@ -71,12 +72,12 @@ async fn setup(test: &TestDatabase) -> Setup {
     let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
     let settings = crate::settings::read(&source).unwrap();
     let database = Database::connect(&settings.config.database).await.unwrap();
-    let registry = DatabaseRegistry::new(
+    let registry = autoxide_host::tenancy::registry(
         database.clone(),
         settings.config.database.clone(),
         TenancyConfig::with_mode(TenancyMode::Multi),
     );
-    let placements = settings.modules.placements(&registry).unwrap();
+    let placements = autoxide_host::tenancy::placements(&settings.modules, &registry).unwrap();
     placements.up_all().await.unwrap();
     let url = test.extra_database().await.unwrap();
     let new = NewPlacement::new("p1", PlacementKind::Dedicated, url.parse().unwrap());

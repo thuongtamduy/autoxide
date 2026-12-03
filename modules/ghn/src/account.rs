@@ -3,7 +3,7 @@
 //! `settings`. Không có giá trị nào lấy từ biến môi trường hay từ khách khác.
 
 use autoxide_kernel::error::Error;
-use autoxide_shipping::api::CarrierAccount;
+use autoxide_shipping::api::{CarrierAccount, Environment};
 use serde_json::Value;
 
 use crate::errors;
@@ -19,7 +19,7 @@ const LABEL_SIZES: [(&str, &str); 3] =
 pub(crate) struct GhnAccount {
     pub token: String,
     pub shop_id: i64,
-    pub sandbox: bool,
+    pub environment: Environment,
     /// `required_note` của đơn; mặc định không cho xem hàng.
     pub required_note: String,
     /// Ai trả phí vận chuyển cho GHN: 1 cửa hàng, 2 người nhận.
@@ -99,7 +99,7 @@ pub(crate) fn read(account: &CarrierAccount) -> Result<GhnAccount, Error> {
     Ok(GhnAccount {
         token,
         shop_id,
-        sandbox: account.sandbox,
+        environment: account.environment,
         required_note,
         payment_type_id,
         content,

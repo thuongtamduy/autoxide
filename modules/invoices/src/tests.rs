@@ -1,7 +1,8 @@
 //! Test thuần của `invoices`. Test chạy cùng `tax` và `ledger` (phát hành, ghi sổ, hoá đơn điện tử)
 //! nằm ở `crates/app/src/e2e/invoices.rs`: luật ranh giới cấm module dựng module khác.
 
-use crate::service::{retention_until, valid_tax_code};
+use crate::api::valid_tax_code;
+use crate::service::retention_until;
 use autoxide_kernel::time::Date;
 
 #[test]

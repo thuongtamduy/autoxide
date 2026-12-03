@@ -8,7 +8,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Date;
-use autoxide_tax::api::{PriceMode, TaxEngine, TaxQuoteRequest, TaxableLine};
+use autoxide_tax::api::{BuyerKind, PriceMode, TaxEngine, TaxQuoteRequest, TaxableLine};
 use serde_json::{Value, json};
 
 use crate::documents::ComputedLine;
@@ -24,7 +24,8 @@ pub(crate) struct Request<'a> {
     pub seller: OrgId,
     pub currency: Currency,
     pub prices_include_tax: bool,
-    pub for_business: bool,
+    /// Loại người mua (`buyer.kind` của chứng từ): quy tắc "không kê khai" của gói thuế phụ thuộc nó.
+    pub buyer: BuyerKind,
 }
 
 /// Tổng của chứng từ sau khi tính thuế.
@@ -101,9 +102,7 @@ pub(crate) async fn tax_lines(
             currency,
             taxable,
         );
-        if request.for_business {
-            quote_request = quote_request.for_business();
-        }
+        quote_request = quote_request.buyer(request.buyer);
         let quote = engine.quote(tenant, quote_request).await?;
         // (dòng, số tiền dòng trước khi engine ghi đè, thuế cố định) của các dòng mang thuế cố định.
         let mut fixed = Vec::new();
@@ -117,8 +116,10 @@ pub(crate) async fn tax_lines(
             line.rate_percent = taxed
                 .taxes
                 .iter()
-                .find(|tax| tax.tax_kind == "vat" && !tax.exempt)
+                .find(|tax| tax.tax_kind == "vat" && !tax.exempt && !tax.not_declared)
                 .map(|tax| tax.rate_percent.clone());
+            line.vat_not_declared =
+                taxed.taxes.iter().any(|tax| tax.tax_kind == "vat" && tax.not_declared);
             if let Some(tax) = line.input.fixed_tax {
                 fixed.push(FixedTax { index, amount, tax });
             }

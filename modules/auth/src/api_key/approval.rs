@@ -98,7 +98,7 @@ impl ApiKeyService {
             )
             .with_param("id", id));
         }
-        let after = json!({"user_id": row.user_id, "name": row.name, "prefix": row.prefix});
+        let after = json!({"user_id": row.user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
         let event = events::ApiKeyApproved { before: None, after: Some(after) };
         let subject = Some(format!("auth.api_key:{id}"));
         self.outbox.record(&transaction, tenant, Actor::from(caller), subject, &event).await?;

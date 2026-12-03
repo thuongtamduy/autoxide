@@ -18,7 +18,9 @@ use uuid::Uuid;
 use crate::audience::lists::List;
 use crate::entity::{DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
 use crate::events::{self, Change};
-use crate::permissions::{NEWSLETTER_EXPORT, NEWSLETTER_MANAGE, NEWSLETTER_READ};
+use crate::permissions::{
+    NEWSLETTER_EXPORT, NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_READ_PERSONAL,
+};
 use crate::service::{NewsletterService, from_json, now, subscriber_not_found, to_json};
 use crate::text::{self, Locale};
 
@@ -210,6 +212,12 @@ impl NewsletterService {
         page: &PageRequest,
     ) -> Result<Page<Subscriber>, Error> {
         principal.require(&NEWSLETTER_READ)?;
+        // Lọc hay sắp theo email làm lộ email: đòi `newsletter.read_personal`, kiểm trước khi truy vấn.
+        let by_email = filter.email.as_deref().is_some_and(|email| !email.trim().is_empty())
+            || filter.sort == SubscriberSort::Email;
+        if by_email {
+            principal.require(&NEWSLETTER_READ_PERSONAL)?;
+        }
         let read = tenant.db().read();
         let mut select = read.find::<SubscriberRow>();
         if let Some(email) =
@@ -257,7 +265,10 @@ impl NewsletterService {
         };
         let Page { data, pagination } = found;
         let data = self.describe(&read, data).await?;
-        Ok(Page { data, pagination })
+        Ok(Page {
+            data: data.into_iter().map(|found| shown(principal, found)).collect(),
+            pagination,
+        })
     }
 
     /// Người đăng ký `id`. Cần `newsletter.read`.
@@ -268,7 +279,7 @@ impl NewsletterService {
         id: Uuid,
     ) -> Result<Subscriber, Error> {
         principal.require(&NEWSLETTER_READ)?;
-        self.find_subscriber(tenant, id).await
+        Ok(shown(principal, self.find_subscriber(tenant, id).await?))
     }
 
     pub(crate) async fn find_subscriber(
@@ -572,7 +583,7 @@ impl NewsletterService {
             .await?;
         transaction.commit().await?;
         self.sync_consents_quietly(tenant, id).await;
-        self.find_subscriber(tenant, id).await
+        Ok(shown(principal, self.find_subscriber(tenant, id).await?))
     }
 
     /// Huỷ đăng ký `subscriber_id` ở `list` (chưa huỷ thì thôi), kèm event. Trả `true` nếu có đổi.
@@ -881,4 +892,13 @@ fn required_email(email: &str) -> Result<String, Error> {
     let mut problems = Vec::new();
     autoxide_kernel::email::checked(email, "email", &mut problems)
         .ok_or_else(|| Error::validation(problems))
+}
+
+/// Người đăng ký cho người xem `principal` (bước 54 P8): thiếu `newsletter.read_personal` thì email bị che — ở service,
+/// nên REST và tool MCP như nhau.
+pub(crate) fn shown(principal: &Principal, mut found: Subscriber) -> Subscriber {
+    if principal.require(&NEWSLETTER_READ_PERSONAL).is_err() {
+        found.row.email = autoxide_kernel::privacy::mask_email(&found.row.email);
+    }
+    found
 }

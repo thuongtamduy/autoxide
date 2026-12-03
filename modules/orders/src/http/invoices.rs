@@ -28,16 +28,23 @@ use crate::service::OrdersService;
 pub(crate) struct InvoiceRequestBody {
     /// Tax code of the company (10 or 13 digits, or a 12-digit personal id); omit for a consumer
     /// invoice.
-    #[validate(length(min = 10, max = 14))]
-    #[schema(example = "0101234567")]
+    // Không `#[validate]`: service kiểm mọi trường và gom lỗi một lần (cùng luật cho `POST /checkout`); schema chỉ mô tả.
+    #[schema(example = "0101234567", min_length = 10, max_length = 14)]
     tax_code: Option<String>,
     /// Company name, required with `tax_code`.
-    #[validate(length(min = 1, max = 200))]
+    #[schema(min_length = 1, max_length = 200)]
     name: Option<String>,
-    #[validate(length(min = 1, max = 400))]
+    #[schema(min_length = 1, max_length = 400)]
     address: Option<String>,
-    #[validate(email)]
+    #[schema(format = Email)]
     email: Option<String>,
+    /// `business` (default with a tax code: a household business, state agency or other buyer not known to be an
+    /// enterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit
+    /// tax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in
+    /// Vietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout
+    /// needs `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).
+    #[schema(example = "enterprise")]
+    kind: Option<String>,
 }
 
 impl From<InvoiceRequestBody> for InvoiceRequest {
@@ -47,6 +54,7 @@ impl From<InvoiceRequestBody> for InvoiceRequest {
             name: body.name,
             address: body.address,
             email: body.email,
+            kind: body.kind,
         }
     }
 }

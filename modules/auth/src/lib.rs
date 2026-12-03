@@ -9,6 +9,8 @@
 //! [`api::Users`] mà module này công bố lúc khởi động.
 
 mod access;
+#[cfg(test)]
+mod activation_tests;
 pub mod api;
 mod api_key;
 #[cfg(test)]
@@ -56,6 +58,8 @@ mod password;
 #[cfg(test)]
 mod password_change_tests;
 mod permissions;
+#[cfg(test)]
+mod personal_fields_tests;
 mod phone;
 #[cfg(test)]
 mod phone_tests;
@@ -144,7 +148,7 @@ impl Module for AuthModule {
         .retention(self.retention())
         .permissions(permissions::all())
         .events(events::all())
-        .schedules([cleanup::schedule()])
+        .schedules([cleanup::schedule(), role::activation::sweep_schedule()])
         .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(navigation())
@@ -268,6 +272,10 @@ impl Module for AuthModule {
         // Cấu hình theo khách do kernel công bố; thiếu (chương trình rút gọn) thì không duyệt key.
         if let Ok(settings) = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>() {
             api_keys = api_keys.with_settings(settings);
+        }
+        // Chia sẻ bản ghi của kernel: key "chỉ bản ghi đã chọn" (bước 54 P4).
+        if let Ok(shares) = context.require::<autoxide_kernel::access::Shares>() {
+            api_keys = api_keys.with_shares(shares);
         }
         let api_keys = Arc::new(api_keys);
         let resets = Arc::new(reset::PasswordResets {
@@ -502,6 +510,17 @@ impl AuthModule {
         // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
         context.routes(http::endpoints((*state).clone()))?;
         context.job(JobRegistration::new(cleanup::KIND, Arc::new(cleanup::Cleanup)))?;
+        // Nâng quyền đúng lúc (bước 54 P6): ghi `expired` cho lần kích hoạt hết hạn; nghe kết quả duyệt.
+        context.job(JobRegistration::new(
+            role::activation::SWEEP,
+            Arc::new(role::activation::ActivationSweep {
+                roles: state.roles.clone(),
+                databases: administrator.databases.clone(),
+            }),
+        ))?;
+        for subscription in role::activation::subscriptions(state.roles.clone()) {
+            context.subscribe(subscription)?;
+        }
         context
             .job(JobRegistration::new(reset::SEND_RESET, Arc::new(reset::ResetMailer(resets))))?;
         context.job(JobRegistration::new(
@@ -623,6 +642,9 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
         autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
         autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRuleRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::service::emergency::EmergencyRow>(),
         autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
         autoxide_kernel::db::RecordInfo::of::<invitation::InvitationRow>(),
         autoxide_kernel::db::RecordInfo::of::<guardrail::entity::GuardrailRow>(),
@@ -641,7 +663,12 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
 }
 
 fn tenant_settings() -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-    let mut settings = vec![api_key::REQUIRE_APPROVAL, step_up::STEP_UP, passkey::TENANT_RP_ID];
+    let mut settings = vec![
+        api_key::REQUIRE_APPROVAL,
+        step_up::STEP_UP,
+        step_up::STEP_UP_PERMISSIONS,
+        passkey::TENANT_RP_ID,
+    ];
     settings.extend(links::ALL);
     settings
 }

@@ -66,6 +66,7 @@ async fn app(test: &TestDatabase) -> TestApp {
                 "comments.moderate",
                 "comments.manage",
                 "comments.export",
+                "comments.read_personal",
             ],
         )
         .user("reader", 2, &["comments.read"])
@@ -197,7 +198,10 @@ async fn vong_doi_qua_http() {
         // Hàng chờ và duyệt: `If-Match` bắt buộc.
         let queue = send(&app, "GET", "/comments?q=ok.example", Some("reader"), &[], None).await;
         assert_eq!(queue.status_code(), StatusCode::OK, "{}", queue.json());
-        assert_eq!(queue.json()["data"][0]["author_email"], "ada@example.com");
+        // Thiếu `comments.read_personal`: email người viết đã che (bước 54 P8); có thì thấy đủ.
+        assert_eq!(queue.json()["data"][0]["author_email"], "a•••@example.com");
+        let full = send(&app, "GET", "/comments?q=ok.example", Some("admin"), &[], None).await;
+        assert_eq!(full.json()["data"][0]["author_email"], "ada@example.com");
         assert_eq!(send(&app, "GET", "/comments", None, &[], None).await.status_code(), StatusCode::UNAUTHORIZED);
         let one = send(&app, "GET", &format!("/comments/{id}"), Some("reader"), &[], None).await;
         let etag = one.header("etag").to_owned();
@@ -353,6 +357,11 @@ async fn tool_mcp() {
         let (_, one) = call("comments.get", json!({"id": id})).await;
         let version = one["data"]["version"].as_str().unwrap().to_owned();
         assert_eq!(one["data"]["author_email"], "ada@example.com");
+        // Tool MCP đi cùng service với REST: người thiếu `comments.read_personal` thấy email đã che.
+        let reader = client("reader").await;
+        let masked = reader.call_tool(tool("comments.get", json!({"id": id}))).await.unwrap();
+        let masked = masked.structured_content.unwrap_or(Value::Null);
+        assert_eq!(masked["data"]["author_email"], "a•••@example.com", "{masked}");
         let (missing, _) =
             call("comments.moderate", json!({"id": id, "status": "published"})).await;
         assert!(missing, "`version` is required");

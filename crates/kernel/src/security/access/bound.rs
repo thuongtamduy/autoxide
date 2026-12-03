@@ -29,6 +29,8 @@ impl Principal {
         limit: &Principal,
         catalog: &PermissionCatalog,
     ) -> Result<Self, Error> {
+        // Rào bản ghi của bản chụp (key chỉ bản ghi đã chọn) đi theo: không bao giờ rộng hơn lúc chụp.
+        self.keep_record_fence_of(limit);
         let Grants::Only(narrow) = &limit.grants else { return Ok(self) };
         let root = root_of(self.tenant);
         let mut tree = Tree { tenant, memo: HashMap::new() };

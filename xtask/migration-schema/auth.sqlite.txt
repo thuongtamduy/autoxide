@@ -1215,6 +1215,123 @@
     index auth_oauth_grants_parent_idx (tenant_id, parent_grant_id, id)
     index auth_oauth_grants_user_idx (tenant_id, user_id, id)
 
+## m0051_step_up_conditions
+~ table auth_refresh_token
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column family_id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column token_hash varchar(64) NOT NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column used_at timestamp_with_timezone_text NULL
+    column revoked_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column user_agent varchar(255) NULL
+    column session_started_at timestamp_with_timezone_text NULL
+    column sign_in_method varchar(32) NULL
+    column country varchar(2) NULL
+    column authenticated_at timestamp_with_timezone_text NULL
+    column authenticated_acr varchar(8) NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_refresh_token_hash_unique (tenant_id, token_hash)
+    index auth_refresh_token_expires_sweep_idx (expires_at)
+    index auth_refresh_token_family_idx (tenant_id, family_id)
+    index auth_refresh_token_revoked_sweep_idx (revoked_at)
+    index auth_refresh_token_user_idx (tenant_id, user_id)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+~ table auth_user_role
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column role_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column org_id uuid_text NULL
+    column conditions text NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_user_role_unique (tenant_id, user_id, org_id, role_id)
+    index auth_user_role_org_idx (tenant_id, org_id)
+    index auth_user_role_role_idx (tenant_id, role_id)
+    FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
+## m0052_api_key_records
+~ table auth_api_key
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column name varchar(100) NOT NULL
+    column prefix varchar(16) NOT NULL
+    column key_hash varchar(64) NOT NULL
+    column expires_at timestamp_with_timezone_text NULL
+    column last_used_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column org_id uuid_text NULL
+    column kind varchar(16) NOT NULL DEFAULT 'human'
+    column allowed_ips text NULL
+    column rotated_from uuid_text NULL
+    column status varchar(16) NOT NULL DEFAULT 'active'
+    column approved_by uuid_text NULL
+    column approved_at timestamp_with_timezone_text NULL
+    column records_only boolean NOT NULL DEFAULT FALSE
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_api_key_hash_unique (tenant_id, key_hash)
+    index auth_api_key_user_idx (tenant_id, user_id)
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
+## m0053_role_activation
++ table auth_emergency_accounts
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column created_by uuid_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_emergency_accounts_user_unique (tenant_id, user_id)
++ table auth_role_activation_rules
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column role_id uuid_text NOT NULL
+    column max_minutes integer NOT NULL
+    column requires_approval boolean NOT NULL
+    column updated_by uuid_text NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_role_activation_rules_role_unique (tenant_id, role_id)
++ table auth_role_activations
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column role_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column reason varchar(500) NOT NULL
+    column minutes integer NOT NULL
+    column status varchar(16) NOT NULL
+    column approval_id uuid_text NULL
+    column decided_by uuid_text NULL
+    column starts_at timestamp_with_timezone_text NULL
+    column expires_at timestamp_with_timezone_text NULL
+    column ended_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    index auth_role_activations_list_idx (tenant_id, id)
+    index auth_role_activations_sweep_idx (status, expires_at)
+    index auth_role_activations_user_idx (tenant_id, user_id, status, id)
+~ table auth_user_role
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column role_id uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column org_id uuid_text NULL
+    column conditions text NULL
+    column eligible boolean NOT NULL DEFAULT FALSE
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_user_role_unique (tenant_id, user_id, org_id, role_id)
+    index auth_user_role_org_idx (tenant_id, org_id)
+    index auth_user_role_role_idx (tenant_id, role_id)
+    FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
 ## k0002_trace_context
 ~ table auth_events
     column tenant_id uuid_text NOT NULL

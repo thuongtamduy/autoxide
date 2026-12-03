@@ -197,9 +197,10 @@ async fn nguoi_dung_kem_quyen_trong_mot_cau_khop_principal() {
         let (_, principal) = roles.user_principal(&tenant, ada).await.unwrap().unwrap();
         // Role bắt buộc MFA mà chưa bật MFA: quyền của role đó bị giữ, như `principal`.
         assert_eq!(principal.permissions(), ["auth.roles.read", "notes.write"]);
+        // Quyền tiềm năng (`principal`, so bao trùm người bị tác động) tính cả role đang chờ MFA (bước 54).
         assert_eq!(
-            principal.permissions(),
-            roles.principal(&tenant, ada).await.unwrap().permissions()
+            roles.principal(&tenant, ada).await.unwrap().permissions(),
+            ["auth.roles.read", "auth.users.read", "notes.write"]
         );
 
         let admin = admin_role(roles, &tenant).await;

@@ -166,7 +166,9 @@ impl ConversationsService {
         let transaction = tenant.db().begin_write().await?;
         let event = events::RecordingOpened(Change {
             before: None,
-            after: Some(json!({"call_id": call_id, "thread_id": row.thread_id})),
+            after: Some(
+                json!({"call_id": call_id, "org_id": row.org_id, "thread_id": row.thread_id}),
+            ),
             audience: Vec::new(),
         });
         let subject = events::thread_subject(row.thread_id);
@@ -237,7 +239,9 @@ impl ConversationsService {
         clear_recording(&transaction, row.id).await?;
         let event = events::RecordingDeleted(Change {
             before: None,
-            after: Some(json!({"call_id": row.id, "thread_id": row.thread_id, "reason": reason})),
+            after: Some(
+                json!({"call_id": row.id, "org_id": row.org_id, "thread_id": row.thread_id, "reason": reason}),
+            ),
             audience: Vec::new(),
         });
         let subject = events::thread_subject(row.thread_id);
@@ -466,4 +470,48 @@ async fn clear_recording(
 pub(crate) fn recording_not_found(id: Uuid) -> Error {
     Error::not_found("conversations.recording_not_found", "Call `{id}` has no recording.")
         .with_param("id", id)
+}
+
+/// Khách sắp bị xoá vĩnh viễn (`BeforeTenantErased`): xoá ở nhà cung cấp thoại mọi bản ghi còn
+/// `provider_recording_id` — kernel xoá dòng và file trong nơi lưu của khách nhưng không với tới nhà cung cấp. Bộ nối
+/// của nhà cung cấp giữ bản ghi không bật thì báo 503 `conversations.voice_provider_unavailable` trước khi xoá gì: xoá
+/// khách dừng, khách vẫn `suspended`, bật bộ nối rồi xoá lại. Chạy lại không sao (xoá lại cái đã xoá vẫn thành công).
+pub(crate) async fn erase_provider_copies(
+    voice: &[Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>],
+    tenant: &TenantContext,
+) -> Result<u64, Error> {
+    let held: Vec<(Uuid, String, Option<String>)> = tenant
+        .db()
+        .read()
+        .find::<Call>()
+        .filter(call::Model::PROVIDER_RECORDING_ID.is_not_null())
+        .select((call::Model::ID, call::Model::PROVIDER, call::Model::PROVIDER_RECORDING_ID))
+        .all()
+        .await?;
+    // Kiểm đủ bộ nối trước khi xoá bản nào: không xoá dở dang khi biết trước sẽ dừng.
+    let mut pending = Vec::new();
+    for (id, name, recording) in held {
+        let Some(recording) = recording else { continue };
+        let provider = voice
+            .iter()
+            .find(|found| found.provider() == name)
+            .ok_or_else(|| provider_unavailable(&name))?;
+        pending.push((id, recording, provider.clone()));
+    }
+    let count = pending.len() as u64;
+    for (id, recording, provider) in pending {
+        provider.delete_recording(tenant.id(), &recording).await?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Call>()
+            .set(call::Model::PROVIDER_RECORDING_ID, None)
+            .filter(call::Model::ID.eq(id))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+    }
+    if count > 0 {
+        tracing::info!(tenant_id = %tenant.id(), recordings = count, "provider call recordings deleted before tenant erasure");
+    }
+    Ok(count)
 }

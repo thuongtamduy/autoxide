@@ -25,7 +25,7 @@ gắn với một công ty hay một ngành. Module nghiệp vụ chủ dự án
 | ------------ | -------------------------------------------------------------------- |
 | Ngôn ngữ     | Rust (edition 2024), toolchain ghim trong `rust-toolchain.toml`      |
 | Kiến trúc    | Một binary, mỗi module một crate, ranh giới chặt, tách service sau   |
-| API          | REST dưới `/api/v1` + OpenAPI; MCP endpoint cho AI agent. GraphQL trước 1.0 |
+| API          | REST dưới `/api/v1` + OpenAPI; MCP endpoint cho AI agent; GraphQL `/api/v1/graphql` chiếu từ OpenAPI |
 | Database     | SQLite và Postgres, đổi bằng `DATABASE_URL`. Không cam kết MySQL     |
 | ID           | UUIDv7 cho mọi bảng, sinh ở phía ứng dụng                            |
 | Multi-tenant | Có: mặt điều khiển + `tenant_id`; dữ liệu chung hay riêng theo khách |
@@ -113,6 +113,7 @@ cảnh báo binary thiếu cờ.
 | i18n    | Tự viết: `locales/<ngôn ngữ>.json` mỗi crate, dịch theo `code` lỗi ở lớp HTTP, chọn theo `Accept-Language`; không dùng `rust-i18n` |
 | Idempotency    | Tự viết: key do client gửi, lưu kết quả lệnh ghi để gửi lại không tạo trùng |
 | MCP endpoint   | Tự viết trong kernel theo đặc tả công khai (`http/mcp/`: JSON-RPC 2.0 + Streamable HTTP, bản `2026-07-28` và các bản cũ còn `initialize`); thay `rmcp`, vốn bắt buộc `chrono` — module khai báo tool, gắn permission. Client cho test: `autoxide_testkit::mcp` |
+| GraphQL | `async-graphql` 7.2 (MIT / Apache-2.0; tắt feature mặc định, chỉ `dynamic-schema`: không macro, không GraphiQL, không upload; kéo `async-graphql-parser` / `-value` (parser `pest` có `psm` nới stack nên truy vấn lồng sâu không tràn stack; license build-time của `ar_archive_writer` ngoại lệ trong `deny.toml`), `async-io`, `multer`, `regex`) — chỉ kernel khai; schema chiếu từ OpenAPI lúc chạy (`autoxide_kernel::graphql`), mỗi field chạy handler REST trong tiến trình. 8.0 còn rc nên ghim 7.2 |
 | Client MCP thật trong CI | `@modelcontextprotocol/sdk` 1.32.2 (npm, MIT; SDK TypeScript chính thức của MCP), ghim chính xác + `package-lock.json` ở `scripts/mcp-oauth/` — chỉ cho bài kiểm đầu-cuối `scripts/mcp-oauth-e2e.sh` (job `mcp-oauth` của CI): đăng nhập OAuth, gọi tool, refresh, thu hồi trên `autoxide serve` thật. Không vào binary hay gói SDK của Autoxide; Dependabot nâng |
 | SDK Python | Chỉ thư viện chuẩn (`urllib`, `json`, `threading`, `typing`), Python ≥ 3.11; không dependency lúc chạy. Công cụ, không vào gói: mypy 2.4.1 (`--strict`, kiểm kiểu như `tsc --noEmit` của SDK TypeScript) và uv 0.11.32 (chạy test trên Python 3.11 / 3.14, dựng wheel) ghim trong `gate.sh` và job `sdk-python` của CI; build backend `uv_build` 0.13 chỉ dùng lúc dựng. Client đồng bộ: bản bất đồng bộ cần `httpx` / `aiohttp`, chưa đáng thêm |
 | Email          | `lettre` 0.11 (rustls + ring, không native-tls) — SMTP sau trait `Mailer` của kernel, gửi qua job queue; chưa cấu hình SMTP thì ghi file `.eml` |

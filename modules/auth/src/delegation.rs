@@ -256,14 +256,16 @@ impl DelegationService {
     }
 
     /// Uỷ quyền còn hiệu lực cho người dùng `user_id` của khách `home`: những uỷ quyền cho role
-    /// họ giữ ở nút gốc của `home`. `child`: chỉ cho khách con đó.
+    /// họ giữ ở nút gốc của `home`. `child`: chỉ cho khách con đó. `facts`: địa chỉ và giờ của request đang vào —
+    /// role ở nút gốc có điều kiện không thoả thì không mở uỷ quyền.
     pub(crate) async fn usable(
         &self,
         home: &TenantContext,
         user_id: Uuid,
         child: Option<TenantId>,
+        facts: Option<&crate::role::conditions::RequestFacts>,
     ) -> Result<Vec<Delegation>, Error> {
-        let roles = crate::role::root_roles(home, user_id).await?;
+        let roles = root_roles(home, user_id, facts).await?;
         if roles.is_empty() {
             return Ok(Vec::new());
         }
@@ -285,6 +287,7 @@ impl DelegationService {
         &self,
         principal: &Principal,
         target: &TenantContext,
+        facts: &crate::role::conditions::RequestFacts,
     ) -> Result<Option<Principal>, Error> {
         if principal.realm() == Realm::Customer
             || !principal.is_session()
@@ -293,7 +296,8 @@ impl DelegationService {
             return Ok(None);
         }
         let home = self.databases.tenant(principal.tenant_id()).await?;
-        let delegations = self.usable(&home, principal.user_id(), Some(target.id())).await?;
+        let delegations =
+            self.usable(&home, principal.user_id(), Some(target.id()), Some(facts)).await?;
         let Some(first) = delegations.first() else { return Ok(None) };
         let access = AccessPath::Delegation(first.id);
         let roles: Vec<Uuid> = delegations.iter().map(|row| row.role_id).collect();
@@ -330,6 +334,39 @@ impl DelegationService {
             .with_access(access);
         Ok(Some(entered))
     }
+}
+
+/// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng). Với `facts` (request
+/// đang xác thực): bỏ role mà điều kiện của membership (bước 54 P5) không thoả — không thì vào khách con là đường
+/// vòng qua điều kiện. `None` (liệt kê, không phải quyết định quyền): điều kiện coi như thoả.
+async fn root_roles(
+    tenant: &TenantContext,
+    user_id: Uuid,
+    facts: Option<&crate::role::conditions::RequestFacts>,
+) -> Result<Vec<Uuid>, Error> {
+    let root = root_of(tenant.id()).as_uuid();
+    Ok(tenant
+        .db()
+        .read()
+        .find::<crate::role::entity::UserRoleRow>()
+        .filter(crate::role::entity::UserRoleRow::USER_ID.eq(user_id))
+        .filter(crate::role::entity::UserRoleRow::ORG_ID.eq(Some(root)))
+        // Role chỉ đủ điều kiện (bước 54 P6) không mở uỷ quyền: kích hoạt chỉ có hiệu lực ở khách nhà.
+        .filter(crate::role::entity::UserRoleRow::ELIGIBLE.eq(false))
+        .all()
+        .await?
+        .into_iter()
+        .filter(|row| {
+            match (
+                facts,
+                crate::role::conditions::Conditions::from_stored(row.conditions.as_deref()),
+            ) {
+                (Some(facts), Some(conditions)) => conditions.hold(facts),
+                _ => true,
+            }
+        })
+        .map(|row| row.role_id)
+        .collect())
 }
 
 /// Chủ thể của event về uỷ quyền `id`.

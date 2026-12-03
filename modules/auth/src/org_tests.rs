@@ -318,6 +318,7 @@ async fn api_key_ngoai_nhanh_bi_tu_choi() {
             .unwrap();
         let owner = services.roles.principal(tenant, ann).await.unwrap();
         let new_key = |org: Option<OrgId>| NewApiKey {
+            records: None,
             allowed_ips: Vec::new(),
             kind: autoxide_kernel::access::ActorKind::Human,
             name: "agent".to_owned(),
@@ -337,7 +338,15 @@ async fn api_key_ngoai_nhanh_bi_tu_choi() {
         let created =
             services.api_keys.create(tenant, &owner, new_key(Some(tree.a1))).await.unwrap();
         assert_eq!(created.key.org_id, tree.a1.as_uuid());
-        let principal = services.api_keys.authenticate(tenant, &created.secret).await.unwrap();
+        let principal = services
+            .api_keys
+            .authenticate(
+                tenant,
+                &created.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap();
         assert_eq!(principal.fence(), Some(tree.a1));
         assert_eq!(principal.grants(&NOTES_READ), [Grant::new(tree.a, Scope::Subtree)]);
         let read = services.database.read();
@@ -366,7 +375,11 @@ async fn api_key_ngoai_nhanh_bi_tu_choi() {
         // Key không nêu nút: gắn gốc, không rào.
         let whole = services.api_keys.create(tenant, &owner, new_key(None)).await.unwrap();
         assert_eq!(whole.key.org_id, root_of(DEFAULT_TENANT).as_uuid());
-        let principal = services.api_keys.authenticate(tenant, &whole.secret).await.unwrap();
+        let principal = services
+            .api_keys
+            .authenticate(tenant, &whole.secret, &crate::role::conditions::RequestFacts::new(None))
+            .await
+            .unwrap();
         assert_eq!(principal.fence(), None);
     })
     .await
@@ -565,6 +578,8 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
             role_id: reader.id,
             org_id,
             created_at: autoxide_kernel::time::Timestamp::now(),
+            conditions: None,
+            eligible: false,
         };
         // Ann: hai dòng NULL cùng role (unique không chặn NULL). Bob: một dòng NULL và một dòng ở nút gốc.
         let transaction = tenant.db().begin_write().await.unwrap();

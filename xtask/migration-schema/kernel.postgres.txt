@@ -1048,3 +1048,42 @@
     UNIQUE index (auto) (id)
     index kernel_approval_requests_list_idx (tenant_id, id)
     index kernel_approval_requests_status_page_idx (tenant_id, status, id)
+
+## k0006_create_shares
++ table kernel_shares
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column object_kind character varying(100) NOT NULL
+    column object_id uuid NOT NULL
+    column subject_kind character varying(16) NOT NULL
+    column subject_id uuid NOT NULL
+    column relation character varying(50) NOT NULL
+    column expires_at timestamp with time zone NULL
+    column granted_by uuid NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_shares_unique (tenant_id, object_kind, object_id, subject_kind, subject_id, relation)
+    index kernel_shares_page_idx (tenant_id, object_kind, object_id, id)
+    index kernel_shares_subject_idx (tenant_id, subject_kind, subject_id, object_kind, object_id)
+
+## k0006_approval_kind
+~ table kernel_approval_requests
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column requested_by uuid NOT NULL
+    column api_key_id uuid NULL
+    column summary character varying(600) NOT NULL
+    column body_hash character varying(64) NOT NULL
+    column permissions text NOT NULL
+    column status character varying(16) NOT NULL
+    column decided_by uuid NULL
+    column decided_at timestamp with time zone NULL
+    column reason character varying(2000) NULL
+    column expires_at timestamp with time zone NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column requester text NULL
+    column kind character varying(64) NULL
+    column reference character varying(128) NULL
+    UNIQUE index (auto) (id)
+    index kernel_approval_requests_list_idx (tenant_id, id)
+    index kernel_approval_requests_status_page_idx (tenant_id, status, id)

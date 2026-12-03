@@ -277,6 +277,47 @@ impl Modules {
                 schedules.push(schedule);
             }
         }
+        // Module tắt (chế độ "nghỉ"): chỉ job dọn theo hạn nó đăng ký trong `dormant`, với lịch của chính job đó.
+        let mut dormant = Vec::new();
+        for module in &self.dormant {
+            let name = module.name();
+            let registrations: Vec<_> = self
+                .dormant_jobs
+                .iter()
+                .filter(|(owner, _)| *owner == name)
+                .map(|(_, job)| job.clone())
+                .collect();
+            if registrations.is_empty() {
+                continue;
+            }
+            let kinds: BTreeSet<&'static str> =
+                registrations.iter().map(|job| job.kind()).collect();
+            dormant.push((name, kinds.iter().copied().collect::<Vec<_>>()));
+            for registration in registrations {
+                if let Some(limit) = registration.time_limit() {
+                    timeouts.insert(registration.kind(), limit);
+                }
+                if handlers.insert(registration.kind(), registration.handler()).is_some() {
+                    problems.push(format!("job kind `{}` has two handlers", registration.kind()));
+                }
+            }
+            let own: Vec<_> = module
+                .manifest()
+                .schedules
+                .into_iter()
+                .filter(|schedule| kinds.contains(schedule.kind))
+                .collect();
+            // Job dọn theo hạn không có lịch thì không bao giờ chạy: báo lỗi khởi động thay vì im lặng.
+            for kind in &kinds {
+                if !own.iter().any(|schedule| schedule.kind == *kind) {
+                    problems.push(format!(
+                        "turned-off module `{name}` registers the retention job `{kind}` but declares no \
+                         schedule for it (`Manifest::schedules`)"
+                    ));
+                }
+            }
+            schedules.extend(own);
+        }
         let mut names = BTreeSet::new();
         for schedule in &schedules {
             if !handlers.contains_key(schedule.kind) {
@@ -295,6 +336,7 @@ impl Modules {
         Ok(Worker::new(databases, modules, handlers, schedules, concurrency)
             .with_sync(crate::sync::logs(&self.modules, self.sync_keep))
             .with_timeouts(timeouts)
+            .with_dormant(dormant)
             .with_entitlements(self.entitlements.clone()))
     }
 
@@ -429,6 +471,26 @@ impl Modules {
         Ok(found)
     }
 
+    /// What the GraphQL endpoint is built from (step 71 G7): the `AUTOXIDE_GRAPHQL_*` configuration the `kernel`
+    /// module read and the relations every module declared. Call after [`start`](Self::start); pass it to
+    /// [`Extras::graphql`](crate::http::Extras::graphql).
+    pub fn graphql(&self) -> crate::graphql::GraphqlSetup {
+        crate::graphql::GraphqlSetup {
+            config: self
+                .api::<crate::graphql::GraphqlConfig>()
+                .map(|config| (*config).clone())
+                .unwrap_or_default(),
+            relations: self
+                .modules
+                .iter()
+                .flat_map(|module| {
+                    let name = module.name();
+                    module.manifest().graphql.into_iter().map(move |relation| (name, relation))
+                })
+                .collect(),
+        }
+    }
+
     /// Syncable record kinds of every module (step 69 P2): `(module name, declaration)`, in
     /// registration order.
     #[cfg(feature = "unstable")]
@@ -485,7 +547,7 @@ impl Modules {
     /// The migrator that runs the migrations of every module. Manages placements on `registry` (the
     /// `autoxide placement` command, `migrate --all`, the periodic check of `serve`): puts the program's root
     /// key into the registry (to open encrypted placement URLs) and uses the migrations of every module.
-    pub fn placements(
+    pub(crate) fn placements(
         &self,
         registry: &crate::tenancy::DatabaseRegistry,
     ) -> Result<crate::tenancy::Placements, MigrationError> {

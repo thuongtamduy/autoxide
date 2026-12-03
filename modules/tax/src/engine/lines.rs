@@ -60,7 +60,7 @@ impl<'a> Split<'a> {
                 columns[0].push(base.max(Decimal::ZERO));
                 for (position, rate) in chain.iter().enumerate() {
                     let tax = match rate.basis {
-                        Basis::Exempt => Some(Decimal::ZERO),
+                        Basis::Exempt | Basis::NotDeclared => Some(Decimal::ZERO),
                         Basis::Percent => base.checked_mul(rate.rate_percent / hundred()),
                         Basis::PerUnit => rate.per_unit.map_or(Some(Decimal::ZERO), |unit| {
                             unit.to_decimal().checked_mul(*quantity)

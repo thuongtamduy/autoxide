@@ -235,15 +235,14 @@ async fn noi_luu_chi_dat_duoc_khi_placement_dap_ung() {
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
         assert_eq!(problem["code"], "tenant_residency_violation");
 
-        let placements = app.modules().placements(app.registry()).unwrap();
-        placements.set_country("main", Some("VN")).await.unwrap();
+        app.set_placement_country("main", Some("VN")).await.unwrap();
         let (status, set) =
             call(&app, "PUT", "/residency", "admin", Some(json!({"data_residency": "vn"}))).await;
         assert_eq!(status, StatusCode::OK, "{set}");
         assert_eq!(set["data"]["data_residency"], "VN");
         assert_eq!(set["data"]["compliant"], true);
         // Đổi nước của placement đang giữ khách buộc lưu tại VN: từ chối.
-        let error = placements.set_country("main", Some("SG")).await.unwrap_err();
+        let error = app.set_placement_country("main", Some("SG")).await.unwrap_err();
         assert_eq!(error.code(), "tenant_residency_violation");
         assert_eq!(events(app.database(), "compliance.residency_changed").await, 1);
     })

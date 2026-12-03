@@ -125,6 +125,7 @@ impl DatabaseRegistry {
     }
 }
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 impl Placements {
     /// Records the country of placement `name`'s server (`None` = unknown). If a tenant there has a storage
     /// requirement different from the new country → `tenant_residency_violation`, nothing is written.

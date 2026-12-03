@@ -462,6 +462,36 @@ async fn tool_mcp_lap_nhap_va_phat_hanh() {
     .unwrap();
 }
 
+/// Kind sai, tiền tệ sai và giá sai cùng lúc: một câu trả lời nêu cả ba (luật gom lỗi một lượt).
+#[tokio::test]
+async fn tool_mcp_lap_nhap_gom_het_loi_dau_vao() {
+    TestDatabase::run(async |test| {
+        let Setup { app, .. } = setup(test).await;
+        let client = app.mcp("clerk").await.unwrap();
+        let answer = client
+            .call_tool(tool(
+                "invoices.create_draft",
+                json!({"kind": "nope", "currency": "XXL", "reference": "M-2",
+                       "lines": [{"description": "Book", "unit_price": "12,5"}]}),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(answer.is_error, Some(true), "{answer:?}");
+        let text = answer.content[0]["text"].as_str().unwrap().to_owned();
+        let body: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let fields: Vec<&str> = body["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["field"].as_str().unwrap())
+            .collect();
+        assert_eq!(fields, ["kind", "currency", "lines[0].unit_price"], "{body}");
+        client.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn hoi_lai_nha_cung_cap_hoa_don_ngay() {
     use sea_orm::ConnectionTrait as _;

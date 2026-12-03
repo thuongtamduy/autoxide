@@ -128,6 +128,7 @@ pub(crate) fn service_of(app: &TestApp) -> Arc<crate::service::SupportService> {
         facts: crate::facts::FactRegistry::default(),
         jobs: autoxide_kernel::job::JobQueue::new("support"),
         links: autoxide_kernel::tenancy::SiteLinks::default(),
+        orgs: app.api::<dyn autoxide_organizations::api::OrgDirectory>(),
     };
     Arc::new(crate::service::SupportService::new(parts, Default::default()))
 }

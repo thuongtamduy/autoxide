@@ -643,7 +643,7 @@ mod tests {
             let config = reader.finish(config).unwrap().0;
             let database = Database::connect(&config).await.unwrap();
             let registry =
-                DatabaseRegistry::new(database.clone(), config, TenancyConfig::default());
+                crate::host::tenancy::registry(database.clone(), config, TenancyConfig::default());
             let quick: Arc<dyn EventHandler> = Arc::new(Sleeper(Duration::ZERO));
             let stuck: Arc<dyn EventHandler> = Arc::new(Sleeper(Duration::from_secs(30)));
             let subscriptions = vec![

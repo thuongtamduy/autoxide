@@ -106,7 +106,18 @@ impl IfMatch {
 
     /// Reads an `ETag` value (or `*`) received through a channel other than a header (e.g. the `version`
     /// parameter of an MCP tool), exactly like the `If-Match` header.
+    ///
+    /// The value may be sent with its quotes, exactly as read (`"\"1795\""`), or without (`"1795"`): an agent
+    /// that strips the quotes of a JSON string still names the same version.
     pub fn from_value(value: &str) -> IfMatch {
+        let value = value.trim();
+        let bare = !value.is_empty()
+            && value != "*"
+            && !value.starts_with(['"', 'W'])
+            && !value.contains(['"', ',']);
+        if bare {
+            return IfMatch::parse(Some(&format!("\"{value}\"")));
+        }
         IfMatch::parse(Some(value))
     }
 
@@ -251,6 +262,17 @@ pub fn changed_with<T: Serialize>(current: &T, version: Timestamp) -> Error {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn version_nhan_ca_co_va_khong_co_dau_ngoac() {
+        let version = Timestamp::now();
+        let quoted = etag(version);
+        let bare = quoted.trim_matches('"');
+        assert_eq!(IfMatch::from_value(&quoted).expected().unwrap(), Some(version));
+        assert_eq!(IfMatch::from_value(bare).expected().unwrap(), Some(version));
+        assert_eq!(IfMatch::from_value("*").expected().unwrap(), None);
+        assert!(IfMatch::from_value("12abc").expected().is_err());
+    }
 
     #[test]
     fn co_phien_ban_moi_kem_etag() {

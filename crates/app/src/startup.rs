@@ -19,10 +19,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use autoxide_auth::api::{Accounts, NewAccount, TenantAdmins};
+use autoxide_host::migration::MigrationLock;
+use autoxide_host::tenancy::PlacementMigrationQueue;
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::MigrationLock;
-use autoxide_kernel::tenancy::{PlacementMigrationQueue, TenantAdmin};
+use autoxide_kernel::tenancy::TenantAdmin;
 
 use crate::runtime::Runtime;
 use crate::settings::Settings;

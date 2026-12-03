@@ -238,8 +238,9 @@ impl Authenticator for ApiKeyLimited {
         &self,
         principal: &Principal,
         target: &crate::tenancy::TenantContext,
+        hint: &crate::tenancy::TenantHint,
     ) -> Result<Option<Principal>, Error> {
-        self.inner.enter(principal, target).await
+        self.inner.enter(principal, target, hint).await
     }
 
     fn decides_entry(&self) -> bool {

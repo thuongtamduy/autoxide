@@ -543,6 +543,73 @@ mod tests {
         .unwrap();
     }
 
+    /// Module có bảng mang cột đơn vị (`org_id`, `seller_org_id`…: dữ liệu theo đơn vị) phải nói rõ từng event của
+    /// nó về một đơn vị (`about_unit`: payload nêu `org_id`, kernel từ chối ghi khi thiếu) hay về cả khách
+    /// (`about_tenant`). Quên thì luật tự động hoá của nút con im lặng không chạy với event đó. Bật mọi module
+    /// (`AUTOXIDE_MODULES=all`), kể cả module thử nghiệm.
+    #[tokio::test]
+    async fn event_cua_module_co_du_lieu_theo_don_vi_deu_duoc_phan_loai() {
+        TestDatabase::run(async |database| {
+            let source = ConfigSource::from_pairs([
+                ("DATABASE_URL", database.url()),
+                ("AUTOXIDE_MODULES", "all"),
+            ]);
+            let settings = crate::settings::read(&source).unwrap();
+            let db = Database::connect(&settings.config.database).await.unwrap();
+            let names = settings.modules.names();
+            for module in super::all() {
+                assert!(
+                    names.contains(&module.manifest().name()),
+                    "{} is enabled",
+                    module.manifest().name()
+                );
+            }
+            settings.modules.migrator().unwrap().up(&db).await.unwrap();
+            let snapshot = schema_snapshot(db.write()).await.unwrap();
+            assert_eq!(unclassified_events(&snapshot, &names), Vec::<String>::new());
+            db.close().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Event chưa khai `about_unit` / `about_tenant` của các module có ít nhất một bảng mang cột đơn vị.
+    fn unclassified_events(
+        snapshot: &autoxide_testkit::SchemaSnapshot,
+        names: &[&'static str],
+    ) -> Vec<String> {
+        // Bảng `x_…` thuộc module `x`; tên dài nhất khớp thắng (vd `einvoice_sepay` trước `einvoice`).
+        let owner = |table: &str| {
+            names
+                .iter()
+                .filter(|name| table.starts_with(&format!("{name}_")))
+                .max_by_key(|name| name.len())
+                .copied()
+        };
+        let with_units: std::collections::BTreeSet<&str> = snapshot
+            .tables
+            .iter()
+            .filter(|table| table.columns.iter().any(|column| column.name.ends_with("org_id")))
+            .filter_map(|table| owner(&table.name))
+            .collect();
+        let mut missing = Vec::new();
+        for module in super::all() {
+            let manifest = module.manifest();
+            if !with_units.contains(manifest.name()) {
+                continue;
+            }
+            for event in manifest.declared_events() {
+                if event.scope().is_none() {
+                    missing.push(format!(
+                        "{}: declare `about_unit()` or `about_tenant()`",
+                        event.name()
+                    ));
+                }
+            }
+        }
+        missing
+    }
+
     /// Xuyên module: `auth` ghi event cùng transaction, bộ phát giao, `audit` ghi
     /// đúng một dòng — trên database gate đang chọn.
     #[tokio::test]
@@ -626,8 +693,14 @@ mod tests {
             assert_eq!(a.unwrap() + b.unwrap(), total, "{counts:?}");
             let done =
                 first.list("auth", autoxide_kernel::job::JobStatus::Completed, 10).await.unwrap();
-            assert_eq!(done.len(), 1);
-            assert_eq!(done[0].kind, "auth.cleanup");
+            // `auth` có nhiều lịch (dọn, hết hạn kích hoạt role…): mỗi lịch đúng một job đã xong.
+            let auth = counts
+                .iter()
+                .find(|(module, _)| *module == "auth")
+                .map(|(_, count)| *count)
+                .unwrap();
+            assert_eq!(done.len(), auth, "{done:?}");
+            assert!(done.iter().any(|job| job.kind == "auth.cleanup"), "{done:?}");
             db.close().await.unwrap();
         })
         .await

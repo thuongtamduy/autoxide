@@ -545,8 +545,8 @@ impl ContentService {
         let path =
             crate::publishing::paths::paths(transaction, &[entry.id]).await?.remove(&entry.id);
         let change = Change {
-            before: Some(json!({ field: before })),
-            after: Some(json!({ field: after })),
+            before: Some(json!({ "org_id": entry.org_id, field: before })),
+            after: Some(json!({ "org_id": entry.org_id, field: after })),
             published: path
                 .as_deref()
                 .map(|path| crate::publishing::published_payload(entry, Some(path), &[])),

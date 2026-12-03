@@ -311,9 +311,9 @@ impl PromotionsService {
                         return Err(exhausted(counter));
                     }
                     if counter.counter == "budget"
-                        && budget_full(&transaction, counter.promotion).await?
+                        && let Some(org_id) = budget_full(&transaction, counter.promotion).await?
                     {
-                        exhausted_budgets.push(counter.promotion);
+                        exhausted_budgets.push((counter.promotion, org_id));
                     }
                     transaction
                         .insert(hold::Model {
@@ -327,14 +327,16 @@ impl PromotionsService {
                         .exec()
                         .await?;
                 }
-                for promotion_id in exhausted_budgets {
+                for (promotion_id, org_id) in exhausted_budgets {
                     self.outbox
                         .record(
                             &transaction,
                             tenant,
                             Actor::system(),
                             events::promotion_subject(promotion_id),
-                            &events::BudgetExhausted(Change::after(json!({"id": promotion_id}))),
+                            &events::BudgetExhausted(Change::after(
+                                json!({"id": promotion_id, "org_id": org_id}),
+                            )),
                         )
                         .await?;
                 }
@@ -420,7 +422,7 @@ impl PromotionsService {
                             tenant,
                             Actor::system(),
                             Some(format!("promotions.voucher:{voucher_id}")),
-                            &events::VoucherUsed(Change::after(json!({"id": voucher_id, "order_id": order_id}))),
+                            &events::VoucherUsed(Change::after(json!({"id": voucher_id, "org_id": row.org_id, "order_id": order_id}))),
                         )
                         .await?;
                 }
@@ -434,6 +436,7 @@ impl PromotionsService {
                         Some(format!("promotions.redemption:{}", row.id)),
                         &events::RedemptionConfirmed(Change::after(json!({
                             "order_id": order_id,
+                            "org_id": row.org_id,
                             "total_discount": redemption.evaluation.total_discount,
                             "promotions": redemption.evaluation.applied.iter().map(|found| found.promotion_id).collect::<Vec<_>>(),
                         }))),
@@ -519,7 +522,8 @@ impl PromotionsService {
                         Actor::system(),
                         Some(format!("promotions.redemption:{}", row.id)),
                         &events::RedemptionReleased(Change::after(json!({
-                            "order_id": order_id, "status": next, "was_confirmed": was_confirmed,
+                            "order_id": order_id, "org_id": row.org_id, "status": next,
+                            "was_confirmed": was_confirmed,
                         }))),
                     )
                     .await?;
@@ -589,11 +593,13 @@ async fn holds_of(transaction: &TenantTx, redemption_id: Uuid) -> Result<Vec<hol
 }
 
 /// Ngân sách của chương trình đã dùng hết chưa (để phát event).
-async fn budget_full(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
+/// Chương trình `id` đã dùng hết ngân sách thì trả đơn vị của nó (cho event), chưa hết: `None`.
+async fn budget_full(transaction: &TenantTx, id: Uuid) -> Result<Option<Uuid>, Error> {
     let row =
         transaction.find::<promotion::Model>().filter(promotion::Model::ID.eq(id)).one().await?;
     Ok(row
-        .is_some_and(|row| row.budget_minor.is_some_and(|budget| row.budget_used_minor >= budget)))
+        .filter(|row| row.budget_minor.is_some_and(|budget| row.budget_used_minor >= budget))
+        .map(|row| row.org_id))
 }
 
 /// `SET column = column + delta` trên các dòng khớp `filter`, chỉ khi kết quả nằm trong `bounds` (một câu `UPDATE`,

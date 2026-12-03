@@ -21,10 +21,9 @@ const PUBLISHED_COLUMNS: [&str; 3] = ["ai_generated", "ai_reviewed_by", "ai_revi
 async fn add(
     manager: &SchemaManager<'_>,
     table: &'static str,
-    column: ColumnDef,
+    column: schema::Column,
 ) -> Result<(), DbErr> {
-    let mut column = column;
-    manager.alter_table(Table::alter().table(table).add_column(&mut column).to_owned()).await
+    manager.alter_table(Table::alter().table(table).add_column(column).to_owned()).await
 }
 
 #[autoxide_kernel::async_trait]

@@ -29,6 +29,7 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        Box::new(AddLineNotDeclared),
     ]
 }
 
@@ -268,10 +269,10 @@ impl MigrationTrait for AddPrintExportArchive {
             schema::big_integer_null("base_total_minor"),
             schema::timestamp_with_time_zone_null("buyer_purged_at"),
         ];
-        for mut column in columns {
+        for column in columns {
             manager
                 .alter_table(
-                    Table::alter().table("invoices_documents").add_column(&mut column).to_owned(),
+                    Table::alter().table("invoices_documents").add_column(column).to_owned(),
                 )
                 .await?;
         }
@@ -467,5 +468,37 @@ impl MigrationTrait for AddLinePriceMode {
                 .await?;
         }
         Ok(())
+    }
+}
+
+/// Cờ "không kê khai, tính nộp" GTGT của dòng (nông sản thô doanh nghiệp bán cho doanh nghiệp từ 01/01/2026): dòng thuế
+/// 0, không có thuế suất, khác dòng không chịu thuế. Mặc định `false` nên dòng cũ và bản đang chạy không đổi.
+struct AddLineNotDeclared;
+
+impl MigrationName for AddLineNotDeclared {
+    fn name(&self) -> &str {
+        "m0010_line_not_declared"
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl MigrationTrait for AddLineNotDeclared {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter()
+                    .table("invoices_lines")
+                    .add_column(schema::boolean("vat_not_declared").default(false))
+                    .to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .alter_table(
+                Table::alter().table("invoices_lines").drop_column("vat_not_declared").to_owned(),
+            )
+            .await
     }
 }

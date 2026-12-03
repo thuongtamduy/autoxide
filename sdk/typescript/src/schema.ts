@@ -41,6 +41,66 @@ export type ActionInfo = {
   tool: string;
 };
 
+/** An eligible role to activate. */
+export type ActivateRequest = {
+  /** For how long, at most the role's `max_minutes`. */
+  minutes: number;
+  /** The unit of that eligible membership. */
+  org_id: string;
+  /** Why you need it now, 10 to 500 characters (kept for audit). */
+  reason: string;
+  /** A role you are eligible for (see `eligible_role_ids` in `GET /api/v1/auth/me/memberships`). */
+  role_id: string;
+};
+
+/** One activation of an eligible role. */
+export type ActivationResponse = {
+  /** The approval request, when the role needs approval. */
+  approval_id?: string | null;
+  created_at: string;
+  /** Who approved or rejected it. */
+  decided_by?: string | null;
+  ended_at?: string | null;
+  expires_at?: string | null;
+  id: string;
+  /** How long it lasts once in effect. */
+  minutes: number;
+  /** The unit of the eligible membership. */
+  org_id: string;
+  /** Why it was activated. */
+  reason: string;
+  role_id: string;
+  starts_at?: string | null;
+  /**
+   * `pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+   * `cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+   */
+  status: string;
+  user_id: string;
+};
+
+/** How an eligible role is activated. */
+export type ActivationRuleRequest = {
+  /** The longest one activation may last, in minutes (1 to 1440). */
+  max_minutes: number;
+  /** `true`: an activation waits for another person's approval. */
+  requires_approval?: boolean;
+};
+
+/** How an eligible role is activated. */
+export type ActivationRuleResponse = {
+  /** The longest one activation may last, in minutes. */
+  max_minutes: number;
+  /**
+   * `true`: an activation waits until another person holding `auth.roles.manage` approves it
+   * (`POST /api/v1/kernel/approvals/{id}/approve`).
+   */
+  requires_approval: boolean;
+  role_id: string;
+  updated_at: string;
+  updated_by?: string | null;
+};
+
 /** One line of a record's activity: a note, or an event recorded about it. */
 export type ActivityItem = {
   /** With `event`: its name, e.g. `content.entry_published`. */
@@ -368,6 +428,11 @@ export type ApiKeyResponse = {
    */
   prefix: string;
   /**
+   * `true`: the key reaches only the records chosen when it was created (on every kind of record
+   * that can be shared).
+   */
+  records_only: boolean;
+  /**
    * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
    * created from scratch.
    */
@@ -415,7 +480,7 @@ export type ApplyTagResult = {
   skipped: string[];
 };
 
-/** A command an AI agent asked to run, waiting for a person. */
+/** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
 export type ApprovalRequest = {
   api_key_id?: string | null;
   created_at: string;
@@ -423,15 +488,19 @@ export type ApprovalRequest = {
   decided_by?: string | null;
   expires_at: string;
   id: string;
+  /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
+  kind?: string | null;
   /** Any of these permissions may approve it. */
   permissions: string[];
   /** Why it was rejected. */
   reason?: string | null;
+  /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
+  reference?: string | null;
   /** The user whose agent key asked. */
   requested_by: string;
   /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
   status: string;
-  /** The command, e.g. `DELETE /api/v1/content/entries/0190…`. */
+  /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
   summary: string;
   /** Where to look at it and decide. */
   url: string;
@@ -441,7 +510,7 @@ export type ApprovalRequest = {
 export type ApproveScimMemberRequest = {
   /**
    * The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-   * you vouch for it.
+   * you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
    */
   email: string;
 };
@@ -1653,12 +1722,14 @@ export type CatalogCreateProduct = {
   kind: "physical" | "digital" | "service" | "bundle";
   /** Language of `text`; becomes the default language of the product. */
   locale: string;
+  /** `true` when stock is tracked by lot (batch and expiry). */
   lot_tracked?: boolean;
   /**
    * The organization unit that owns the product; you need `catalog.products.write` there.
    * Omit when you work in one unit only (or for the whole tenant).
    */
   org_id?: string | null;
+  /** `true` when each unit has its own serial number. */
   serial_tracked?: boolean;
   /** Tax category code of the tax engine, e.g. `vat.standard` (`GET /api/v1/tax/categories`). */
   tax_category: string;
@@ -3014,7 +3085,10 @@ export type CommentBan = {
   reason: string;
   /** When it ends; `null`: never. */
   until?: string | null;
-  /** User id, email address or `ip_fingerprint`. */
+  /**
+   * User id, email address or `ip_fingerprint`. An email address is masked
+   * (`a•••@example.com`) in lists without `comments.read_personal`.
+   */
   value: string;
 };
 
@@ -3034,7 +3108,10 @@ export type CommentDeleted = {
 
 /** A comment with everything moderators see. */
 export type CommentDetail = {
-  /** Address given for reply mails (lower case). */
+  /**
+   * Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+   * `comments.read_personal`, except on your own comments.
+   */
   author_email?: string | null;
   author_kind: CommentAuthorKind;
   /** Guest name or the user's display name. */
@@ -4659,6 +4736,29 @@ export type ComplianceWebsiteStatusRequest = {
   status: string;
 };
 
+/**
+ * When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+ * Banned permissions of the roles (`effect = deny`) always apply.
+ */
+export type Conditions = {
+  /** Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address. */
+  allowed_ips?: string[];
+  /** Only during these working hours. */
+  hours?: {
+    /** Days of the week, `1` = Monday … `7` = Sunday (ISO 8601). */
+    days: number[];
+    /** Start, `HH:MM`, inclusive. */
+    from: string;
+    /** IANA time zone the hours are in. */
+    time_zone: string;
+    /**
+     * End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+     * not supported).
+     */
+    to: string;
+  } | null;
+};
+
 /** The token of a confirmation link. */
 export type ConfirmBody = {
   /**
@@ -4974,26 +5074,25 @@ export type ConversationVoiceInfo = {
   available: boolean;
   /** Calling from the browser or app works. */
   browser_calls: boolean;
-  /** When the shop calls back (local time of the shop). */
+  /** When the shop calls back (local time of the unit: its setting `organizations.timezone`). */
   callback_hours: CallbackHoursRange[];
   /** "Call me back" works. */
   callbacks: boolean;
   /** Calls are recorded: show `recording_notice` and send `recording_ack: true`. */
   recording: boolean;
   recording_notice?: string | null;
-  utc_offset_minutes?: number | null;
 };
 
 /** The phone line of a unit. */
 export type ConversationVoiceLine = {
   active: boolean;
+  /** Call-back hours, in the local time of the unit (its setting `organizations.timezone`). */
   callback_hours: CallbackHoursRange[];
   hotline: string;
   org_id: string;
   provider: string;
   recording_enabled: boolean;
   updated_at: string;
-  utc_offset_minutes: number;
   /**
    * Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
    * new token was made — keep it, it is not shown again.
@@ -5062,6 +5161,21 @@ export type CreateApiKeyRequest = {
   permissions: string[];
   /** A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password. */
   reauth_token?: string | null;
+  /**
+   * Limit the key to these records, at most 100 (like a fine-grained token that picks
+   * repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
+   * the key then reaches only the records listed here, with the relation given — and never more
+   * than you reach yourself. You must be able to share each record with that relation. Omit for a key
+   * not limited to records. The records stay with the key when it is rotated.
+   */
+  records?: {
+    /** Id of the record. */
+    id: string;
+    /** Kind of the record, e.g. `notes.note`. */
+    kind: string;
+    /** One of the kind's relations, e.g. `viewer`. */
+    relation: string;
+  }[];
   /**
    * A code from your authenticator app, instead of the password (two-step sign-in must be
    * on). Wrong codes count towards the same limit as at sign-in.
@@ -5325,7 +5439,7 @@ export type CreateFormRequest = {
   name: string;
   /**
    * Up to 20 addresses mailed for each new submission (the mails carry the answers).
-   * Setting them also needs the permission `forms.read`.
+   * Setting them also needs the permissions `forms.read` and `forms.read_personal`.
    */
   notify_emails?: string[] | null;
   /**
@@ -5858,6 +5972,7 @@ export type CustomerResponse = {
   created_at: string;
   /** When the account was disabled; `null` while active. */
   disabled_at?: string | null;
+  /** Masked (`b•••@example.com`) without `auth.read_personal`. */
   email: string;
   /** When the email was confirmed; `null` while not verified. */
   email_verified_at?: string | null;
@@ -5876,6 +5991,52 @@ export type Data_AcceptedResponse = {
     tokens?: TokenResponse | null;
     /** The account that now has the roles. */
     user_id: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_ActivationResponse = {
+  /** One activation of an eligible role. */
+  data: {
+    /** The approval request, when the role needs approval. */
+    approval_id?: string | null;
+    created_at: string;
+    /** Who approved or rejected it. */
+    decided_by?: string | null;
+    ended_at?: string | null;
+    expires_at?: string | null;
+    id: string;
+    /** How long it lasts once in effect. */
+    minutes: number;
+    /** The unit of the eligible membership. */
+    org_id: string;
+    /** Why it was activated. */
+    reason: string;
+    role_id: string;
+    starts_at?: string | null;
+    /**
+     * `pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+     * `cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+     */
+    status: string;
+    user_id: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_ActivationRuleResponse = {
+  /** How an eligible role is activated. */
+  data: {
+    /** The longest one activation may last, in minutes. */
+    max_minutes: number;
+    /**
+     * `true`: an activation waits until another person holding `auth.roles.manage` approves it
+     * (`POST /api/v1/kernel/approvals/{id}/approve`).
+     */
+    requires_approval: boolean;
+    role_id: string;
+    updated_at: string;
+    updated_by?: string | null;
   };
 };
 
@@ -6058,6 +6219,11 @@ export type Data_ApiKeyResponse = {
      */
     prefix: string;
     /**
+     * `true`: the key reaches only the records chosen when it was created (on every kind of record
+     * that can be shared).
+     */
+    records_only: boolean;
+    /**
      * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
      * created from scratch.
      */
@@ -6099,7 +6265,7 @@ export type Data_ApplyTagResult = {
 
 /** Envelope of a single result. */
 export type Data_ApprovalRequest = {
-  /** A command an AI agent asked to run, waiting for a person. */
+  /** A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person. */
   data: {
     api_key_id?: string | null;
     created_at: string;
@@ -6107,15 +6273,19 @@ export type Data_ApprovalRequest = {
     decided_by?: string | null;
     expires_at: string;
     id: string;
+    /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
+    kind?: string | null;
     /** Any of these permissions may approve it. */
     permissions: string[];
     /** Why it was rejected. */
     reason?: string | null;
+    /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
+    reference?: string | null;
     /** The user whose agent key asked. */
     requested_by: string;
     /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`. */
+    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -7168,7 +7338,10 @@ export type Data_CommentBan = {
     reason: string;
     /** When it ends; `null`: never. */
     until?: string | null;
-    /** User id, email address or `ip_fingerprint`. */
+    /**
+     * User id, email address or `ip_fingerprint`. An email address is masked
+     * (`a•••@example.com`) in lists without `comments.read_personal`.
+     */
     value: string;
   };
 };
@@ -7185,7 +7358,10 @@ export type Data_CommentDeleted = {
 export type Data_CommentDetail = {
   /** A comment with everything moderators see. */
   data: {
-    /** Address given for reply mails (lower case). */
+    /**
+     * Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+     * `comments.read_personal`, except on your own comments.
+     */
     author_email?: string | null;
     author_kind: CommentAuthorKind;
     /** Guest name or the user's display name. */
@@ -8405,14 +8581,13 @@ export type Data_ConversationVoiceInfo = {
     available: boolean;
     /** Calling from the browser or app works. */
     browser_calls: boolean;
-    /** When the shop calls back (local time of the shop). */
+    /** When the shop calls back (local time of the unit: its setting `organizations.timezone`). */
     callback_hours: CallbackHoursRange[];
     /** "Call me back" works. */
     callbacks: boolean;
     /** Calls are recorded: show `recording_notice` and send `recording_ack: true`. */
     recording: boolean;
     recording_notice?: string | null;
-    utc_offset_minutes?: number | null;
   };
 };
 
@@ -8421,13 +8596,13 @@ export type Data_ConversationVoiceLine = {
   /** The phone line of a unit. */
   data: {
     active: boolean;
+    /** Call-back hours, in the local time of the unit (its setting `organizations.timezone`). */
     callback_hours: CallbackHoursRange[];
     hotline: string;
     org_id: string;
     provider: string;
     recording_enabled: boolean;
     updated_at: string;
-    utc_offset_minutes: number;
     /**
      * Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
      * new token was made — keep it, it is not shown again.
@@ -8682,6 +8857,7 @@ export type Data_CustomerResponse = {
     created_at: string;
     /** When the account was disabled; `null` while active. */
     disabled_at?: string | null;
+    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
     email: string;
     /** When the email was confirmed; `null` while not verified. */
     email_verified_at?: string | null;
@@ -12863,6 +13039,29 @@ export type Data_SetupView = {
 };
 
 /** Envelope of a single result. */
+export type Data_Share = {
+  /** A share of a record. */
+  data: {
+    created_at: string;
+    /** When the share ends; `null`: until revoked. */
+    expires_at?: string | null;
+    /** Who shared it. */
+    granted_by: string;
+    id: string;
+    /** Id of the shared record. */
+    object_id: string;
+    /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+    object_kind: string;
+    /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+    relation: string;
+    /** Id of the user, role, organization unit or API key. */
+    subject_id: string;
+    /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+    subject_kind: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_SharedSectionResponse = {
   /** A shared section: blocks placed on many pages with the block `content.shared_section`. */
   data: {
@@ -12929,10 +13128,11 @@ export type Data_ShippingCarrierAccount = {
     check_status: string;
     checked_at?: string | null;
     credential_fields: string[];
+    /** `production` or `sandbox`. */
+    environment: string;
     id: string;
     name: string;
     org_id: string;
-    sandbox: boolean;
     settings: unknown;
     updated_at: string;
     /**
@@ -13268,9 +13468,15 @@ export type Data_SubmissionResponse = {
      */
     consent?: Record<string, unknown> | null;
     created_at: string;
-    /** The answers, by field key. */
+    /**
+     * The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+     * with it, every read is recorded in the audit log (answers may hold sensitive data).
+     */
     data: Record<string, unknown>;
-    /** The sender's email address (lower case), when the form asks for one. */
+    /**
+     * The sender's email address (lower case), when the form asks for one. Masked
+     * (`a•••@example.com`) without `forms.read_personal`.
+     */
     email?: string | null;
     form_id: string;
     form_key: string;
@@ -13327,7 +13533,7 @@ export type Data_SubscriberResponse = {
     attributes: Record<string, unknown>;
     blocked_reason?: string | null;
     created_at: string;
-    /** In lower case. */
+    /** In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`. */
     email: string;
     id: string;
     /** Language of the confirmation mail. */
@@ -13528,6 +13734,11 @@ export type Data_SupportPolicyInForce = {
     defined_at?: string | null;
     /** The unit asked about. */
     org_id: string;
+    /**
+     * Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+     * are local to it; change it through the organization settings.
+     */
+    timezone: string;
   };
 };
 
@@ -13668,6 +13879,7 @@ export type Data_SuppressionResponse = {
   /** An address that gets no campaign mail. */
   data: {
     created_at: string;
+    /** Masked (`a•••@example.com`) without `newsletter.read_personal`. */
     email: string;
     id: string;
     /** A note, or the SMTP code of a bounce. */
@@ -14293,7 +14505,10 @@ export type Data_UserResponse = {
      * cannot sign in or use its tokens.
      */
     disabled_at?: string | null;
-    /** Normalized email: lower case, no surrounding spaces. Unique. */
+    /**
+     * Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+     * masked (`a•••@example.com`) without `auth.read_personal`.
+     */
     email: string;
     /**
      * When the owner confirmed `email` through a verification mail; `null` while it
@@ -14522,6 +14737,9 @@ export type Data_Vec_LedgerExchangeRate = {
 /** Envelope of a single result. */
 export type Data_Vec_MembershipResponse = {
   data: {
+    conditions?: Conditions | null;
+    /** Roles here the user is only eligible for: in effect only while activated. */
+    eligible_role_ids: string[];
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -15079,6 +15297,13 @@ export type EmailDataResponse = {
   email: string;
   /** Every submission with this address, oldest first, any status. */
   submissions: SubmissionResponse[];
+};
+
+/** An account marked as an emergency (break-glass) account. */
+export type EmergencyAccountResponse = {
+  created_at: string;
+  created_by?: string | null;
+  user_id: string;
 };
 
 /** How many sessions were ended. */
@@ -15674,6 +15899,55 @@ export type GiftCard = {
 export type GiftCardCodeRequest = {
   /** The 16-character code; spaces and dashes are ignored. Sent in the body, never in the URL. */
   code: string;
+};
+
+/** One error of a GraphQL response. */
+export type GraphqlError = {
+  /**
+   * `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
+   * the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
+   */
+  extensions?: Record<string, unknown> | null;
+  /** Where in the query (line, column). */
+  locations?: GraphqlLocation[];
+  /** What went wrong and what to change, in the language of `Accept-Language` for REST errors. */
+  message: string;
+  /** Which field failed: names and list indexes from the root. */
+  path?: GraphqlPathSegment[];
+};
+
+/** A position in a GraphQL document. */
+export type GraphqlLocation = {
+  column: number;
+  line: number;
+};
+
+/** One step of an error path: a field name (or alias), or an index in a list. */
+export type GraphqlPathSegment = string | number;
+
+/** A GraphQL request (GraphQL over HTTP, `application/json`). */
+export type GraphqlRequest = {
+  /** Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored. */
+  extensions?: Record<string, unknown> | null;
+  /** Which operation of `query` to run, when it holds several. */
+  operationName?: string | null;
+  /** The query or mutation document. */
+  query: string;
+  /** Values of the variables the operation declares. */
+  variables?: {
+    [key: string]: unknown;
+  } | null;
+};
+
+/**
+ * A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
+ * failed.
+ */
+export type GraphqlResponse = {
+  /** The selected fields; a field that failed is `null`. Absent when the request failed before running. */
+  data?: unknown;
+  /** What failed. */
+  errors?: GraphqlError[];
 };
 
 /** A unit in a group. */
@@ -16481,7 +16755,12 @@ export type InvoicesBuyer = {
   /** One line, up to 400 characters. */
   address?: string | null;
   email?: string | null;
-  /** `consumer` or `business`. */
+  /**
+   * `consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state
+   * agency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax
+   * code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT "not
+   * declared, not paid" in Vietnam; mark a buyer so only when certain.
+   */
   kind?: string;
   /** Up to 200 characters. */
   name?: string | null;
@@ -16640,13 +16919,18 @@ export type InvoicesLine = {
   /** The line's own price mode (`true`: its price includes tax); `null`: the document's. */
   prices_include_tax?: boolean | null;
   quantity: string;
-  /** VAT rate applied, e.g. `"8"`; `null` when not taxed. */
+  /** VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`. */
   rate_percent?: string | null;
   tax: Money;
   tax_category?: string | null;
   total: Money;
   unit?: string | null;
   unit_price: Money;
+  /**
+   * `true`: VAT "not declared, not paid" on this line (Vietnam: raw farm products resold by an enterprise to an
+   * enterprise buyer from 2026-01-01; "KKKNT" on the invoice). The tax is 0 and it is not "not subject to VAT".
+   */
+  vat_not_declared?: boolean;
 };
 
 /** One line of a document to write. */
@@ -16839,11 +17123,13 @@ export type InvoicesVatSummaryRow = {
   net: Money;
   /**
    * VAT rate in percent as written on the lines, e.g. `"10"`; `null` for lines without a rate
-   * (not subject to VAT).
+   * (not subject to VAT, or not declared).
    */
   rate_percent?: string | null;
   /** VAT: increases minus decrease adjustments. */
   tax: Money;
+  /** `true`: lines with VAT "not declared, not paid" (raw farm products resold between enterprises in Vietnam). */
+  vat_not_declared: boolean;
 };
 
 /** A gift card to issue. */
@@ -17853,7 +18139,7 @@ export type LoyaltyRule = {
 
 /** An API key of any user, for administrators. */
 export type ManagedApiKeyResponse = ApiKeyResponse & {
-  /** Email of that user; `null` like `user_name`. */
+  /** Email of that user; `null` like `user_name`. Masked without `auth.read_personal`. */
   user_email?: string | null;
   /** The user the key acts as. */
   user_id: string;
@@ -18018,6 +18304,14 @@ export type MemberCountResponse = {
 
 /** The roles to give in one unit. */
 export type MembershipRequest = {
+  conditions?: Conditions | null;
+  /**
+   * Roles of `role_ids` the user is only eligible for: they take effect only while the user
+   * activates them (`POST /api/v1/auth/me/role-activations`), with a reason, for a limited time
+   * and, when the role says so, after another person approves. Each must have an activation
+   * rule (`PUT /api/v1/auth/roles/{id}/activation`).
+   */
+  eligible_role_ids?: string[];
   /** The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root. */
   org_id: string;
   /** Ids of the roles in this unit. */
@@ -18026,6 +18320,9 @@ export type MembershipRequest = {
 
 /** The roles a user has in one organization unit. */
 export type MembershipResponse = {
+  conditions?: Conditions | null;
+  /** Roles here the user is only eligible for: in effect only while activated. */
+  eligible_role_ids: string[];
   /** The unit; the root unit has the id of the tenant. */
   org_id: string;
   /**
@@ -18637,12 +18934,12 @@ export type NewShippingCarrierAccount = {
   credentials: {
     [key: string]: string;
   };
+  /** `production` (default) or `sandbox`: which carrier host the keys belong to. */
+  environment?: string | null;
   /** Your name for the account (1 to 200 characters). */
   name: string;
   /** Organization unit owning the account; defaults to where you work when that is one unit. */
   org_id?: string | null;
-  /** Test account of the carrier. */
-  sandbox?: boolean;
   /** Settings that are not secret (pickup warehouse at the carrier…). */
   settings?: unknown;
 };
@@ -19654,8 +19951,7 @@ export type OrdersCheckoutRequest = {
    */
   custom_fields?: Record<string, unknown> | null;
   installment?: OrdersInstallmentRequest | null;
-  /** Company details for a VAT invoice (tax code, name, address). */
-  invoice_request?: Record<string, unknown> | null;
+  invoice_request?: OrdersInvoiceRequest | null;
   note?: string | null;
   /**
    * `cod`, `bank_transfer` (VietQR to the seller's account) or a method of the payment
@@ -19849,6 +20145,14 @@ export type OrdersInstallmentRequest = {
 export type OrdersInvoiceRequest = {
   address?: string | null;
   email?: string | null;
+  /**
+   * `business` (default with a tax code: a household business, state agency or other buyer not known to be an
+   * enterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit
+   * tax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in
+   * Vietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout
+   * needs `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).
+   */
+  kind?: string | null;
   /** Company name, required with `tax_code`. */
   name?: string | null;
   /**
@@ -20677,6 +20981,36 @@ export type PageTemplateResponse = {
 };
 
 /** One page of a list. */
+export type Page_ActivationResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** The approval request, when the role needs approval. */
+    approval_id?: string | null;
+    created_at: string;
+    /** Who approved or rejected it. */
+    decided_by?: string | null;
+    ended_at?: string | null;
+    expires_at?: string | null;
+    id: string;
+    /** How long it lasts once in effect. */
+    minutes: number;
+    /** The unit of the eligible membership. */
+    org_id: string;
+    /** Why it was activated. */
+    reason: string;
+    role_id: string;
+    starts_at?: string | null;
+    /**
+     * `pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+     * `cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+     */
+    status: string;
+    user_id: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_ActivityItem = {
   /** The items of this page, in the requested order. */
   data: {
@@ -20814,6 +21148,11 @@ export type Page_ApiKeyResponse = {
      */
     prefix: string;
     /**
+     * `true`: the key reaches only the records chosen when it was created (on every kind of record
+     * that can be shared).
+     */
+    records_only: boolean;
+    /**
      * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
      * created from scratch.
      */
@@ -20837,15 +21176,19 @@ export type Page_ApprovalRequest = {
     decided_by?: string | null;
     expires_at: string;
     id: string;
+    /** What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run. */
+    kind?: string | null;
     /** Any of these permissions may approve it. */
     permissions: string[];
     /** Why it was rejected. */
     reason?: string | null;
+    /** The module's record the request is about (e.g. the id of the role activation), with `kind`. */
+    reference?: string | null;
     /** The user whose agent key asked. */
     requested_by: string;
     /** `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run). */
     status: string;
-    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`. */
+    /** The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks. */
     summary: string;
     /** Where to look at it and decide. */
     url: string;
@@ -21660,7 +22003,10 @@ export type Page_CommentBan = {
     reason: string;
     /** When it ends; `null`: never. */
     until?: string | null;
-    /** User id, email address or `ip_fingerprint`. */
+    /**
+     * User id, email address or `ip_fingerprint`. An email address is masked
+     * (`a•••@example.com`) in lists without `comments.read_personal`.
+     */
     value: string;
   }[];
   pagination: Pagination;
@@ -21670,7 +22016,10 @@ export type Page_CommentBan = {
 export type Page_CommentDetail = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Address given for reply mails (lower case). */
+    /**
+     * Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+     * `comments.read_personal`, except on your own comments.
+     */
     author_email?: string | null;
     author_kind: CommentAuthorKind;
     /** Guest name or the user's display name. */
@@ -22627,6 +22976,7 @@ export type Page_CustomerResponse = {
     created_at: string;
     /** When the account was disabled; `null` while active. */
     disabled_at?: string | null;
+    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
     email: string;
     /** When the email was confirmed; `null` while not verified. */
     email_verified_at?: string | null;
@@ -22686,6 +23036,17 @@ export type Page_DeliveryResponse = {
      * message box, not sent).
      */
     status: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_EmergencyAccountResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    created_by?: string | null;
+    user_id: string;
   }[];
   pagination: Pagination;
 };
@@ -23970,7 +24331,7 @@ export type Page_LoyaltyRule = {
 export type Page_ManagedApiKeyResponse = {
   /** The items of this page, in the requested order. */
   data: (ApiKeyResponse & {
-    /** Email of that user; `null` like `user_name`. */
+    /** Email of that user; `null` like `user_name`. Masked without `auth.read_personal`. */
     user_email?: string | null;
     /** The user the key acts as. */
     user_id: string;
@@ -24076,6 +24437,9 @@ export type Page_MemberCountResponse = {
 export type Page_MembershipResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    conditions?: Conditions | null;
+    /** Roles here the user is only eligible for: in effect only while activated. */
+    eligible_role_ids: string[];
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -26145,6 +26509,43 @@ export type Page_SettingResponse = {
 };
 
 /** One page of a list. */
+export type Page_Share = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** When the share ends; `null`: until revoked. */
+    expires_at?: string | null;
+    /** Who shared it. */
+    granted_by: string;
+    id: string;
+    /** Id of the shared record. */
+    object_id: string;
+    /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+    object_kind: string;
+    /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+    relation: string;
+    /** Id of the user, role, organization unit or API key. */
+    subject_id: string;
+    /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+    subject_kind: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_ShareKindInfo = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** `<module>.<kind>`, e.g. `notes.note`. */
+    kind: string;
+    /** The permission needed on a record to list, grant and revoke its shares. */
+    manage: string;
+    relations: RelationInfo[];
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SharedSectionResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -26214,10 +26615,11 @@ export type Page_ShippingCarrierAccount = {
     check_status: string;
     checked_at?: string | null;
     credential_fields: string[];
+    /** `production` or `sandbox`. */
+    environment: string;
     id: string;
     name: string;
     org_id: string;
-    sandbox: boolean;
     settings: unknown;
     updated_at: string;
     /**
@@ -26485,9 +26887,15 @@ export type Page_SubmissionResponse = {
      */
     consent?: Record<string, unknown> | null;
     created_at: string;
-    /** The answers, by field key. */
+    /**
+     * The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+     * with it, every read is recorded in the audit log (answers may hold sensitive data).
+     */
     data: Record<string, unknown>;
-    /** The sender's email address (lower case), when the form asks for one. */
+    /**
+     * The sender's email address (lower case), when the form asks for one. Masked
+     * (`a•••@example.com`) without `forms.read_personal`.
+     */
     email?: string | null;
     form_id: string;
     form_key: string;
@@ -26525,7 +26933,7 @@ export type Page_SubscriberResponse = {
     attributes: Record<string, unknown>;
     blocked_reason?: string | null;
     created_at: string;
-    /** In lower case. */
+    /** In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`. */
     email: string;
     id: string;
     /** Language of the confirmation mail. */
@@ -26715,6 +27123,7 @@ export type Page_SuppressionResponse = {
   /** The items of this page, in the requested order. */
   data: {
     created_at: string;
+    /** Masked (`a•••@example.com`) without `newsletter.read_personal`. */
     email: string;
     id: string;
     /** A note, or the SMTP code of a bounce. */
@@ -27253,7 +27662,10 @@ export type Page_UserResponse = {
      * cannot sign in or use its tokens.
      */
     disabled_at?: string | null;
-    /** Normalized email: lower case, no surrounding spaces. Unique. */
+    /**
+     * Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+     * masked (`a•••@example.com`) without `auth.read_personal`.
+     */
     email: string;
     /**
      * When the owner confirmed `email` through a verification mail; `null` while it
@@ -27680,6 +28092,7 @@ export type PlanRequest = {
   requires_kyc?: boolean;
   /** 0 to 3650; default 90. */
   retention_days?: number;
+  /** `true` to fill a new tenant on this plan with sample data. */
   sample_data?: boolean;
   /**
    * New tenants may choose this plan when they sign up by themselves (an active base plan;
@@ -30027,6 +30440,17 @@ export type RejectRequest = {
   reason: string;
 };
 
+/** A relation a share of this kind can carry. */
+export type RelationInfo = {
+  /** The relation's name. */
+  name: string;
+  /**
+   * The permissions it gives on the shared record. The person receiving the share must still hold each
+   * permission somewhere (a share widens which records a permission reaches, it never adds a permission).
+   */
+  permissions: string[];
+};
+
 /** The changes of one version. */
 export type Release = {
   /** Release day (`YYYY-MM-DD`); `null` for `unreleased`. */
@@ -31008,7 +31432,10 @@ export type SessionResponse = {
 /** The phone line of a unit. */
 export type SetConversationVoiceLineRequest = {
   active?: boolean;
-  /** Call-back hours (default 08:00–20:00 every day). */
+  /**
+   * Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+   * `organizations.timezone`).
+   */
   callback_hours?: CallbackHoursRange[] | null;
   /** Public number of the shop; customers see it when called back. */
   hotline: string;
@@ -31018,8 +31445,6 @@ export type SetConversationVoiceLineRequest = {
   recording_enabled?: boolean;
   /** Make a new webhook token (the old one stops working). */
   rotate_token?: boolean;
-  /** Minutes from UTC of the hours (default 420, Vietnam). */
-  utc_offset_minutes?: number | null;
 };
 
 /** Referral of the cart. */
@@ -31149,6 +31574,54 @@ export type SetupView = {
 /** How urgent a piece of work is. */
 export type Severity = "blocking" | "attention" | "info";
 
+/** A share of a record. */
+export type Share = {
+  created_at: string;
+  /** When the share ends; `null`: until revoked. */
+  expires_at?: string | null;
+  /** Who shared it. */
+  granted_by: string;
+  id: string;
+  /** Id of the shared record. */
+  object_id: string;
+  /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+  object_kind: string;
+  /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+  relation: string;
+  /** Id of the user, role, organization unit or API key. */
+  subject_id: string;
+  /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+  subject_kind: string;
+};
+
+/** What to share. */
+export type ShareInput = {
+  /**
+   * When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject
+   * and relation sets the new expiry.
+   */
+  expires_at?: string | null;
+  /** Id of the record. */
+  object_id: string;
+  /** Kind of the record, from `GET /api/v1/kernel/shares/kinds`. */
+  object_kind: string;
+  /** One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record. */
+  relation: string;
+  /** Id of the user, role or organization unit. */
+  subject_id: string;
+  /** `user`, `role` or `org` (everyone whose membership is at that unit, not the units below it). */
+  subject_kind: string;
+};
+
+/** A kind of record that can be shared. */
+export type ShareKindInfo = {
+  /** `<module>.<kind>`, e.g. `notes.note`. */
+  kind: string;
+  /** The permission needed on a record to list, grant and revoke its shares. */
+  manage: string;
+  relations: RelationInfo[];
+};
+
 /** A shared section to create or replace. */
 export type SharedSectionRequest = {
   /**
@@ -31255,10 +31728,11 @@ export type ShippingCarrierAccount = {
   check_status: string;
   checked_at?: string | null;
   credential_fields: string[];
+  /** `production` or `sandbox`. */
+  environment: string;
   id: string;
   name: string;
   org_id: string;
-  sandbox: boolean;
   settings: unknown;
   updated_at: string;
   /**
@@ -31275,8 +31749,9 @@ export type ShippingCarrierAccountChanges = {
   credentials?: {
     [key: string]: string;
   } | null;
+  /** `production` or `sandbox`. */
+  environment?: string | null;
   name?: string | null;
-  sandbox?: boolean | null;
   settings?: unknown;
 };
 
@@ -32187,9 +32662,15 @@ export type SubmissionResponse = {
    */
   consent?: Record<string, unknown> | null;
   created_at: string;
-  /** The answers, by field key. */
+  /**
+   * The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+   * with it, every read is recorded in the audit log (answers may hold sensitive data).
+   */
   data: Record<string, unknown>;
-  /** The sender's email address (lower case), when the form asks for one. */
+  /**
+   * The sender's email address (lower case), when the form asks for one. Masked
+   * (`a•••@example.com`) without `forms.read_personal`.
+   */
   email?: string | null;
   form_id: string;
   form_key: string;
@@ -32293,7 +32774,7 @@ export type SubscriberResponse = {
   attributes: Record<string, unknown>;
   blocked_reason?: string | null;
   created_at: string;
-  /** In lower case. */
+  /** In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`. */
   email: string;
   id: string;
   /** Language of the confirmation mail. */
@@ -32592,8 +33073,6 @@ export type SupportPolicy = {
    * count.
    */
   resolve_minutes: Record<string, unknown>;
-  /** Offset of the unit's local time from UTC, in minutes (Vietnam: 420). */
-  utc_offset_minutes: number;
 };
 
 /** The policy in force at a unit, and where it comes from. */
@@ -32602,6 +33081,11 @@ export type SupportPolicyInForce = SupportPolicy & {
   defined_at?: string | null;
   /** The unit asked about. */
   org_id: string;
+  /**
+   * Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+   * are local to it; change it through the organization settings.
+   */
+  timezone: string;
 };
 
 /** How urgent a ticket is. */
@@ -32755,6 +33239,7 @@ export type SupportWorkingHours = {
 /** An address that gets no campaign mail. */
 export type SuppressionResponse = {
   created_at: string;
+  /** Masked (`a•••@example.com`) without `newsletter.read_personal`. */
   email: string;
   id: string;
   /** A note, or the SMTP code of a bounce. */
@@ -32834,12 +33319,12 @@ export type TargetRequest = {
 export type TargetState = "public" | "not_public" | "missing" | "unknown_kind";
 
 /**
- * Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack
- * depends on it yet, so today it changes neither the rates nor the invoice type. Known gap: from
- * 2026-01-01 Vietnam does not charge VAT on raw farm products resold between enterprises (Law
- * 149/2025/QH15); the pack has no category for that case yet.
+ * Who buys. Recorded in the quote snapshot. A pack rule `vat.not_declared` may depend on it: in the bundled
+ * `vn` pack, from 2026-01-01 raw farm products resold by an enterprise to an `enterprise` buyer carry VAT
+ * "not declared, not paid" instead of 5% (Law 149/2025/QH15). Only a buyer marked `enterprise` gets that
+ * treatment: a `business` buyer of unknown kind pays the full rate.
  */
-export type TaxBuyerKind = "consumer" | "business";
+export type TaxBuyerKind = "consumer" | "business" | "enterprise";
 
 /** A tax category. */
 export type TaxCategoryResponse = {
@@ -32856,6 +33341,12 @@ export type TaxComponent = {
   amount: Money;
   /** `true`: not subject to this tax (shown as such on the invoice, not as 0%). */
   exempt: boolean;
+  /**
+   * `true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale
+   * (Vietnam: raw farm products resold between enterprises from 2026-01-01; "KKKNT" on the invoice). The
+   * amount is 0 and `rate_percent` is `"0"`; it is neither `exempt` nor a 0% rate.
+   */
+  not_declared?: boolean;
   /** Rate in percent as a decimal string, e.g. `"8"`; `"0"` for a per-unit or exempt tax. */
   rate_percent: string;
   /** `vat`, `excise`, `pit`… */
@@ -33018,6 +33509,8 @@ export type TaxTotal = {
   /** Amount the tax is computed on. */
   base: Money;
   exempt: boolean;
+  /** Not declared, not paid (see [`TaxComponent::not_declared`]). */
+  not_declared?: boolean;
   rate_percent: string;
   tax_kind: string;
 };
@@ -33896,7 +34389,7 @@ export type UpdateFormRequest = {
   name?: string | null;
   /**
    * The whole new list of addresses mailed for each new submission (the mails carry the
-   * answers). Changing it also needs the permission `forms.read`.
+   * answers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.
    */
   notify_emails?: string[] | null;
   reply_to_field?: string | null;
@@ -34101,7 +34594,10 @@ export type UserResponse = {
    * cannot sign in or use its tokens.
    */
   disabled_at?: string | null;
-  /** Normalized email: lower case, no surrounding spaces. Unique. */
+  /**
+   * Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+   * masked (`a•••@example.com`) without `auth.read_personal`.
+   */
   email: string;
   /**
    * When the owner confirmed `email` through a verification mail; `null` while it
@@ -34953,6 +35449,20 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/emergency-accounts": {
+    /** List the emergency (break-glass) accounts. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_EmergencyAccountResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/guardrails": {
     /** List the guardrails this tenant set for tenants below it. */
     get: {
@@ -35554,6 +36064,57 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/me/role-activations": {
+    /** List your role activations. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ActivationResponse;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Activate a role you are eligible for. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: ActivateRequest;
+      responses: {
+        201: Data_ActivationResponse;
+        401: Problem;
+        403: Problem;
+        409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/me/role-activations/{id}": {
+    /** Get one of your role activations. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_ActivationResponse;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** End one of your role activations early. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_ActivationResponse;
+        401: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/me/sessions": {
     /** List your signed-in sessions. */
     get: {
@@ -35998,6 +36559,20 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/role-activations": {
+    /** List role activations of the tenant. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { user_id?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ActivationResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/roles": {
     /** List roles. */
     get: {
@@ -36080,6 +36655,48 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/roles/{id}/activation": {
+    /** See how a role is activated. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_ActivationRuleResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Let a role be activated just in time. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      requestBody: ActivationRuleRequest;
+      responses: {
+        200: Data_ActivationRuleResponse;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Stop a role from being activated. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -36574,6 +37191,35 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/users/{id}/emergency": {
+    /** Mark an account as an emergency (break-glass) account. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Remove the emergency mark of an account. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        202: Record<string, unknown>;
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
         429: Problem;
         default: Problem;
       };
@@ -44045,6 +44691,25 @@ export interface paths {
       };
     };
   };
+  "/api/v1/graphql": {
+    /** Run a GraphQL query or mutation. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: GraphqlRequest;
+      responses: {
+        200: GraphqlResponse;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        413: Problem;
+        415: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/inventory/adjustments": {
     /** Adjust stock in one warehouse, each line with a reason. */
     post: {
@@ -46180,6 +46845,64 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/shares": {
+    /** List the shares of a record. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { object_kind: string; object_id: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Share;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Share a record. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: ShareInput;
+      responses: {
+        200: Data_Share;
+        201: Data_Share;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/shares/kinds": {
+    /** List the kinds of records that can be shared. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ShareKindInfo;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/shares/{id}": {
+    /** Revoke a share. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/summary": {
     /** Get the summary figures. */
     get: {
@@ -46423,6 +47146,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };
@@ -49172,9 +49896,10 @@ export interface paths {
   "/api/v1/orders/carts/{id}": {
     /** Read a cart with its quote. */
     get: {
-      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; };
+      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: "consumer" | "business" | "enterprise" }; };
       responses: {
         200: Data_OrdersCart;
+        400: Problem;
         401: Problem;
         403: Problem;
         404: Problem;

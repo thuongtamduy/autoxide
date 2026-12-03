@@ -13,7 +13,7 @@
 //! `require_at`, ghi bằng `require_write_at` TRONG transaction ghi (nút đang khoá thì từ chối).
 //! Ghi chú ngoài phạm vi báo như không có (404).
 
-use autoxide_kernel::access::{OrgTarget, Principal, Scope};
+use autoxide_kernel::access::{OrgTarget, Principal, Scope, ShareTarget, Shares};
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 use crate::api::{NoteSummary, Notes};
 use crate::events::{self, Change};
-use crate::permissions::{NOTES_READ, NOTES_WRITE};
+use crate::permissions::{NOTE_SHARES, NOTES_READ, NOTES_WRITE};
 
 pub(crate) use crate::entity::Note;
 
@@ -152,7 +152,15 @@ impl NoteService {
         principal: &Principal,
         page: &PageRequest,
     ) -> Result<Page<Note>, Error> {
-        let scope = principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?;
+        // Phạm vi `notes.read` CỘNG ghi chú được chia sẻ cho người gọi (bước 54): một câu con có index.
+        let scope = principal.scope_on(
+            tenant,
+            &NOTES_READ,
+            &NOTE_SHARES,
+            Note::ID,
+            Note::ORG_ID,
+            Some(Note::OWNER_ID),
+        )?;
         tenant.db().read().find::<Note>().filter(scope).page(Note::ID, page).await
     }
 
@@ -164,7 +172,14 @@ impl NoteService {
         principal: &Principal,
         query: &ChangesQuery,
     ) -> Result<Page<SyncChange<Note>>, Error> {
-        let scope = principal.scope(&NOTES_READ, Note::ORG_ID, Some(Note::OWNER_ID))?;
+        let scope = principal.scope_on(
+            tenant,
+            &NOTES_READ,
+            &NOTE_SHARES,
+            Note::ID,
+            Note::ORG_ID,
+            Some(Note::OWNER_ID),
+        )?;
         self.sync
             .changes(tenant, principal, &NOTES_SYNC, query, |ids| async move {
                 let notes = tenant
@@ -194,7 +209,8 @@ impl NoteService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        hidden(principal.require_at(&read, &NOTES_READ, target(tenant, &note)).await, id)?;
+        let target = target(tenant, &note);
+        hidden(principal.require_on(&read, &NOTES_READ, &NOTE_SHARES, id, target).await, id)?;
         Ok(note)
     }
 
@@ -270,6 +286,8 @@ impl NoteService {
             transaction.rollback().await?;
             return Err(not_found(id));
         }
+        // Chia sẻ của ghi chú đi cùng ghi chú (bước 54).
+        Shares::forget_object(&transaction, tenant, &NOTE_SHARES, id).await?;
         let event = events::NoteDeleted(Change { before: Some(snapshot(&note)), after: None });
         self.outbox.record(&transaction, tenant, actor, events::note_subject(id), &event).await?;
         self.sync.deleted(&transaction, tenant, &NOTES_SYNC, id, target(tenant, &note)).await?;
@@ -358,6 +376,15 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<(), Error> {
     Ok(())
 }
 
+/// Nút và người sở hữu của một ghi chú, để kernel kiểm người chia sẻ có quyền trên nó (bước 54).
+#[autoxide_kernel::async_trait]
+impl ShareTarget for NoteService {
+    async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error> {
+        let note = tenant.db().read().find::<Note>().filter(Note::ID.eq(id)).one().await?;
+        Ok(note.map(|note| target(tenant, &note)))
+    }
+}
+
 #[autoxide_kernel::async_trait]
 impl Notes for NoteService {
     async fn find(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<NoteSummary>, Error> {
@@ -385,12 +412,13 @@ async fn writable(
     note: &Note,
 ) -> Result<(), Error> {
     let target = target(tenant, note);
-    if principal.require_at(transaction, &NOTES_READ, target).await.is_err()
-        && principal.require_at(transaction, &NOTES_WRITE, target).await.is_err()
+    let id = note.id;
+    if principal.require_on(transaction, &NOTES_READ, &NOTE_SHARES, id, target).await.is_err()
+        && principal.require_on(transaction, &NOTES_WRITE, &NOTE_SHARES, id, target).await.is_err()
     {
-        return Err(not_found(note.id));
+        return Err(not_found(id));
     }
-    principal.require_write_at(transaction, &NOTES_WRITE, target).await
+    principal.require_write_on(transaction, &NOTES_WRITE, &NOTE_SHARES, id, target).await
 }
 
 /// Ghi chú ngoài phạm vi đọc báo như không có.
@@ -476,7 +504,7 @@ fn not_found(id: Uuid) -> Error {
 
 /// Những gì audit cần biết về một ghi chú.
 fn snapshot(note: &Note) -> Value {
-    json!({"title": note.title, "body": note.body})
+    json!({"org_id": note.org_id, "title": note.title, "body": note.body})
 }
 
 /// Bây giờ, cắt tới micro giây: Postgres lưu tới micro giây, SQLite lưu nguyên. Cắt

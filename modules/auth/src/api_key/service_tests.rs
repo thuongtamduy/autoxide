@@ -69,6 +69,7 @@ async fn setup(test: &TestDatabase) -> (Services, Principal) {
 
 fn new_key(permissions: &[&str]) -> NewApiKey {
     NewApiKey {
+        records: None,
         allowed_ips: Vec::new(),
         kind: autoxide_kernel::access::ActorKind::Human,
         org_id: None,
@@ -98,7 +99,15 @@ async fn tao_key_roi_xac_thuc_bang_no() {
         assert_eq!(created.key.prefix, format!("axk1_…{}", &created.secret[head.len()..][..8]));
         assert_eq!(tenant_of(&created.secret).unwrap(), Some(tenant.id()));
         assert_eq!(created.key.permissions, ["auth.users.read"]);
-        let principal = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap();
+        let principal = services
+            .api_keys
+            .authenticate(
+                &tenant,
+                &created.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap();
         assert_eq!(principal.user_id(), ada.user_id());
         assert_eq!(principal.api_key_id(), Some(created.key.id));
         // Key chỉ có đúng những gì ghi trên nó, dù chủ key có nhiều hơn.
@@ -127,7 +136,15 @@ async fn key_agent_la_ben_lam_agent() {
         input.kind = ActorKind::Agent;
         let created = services.api_keys.create(&tenant, &ada, input).await.unwrap();
         assert_eq!(created.key.kind, ActorKind::Agent);
-        let principal = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap();
+        let principal = services
+            .api_keys
+            .authenticate(
+                &tenant,
+                &created.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap();
         assert_eq!(principal.actor_kind(), ActorKind::Agent);
         assert_eq!(autoxide_kernel::event::Actor::from(&principal).kind(), "agent");
         let page = services
@@ -148,6 +165,7 @@ async fn key_khong_vuot_quyen_chu_key() {
         let tenant = services.tenant.clone();
         let past = Timestamp::now() - Duration::from_hours(1);
         let input = NewApiKey {
+            records: None,
             allowed_ips: Vec::new(),
             kind: autoxide_kernel::access::ActorKind::Human,
             org_id: None,
@@ -195,7 +213,15 @@ async fn chu_key_mat_quyen_hay_bi_khoa_thi_key_mat_theo() {
             .set_user_roles(&tenant, Actor::system(), ada.user_id(), vec![])
             .await
             .unwrap();
-        let after_role = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap();
+        let after_role = services
+            .api_keys
+            .authenticate(
+                &tenant,
+                &created.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap();
         assert!(!after_role.allows("auth.users.read"));
 
         let disable = UserChanges { name: None, disabled: Some(true), ..Default::default() };
@@ -204,7 +230,15 @@ async fn chu_key_mat_quyen_hay_bi_khoa_thi_key_mat_theo() {
             .update(&tenant, Actor::system(), ada.user_id(), disable, None)
             .await
             .unwrap();
-        let error = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap_err();
+        let error = services
+            .api_keys
+            .authenticate(
+                &tenant,
+                &created.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), "auth.user_disabled");
     })
     .await
@@ -227,7 +261,14 @@ async fn thu_hoi_va_het_han() {
             .unwrap_err();
         assert_eq!(other.code(), "auth.api_key_not_found");
         keys.revoke(&tenant, &ada, revoked.key.id).await.unwrap();
-        let error = keys.authenticate(&tenant, &revoked.secret).await.unwrap_err();
+        let error = keys
+            .authenticate(
+                &tenant,
+                &revoked.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unauthenticated);
         assert_eq!(error.code(), "auth.invalid_api_key");
 
@@ -240,10 +281,24 @@ async fn thu_hoi_va_het_han() {
             .await
             .unwrap();
         transaction.commit().await.unwrap();
-        let error = keys.authenticate(&tenant, &expiring.secret).await.unwrap_err();
+        let error = keys
+            .authenticate(
+                &tenant,
+                &expiring.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap_err();
         assert_eq!(error.code(), "auth.api_key_expired");
         assert_eq!(
-            keys.authenticate(&tenant, "axk_nope").await.unwrap_err().code(),
+            keys.authenticate(
+                &tenant,
+                "axk_nope",
+                &crate::role::conditions::RequestFacts::new(None)
+            )
+            .await
+            .unwrap_err()
+            .code(),
             "auth.invalid_api_key"
         );
     })
@@ -285,13 +340,23 @@ async fn key_co_han_bat_buoc_va_gioi_han_dai_ip() {
         let row = listed.data.iter().find(|key| key.id == fenced.key.id).unwrap();
         assert_eq!(row.allowed_ips, fenced.key.allowed_ips);
 
-        let principal = keys.authenticate(&tenant, &fenced.secret).await.unwrap();
+        let principal = keys
+            .authenticate(
+                &tenant,
+                &fenced.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap();
         assert!(principal.admits(Some("203.0.113.9".parse().unwrap())).is_ok());
         assert!(principal.admits(Some("2001:db8::1".parse().unwrap())).is_ok());
         let outside = principal.admits(Some("198.51.100.1".parse().unwrap())).unwrap_err();
         assert_eq!(outside.code(), "network_not_allowed");
         assert!(principal.admits(None).is_err(), "không biết địa chỉ thì không đoán");
-        let open = keys.authenticate(&tenant, &plain.secret).await.unwrap();
+        let open = keys
+            .authenticate(&tenant, &plain.secret, &crate::role::conditions::RequestFacts::new(None))
+            .await
+            .unwrap();
         assert!(open.admits(None).is_ok(), "key không khai dải: mọi nơi");
     })
     .await
@@ -305,7 +370,15 @@ async fn api_key_khong_tao_duoc_api_key() {
         let tenant = services.tenant.clone();
         let created =
             services.api_keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
-        let via_key = services.api_keys.authenticate(&tenant, &created.secret).await.unwrap();
+        let via_key = services
+            .api_keys
+            .authenticate(
+                &tenant,
+                &created.secret,
+                &crate::role::conditions::RequestFacts::new(None),
+            )
+            .await
+            .unwrap();
 
         let error = services
             .api_keys
@@ -373,7 +446,14 @@ async fn dung_key_dong_thoi() {
                 let keys = services.api_keys.clone();
                 let secret = created.secret.clone();
                 let tenant = tenant.clone();
-                tokio::spawn(async move { keys.authenticate(&tenant, &secret).await })
+                tokio::spawn(async move {
+                    keys.authenticate(
+                        &tenant,
+                        &secret,
+                        &crate::role::conditions::RequestFacts::new(None),
+                    )
+                    .await
+                })
             })
             .collect();
         for attempt in attempts {

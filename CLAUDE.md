@@ -63,8 +63,9 @@ dung, thuế, thanh toán, sở hữu trí tuệ.
 - Tính năng tuân thủ ghi căn cứ (văn bản, điều, ngày hiệu lực) trong `docs/DECISIONS.md`.
 - Quy định hay đổi (biểu thuế, hồ sơ, thời hạn) là dữ liệu có ngày hiệu lực, không viết cứng.
 - Core không bao giờ tự giữ tiền của người mua: tiền đi qua đối tác có giấy phép.
-- Nguồn chưa thống nhất thì ghi "cần đối chiếu văn bản gốc / người có chuyên môn pháp lý", không chặn việc. Không làm tính
-  năng giúp né luật.
+- Không chờ người có chuyên môn pháp lý (chủ dự án): agent tự quyết, ghi nhãn "do AI rà <ngày>" kèm nguồn đã đọc. Phải tra
+  bản mới nhất, ưu tiên văn bản gốc (Công báo, vbpl.vn, chinhphu.vn), xem văn bản sửa đổi / thay thế; nguồn vênh nhau thì
+  chọn theo văn bản gốc có hiệu lực mới nhất và ghi lý do. Không làm tính năng giúp né luật.
 
 ## Agent tự quyết
 
@@ -150,6 +151,8 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
    phụ thuộc module `auth`.
 8. **REST và MCP dùng chung service.** Tool MCP không có logic riêng, không làm được điều REST cùng permission không làm
    được; permission REST giới hạn theo phạm vi thì tool truyền `principal` vào service (gate `mcp-principal`).
+   GraphQL (`/api/v1/graphql`) không có resolver riêng: mỗi field chạy chính handler REST trong tiến trình (kernel tự
+   chiếu từ OpenAPI); module chỉ khai thêm quan hệ nạp theo lô nếu muốn (`Manifest::graphql`).
 9. **Core chỉ có API** — không giao diện web hay trang quản trị (trang tài liệu API sinh tự động thì được).
 
 ## Luật dữ liệu
@@ -161,7 +164,8 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   khách hay nhánh người gọi không có quyền.
 - **Đọc / ghi tách kết nối:** trên handle của `db` (`tenant.db()`…): `read()`, đọc bản vừa commit `read_latest()`, ghi
   `begin_write()`. Handle đọc bị cấm ghi. Transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong.
-- **Migration:** khai qua `ModuleMigrations`; bảng của module `x` tên `x_…` (cả `x_migrations`); có `down`. Migration **đã
+- **Migration:** khai qua `ModuleMigrations`; viết mới theo `migration::{Migration, Plan}` (bước dữ liệu `DataStep`), không
+  `MigrationTrait` / `SchemaManager` (gate `migration-legacy`, baseline chỉ giảm); bảng của module `x` tên `x_…` (cả `x_migrations`); có `down`. Migration **đã
   phát hành** không sửa — thêm migration mới. Từ 1.0: không phá bản đang chạy (mở rộng rồi thu hẹp; gate `migration-safety`).
 - **Truy vấn qua `autoxide_kernel::db`:** `#[derive(Record)]` + `tenant.db()`; module không khai `sea-orm` / `sea-query`
   (gate `wrapped-libraries`; module chưa chuyển nằm trong `xtask/library-baseline.txt`, chỉ giảm — sửa kiểu cũ tới khi chuyển

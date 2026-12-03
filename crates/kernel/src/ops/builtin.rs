@@ -88,6 +88,8 @@ pub(crate) struct KernelModule {
     jobs: Option<crate::job::JobQueue>,
     /// Event stream settings (step 40 P5); filled at `configure`.
     stream_config: crate::event::stream::StreamConfig,
+    /// `AUTOXIDE_GRAPHQL_*` (step 71 G7); filled at `configure`, published at `start` for the HTTP layer.
+    graphql: crate::graphql::GraphqlConfig,
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
     /// `AUTOXIDE_SEARCH_BACKEND` (step 40 P7); filled at `configure`.
@@ -110,6 +112,8 @@ pub(crate) struct KernelModule {
     key_store: Option<std::path::PathBuf>,
     /// Data keys of every tenant; available after `start`.
     data_keys: Option<crate::security::keys::DataKeys>,
+    /// Record shares (step 54 P3); available after `start`.
+    shares: Option<crate::access::Shares>,
 }
 
 impl KernelModule {
@@ -144,6 +148,7 @@ impl KernelModule {
             source_timeout: crate::ops::work::SOURCE_TIMEOUT,
             jobs: None,
             stream_config: Default::default(),
+            graphql: Default::default(),
             stream: None,
             search_backend: crate::search::DATABASE_BACKEND.to_owned(),
             search: None,
@@ -172,6 +177,7 @@ impl KernelModule {
             backlog,
             key_store: None,
             data_keys: None,
+            shares: None,
         }
     }
 
@@ -258,6 +264,9 @@ impl Module for KernelModule {
             crate::ops::records::RECORD_NOTE_ADDED,
             crate::ops::approvals::APPROVAL_DECIDED,
             crate::ops::tags::RECORD_TAGS_CHANGED,
+            crate::ops::shares::SHARE_GRANTED,
+            crate::ops::shares::SHARE_REVOKED,
+            crate::privacy::SENSITIVE_DATA_READ,
             crate::tenancy::admin::TENANT_CREATED,
             crate::tenancy::admin::TENANT_UPDATED,
             crate::tenancy::domains::DOMAIN_ADDED,
@@ -321,6 +330,7 @@ impl Module for KernelModule {
             crate::config::parse_in_range(raw, 1u64, 10_000)
         });
         let stream_config = crate::event::stream::StreamConfig::read(reader);
+        let graphql = crate::graphql::read_settings(reader);
         let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
         let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
         let search_backend = reader.get_with(&crate::search::SEARCH_BACKEND, |raw| {
@@ -358,6 +368,7 @@ impl Module for KernelModule {
         self.job_file_days = job_file_days?;
         self.source_timeout = source_timeout?;
         self.stream_config = stream_config?;
+        self.graphql = graphql?;
         self.search_backend = search_backend?;
         self.relocations.set(relocation_drain?);
         self.sandboxes.set(sandbox?);
@@ -373,10 +384,18 @@ impl Module for KernelModule {
         self.translations = context.translations().clone();
         self.entitlements = Some(context.entitlements());
         self.outbox = Some(context.outbox()?);
+        let shares = crate::access::Shares::new(context.shareables(), context.outbox()?);
+        context.provide::<crate::access::Shares>(Arc::new(shares.clone()))?;
+        self.shares = Some(shares);
+        // Đọc dữ liệu nhạy cảm có audit (bước 54 P8).
+        context.provide::<crate::privacy::SensitiveReads>(Arc::new(
+            crate::privacy::SensitiveReads::new(context.outbox()?),
+        ))?;
         // Stream event SSE (bước 40 P5): một hub mỗi tiến trình; `serve` đóng nó khi tắt.
         let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.events());
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
+        context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
         // Chỉ mục tìm kiếm thay được (bước 40 P7): module khai loại tài liệu, bộ máy theo cấu hình.
         let search = crate::search::SearchIndex::new(&self.search_backend);
         self.search = Some(search.clone());
@@ -643,6 +662,10 @@ fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(crate::search::database::AddSearchTextIndex),
         // Phạm vi của agent khi xin duyệt: người duyệt phải với tới ít nhất bằng (G4).
         Box::new(crate::ops::approvals::AddApprovalRequester),
+        // Chia sẻ bản ghi có hạn, API key chọn bản ghi (bước 54 P3, P4): cấp khách hàng, mọi database dữ liệu.
+        Box::new(crate::ops::shares::CreateShares),
+        // Yêu cầu duyệt do module tạo: loại, bản ghi liên quan (bước 54).
+        Box::new(crate::ops::approvals::AddApprovalKind),
     ]
 }
 

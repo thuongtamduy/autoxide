@@ -78,6 +78,24 @@ impl Event for TenantDeleted<'_> {
     const NAME: &'static str = "kernel.tenant_deleted";
 }
 
+/// Work a module must do BEFORE a tenant is erased for good, while the tenant's rows still exist: deleting what
+/// the module keeps OUTSIDE the tenant's database and file storage, which the kernel cannot reach (e.g. call
+/// recordings still held by a voice provider). Contributed in `start` with
+/// `context.contribute::<dyn BeforeTenantErased>(…)`; a turned-off module registers it in `Module::dormant`
+/// (`DormantContext::before_tenant_erased`), called only when the tenant's database has the module's tables.
+///
+/// On error the erasure stops before deleting anything: the tenant stays `suspended` and erasing it again calls
+/// every hook again, so a hook must be re-runnable (already-deleted outside data counts as done).
+//
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait BeforeTenantErased: Send + Sync {
+    async fn before_erase(&self, tenant: &crate::tenancy::TenantContext) -> Result<(), Error>;
+}
+
+/// One module's hook, with the module name (so an error says which module failed).
+pub(crate) type NamedEraseHook = (&'static str, Arc<dyn BeforeTenantErased>);
+
 fn now() -> Timestamp {
     Timestamp::now()
 }
@@ -138,6 +156,25 @@ impl TenantAdmin {
         // Database của khách: mở theo placement (khách tạm khoá vẫn mở được — chỉ request bị chặn).
         let context = self.registry().tenant(tenant_id).await?;
         let database = context.database().clone();
+        // Hook của module (bước 70 P9): xoá thứ module giữ NGOÀI database và nơi lưu của khách (bản ghi âm ở nhà
+        // cung cấp thoại) khi dòng của khách còn nguyên. Lỗi thì dừng trước khi xoá gì: khách vẫn `suspended`, gọi
+        // xoá lần nữa chạy lại mọi hook.
+        for (module, hook) in setup.erase_hooks()? {
+            hook.before_erase(&context).await.inspect_err(|error| {
+                tracing::warn!(
+                    tenant_id = %row.id,
+                    module = %module,
+                    code = error.code(),
+                    "a module failed to clean up before a tenant erasure"
+                );
+            })?;
+        }
+        // Hook có thể gọi mạng lâu: khách bị mở lại trong lúc đó thì không xoá.
+        if !setup.erase_hooks()?.is_empty()
+            && self.row(&row.id.to_string()).await?.status != TenantStatus::Suspended.as_str()
+        {
+            return Err(tenant_not_suspended());
+        }
         let tables =
             crate::transfer::TenantTables::read(&database, &database, &modules, &control_plane)
                 .await
@@ -297,6 +334,7 @@ pub(super) fn routes() -> utoipa_axum::router::OpenApiRouter<Arc<TenantAdmin>> {
         (status = 404, description = "No such tenant, or already deleted; code `tenant_not_found`.", body = Problem),
         (status = 409, description = "The tenant is not suspended; code `tenant_not_suspended`.", body = Problem),
         (status = 422, description = "`confirm` is not the tenant's slug, `reason` is missing or too long, or the tenant is the platform; every problem in `errors`.", body = Problem),
+        (status = 503, description = "A module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again.", body = Problem),
     )
 )]
 async fn erase_tenant(

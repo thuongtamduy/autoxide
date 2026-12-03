@@ -125,18 +125,6 @@ pub(crate) fn money(minor: i64, currency: &str) -> Result<Money, Error> {
     Money::from_columns(minor, currency)
 }
 
-/// Mã số thuế người mua: 10 hay 13 chữ số (`10-3`), hay số định danh cá nhân 12 chữ số dùng làm mã số
-/// thuế (TT 86/2024/TT-BTC — cần đối chiếu văn bản gốc).
-pub(crate) fn valid_tax_code(code: &str) -> bool {
-    let bytes = code.as_bytes();
-    let digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
-    match bytes.len() {
-        10 | 12 | 13 => digits(bytes),
-        14 => digits(&bytes[..10]) && bytes[10] == b'-' && digits(&bytes[11..]),
-        _ => false,
-    }
-}
-
 /// Ngày phải lưu tới: hết năm (dương lịch) của ngày lập + 10 năm (Luật Kế toán 88/2015 Điều 41,
 /// NĐ 174/2016 Điều 12 — thời hạn tính từ kết thúc kỳ kế toán năm; cần đối chiếu khi năm tài chính
 /// không theo năm dương lịch).
@@ -157,6 +145,7 @@ fn describe_line(row: &line::Model, currency: &str) -> Result<DocumentLine, Erro
         net: money(row.net_minor, currency)?,
         tax_category: row.tax_category.clone(),
         rate_percent: row.rate_percent.clone(),
+        vat_not_declared: row.vat_not_declared,
         tax: money(row.tax_minor, currency)?,
         total: money(row.total_minor, currency)?,
         prices_include_tax: row.tax_inclusive,

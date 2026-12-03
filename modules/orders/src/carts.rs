@@ -231,12 +231,24 @@ impl OrdersService {
         Ok(row)
     }
 
-    /// Giỏ kèm dòng và báo giá tính lại ở máy chủ.
+    /// Giỏ kèm dòng và báo giá tính lại ở máy chủ, cho người tiêu dùng.
     pub(crate) async fn view(
         &self,
         tenant: &TenantContext,
         row: Cart,
         owner: &Owner,
+    ) -> Result<CartView, Error> {
+        self.view_for(tenant, row, owner, autoxide_tax::api::BuyerKind::Consumer).await
+    }
+
+    /// Giỏ kèm báo giá tính thuế cho người mua loại `buyer_kind` (`GET /carts/{id}?buyer_kind=`): người mua doanh nghiệp
+    /// lấy `quote_token` khớp lượt đặt có `invoice_request.kind = enterprise`.
+    pub(crate) async fn view_for(
+        &self,
+        tenant: &TenantContext,
+        row: Cart,
+        owner: &Owner,
+        buyer_kind: autoxide_tax::api::BuyerKind,
     ) -> Result<CartView, Error> {
         let lines = tenant
             .db()
@@ -247,7 +259,9 @@ impl OrdersService {
             .order_asc(CartLine::VARIANT_ID)
             .all()
             .await?;
-        let input = self.price_input(tenant, &row, owner, &lines).await?;
+        let mut input = self.price_input(tenant, &row, owner, &lines).await?;
+        // Cửa hàng chưa nhận người mua tự khai là doanh nghiệp: báo giá như `business` — khớp lượt đặt.
+        input.buyer_kind = self.taxed_buyer_kind(tenant, input.org_id, buyer_kind).await?;
         let quote =
             pricing::quote(&self.sources, tenant, &input, self.config.quote_ttl_minutes).await?;
         let payment_methods = self.payment_methods(tenant, &row, &quote).await?;
@@ -372,6 +386,8 @@ impl OrdersService {
             client: Some("web".to_owned()),
             first_order: identity.first_order,
             at: crate::service::now(),
+            // Mặc định người tiêu dùng; giỏ xem với `?buyer_kind=` và lượt đặt theo `invoice_request` đổi sau.
+            buyer_kind: autoxide_tax::api::BuyerKind::Consumer,
         })
     }
 

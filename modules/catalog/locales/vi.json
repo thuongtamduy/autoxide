@@ -112,6 +112,7 @@
   "field:must be after `valid_from`": "phải sau `valid_from`",
   "field:must be an integer amount in minor units, like `150000`": "phải là số nguyên theo đơn vị nhỏ nhất, như `150000`",
   "field:must be an option code": "phải là mã giá trị chọn",
+  "field:must be `ready`, `missing_attributes`, `missing_documents` or `restricted`": "phải là `ready`, `missing_attributes`, `missing_documents` hoặc `restricted`",
   "field:must be at most 200 characters": "phải dài tối đa 200 ký tự",
   "field:must be at most {max} characters": "phải dài tối đa {max} ký tự",
   "field:must be greater than 0": "phải lớn hơn 0",

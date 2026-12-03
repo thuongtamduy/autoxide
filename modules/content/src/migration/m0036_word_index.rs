@@ -21,10 +21,10 @@ const BATCH: u64 = 200;
 
 /// Cột `word`: so sánh theo byte trên cả hai database (Postgres `COLLATE "C"`; SQLite mặc định `BINARY`), để khoảng
 /// tiền tố `word >= w AND word < w_next` khớp đúng thứ tự điểm mã Unicode.
-fn word(backend: DbBackend) -> ColumnDef {
+fn word(backend: DbBackend) -> schema::Column {
     let mut column = schema::string_len("word", 64);
     if backend == DbBackend::Postgres {
-        column.extra("COLLATE \"C\"");
+        column = column.extra("COLLATE \"C\"");
     }
     column
 }

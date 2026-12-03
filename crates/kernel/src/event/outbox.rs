@@ -19,11 +19,20 @@ pub struct Outbox {
     table: Arc<str>,
     /// Wakes the dispatcher when a new event arrives, instead of waiting for the next polling turn.
     wake: Arc<Notify>,
+    /// Events of the module declared `EventInfo::about_unit`: their payload must state `org_id`.
+    unit_events: Arc<[&'static str]>,
 }
 
 impl Outbox {
     pub(crate) fn with_wake(module: &'static str, wake: Arc<Notify>) -> Self {
-        Outbox { module, table: table_name(module).into(), wake }
+        Outbox { module, table: table_name(module).into(), wake, unit_events: Arc::new([]) }
+    }
+
+    // Danh sách event "theo đơn vị" của module (lấy từ danh mục event lúc khởi động): `insert` từ chối payload
+    // thiếu `org_id` của các event này. `standalone` (test của module) không kiểm.
+    pub(crate) fn checking(mut self, unit_events: Arc<[&'static str]>) -> Self {
+        self.unit_events = unit_events;
+        self
     }
 
     /// A standalone `Outbox`, not connected to the program's dispatcher - for a module's
@@ -96,6 +105,17 @@ impl Outbox {
             )));
         }
         let payload = serde_json::to_string(event).map_err(Error::internal)?;
+        // Lỗi của người viết module như trên: event khai `about_unit` mà payload không nêu `org_id` thì luật
+        // tự động hoá của nút con không bao giờ thấy nó. Báo ngay ở lần ghi (test bắt được) thay vì im lặng.
+        if self.unit_events.contains(&E::NAME)
+            && !serde_json::from_str(&payload).is_ok_and(|value| states_org(&value))
+        {
+            return Err(Error::internal(format!(
+                "event `{}` is declared `about_unit` but its payload states no `org_id` (at the top, in `after` \
+                 or in `before`)",
+                E::NAME
+            )));
+        }
         let now = Timestamp::now();
         let mut columns = vec![
             Alias::new("tenant_id"),
@@ -149,4 +169,14 @@ impl Outbox {
         self.wake.notify_one();
         Ok(())
     }
+}
+
+/// Whether `payload` states an organization unit the way `Delivered::org_id` reads it: an `org_id` field (a UUID,
+/// or `null` for a record of no unit) at the top, in `after` or in `before`.
+fn states_org(payload: &serde_json::Value) -> bool {
+    ["/org_id", "/after/org_id", "/before/org_id"].iter().any(|pointer| {
+        payload.pointer(pointer).is_some_and(|value| {
+            value.is_null() || value.as_str().is_some_and(|raw| raw.parse::<Uuid>().is_ok())
+        })
+    })
 }

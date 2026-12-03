@@ -97,6 +97,7 @@
         "description": "The communes of a province.",
         "properties": {
           "as_of": {
+            "description": "Date the administrative divisions are valid on, `YYYY-MM-DD`. Defaults to today.",
             "type": [
               "string",
               "null"
@@ -110,6 +111,7 @@
             ]
           },
           "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
             "type": "string"
           },
           "cursor": {
@@ -449,6 +451,7 @@
             ]
           },
           "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
             "type": "string"
           },
           "cursor": {
@@ -619,9 +622,11 @@
         "description": "An address to check.",
         "properties": {
           "commune_code": {
+            "description": "Code of the commune, ward or special zone; must belong to the province.",
             "type": "string"
           },
           "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
             "type": "string"
           },
           "line": {
@@ -629,6 +634,7 @@
             "type": "string"
           },
           "province_code": {
+            "description": "Code of the province, e.g. `01`.",
             "type": "string"
           }
         },
@@ -808,6 +814,7 @@
         "description": "A funnel over a website and a range of days.",
         "properties": {
           "from": {
+            "description": "First day of the range (inclusive), `YYYY-MM-DD`. Defaults to the start of the default window.",
             "format": "date",
             "type": [
               "string",
@@ -819,6 +826,7 @@
             "type": "string"
           },
           "site": {
+            "description": "Id of the website to report on. Omit for all sites.",
             "format": "uuid",
             "type": [
               "string",
@@ -826,6 +834,7 @@
             ]
           },
           "to": {
+            "description": "Last day of the range (inclusive), `YYYY-MM-DD`. Defaults to today.",
             "format": "date",
             "type": [
               "string",
@@ -1140,6 +1149,7 @@
             ]
           },
           "from": {
+            "description": "First day of the range (inclusive), `YYYY-MM-DD`. Defaults to the start of the default window.",
             "format": "date",
             "type": [
               "string",
@@ -1170,6 +1180,7 @@
             ]
           },
           "site": {
+            "description": "Id of the website to report on. Omit for all sites.",
             "format": "uuid",
             "type": [
               "string",
@@ -1177,6 +1188,7 @@
             ]
           },
           "to": {
+            "description": "Last day of the range (inclusive), `YYYY-MM-DD`. Defaults to today.",
             "format": "date",
             "type": [
               "string",
@@ -1310,6 +1322,7 @@
             ]
           },
           "from": {
+            "description": "First day of the range (inclusive), `YYYY-MM-DD`. Defaults to the start of the default window.",
             "format": "date",
             "type": [
               "string",
@@ -1340,6 +1353,7 @@
             ]
           },
           "site": {
+            "description": "Id of the website to report on. Omit for all sites.",
             "format": "uuid",
             "type": [
               "string",
@@ -1347,6 +1361,7 @@
             ]
           },
           "to": {
+            "description": "Last day of the range (inclusive), `YYYY-MM-DD`. Defaults to today.",
             "format": "date",
             "type": [
               "string",
@@ -2161,6 +2176,37 @@
               "null"
             ]
           },
+          "records": {
+            "description": "Limit the key to these records, at most 100 (like a fine-grained token that picks\nrepositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),\nthe key then reaches only the records listed here, with the relation given — and never more\nthan you reach yourself. You must be able to share each record with that relation. Omit for a key\nnot limited to records. The records stay with the key when it is rotated.",
+            "items": {
+              "additionalProperties": false,
+              "description": "A record an API key is limited to.",
+              "properties": {
+                "id": {
+                  "description": "Id of the record.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "description": "Kind of the record, e.g. `notes.note`.",
+                  "example": "notes.note",
+                  "type": "string"
+                },
+                "relation": {
+                  "description": "One of the kind's relations, e.g. `viewer`.",
+                  "example": "viewer",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "id",
+                "relation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "totp_code": {
             "description": "A code from your authenticator app, instead of the password (two-step sign-in must be\non). Wrong codes count towards the same limit as at sign-in.",
             "example": "123456",
@@ -2261,6 +2307,10 @@
                 "example": "axk1_…3q9ZbXcV",
                 "type": "string"
               },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
               "rotated_from": {
                 "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
                 "format": "uuid",
@@ -2284,7 +2334,8 @@
               "allowed_ips",
               "status",
               "created_at",
-              "kind"
+              "kind",
+              "records_only"
             ],
             "type": "object"
           }
@@ -3504,6 +3555,10 @@
                 "example": "axk1_…3q9ZbXcV",
                 "type": "string"
               },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
               "rotated_from": {
                 "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
                 "format": "uuid",
@@ -3527,7 +3582,8 @@
               "allowed_ips",
               "status",
               "created_at",
-              "kind"
+              "kind",
+              "records_only"
             ],
             "type": "object"
           },
@@ -4811,9 +4867,10 @@
                 ]
               },
               "email": {
-                "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+                "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -5430,6 +5487,10 @@
                 "example": "axk1_…3q9ZbXcV",
                 "type": "string"
               },
+              "records_only": {
+                "description": "`true`: the key reaches only the records chosen when it was created (on every kind of record\nthat can be shared).",
+                "type": "boolean"
+              },
               "rotated_from": {
                 "description": "The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key\ncreated from scratch.",
                 "format": "uuid",
@@ -5453,7 +5514,8 @@
               "allowed_ips",
               "status",
               "created_at",
-              "kind"
+              "kind",
+              "records_only"
             ],
             "type": "object"
           }
@@ -5512,6 +5574,91 @@
               "additionalProperties": false,
               "description": "The roles to give in one unit.",
               "properties": {
+                "conditions": {
+                  "description": "When the roles here take effect (IP ranges, working hours); leave out for always.",
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "description": "When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.\nBanned permissions of the roles (`effect = deny`) always apply.",
+                      "properties": {
+                        "allowed_ips": {
+                          "description": "Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.",
+                          "example": [
+                            "203.0.113.0/24"
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "hours": {
+                          "description": "Only during these working hours.",
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "description": "Working hours in a time zone: the days and the time of day the roles take effect.",
+                              "properties": {
+                                "days": {
+                                  "description": "Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).",
+                                  "example": [
+                                    1,
+                                    2,
+                                    3,
+                                    4,
+                                    5
+                                  ],
+                                  "items": {
+                                    "format": "int32",
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "type": "array"
+                                },
+                                "from": {
+                                  "description": "Start, `HH:MM`, inclusive.",
+                                  "example": "08:00",
+                                  "type": "string"
+                                },
+                                "time_zone": {
+                                  "description": "IANA time zone the hours are in.",
+                                  "example": "Asia/Ho_Chi_Minh",
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "description": "End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is\nnot supported).",
+                                  "example": "18:00",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "days",
+                                "from",
+                                "to",
+                                "time_zone"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "eligible_role_ids": {
+                  "description": "Roles of `role_ids` the user is only eligible for (activated when needed).",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "org_id": {
                   "description": "The unit; the id of the tenant is the root.",
                   "format": "uuid",
@@ -5549,6 +5696,75 @@
       "name": "auth.set_memberships",
       "output_schema": {
         "$defs": {
+          "Conditions": {
+            "additionalProperties": false,
+            "description": "When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.\nBanned permissions of the roles (`effect = deny`) always apply.",
+            "properties": {
+              "allowed_ips": {
+                "description": "Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.",
+                "example": [
+                  "203.0.113.0/24"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "hours": {
+                "description": "Only during these working hours.",
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "description": "Working hours in a time zone: the days and the time of day the roles take effect.",
+                    "properties": {
+                      "days": {
+                        "description": "Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).",
+                        "example": [
+                          1,
+                          2,
+                          3,
+                          4,
+                          5
+                        ],
+                        "items": {
+                          "format": "int32",
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "type": "array"
+                      },
+                      "from": {
+                        "description": "Start, `HH:MM`, inclusive.",
+                        "example": "08:00",
+                        "type": "string"
+                      },
+                      "time_zone": {
+                        "description": "IANA time zone the hours are in.",
+                        "example": "Asia/Ho_Chi_Minh",
+                        "type": "string"
+                      },
+                      "to": {
+                        "description": "End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is\nnot supported).",
+                        "example": "18:00",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "days",
+                      "from",
+                      "to",
+                      "time_zone"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "type": "object"
+          },
           "RoleGrant": {
             "additionalProperties": false,
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
@@ -5649,6 +5865,25 @@
             "items": {
               "description": "The roles a user has in one organization unit.",
               "properties": {
+                "conditions": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Conditions",
+                      "description": "When the roles here take effect (IP ranges, working hours); `null`: always."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "eligible_role_ids": {
+                  "description": "Roles here the user is only eligible for: in effect only while activated.",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -5680,7 +5915,8 @@
               },
               "required": [
                 "org_id",
-                "roles"
+                "roles",
+                "eligible_role_ids"
               ],
               "type": "object"
             },
@@ -5865,6 +6101,7 @@
         "description": "Changes to a sign-in provider; fields left out stay as they are, `null` clears.",
         "properties": {
           "allow_signup": {
+            "description": "`true` to let a first sign-in through this provider create an account.",
             "type": [
               "boolean",
               "null"
@@ -5881,6 +6118,7 @@
             ]
           },
           "client_id": {
+            "description": "OAuth client id registered at the provider.",
             "type": [
               "string",
               "null"
@@ -5894,6 +6132,7 @@
             ]
           },
           "default_org_id": {
+            "description": "Organization a new account joins; send `null` to clear it.",
             "format": "uuid",
             "type": [
               "string",
@@ -5901,6 +6140,7 @@
             ]
           },
           "default_role_id": {
+            "description": "Role a new account gets; send `null` to clear it.",
             "format": "uuid",
             "type": [
               "string",
@@ -5908,6 +6148,7 @@
             ]
           },
           "enabled": {
+            "description": "`true` to allow signing in through this provider.",
             "type": [
               "boolean",
               "null"
@@ -5926,6 +6167,7 @@
             ]
           },
           "name": {
+            "description": "Display name shown on the sign-in button.",
             "type": [
               "string",
               "null"
@@ -6164,9 +6406,10 @@
                 ]
               },
               "email": {
-                "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+                "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -7770,6 +8013,7 @@
             ]
           },
           "service_id": {
+            "description": "Id of the bookable service.",
             "format": "uuid",
             "type": "string"
           },
@@ -8644,10 +8888,12 @@
         "description": "Prices to add to a price list.",
         "properties": {
           "price_list_id": {
+            "description": "Id of the price list to add prices to; list them with `catalog.list_price_lists`.",
             "format": "uuid",
             "type": "string"
           },
           "prices": {
+            "description": "The prices to add: one per variant and currency.",
             "items": {
               "additionalProperties": false,
               "description": "A price to add.",
@@ -8894,6 +9140,7 @@
             "type": "string"
           },
           "lot_tracked": {
+            "description": "`true` when stock is tracked by lot (batch and expiry).",
             "type": "boolean"
           },
           "org_id": {
@@ -8905,6 +9152,7 @@
             ]
           },
           "serial_tracked": {
+            "description": "`true` when each unit has its own serial number.",
             "type": "boolean"
           },
           "tax_category": {
@@ -10759,12 +11007,238 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the price lists in your scope (id, unit, currency, audience, customer group): `catalog.add_prices` and `catalog.resolve_price` need a list's `id`. A new install has none; create the first one over REST (`POST /api/v1/catalog/price-lists`). Follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One page of the price lists: the same as the query parameters of `GET /api/v1/catalog/price-lists`.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of price lists, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "catalog.list_price_lists",
+      "output_schema": {
+        "$defs": {
+          "CatalogPriceList": {
+            "description": "A price list.",
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "adjust_bp": {
+                "description": "Adjustment of a derived list, basis points.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "adjust_minor": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "audience": {
+                "description": "`consumer` or `business`.",
+                "type": "string"
+              },
+              "channel": {
+                "description": "Only for this sales channel (step 48).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "company_id": {
+                "description": "Only for this B2B company (step 59).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "currency": {
+                "example": "VND",
+                "type": "string"
+              },
+              "customer_group": {
+                "description": "Only for this customer group.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "derived_from": {
+                "description": "Source list of a derived list.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "market": {
+                "description": "Only for this market (step 63).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The store or chain unit the list applies to (and every unit below it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "priority": {
+                "description": "Higher wins among lists that tie on unit and filters.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "rounding_rule_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tax_inclusive": {
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "org_id",
+              "name",
+              "currency",
+              "tax_inclusive",
+              "audience",
+              "priority",
+              "adjust_bp",
+              "active",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/CatalogPriceList"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "catalog.prices.read"
+      ],
+      "stability": "experimental",
+      "title": "List price lists"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the products in your scope, newest first; filter by status, kind, unit, category, readiness or words; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Products to list.",
         "properties": {
           "category_id": {
+            "description": "Only products in this category.",
             "format": "uuid",
             "type": [
               "string",
@@ -10786,6 +11260,7 @@
             ]
           },
           "kind": {
+            "description": "Only products of this kind (`physical`, `digital`, `service`, `bundle`).",
             "oneOf": [
               {
                 "description": "Kind of product: `physical` (shipped, stocked), `digital` (downloaded), `service` (not\nshipped), `bundle` (takes stock from each component).",
@@ -10812,6 +11287,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -10826,12 +11302,14 @@
             ]
           },
           "readiness": {
+            "description": "Only products with this readiness: `ready`, `missing_attributes`, `missing_documents` or `restricted`.",
             "type": [
               "string",
               "null"
             ]
           },
           "status": {
+            "description": "Only products with this status (`draft`, `active`, `inactive`, `archived`).",
             "oneOf": [
               {
                 "description": "Sale status: `draft`, `active` (on sale), `inactive` (stopped), `archived`.",
@@ -11012,9 +11490,11 @@
             ]
           },
           "currency": {
+            "description": "ISO 4217 currency code, e.g. `VND`.",
             "type": "string"
           },
           "customer_group": {
+            "description": "Code of the customer group whose price list applies. Omit for the default price.",
             "type": [
               "string",
               "null"
@@ -11026,6 +11506,7 @@
             "type": "string"
           },
           "variant_id": {
+            "description": "Id of the product variant.",
             "format": "uuid",
             "type": "string"
           }
@@ -11299,6 +11780,7 @@
             ]
           },
           "ends_at": {
+            "description": "When the collection stops showing (RFC 3339, UTC). Omit for no end.",
             "format": "date-time",
             "type": [
               "string",
@@ -11362,6 +11844,7 @@
             ]
           },
           "starts_at": {
+            "description": "When the collection starts showing (RFC 3339, UTC). Omit to show at once.",
             "format": "date-time",
             "type": [
               "string",
@@ -11570,6 +12053,7 @@
         "description": "The new sale status of a product.",
         "properties": {
           "id": {
+            "description": "Id of the product.",
             "format": "uuid",
             "type": "string"
           },
@@ -12345,28 +12829,33 @@
         "description": "Changes to a product.",
         "properties": {
           "default_locale": {
+            "description": "Language of the default texts, e.g. `vi` or `en`.",
             "type": [
               "string",
               "null"
             ]
           },
           "id": {
+            "description": "Id of the product.",
             "format": "uuid",
             "type": "string"
           },
           "lot_tracked": {
+            "description": "`true` when stock is tracked by lot.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "serial_tracked": {
+            "description": "`true` when each unit has its own serial number.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "tax_category": {
+            "description": "Tax category code; must be one of `GET /api/v1/tax/categories`.",
             "type": [
               "string",
               "null"
@@ -13461,11 +13950,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -13675,11 +14165,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -13940,11 +14431,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -14246,11 +14738,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -14707,11 +15200,12 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/$defs/CommentAuthorKind"
@@ -15041,6 +15535,7 @@
             "type": "string"
           },
           "case_id": {
+            "description": "Id of the compliance case.",
             "format": "uuid",
             "type": "string"
           }
@@ -15131,9 +15626,11 @@
         "description": "A line for the log of a breach.",
         "properties": {
           "body": {
+            "description": "Text of the entry.",
             "type": "string"
           },
           "incident_id": {
+            "description": "Id of the data incident.",
             "format": "uuid",
             "type": "string"
           }
@@ -15425,6 +15922,7 @@
         "description": "One case.",
         "properties": {
           "case_id": {
+            "description": "Id of the compliance case.",
             "format": "uuid",
             "type": "string"
           }
@@ -15712,6 +16210,7 @@
             "type": "string"
           },
           "incident_id": {
+            "description": "Id of the data incident.",
             "format": "uuid",
             "type": "string"
           },
@@ -16944,6 +17443,7 @@
         "description": "A personal data breach to record.",
         "properties": {
           "affected_count": {
+            "description": "Number of people affected, if known.",
             "format": "int64",
             "type": [
               "integer",
@@ -16951,12 +17451,14 @@
             ]
           },
           "data_categories": {
+            "description": "Categories of personal data involved, e.g. `contact`, `identity`.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "description": {
+            "description": "What happened, in plain words.",
             "type": "string"
           },
           "detected_at": {
@@ -16972,6 +17474,7 @@
             "type": "string"
           },
           "title": {
+            "description": "Short title of the incident.",
             "type": "string"
           }
         },
@@ -17618,6 +18121,7 @@
             "type": "string"
           },
           "document_id": {
+            "description": "Id of the legal document to publish a new version of.",
             "format": "uuid",
             "type": "string"
           },
@@ -17630,6 +18134,7 @@
             "type": "boolean"
           },
           "title": {
+            "description": "Title of the new version.",
             "type": "string"
           },
           "version": {
@@ -17968,6 +18473,7 @@
             "type": "string"
           },
           "notes": {
+            "description": "Free-text notes about the request.",
             "type": [
               "string",
               "null"
@@ -18123,6 +18629,7 @@
         "description": "Hide the target of a case.",
         "properties": {
           "case_id": {
+            "description": "Id of the compliance case.",
             "format": "uuid",
             "type": "string"
           },
@@ -18619,6 +19126,7 @@
             ]
           },
           "website_id": {
+            "description": "Id of the registered website.",
             "format": "uuid",
             "type": "string"
           }
@@ -19278,6 +19786,7 @@
         "description": "Which website.",
         "properties": {
           "website_id": {
+            "description": "Id of the registered website.",
             "format": "uuid",
             "type": "string"
           }
@@ -19442,6 +19951,7 @@
         "description": "Which website.",
         "properties": {
           "website_id": {
+            "description": "Id of the registered website.",
             "format": "uuid",
             "type": "string"
           }
@@ -20314,7 +20824,7 @@
             "type": "string"
           },
           "locale": {
-            "description": "Language, e.g. `vi`; omitted: the default language.",
+            "description": "Language, e.g. `vi`; omitted: the tenant's default language (the `content.default_locale`\nsetting, `en` unless changed). The language of the title is not detected: send `vi` for a Vietnamese post.",
             "type": [
               "string",
               "null"
@@ -20788,6 +21298,7 @@
             "type": "string"
           },
           "org_id": {
+            "description": "Organization that owns the draft. Omit for the caller's default.",
             "format": "uuid",
             "type": [
               "string",
@@ -20795,6 +21306,7 @@
             ]
           },
           "parent_id": {
+            "description": "Id of the parent content item, when the draft is nested.",
             "format": "uuid",
             "type": [
               "string",
@@ -25872,6 +26384,7 @@
             ]
           },
           "link_id": {
+            "description": "Id of the content item the banner links to.",
             "type": [
               "string",
               "null"
@@ -30020,6 +30533,7 @@
         "description": "A group to create (no `id`) or change (with `id`).",
         "properties": {
           "description": {
+            "description": "What the group is for.",
             "type": [
               "string",
               "null"
@@ -30949,7 +31463,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Create a form (open unless `status` is `closed`); websites show it from `GET /api/v1/forms/public/{key}`. Every problem is reported at once. Setting `notify_emails` also needs the permission `forms.read` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
+      "description": "Create a form (open unless `status` is `closed`); websites show it from `GET /api/v1/forms/public/{key}`. Every problem is reported at once. Setting `notify_emails` also needs the permissions `forms.read` and `forms.read_personal` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "A new form. Same rules as `POST /api/v1/forms`.",
@@ -30998,7 +31512,7 @@
             "type": "string"
           },
           "notify_emails": {
-            "description": "Addresses mailed for each new submission (the mails carry the answers), up to 20.\nSetting them also needs the permission `forms.read`.",
+            "description": "Addresses mailed for each new submission (the mails carry the answers), up to 20.\nSetting them also needs the permissions `forms.read` and `forms.read_personal`.",
             "items": {
               "type": "string"
             },
@@ -31932,15 +32446,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -32722,15 +33237,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -33014,15 +33530,16 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -33157,12 +33674,13 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Change a form: only the given fields change. Close it with `status: closed` (there is no delete tool: deleting a form also deletes its submissions). Pass the `etag` you read. Changing `notify_emails` also needs the permission `forms.read` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
+      "description": "Change a form: only the given fields change. Close it with `status: closed` (there is no delete tool: deleting a form also deletes its submissions). Pass the `etag` you read. Changing `notify_emails` also needs the permissions `forms.read` and `forms.read_personal` (the mails carry the answers). `fields` is the whole list, in display order; each field is an object `{key, type, label, help?, placeholder?, required?, options?, min_length?, max_length?, min?, max?}`: `key` a lower-case letter then lower-case letters, digits or `_`; `type` one of `text`, `email`, `phone`, `textarea`, `number`, `select`, `radio`, `checkbox`, `date`, `hidden`, `consent` (at most one); `label`, `help`, `placeholder` are `{\"en\": …, \"vi\": …}`; `options` (only `select`, `radio`, `checkbox`) is a list of `{value, label?}`. `success_message` is `{\"en\": …, \"vi\": …}`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Changes to a form. Omitted fields stay as they are; `null` clears the nullable ones.",
         "properties": {
           "allowed_origins": {
+            "description": "Web origins allowed to submit the form, e.g. `https://shop.example.com`.",
             "items": {
               "type": "string"
             },
@@ -33172,6 +33690,7 @@
             ]
           },
           "email_limit_per_hour": {
+            "description": "Most submissions per hour from one email address; `null` for no limit.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -33199,6 +33718,7 @@
             "type": "string"
           },
           "ip_limit_per_hour": {
+            "description": "Most submissions per hour from one address; `null` for no limit.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -33207,19 +33727,21 @@
             ]
           },
           "key": {
+            "description": "Public key of the form, used in its submit URL.",
             "type": [
               "string",
               "null"
             ]
           },
           "name": {
+            "description": "Display name of the form.",
             "type": [
               "string",
               "null"
             ]
           },
           "notify_emails": {
-            "description": "The whole new list of addresses mailed for each new submission (the mails carry the\nanswers). Changing it also needs the permission `forms.read`.",
+            "description": "The whole new list of addresses mailed for each new submission (the mails carry the\nanswers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.",
             "items": {
               "type": "string"
             },
@@ -33229,12 +33751,14 @@
             ]
           },
           "reply_to_field": {
+            "description": "Name of the field holding the submitter's email; `null` for none.",
             "type": [
               "string",
               "null"
             ]
           },
           "retention_days": {
+            "description": "Days submissions are kept before deletion; `null` to keep them.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -33250,6 +33774,7 @@
             ]
           },
           "success_message": {
+            "description": "Message shown after a submission, as text per language.",
             "type": [
               "object",
               "null"
@@ -33904,6 +34429,7 @@
         "description": "A goods receipt.",
         "properties": {
           "lines": {
+            "description": "The received lines: variant, quantity and location.",
             "items": {
               "additionalProperties": false,
               "description": "One line of a goods receipt.",
@@ -33961,6 +34487,7 @@
             "type": "string"
           },
           "purchase_order_id": {
+            "description": "Id of the purchase order being received.",
             "format": "uuid",
             "type": [
               "string",
@@ -33972,6 +34499,7 @@
             "type": "string"
           },
           "supplier_id": {
+            "description": "Id of the supplier.",
             "format": "uuid",
             "type": [
               "string",
@@ -34171,10 +34699,12 @@
         "description": "A stock transfer to create.",
         "properties": {
           "from_org_id": {
+            "description": "Organization the stock leaves.",
             "format": "uuid",
             "type": "string"
           },
           "lines": {
+            "description": "The transferred lines: variant and quantity.",
             "items": {
               "additionalProperties": false,
               "description": "One line of a transfer to create.",
@@ -34205,18 +34735,21 @@
             "type": "array"
           },
           "note": {
+            "description": "Free-text note.",
             "type": [
               "string",
               "null"
             ]
           },
           "reference": {
+            "description": "Your own reference for the transfer. Sending the same reference again does not create a second transfer.",
             "type": [
               "string",
               "null"
             ]
           },
           "to_org_id": {
+            "description": "Organization the stock goes to.",
             "format": "uuid",
             "type": "string"
           }
@@ -34850,6 +35383,7 @@
             ]
           },
           "kind": {
+            "description": "Only movements of this kind (e.g. `receipt`, `sale`, `adjustment`).",
             "oneOf": [
               {
                 "description": "Kind of a movement ledger line.",
@@ -34881,6 +35415,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -34896,6 +35431,7 @@
             ]
           },
           "variant_id": {
+            "description": "Id of the product variant.",
             "format": "uuid",
             "type": [
               "string",
@@ -35440,31 +35976,35 @@
         "description": "A draft to write.",
         "properties": {
           "buyer_address": {
+            "description": "Postal address of the buyer.",
             "type": [
               "string",
               "null"
             ]
           },
           "buyer_email": {
+            "description": "Email address the invoice is sent to.",
             "type": [
               "string",
               "null"
             ]
           },
           "buyer_kind": {
-            "description": "`consumer` (default) or `business`.",
+            "description": "`consumer` (default), `business` or `enterprise`.",
             "type": [
               "string",
               "null"
             ]
           },
           "buyer_name": {
+            "description": "Name of the buyer (person or company).",
             "type": [
               "string",
               "null"
             ]
           },
           "buyer_tax_code": {
+            "description": "Tax code of the buyer; needed for a company invoice.",
             "type": [
               "string",
               "null"
@@ -35479,6 +36019,7 @@
             "type": "string"
           },
           "lines": {
+            "description": "The lines of the document; at least one.",
             "items": {
               "additionalProperties": false,
               "description": "One line of a draft.",
@@ -35568,7 +36109,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -35636,7 +36177,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -35662,6 +36203,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -36055,6 +36600,7 @@
         "description": "Which document.",
         "properties": {
           "document_id": {
+            "description": "Id of the invoice document.",
             "format": "uuid",
             "type": "string"
           }
@@ -36092,7 +36638,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -36160,7 +36706,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -36186,6 +36732,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -36488,6 +37038,7 @@
             ]
           },
           "kind": {
+            "description": "Only documents of this kind (e.g. `invoice`, `credit_note`).",
             "type": [
               "string",
               "null"
@@ -36511,18 +37062,21 @@
             ]
           },
           "source_id": {
+            "description": "Id of the record the document was made from.",
             "type": [
               "string",
               "null"
             ]
           },
           "source_module": {
+            "description": "Module of the record the document was made from, e.g. `orders`.",
             "type": [
               "string",
               "null"
             ]
           },
           "status": {
+            "description": "Only documents with this status (e.g. `draft`, `issued`).",
             "type": [
               "string",
               "null"
@@ -36559,7 +37113,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -36850,7 +37404,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -36876,6 +37430,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -36986,6 +37544,7 @@
         "description": "Which export.",
         "properties": {
           "export_id": {
+            "description": "Id of the export.",
             "format": "uuid",
             "type": "string"
           }
@@ -37066,6 +37625,7 @@
         "description": "Which document.",
         "properties": {
           "document_id": {
+            "description": "Id of the invoice document.",
             "format": "uuid",
             "type": "string"
           }
@@ -37103,7 +37663,7 @@
                 ]
               },
               "kind": {
-                "description": "`consumer` or `business`.",
+                "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
                 "type": "string"
               },
               "name": {
@@ -37171,7 +37731,7 @@
                 "type": "string"
               },
               "rate_percent": {
-                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+                "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
                 "type": [
                   "string",
                   "null"
@@ -37197,6 +37757,10 @@
               },
               "unit_price": {
                 "$ref": "#/$defs/Money"
+              },
+              "vat_not_declared": {
+                "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+                "type": "boolean"
               }
             },
             "required": [
@@ -37485,6 +38049,7 @@
         "description": "Which document to print.",
         "properties": {
           "document_id": {
+            "description": "Id of the invoice document.",
             "format": "uuid",
             "type": "string"
           },
@@ -38100,7 +38665,7 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "A command an AI agent asked to run, waiting for a person.",
+            "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
             "properties": {
               "api_key_id": {
                 "format": "uuid",
@@ -38135,6 +38700,14 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "kind": {
+                "description": "What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.",
+                "example": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "permissions": {
                 "description": "Any of these permissions may approve it.",
                 "items": {
@@ -38144,6 +38717,13 @@
               },
               "reason": {
                 "description": "Why it was rejected.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "The module's record the request is about (e.g. the id of the role activation), with `kind`.",
                 "type": [
                   "string",
                   "null"
@@ -38160,7 +38740,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`.",
+                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -39808,7 +40388,7 @@
       "output_schema": {
         "$defs": {
           "ApprovalRequest": {
-            "description": "A command an AI agent asked to run, waiting for a person.",
+            "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
             "properties": {
               "api_key_id": {
                 "format": "uuid",
@@ -39843,6 +40423,14 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "kind": {
+                "description": "What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.",
+                "example": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "permissions": {
                 "description": "Any of these permissions may approve it.",
                 "items": {
@@ -39852,6 +40440,13 @@
               },
               "reason": {
                 "description": "Why it was rejected.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "The module's record the request is about (e.g. the id of the role activation), with `kind`.",
                 "type": [
                   "string",
                   "null"
@@ -39868,7 +40463,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`.",
+                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -51249,9 +51844,10 @@
                 "type": "string"
               },
               "email": {
-                "description": "In lower case.",
+                "description": "In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.",
                 "example": "ada@example.com",
-                "type": "string"
+                "type": "string",
+                "x-data-class": "personal"
               },
               "id": {
                 "format": "uuid",
@@ -52728,6 +53324,7 @@
             ]
           },
           "kind": {
+            "description": "Only messages of this kind (the template kind).",
             "type": [
               "string",
               "null"
@@ -52750,6 +53347,7 @@
             ]
           },
           "user_id": {
+            "description": "Id of the user.",
             "format": "uuid",
             "type": [
               "string",
@@ -53357,6 +53955,7 @@
             ]
           },
           "kind": {
+            "description": "Kind of the template, e.g. `order_paid`.",
             "type": "string"
           },
           "locale": {
@@ -53741,9 +54340,11 @@
             "type": "string"
           },
           "channel": {
+            "description": "Channel the template is for: `email`, `sms` or `push`.",
             "type": "string"
           },
           "kind": {
+            "description": "Kind of the template, e.g. `order_paid`.",
             "type": "string"
           },
           "locale": {
@@ -53858,6 +54459,7 @@
             "type": "string"
           },
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -54186,6 +54788,7 @@
         "description": "One order.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           }
@@ -55136,6 +55739,7 @@
             ]
           },
           "order_id": {
+            "description": "Id of the order.",
             "format": "uuid",
             "type": [
               "string",
@@ -55143,6 +55747,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -55668,6 +56273,7 @@
             "type": "string"
           },
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -55809,6 +56415,7 @@
         "description": "A shipment to request.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -55915,6 +56522,7 @@
         "description": "A status change of an order.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -56349,6 +56957,7 @@
         "description": "A status change of a warranty claim.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -58458,6 +59067,7 @@
             "type": "integer"
           },
           "sample_data": {
+            "description": "`true` to fill a new tenant on this plan with sample data.",
             "type": "boolean"
           },
           "self_signup": {
@@ -60997,6 +61607,7 @@
             "type": "string"
           },
           "description": {
+            "description": "What the plan includes.",
             "type": "string"
           },
           "features": {
@@ -61007,6 +61618,7 @@
             "type": "array"
           },
           "grace_days": {
+            "description": "Days after a missed renewal before the tenant is limited.",
             "format": "int32",
             "type": "integer"
           },
@@ -61016,6 +61628,7 @@
             "type": "string"
           },
           "is_default": {
+            "description": "`true` to make this the plan new tenants get.",
             "type": "boolean"
           },
           "kind": {
@@ -61052,17 +61665,21 @@
             "type": "string"
           },
           "renewal_lead_days": {
+            "description": "Days before the period ends that the renewal notice is sent.",
             "format": "int32",
             "type": "integer"
           },
           "requires_kyc": {
+            "description": "`true` when a tenant must pass identity verification to use this plan.",
             "type": "boolean"
           },
           "retention_days": {
+            "description": "Days data is kept after the tenant is closed.",
             "format": "int32",
             "type": "integer"
           },
           "sample_data": {
+            "description": "`true` to fill a new tenant on this plan with sample data.",
             "type": "boolean"
           },
           "self_signup": {
@@ -61074,10 +61691,12 @@
             "type": "string"
           },
           "suspend_days": {
+            "description": "Days after the grace period before the tenant is suspended.",
             "format": "int32",
             "type": "integer"
           },
           "trial_days": {
+            "description": "Length of the free trial in days; 0 for none.",
             "format": "int32",
             "type": "integer"
           }
@@ -64810,12 +65429,14 @@
         "description": "Codes to add to a promotion.",
         "properties": {
           "code": {
+            "description": "The exact code to create (one code). Omit to generate random codes.",
             "type": [
               "string",
               "null"
             ]
           },
           "count": {
+            "description": "How many random codes to generate. Defaults to 1.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -64824,23 +65445,23 @@
             ]
           },
           "id": {
+            "description": "Id of the promotion the codes belong to.",
             "format": "uuid",
             "type": "string"
           },
           "prefix": {
+            "description": "Text every generated code starts with.",
             "type": [
               "string",
               "null"
             ]
           },
           "purpose": {
-            "enum": [
-              "redeem",
-              "claim"
-            ],
+            "description": "What the codes are for: `redeem` (coupons of a `code` promotion) or `claim` (codes of a `voucher` promotion).",
             "type": "string"
           },
           "usage_limit": {
+            "description": "Most times one code may be used; omit for no limit.",
             "format": "int64",
             "type": [
               "integer",
@@ -65893,6 +66514,7 @@
             ]
           },
           "user_id": {
+            "description": "Id of the user who receives the voucher.",
             "format": "uuid",
             "type": "string"
           }
@@ -66037,6 +66659,7 @@
             ]
           },
           "kind": {
+            "description": "Filter by kind.",
             "oneOf": [
               {
                 "description": "Kind of promotion.",
@@ -66069,6 +66692,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -66083,6 +66707,7 @@
             ]
           },
           "status": {
+            "description": "Filter by status.",
             "oneOf": [
               {
                 "enum": [
@@ -66254,6 +66879,7 @@
         "description": "Whose wallet to read.",
         "properties": {
           "status": {
+            "description": "Filter by status.",
             "oneOf": [
               {
                 "description": "State of a voucher in a wallet.",
@@ -66272,6 +66898,7 @@
             ]
           },
           "user_id": {
+            "description": "Id of the user.",
             "format": "uuid",
             "type": "string"
           }
@@ -68875,12 +69502,14 @@
             ]
           },
           "cursor": {
+            "description": "The `next_cursor` of the previous page.",
             "type": [
               "string",
               "null"
             ]
           },
           "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -69104,6 +69733,7 @@
             ]
           },
           "order_id": {
+            "description": "Id of the order.",
             "format": "uuid",
             "type": [
               "string",
@@ -69111,6 +69741,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -69118,6 +69749,7 @@
             ]
           },
           "status": {
+            "description": "Filter by status.",
             "oneOf": [
               {
                 "description": "Common status of a shipment, mapped from each carrier's own statuses.",
@@ -69529,6 +70161,7 @@
             ]
           },
           "items": {
+            "description": "The items to ship: variant and quantity.",
             "items": {
               "additionalProperties": false,
               "description": "One line of the cart, with the figures of the variant (from the catalog).",
@@ -69603,6 +70236,7 @@
             "type": "string"
           },
           "origin_org_id": {
+            "description": "Organization the goods ship from. Omit for the default.",
             "format": "uuid",
             "type": [
               "string",
@@ -69876,10 +70510,12 @@
         "description": "A status set by hand.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
           "note": {
+            "description": "Free-text note recorded with the status change.",
             "type": "string"
           },
           "status": {
@@ -70902,6 +71538,7 @@
         "description": "A record to link.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -71335,6 +71972,7 @@
             "type": "string"
           },
           "text": {
+            "description": "Text of a sample customer message to preview the reply for.",
             "type": "string"
           }
         },
@@ -71656,12 +72294,14 @@
             ]
           },
           "category": {
+            "description": "Category of the ticket.",
             "type": [
               "string",
               "null"
             ]
           },
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -72075,6 +72715,10 @@
                 "description": "`true`: not subject to this tax (shown as such on the invoice, not as 0%).",
                 "type": "boolean"
               },
+              "not_declared": {
+                "description": "`true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale\n(Vietnam: raw farm products resold between enterprises from 2026-01-01; \"KKKNT\" on the invoice). The\namount is 0 and `rate_percent` is `\"0\"`; it is neither `exempt` nor a 0% rate.",
+                "type": "boolean"
+              },
               "rate_percent": {
                 "description": "Rate in percent as a decimal string, e.g. `\"8\"`; `\"0\"` for a per-unit or exempt tax.",
                 "example": "8",
@@ -72113,6 +72757,10 @@
                 "description": "Amount the tax is computed on."
               },
               "exempt": {
+                "type": "boolean"
+              },
+              "not_declared": {
+                "description": "Not declared, not paid (see [`TaxComponent::not_declared`]).",
                 "type": "boolean"
               },
               "rate_percent": {

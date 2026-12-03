@@ -5,6 +5,7 @@
 //! hành không xoá được (lưu ≥ 10 năm). Module khác lập chứng từ qua [`api::Invoices`].
 
 pub mod api;
+mod buyer;
 mod documents;
 mod entity;
 mod events;

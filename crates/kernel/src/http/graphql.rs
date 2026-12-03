@@ -1,0 +1,401 @@
+//! `POST /api/v1/graphql` (step 71 G7): GraphQL over the same REST handlers. The schema is projected from the
+//! OpenAPI document when the server starts (`crate::graphql`); each field runs its REST operation through a
+//! sub-router holding every module route and the layers a REST request meets inside the server (limits per
+//! address, per API key and per tenant, permissions, agent approval, plan, idempotency, language, error
+//! normalization). Like the sync batch, the sub-router does not contain this route: no reference cycle.
+//!
+//! The endpoint itself needs no sign-in: each field checks what its REST endpoint checks. Limits: body size, no
+//! batching (a JSON array), number of root fields, depth and complexity (`AUTOXIDE_GRAPHQL_*`).
+
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use utoipa::openapi::OpenApi;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::error::{Error, ErrorKind};
+use crate::graphql::{Caller, GraphqlConfig, classify_errors, root_fields};
+use crate::response::Problem;
+
+impl super::Api {
+    /// The GraphQL schema projected from the OpenAPI document, in SDL (kept in `docs/schema.graphql`). An error
+    /// lists what could not be projected (a relation naming an unknown type or operation).
+    pub fn graphql_schema(&self) -> Result<String, String> {
+        if !self.graphql_problems.is_empty() {
+            return Err(format!(
+                "the GraphQL schema is incomplete:\n  - {}",
+                self.graphql_problems.join("\n  - ")
+            ));
+        }
+        self.graphql
+            .schema
+            .get()
+            .map(async_graphql::dynamic::Schema::sdl)
+            .ok_or_else(|| "the GraphQL schema could not be built (see the log)".to_owned())
+    }
+}
+
+// Chiếu OpenAPI thành schema GraphQL và đặt vào `state`; trả các khai báo không dùng được. Lỗi dựng schema chỉ
+// ghi log (endpoint trả 500 nêu rõ), không chặn REST.
+pub(super) fn build(
+    state: &GraphqlState,
+    setup: &crate::graphql::GraphqlSetup,
+    openapi: &OpenApi,
+    routes: &[(&'static str, OpenApiRouter)],
+) -> Vec<String> {
+    if !setup.config.enabled {
+        return Vec::new();
+    }
+    let document = match serde_json::to_value(openapi) {
+        Ok(document) => document,
+        Err(error) => return vec![format!("cannot read the OpenAPI document: {error}")],
+    };
+    let modules: Vec<&str> = routes.iter().map(|(name, _)| *name).collect();
+    match crate::graphql::project(&document, &modules, setup) {
+        Ok(projected) => {
+            let _ = state.schema.set(projected.schema);
+            for problem in &projected.problems {
+                tracing::error!(problem = %problem, "GraphQL relation skipped");
+            }
+            projected.problems
+        }
+        Err(error) => {
+            tracing::error!(error = %error, "the GraphQL schema could not be built");
+            vec![error]
+        }
+    }
+}
+
+// Router con chạy field: route của module, bọc các lớp một request REST gặp bên trong máy chủ — như lô ghi đồng bộ
+// (thân, panic, chuẩn hoá lỗi, ngôn ngữ, idempotency), thêm chặn NUL trong URL, hạn chót của field NẰM TRONG lớp
+// idempotency (hết giờ giữa chừng thì lưu "không rõ kết quả" như REST, gọi lại không làm hai lần), giới hạn theo
+// địa chỉ và log. Xác thực, sổ database đi theo extension do `Caller` chép.
+pub(super) fn sub_router(
+    routes: Vec<(&'static str, OpenApiRouter)>,
+    body_limits: Arc<super::body_limit::BodyLimits>,
+    translations: Arc<crate::i18n::Translations>,
+    idempotency: Option<Arc<super::idempotency::Settings>>,
+    limiter: Option<Arc<super::rate_limit::RateLimiter>>,
+    request_log: Option<crate::ops::request_log::RequestLog>,
+) -> Router {
+    let mut router = Router::new();
+    for (name, routes) in routes {
+        router = router.nest(&format!("{}/{name}", super::API_PREFIX), Router::from(routes));
+    }
+    router
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::body_limit::limit(body_limits.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(super::refuse_nul_in_url))
+        .layer(middleware::from_fn(field_deadline))
+        .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
+        .layer(middleware::map_response(super::problem::normalize))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::language::localize(translations.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::idempotency::idempotency(idempotency.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::rate_limit::limit(limiter.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::log::log_requests(request_log.clone(), request, next)
+        }))
+}
+
+// Cắt field ở hạn chót của request GraphQL (`FieldDeadline`), như `enforce_timeout` của REST: 503 và đánh dấu kết
+// quả không rõ cho lớp idempotency.
+async fn field_deadline(request: Request, next: Next) -> Response {
+    let Some(crate::graphql::FieldDeadline(deadline)) = request.extensions().get().copied() else {
+        return next.run(request).await;
+    };
+    let limit = deadline.saturating_duration_since(tokio::time::Instant::now());
+    match tokio::time::timeout_at(deadline, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            let mut response = super::timed_out(limit).into_response();
+            response.extensions_mut().insert(super::idempotency::OutcomeUnknown);
+            response
+        }
+    }
+}
+
+/// Path of the GraphQL endpoint.
+pub const GRAPHQL_PATH: &str = "/api/v1/graphql";
+
+/// State of the endpoint; the schema and the sub-router are filled in at the end of `http::build`.
+pub(super) struct GraphqlState {
+    pub(super) config: GraphqlConfig,
+    pub(super) request_timeout: Duration,
+    pub(super) schema: OnceLock<async_graphql::dynamic::Schema>,
+    pub(super) router: OnceLock<Router>,
+}
+
+pub(super) fn routes(state: Arc<GraphqlState>) -> OpenApiRouter {
+    OpenApiRouter::new().routes(routes!(graphql)).with_state(state)
+}
+
+/// A GraphQL request (GraphQL over HTTP, `application/json`).
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct GraphqlRequest {
+    /// The query or mutation document.
+    #[schema(
+        example = "{ kernel_list_record_notes(kind: \"content.entry\", id: \"0190f5c2-7b1a-7cde-8f00-123456789abc\", first: 10) { nodes { body } pageInfo { endCursor } } }"
+    )]
+    query: String,
+    /// Which operation of `query` to run, when it holds several.
+    operation_name: Option<String>,
+    /// Values of the variables the operation declares.
+    variables: Option<serde_json::Map<String, serde_json::Value>>,
+    /// Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored.
+    #[schema(value_type = Option<Object>)]
+    #[allow(dead_code)]
+    extensions: Option<serde_json::Value>,
+}
+
+/// A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
+/// failed.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct GraphqlResponse {
+    /// The selected fields; a field that failed is `null`. Absent when the request failed before running.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    data: Option<serde_json::Value>,
+    /// What failed.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    errors: Vec<GraphqlError>,
+}
+
+/// One error of a GraphQL response.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct GraphqlError {
+    /// What went wrong and what to change, in the language of `Accept-Language` for REST errors.
+    message: String,
+    /// Where in the query (line, column).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    locations: Vec<GraphqlLocation>,
+    /// Which field failed: names and list indexes from the root.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    path: Vec<GraphqlPathSegment>,
+    /// `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
+    /// the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<Object>)]
+    extensions: Option<serde_json::Value>,
+}
+
+/// One step of an error path: a field name (or alias), or an index in a list.
+#[derive(Debug, Serialize, ToSchema)]
+#[serde(untagged)]
+pub(crate) enum GraphqlPathSegment {
+    Field(String),
+    Index(usize),
+}
+
+/// A position in a GraphQL document.
+#[derive(Debug, Serialize, ToSchema)]
+pub(crate) struct GraphqlLocation {
+    line: usize,
+    column: usize,
+}
+
+/// Run a GraphQL query or mutation.
+///
+/// The schema mirrors the REST API: each `GET` operation is a `Query` field and each other JSON operation a
+/// `Mutation` field, named by its `operationId`, with its path, query and body (`input`) as arguments. Lists are
+/// Relay connections (`first` / `after`). Each field runs the REST endpoint with your credentials (send them as
+/// for REST): the same permissions, tenant, rate limits (one request per root field), idempotency
+/// (`idempotency_key`) and agent approval (`approval`). A failed field is `null` with an error whose
+/// `extensions.code` is the REST `code`. At most 20 root fields, depth 10, complexity 1000, a 64 KiB body;
+/// no batching, no subscriptions. The schema is at `docs/schema.graphql`, or ask for it (introspection).
+#[utoipa::path(
+    post,
+    path = "/api/v1/graphql",
+    tag = "graphql",
+    operation_id = "graphql",
+    extensions(("x-public" = json!(true))),
+    security((), ("bearer" = []), ("apiKey" = [])),
+    request_body = GraphqlRequest,
+    responses(
+        (status = 200, description = "The result: `data` and, when something failed, `errors` (each with `extensions.code`).", body = GraphqlResponse),
+        (status = 400, description = "The body is not JSON (`invalid_json`) or is a batch (`graphql_batch_unsupported`: send one request at a time).", body = Problem),
+        (status = 401, description = "The credentials sent do not hold (expired, revoked…); the same codes as REST: refresh them and send again.", body = Problem),
+        (status = 403, description = "The credentials may not be used here (another tenant's: `tenant_mismatch`, an address the API key does not allow…); the same codes as REST.", body = Problem),
+        (status = 422, description = "The body is not a GraphQL request (`invalid_body`: unknown member, wrong type).", body = Problem),
+        (status = 404, description = "GraphQL is turned off on this server; code `graphql_disabled`.", body = Problem),
+        (status = 413, description = "The body is larger than the limit; code `payload_too_large`.", body = Problem),
+        (status = 415, description = "The body is not `application/json`; code `unsupported_media_type`.", body = Problem),
+    )
+)]
+async fn graphql(
+    State(state): State<Arc<GraphqlState>>,
+    request: Request,
+) -> Result<Response, Error> {
+    if !state.config.enabled {
+        return Err(Error::new(
+            ErrorKind::NotFound,
+            "graphql_disabled",
+            "GraphQL is turned off on this server. Use the REST API (/api/v1/openapi.json), or set \
+             AUTOXIDE_GRAPHQL=true and restart.",
+        ));
+    }
+    let json = request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(';').next())
+        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("application/json"));
+    if !json {
+        return Err(Error::new(
+            ErrorKind::UnsupportedMediaType,
+            "unsupported_media_type",
+            "The content type is not supported. Send JSON with `content-type: application/json`.",
+        ));
+    }
+    // Hạn chót của mọi field: từ lúc handler bắt đầu, chừa một khoảng (2 giây, hay 1/4 timeout khi timeout ngắn) để lớp
+    // idempotency kịp ghi "không rõ kết quả" và trả lời trước timeout của cả request.
+    let margin = Duration::from_secs(2).min(state.request_timeout / 4);
+    let deadline = tokio::time::Instant::now() + state.request_timeout.saturating_sub(margin);
+    let (mut parts, body) = request.into_parts();
+    let limit = state.config.max_body_bytes;
+    let bytes = axum::body::to_bytes(body, limit).await.map_err(|error| {
+        if super::is_too_large(&error) {
+            super::body_limit::too_large(limit)
+        } else {
+            Error::new(ErrorKind::BadRequest, "bad_request", "The request could not be processed.")
+        }
+    })?;
+    if bytes.iter().find(|byte| !byte.is_ascii_whitespace()) == Some(&b'[') {
+        return Err(Error::new(
+            ErrorKind::BadRequest,
+            "graphql_batch_unsupported",
+            "Batched GraphQL requests are not accepted: send one request (a JSON object) at a time, or \
+             select several fields in one query.",
+        ));
+    }
+    let input: GraphqlRequest = serde_json::from_slice(&bytes).map_err(|error| {
+        if error.is_data() {
+            Error::new(
+                ErrorKind::Validation,
+                "invalid_body",
+                "The request body is invalid: {detail}",
+            )
+            .with_param("detail", error.to_string())
+        } else {
+            Error::new(
+                ErrorKind::BadRequest,
+                "invalid_json",
+                "The request body is not valid JSON: {detail}",
+            )
+            .with_param("detail", error.to_string())
+        }
+    })?;
+    let (Some(schema), Some(router)) = (state.schema.get(), state.router.get()) else {
+        return Err(Error::internal("the GraphQL schema is not built"));
+    };
+    // Trước khi parse: parser đệ quy theo độ lồng không giới hạn (tràn stack = cả tiến trình chết).
+    let nesting_cap = state.config.max_depth.saturating_mul(2).saturating_add(16).max(64);
+    if crate::graphql::nesting(&input.query) > nesting_cap {
+        return Ok(refused("The query nests brackets too deeply.", "graphql_too_deep"));
+    }
+    let mut request = async_graphql::Request::new(input.query);
+    if let Some(name) = &input.operation_name {
+        request = request.operation_name(name.clone());
+    }
+    if let Some(variables) = input.variables {
+        request = request
+            .variables(async_graphql::Variables::from_json(serde_json::Value::Object(variables)));
+    }
+    if let Ok(document) = request.parsed_query() {
+        if root_fields(document, input.operation_name.as_deref())
+            .is_some_and(|count| count > state.config.max_root_fields)
+        {
+            return Ok(refused(
+                &format!(
+                    "The query selects more than {} top-level fields; split it into several requests.",
+                    state.config.max_root_fields
+                ),
+                "graphql_too_many_fields",
+            ));
+        }
+        // Trước bước kiểm hợp lệ của `async-graphql`, vốn mở từng fragment và nổ lũy thừa với "fragment bomb".
+        if crate::graphql::expanded_size(document, state.config.max_complexity)
+            > state.config.max_complexity
+        {
+            return Ok(refused("Query is too complex.", "graphql_too_complex"));
+        }
+    }
+    // Credential gửi kèm mà hỏng (hết hạn, bị thu hồi): trả 401 / 403 như REST ngay, để client làm mới token rồi gửi
+    // lại, thay vì mỗi field một lỗi trong response 200. Kết quả xác thực không đi theo các field (`Caller::new`).
+    if parts.headers.contains_key(header::AUTHORIZATION)
+        && let Some(authenticator) =
+            parts.extensions.get::<Arc<dyn crate::access::Authenticator>>().cloned()
+    {
+        crate::tenancy::request::authenticate(&authenticator, &mut parts).await?;
+    }
+    let caller = Arc::new(Caller::new(
+        router.clone(),
+        &parts.headers,
+        &parts.extensions,
+        parts.version,
+        deadline,
+    ));
+    let mut response = schema.execute(request.data(caller)).await;
+    classify_errors(&mut response.errors);
+    let errors: Vec<GraphqlError> = response
+        .errors
+        .into_iter()
+        .map(|error| GraphqlError {
+            message: error.message,
+            locations: error
+                .locations
+                .into_iter()
+                .map(|position| GraphqlLocation { line: position.line, column: position.column })
+                .collect(),
+            path: error
+                .path
+                .into_iter()
+                .map(|segment| match segment {
+                    async_graphql::PathSegment::Field(name) => GraphqlPathSegment::Field(name),
+                    async_graphql::PathSegment::Index(index) => GraphqlPathSegment::Index(index),
+                })
+                .collect(),
+            extensions: error
+                .extensions
+                .and_then(|extensions| serde_json::to_value(extensions).ok()),
+        })
+        .collect();
+    let data =
+        response.data.into_json().ok().filter(|data| !(data.is_null() && !errors.is_empty()));
+    Ok(reply(GraphqlResponse { data, errors }))
+}
+
+// Request bị từ chối trước khi chạy: một lỗi GraphQL có `code`, không có `data`.
+fn refused(message: &str, code: &str) -> Response {
+    reply(GraphqlResponse {
+        data: None,
+        errors: vec![GraphqlError {
+            message: message.to_owned(),
+            locations: Vec::new(),
+            path: Vec::new(),
+            extensions: Some(serde_json::json!({ "code": code })),
+        }],
+    })
+}
+
+// 200 `application/json`, không lưu cache (kết quả theo người gọi).
+fn reply(body: GraphqlResponse) -> Response {
+    let mut response = axum::Json(body).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}

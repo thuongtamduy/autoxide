@@ -74,13 +74,9 @@ impl MigrationTrait for AddMigrationRunKind {
             schema::string_len_null("from_version", 32),
             schema::string_len_null("to_version", 32),
         ] {
-            let mut column = column;
             manager
                 .alter_table(
-                    Table::alter()
-                        .table("kernel_migration_runs")
-                        .add_column(&mut column)
-                        .to_owned(),
+                    Table::alter().table("kernel_migration_runs").add_column(column).to_owned(),
                 )
                 .await?;
         }

@@ -283,6 +283,10 @@ fn scope_of(
         principal.require(permission)?;
     }
     let fence = principal.fence();
+    // Key chỉ bản ghi đã chọn: tìm kiếm không xét chia sẻ nên đóng — phạm vi rỗng, không tài liệu nào.
+    if principal.fenced_out(permission) {
+        return Ok(Some(OrgScope { fence, ..OrgScope::default() }));
+    }
     if grants.iter().any(|grant| grant.scope == Scope::Tenant) && fence.is_none() {
         return Ok(None);
     }

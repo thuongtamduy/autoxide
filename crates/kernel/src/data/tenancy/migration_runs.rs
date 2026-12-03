@@ -474,6 +474,7 @@ impl MigrationRuns {
 /// `AUTOXIDE_MIGRATE_ON_START=true`, after migrating the main database (migrating every placement before
 /// opening the port would hold up the start, and other servers waiting for the lock). Cheap to clone.
 #[derive(Clone)]
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub struct PlacementMigrationQueue(Arc<MigrationRuns>);
 
 impl std::fmt::Debug for PlacementMigrationQueue {
@@ -482,6 +483,7 @@ impl std::fmt::Debug for PlacementMigrationQueue {
     }
 }
 
+#[cfg_attr(not(feature = "host"), allow(dead_code))]
 impl PlacementMigrationQueue {
     pub(crate) fn new(runs: Arc<MigrationRuns>) -> Self {
         PlacementMigrationQueue(runs)

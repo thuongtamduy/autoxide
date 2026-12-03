@@ -48,10 +48,16 @@ async fn app(test: &TestDatabase) -> App {
         .user(
             "admin",
             1,
-            &["newsletter.read", "newsletter.manage", "newsletter.send", "newsletter.export"],
+            &[
+                "newsletter.read",
+                "newsletter.manage",
+                "newsletter.send",
+                "newsletter.export",
+                "newsletter.read_personal",
+            ],
         )
         .user("reader", 2, &["newsletter.read"])
-        .user("writer", 3, &["newsletter.read", "newsletter.manage"])
+        .user("writer", 3, &["newsletter.read", "newsletter.manage", "newsletter.read_personal"])
         .user("website", 4, &["newsletter.subscribe"])
         .user("member", 5, &[])
         // AI agent (API key loại `agent`) của người dùng 3.
@@ -63,6 +69,7 @@ async fn app(test: &TestDatabase) -> App {
                     "newsletter.read".to_owned(),
                     "newsletter.manage".to_owned(),
                     "newsletter.send".to_owned(),
+                    "newsletter.read_personal".to_owned(),
                 ],
             )
             .via_api_key(uuid::Uuid::from_u128(30))
@@ -253,7 +260,8 @@ async fn vong_doi_qua_http() {
         let unknown = raw(http, "POST", "/newsletter/public/unsubscribe?token=nope", None, &[], Some("application/x-www-form-urlencoded"), Some("List-Unsubscribe=One-Click".to_owned())).await;
         assert_eq!((unknown.status_code(), unknown.body()), (one_click.status_code(), one_click.body()));
         let left = send(http, "GET", &format!("/newsletter/subscribers?list_id={list_id}&status=unsubscribed"), Some("reader"), &[], None).await;
-        assert_eq!(left.json()["data"][0]["email"], "ada@example.com", "{}", left.json());
+        // Thiếu `newsletter.read_personal`: email đã che (bước 54 P8).
+        assert_eq!(left.json()["data"][0]["email"], "a•••@example.com", "{}", left.json());
         // Số huỷ đăng ký của chiến dịch: huỷ bằng link của chính thư.
         let progress = send(http, "GET", &format!("/newsletter/campaigns/{id}"), Some("reader"), &[], None).await;
         assert_eq!(progress.json()["data"]["progress"]["unsubscribed"], 1, "{}", progress.json());
@@ -386,7 +394,13 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
     TestDatabase::run(async |test| {
         let mailer = Arc::new(FakeMailer::default());
         let shared: Arc<dyn Mailer> = mailer.clone();
-        let all = ["newsletter.read", "newsletter.manage", "newsletter.send", "newsletter.export"];
+        let all = [
+            "newsletter.read",
+            "newsletter.manage",
+            "newsletter.send",
+            "newsletter.export",
+            "newsletter.read_personal",
+        ];
         let http = TestApp::builder(test)
             .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
             .setting(
@@ -597,10 +611,18 @@ async fn sap_nguoi_dang_ky_theo_email_va_trang_thai() {
                 .await;
         assert!(imported.status_code().is_success(), "{}", imported.json());
 
+        // Sắp hay lọc theo email làm lộ email: người thiếu `newsletter.read_personal` bị từ chối trước khi truy vấn.
+        let refused =
+            send(http, "GET", "/newsletter/subscribers?sort=email", Some("reader"), &[], None)
+                .await;
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.json());
+        let refused =
+            send(http, "GET", "/newsletter/subscribers?email=ada", Some("reader"), &[], None).await;
+        assert_eq!(refused.status_code(), StatusCode::FORBIDDEN, "{}", refused.json());
         let mut seen = Vec::new();
         let mut uri = "/newsletter/subscribers?sort=email&order=asc&limit=3".to_owned();
         loop {
-            let page = send(http, "GET", &uri, Some("reader"), &[], None).await;
+            let page = send(http, "GET", &uri, Some("writer"), &[], None).await;
             assert_eq!(page.status_code(), StatusCode::OK, "{}", page.json());
             let json = page.json();
             seen.extend(
@@ -628,7 +650,7 @@ async fn sap_nguoi_dang_ky_theo_email_va_trang_thai() {
             http,
             "GET",
             "/newsletter/subscribers?sort=email&order=desc&limit=1",
-            Some("reader"),
+            Some("writer"),
             &[],
             None,
         )

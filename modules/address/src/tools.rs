@@ -41,9 +41,11 @@ pub(crate) struct ProvincesInput {
 #[serde(deny_unknown_fields)]
 pub(crate) struct CommunesInput {
     #[serde(default = "vn")]
+    /// ISO 3166-1 alpha-2 country code, e.g. `VN`.
     country: String,
     /// Code of the province, e.g. `01`.
     province: String,
+    /// Date the administrative divisions are valid on, `YYYY-MM-DD`. Defaults to today.
     as_of: Option<String>,
     /// Maximum number of items to return, 1 to 200. Defaults to 50.
     limit: Option<u32>,
@@ -73,6 +75,7 @@ fn natural_page(
 #[serde(deny_unknown_fields)]
 pub(crate) struct SearchInput {
     #[serde(default = "vn")]
+    /// ISO 3166-1 alpha-2 country code, e.g. `VN`.
     country: String,
     /// Part of the name, with or without accents.
     #[validate(length(max = 100))]
@@ -94,8 +97,11 @@ pub(crate) struct SearchInput {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ValidateInput {
     #[serde(default = "vn")]
+    /// ISO 3166-1 alpha-2 country code, e.g. `VN`.
     country: String,
+    /// Code of the province, e.g. `01`.
     province_code: String,
+    /// Code of the commune, ward or special zone; must belong to the province.
     commune_code: String,
     /// House number, street, village…
     line: String,

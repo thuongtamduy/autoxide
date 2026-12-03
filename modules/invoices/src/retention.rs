@@ -52,7 +52,9 @@ fn hex(bytes: &[u8]) -> String {
 /// Người mua cá nhân sau khi hết hạn lưu: chỉ còn loại.
 fn anonymized(buyer: &str) -> Option<String> {
     let parsed: Buyer = serde_json::from_str(buyer).unwrap_or_default();
-    (parsed.kind != "business").then(|| json!({"kind": parsed.kind}).to_string())
+    // Doanh nghiệp, tổ chức có mã số thuế không phải dữ liệu cá nhân: giữ nguyên.
+    (!matches!(parsed.kind.as_str(), "business" | "enterprise"))
+        .then(|| json!({"kind": parsed.kind}).to_string())
 }
 
 /// Kết quả một lượt dọn.

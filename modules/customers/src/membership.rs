@@ -81,7 +81,7 @@ impl CustomersService {
         group_id: Uuid,
         profile_id: Uuid,
     ) -> Result<(), Error> {
-        let (row, _) = self.manual_target(tenant, principal, group_id, profile_id).await?;
+        let (row, found) = self.manual_target(tenant, principal, group_id, profile_id).await?;
         let transaction = tenant.db().begin_write().await?;
         let inserted = insert_member(&transaction, tenant, row.id, profile_id, MANUAL).await?;
         if inserted {
@@ -89,7 +89,7 @@ impl CustomersService {
                 &transaction,
                 tenant,
                 principal_actor(principal),
-                profile_id,
+                (profile_id, Some(found.org_id)),
                 &[row.id],
                 &[],
             )
@@ -107,7 +107,7 @@ impl CustomersService {
         group_id: Uuid,
         profile_id: Uuid,
     ) -> Result<(), Error> {
-        let (row, _) = self.manual_target(tenant, principal, group_id, profile_id).await?;
+        let (row, found) = self.manual_target(tenant, principal, group_id, profile_id).await?;
         let transaction = tenant.db().begin_write().await?;
         let removed = transaction
             .delete::<group_member::Model>()
@@ -120,7 +120,7 @@ impl CustomersService {
                 &transaction,
                 tenant,
                 principal_actor(principal),
-                profile_id,
+                (profile_id, Some(found.org_id)),
                 &[],
                 &[row.id],
             )
@@ -163,7 +163,8 @@ impl CustomersService {
         connection: &TenantTx,
         tenant: &TenantContext,
         actor: Actor,
-        profile_id: Uuid,
+        // (hồ sơ, đơn vị của hồ sơ): payload nêu `org_id` cho luật tự động hoá của đơn vị.
+        (profile_id, org_id): (Uuid, Option<Uuid>),
         joined: &[Uuid],
         left: &[Uuid],
     ) -> Result<(), Error> {
@@ -174,7 +175,7 @@ impl CustomersService {
                 actor,
                 Some(subject(profile_id)),
                 &GroupMembershipChanged(Change::after(json!({
-                    "profile_id": profile_id, "joined": joined, "left": left,
+                    "profile_id": profile_id, "org_id": org_id, "joined": joined, "left": left,
                 }))),
             )
             .await
@@ -231,8 +232,17 @@ impl CustomersService {
                 .await?;
         }
         if !joined.is_empty() || !left.is_empty() {
-            self.membership_event(transaction, tenant, Actor::system(), profile_id, &joined, &left)
-                .await?;
+            // Đơn vị của hồ sơ cho payload (automation của đơn vị con chỉ thấy event nêu đơn vị).
+            let org_id = crate::loyalty::points::profile_org(transaction, profile_id).await?;
+            self.membership_event(
+                transaction,
+                tenant,
+                Actor::system(),
+                (profile_id, org_id),
+                &joined,
+                &left,
+            )
+            .await?;
         }
         Ok(())
     }
@@ -255,27 +265,24 @@ impl CustomersService {
         // 1. Hồ sơ khớp mà chưa là thành viên.
         let mut cursor = Uuid::nil();
         loop {
-            let ids: Vec<Uuid> = read
+            let ids: Vec<(Uuid, Uuid)> = read
                 .find::<profile::Model>()
                 .filter(condition.clone())
                 .filter(profile::Model::ID.gt(cursor))
-                .select((profile::Model::ID,))
+                .select((profile::Model::ID, profile::Model::ORG_ID))
                 .order_asc(profile::Model::ID)
                 .limit(CHUNK)
                 .all()
-                .await?
-                .into_iter()
-                .map(|(id,)| id)
-                .collect();
-            let Some(last) = ids.last().copied() else { break };
+                .await?;
+            let Some(last) = ids.last().map(|(id, _)| *id) else { break };
             let transaction = db.begin_write().await?;
-            for id in ids {
+            for (id, org_id) in ids {
                 if insert_member(&transaction, tenant, group_id, id, RULE).await? {
                     self.membership_event(
                         &transaction,
                         tenant,
                         Actor::system(),
-                        id,
+                        (id, Some(org_id)),
                         &[group_id],
                         &[],
                     )
@@ -314,6 +321,15 @@ impl CustomersService {
             let gone: Vec<Uuid> = members.into_iter().filter(|id| !still.contains(id)).collect();
             if !gone.is_empty() {
                 let transaction = db.begin_write().await?;
+                // Đơn vị của các hồ sơ rời nhóm (một câu cho cả lô) cho payload event.
+                let orgs: std::collections::BTreeMap<Uuid, Uuid> = transaction
+                    .find::<profile::Model>()
+                    .filter(profile::Model::ID.is_in(gone.clone()))
+                    .select((profile::Model::ID, profile::Model::ORG_ID))
+                    .all()
+                    .await?
+                    .into_iter()
+                    .collect();
                 for id in gone {
                     let removed = transaction
                         .delete::<group_member::Model>()
@@ -326,7 +342,7 @@ impl CustomersService {
                             &transaction,
                             tenant,
                             Actor::system(),
-                            id,
+                            (id, orgs.get(&id).copied()),
                             &[],
                             &[group_id],
                         )

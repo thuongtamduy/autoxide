@@ -133,7 +133,7 @@ impl SupportService {
         };
         transaction.insert(message.clone()).exec().await?;
         let subject = events::ticket_subject(ticket_id);
-        let mut added = message_snapshot(&message);
+        let mut added = message_snapshot(&message, after.org_id);
         added["mentions"] = json!(input.mentions);
         let event = events::MessageAdded(Change { before: None, after: Some(added) });
         self.parts.outbox.record(&transaction, tenant, actor, subject, &event).await?;
@@ -218,10 +218,10 @@ impl SupportService {
             .filter(Message::ID.eq(message_id))
             .exec()
             .await?;
-        let mut snapshot = message_snapshot(&after);
+        let mut snapshot = message_snapshot(&after, ticket.org_id);
         snapshot["hidden_reason"] = json!(reason);
         let event = events::MessageHidden(Change {
-            before: Some(message_snapshot(&before)),
+            before: Some(message_snapshot(&before, ticket.org_id)),
             after: Some(snapshot),
         });
         let actor = Actor::from(principal);

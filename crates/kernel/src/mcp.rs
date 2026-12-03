@@ -212,6 +212,7 @@ pub struct Tool {
     experimental: bool,
     /// Declared explicitly: anyone signed in may call it (the service limits itself to their own data).
     any_signed_in: bool,
+    not_for_api_keys: bool,
     /// Risky command: when an agent calls it, it is rejected and pointed to REST to ask for approval (step
     /// 51 P12).
     approval_for_agent: bool,
@@ -260,6 +261,7 @@ impl Tool {
             deprecation: None,
             experimental: false,
             any_signed_in: false,
+            not_for_api_keys: false,
             approval_for_agent: false,
             background: None,
             elicitation: None,
@@ -325,6 +327,14 @@ impl Tool {
     /// tool to either have a permission or declare this.
     pub fn for_any_signed_in(mut self) -> Self {
         self.any_signed_in = true;
+        self
+    }
+
+    /// A tool that always fails unless the caller is signed in with a password session (e.g. creating an API key):
+    /// API keys and OAuth clients do not see it in `tools/list`, and calling it answers "unknown tool", like a tool
+    /// they lack the permission for.
+    pub fn not_for_api_keys(mut self) -> Self {
+        self.not_for_api_keys = true;
         self
     }
 
@@ -463,6 +473,9 @@ impl Tool {
 
     /// Whether the caller may see and call the tool.
     pub fn allows(&self, principal: &Principal) -> bool {
+        if self.not_for_api_keys && !principal.is_session() {
+            return false;
+        }
         self.permission.is_none_or(|permission| principal.has(&permission))
             || self.alternative.is_some_and(|permission| principal.has(&permission))
     }
@@ -621,22 +634,35 @@ mod tests {
     /// permission but an old authentication it gives `step_up_required`.
     #[test]
     fn tool_nhay_cam_doi_xac_nhan_lai_nhu_rest() {
-        let stale = StepUp {
-            authenticated_at: Some(
-                crate::time::Timestamp::now() - jiff::SignedDuration::from_hours(2),
-            ),
-            window: crate::time::Duration::from_mins(10),
-        };
+        let window = crate::time::Duration::from_mins(10);
+        let stale = StepUp::new(
+            Some(crate::time::Timestamp::now() - jiff::SignedDuration::from_hours(2)),
+            window,
+        );
         let person = Principal::new(uuid::Uuid::nil(), ["demo.drop".to_owned()]);
         let tool = tool();
-        assert!(tool.allows(&person.clone().with_step_up(stale)));
+        assert!(tool.allows(&person.clone().with_step_up(stale.clone())));
         let error = tool.authorize(&person.clone().with_step_up(stale)).unwrap_err();
         assert_eq!(error.code(), "step_up_required");
-        let fresh = StepUp { authenticated_at: Some(crate::time::Timestamp::now()), ..stale };
+        let fresh = StepUp::new(Some(crate::time::Timestamp::now()), window);
         tool.authorize(&person.clone().with_step_up(fresh)).unwrap();
         // Không gắn step-up (API key, job): như trước.
         tool.authorize(&person).unwrap();
         let other = Principal::new(uuid::Uuid::nil(), Vec::<String>::new());
         assert_eq!(tool.authorize(&other).unwrap_err().code(), "permission_denied");
+    }
+
+    #[test]
+    fn tool_khong_danh_cho_api_key_bi_an_voi_key() {
+        let hidden = Tool::new(
+            "keys",
+            "Needs a password session.",
+            |_: TenantContext, _: Principal, _: NoInput| async { Ok(serde_json::json!({})) },
+        )
+        .for_any_signed_in()
+        .not_for_api_keys();
+        let person = Principal::new(uuid::Uuid::nil(), Vec::<String>::new());
+        assert!(hidden.allows(&person));
+        assert!(!hidden.allows(&person.via_api_key(uuid::Uuid::nil())));
     }
 }

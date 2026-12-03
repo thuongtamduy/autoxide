@@ -31,13 +31,14 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
    CI of the `develop` → `main` pull request run them on PostgreSQL; nothing
    reaches `main` before CI is green.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service
-   layer. REST and MCP tools call the same service.
+   layer. REST, MCP tools and GraphQL (which runs the REST handlers) call the same service.
 3. **Modules own their tables.** No reading, writing or joining another module's tables, no foreign key across
    modules (keep the id only). Call another module through the trait it publishes in `api`.
 4. **Permissions, not role names.** `principal.require(&NOTES_WRITE)?`. Tables of a tenant carry `tenant_id` and
    every query goes through `.scoped(&tenant)`.
 5. **Data.** UUIDv7 ids made in the application; money as integer minor units plus a currency code; times in UTC;
-   a released migration is never edited (add a new one, with `down`). Before 1.0 nothing is kept compatible (API,
+   a released migration is never edited (add a new one, with `down`); new migrations implement
+   `autoxide_kernel::migration::Migration` and record steps in a `Plan` (not `MigrationTrait` / `SchemaManager`). Before 1.0 nothing is kept compatible (API,
    Rust contracts, unreleased migrations, setting names): `api-diff`, `semver` and `migration-safety` only warn. From
    1.0 they block (a migration then expands now and contracts in a later release).
 6. **No `unsafe`, no `unwrap()` / `expect()` / `panic!`** outside tests: return an error. One error type
@@ -52,7 +53,8 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
     `docs/ROADMAP.md` only. A module of your own lives in your own repository (see the last section).
 11. **Vietnamese law.** Features about e-commerce, personal data, tax, invoices or payments follow the regulations in
     force; rules that change (rates, deadlines, document lists) are data with an effective date, never hard-coded; write the
-    legal basis in `docs/DECISIONS.md`. Unsure: say "needs checking against the source text or a lawyer".
+    legal basis in `docs/DECISIONS.md`. Agents decide without waiting for a lawyer: research the latest version from
+    primary sources (official gazette, amending and replacing texts), label the result "AI-reviewed <date>" with the sources read.
 12. **A red gate is fixed in the code**, never by loosening a lint or skipping a test. When `cargo xtask check`
     reports a violation it prints a `how to fix:` line.
 13. **Keep the kernel clean.** When you change how something is done, remove the old way in the same change: no

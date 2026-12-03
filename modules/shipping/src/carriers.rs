@@ -18,7 +18,8 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use uuid::Uuid;
 
 use crate::api::{
-    CarrierAccount, CarrierCredentials, CarrierRegistry, ShippingCarrier, errors as carrier_errors,
+    CarrierAccount, CarrierCredentials, CarrierRegistry, Environment, ShippingCarrier,
+    errors as carrier_errors,
 };
 use crate::entity::CarrierAccountRow;
 use crate::errors;
@@ -39,7 +40,8 @@ pub(crate) struct AccountDraft {
     /// Thay toàn bộ thông tin đăng nhập; `None` giữ nguyên.
     pub credentials: Option<BTreeMap<String, String>>,
     pub settings: Option<serde_json::Value>,
-    pub sandbox: Option<bool>,
+    /// `production` or `sandbox`.
+    pub environment: Option<String>,
     pub active: Option<bool>,
 }
 
@@ -72,13 +74,27 @@ pub(crate) async fn within<T>(
     }
 }
 
+/// `production` or `sandbox`; anything else is reported once under `environment`. `None` when not given.
+fn parse_environment(problems: &mut Vec<FieldError>, raw: Option<&str>) -> Option<Environment> {
+    let raw = raw?;
+    let parsed = Environment::parse(Some(raw));
+    if parsed.is_none() {
+        problems.push(FieldError::new(
+            "environment",
+            "invalid",
+            "must be `production` or `sandbox`",
+        ));
+    }
+    parsed
+}
+
 fn snapshot(row: &CarrierAccountRow) -> serde_json::Value {
     serde_json::json!({
         "id": row.id,
         "org_id": row.org_id,
         "carrier_code": row.carrier_code,
         "name": row.name,
-        "sandbox": row.sandbox,
+        "environment": row.environment,
         "active": row.active,
         "check_status": row.check_status,
     })
@@ -115,7 +131,7 @@ impl ShippingService {
         let account = CarrierAccount::new(
             row.id,
             row.carrier_code.clone(),
-            row.sandbox,
+            Environment::parse(Some(&row.environment)).unwrap_or_default(),
             settings,
             CarrierCredentials::new(credentials),
         );
@@ -195,6 +211,7 @@ impl ShippingService {
         let code = draft.carrier_code.unwrap_or_default().trim().to_owned();
         let name = draft.name.unwrap_or_default().trim().to_owned();
         check_length(&mut problems, "name", &name, 1, 200);
+        let environment = parse_environment(&mut problems, draft.environment.as_deref());
         let credentials = draft.credentials.unwrap_or_default();
         if credentials.is_empty() {
             problems.push(FieldError::new(
@@ -239,7 +256,7 @@ impl ShippingService {
                 .settings
                 .unwrap_or(serde_json::Value::Object(Default::default()))
                 .to_string(),
-            sandbox: draft.sandbox.unwrap_or(false),
+            environment: environment.unwrap_or_default().as_str().to_owned(),
             active: draft.active.unwrap_or(true),
             check_status: "never".to_owned(),
             checked_at: None,
@@ -292,6 +309,7 @@ impl ShippingService {
         if let Some(name) = &name {
             check_length(&mut problems, "name", name, 1, 200);
         }
+        let environment = parse_environment(&mut problems, draft.environment.as_deref());
         if draft.credentials.as_ref().is_some_and(BTreeMap::is_empty) {
             problems.push(FieldError::new(
                 "credentials",
@@ -322,8 +340,8 @@ impl ShippingService {
         if let Some(settings) = draft.settings {
             row.settings = settings.to_string();
         }
-        if let Some(sandbox) = draft.sandbox {
-            row.sandbox = sandbox;
+        if let Some(environment) = environment {
+            row.environment = environment.as_str().to_owned();
         }
         if let Some(enabled) = draft.active {
             row.active = enabled;
@@ -336,7 +354,7 @@ impl ShippingService {
             .set(CarrierAccountRow::CHECK_STATUS, row.check_status.clone())
             .set(CarrierAccountRow::CHECK_ERROR_CODE, row.check_error_code.clone())
             .set(CarrierAccountRow::SETTINGS, row.settings.clone())
-            .set(CarrierAccountRow::SANDBOX, row.sandbox)
+            .set(CarrierAccountRow::ENVIRONMENT, row.environment.clone())
             .set(CarrierAccountRow::ACTIVE, row.active)
             .set(CarrierAccountRow::UPDATED_AT, row.updated_at)
             .filter(CarrierAccountRow::ID.eq(id))

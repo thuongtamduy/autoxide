@@ -74,7 +74,9 @@ pub(super) async fn idempotency(
     let Some(key) = request.headers().get(&IDEMPOTENCY_KEY).cloned() else {
         return next.run(request).await;
     };
-    if !writes {
+    // `POST /api/v1/graphql` đọc cũng như ghi: khoá của từng lệnh ghi là đối số `idempotency_key` của field (SDK gắn
+    // header cho mọi `POST`; lưu cả response GraphQL thì gửi lại sau một lỗi tạm thời nhận 409).
+    if !writes || request.uri().path() == super::GRAPHQL_PATH {
         return next.run(request).await;
     }
     match run(&settings, key, request, next).await {
@@ -199,12 +201,18 @@ async fn run(
             .with_retry_after(1));
         }
         Begin::Mismatch => {
-            return Err(Error::new(
+            let error = Error::new(
                 crate::error::ErrorKind::Validation,
                 "idempotency_key_reused",
                 "This `Idempotency-Key` was already used for a different request. Use a new \
                  key for each distinct request.",
-            ));
+            );
+            // Lời gọi tool MCP nhận lỗi tool (`isError`) như mọi lỗi khác của tool, không phải HTTP 422 trần.
+            let body = content.strip_prefix(b"buffered:").unwrap_or_default();
+            return match super::mcp::reused_key_result(parts.uri.path(), body, &error) {
+                Some(response) => Ok(response),
+                None => Err(error),
+            };
         }
     };
 

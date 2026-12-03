@@ -1,11 +1,8 @@
-//! Giờ nhận gọi lại của một đường dây: danh sách khung theo thứ trong tuần, giờ địa phương của nút
-//! (lệch UTC cố định theo phút). Mặc định 08:00–20:00 mỗi ngày, giờ Việt Nam.
+//! Giờ nhận gọi lại của một đường dây: danh sách khung theo thứ trong tuần, giờ địa phương của nút (múi giờ IANA của
+//! nút, cài đặt `organizations.timezone`). Mặc định 08:00–20:00 mỗi ngày.
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::{Duration, TimeOfDay, TimeUnit, TimeZone, Timestamp};
 use serde::{Deserialize, Serialize};
-
-/// Lệch UTC mặc định: giờ Việt Nam.
-pub(crate) const DEFAULT_OFFSET_MINUTES: i32 = 7 * 60;
 
 /// A range of call-back hours, in the local time of the line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
@@ -39,17 +36,11 @@ pub(crate) fn valid(ranges: &[Range]) -> bool {
 }
 
 /// `[start, end]` nằm trọn trong MỘT khung (cùng ngày giờ địa phương).
-pub(crate) fn covers(
-    ranges: &[Range],
-    offset_minutes: i32,
-    start: Timestamp,
-    end: Timestamp,
-) -> bool {
-    let zone = TimeZone::fixed(offset_minutes.saturating_mul(60)).unwrap_or(TimeZone::UTC);
+pub(crate) fn covers(ranges: &[Range], zone: &TimeZone, start: Timestamp, end: Timestamp) -> bool {
     // Giờ địa phương bỏ phần lẻ giây: làm tròn LÊN giờ kết thúc để 20:00:00.5 vẫn là sau 20:00 (như trước).
     let end =
         if end.truncate_to(TimeUnit::Second) == end { end } else { end + Duration::from_secs(1) };
-    let (local_start, local_end) = (start.to_local(&zone), end.to_local(&zone));
+    let (local_start, local_end) = (start.to_local(zone), end.to_local(zone));
     if local_start.date() != local_end.date() {
         return false;
     }
@@ -65,19 +56,23 @@ pub(crate) fn covers(
 mod tests {
     use super::*;
 
+    fn vietnam() -> TimeZone {
+        TimeZone::get("Asia/Ho_Chi_Minh").unwrap()
+    }
+
     #[test]
     fn khung_gio_theo_gio_dia_phuong() {
         let hours = default_hours();
         // 2026-11-19 là thứ Năm. 02:00 UTC = 09:00 giờ Việt Nam.
         let start = Timestamp::parse_rfc3339("2026-11-19T02:00:00Z").unwrap();
-        assert!(covers(&hours, DEFAULT_OFFSET_MINUTES, start, start + Duration::from_hours(1)));
+        assert!(covers(&hours, &vietnam(), start, start + Duration::from_hours(1)));
         // 13:30 UTC = 20:30: ngoài giờ.
         let late = Timestamp::parse_rfc3339("2026-11-19T13:30:00Z").unwrap();
-        assert!(!covers(&hours, DEFAULT_OFFSET_MINUTES, late, late + Duration::from_mins(10)));
+        assert!(!covers(&hours, &vietnam(), late, late + Duration::from_mins(10)));
         // Lẻ nửa giây sau giờ đóng: ngoài giờ.
         let evening = Timestamp::parse_rfc3339("2026-11-19T12:00:00Z").unwrap();
         let closing = Timestamp::parse_rfc3339("2026-11-19T13:00:00.5Z").unwrap();
-        assert!(!covers(&hours, DEFAULT_OFFSET_MINUTES, evening, closing));
+        assert!(!covers(&hours, &vietnam(), evening, closing));
         assert!(!valid(&[Range { day: 8, from: "08:00".into(), to: "09:00".into() }]));
         assert!(!valid(&[Range { day: 1, from: "10:00".into(), to: "09:00".into() }]));
     }

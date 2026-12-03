@@ -127,9 +127,17 @@ pub(crate) const OAUTH_GRANTS_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
+/// Dữ liệu cá nhân của tài khoản người khác (bước 54 P8): thiếu quyền này thì email trả về đã che, và không tìm người
+/// dùng theo chữ được (chữ tìm khớp cả email). Email của chính mình luôn thấy.
+pub(crate) const READ_PERSONAL: Permission = Permission::new(
+    "auth.read_personal",
+    "See other users' email addresses unmasked, and search users by text (which matches emails).",
+);
+
 /// Mọi permission module `auth` khai.
 pub(crate) fn all() -> Vec<Permission> {
     vec![
+        READ_PERSONAL,
         ROLES_READ,
         ROLES_MANAGE,
         USERS_READ,

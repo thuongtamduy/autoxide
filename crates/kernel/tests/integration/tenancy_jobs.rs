@@ -238,8 +238,11 @@ async fn setup(test: &TestDatabase, schedules: Vec<Schedule>, placement: bool) -
             .to_owned();
         control.write().execute(&insert).await.unwrap();
     }
-    let registry =
-        DatabaseRegistry::new(control.clone(), base, TenancyConfig::with_mode(TenancyMode::Multi));
+    let registry = autoxide_kernel::host::tenancy::registry(
+        control.clone(),
+        base,
+        TenancyConfig::with_mode(TenancyMode::Multi),
+    );
     modules.start_in(&registry).unwrap();
     let outbox = slot.lock().unwrap().clone().unwrap();
     Setup { control, registry, modules, recorder, outbox }

@@ -22,13 +22,13 @@ const COLUMNS: [(&str, &str); 4] = [
 impl MigrationTrait for AddNetContent {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
         for (table, column) in COLUMNS {
-            let mut definition = if column.ends_with("unit") {
+            let definition = if column.ends_with("unit") {
                 schema::string_len_null(column, 8)
             } else {
                 schema::big_integer_null(column)
             };
             manager
-                .alter_table(Table::alter().table(table).add_column(&mut definition).to_owned())
+                .alter_table(Table::alter().table(table).add_column(definition).to_owned())
                 .await?;
         }
         Ok(())

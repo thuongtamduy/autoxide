@@ -462,6 +462,24 @@ class Operations:
             self._call('post', '/api/v1/auth/invitations/accept', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_activate_role(
+        self,
+        *,
+        body: ActivateRequest,
+        idempotency_key: str | None = None,
+    ) -> ActivationResponse:
+        """`POST /api/v1/auth/me/role-activations`: Activate a role you are eligible for.
+
+        Signed in with a session, and a recent confirmation of who you are (step-up). The role takes
+        effect at once for `minutes`, or — when the role requires approval — once another person
+        approves the request named in `approval_id`. Emits `auth.role_activated` or
+        `auth.role_activation_requested`.
+        """
+        return cast(
+            'ActivationResponse',
+            self._call('post', '/api/v1/auth/me/role-activations', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_add_passkey(
         self,
         *,
@@ -1014,6 +1032,22 @@ class Operations:
             self._call('post', '/api/v1/auth/me/mfa/totp/disable', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_end_my_role_activation(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> ActivationResponse:
+        """`DELETE /api/v1/auth/me/role-activations/{id}`: End one of your role activations early.
+
+        Signed in. A pending one is cancelled. Ending one already over changes nothing. Emits
+        `auth.role_activation_ended`.
+        """
+        return cast(
+            'ActivationResponse',
+            self._call('delete', '/api/v1/auth/me/role-activations/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_end_session(
         self,
         id: str,
@@ -1152,6 +1186,19 @@ class Operations:
             self._call('get', '/api/v1/auth/me/memberships', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def auth_get_my_role_activation(
+        self,
+        id: str,
+    ) -> ActivationResponse:
+        """`GET /api/v1/auth/me/role-activations/{id}`: Get one of your role activations.
+
+        Signed in.
+        """
+        return cast(
+            'ActivationResponse',
+            self._call('get', '/api/v1/auth/me/role-activations/{id}', path_params={'id': id}),
+        )
+
     def auth_get_oidc_provider(
         self,
         id: str,
@@ -1176,6 +1223,19 @@ class Operations:
         return cast(
             'RoleResponse',
             self._call('get', '/api/v1/auth/roles/{id}', path_params={'id': id}),
+        )
+
+    def auth_get_role_activation_rule(
+        self,
+        id: str,
+    ) -> ActivationRuleResponse:
+        """`GET /api/v1/auth/roles/{id}/activation`: See how a role is activated.
+
+        Requires `auth.roles.read`.
+        """
+        return cast(
+            'ActivationRuleResponse',
+            self._call('get', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}),
         )
 
     def auth_get_support_allowed(
@@ -1381,6 +1441,23 @@ class Operations:
             self._call('get', '/api/v1/auth/delegations', query={'direction': direction, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def auth_list_emergency_accounts(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_EmergencyAccountResponse:
+        """`GET /api/v1/auth/emergency-accounts`: List the emergency (break-glass) accounts.
+
+        Requires `auth.users.read`. Oldest first unless `order=desc`.
+        """
+        return cast(
+            'Page_EmergencyAccountResponse',
+            self._call('get', '/api/v1/auth/emergency-accounts', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def auth_list_guardrails(
         self,
         *,
@@ -1473,6 +1550,23 @@ class Operations:
         return cast(
             'Page_OAuthGrant',
             self._call('get', '/api/v1/auth/me/oauth-grants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_list_my_role_activations(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ActivationResponse:
+        """`GET /api/v1/auth/me/role-activations`: List your role activations.
+
+        Signed in. Newest first unless `order=asc`.
+        """
+        return cast(
+            'Page_ActivationResponse',
+            self._call('get', '/api/v1/auth/me/role-activations', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def auth_list_my_tenants(
@@ -1583,6 +1677,24 @@ class Operations:
         return cast(
             'Page_PublicProviderResponse',
             self._call('get', '/api/v1/auth/oidc/providers', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_list_role_activations(
+        self,
+        *,
+        user_id: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ActivationResponse:
+        """`GET /api/v1/auth/role-activations`: List role activations of the tenant.
+
+        Requires `auth.users.read`. Newest first unless `order=asc`; `user_id` narrows to one user.
+        """
+        return cast(
+            'Page_ActivationResponse',
+            self._call('get', '/api/v1/auth/role-activations', query={'user_id': user_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def auth_list_roles(
@@ -1809,6 +1921,24 @@ class Operations:
             self._call('post', '/api/v1/auth/logout', body=body, content_type='application/json'),
         )
 
+    def auth_mark_emergency_account(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`PUT /api/v1/auth/users/{id}/emergency`: Mark an account as an emergency (break-glass) account.
+
+        Requires `auth.users.manage`, holding every permission, a session and a recent confirmation of
+        who you are. The account must hold the built-in `admin` role at the root unit. Every sign-in of
+        it then emits `auth.emergency_sign_in`, for every administrator to check. Emits
+        `auth.emergency_account_set`.
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('put', '/api/v1/auth/users/{id}/emergency', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_me(
         self,
     ) -> MeResponse:
@@ -2011,6 +2141,22 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def auth_remove_role_activation_rule(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/roles/{id}/activation`: Stop a role from being activated.
+
+        Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;
+        activations already in effect last until they expire. Emits `auth.role_activation_rule_set`.
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_remove_user_passkey(
@@ -2695,6 +2841,24 @@ class Operations:
             self._call('put', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_set_role_activation_rule(
+        self,
+        id: str,
+        *,
+        body: ActivationRuleRequest,
+        idempotency_key: str | None = None,
+    ) -> ActivationRuleResponse | dict[str, Any]:
+        """`PUT /api/v1/auth/roles/{id}/activation`: Let a role be activated just in time.
+
+        Requires `auth.roles.manage`, and you must be able to give the role. Users made eligible for it
+        (`eligible_role_ids` in `PUT /api/v1/auth/users/{id}/memberships`) hold it only while they
+        activate it. Emits `auth.role_activation_rule_set`.
+        """
+        return cast(
+            'ActivationRuleResponse | dict[str, Any]',
+            self._call('put', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_set_user_password(
         self,
         id: str,
@@ -2794,6 +2958,21 @@ class Operations:
         return cast(
             'TotpSetupResponse',
             self._call('post', '/api/v1/auth/me/mfa/totp', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_unmark_emergency_account(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/users/{id}/emergency`: Remove the emergency mark of an account.
+
+        Same rules as marking it. Emits `auth.emergency_account_set`.
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/users/{id}/emergency', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_update_customer(
@@ -11683,7 +11862,7 @@ class Operations:
     ) -> FormResponse:
         """`POST /api/v1/forms`: Create a form.
 
-        Requires `forms.manage`, and also `forms.read` when `notify_emails` is not empty (the
+        Requires `forms.manage`, and also `forms.read` and `forms.read_personal` when `notify_emails` is not empty (the
         notification mails carry the answers). Every problem of the definition is reported at once
         in `errors` (paths like `fields[2].options`). The form takes submissions at once unless
         `status` is `closed`. Retry safely with an `Idempotency-Key` header.
@@ -11702,7 +11881,8 @@ class Operations:
     ) -> ExportResponse:
         """`POST /api/v1/forms/{id}/submissions/exports`: Export the submissions of a form as CSV, in the background.
 
-        Requires `forms.export`. The file is written by a background job, then
+        Requires `forms.export` and `forms.read_personal` (the file carries every answer). The file is written by a
+        background job, then
         `GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.
         One row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,
         `locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields
@@ -11852,8 +12032,9 @@ class Operations:
     ) -> ExportResponse:
         """`GET /api/v1/forms/exports/{export_id}`: Get a CSV export made in the background.
 
-        Requires `forms.export`. While `pending` or `running`, ask again in a few seconds. Once
-        `ready`, `download_url` is a fresh link to the file each time you ask.
+        Requires `forms.export` and `forms.read_personal`. While `pending` or `running`, ask again in a few seconds.
+        Once `ready`, `download_url` is a fresh link to the file each time you ask; handing it out is recorded in the
+        audit log.
         """
         return cast(
             'ExportResponse',
@@ -11951,7 +12132,7 @@ class Operations:
     ) -> FormResponse:
         """`PATCH /api/v1/forms/{id}`: Change a form.
 
-        Requires `forms.manage`, and also `forms.read` to change `notify_emails` (the notification
+        Requires `forms.manage`, and also `forms.read` and `forms.read_personal` to change `notify_emails` (the notification
         mails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;
         a change makes a new `version` (old submissions keep their own labels). Close a form with
         `{"status": "closed"}`.
@@ -11977,6 +12158,27 @@ class Operations:
         return cast(
             'SubmissionResponse',
             self._call('patch', '/api/v1/forms/submissions/{id}', path_params={'id': id}, headers={'If-Match': if_match, 'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def graphql(
+        self,
+        *,
+        body: GraphqlRequest,
+        idempotency_key: str | None = None,
+    ) -> GraphqlResponse:
+        """`POST /api/v1/graphql`: Run a GraphQL query or mutation.
+
+        The schema mirrors the REST API: each `GET` operation is a `Query` field and each other JSON operation a
+        `Mutation` field, named by its `operationId`, with its path, query and body (`input`) as arguments. Lists are
+        Relay connections (`first` / `after`). Each field runs the REST endpoint with your credentials (send them as
+        for REST): the same permissions, tenant, rate limits (one request per root field), idempotency
+        (`idempotency_key`) and agent approval (`approval`). A failed field is `null` with an error whose
+        `extensions.code` is the REST `code`. At most 20 root fields, depth 10, complexity 1000, a 64 KiB body;
+        no batching, no subscriptions. The schema is at `docs/schema.graphql`, or ask for it (introspection).
+        """
+        return cast(
+            'GraphqlResponse',
+            self._call('post', '/api/v1/graphql', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def health_live(
@@ -12192,7 +12394,8 @@ class Operations:
         """`POST /api/v1/inventory/receipts`: Receive goods into a warehouse, against a purchase order or directly.
 
         Requires `inventory.receive` covering the warehouse (and the plan feature
-        `inventory.purchasing` when a supplier or purchase order is given). Each line updates the
+        `inventory.purchasing` when a supplier or purchase order is given); naming a supplier directly
+        also requires `inventory.purchasing.read` covering the supplier. Each line updates the
         average cost; a purchase order can be received in parts, never beyond what was ordered. With
         a supplier and module `ledger`, a job posts Debit inventory / Credit supplier payable. Send the
         same `reference` and content again to get the receipt already made (`200`).
@@ -12250,7 +12453,8 @@ class Operations:
     ) -> InventorySupplierReturn:
         """`POST /api/v1/inventory/supplier-returns`: Return goods to a supplier.
 
-        Requires `inventory.purchasing.manage` covering the warehouse. Takes only stock not reserved
+        Requires `inventory.purchasing.manage` covering the warehouse and `inventory.purchasing.read`
+        covering the supplier. Takes only stock not reserved
         for orders; with module `ledger`, a job reverses the receipt posting (Debit supplier payable /
         Credit inventory). Send the same `reference` and content again to get the return already made
         (`200`).
@@ -13740,6 +13944,29 @@ class Operations:
             self._call('post', '/api/v1/kernel/records/{kind}/{id}/notes', path_params={'kind': kind, 'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def kernel_create_share(
+        self,
+        *,
+        body: ShareInput,
+        idempotency_key: str | None = None,
+    ) -> Share | dict[str, Any]:
+        """`POST /api/v1/kernel/shares`: Share a record.
+
+        Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation
+        (e.g. `viewer`) on one record, until `expires_at` or until revoked. Requires the kind's manage permission on
+        the record and every permission the relation gives (you cannot share access you lack). The receivers must
+        still hold those permissions somewhere: a share widens which records a permission reaches, it never adds a
+        permission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.
+        Only someone who reaches the record through their own scope can share it: a person who reaches it through a share
+        cannot share it on, renew their own share, or revoke others'.
+
+        An AI agent's call waits for a person's approval (202, see `x-approval`).
+        """
+        return cast(
+            'Share | dict[str, Any]',
+            self._call('post', '/api/v1/kernel/shares', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def kernel_create_tag(
         self,
         *,
@@ -13886,6 +14113,21 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/kernel/tenants/{id}/settings/{name}', path_params={'id': id, 'name': name}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def kernel_delete_share(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """`DELETE /api/v1/kernel/shares/{id}`: Revoke a share.
+
+        Requires the kind's manage permission on the shared record. Takes effect on the next request.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/kernel/shares/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def kernel_delete_tag(
@@ -14766,6 +15008,44 @@ class Operations:
         return cast(
             'Page_TenantSettingState',
             self._call('get', '/api/v1/kernel/tenants/{id}/settings', path_params={'id': id}, query={'group': group, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_share_kinds(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ShareKindInfo:
+        """`GET /api/v1/kernel/shares/kinds`: List the kinds of records that can be shared.
+
+        Requires signing in, no permission: every shareable kind with its relations and the permissions each
+        relation gives. By kind name; paged with `limit` / `cursor`.
+        """
+        return cast(
+            'Page_ShareKindInfo',
+            self._call('get', '/api/v1/kernel/shares/kinds', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def kernel_list_shares(
+        self,
+        *,
+        object_kind: str,
+        object_id: str,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_Share:
+        """`GET /api/v1/kernel/shares`: List the shares of a record.
+
+        Requires the record kind's manage permission (see `GET /api/v1/kernel/shares/kinds`) on that record. Newest
+        first unless `order=asc`; paged with `limit` / `cursor`. Expired shares stay listed until revoked.
+        """
+        return cast(
+            'Page_Share',
+            self._call('get', '/api/v1/kernel/shares', query={'object_kind': object_kind, 'object_id': object_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def kernel_list_sync_resources(
@@ -19069,6 +19349,7 @@ class Operations:
         id: str,
         *,
         cart_token: str | None = None,
+        buyer_kind: Literal["consumer", "business", "enterprise"] | None = None,
     ) -> OrdersCart:
         """`GET /api/v1/orders/carts/{id}`: Read a cart with its quote.
 
@@ -19079,7 +19360,7 @@ class Operations:
         """
         return cast(
             'OrdersCart',
-            self._call('get', '/api/v1/orders/carts/{id}', path_params={'id': id}, headers={'Cart-Token': cart_token}),
+            self._call('get', '/api/v1/orders/carts/{id}', path_params={'id': id}, query={'buyer_kind': buyer_kind}, headers={'Cart-Token': cart_token}),
         )
 
     def orders_get_orders_public_payment(

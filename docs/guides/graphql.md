@@ -1,0 +1,78 @@
+# Querying the API with GraphQL
+
+Vietnamese: [`graphql.vi.md`](graphql.vi.md). Examples use `curl` with `API` set to your server (`export API=https://api.example.com`) and `TOKEN` set to an access token or API key.
+
+`POST /api/v1/graphql` is a second way into the same REST API: pick only the fields you need, and read several things in one request. REST and its OpenAPI document (`/api/v1/openapi.json`) stay the main contract; GraphQL is projected from it when the server starts, so every module's operations are there without anything to declare.
+
+## How the schema maps to REST
+
+- Every JSON operation of a module is one field, named by its `operationId`: `GET` operations are `Query` fields, `POST` / `PUT` / `PATCH` / `DELETE` are `Mutation` fields. Names keep `snake_case`, like the REST fields.
+- Path and query parameters are arguments with the same names. The JSON body is the argument `input`.
+- Headers become arguments: `Idempotency-Key` → `idempotency_key`, `If-Match` → `if_match`; a command that needs approval when an AI agent calls it has `approval` (`Autoxide-Approval`).
+- `{"data": …}` answers are the field's value. A list (`Page<T>`) is a Relay connection: `first` (REST `limit`) and `after` (REST `cursor`), `nodes`, `edges { node cursor }`, `pageInfo { hasNextPage endCursor }`, `totalCount` (with `count: true`). Lists page forward only. A `204` answer is `true`.
+- Values the REST schema cannot describe as a GraphQL type (several shapes, free maps) are the scalar `JSON`; 64-bit numbers (money in the smallest unit) are `Int64`; UUIDs are `ID`.
+
+The whole schema is in [`docs/schema.graphql`](../schema.graphql); GraphQL clients can also ask the server for it (introspection).
+
+## One request, several reads
+
+```bash
+curl -sS "$API/api/v1/graphql" -H "Authorization: Bearer $TOKEN" \
+  --json '{"query":"{ kernel_list_tags(first: 20) { nodes { id name } pageInfo { hasNextPage endCursor } } }"}'
+```
+
+Send the same credentials as for REST (`Authorization: Bearer …`, the `autoxide-tenant` header where you use it). The endpoint itself needs no sign-in; each field checks exactly what its REST endpoint checks.
+
+## Writes
+
+```bash
+curl -sS "$API/api/v1/graphql" -H "Authorization: Bearer $TOKEN" \
+  --json '{"query":"mutation($key: String) { kernel_create_tag(input: {name: \"Urgent\"}, idempotency_key: $key) { id name } }","variables":{"key":"'"$(uuidgen)"'"}}'
+```
+
+Give each mutation its own `idempotency_key` and keep it: sending the same mutation again with the same key answers what the first one answered and does nothing twice ([Retrying safely](retries.md)). Mutation fields run one after the other in the order you wrote them.
+
+## Errors
+
+A field that fails is `null` and has one entry in `errors`. `extensions.code` is the REST error `code` ([Reading errors](errors.md)), `extensions.status` the REST status, and the other members of the REST problem come along (`errors` for invalid input, `current` for a stale `if_match`, `retry_after` when rate limited). The other fields of the request still answer.
+
+```json
+{
+  "data": { "kernel_create_tag": null },
+  "errors": [
+    {
+      "message": "You do not have permission `kernel.tags.manage`.",
+      "path": ["kernel_create_tag"],
+      "extensions": { "code": "permission_denied", "status": 403 }
+    }
+  ]
+}
+```
+
+Errors of the request itself have their own codes: `graphql_invalid_query` (syntax, unknown field, wrong argument type), `graphql_too_deep`, `graphql_too_complex`, `graphql_too_many_fields`, `graphql_too_many_calls`, `graphql_response_too_large`, and `request_timeout` for a field that could not start in time (nothing was done; send it again). Credentials that do not hold (expired, revoked, another tenant's) are refused before any field runs, with the same status and `code` as REST (`401`, `403`), so your client can refresh its token and retry. When an AI agent calls a command that needs a person's approval, the field fails with `approval_required` and `extensions.approval`; once approved, send the same mutation with the same arguments, the same `idempotency_key` and `approval`.
+
+## Limits
+
+| Limit | Default | Setting |
+| --- | --- | --- |
+| Top-level fields per request | 20 | `AUTOXIDE_GRAPHQL_MAX_ROOT_FIELDS` |
+| Depth | 10 | `AUTOXIDE_GRAPHQL_MAX_DEPTH` |
+| Complexity (fields in total) | 1000 | `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` |
+| Body | 64 KiB | `AUTOXIDE_GRAPHQL_MAX_BODY_BYTES` |
+
+Each top-level field (and each batch of a relation) is one REST request: the rate limits per address, per API key and per tenant count it like one, and a request carrying credentials counts once more for checking them. One request makes at most 50 REST calls, 4 at a time, reads at most 16 MiB of REST answers and builds at most 32 MiB of values; fragments count as many times as they are used. The body limit also never goes above the server's `AUTOXIDE_HTTP_BODY_LIMIT_BYTES`. Batched requests (a JSON array) are refused; select several fields in one query instead. There are no subscriptions: use [real-time events](realtime-events.md). `AUTOXIDE_GRAPHQL=false` turns the endpoint off (404 `graphql_disabled`); `AUTOXIDE_GRAPHQL_INTROSPECTION=false` hides the schema from clients, though it says nothing the public OpenAPI document does not.
+
+## Relations (for module authors)
+
+A module may add fields that follow an id to records of another list operation, in its manifest. They are loaded in batches: all parents in one answer share one REST call per 100 ids, made with the caller's permissions.
+
+```rust
+use autoxide_kernel::graphql::Relation;
+
+Manifest::new("comments", "Comments on records.").graphql([
+    // `Comment.author`: the user whose `id` is the comment's `author_id`.
+    Relation::one("Comment", "author", "author_id", "auth_list_users", "ids"),
+])
+```
+
+The type is the OpenAPI schema name; the operation is a `GET` whose query parameter takes comma-separated ids. `Relation::many` adds a list (records whose property matches the parent's `id`). A relation that names an unknown type, operation or parameter makes `autoxide graphql-schema` (and `cargo xtask regen`) fail.

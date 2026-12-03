@@ -9,7 +9,8 @@ pub(crate) const COMMENTS_POST: Permission = Permission::new(
 );
 pub(crate) const COMMENTS_READ: Permission = Permission::new(
     "comments.read",
-    "Read every comment in any status, with author emails, network fingerprints and reports.",
+    "Read every comment in any status, with network fingerprints and reports (author emails masked without \
+     `comments.read_personal`).",
 )
 .with_risk(Risk::SensitiveData);
 pub(crate) const COMMENTS_MODERATE: Permission = Permission::new(
@@ -24,6 +25,19 @@ pub(crate) const COMMENTS_EXPORT: Permission = Permission::new(
 )
 .with_risk(Risk::SensitiveData);
 
+// Dữ liệu cá nhân trong bình luận (bước 54 P8): thiếu quyền này thì email người viết, email bị cấm trả về đã che.
+pub(crate) const COMMENTS_READ_PERSONAL: Permission = Permission::new(
+    "comments.read_personal",
+    "See the personal data in comments unmasked: author emails, banned email addresses.",
+);
+
 pub(crate) fn all() -> Vec<Permission> {
-    vec![COMMENTS_POST, COMMENTS_READ, COMMENTS_MODERATE, COMMENTS_MANAGE, COMMENTS_EXPORT]
+    vec![
+        COMMENTS_POST,
+        COMMENTS_READ,
+        COMMENTS_MODERATE,
+        COMMENTS_MANAGE,
+        COMMENTS_EXPORT,
+        COMMENTS_READ_PERSONAL,
+    ]
 }

@@ -370,6 +370,7 @@ mod tests {
                 .await
                 .unwrap();
             let key = crate::api_key::NewApiKey {
+                records: None,
                 allowed_ips: Vec::new(),
                 kind: autoxide_kernel::access::ActorKind::Human,
                 org_id: None,

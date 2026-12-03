@@ -153,6 +153,7 @@ pub struct StartContext<'a> {
     reasons: &'a crate::ops::reasons::ReasonCodes,
     probes: &'a crate::ops::connections::ConnectionProbes,
     taggables: &'a crate::ops::tags::Taggables,
+    shareables: &'a crate::ops::shares::Shareables,
     texts: &'a crate::ops::texts::TextOverrides,
     custom_fields: &'a crate::ops::custom_fields::CustomFields,
     references: &'a crate::ops::usages::ReferenceSources,
@@ -265,7 +266,8 @@ impl StartContext<'_> {
                 self.module
             )));
         }
-        Ok(Outbox::with_wake(self.module, Arc::clone(self.wake)))
+        Ok(Outbox::with_wake(self.module, Arc::clone(self.wake))
+            .checking(self.events.unit_events(self.module)))
     }
 
     /// Where the module writes and reads the change stream for offline apps (step 69 P2): the table
@@ -341,6 +343,22 @@ impl StartContext<'_> {
     /// registry); `write`: the permission to write the record - needed to attach / detach labels.
     pub fn taggable(&mut self, kind: &'static str, write: Permission) -> Result<(), Error> {
         self.taggables.register(self.module, kind, write)
+    }
+
+    /// Lets records of the module's kind `kind` be shared (step 54): `target` finds a record's unit and owner.
+    /// The module then checks access with `Principal::check_on` / `require_on` / `scope_on` (which also count
+    /// the records' shares) and removes a deleted record's shares with `Shares::forget_object`.
+    pub fn shareable(
+        &mut self,
+        kind: crate::access::ShareKind,
+        target: Arc<dyn crate::access::ShareTarget>,
+    ) -> Result<(), Error> {
+        self.shareables.register(self.module, kind, target, self.permissions)
+    }
+
+    /// The registry of shareable kinds (the kernel's share service holds it).
+    pub(crate) fn shareables(&self) -> crate::ops::shares::Shareables {
+        self.shareables.clone()
     }
 
     /// Custom fields (step 51 P19): validates values, writes filter indexes, builds filter conditions.

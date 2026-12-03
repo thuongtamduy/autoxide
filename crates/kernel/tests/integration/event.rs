@@ -24,6 +24,16 @@ use serde::Serialize;
 use uuid::Uuid;
 
 const NOTE_CREATED: EventInfo = EventInfo::new("notes.note_created", "A note was created.");
+/// Event về dữ liệu của một đơn vị: payload phải nêu `org_id`.
+const NOTE_MOVED: EventInfo =
+    EventInfo::new("notes.note_moved", "A note moved to another unit.").about_unit();
+
+#[derive(Serialize)]
+struct NoteMoved(serde_json::Value);
+
+impl Event for NoteMoved {
+    const NAME: &'static str = "notes.note_moved";
+}
 
 #[derive(Serialize)]
 struct NoteCreated {
@@ -55,7 +65,7 @@ impl Module for Notes {
                     autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
                 ]
             })
-            .events([NOTE_CREATED])
+            .events([NOTE_CREATED, NOTE_MOVED])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -538,6 +548,62 @@ async fn lenh_dung_khong_doi_giao_het_ton_dong() {
         let rest = setup.modules.dispatcher().unwrap();
         while rest.run_once().await.unwrap() > 0 {}
         assert_eq!(recorder.seen.lock().unwrap().len(), 250);
+    })
+    .await
+    .unwrap();
+}
+
+/// Event khai `about_unit`: payload nêu `org_id` (UUID hay `null`) ở đầu, trong `after` hay `before` thì ghi được;
+/// thiếu, hay không phải UUID, thì `Outbox::record` từ chối (lỗi của người viết module) và không ghi gì.
+#[tokio::test]
+async fn event_theo_don_vi_phai_neu_org_id() {
+    TestDatabase::run(async |test| {
+        let listener = Listener { event: "notes.note_moved", recorder: Arc::default() };
+        let setup = setup(test, listener).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone());
+        let org = Uuid::now_v7().to_string();
+        let attempt = async |payload: serde_json::Value| {
+            setup
+                .outbox
+                .record(
+                    &autoxide_kernel::db::executor_for_tests(setup.database.write()),
+                    &tenant,
+                    Actor::system(),
+                    None,
+                    &NoteMoved(payload),
+                )
+                .await
+        };
+        for good in [
+            serde_json::json!({"org_id": org}),
+            serde_json::json!({"after": {"org_id": org}}),
+            serde_json::json!({"before": {"org_id": org}}),
+            serde_json::json!({"after": {"org_id": null}}),
+        ] {
+            attempt(good.clone()).await.unwrap_or_else(|error| panic!("{good}: {error}"));
+        }
+        for bad in [
+            serde_json::json!({"title": "x"}),
+            serde_json::json!({"after": {"org_id": "not-a-uuid"}}),
+            serde_json::json!({"after": {"promotion": {"org_id": org}}}),
+            serde_json::json!({"seller_org_id": org}),
+        ] {
+            let error =
+                attempt(bad.clone()).await.err().unwrap_or_else(|| panic!("{bad} accepted"));
+            assert_eq!(error.code(), "internal_error", "{bad}");
+        }
+        let backend = setup.database.read().get_database_backend();
+        let rows = setup
+            .database
+            .read()
+            .query_all_raw(autoxide_kernel::database::statement(
+                backend,
+                "SELECT id FROM notes_events WHERE name = 'notes.note_moved'",
+                [],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 4, "chỉ bốn payload hợp lệ được ghi");
     })
     .await
     .unwrap();

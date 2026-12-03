@@ -2,6 +2,7 @@
 //! và một dòng vào cuối [`all`].
 
 mod m0001_create_shipping;
+mod m0007_carrier_environment;
 
 use autoxide_kernel::migration::prelude::*;
 
@@ -31,6 +32,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // `sandbox` (bool) của tài khoản hãng → `environment`, như mọi bộ nối nhà cung cấp.
+        Box::new(m0007_carrier_environment::Migration),
     ]
 }
 

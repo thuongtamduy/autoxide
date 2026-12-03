@@ -441,11 +441,14 @@ impl TenantRelocations {
         let at = now();
         let mut query = Entity::update_many()
             .col_expr(Column::State, Expr::value(state))
-            .col_expr(Column::Error, Expr::value(Option::<String>::None))
             .col_expr(Column::UpdatedAt, Expr::value(at))
             .filter(Column::Id.eq(row.id))
             .filter(Column::State.eq(row.state.as_str()))
             .filter(Column::Runner.eq(runner));
+        // Lượt thất bại ghi lỗi qua `update`; Postgres từ chối một câu UPDATE gán cùng cột hai lần.
+        if state != store::FAILED {
+            query = query.col_expr(Column::Error, Expr::value(Option::<String>::None));
+        }
         if state == store::DONE || state == store::FAILED {
             query = query
                 .col_expr(Column::FinishedAt, Expr::value(at))

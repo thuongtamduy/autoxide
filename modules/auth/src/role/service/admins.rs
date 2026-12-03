@@ -20,14 +20,18 @@ pub(crate) async fn grant_admin(
                  provision the tenant again",
             )
         })?;
+    let root = root_of(tenant.id()).as_uuid();
+    let conditions = crate::role::conditions::unit_conditions(transaction, user_id, root).await?;
     transaction
         .insert(UserRoleRow {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
             user_id,
             role_id: admin.id,
-            org_id: Some(root_of(tenant.id()).as_uuid()),
+            org_id: Some(root),
             created_at: now(),
+            conditions,
+            eligible: false,
         })
         .exec()
         .await?;
@@ -49,6 +53,8 @@ fn active_admins<'h, H: Handle<Access = InTenant>>(
     handle
         .find::<UserRoleRow>()
         .filter(UserRoleRow::ROLE_ID.in_sub(full))
+        // Admin chỉ đủ điều kiện (bước 54 P6) không tính: có thể không ai còn quyền để duyệt lần kích hoạt.
+        .filter(UserRoleRow::ELIGIBLE.eq(false))
         .filter(UserRoleRow::USER_ID.in_sub(active))
         .filter(!UserRoleRow::USER_ID.in_sub(holders_of_denies))
 }
@@ -95,4 +101,57 @@ pub(crate) fn last_admin() -> Error {
         "This change would leave no active user with the `admin` role, and nobody could manage \
          the system any more. Give the `admin` role to another user first.",
     )
+}
+
+/// Gieo role `admin` (mọi permission) cho khách mới (bước 33, `contribute::<dyn TenantSeed>`). Chạy lại
+/// được: khách đã có role toàn quyền thì thôi; hai lần gieo cùng lúc thì index unique
+/// `(tenant_id, name)` giữ một dòng. Khách mặc định có sẵn role này từ migration (m0003, m0026).
+pub(crate) struct AdminRoleSeed;
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::tenancy::TenantSeed for AdminRoleSeed {
+    async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
+        let transaction = tenant.db().begin_write().await?;
+        let existing = transaction
+            .find::<RoleRow>()
+            .filter(RoleRow::ALL_PERMISSIONS.eq(true))
+            .exists()
+            .await?;
+        if existing {
+            transaction.rollback().await?;
+            return Ok(());
+        }
+        let now = now();
+        let row = RoleRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            name: "admin".to_owned(),
+            description: ADMIN_DESCRIPTION.to_owned(),
+            all_permissions: true,
+            requires_mfa: false,
+            created_at: now,
+            updated_at: now,
+        };
+        transaction
+            .insert(row)
+            .on_conflict_do_nothing([RoleRow::TENANT_ID.key(), RoleRow::NAME.key()])
+            .exec()
+            .await?;
+        transaction.commit().await
+    }
+}
+
+/// ID của role tên `name` của khách `tenant` (lệnh CLI nêu role bằng tên).
+pub(crate) async fn role_by_name(
+    tenant: &TenantContext,
+    name: &str,
+) -> Result<Option<Uuid>, Error> {
+    Ok(tenant
+        .db()
+        .read()
+        .find::<RoleRow>()
+        .filter(RoleRow::NAME.eq(name.trim().to_owned()))
+        .one()
+        .await?
+        .map(|row| row.id))
 }

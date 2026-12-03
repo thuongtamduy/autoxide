@@ -252,3 +252,35 @@ async fn uy_quyen_role_doi_mfa_can_mfa() {
     .await
     .unwrap();
 }
+
+/// Điều kiện trên membership ở khách nhà (bước 54 P5) cũng chặn đường vào khách con bằng uỷ quyền: ra ngoài dải IP
+/// thì không vào được, không thì uỷ quyền là đường vòng qua điều kiện.
+#[tokio::test]
+async fn dieu_kien_membership_chan_ca_uy_quyen() {
+    TestDatabase::run(async |test| {
+        let (chain, _services) = chain(test).await;
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Run the shop's customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let (status, _) = call(&chain, "GET", "/customers", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::OK);
+        // Role `support` ở nút gốc của khách cha chỉ có hiệu lực từ dải văn phòng; request trong test không có địa
+        // chỉ client nên không thoả.
+        let conditions = crate::role::conditions::Conditions {
+            allowed_ips: vec!["203.0.113.0/24".to_owned()],
+            hours: None,
+        };
+        let write = chain.parent.db().begin_write().await.unwrap();
+        write
+            .update::<crate::role::entity::UserRoleRow>()
+            .set(crate::role::entity::UserRoleRow::CONDITIONS, conditions.stored())
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (status, refused) = call(&chain, "GET", "/customers", &chain.agent, Some("child"), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    })
+    .await
+    .unwrap();
+}

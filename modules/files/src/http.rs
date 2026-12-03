@@ -583,14 +583,13 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            let placements = app.modules().placements(app.registry()).unwrap();
             let location = autoxide_kernel::storage::StorageLocation::Local {
                 dir: own_dir.to_str().unwrap().to_owned(),
             };
             // `b` đã nằm trên placement `b` (chưa có file nào): đổi nơi lưu cần `force`.
-            let error = placements.set_storage("b", Some(location.clone()), false).await;
+            let error = app.set_placement_storage("b", Some(location.clone()), false).await;
             assert_eq!(error.unwrap_err().code(), "tenant_placement_storage_in_use");
-            placements.set_storage("b", Some(location), true).await.unwrap();
+            app.set_placement_storage("b", Some(location), true).await.unwrap();
 
             let upload = |token: &'static str, text: &'static str| {
                 app.post("/api/v1/files?name=x.txt")

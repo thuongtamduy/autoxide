@@ -546,7 +546,7 @@ fn is_key(key: &str) -> bool {
 }
 
 fn snapshot(menu: &Menu, items: usize) -> serde_json::Value {
-    json!({"key": menu.key, "locale": menu.locale, "items": items})
+    json!({"org_id": menu.org_id, "key": menu.key, "locale": menu.locale, "items": items})
 }
 
 /// Lỗi kiểm dữ liệu với mã phù hợp: mọi lỗi cùng một loại đích thì mã riêng của loại đó, để máy

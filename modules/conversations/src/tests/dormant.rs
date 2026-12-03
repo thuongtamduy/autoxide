@@ -165,3 +165,72 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
     .await
     .unwrap();
 }
+
+/// Khách sắp bị xoá vĩnh viễn: bản ghi còn ở nhà cung cấp thoại phải xoá ở đó trước (kernel không với tới). Thiếu
+/// bộ nối thì báo lỗi và không đụng gì (xoá khách dừng, thử lại sau); có bộ nối thì xoá, bỏ `provider_recording_id`;
+/// chạy lại không còn gì.
+#[tokio::test]
+async fn xoa_khach_xoa_ban_ghi_o_nha_cung_cap_truoc() {
+    TestDatabase::run(async |test| {
+        let (_app, tenant) = dormant_app(test).await;
+        let now = Timestamp::now();
+        let call_id = Uuid::now_v7();
+        let call = crate::entity::call::Model {
+            id: call_id,
+            tenant_id: TenantKey::new(tenant.id()),
+            org_id: tenant.id().as_uuid(),
+            thread_id: Uuid::now_v7(),
+            callback_id: None,
+            direction: "inbound".into(),
+            status: "completed".into(),
+            provider: autoxide_testkit::FAKE_VOICE_PROVIDER.into(),
+            provider_call_id: None,
+            agent_user_id: None,
+            caller_user_id: None,
+            started_at: Some(now),
+            answered_at: Some(now),
+            ended_at: Some(now),
+            duration_seconds: Some(30),
+            recording_enabled: true,
+            recording_ack_at: Some(now),
+            provider_recording_id: Some("rec-erase".into()),
+            recording_ref: None,
+            recording_expires_at: None,
+            created_at: now,
+            updated_at: now,
+        };
+        insert(&tenant, call).await;
+        use crate::entity::call::Model as Call;
+        let held = |tenant: TenantContext| async move {
+            tenant
+                .db()
+                .read()
+                .find::<Call>()
+                .filter(Call::ID.eq(call_id))
+                .one()
+                .await
+                .unwrap()
+                .unwrap()
+                .provider_recording_id
+        };
+
+        use autoxide_kernel::tenancy::BeforeTenantErased as _;
+        let blind = crate::privacy::ProviderCopies { voice: Vec::new() };
+        let error = blind.before_erase(&tenant).await.unwrap_err();
+        assert_eq!(error.code(), "conversations.voice_provider_unavailable");
+        assert_eq!(held(tenant.clone()).await.as_deref(), Some("rec-erase"));
+
+        let fake = Arc::new(autoxide_testkit::FakeVoiceProvider::default());
+        let voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>> =
+            vec![fake.clone()];
+        let erased =
+            crate::voice::recordings::erase_provider_copies(&voice, &tenant).await.unwrap();
+        assert_eq!(erased, 1);
+        assert!(!fake.has_recording("rec-erase"));
+        assert_eq!(held(tenant.clone()).await, None);
+        let again = crate::voice::recordings::erase_provider_copies(&voice, &tenant).await.unwrap();
+        assert_eq!(again, 0);
+    })
+    .await
+    .unwrap();
+}

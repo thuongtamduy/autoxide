@@ -51,9 +51,12 @@ impl SessionService {
         // Token mới mang theo thông tin của phiên.
         let started_at = row.session_started_at.unwrap_or(row.created_at);
         let authenticated_at = row.authenticated_at.unwrap_or(started_at);
+        let multi_factor =
+            row.authenticated_acr.as_deref() == Some(autoxide_kernel::access::ACR_MULTI_FACTOR);
         let session = SessionDetails {
             started_at,
             authenticated_at,
+            multi_factor,
             user_agent: row.user_agent.clone(),
             sign_in_method: row.sign_in_method.clone(),
             country: row.country.clone(),
@@ -86,7 +89,7 @@ impl SessionService {
         }
         transaction.insert(new_row).exec().await?;
         transaction.commit().await?;
-        let session = Stamp { id: row.family_id, authenticated_at };
+        let session = Stamp { id: row.family_id, authenticated_at, multi_factor };
         self.tokens(tenant, user.id, session, &new_token, expires_at, now)
     }
 
@@ -99,12 +102,14 @@ impl SessionService {
         tenant: &TenantContext,
         user_id: Uuid,
         session: Uuid,
+        multi_factor: bool,
     ) -> Result<String, Error> {
         let now = now();
         let transaction = tenant.db().begin_write().await?;
         let updated = transaction
             .update::<RefreshTokenRow>()
             .set(RefreshTokenRow::AUTHENTICATED_AT, Some(now))
+            .set(RefreshTokenRow::AUTHENTICATED_ACR, Some(super::acr(multi_factor).to_owned()))
             .filter(RefreshTokenRow::FAMILY_ID.eq(session))
             .filter(RefreshTokenRow::USER_ID.eq(user_id))
             .filter(RefreshTokenRow::USED_AT.is_null())
@@ -116,7 +121,8 @@ impl SessionService {
             // Phiên đã kết thúc (đăng xuất, thu hồi): không cấp token mới cho nó.
             return Err(crate::token::invalid_token());
         }
-        self.access_tokens.issue(tenant.id(), user_id, now, session, now)
+        let stamp = Stamp { id: session, authenticated_at: now, multi_factor };
+        self.access_tokens.issue(tenant.id(), user_id, now, stamp)
     }
 
     pub(super) async fn reuse_detected(

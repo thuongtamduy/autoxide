@@ -45,15 +45,19 @@ pub(crate) struct DeadlineInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct IncidentInput {
+    /// Short title of the incident.
     title: String,
     #[serde(default)]
+    /// What happened, in plain words.
     description: String,
     /// `low`, `medium`, `high` or `critical`.
     severity: String,
     /// When it was detected (the 72-hour deadline counts from here); defaults to now.
     detected_at: Option<Timestamp>,
     #[serde(default)]
+    /// Categories of personal data involved, e.g. `contact`, `identity`.
     data_categories: Vec<String>,
+    /// Number of people affected, if known.
     affected_count: Option<i64>,
 }
 
@@ -61,7 +65,9 @@ pub(crate) struct IncidentInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EntryInput {
+    /// Id of the data incident.
     incident_id: Uuid,
+    /// Text of the entry.
     body: String,
 }
 
@@ -69,6 +75,7 @@ pub(crate) struct EntryInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DraftInput {
+    /// Id of the data incident.
     incident_id: Uuid,
     /// `authority` or `subjects`.
     audience: String,
@@ -88,6 +95,7 @@ pub(crate) struct RequestInput {
     subject: String,
     /// When it was received; defaults to now.
     received_at: Option<Timestamp>,
+    /// Free-text notes about the request.
     notes: Option<String>,
 }
 

@@ -16,6 +16,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
     Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription, outbox_migration,
 };
+use autoxide_kernel::host::tenancy::NewPlacement;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
@@ -23,7 +24,7 @@ use autoxide_kernel::job::{
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
-use autoxide_kernel::tenancy::{NewPlacement, PlacementKind, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{PlacementKind, TenantContext, TenantId};
 use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use sea_orm::sea_query::{Alias, Expr, Query};
@@ -449,7 +450,9 @@ async fn giu_ban_cu_huy_chay_tiep_va_tu_choi() {
             .unwrap();
         assert_eq!(resume.status_code(), 200);
         // Placement chưa migrate, và placement cùng database với `main`: dry-run nêu mọi lý do.
-        let placements = world.app.modules().placements(world.app.registry()).unwrap();
+        let placements =
+            autoxide_kernel::host::tenancy::placements(world.app.modules(), world.app.registry())
+                .unwrap();
         let empty = test.extra_database().await.unwrap();
         placements
             .add(NewPlacement::new("empty", PlacementKind::Dedicated, empty.parse().unwrap()))

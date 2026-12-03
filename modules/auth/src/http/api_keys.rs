@@ -39,8 +39,8 @@ pub(crate) struct ManagedApiKeyResponse {
     /// Display name of that user; `null` when the account no longer exists.
     #[schema(example = "Ada Lovelace")]
     user_name: Option<String>,
-    /// Email of that user; `null` like `user_name`.
-    #[schema(example = "ada@example.com")]
+    /// Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.
+    #[schema(example = "ada@example.com", extensions(("x-data-class" = json!("personal"))))]
     user_email: Option<String>,
 }
 
@@ -107,7 +107,8 @@ async fn list_all_api_keys(
         ManagedApiKeyResponse {
             user_id: key.user_id,
             user_name: owner.map(|user| user.name.clone()),
-            user_email: owner.map(|user| user.email.clone()),
+            user_email: owner
+                .map(|user| super::users::email_for(&principal, user.id, user.email.clone())),
             key: key.into(),
         }
     }))
@@ -183,6 +184,9 @@ pub(crate) struct ApiKeyResponse {
     /// approval) or `service` (another program). The audit log records it as `actor_kind`.
     #[schema(example = "agent")]
     kind: String,
+    /// `true`: the key reaches only the records chosen when it was created (on every kind of record
+    /// that can be shared).
+    records_only: bool,
 }
 
 impl From<ApiKey> for ApiKeyResponse {
@@ -202,6 +206,7 @@ impl From<ApiKey> for ApiKeyResponse {
             last_used_at: key.last_used_at,
             created_at: key.created_at,
             kind: crate::api_key::KeyKind::key_name(key.kind).to_owned(),
+            records_only: key.records_only,
         }
     }
 }
@@ -295,6 +300,28 @@ pub(crate) struct CreateApiKeyRequest {
     passkey_credential: Option<serde_json::Value>,
     /// A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
     reauth_token: Option<String>,
+    /// Limit the key to these records, at most 100 (like a fine-grained token that picks
+    /// repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
+    /// the key then reaches only the records listed here, with the relation given — and never more
+    /// than you reach yourself. You must be able to share each record with that relation. Omit for a key
+    /// not limited to records. The records stay with the key when it is rotated.
+    #[serde(default)]
+    #[schema(inline)]
+    records: Vec<KeyRecord>,
+}
+
+/// A record an API key is limited to.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct KeyRecord {
+    /// Kind of the record, e.g. `notes.note`.
+    #[schema(example = "notes.note")]
+    kind: String,
+    /// Id of the record.
+    id: Uuid,
+    /// One of the kind's relations, e.g. `viewer`.
+    #[schema(example = "viewer")]
+    relation: String,
 }
 
 impl From<CreateApiKeyRequest> for NewApiKey {
@@ -307,6 +334,14 @@ impl From<CreateApiKeyRequest> for NewApiKey {
             expires_at: input.expires_at,
             allowed_ips: input.allowed_ips,
             current_password: input.current_password,
+            // Rỗng hay bỏ trống: key không rào theo bản ghi.
+            records: (!input.records.is_empty()).then(|| {
+                input
+                    .records
+                    .into_iter()
+                    .map(|record| (record.kind, record.id, record.relation))
+                    .collect()
+            }),
             second_factor: match (input.totp_code, input.passkey_ceremony_id) {
                 _ if input.reauth_token.is_some() => input.reauth_token.map(Reauth::Token),
                 (Some(code), _) => Some(Reauth::Totp(code)),

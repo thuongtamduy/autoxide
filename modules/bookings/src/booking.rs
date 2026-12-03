@@ -140,7 +140,7 @@ pub(crate) fn taken(error: Error) -> Error {
 /// Những gì audit cần biết về một lịch (không gồm số điện thoại, email).
 pub(crate) fn snapshot(row: &Booking) -> Value {
     json!({
-        "status": row.status, "service_id": row.service_id, "resource_id": row.resource_id,
+        "org_id": row.org_id, "status": row.status, "service_id": row.service_id, "resource_id": row.resource_id,
         "starts_at": row.starts_at, "ends_at": row.ends_at, "seats": row.seats,
         "customer_user_id": row.customer_user_id, "deposit_minor": row.deposit_minor,
         "currency": row.currency, "deposit_status": row.deposit_status, "refund_minor": row.refund_minor,

@@ -611,6 +611,9 @@ impl ScimService {
         user_id: Uuid,
         email: &str,
     ) -> Result<super::group_sync::SyncReport, autoxide_kernel::error::Error> {
+        // Người duyệt bảo lãnh đúng email của tài khoản: phải xem được email đầy đủ (bước 54 P8), không thì 409 / 200
+        // thành cách dò email.
+        principal.require(&crate::permissions::READ_PERSONAL)?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng nhóm như khi ghi thành viên hay luật: mọi lần đổi của một nhóm nối đuôi nhau.
         let found = transaction
@@ -622,6 +625,13 @@ impl ScimService {
         if found.is_none() {
             transaction.rollback().await?;
             return Err(super::mappings::group_not_found(group_id));
+        }
+        // Tự duyệt mình vào nhóm cấp role mà đang có membership có điều kiện (bước 54 P5): như tự cấp role.
+        if principal.user_id() == user_id
+            && crate::role::conditions::holds_conditions(&transaction, user_id).await?
+        {
+            transaction.rollback().await?;
+            return Err(crate::role::conditions::own_conditions());
         }
         // Khoá dòng người dùng NGAY sau dòng nhóm, trước mọi dòng khác của người đó (thứ tự khoá cố định, tránh
         // deadlock với xoá tài khoản trên Postgres), rồi so email người duyệt đã thấy với email hiện tại: người duyệt

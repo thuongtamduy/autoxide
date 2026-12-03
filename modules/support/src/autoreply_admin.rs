@@ -93,6 +93,7 @@ impl SupportService {
             &transaction,
             tenant,
             principal,
+            after.org_id,
             json!({"saved_reply": id, "auto_reply": enabled}),
         )
         .await?;
@@ -190,12 +191,16 @@ impl SupportService {
                     .set(SavedReply::AUTO_REPLY, false)
                     .filter(SavedReply::ID.eq(macro_id))
                     .filter(SavedReply::AUTO_REPLY.eq(true))
-                    .exec()
-                    .await?;
-                if disabled > 0 {
+                    .returning()
+                    .await?
+                    .pop();
+                if let Some(disabled) = disabled {
                     let event = events::AutoReplyDisabled(Change {
                         before: None,
-                        after: Some(json!({"macro_id": macro_id, "reason": "reported_wrong"})),
+                        after: Some(json!({
+                            "macro_id": macro_id, "org_id": disabled.org_id,
+                            "reason": "reported_wrong",
+                        })),
                     });
                     self.parts
                         .outbox

@@ -67,6 +67,86 @@ class ActionInfo(TypedDict):
     tool: str
 
 
+class ActivateRequest(TypedDict):
+    """An eligible role to activate."""
+
+    #: For how long, at most the role's `max_minutes`.
+    minutes: int
+
+    #: The unit of that eligible membership.
+    org_id: str
+
+    #: Why you need it now, 10 to 500 characters (kept for audit).
+    reason: str
+
+    #: A role you are eligible for (see `eligible_role_ids` in `GET /api/v1/auth/me/memberships`).
+    role_id: str
+
+
+class ActivationResponse(TypedDict):
+    """One activation of an eligible role."""
+
+    #: The approval request, when the role needs approval.
+    approval_id: NotRequired[str | None]
+
+    created_at: str
+
+    #: Who approved or rejected it.
+    decided_by: NotRequired[str | None]
+
+    ended_at: NotRequired[str | None]
+
+    expires_at: NotRequired[str | None]
+
+    id: str
+
+    #: How long it lasts once in effect.
+    minutes: int
+
+    #: The unit of the eligible membership.
+    org_id: str
+
+    #: Why it was activated.
+    reason: str
+
+    role_id: str
+
+    starts_at: NotRequired[str | None]
+
+    #: `pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+    #: `cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+    status: str
+
+    user_id: str
+
+
+class ActivationRuleRequest(TypedDict):
+    """How an eligible role is activated."""
+
+    #: The longest one activation may last, in minutes (1 to 1440).
+    max_minutes: int
+
+    #: `true`: an activation waits for another person's approval.
+    requires_approval: NotRequired[bool]
+
+
+class ActivationRuleResponse(TypedDict):
+    """How an eligible role is activated."""
+
+    #: The longest one activation may last, in minutes.
+    max_minutes: int
+
+    #: `true`: an activation waits until another person holding `auth.roles.manage` approves it
+    #: (`POST /api/v1/kernel/approvals/{id}/approve`).
+    requires_approval: bool
+
+    role_id: str
+
+    updated_at: str
+
+    updated_by: NotRequired[str | None]
+
+
 class ActivityItem(TypedDict):
     """One line of a record's activity: a note, or an event recorded about it."""
 
@@ -494,6 +574,10 @@ class ApiKeyResponse(TypedDict):
     #: their first 12 characters.
     prefix: str
 
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
+
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
     rotated_from: NotRequired[str | None]
@@ -547,7 +631,7 @@ class ApplyTagResult(TypedDict):
 
 
 class ApprovalRequest(TypedDict):
-    """A command an AI agent asked to run, waiting for a person."""
+    """A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person."""
 
     api_key_id: NotRequired[str | None]
 
@@ -561,11 +645,17 @@ class ApprovalRequest(TypedDict):
 
     id: str
 
+    #: What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
+    kind: NotRequired[str | None]
+
     #: Any of these permissions may approve it.
     permissions: list[str]
 
     #: Why it was rejected.
     reason: NotRequired[str | None]
+
+    #: The module's record the request is about (e.g. the id of the role activation), with `kind`.
+    reference: NotRequired[str | None]
 
     #: The user whose agent key asked.
     requested_by: str
@@ -573,7 +663,7 @@ class ApprovalRequest(TypedDict):
     #: `pending`, `approved`, `rejected`, `expired` or `used` (approved, then run).
     status: str
 
-    #: The command, e.g. `DELETE /api/v1/content/entries/0190…`.
+    #: The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.
     summary: str
 
     #: Where to look at it and decide.
@@ -584,7 +674,7 @@ class ApproveScimMemberRequest(TypedDict):
     """Approving a member of a SCIM group."""
 
     #: The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-    #: you vouch for it.
+    #: you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
     email: str
 
 
@@ -2150,12 +2240,14 @@ class CatalogCreateProduct(TypedDict):
     #: Language of `text`; becomes the default language of the product.
     locale: str
 
+    #: `true` when stock is tracked by lot (batch and expiry).
     lot_tracked: NotRequired[bool]
 
     #: The organization unit that owns the product; you need `catalog.products.write` there.
     #: Omit when you work in one unit only (or for the whole tenant).
     org_id: NotRequired[str | None]
 
+    #: `true` when each unit has its own serial number.
     serial_tracked: NotRequired[bool]
 
     #: Tax category code of the tax engine, e.g. `vat.standard` (`GET /api/v1/tax/categories`).
@@ -3886,7 +3978,8 @@ class CommentBan(TypedDict):
     #: When it ends; `null`: never.
     until: NotRequired[str | None]
 
-    #: User id, email address or `ip_fingerprint`.
+    #: User id, email address or `ip_fingerprint`. An email address is masked
+    #: (`a•••@example.com`) in lists without `comments.read_personal`.
     value: str
 
 
@@ -3911,7 +4004,8 @@ class CommentDeleted(TypedDict):
 class CommentDetail(TypedDict):
     """A comment with everything moderators see."""
 
-    #: Address given for reply mails (lower case).
+    #: Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+    #: `comments.read_personal`, except on your own comments.
     author_email: NotRequired[str | None]
 
     author_kind: CommentAuthorKind
@@ -6143,6 +6237,35 @@ class ComplianceWebsiteStatusRequest(TypedDict):
     status: str
 
 
+# Working hours in a time zone: the days and the time of day the roles take effect.
+ConditionsHours1 = TypedDict(
+    'ConditionsHours1',
+    {
+        #: Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).
+        'days': 'list[int]',
+        #: Start, `HH:MM`, inclusive.
+        'from': 'str',
+        #: IANA time zone the hours are in.
+        'time_zone': 'str',
+        #: End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+        #: not supported).
+        'to': 'str',
+    },
+)
+
+
+class Conditions(TypedDict):
+    """When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+    Banned permissions of the roles (`effect = deny`) always apply.
+    """
+
+    #: Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.
+    allowed_ips: NotRequired[list[str]]
+
+    #: Only during these working hours.
+    hours: NotRequired[ConditionsHours1 | None]
+
+
 class ConfirmBody(TypedDict):
     """The token of a confirmation link."""
 
@@ -6603,7 +6726,7 @@ class ConversationVoiceInfo(TypedDict):
     #: Calling from the browser or app works.
     browser_calls: bool
 
-    #: When the shop calls back (local time of the shop).
+    #: When the shop calls back (local time of the unit: its setting `organizations.timezone`).
     callback_hours: list[CallbackHoursRange]
 
     #: "Call me back" works.
@@ -6614,14 +6737,13 @@ class ConversationVoiceInfo(TypedDict):
 
     recording_notice: NotRequired[str | None]
 
-    utc_offset_minutes: NotRequired[int | None]
-
 
 class ConversationVoiceLine(TypedDict):
     """The phone line of a unit."""
 
     active: bool
 
+    #: Call-back hours, in the local time of the unit (its setting `organizations.timezone`).
     callback_hours: list[CallbackHoursRange]
 
     hotline: str
@@ -6633,8 +6755,6 @@ class ConversationVoiceLine(TypedDict):
     recording_enabled: bool
 
     updated_at: str
-
-    utc_offset_minutes: int
 
     #: Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
     #: new token was made — keep it, it is not shown again.
@@ -6653,6 +6773,19 @@ class CopyVariantRequest(TypedDict):
 
     #: The copy's schedule (see `ThemeVariantResponse.schedule`).
     schedule: dict[str, Any]
+
+
+class CreateApiKeyRequestRecordsItem(TypedDict):
+    """A record an API key is limited to."""
+
+    #: Id of the record.
+    id: str
+
+    #: Kind of the record, e.g. `notes.note`.
+    kind: str
+
+    #: One of the kind's relations, e.g. `viewer`.
+    relation: str
 
 
 class CreateApiKeyRequest(TypedDict):
@@ -6698,6 +6831,13 @@ class CreateApiKeyRequest(TypedDict):
 
     #: A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
     reauth_token: NotRequired[str | None]
+
+    #: Limit the key to these records, at most 100 (like a fine-grained token that picks
+    #: repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
+    #: the key then reaches only the records listed here, with the relation given — and never more
+    #: than you reach yourself. You must be able to share each record with that relation. Omit for a key
+    #: not limited to records. The records stay with the key when it is rotated.
+    records: NotRequired[list[CreateApiKeyRequestRecordsItem]]
 
     #: A code from your authenticator app, instead of the password (two-step sign-in must be
     #: on). Wrong codes count towards the same limit as at sign-in.
@@ -7073,7 +7213,7 @@ class CreateFormRequest(TypedDict):
     name: str
 
     #: Up to 20 addresses mailed for each new submission (the mails carry the answers).
-    #: Setting them also needs the permission `forms.read`.
+    #: Setting them also needs the permissions `forms.read` and `forms.read_personal`.
     notify_emails: NotRequired[list[str] | None]
 
     #: The organization unit (store, seller) that owns the form; you need `forms.manage` there.
@@ -7503,6 +7643,10 @@ class CreatedApiKeyResponse(TypedDict):
     #: their first 12 characters.
     prefix: str
 
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
+
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
     rotated_from: NotRequired[str | None]
@@ -7914,6 +8058,7 @@ class CustomerResponse(TypedDict):
     #: When the account was disabled; `null` while active.
     disabled_at: NotRequired[str | None]
 
+    #: Masked (`b•••@example.com`) without `auth.read_personal`.
     email: str
 
     #: When the email was confirmed; `null` while not verified.
@@ -7935,6 +8080,20 @@ class Data_AcceptedResponse(TypedDict):
 
     #: The result of accepting.
     data: AcceptedResponse
+
+
+class Data_ActivationResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: One activation of an eligible role.
+    data: ActivationResponse
+
+
+class Data_ActivationRuleResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: How an eligible role is activated.
+    data: ActivationRuleResponse
 
 
 class Data_AddedResponse(TypedDict):
@@ -8017,7 +8176,7 @@ class Data_ApplyTagResult(TypedDict):
 class Data_ApprovalRequest(TypedDict):
     """Envelope of a single result."""
 
-    #: A command an AI agent asked to run, waiting for a person.
+    #: A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.
     data: ApprovalRequest
 
 
@@ -10471,6 +10630,13 @@ class Data_SetupView(TypedDict):
     data: SetupView
 
 
+class Data_Share(TypedDict):
+    """Envelope of a single result."""
+
+    #: A share of a record.
+    data: Share
+
+
 class Data_SharedSectionResponse(TypedDict):
     """Envelope of a single result."""
 
@@ -11533,6 +11699,16 @@ class EmailDataResponse(TypedDict):
     submissions: list[SubmissionResponse]
 
 
+class EmergencyAccountResponse(TypedDict):
+    """An account marked as an emergency (break-glass) account."""
+
+    created_at: str
+
+    created_by: NotRequired[str | None]
+
+    user_id: str
+
+
 class EndedSessionsResponse(TypedDict):
     """How many sessions were ended."""
 
@@ -12389,6 +12565,63 @@ class GiftCardCodeRequest(TypedDict):
 
     #: The 16-character code; spaces and dashes are ignored. Sent in the body, never in the URL.
     code: str
+
+
+class GraphqlError(TypedDict):
+    """One error of a GraphQL response."""
+
+    #: `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
+    #: the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
+    extensions: NotRequired[dict[str, Any] | None]
+
+    #: Where in the query (line, column).
+    locations: NotRequired[list[GraphqlLocation]]
+
+    #: What went wrong and what to change, in the language of `Accept-Language` for REST errors.
+    message: str
+
+    #: Which field failed: names and list indexes from the root.
+    path: NotRequired[list[GraphqlPathSegment]]
+
+
+class GraphqlLocation(TypedDict):
+    """A position in a GraphQL document."""
+
+    column: int
+
+    line: int
+
+
+# One step of an error path: a field name (or alias), or an index in a list.
+GraphqlPathSegment: TypeAlias = 'str | int'
+
+
+class GraphqlRequest(TypedDict):
+    """A GraphQL request (GraphQL over HTTP, `application/json`)."""
+
+    #: Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored.
+    extensions: NotRequired[dict[str, Any] | None]
+
+    #: Which operation of `query` to run, when it holds several.
+    operationName: NotRequired[str | None]
+
+    #: The query or mutation document.
+    query: str
+
+    #: Values of the variables the operation declares.
+    variables: NotRequired[dict[str, Any] | None]
+
+
+class GraphqlResponse(TypedDict):
+    """A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
+    failed.
+    """
+
+    #: The selected fields; a field that failed is `null`. Absent when the request failed before running.
+    data: NotRequired[Any]
+
+    #: What failed.
+    errors: NotRequired[list[GraphqlError]]
 
 
 class GroupMemberResponse(TypedDict):
@@ -13496,7 +13729,10 @@ class InvoicesBuyer(TypedDict):
 
     email: NotRequired[str | None]
 
-    #: `consumer` or `business`.
+    #: `consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state
+    #: agency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax
+    #: code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT "not
+    #: declared, not paid" in Vietnam; mark a buyer so only when certain.
     kind: NotRequired[str]
 
     #: Up to 200 characters.
@@ -13735,7 +13971,7 @@ class InvoicesLine(TypedDict):
 
     quantity: str
 
-    #: VAT rate applied, e.g. `"8"`; `null` when not taxed.
+    #: VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
     rate_percent: NotRequired[str | None]
 
     tax: Money
@@ -13747,6 +13983,10 @@ class InvoicesLine(TypedDict):
     unit: NotRequired[str | None]
 
     unit_price: Money
+
+    #: `true`: VAT "not declared, not paid" on this line (Vietnam: raw farm products resold by an enterprise to an
+    #: enterprise buyer from 2026-01-01; "KKKNT" on the invoice). The tax is 0 and it is not "not subject to VAT".
+    vat_not_declared: NotRequired[bool]
 
 
 class InvoicesLineInput(TypedDict):
@@ -14012,11 +14252,14 @@ class InvoicesVatSummaryRow(TypedDict):
     net: Money
 
     #: VAT rate in percent as written on the lines, e.g. `"10"`; `null` for lines without a rate
-    #: (not subject to VAT).
+    #: (not subject to VAT, or not declared).
     rate_percent: NotRequired[str | None]
 
     #: VAT: increases minus decrease adjustments.
     tax: Money
+
+    #: `true`: lines with VAT "not declared, not paid" (raw farm products resold between enterprises in Vietnam).
+    vat_not_declared: bool
 
 
 class IssueGiftCardRequest(TypedDict):
@@ -15454,6 +15697,10 @@ class ManagedApiKeyResponse(TypedDict):
     #: their first 12 characters.
     prefix: str
 
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
+
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
     rotated_from: NotRequired[str | None]
@@ -15462,7 +15709,7 @@ class ManagedApiKeyResponse(TypedDict):
     #: 401 `auth.api_key_pending`).
     status: str
 
-    #: Email of that user; `null` like `user_name`.
+    #: Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.
     user_email: NotRequired[str | None]
 
     #: The user the key acts as.
@@ -15644,6 +15891,14 @@ class MemberCountResponse(TypedDict):
 class MembershipRequest(TypedDict):
     """The roles to give in one unit."""
 
+    conditions: NotRequired[Conditions | None]
+
+    #: Roles of `role_ids` the user is only eligible for: they take effect only while the user
+    #: activates them (`POST /api/v1/auth/me/role-activations`), with a reason, for a limited time
+    #: and, when the role says so, after another person approves. Each must have an activation
+    #: rule (`PUT /api/v1/auth/roles/{id}/activation`).
+    eligible_role_ids: NotRequired[list[str]]
+
     #: The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.
     org_id: str
 
@@ -15653,6 +15908,11 @@ class MembershipRequest(TypedDict):
 
 class MembershipResponse(TypedDict):
     """The roles a user has in one organization unit."""
+
+    conditions: NotRequired[Conditions | None]
+
+    #: Roles here the user is only eligible for: in effect only while activated.
+    eligible_role_ids: list[str]
 
     #: The unit; the root unit has the id of the tenant.
     org_id: str
@@ -16434,14 +16694,14 @@ class NewShippingCarrierAccount(TypedDict):
     #: encrypted; never returned.
     credentials: dict[str, str]
 
+    #: `production` (default) or `sandbox`: which carrier host the keys belong to.
+    environment: NotRequired[str | None]
+
     #: Your name for the account (1 to 200 characters).
     name: str
 
     #: Organization unit owning the account; defaults to where you work when that is one unit.
     org_id: NotRequired[str | None]
-
-    #: Test account of the carrier.
-    sandbox: NotRequired[bool]
 
     #: Settings that are not secret (pickup warehouse at the carrier…).
     settings: NotRequired[Any]
@@ -17772,8 +18032,7 @@ class OrdersCheckoutRequest(TypedDict):
 
     installment: NotRequired[OrdersInstallmentRequest | None]
 
-    #: Company details for a VAT invoice (tax code, name, address).
-    invoice_request: NotRequired[dict[str, Any] | None]
+    invoice_request: NotRequired[OrdersInvoiceRequest | None]
 
     note: NotRequired[str | None]
 
@@ -18092,6 +18351,13 @@ class OrdersInvoiceRequest(TypedDict):
     address: NotRequired[str | None]
 
     email: NotRequired[str | None]
+
+    #: `business` (default with a tax code: a household business, state agency or other buyer not known to be an
+    #: enterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit
+    #: tax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in
+    #: Vietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout
+    #: needs `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).
+    kind: NotRequired[str | None]
 
     #: Company name, required with `tax_code`.
     name: NotRequired[str | None]
@@ -19226,6 +19492,10 @@ class PageTemplateResponse(TypedDict):
 
 
 # One page of a list.
+Page_ActivationResponse: TypeAlias = 'Page[ActivationResponse]'
+
+
+# One page of a list.
 Page_ActivityItem: TypeAlias = 'Page[ActivityItem]'
 
 
@@ -19531,6 +19801,10 @@ Page_DelegationResponse: TypeAlias = 'Page[DelegationResponse]'
 
 # One page of a list.
 Page_DeliveryResponse: TypeAlias = 'Page[DeliveryResponse]'
+
+
+# One page of a list.
+Page_EmergencyAccountResponse: TypeAlias = 'Page[EmergencyAccountResponse]'
 
 
 # One page of a list.
@@ -20079,6 +20353,14 @@ Page_SessionResponse: TypeAlias = 'Page[SessionResponse]'
 
 # One page of a list.
 Page_SettingResponse: TypeAlias = 'Page[SettingResponse]'
+
+
+# One page of a list.
+Page_Share: TypeAlias = 'Page[Share]'
+
+
+# One page of a list.
+Page_ShareKindInfo: TypeAlias = 'Page[ShareKindInfo]'
 
 
 # One page of a list.
@@ -20724,6 +21006,7 @@ class PlanRequest(TypedDict):
     #: 0 to 3650; default 90.
     retention_days: NotRequired[int]
 
+    #: `true` to fill a new tenant on this plan with sample data.
     sample_data: NotRequired[bool]
 
     #: New tenants may choose this plan when they sign up by themselves (an active base plan;
@@ -23945,6 +24228,17 @@ class RejectRequest(TypedDict):
     reason: str
 
 
+class RelationInfo(TypedDict):
+    """A relation a share of this kind can carry."""
+
+    #: The relation's name.
+    name: str
+
+    #: The permissions it gives on the shared record. The person receiving the share must still hold each
+    #: permission somewhere (a share widens which records a permission reaches, it never adds a permission).
+    permissions: list[str]
+
+
 class Release(TypedDict):
     """The changes of one version."""
 
@@ -25119,7 +25413,8 @@ class SetConversationVoiceLineRequest(TypedDict):
 
     active: NotRequired[bool]
 
-    #: Call-back hours (default 08:00–20:00 every day).
+    #: Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+    #: `organizations.timezone`).
     callback_hours: NotRequired[list[CallbackHoursRange] | None]
 
     #: Public number of the shop; customers see it when called back.
@@ -25133,9 +25428,6 @@ class SetConversationVoiceLineRequest(TypedDict):
 
     #: Make a new webhook token (the old one stops working).
     rotate_token: NotRequired[bool]
-
-    #: Minutes from UTC of the hours (default 420, Vietnam).
-    utc_offset_minutes: NotRequired[int | None]
 
 
 class SetOrdersCartAttributionRequest(TypedDict):
@@ -25242,9 +25534,6 @@ class SetSupportPolicyRequest(TypedDict):
     #: count.
     resolve_minutes: dict[str, Any]
 
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
-
 
 class SetSupportTeamMemberRequest(TypedDict):
     """A member's setting."""
@@ -25336,6 +25625,70 @@ class SetupView(TypedDict):
 
 # How urgent a piece of work is.
 Severity: TypeAlias = 'Literal["blocking", "attention", "info"]'
+
+
+class Share(TypedDict):
+    """A share of a record."""
+
+    created_at: str
+
+    #: When the share ends; `null`: until revoked.
+    expires_at: NotRequired[str | None]
+
+    #: Who shared it.
+    granted_by: str
+
+    id: str
+
+    #: Id of the shared record.
+    object_id: str
+
+    #: Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).
+    object_kind: str
+
+    #: The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.
+    relation: str
+
+    #: Id of the user, role, organization unit or API key.
+    subject_id: str
+
+    #: `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.
+    subject_kind: str
+
+
+class ShareInput(TypedDict):
+    """What to share."""
+
+    #: When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject
+    #: and relation sets the new expiry.
+    expires_at: NotRequired[str | None]
+
+    #: Id of the record.
+    object_id: str
+
+    #: Kind of the record, from `GET /api/v1/kernel/shares/kinds`.
+    object_kind: str
+
+    #: One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record.
+    relation: str
+
+    #: Id of the user, role or organization unit.
+    subject_id: str
+
+    #: `user`, `role` or `org` (everyone whose membership is at that unit, not the units below it).
+    subject_kind: str
+
+
+class ShareKindInfo(TypedDict):
+    """A kind of record that can be shared."""
+
+    #: `<module>.<kind>`, e.g. `notes.note`.
+    kind: str
+
+    #: The permission needed on a record to list, grant and revoke its shares.
+    manage: str
+
+    relations: list[RelationInfo]
 
 
 class SharedSectionRequest(TypedDict):
@@ -25486,13 +25839,14 @@ class ShippingCarrierAccount(TypedDict):
 
     credential_fields: list[str]
 
+    #: `production` or `sandbox`.
+    environment: str
+
     id: str
 
     name: str
 
     org_id: str
-
-    sandbox: bool
 
     settings: Any
 
@@ -25511,9 +25865,10 @@ class ShippingCarrierAccountChanges(TypedDict):
 
     credentials: NotRequired[dict[str, str] | None]
 
-    name: NotRequired[str | None]
+    #: `production` or `sandbox`.
+    environment: NotRequired[str | None]
 
-    sandbox: NotRequired[bool | None]
+    name: NotRequired[str | None]
 
     settings: NotRequired[Any]
 
@@ -26796,10 +27151,12 @@ class SubmissionResponse(TypedDict):
 
     created_at: str
 
-    #: The answers, by field key.
+    #: The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+    #: with it, every read is recorded in the audit log (answers may hold sensitive data).
     data: dict[str, Any]
 
-    #: The sender's email address (lower case), when the form asks for one.
+    #: The sender's email address (lower case), when the form asks for one. Masked
+    #: (`a•••@example.com`) without `forms.read_personal`.
     email: NotRequired[str | None]
 
     form_id: str
@@ -26930,7 +27287,7 @@ class SubscriberResponse(TypedDict):
 
     created_at: str
 
-    #: In lower case.
+    #: In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.
     email: str
 
     id: str
@@ -27381,9 +27738,6 @@ class SupportPolicy(TypedDict):
     #: count.
     resolve_minutes: dict[str, Any]
 
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
-
 
 class SupportPolicyInForce(TypedDict):
     """The policy in force at a unit, and where it comes from."""
@@ -27425,14 +27779,15 @@ class SupportPolicyInForce(TypedDict):
     #: count.
     resolve_minutes: dict[str, Any]
 
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
-
     #: The unit whose own policy applies; empty: the defaults.
     defined_at: NotRequired[str | None]
 
     #: The unit asked about.
     org_id: str
+
+    #: Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+    #: are local to it; change it through the organization settings.
+    timezone: str
 
 
 # How urgent a ticket is.
@@ -27724,6 +28079,7 @@ class SuppressionResponse(TypedDict):
 
     created_at: str
 
+    #: Masked (`a•••@example.com`) without `newsletter.read_personal`.
     email: str
 
     id: str
@@ -27832,11 +28188,11 @@ class TargetRequest(TypedDict):
 TargetState: TypeAlias = 'Literal["public", "not_public", "missing", "unknown_kind"]'
 
 
-# Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack
-# depends on it yet, so today it changes neither the rates nor the invoice type. Known gap: from
-# 2026-01-01 Vietnam does not charge VAT on raw farm products resold between enterprises (Law
-# 149/2025/QH15); the pack has no category for that case yet.
-TaxBuyerKind: TypeAlias = 'Literal["consumer", "business"]'
+# Who buys. Recorded in the quote snapshot. A pack rule `vat.not_declared` may depend on it: in the bundled
+# `vn` pack, from 2026-01-01 raw farm products resold by an enterprise to an `enterprise` buyer carry VAT
+# "not declared, not paid" instead of 5% (Law 149/2025/QH15). Only a buyer marked `enterprise` gets that
+# treatment: a `business` buyer of unknown kind pays the full rate.
+TaxBuyerKind: TypeAlias = 'Literal["consumer", "business", "enterprise"]'
 
 
 class TaxCategoryResponse(TypedDict):
@@ -27861,6 +28217,11 @@ class TaxComponent(TypedDict):
 
     #: `true`: not subject to this tax (shown as such on the invoice, not as 0%).
     exempt: bool
+
+    #: `true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale
+    #: (Vietnam: raw farm products resold between enterprises from 2026-01-01; "KKKNT" on the invoice). The
+    #: amount is 0 and `rate_percent` is `"0"`; it is neither `exempt` nor a 0% rate.
+    not_declared: NotRequired[bool]
 
     #: Rate in percent as a decimal string, e.g. `"8"`; `"0"` for a per-unit or exempt tax.
     rate_percent: str
@@ -28108,6 +28469,9 @@ class TaxTotal(TypedDict):
     base: Money
 
     exempt: bool
+
+    #: Not declared, not paid (see [`TaxComponent::not_declared`]).
+    not_declared: NotRequired[bool]
 
     rate_percent: str
 
@@ -29344,7 +29708,7 @@ class UpdateFormRequest(TypedDict):
     name: NotRequired[str | None]
 
     #: The whole new list of addresses mailed for each new submission (the mails carry the
-    #: answers). Changing it also needs the permission `forms.read`.
+    #: answers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.
     notify_emails: NotRequired[list[str] | None]
 
     reply_to_field: NotRequired[str | None]
@@ -29674,7 +30038,8 @@ class UserResponse(TypedDict):
     #: cannot sign in or use its tokens.
     disabled_at: NotRequired[str | None]
 
-    #: Normalized email: lower case, no surrounding spaces. Unique.
+    #: Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+    #: masked (`a•••@example.com`) without `auth.read_personal`.
     email: str
 
     #: When the owner confirmed `email` through a verification mail; `null` while it

@@ -113,7 +113,8 @@ impl From<ExportView> for ExportResponse {
 
 /// Export the submissions of a form as CSV, in the background.
 ///
-/// Requires `forms.export`. The file is written by a background job, then
+/// Requires `forms.export` and `forms.read_personal` (the file carries every answer). The file is written by a
+/// background job, then
 /// `GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.
 /// One row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,
 /// `locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields
@@ -133,7 +134,7 @@ impl From<ExportView> for ExportResponse {
     responses(
         (status = 201, description = "Asked for; the job writes the file shortly.", body = Data<ExportResponse>, headers(("Location" = String, description = "Address of the export."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.export`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No form has this id; code `forms.not_found`.", body = Problem),
         (status = 409, description = "The form already has an export that is not finished; code `forms.export_in_progress` (its id is in the message; follow it with `GET /api/v1/forms/exports/{export_id}`).", body = Problem),
         (status = 422, description = "`status` or `ids` is invalid; see `errors`.", body = Problem),
@@ -169,8 +170,9 @@ pub(crate) async fn create_export(
 
 /// Get a CSV export made in the background.
 ///
-/// Requires `forms.export`. While `pending` or `running`, ask again in a few seconds. Once
-/// `ready`, `download_url` is a fresh link to the file each time you ask.
+/// Requires `forms.export` and `forms.read_personal`. While `pending` or `running`, ask again in a few seconds.
+/// Once `ready`, `download_url` is a fresh link to the file each time you ask; handing it out is recorded in the
+/// audit log.
 #[endpoint(
     get,
     path = "/exports/{export_id}",
@@ -180,7 +182,7 @@ pub(crate) async fn create_export(
     responses(
         (status = 200, description = "The export.", body = Data<ExportResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.export`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No export has this id, or it was deleted; code `forms.export_not_found`.", body = Problem),
     )
 )]

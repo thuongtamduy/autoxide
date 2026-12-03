@@ -62,9 +62,17 @@ An agent that works with one module only can connect to that module's own endpoi
 Limits:
 
 - Requests with an API key share its rate limit (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`).
-- Every write lands in the audit log under the key.
+- Every write lands in the audit log. Its entry carries `actor_api_key_id`, the id of the key (`GET /api/v1/auth/api-keys` lists the keys with their names).
 - AI results are suggestions and drafts that a person reviews; nothing an agent writes is published by itself.
 - Tool results have the same shape as REST: `{"data": …}`, or a page with `pagination`; errors carry the same `code`.
+- A tool the key may not use is hidden, and calling it answers `Unknown tool`, exactly like a tool that does not exist. Tools that always fail for an API key (`auth.create_api_key`, `auth.rotate_api_key`: they need a password session) are hidden from API keys too.
+- Changing a record that has a `version` (content, comments, banners, menus…): send the `version` exactly as the tool returned it; the same value without its quotes works too (`"1795…"` or `"\"1795…\""`). If the record changed since, the tool answers `precondition_failed`: read it again and pass the new `version`.
+- Filters with a value the server does not know (`catalog.list_products` `readiness`, `audit.list_entries` `module` or `subject`) are an error listing what is accepted, not an empty list.
+
+**Retrying a write safely.** Two mechanisms exist, and a tool uses one of them:
+
+- The tools that take a `reference` field (`catalog.add_prices`, `inventory.adjust_stock`, `inventory.create_receipt`, `inventory.create_transfer`, `invoices.create_draft`, `orders.refund_order`, `ledger.post_entry` and the other tools whose input lists `reference`) make the write once per reference: the same `reference` with the same content returns the first result; the same `reference` with different content is the error `reference_reused`. Choose a stable reference for the business fact (an order number, a supplier delivery note), not a random one per attempt.
+- Any other write is made safe to retry by the HTTP header `Idempotency-Key` on the `tools/call` request: the same key with the same call returns the first result (resend the identical request body, JSON-RPC `id` included: a client that numbers requests anew must reuse the `id` when it retries) (with the response header `Idempotent-Replayed: true`); the same key with a different call is a tool error with `code` `idempotency_key_reused` (`isError`), so send a new key for each distinct call.
 
 The tools of this version, by module (`docs/mcp-tools.json` has their full input schemas):
 
@@ -127,6 +135,7 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `catalog.import_status` | `catalog.import` | writes |
 | `catalog.list_categories` | `catalog.products.read` | read-only |
 | `catalog.list_collections` | `catalog.products.read` | read-only |
+| `catalog.list_price_lists` | `catalog.prices.read` | read-only |
 | `catalog.list_products` | `catalog.products.read` | read-only |
 | `catalog.resolve_price` | `catalog.prices.read` | read-only |
 | `catalog.save_collection` | `catalog.collections.manage` | writes |
@@ -506,7 +515,7 @@ Restart Claude Desktop; the tools appear under the tools icon of a new chat. (`m
 
 Start Cursor with `AUTOXIDE_AGENT_KEY=axk1_…` in its environment, then check Settings → MCP: `autoxide` should list its tools. For a narrower assistant, connect to one module only, e.g. `http://127.0.0.1:8080/mcp/inventory`.
 
-**3. Ask for real work.** A fresh installation has no products or stock yet: add some first (the API reference at `/api/docs` after setting `AUTOXIDE_HTTP_API_DOCS=true`, or your own front end). Then ask in plain words; the model picks the tools, and the client shows each call before or after it runs.
+**3. Ask for real work.** A fresh installation has no products, price lists or stock yet: add some first — there is no tool for customers, orders or creating the first price list; use REST (`POST /api/v1/catalog/price-lists`, then `catalog.list_price_lists` shows its `id` for `catalog.add_prices`) (the API reference at `/api/docs` after setting `AUTOXIDE_HTTP_API_DOCS=true`, or your own front end). Then ask in plain words; the model picks the tools, and the client shows each call before or after it runs.
 
 | You ask | Tools the agent calls | What you get |
 |---|---|---|
@@ -520,5 +529,5 @@ What keeps this safe:
 
 - The key decides: `tools/list` shows only the tools its permissions allow, and a tool can never do more than REST with the same permission. The assistant above can read and draft; it cannot change stock, refund an order or issue an invoice.
 - Orders come from checkout, not from tools: there is no tool that places an order for a customer. An agent prepares drafts (invoices, content, replies) that people confirm.
-- Writes are safe to retry (idempotency) and every write is in the audit log under the key's name (`/api/v1/audit`).
+- Writes are safe to retry (idempotency) and every write is in the audit log (`/api/v1/audit`), each entry carrying the id of the key (`actor_api_key_id`).
 - Remove the key when you are done: `DELETE /api/v1/auth/api-keys/{id}`.

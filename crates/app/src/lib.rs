@@ -131,6 +131,12 @@ enum Command {
     /// Connects to the database (modules build their services) but does not need migrations.
     McpManifest,
 
+    /// Print the GraphQL schema (SDL) projected from the OpenAPI document.
+    ///
+    /// The same schema is served at `/api/v1/graphql`; kept in `docs/schema.graphql`. Connects to
+    /// the database (modules build their services) but does not need migrations.
+    GraphqlSchema,
+
     /// Manage the placements: the databases that keep tenants' data (multi-tenant mode).
     ///
     /// `add` stores the connection URL encrypted; `check` compares each placement's migrations
@@ -214,11 +220,11 @@ enum Command {
 /// a binary of your own and add them:
 ///
 /// ```no_run
-/// # use autoxide_kernel::module::Module;
+/// # use autoxide_kernel::module::{Manifest, Module};
 /// # struct Bookmarks;
 /// # impl Module for Bookmarks {
-/// #     fn name(&self) -> &'static str {
-/// #         "bookmarks"
+/// #     fn manifest(&self) -> Manifest {
+/// #         Manifest::new("bookmarks", "Saved links.")
 /// #     }
 /// # }
 /// # fn module() -> impl Module {
@@ -327,6 +333,7 @@ fn dispatch(command: Command) -> ExitCode {
         Command::Modules(arguments) => commands::modules::run(&arguments),
         Command::Openapi => commands::openapi::run(),
         Command::McpManifest => commands::mcp_manifest::run(),
+        Command::GraphqlSchema => commands::graphql_schema::run(),
         Command::Placement(arguments) => commands::placement::run(&arguments),
         Command::Restore(arguments) => commands::backup::restore(&arguments),
         Command::Secrets(arguments) => commands::secrets::run(&arguments),

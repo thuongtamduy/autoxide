@@ -223,7 +223,7 @@ async fn job_api_va_lenh_cung_luc_va_luot_bo_do() {
                 write.execute_raw(autoxide_kernel::database::statement(backend, sql, [])).await.unwrap();
             }
         }
-        let placements = app.modules().placements(app.registry()).unwrap();
+        let placements = autoxide_kernel::host::tenancy::placements(app.modules(), app.registry()).unwrap();
         placements.check().await.unwrap();
 
         let (status, run) =
@@ -243,7 +243,7 @@ async fn job_api_va_lenh_cung_luc_va_luot_bo_do() {
             call(&app, Method::GET, &format!("/placements/migrations/{id}"), "ops", None).await;
         assert_eq!(done["data"]["status"], "done", "{done}");
         for check in placements.check().await.unwrap() {
-            assert_eq!(check.state, autoxide_kernel::tenancy::SchemaState::Ready, "{check:?}");
+            assert_eq!(check.state, autoxide_kernel::host::tenancy::SchemaState::Ready, "{check:?}");
         }
 
         // Lượt `running` của tiến trình đã chết: lượt mới vẫn được xếp, lượt cũ thành `failed`.

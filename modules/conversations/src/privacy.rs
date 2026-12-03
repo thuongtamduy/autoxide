@@ -78,6 +78,20 @@ impl EventHandler for DormantPrivacy {
     }
 }
 
+/// Khách sắp bị xoá vĩnh viễn: xoá bản ghi âm còn ở nhà cung cấp thoại (`voice/recordings.rs`), cả khi module bật lẫn
+/// tắt. Chỉ giữ bộ nối thoại, KHÔNG giữ service hay sổ database: hook nằm trong sổ database của kernel (qua `moves`),
+/// giữ lại sổ thì thành vòng `Arc` — sổ không bao giờ được giải phóng khi bỏ app (test `runtime_close`).
+pub(crate) struct ProviderCopies {
+    pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
+}
+
+#[autoxide_kernel::async_trait]
+impl autoxide_kernel::tenancy::BeforeTenantErased for ProviderCopies {
+    async fn before_erase(&self, tenant: &TenantContext) -> Result<(), Error> {
+        crate::voice::recordings::erase_provider_copies(&self.voice, tenant).await.map(|_| ())
+    }
+}
+
 /// Các cuộc trò chuyện của người `user_id` và tin người đó viết.
 async fn export(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
     let reader = tenant.db().read();

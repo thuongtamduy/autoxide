@@ -68,7 +68,7 @@ async fn dien_tap_khoi_phuc_khach_co_database_va_kho_file_rieng() {
             builder = builder.boxed_module(module);
         }
         let app = builder.build().await.unwrap();
-        let placements = app.modules().placements(app.registry()).unwrap();
+        let placements = autoxide_host::tenancy::placements(app.modules(), app.registry()).unwrap();
         let location = StorageLocation::Local { dir: own.display().to_string() };
         // `force`: khách `a` chưa có file nào, kho mới không phải giữ gì.
         placements.set_storage("a", Some(location), true).await.unwrap();

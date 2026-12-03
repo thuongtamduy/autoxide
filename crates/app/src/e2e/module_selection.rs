@@ -508,7 +508,8 @@ async fn catalog_co_du_lieu_ma_ban_moi_khong_chon_thi_bao_loi_va_khong_mat_du_li
 /// qua placement đó), qua đường thật của `serve` đọc cấu hình.
 #[tokio::test]
 async fn placement_khong_ket_noi_duoc_chan_khoi_dong_tru_khi_khai_bo_qua() {
-    use autoxide_kernel::tenancy::{NewPlacement, PlacementKind};
+    use autoxide_host::tenancy::NewPlacement;
+    use autoxide_kernel::tenancy::PlacementKind;
     TestDatabase::run(async |test| {
         let multi = [
             ("AUTOXIDE_TENANCY_MODE", "multi"),
@@ -527,7 +528,7 @@ async fn placement_khong_ket_noi_duoc_chan_khoi_dong_tru_khi_khai_bo_qua() {
         std::fs::create_dir_all(&folder).unwrap();
         let url = format!("sqlite://{}?mode=rwc", folder.join("eu-1.sqlite").display());
         let registry = first.modules.tenancy().unwrap();
-        let placements = first.modules.placements(&registry).unwrap();
+        let placements = autoxide_host::tenancy::placements(&first.modules, &registry).unwrap();
         let new = NewPlacement::new("eu-1", PlacementKind::Dedicated, url.parse().unwrap());
         placements.add(new).await.unwrap();
         first.close().await.unwrap();

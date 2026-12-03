@@ -47,6 +47,7 @@ pub(crate) struct ListBookingsInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CreateBookingInput {
+    /// Id of the bookable service.
     service_id: Uuid,
     /// Omitted: the first free staff member who gives the service.
     resource_id: Option<Uuid>,

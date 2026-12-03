@@ -246,8 +246,10 @@ pub(crate) struct CreateProductRequest {
     /// Warranty in months, 1 to 600; omitted: no warranty.
     pub warranty_months: Option<i32>,
     #[serde(default)]
+    /// `true` when stock is tracked by lot (batch and expiry).
     pub lot_tracked: bool,
     #[serde(default)]
+    /// `true` when each unit has its own serial number.
     pub serial_tracked: bool,
     /// Categories of the product; the first is the main one.
     #[serde(default)]

@@ -20,12 +20,17 @@ use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use serde_json::json;
 
+pub(crate) mod activation;
 mod admins;
+mod counts;
+pub(crate) mod emergency;
 mod grants;
 mod members;
+pub(crate) use members::MembershipWrite;
 mod principal;
 mod scim_grants;
 pub(crate) use admins::*;
+pub(crate) use counts::*;
 pub(crate) use grants::*;
 pub(crate) use members::*;
 pub(crate) use principal::*;
@@ -112,6 +117,10 @@ pub(crate) struct Membership {
     pub user_id: Uuid,
     pub org_id: Uuid,
     pub roles: Vec<Role>,
+    /// Điều kiện theo ngữ cảnh của các role ở nút này (bước 54 P5); `None`: không điều kiện.
+    pub conditions: Option<crate::role::conditions::Conditions>,
+    /// Role ở nút này chỉ "đủ điều kiện" (bước 54 P6): có hiệu lực khi người đó kích hoạt.
+    pub eligible_role_ids: Vec<Uuid>,
 }
 
 pub(crate) struct RoleService {
@@ -121,72 +130,6 @@ pub(crate) struct RoleService {
     translations: autoxide_kernel::i18n::Translations,
     /// Hạn mức số nhân sự theo gói (bước 35).
     entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
-}
-
-/// Hạn mức số nhân sự của một khách (bước 35): người khác nhau có ít nhất một role ở khách.
-pub(crate) const MEMBERS_LIMIT: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::count(
-        "auth.members",
-        "People who hold at least one role in the tenant (staff accounts with access).",
-    );
-
-/// Số lượt tối đa [`RoleService::settle_member`] đọc lại trạng thái thật trước khi để job đối soát làm tiếp.
-const SETTLE_ROUNDS: usize = 4;
-
-/// Mã giữ chỗ hạn mức của người dùng `user_id`.
-pub(crate) fn member_reference(user_id: Uuid) -> String {
-    format!("auth.member:{user_id}")
-}
-
-/// Người dùng `user_id` có giữ role nào ở khách `tenant` không.
-pub(crate) async fn has_membership(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
-    // Đọc qua kết nối GHI, không qua `read()`: kết quả quyết định giữ hay trả chỗ trong hạn mức số
-    // nhân sự ngay sau một lần ghi; kết nối đọc có thể là read replica trễ hơn bản chính — đọc ở đó
-    // thì vừa gán role xong vẫn thấy "chưa giữ" và trả chỗ (gói bị vượt hạn mức).
-    let transaction = tenant.db().begin_write().await?;
-    let found =
-        transaction.find::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exists().await?;
-    transaction.rollback().await?;
-    Ok(found)
-}
-
-/// Người dùng `user_id` có giữ một trong các role `roles` ở khách `tenant` không (ở nút nào cũng được).
-pub(crate) async fn holds_any_role(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    roles: &[Uuid],
-) -> Result<bool, Error> {
-    if roles.is_empty() {
-        return Ok(false);
-    }
-    tenant
-        .db()
-        .read()
-        .find::<UserRoleRow>()
-        .filter(UserRoleRow::USER_ID.eq(user_id))
-        .filter(UserRoleRow::ROLE_ID.is_in(roles.iter().copied()))
-        .exists()
-        .await
-}
-
-/// Bộ đếm thật cho job đối soát của `plans`: số người khác nhau giữ role ở khách.
-pub(crate) struct MemberCounter;
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for MemberCounter {
-    async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        let users: BTreeSet<Uuid> = tenant
-            .db()
-            .read()
-            .find::<UserRoleRow>()
-            .select((UserRoleRow::USER_ID,))
-            .all()
-            .await?
-            .into_iter()
-            .map(|(user_id,)| user_id)
-            .collect();
-        Ok(i64::try_from(users.len()).unwrap_or(i64::MAX))
-    }
 }
 
 impl RoleService {
@@ -469,6 +412,13 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(role_beyond_you(root_of(tenant.id()).as_uuid(), id));
         }
+        if let Some(authority) = authority
+            && crate::role::conditions::restricted_holder(&transaction, authority.user_id(), id)
+                .await?
+        {
+            transaction.rollback().await?;
+            return Err(crate::role::conditions::own_conditions());
+        }
         if let Some(authority) = authority {
             let mut rules = permissions_of(&transaction, [id]).await?;
             let held = rules.remove(&id).unwrap_or_default();
@@ -576,6 +526,9 @@ impl RoleService {
         // Luật ánh xạ nhóm SCIM trỏ tới role này và dấu "do SCIM cấp" của nó (bước 66): không có
         // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
         scim_grants::forget_role(&transaction, tenant, id).await?;
+        // Chia sẻ bản ghi cho role này (bước 54) đi cùng role.
+        let role = autoxide_kernel::access::ShareSubject::Role(id);
+        autoxide_kernel::access::Shares::forget_subject(&transaction, tenant, role).await?;
         let event = events::RoleDeleted { before: Some(before), after: None };
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;
@@ -732,44 +685,6 @@ impl RoleService {
 const ADMIN_DESCRIPTION: &str =
     "Every permission, including permissions added later. Built in: cannot be changed or deleted.";
 
-/// Gieo role `admin` (mọi permission) cho khách mới (bước 33, `contribute::<dyn TenantSeed>`). Chạy lại
-/// được: khách đã có role toàn quyền thì thôi; hai lần gieo cùng lúc thì index unique
-/// `(tenant_id, name)` giữ một dòng. Khách mặc định có sẵn role này từ migration (m0003, m0026).
-pub(crate) struct AdminRoleSeed;
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::tenancy::TenantSeed for AdminRoleSeed {
-    async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
-        let transaction = tenant.db().begin_write().await?;
-        let existing = transaction
-            .find::<RoleRow>()
-            .filter(RoleRow::ALL_PERMISSIONS.eq(true))
-            .exists()
-            .await?;
-        if existing {
-            transaction.rollback().await?;
-            return Ok(());
-        }
-        let now = now();
-        let row = RoleRow {
-            id: Uuid::now_v7(),
-            tenant_id: TenantKey::new(tenant.id()),
-            name: "admin".to_owned(),
-            description: ADMIN_DESCRIPTION.to_owned(),
-            all_permissions: true,
-            requires_mfa: false,
-            created_at: now,
-            updated_at: now,
-        };
-        transaction
-            .insert(row)
-            .on_conflict_do_nothing([RoleRow::TENANT_ID.key(), RoleRow::NAME.key()])
-            .exec()
-            .await?;
-        transaction.commit().await
-    }
-}
-
 /// Chủ thể (subject) của event về role `id`.
 fn role_subject(id: Uuid) -> Option<String> {
     Some(format!("auth.role:{id}"))
@@ -878,21 +793,6 @@ fn builtin_role() -> Error {
 
 fn now() -> Timestamp {
     Timestamp::now()
-}
-
-/// ID của role tên `name` của khách `tenant` (lệnh CLI nêu role bằng tên).
-pub(crate) async fn role_by_name(
-    tenant: &TenantContext,
-    name: &str,
-) -> Result<Option<Uuid>, Error> {
-    Ok(tenant
-        .db()
-        .read()
-        .find::<RoleRow>()
-        .filter(RoleRow::NAME.eq(name.trim().to_owned()))
-        .one()
-        .await?
-        .map(|row| row.id))
 }
 
 #[cfg(test)]

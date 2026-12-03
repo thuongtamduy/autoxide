@@ -37,10 +37,13 @@ pub(crate) struct RangeInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TopInput {
+    /// Id of the website to report on. Omit for all sites.
     site: Option<Uuid>,
     #[schema(value_type = Option<String>, format = Date)]
+    /// First day of the range (inclusive), `YYYY-MM-DD`. Defaults to the start of the default window.
     from: Option<Date>,
     #[schema(value_type = Option<String>, format = Date)]
+    /// Last day of the range (inclusive), `YYYY-MM-DD`. Defaults to today.
     to: Option<Date>,
     /// For objects only: just this kind, e.g. `catalog.product`.
     kind: Option<String>,
@@ -60,10 +63,13 @@ pub(crate) struct TopInput {
 pub(crate) struct FunnelInput {
     /// The funnel, e.g. `orders.checkout`; see `GET /api/v1/analytics/funnels`.
     key: String,
+    /// Id of the website to report on. Omit for all sites.
     site: Option<Uuid>,
     #[schema(value_type = Option<String>, format = Date)]
+    /// First day of the range (inclusive), `YYYY-MM-DD`. Defaults to the start of the default window.
     from: Option<Date>,
     #[schema(value_type = Option<String>, format = Date)]
+    /// Last day of the range (inclusive), `YYYY-MM-DD`. Defaults to today.
     to: Option<Date>,
 }
 

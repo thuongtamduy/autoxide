@@ -13,7 +13,6 @@ use autoxide_kernel::db::{
     Col, Cond, Executor, Handle, InTenant, Queries as _, Record, TenantKey, TenantTx, Text,
     is_unique_violation,
 };
-use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -400,39 +399,6 @@ impl ScimService {
             .collect();
         crate::role::require_grantable(connection, tenant, &creator, &held, &[]).await?;
         Ok(())
-    }
-
-    /// Quyền mà token SCIM của `caller` được dùng: quyền của người tạo token **lúc này** (không
-    /// phải lúc tạo token) — người tạo bị hạ quyền thì token hạ theo; bị khoá, bị xoá hay không còn
-    /// là nhân sự thì token không cấp, giữ hay gỡ được gì.
-    pub(super) async fn authority(
-        &self,
-        caller: &ScimCaller,
-    ) -> Result<autoxide_kernel::access::Principal, ScimError> {
-        Ok(self.authority_of(&caller.tenant, Some(caller.created_by)).await?)
-    }
-
-    /// Quyền của người `user_id` khi chịu trách nhiệm cho dữ liệu SCIM (tạo token, đưa người vào nhóm, tạo liên
-    /// kết): quyền **lúc này** khi còn hoạt động, là nhân sự và CÒN `auth.scim.manage`; còn lại — kể cả không biết
-    /// ai (`None`, dòng trước m0049) — không cấp, giữ hay gỡ được gì (`creator_status = missing_permission`).
-    pub(crate) async fn authority_of(
-        &self,
-        tenant: &TenantContext,
-        user_id: Option<Uuid>,
-    ) -> Result<autoxide_kernel::access::Principal, autoxide_kernel::error::Error> {
-        let nobody =
-            |id: Uuid| autoxide_kernel::access::Principal::new(id, []).in_tenant(tenant.id());
-        let Some(user_id) = user_id else { return Ok(nobody(Uuid::nil())) };
-        Ok(match self.roles.user_principal(tenant, user_id).await? {
-            Some((user, principal))
-                if user.is_active()
-                    && user.realm == Realm::Staff
-                    && principal.has(&crate::permissions::SCIM_MANAGE) =>
-            {
-                principal
-            }
-            _ => nobody(user_id),
-        })
     }
 
     /// Ghi `input` cho tài khoản `existing` (đã khoá dòng; `None`: tạo / nhận tài khoản) trong

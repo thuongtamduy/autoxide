@@ -115,10 +115,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `Migrator`): hạng nội bộ `autoxide_kernel::host::…` (feature `host`, chỉ host bật), binary dùng
             `autoxide_host::{backup, transfer, migration}`, gate `host-tier`; code giữ ở kernel vì phần đa khách gọi nó,
             `Migrator` ổn định vì module dùng, `builtin`/`module_catalog`/`user_flags` vốn `pub(crate)` (xem `DECISIONS.md`)
-      - [ ] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
+      - [x] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
             `MigrationReport`, `UpgradeRun`, `DatabaseRegistry` phần vận hành…) và `migration::MigrationLock`
             (`Placements` nhận nó): sang `autoxide_kernel::host` (binary qua `autoxide_host`) hay `unstable`; module
-            không dùng
+            không dùng — xong: `host::tenancy::…`, `host::migration::MigrationLock`, testkit chỉ chạm qua
+            `host_bridge.rs` riêng tư, gate `host-tier` quét cả testkit (kiểm độc lập: không lỗi nghiêm trọng, đã vá)
 
 ### G2 — Không để thư viện níu chân
 
@@ -127,8 +128,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 
 - [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
-      - [ ] Migration: `migration/manager.rs` (28), `migration/schema.rs` (50) — `SchemaManager` / bộ dựng bảng còn
-            là kiểu của sea-query; cần lớp migration riêng của kernel (`migration::{Plan, Table, …}` đã có cho module)
+      - [x] Migration `schema.rs` (03/12/2026, a4cd272e): bộ dựng cột trả `schema::Column` của kernel, schema sinh ra
+            không đổi (ảnh chụp hai database giữ nguyên)
+      - [ ] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
+            (create / alter / drop table, index) và lối dữ liệu trong migration qua handle `db`; ~277 file, chia theo
+            module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
       - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
@@ -156,7 +160,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       out`, lượt `Partial`): không phải khoá hay pool tự chặn mà Postgres hết chỗ (`too many clients`, sqlx thử lại tới
       hết 10 s). `upgrade` dựng tới ba chương trình (chính nó, sao lưu, `doctor`), pool placement của chúng không bao
       giờ đóng (vòng `Later` giữ sổ database sống) và pool cỡ máy chủ phình khi máy bận; đỉnh 35 → 17 kết nối:
-      `DatabaseRegistry::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
+      `host::tenancy::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
 - [x] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
       tự sao lưu mọi nơi đặt dữ liệu và kho file (hay từ chối nếu không có `--no-backup`), migrate database chính rồi mọi
       khách song song kèm báo cáo JSON tiếp tục được, chạy `doctor` kiểm lại, ghi kế hoạch quay về; `doctor` báo có bản mới;
@@ -264,11 +268,19 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
       `telemetry::trace_context_migration` ở mọi module)
-- [ ] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
+- [x] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
       định, schema sinh ra và kiểm khớp code trong gate như `openapi.json`); rồi kernel + một module mẫu (`notes`), rồi
-      các module còn lại theo cụm; test cả SQLite và Postgres
+      các module còn lại theo cụm; test cả SQLite và Postgres — xong (7c18881e): `POST /api/v1/graphql`, schema chiếu từ
+      OpenAPI nên mọi module có sẵn, field chạy handler REST (permission, khách, idempotency, rate limit từng field),
+      `Manifest::graphql` cho quan hệ, `docs/schema.graphql` qua `regen`; kiểm độc lập 4 vòng, không còn mục mở
+  - [ ] Lô ghi đồng bộ `/api/v1/kernel/sync/batch` (`sync_router`): không có timeout bên trong lớp idempotency → hết giờ
+        giữa chừng có thể chạy lệnh ghi hai lần khi gửi lại; dùng lại `field_deadline` của `http/graphql.rs` (lỗi có sẵn,
+        kiểm độc lập G7 nêu; chạm idempotency — kiểm độc lập)
+  - [ ] Tách `crates/kernel/src/http/mod.rs` (~899 dòng, >800) theo trách nhiệm
+  - [ ] Lỗi riêng của GraphQL (`graphql_invalid_query`, `too_deep`…) chưa qua lớp dịch (chỉ tiếng Anh)
+  - [ ] **(Sau 1.0)** Module khai quan hệ `Manifest::graphql` (bắt đầu từ `notes`); quan hệ `one` chỉ đọc trang đầu
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
@@ -308,9 +320,14 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
 - [x] Trước 1.0 (chủ dự án chốt 03/12: làm lại cơ chế, không sửa lời hứa): làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần — xong: `Setting::renamed_from`, cảnh báo ở `serve` / `config` / `doctor`, `.env.example` (3a2c1c61)
-- [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
+- [x] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
       (`shipping` dùng IANA, `support` / `conversations` dùng `utc_offset_minutes`, `bookings` dùng
-      `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment`
+      `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment` — GHN `environment` và
+      chốt `Find::page*` cho code mới đã xong (1c3652ad, kiểm độc lập migration + test backfill 4f78f1a4); múi giờ: một
+      cách = IANA từ `organizations.timezone` của nút, `support` / `conversations` đã chuyển (47102896). Ngoại lệ có chủ
+      đích: độ lệch cố định trong quy tắc pháp lý (`compliance` rules `vn`), `customers` / `notifications` (DECISIONS)
+- [ ] Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
+      exports,migration_runs,admin/*}, search/database): chuyển các bảng control-plane sang `Record` (cùng đợt G1)
 
 ### G11 — Ứng dụng tham chiếu
 
@@ -334,10 +351,18 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       5+5%), ngưỡng hộ kinh doanh 1 tỷ theo NĐ 141/2026 (từ 01/01/2026), máy tính tiền tới 30/6/2026 (NĐ 254/2026); kiểm
       độc lập 2 vòng; nhãn "Do AI rà" (2bc36058). Phần dùng `household.tax_free_revenue` (hoàn thuế, tờ khai) đi cùng
       LG-8 sau 1.0
-  - [ ] Rà `tax_date.time_zone`, `einvoice.cancel_after_submission` theo NĐ 254/2026 + TT 91/2026 (thay NĐ 123/2020, NĐ
-        70/2025 từ 01/7/2026), nhất là luật huỷ hoá đơn
-  - [ ] Đối chiếu nguyên văn NĐ 254 Đ6.1.d, NĐ 141, NĐ 68 (Đ8, 11, 12), tỉ lệ TNCN Luật 109/2025, phụ lục NĐ 117/2025
-        (nhóm "khác" trước 01/7/2026?) — hiện đọc qua bài tổng hợp
+  - [x] Rà `tax_date.time_zone`, `einvoice.cancel_after_submission` theo NĐ 254/2026 + TT 91/2026 (thay NĐ 123/2020, NĐ
+        70/2025 từ 01/7/2026), nhất là luật huỷ hoá đơn — xong (gói `vn` bản 6, 025bc23f): dòng mới từ 01/7/2026, giá trị
+        không đổi
+    - [x] TT 91 Đ10 (Công báo số 464): không có nghiệp vụ huỷ hoá đơn đã cấp mã → giữ `false`, có test (a52acb92)
+    - [x] NĐ 254 Đ9 khoản 5: chỉ áp người bán không có phần mềm lập tự động — core tự lập, không cần quy tắc (a52acb92)
+  - [x] Đối chiếu nguyên văn (bản Công báo / văn bản hợp nhất, do AI rà 03/12): NĐ 254 Đ6.1.d, NĐ 141, tỉ lệ TNCN Luật
+        109 Đ7.3, NĐ 117 Đ5.2 — gói `vn` bản 7: `other` / `digital_content` 01/7/2025–30/6/2026 khấu trừ mức cao nhất
+        5 + 2% (trước ra 0) (a52acb92)
+  - [ ] Giảm GTGT 2% (NQ 204/2025) hết 31/12/2026: tra lại trước 01/01/2027, gia hạn thì nhập gói mới
+  - [ ] `modules/catalog/data/vn/restrictions.json` còn dẫn Luật Đầu tư 61/2020 và NĐ cũ; câu chú thích `compliance`
+        rules `vn` bản 3 còn dẫn NĐ 52/2013 (hết hiệu lực 01/7/2026); rà `excise.beer`; đọc lại bản gốc NĐ 252/2026,
+        NĐ 68/2026, NQ 204/2025
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
 - [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
@@ -397,10 +422,15 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         trên binary + SQLite, sửa Idempotency-Key thiếu và bước `return_origins` / giao tay / mã SMS (cadba44f)
     - [ ] Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
           `return_origins` xong phải gọi `payment-link` để tạo lại thanh toán — xét đổi thành lỗi 4xx rõ ràng (đổi hợp đồng)
-  - [ ] UT-5: tool MCP đủ để agent làm việc nhiều bước: mô tả cho mọi tham số (gate kiểm), `catalog.list_price_lists`,
+  - [x] UT-5: tool MCP đủ để agent làm việc nhiều bước: mô tả cho mọi tham số (gate kiểm), `catalog.list_price_lists`,
         kiểm `tax_category`, giá trị lọc sai (`readiness`, `module`, `subject`) báo lỗi, `version` nhận cả hai dạng, thông
         báo `precondition_failed` riêng cho MCP, ẩn tool luôn lỗi với API key, cách idempotency của MCP ghi trong `mcp.md`,
         lỗi `Idempotency-Key` trùng thành lỗi tool, gom lỗi của `invoices.create_draft`, tên key trong audit
+        — xong (f42bfe87, kiểm độc lập đã sửa); tên key trong audit: sửa tài liệu (dòng audit mang `actor_api_key_id`)
+    - [ ] Fingerprint idempotency của `/mcp` băm cả `id` JSON-RPC (client đánh id mới mỗi lần thử nhận
+          `idempotency_key_reused`): chuẩn hoá `id` khi băm; lỗi đó qua MCP luôn tiếng Anh
+    - [ ] Test e2e: `tools/list` ẩn `create_api_key` với API key, idempotency trùng qua `/mcp`, `precondition_failed` MCP
+          en/vi; gate mô tả tham số kiểm cả trường lồng (`lines[]`, `prices[]`)
   - [x] UT-6: `payment_id` của checkout / `payment-link` dùng được ở API ledger; header `Idempotent-Replayed` cho checkout
         và huỷ đơn khách; `payment-link` gọi lại sau lần lỗi; cách gỡ khoản `needs_review` — thêm `ledger_payment_id`,
         header ở mọi thao tác vãng lai gửi lại, lần thử mới (`superseded`) và hoàn lượt cũ thu muộn qua đối tác, tài liệu
@@ -536,7 +566,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
         60 giây; sau khi lùi `u0001`, lần nâng cấp lại tin chuỗi `v1` lúc đó (sửa trong lúc chạy bản cũ không bị phát
         hiện — cố hữu); chưa có lệnh gỡ khi `migrate up` bị ngắt sau khi tạo khoá chuỗi; `down` của `u0001` và bước chép khi gộp kiểm cả chuỗi trong một transaction ghi (giữ khoá ghi lâu)
-- [ ] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026; căn
+- [x] Thuế GTGT nông sản thô bán giữa doanh nghiệp (Luật 149/2025/QH15, NĐ 359/2025/NĐ-CP, hiệu lực 01/01/2026; căn
       cứ và phạm vi ở `docs/DECISIONS.md` mục engine thuế) — hiện `buyer_kind` của `POST /tax/quote` chỉ ghi vào
       `snapshot`, người bán buôn nông sản thô cho doanh nghiệp đang không có nhóm thuế đúng. Thiết kế: (1) gói `vn` thêm
       nhóm `vat.farm_produce_trade` 5% từ 01/7/2025 và một `rule` có ngày hiệu lực từ 01/01/2026 (nhóm áp dụng, chế độ
@@ -549,6 +579,15 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đơn; (4) thành phần thuế có trạng thái thứ ba "không kê khai, tính nộp" (thuế 0, khác `exempt` và 0%) đi qua
       `TaxComponent`, tổng theo thuế suất, ảnh chụp dòng `invoices`, bộ nối SePay eInvoice; (5) test SQLite + Postgres
       hai phía 01/01/2026. Chạm thuế, chứng từ: kiểm độc lập; ký hiệu hoá đơn cần người có chuyên môn xác nhận trước
+  - Xong (025bc23f, gói `vn` bản 6): `vat.farm_produce_trade`, quy tắc `vat.not_declared` từ 01/01/2026, trạng thái
+    `not_declared` (KKKNT) qua engine / orders / invoices / SePay, `invoice_request.kind = enterprise`, cài đặt
+    `orders.enterprise_buyers` mặc định tắt; kiểm độc lập 2 vòng đã sửa, vòng 3 trên phần sửa đang chạy
+  - [ ] Ký hiệu KKKNT cho nông sản theo Luật 149 là suy luận; danh mục thuế suất hiện hành chưa đọc — cần người có chuyên
+        môn xác nhận
+  - [ ] Hồ sơ thuế chưa có loại pháp nhân người bán: đơn vị sự nghiệp khấu trừ chọn nhầm `vat.farm_produce_trade` sẽ
+        không kê khai sai; POS chưa nhận người mua doanh nghiệp
+  - [ ] Tách `orders` checkout.rs (1000 dòng), carts.rs (869), `invoices` issue.rs (1129); gộp `valid_tax_code` riêng
+        của `tax/service.rs` vào hàm chung
 - [ ] **(Sau 1.0, 03/12)** Hoá đơn thương mại điện tử cho người xuất khẩu đủ điều kiện chuyển dữ liệu điện tử (NĐ 123/2020 Điều 8 khoản 2a
       thêm bởi NĐ 70/2025, hiệu lực 01/6/2025): engine luôn khuyên hoá đơn GTGT cho người bán `vat_credit`, kể cả dòng
       `vat.zero` — cần đối chiếu là bắt buộc hay tuỳ chọn rồi mới thêm loại hoá đơn
@@ -584,10 +623,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
-- [ ] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
+- [x] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
       thân nhận được có `"sandbox": true` và chữ ký đúng, khách thật `false`, cả hai database — test hiện tại dựng ngữ
       cảnh sandbox bằng tay (kiểm độc lập mục webhook của G17 đã đọc đường thật, không thấy lỗi); thêm test qua `Sender`
       cho dòng giao cũ thiếu `sandbox` (hiện chỉ test hàm `with_sandbox_flag`)
+      — xong 03/12/2026 (ee765d8a): `crates/app/src/e2e/sandbox_webhooks.rs` (khách thật / sandbox / URL chưa cho phép) và `dong_giao_cu_thieu_sandbox_duoc_them_co_qua_sender`; không lộ lỗi
 - [x] CodeQL: soát cảnh báo còn mở trên `main` — chủ dự án cho xem ngày 02/12/2026: không còn cảnh báo CodeQL nào (167
       đã đóng); còn 3 cảnh báo của OpenSSF Scorecard, không phải lỗi code: `Maintained` (repo mới hơn 90 ngày),
       `Vulnerabilities` (ba RUSTSEC đã chấp nhận có lý do trong `deny.toml`, chỉ đi qua `webauthn_rp`),
@@ -622,7 +662,11 @@ thật (P7).
 hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả bảng của module
         tắt; `files` tắt vẫn mở kho từ cấu hình để xoá nội dung file, `conversations` tắt xoá ghi âm qua kho và bộ nối
         thoại đang bật
-    - [ ] Module tắt: dọn dữ liệu theo thời hạn lưu (job của module chưa chạy khi tắt)
+    - [x] Module tắt: dọn dữ liệu theo thời hạn lưu (2e044e10): `DormantContext::retention_job`, worker chỉ nhận đúng kind
+          đó ở database có bảng; mới đăng ký cho `forms`
+    - [ ] Đăng ký `retention_job` cho các module còn lại có hạn lưu (`conversations` ghi âm, …)
+    - [ ] Rút hàng đợi khi tách / gộp / dời đếm cả job cũ của module tắt (cố ý nằm chờ) → khách còn job như
+          `forms.export` luôn hết giờ ở bước rút: lọc kind hay cho job đi theo khách
     - [ ] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt
     - [ ] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (hiện từ chối khi còn dữ liệu)
     - [x] `conversations` đang bật mà bộ nối nhà cung cấp thoại tắt: `erase_recording` bỏ qua xoá ở nhà cung cấp nhưng
@@ -631,13 +675,17 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
           (và khách lỗi) rồi báo lỗi để thử lại; xoá tài khoản không trả lỗi cho event (lỗi chặn mọi module nhận sau)
           mà xoá bản sao trong nơi lưu, giữ `provider_recording_id`, đưa hạn lưu về bây giờ cho job dọn
 
-    - [ ] Xoá khách (`crates/kernel/src/data/tenancy/erasure.rs`) xoá dòng `conversations_calls` và file trong kho mà
+    - [x] (2e044e10: hook `BeforeTenantErased`, `conversations` xoá bản ghi ở nhà cung cấp trước, thiếu bộ nối → 503) Xoá khách (`crates/kernel/src/data/tenancy/erasure.rs`) xoá dòng `conversations_calls` và file trong kho mà
           không xoá bản ghi âm còn ở nhà cung cấp thoại (`provider_recording_id`): module chưa có hook chạy trước khi
           xoá khách. Khoảng hở có từ trước, không do thay đổi gần đây.
-    - [ ] `forms` tắt: job dọn file CSV xuất theo `expires_at` không chạy (cần xác minh; thuộc mục dọn theo thời hạn lưu)
-    - [ ] Kế hoạch tách / gộp (dry run) đếm cả dòng của module tắt chỉ có bảng ở nguồn (dời đã đếm)
-    - [ ] Test chiều ngược cho tách / gộp, test lệch phiên bản migration của module tắt giữa hai database
-    - [ ] Test dry run dời khách không tạo bảng ở đích
+    - [x] `forms` tắt: job dọn file CSV xuất theo `expires_at` không chạy (cần xác minh; thuộc mục dọn theo thời hạn lưu)
+    - [x] Kế hoạch tách / gộp (dry run) đếm cả dòng của module tắt chỉ có bảng ở nguồn (dời đã đếm)
+    - [x] Test chiều ngược cho tách / gộp, test lệch phiên bản migration của module tắt giữa hai database
+    - [x] Test dry run dời khách không tạo bảng ở đích (2e044e10; kèm sửa `relocate::set_state` gán `error` hai lần làm
+          Postgres không ghi được `failed`)
+    - [ ] Rủi ro thấp (P9): kho riêng của placement chưa dùng cho dọn CSV khi tắt; bia mộ xoá khách chưa cập nhật có điều
+          kiện `status = suspended`; chưa test hook của module đang bật qua luồng xoá của kernel; `fetch_recording`
+          đang chạy có thể ghi file sau khi xoá khách
   - [x] Mẫu câu OTP khách tự sửa cho khớp template đã đăng ký với nhà mạng (đang viết cứng ở `compliance`, `orders`,
         `bookings`): cấu hình theo khách nhóm `sms_template`, kiểm `{code}` đúng một lần
   - [x] 139 endpoint GET trả `Data<Vec<T>>` không phân trang: endpoint mới trả `Page<T>`, khai deprecation cho cái cũ —
@@ -681,9 +729,10 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         duyệt hiểu) — không tìm ra lỗi
 
 - [ ] P16 — Nợ còn mở sau khi trả nợ bảo mật mức thấp của rà soát 2026-11 (#505, #508, #512):
-  - [ ] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
-        Đã bổ sung: `automations.run_failed`, `compliance.website_*`. Còn lại: mọi event có dữ liệu theo đơn vị
-        trừ hai mục trên
+  - [x] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
+        Xong (32598bc6): `EventInfo::about_unit()` / `about_tenant()`, Outbox từ chối event theo đơn vị thiếu `org_id`,
+        test chặn event chưa phân loại; mọi module đã thêm `org_id`; kiểm độc lập 2 lượt đã sửa
+    - [ ] Test của module dựng `Outbox::standalone` không kiểm `org_id` (chỉ qua `TestApp` / `StartContext`)
   - [x] L-11: `return_url` của xác minh danh tính (`compliance`, `POST /api/v1/compliance/kyc`) chưa qua danh sách
         địa chỉ hợp lệ như thanh toán (P-5) — phát hiện khi sửa P-5, để cho lượt rà soát luồng xác minh danh tính.
         Xong: kiểm chung ở kernel (`tenancy::check_return_url`), cấu hình `compliance.kyc.return_origins`
@@ -761,7 +810,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         evaluate.rs, `redemption.rs` `.sum()` không kiểm tràn); sandbox nhận `role_id` không có vẫn 201; giỏ lệch tiền tệ
         trả trước chỉ log warn mỗi lần xem (cần metric / giới hạn tần suất); index `inventory_supplier_returns`
         (tenant_id, supplier_id)
-  - [ ] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
+  - [x] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` — xong (32598bc6), cả trả hàng NCC (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
         của nhà cung cấp)
   - [ ] Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
         khách nhưng mở / sửa / xoá theo ID bị 404 / 403 — cần lệnh báo cáo và dọn (gắn về nút gốc hay nút đúng).
@@ -840,16 +889,41 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Cache quyền theo phiên bản quyền của khách (P11): chỉ làm khi benchmark bước 39 cho thấy câu nạp quyền
       đáng kể
-- [ ] API key chọn bản ghi cụ thể (qua `kernel_shares` với `subject_kind = api_key`): làm cùng mục chia sẻ bản ghi
-- [ ] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
-      trên gán role — đã có: xác nhận lại cho việc nhạy cảm
-- [ ] Chia sẻ bản ghi có hạn cho người, nhóm, nút, key (module khai quan hệ `viewer` / `editor`…), không
-      trao quyền mình không có
-- [ ] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
+- [x] API key chọn bản ghi cụ thể (qua `kernel_shares` với `subject_kind = api_key`): làm cùng mục chia sẻ bản ghi —
+      xong (1ef72197): `records` lúc tạo key, key chỉ-bản-ghi bị rào ở mọi đường không xét chia sẻ
+- [x] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
+      trên gán role — xong (eb16746b): `acr`, `auth.step_up` = `multi_factor`, `auth.step_up_permissions`, `conditions`
+      trên membership kiểm mỗi request (kể cả API key, OAuth, SCIM, uỷ quyền); kiểm độc lập 3 vòng, đã sửa hết (a79610cf)
+  - [ ] Rủi ro còn lại của điều kiện membership: quyền vào hỗ trợ không theo điều kiện; WebSocket hub không lọc lại topic
+        khi điều kiện hết thoả giữa chừng; dời khách có thể để nút có điều kiện lẫn nhau; múi giờ khung giờ nhập trên điều
+        kiện, không đọc từ nút; đường không có request (job, `principal_of`, người mời, owner SCIM) coi điều kiện là thoả;
+        API key có `kernel.settings.manage` đổi được `auth.step_up` (đúng đặc tả: key không step-up)
+- [x] Chia sẻ bản ghi có hạn cho người, nhóm, nút, key (module khai quan hệ `viewer` / `editor`…), không
+      trao quyền mình không có — xong (1ef72197): `kernel_shares`, `StartContext::shareable`, `Principal::check_on` /
+      `scope_on`, REST `/kernel/shares` + tool MCP (agent cần duyệt), `notes` là module mẫu; kiểm độc lập 2 lần đã sửa
+  - [ ] Rủi ro còn lại: sync ngoại tuyến không xét chia sẻ (đóng, không lộ); module tự lọc bằng `Principal::grants()` phải
+        tự xét `has_record_fence`; chưa đo câu con OR trên SQLite; `ShareTarget` đọc `read()` (replica trễ → 404); xoá nút
+        không dọn chia sẻ cho nút; chưa có endpoint liệt kê bản ghi của một key
+- [x] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
       thiếu `<module>.read_personal`, đọc dữ liệu nhạy cảm có audit (Luật 91/2025) — áp cho `auth`,
       `comments`, `forms`, `newsletter`
+  — xong 03/12/2026 (bcfe0f7b4): `autoxide_kernel::privacy` (`DataClass`, che email / điện thoại / chữ, event
+  `kernel.sensitive_data_read`), `x-data-class` trong OpenAPI, che ở service (REST = MCP), lọc / sắp theo trường phân
+  loại đòi cùng quyền; kiểm độc lập 2 lần (2 critical + 5 important đã sửa)
+  - [ ] Rủi ro còn lại: chưa che tên hiển thị (có chỗ tên = email: lời mời, OIDC), email trong lời mời, `attributes`
+        người đăng ký, `page_url` / `referrer` / `consent` của bài gửi, payload event / webhook / thông báo; ETag giống
+        nhau cho bản che / không che; `read_personal` không theo nút; audit mở `begin_write` mỗi lần đọc (chưa đo trên
+        SQLite); phiên cần step-up bị che lặng lẽ; `mask_phone` trùng hàm riêng của `orders`
 - [ ] Nâng quyền đúng lúc (role đủ điều kiện, kích hoạt có lý do, hạn, duyệt); tài khoản khẩn cấp; lệnh hai
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
+  - [x] Nâng quyền đúng lúc + tài khoản khẩn cấp (03/12/2026, 35be12c72): membership `eligible`, luật kích hoạt theo
+        role, `/me/role-activations`, duyệt qua yêu cầu duyệt của kernel (`unstable::approvals::raise`), job hết hạn,
+        `PUT /users/{id}/emergency` + event đăng nhập; kiểm độc lập 2 vòng đã sửa (vòng 3 đang chạy)
+  - [ ] Lệnh hai người và cặp quyền xung đột qua `Manifest`, ngưỡng là dữ liệu (2b)
+  - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
+        luật không kết thúc lần kích hoạt đang chạy; `GET /role-activations` chỉ cần `auth.users.read` ở bất kỳ nút;
+        huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
+        người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
 - [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong

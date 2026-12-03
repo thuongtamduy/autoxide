@@ -3,7 +3,9 @@
 //! - mỗi tool có `title` (tên ngắn cho giao diện), `output_schema` là object, và gợi ý `idempotent` / `open_world`
 //!   (kernel luôn sinh; thiếu nghĩa là manifest cũ hay sinh tay — chạy `cargo xtask regen`);
 //! - kết quả có kiểu: `data` của kết quả không phải JSON tự do (`{}`, sinh ra khi tool trả `serde_json::json!`) —
-//!   agent và client đọc `outputSchema` để biết nhận được gì. Tool cũ chưa sửa ghi ở [`ALLOW_FILE`], chỉ giảm.
+//!   agent và client đọc `outputSchema` để biết nhận được gì. Tool cũ chưa sửa ghi ở [`ALLOW_FILE`], chỉ giảm;
+//! - mô tả cho mọi tham số: mỗi thuộc tính của `input_schema` có `description` không rỗng (agent chỉ đọc schema để biết
+//!   điền gì; trường thiếu `///` trên kiểu đầu vào là thiếu mô tả).
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -50,6 +52,23 @@ fn check_manifest(manifest: &Value, allowed: &BTreeSet<String>) -> Report {
         for hint in ["idempotent", "open_world"] {
             if !tool.pointer(&format!("/annotations/{hint}")).is_some_and(Value::is_boolean) {
                 problem(format!("the tool has no `{hint}` hint"));
+            }
+        }
+        let properties = tool
+            .pointer("/input_schema/properties")
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten();
+        for (parameter, schema) in properties {
+            let described = schema
+                .get("description")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty());
+            if !described {
+                problem(format!(
+                    "the parameter `{parameter}` has no description; add a `///` line on the field of the \
+                     input type"
+                ));
             }
         }
         let Some(output) = tool.get("output_schema").filter(|output| output.is_object()) else {
@@ -114,6 +133,7 @@ mod tests {
             "name": "notes.delete",
             "title": "Delete",
             "annotations": {"idempotent": true, "open_world": false},
+            "input_schema": {"type": "object", "properties": {"id": {"description": "Id."}}},
             "output_schema": {"type": "object", "properties": {"data": data}, "required": ["data"]},
         })
     }
@@ -128,6 +148,13 @@ mod tests {
         let typed = tool(json!({"type": "object", "properties": {"deleted": {"type": "string"}}}));
         let report = rules(vec![typed], &[]);
         assert!(report.violations.is_empty() && report.warnings.is_empty());
+    }
+
+    #[test]
+    fn tham_so_thieu_mo_ta_bi_chan() {
+        let mut bare = tool(json!({"type": "string"}));
+        bare["input_schema"]["properties"]["note"] = json!({"type": "string"});
+        assert_eq!(rules(vec![bare], &[]).violations.len(), 1);
     }
 
     #[test]

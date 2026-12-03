@@ -19,7 +19,8 @@ pub(crate) struct Change {
 macro_rules! events {
     ($( $info:ident, $kind:ident, $name:literal, $description:literal; )*) => {
         $(
-            pub(crate) const $info: EventInfo = EventInfo::new($name, $description);
+            // Event nào cũng về một đơn vị: bản ghi mang `org_id`, hay thuộc nguồn lực (lịch, ngày nghỉ) mang nó.
+            pub(crate) const $info: EventInfo = EventInfo::new($name, $description).about_unit();
 
             #[derive(Debug, Serialize)]
             #[serde(transparent)]
