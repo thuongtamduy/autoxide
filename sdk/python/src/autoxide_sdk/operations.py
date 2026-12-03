@@ -11683,7 +11683,7 @@ class Operations:
     ) -> FormResponse:
         """`POST /api/v1/forms`: Create a form.
 
-        Requires `forms.manage`, and also `forms.read` when `notify_emails` is not empty (the
+        Requires `forms.manage`, and also `forms.read` and `forms.read_personal` when `notify_emails` is not empty (the
         notification mails carry the answers). Every problem of the definition is reported at once
         in `errors` (paths like `fields[2].options`). The form takes submissions at once unless
         `status` is `closed`. Retry safely with an `Idempotency-Key` header.
@@ -11951,7 +11951,7 @@ class Operations:
     ) -> FormResponse:
         """`PATCH /api/v1/forms/{id}`: Change a form.
 
-        Requires `forms.manage`, and also `forms.read` to change `notify_emails` (the notification
+        Requires `forms.manage`, and also `forms.read` and `forms.read_personal` to change `notify_emails` (the notification
         mails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;
         a change makes a new `version` (old submissions keep their own labels). Close a form with
         `{"status": "closed"}`.

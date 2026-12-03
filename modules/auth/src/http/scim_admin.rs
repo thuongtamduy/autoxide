@@ -327,7 +327,7 @@ impl From<(Uuid, Error)> for ScimSyncFailure {
 #[serde(deny_unknown_fields)]
 pub(crate) struct ApproveScimMemberRequest {
     /// The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-    /// you vouch for it.
+    /// you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
     #[validate(length(min = 1, max = 320))]
     email: String,
 }

@@ -611,6 +611,9 @@ impl ScimService {
         user_id: Uuid,
         email: &str,
     ) -> Result<super::group_sync::SyncReport, autoxide_kernel::error::Error> {
+        // Người duyệt bảo lãnh đúng email của tài khoản: phải xem được email đầy đủ (bước 54 P8), không thì 409 / 200
+        // thành cách dò email.
+        principal.require(&crate::permissions::READ_PERSONAL)?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng nhóm như khi ghi thành viên hay luật: mọi lần đổi của một nhóm nối đuôi nhau.
         let found = transaction

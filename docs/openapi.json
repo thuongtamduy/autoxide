@@ -1325,7 +1325,7 @@
         "description": "Approving a member of a SCIM group.",
         "properties": {
           "email": {
-            "description": "The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):\nyou vouch for it.",
+            "description": "The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):\nyou vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -16609,7 +16609,7 @@
             "x-autoxide-untrusted": true
           },
           "notify_emails": {
-            "description": "Up to 20 addresses mailed for each new submission (the mails carry the answers).\nSetting them also needs the permission `forms.read`.",
+            "description": "Up to 20 addresses mailed for each new submission (the mails carry the answers).\nSetting them also needs the permissions `forms.read` and `forms.read_personal`.",
             "items": {
               "type": "string",
               "x-autoxide-untrusted": true
@@ -18259,9 +18259,11 @@
             ]
           },
           "email": {
+            "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
             "example": "buyer@example.com",
             "type": "string",
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "email_verified_at": {
             "description": "When the email was confirmed; `null` while not verified.",
@@ -27356,9 +27358,11 @@
                 ]
               },
               "email": {
+                "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
                 "example": "buyer@example.com",
                 "type": "string",
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the email was confirmed; `null` while not verified.",
@@ -56756,13 +56760,14 @@
           {
             "properties": {
               "user_email": {
-                "description": "Email of that user; `null` like `user_name`.",
+                "description": "Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.",
                 "example": "ada@example.com",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "user_id": {
                 "description": "The user the key acts as.",
@@ -72267,9 +72272,11 @@
                   ]
                 },
                 "email": {
+                  "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
                   "example": "buyer@example.com",
                   "type": "string",
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "email_verified_at": {
                   "description": "When the email was confirmed; `null` while not verified.",
@@ -77059,13 +77066,14 @@
                 {
                   "properties": {
                     "user_email": {
-                      "description": "Email of that user; `null` like `user_name`.",
+                      "description": "Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.",
                       "example": "ada@example.com",
                       "type": [
                         "string",
                         "null"
                       ],
-                      "x-autoxide-untrusted": true
+                      "x-autoxide-untrusted": true,
+                      "x-data-class": "personal"
                     },
                     "user_id": {
                       "description": "The user the key acts as.",
@@ -109099,7 +109107,7 @@
             "x-autoxide-untrusted": true
           },
           "notify_emails": {
-            "description": "The whole new list of addresses mailed for each new submission (the mails carry the\nanswers). Changing it also needs the permission `forms.read`.",
+            "description": "The whole new list of addresses mailed for each new submission (the mails carry the\nanswers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.",
             "items": {
               "type": "string",
               "x-autoxide-untrusted": true
@@ -192702,7 +192710,7 @@
         ]
       },
       "post": {
-        "description": "Requires `forms.manage`, and also `forms.read` when `notify_emails` is not empty (the\nnotification mails carry the answers). Every problem of the definition is reported at once\nin `errors` (paths like `fields[2].options`). The form takes submissions at once unless\n`status` is `closed`. Retry safely with an `Idempotency-Key` header.",
+        "description": "Requires `forms.manage`, and also `forms.read` and `forms.read_personal` when `notify_emails` is not empty (the\nnotification mails carry the answers). Every problem of the definition is reported at once\nin `errors` (paths like `fields[2].options`). The form takes submissions at once unless\n`status` is `closed`. Retry safely with an `Idempotency-Key` header.",
         "operationId": "forms_create_form",
         "parameters": [
           {
@@ -194104,7 +194112,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `forms.manage`, and also `forms.read` to change `notify_emails` (the notification\nmails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;\na change makes a new `version` (old submissions keep their own labels). Close a form with\n`{\"status\": \"closed\"}`.",
+        "description": "Requires `forms.manage`, and also `forms.read` and `forms.read_personal` to change `notify_emails` (the notification\nmails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;\na change makes a new `version` (old submissions keep their own labels). Close a form with\n`{\"status\": \"closed\"}`.",
         "operationId": "forms_update_form",
         "parameters": [
           {

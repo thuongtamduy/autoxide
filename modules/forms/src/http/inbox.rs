@@ -32,7 +32,8 @@ pub(crate) struct AnswerResponse {
     pub label: Localized,
     /// A string; a number for `number`; an array of values for `checkbox`; `true` for
     /// `consent`.
-    #[schema(schema_with = answer_value)]
+    /// `•••` without `forms.read_personal`.
+    #[schema(schema_with = answer_value, extensions(("x-data-class" = json!("sensitive"))))]
     pub value: Value,
     /// For `select`, `radio` and `checkbox`: the chosen options with their labels in the form
     /// version the submission was sent with (in the order of `value`). A value no longer among

@@ -222,7 +222,8 @@ async fn hai_yeu_cau_dong_thoi_chi_mot_ben_duoc() {
         FormsService::run_export(&service, &tenant, running.row.id, &[]).await.unwrap();
         service.request_export(&tenant, &exporter, form.row.id, None, &[]).await.unwrap();
 
-        for principal in [user(&["read"]), user(&["manage"])] {
+        // Có `forms.export` mà thiếu `forms.read_personal` (bước 54 P8): không xuất, không lấy link tải được.
+        for principal in [user(&["read"]), user(&["manage"]), user(&["export"])] {
             let error = service
                 .request_export(&tenant, &principal, form.row.id, None, &[])
                 .await

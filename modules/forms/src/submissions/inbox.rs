@@ -376,11 +376,14 @@ impl FormsService {
         email: &str,
     ) -> Result<Vec<Submission>, Error> {
         principal.require(&FORMS_EXPORT)?;
+        // Câu trả lời đầy đủ, có thể của người khác nhắc tới email này (bước 54 P8): cần `forms.read_personal`, có audit.
+        principal.require(&FORMS_READ_PERSONAL)?;
         self.require_whole_tenant(tenant, principal, &FORMS_EXPORT).await?;
         let email = checked_email(email)?;
         let mut rows = rows_of_email(&tenant.db().read(), &email).await?;
         rows.sort_by_key(|row| row.id);
-        self.describe(tenant, rows).await
+        let found = self.describe(tenant, rows).await?;
+        self.shown(tenant, principal, found).await
     }
 
     /// Xoá hẳn mọi bài gửi của email `email` (yêu cầu xoá của chủ dữ liệu; xem

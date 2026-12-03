@@ -32,7 +32,8 @@ pub(super) fn routes() -> Routes<Arc<HttpState>> {
 #[derive(Debug, Serialize, Deserialize, Schema)]
 pub(crate) struct CustomerResponse {
     id: Uuid,
-    #[schema(example = "buyer@example.com")]
+    /// Masked (`b•••@example.com`) without `auth.read_personal`.
+    #[schema(example = "buyer@example.com", extensions(("x-data-class" = json!("personal"))))]
     email: String,
     #[schema(example = "Nguyen Van A")]
     name: String,
@@ -44,11 +45,12 @@ pub(crate) struct CustomerResponse {
     updated_at: Timestamp,
 }
 
-impl From<User> for CustomerResponse {
-    fn from(user: User) -> Self {
+impl CustomerResponse {
+    // Email người mua là dữ liệu cá nhân của khách cuối (bước 54 P8): che khi thiếu `auth.read_personal`.
+    fn shown(principal: &Principal, user: User) -> Self {
         CustomerResponse {
             id: user.id,
-            email: user.email,
+            email: super::users::email_for(principal, user.id, user.email),
             name: user.name,
             disabled_at: user.disabled_at,
             email_verified_at: user.email_verified_at,
@@ -105,11 +107,13 @@ async fn list_customers(
 ) -> Result<Page<CustomerResponse>, Error> {
     principal.require(&CUSTOMERS_READ)?;
     filter.check()?;
+    // `q` khớp cả email: tìm theo chữ đòi `auth.read_personal`.
+    super::users::require_search(&principal, filter.q.as_deref())?;
     let page = PageRequest::try_from(query)?;
     let status = filter.status.map(UserStatus::from);
     let found =
         state.users.list_in(&tenant, Realm::Customer, filter.q.as_deref(), status, &page).await?;
-    Ok(found.map(CustomerResponse::from))
+    Ok(found.map(|user| CustomerResponse::shown(&principal, user)))
 }
 
 async fn customer(state: &HttpState, tenant: &TenantContext, id: Uuid) -> Result<User, Error> {
@@ -145,7 +149,7 @@ async fn get_customer(
 ) -> Result<Tagged<CustomerResponse>, Error> {
     principal.require(&CUSTOMERS_READ)?;
     let user = customer(&state, &tenant, id).await?;
-    Ok(Tagged { version: user.updated_at, data: user.into() })
+    Ok(Tagged { version: user.updated_at, data: CustomerResponse::shown(&principal, user) })
 }
 
 /// Rename, disable or enable a customer account.
@@ -182,7 +186,7 @@ async fn update_customer(
         .users
         .update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?)
         .await?;
-    Ok(Tagged { version: user.updated_at, data: user.into() })
+    Ok(Tagged { version: user.updated_at, data: CustomerResponse::shown(&principal, user) })
 }
 
 fn customer_not_found(id: Uuid) -> Error {

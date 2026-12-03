@@ -94,12 +94,7 @@ impl UserResponse {
         roles: Option<Vec<UserRole>>,
     ) -> Self {
         // Che ở bước dựng câu trả lời dùng chung cho REST và tool MCP (bước 54 P8).
-        let own = user.id == principal.user_id();
-        let email = if own || principal.require(&crate::permissions::READ_PERSONAL).is_ok() {
-            user.email
-        } else {
-            autoxide_kernel::privacy::mask_email(&user.email)
-        };
+        let email = email_for(principal, user.id, user.email);
         UserResponse {
             id: user.id,
             email,
@@ -149,6 +144,17 @@ pub(crate) async fn describe(
 ) -> Result<UserResponse, Error> {
     let facts = users.facts(tenant, &[user.id]).await?.remove(&user.id).unwrap_or_default();
     Ok(UserResponse::new(principal, user, facts, None))
+}
+
+/// Email của tài khoản `owner` cho người xem `principal` (bước 54 P8): đầy đủ khi là chính chủ hay có
+/// `auth.read_personal`, không thì đã che. Một chỗ cho mọi câu trả lời có email người dùng của `auth`.
+pub(crate) fn email_for(principal: &Principal, owner: Uuid, email: String) -> String {
+    if owner == principal.user_id() || principal.require(&crate::permissions::READ_PERSONAL).is_ok()
+    {
+        email
+    } else {
+        autoxide_kernel::privacy::mask_email(&email)
+    }
 }
 
 /// Tìm người dùng theo chữ khớp cả email, nên làm lộ email (bước 54 P8): đòi `auth.read_personal`. Một chỗ cho REST và

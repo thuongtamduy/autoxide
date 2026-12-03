@@ -47,6 +47,25 @@ async fn email_nguoi_khac_bi_che_khi_thieu_quyen() {
             services.users.list(tenant, Some("bob"), None, &page).await.unwrap().data.remove(0);
         let one = describe(&services.users, tenant, &reader, bob).await.unwrap();
         assert_eq!(serde_json::to_value(&one).unwrap()["email"], "b•••@example.com");
+        // Tìm xuyên phân hệ (`/find`): thiếu quyền thì chỉ tìm theo tên và email đã che.
+        use autoxide_kernel::unstable::find::FinderSource as _;
+        let target = autoxide_kernel::access::OrgTarget::new(
+            autoxide_kernel::tenancy::root_of(tenant.id()),
+            None,
+        );
+        let by_email = crate::find::Users.find(tenant, &reader, target, "bob@", 10).await.unwrap();
+        assert!(by_email.is_empty(), "no search by email without `auth.read_personal`");
+        let by_name =
+            crate::find::Users.find(tenant, &reader, target, "Someone", 10).await.unwrap();
+        let subtitles: Vec<Option<String>> =
+            by_name.iter().map(|found| found.subtitle.clone()).collect();
+        assert!(subtitles.contains(&Some("b•••@example.com".to_owned())), "{subtitles:?}");
+        assert!(
+            subtitles.contains(&Some("ada@example.com".to_owned())),
+            "own email: {subtitles:?}"
+        );
+        let full = crate::find::Users.find(tenant, &personal, target, "bob@", 10).await.unwrap();
+        assert_eq!(full[0].subtitle.as_deref(), Some("bob@example.com"));
         // Tìm theo chữ khớp cả email: thiếu quyền thì từ chối trước khi truy vấn.
         assert_eq!(require_search(&reader, Some("bob")).unwrap_err().code(), "permission_denied");
         assert!(require_search(&reader, None).is_ok());

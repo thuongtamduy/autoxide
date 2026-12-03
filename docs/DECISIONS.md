@@ -789,10 +789,14 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   `a•••@example.com`, `mask_phone` → `090•••567`, còn lại `•••`), nên REST và MCP như nhau; chính chủ luôn thấy dữ liệu của
   mình. Lọc / sắp / tìm theo trường đã phân loại đòi cùng quyền, kiểm trước khi truy vấn (thứ tự và kết quả lọc làm lộ giá
   trị). Đọc dữ liệu `sensitive` không che ghi event `kernel.sensitive_data_read` (ai, lúc nào, bản ghi, trường) qua
-  `SensitiveReads`; ghi hỏng thì việc đọc hỏng. Đã áp: `auth` (email người khác; tìm người dùng), `comments` (email người
-  viết, email bị cấm), `forms` (câu trả lời — `sensitive` — và email; xuất CSV cần thêm `forms.read_personal`, event yêu cầu
-  xuất là dấu vết), `newsletter` (email người đăng ký / bị chặn; lọc, sắp theo email). Chưa che: tên hiển thị, dữ liệu trong
-  event / webhook / thông báo, bản xuất dữ liệu cho chính chủ (cố ý). Căn cứ: Luật BVDLCN 91/2025/QH15 (hiệu lực
+  `SensitiveReads`; ghi hỏng thì việc đọc hỏng. Đã áp: `auth` (email trong danh sách / chi tiết người dùng, người mua,
+  `/find`, danh sách mọi API key; tìm theo chữ; duyệt thành viên SCIM đòi quyền vì người duyệt bảo lãnh email), `comments`
+  (email người viết, email bị cấm), `forms` (câu trả lời — `sensitive` — và email; yêu cầu xuất CSV, lấy link tải, `/forms/data`
+  và đặt `notify_emails` đều cần `forms.read_personal`; link tải và `/forms/data` có audit), `newsletter` (email người đăng
+  ký / bị chặn; lọc, sắp theo email). `read_personal` không theo nút (có là cả khách). Chưa che (việc sau): tên hiển thị,
+  email trong lời mời, `attributes` tự do của người đăng ký, `page_url` / `referrer` của bài gửi, dữ liệu trong event / webhook
+  / thông báo; bản xuất dữ liệu cho chính chủ không che (cố ý). `mask_phone` của kernel và hàm che riêng của `orders` còn hai
+  cách — gộp khi đụng `orders`. Căn cứ: Luật BVDLCN 91/2025/QH15 (hiệu lực
   01/01/2026) — biện pháp bảo vệ, phân quyền truy cập và ghi nhật ký xử lý dữ liệu cá nhân nhạy cảm; NĐ 356/2025/NĐ-CP hướng
   dẫn. Do AI rà, cần đối chiếu văn bản gốc / người có chuyên môn pháp lý (điều khoản cụ thể chưa xác nhận).
 - Sổ mục đích = quy tắc `privacy.default_purposes` ∪ mục khách thêm / ghi đè, có bên nhận (tên, nước); nhà cung cấp mã theo dõi đang bật tự vào bên nhận.

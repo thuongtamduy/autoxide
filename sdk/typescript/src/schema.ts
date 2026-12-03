@@ -446,7 +446,7 @@ export type ApprovalRequest = {
 export type ApproveScimMemberRequest = {
   /**
    * The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-   * you vouch for it.
+   * you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
    */
   email: string;
 };
@@ -5373,7 +5373,7 @@ export type CreateFormRequest = {
   name: string;
   /**
    * Up to 20 addresses mailed for each new submission (the mails carry the answers).
-   * Setting them also needs the permission `forms.read`.
+   * Setting them also needs the permissions `forms.read` and `forms.read_personal`.
    */
   notify_emails?: string[] | null;
   /**
@@ -5906,6 +5906,7 @@ export type CustomerResponse = {
   created_at: string;
   /** When the account was disabled; `null` while active. */
   disabled_at?: string | null;
+  /** Masked (`b•••@example.com`) without `auth.read_personal`. */
   email: string;
   /** When the email was confirmed; `null` while not verified. */
   email_verified_at?: string | null;
@@ -8740,6 +8741,7 @@ export type Data_CustomerResponse = {
     created_at: string;
     /** When the account was disabled; `null` while active. */
     disabled_at?: string | null;
+    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
     email: string;
     /** When the email was confirmed; `null` while not verified. */
     email_verified_at?: string | null;
@@ -18012,7 +18014,7 @@ export type LoyaltyRule = {
 
 /** An API key of any user, for administrators. */
 export type ManagedApiKeyResponse = ApiKeyResponse & {
-  /** Email of that user; `null` like `user_name`. */
+  /** Email of that user; `null` like `user_name`. Masked without `auth.read_personal`. */
   user_email?: string | null;
   /** The user the key acts as. */
   user_id: string;
@@ -22806,6 +22808,7 @@ export type Page_CustomerResponse = {
     created_at: string;
     /** When the account was disabled; `null` while active. */
     disabled_at?: string | null;
+    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
     email: string;
     /** When the email was confirmed; `null` while not verified. */
     email_verified_at?: string | null;
@@ -24149,7 +24152,7 @@ export type Page_LoyaltyRule = {
 export type Page_ManagedApiKeyResponse = {
   /** The items of this page, in the requested order. */
   data: (ApiKeyResponse & {
-    /** Email of that user; `null` like `user_name`. */
+    /** Email of that user; `null` like `user_name`. Masked without `auth.read_personal`. */
     user_email?: string | null;
     /** The user the key acts as. */
     user_id: string;
@@ -34204,7 +34207,7 @@ export type UpdateFormRequest = {
   name?: string | null;
   /**
    * The whole new list of addresses mailed for each new submission (the mails carry the
-   * answers). Changing it also needs the permission `forms.read`.
+   * answers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.
    */
   notify_emails?: string[] | null;
   reply_to_field?: string | null;

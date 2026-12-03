@@ -588,7 +588,7 @@ class ApproveScimMemberRequest(TypedDict):
     """Approving a member of a SCIM group."""
 
     #: The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-    #: you vouch for it.
+    #: you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
     email: str
 
 
@@ -7125,7 +7125,7 @@ class CreateFormRequest(TypedDict):
     name: str
 
     #: Up to 20 addresses mailed for each new submission (the mails carry the answers).
-    #: Setting them also needs the permission `forms.read`.
+    #: Setting them also needs the permissions `forms.read` and `forms.read_personal`.
     notify_emails: NotRequired[list[str] | None]
 
     #: The organization unit (store, seller) that owns the form; you need `forms.manage` there.
@@ -7970,6 +7970,7 @@ class CustomerResponse(TypedDict):
     #: When the account was disabled; `null` while active.
     disabled_at: NotRequired[str | None]
 
+    #: Masked (`b•••@example.com`) without `auth.read_personal`.
     email: str
 
     #: When the email was confirmed; `null` while not verified.
@@ -15596,7 +15597,7 @@ class ManagedApiKeyResponse(TypedDict):
     #: 401 `auth.api_key_pending`).
     status: str
 
-    #: Email of that user; `null` like `user_name`.
+    #: Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.
     user_email: NotRequired[str | None]
 
     #: The user the key acts as.
@@ -29577,7 +29578,7 @@ class UpdateFormRequest(TypedDict):
     name: NotRequired[str | None]
 
     #: The whole new list of addresses mailed for each new submission (the mails carry the
-    #: answers). Changing it also needs the permission `forms.read`.
+    #: answers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.
     notify_emails: NotRequired[list[str] | None]
 
     reply_to_field: NotRequired[str | None]
