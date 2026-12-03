@@ -97,6 +97,7 @@
         "description": "The communes of a province.",
         "properties": {
           "as_of": {
+            "description": "Date the administrative divisions are valid on, `YYYY-MM-DD`. Defaults to today.",
             "type": [
               "string",
               "null"
@@ -110,6 +111,7 @@
             ]
           },
           "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
             "type": "string"
           },
           "cursor": {
@@ -449,6 +451,7 @@
             ]
           },
           "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
             "type": "string"
           },
           "cursor": {
@@ -619,9 +622,11 @@
         "description": "An address to check.",
         "properties": {
           "commune_code": {
+            "description": "Code of the commune, ward or special zone; must belong to the province.",
             "type": "string"
           },
           "country": {
+            "description": "ISO 3166-1 alpha-2 country code, e.g. `VN`.",
             "type": "string"
           },
           "line": {
@@ -629,6 +634,7 @@
             "type": "string"
           },
           "province_code": {
+            "description": "Code of the province, e.g. `01`.",
             "type": "string"
           }
         },
@@ -808,6 +814,7 @@
         "description": "A funnel over a website and a range of days.",
         "properties": {
           "from": {
+            "description": "First day of the range (inclusive), `YYYY-MM-DD`. Defaults to the start of the default window.",
             "format": "date",
             "type": [
               "string",
@@ -819,6 +826,7 @@
             "type": "string"
           },
           "site": {
+            "description": "Id of the website to report on. Omit for all sites.",
             "format": "uuid",
             "type": [
               "string",
@@ -826,6 +834,7 @@
             ]
           },
           "to": {
+            "description": "Last day of the range (inclusive), `YYYY-MM-DD`. Defaults to today.",
             "format": "date",
             "type": [
               "string",
@@ -1140,6 +1149,7 @@
             ]
           },
           "from": {
+            "description": "First day of the range (inclusive), `YYYY-MM-DD`. Defaults to the start of the default window.",
             "format": "date",
             "type": [
               "string",
@@ -1170,6 +1180,7 @@
             ]
           },
           "site": {
+            "description": "Id of the website to report on. Omit for all sites.",
             "format": "uuid",
             "type": [
               "string",
@@ -1177,6 +1188,7 @@
             ]
           },
           "to": {
+            "description": "Last day of the range (inclusive), `YYYY-MM-DD`. Defaults to today.",
             "format": "date",
             "type": [
               "string",
@@ -1310,6 +1322,7 @@
             ]
           },
           "from": {
+            "description": "First day of the range (inclusive), `YYYY-MM-DD`. Defaults to the start of the default window.",
             "format": "date",
             "type": [
               "string",
@@ -1340,6 +1353,7 @@
             ]
           },
           "site": {
+            "description": "Id of the website to report on. Omit for all sites.",
             "format": "uuid",
             "type": [
               "string",
@@ -1347,6 +1361,7 @@
             ]
           },
           "to": {
+            "description": "Last day of the range (inclusive), `YYYY-MM-DD`. Defaults to today.",
             "format": "date",
             "type": [
               "string",
@@ -6068,6 +6083,7 @@
         "description": "Changes to a sign-in provider; fields left out stay as they are, `null` clears.",
         "properties": {
           "allow_signup": {
+            "description": "`true` to let a first sign-in through this provider create an account.",
             "type": [
               "boolean",
               "null"
@@ -6084,6 +6100,7 @@
             ]
           },
           "client_id": {
+            "description": "OAuth client id registered at the provider.",
             "type": [
               "string",
               "null"
@@ -6097,6 +6114,7 @@
             ]
           },
           "default_org_id": {
+            "description": "Organization a new account joins; send `null` to clear it.",
             "format": "uuid",
             "type": [
               "string",
@@ -6104,6 +6122,7 @@
             ]
           },
           "default_role_id": {
+            "description": "Role a new account gets; send `null` to clear it.",
             "format": "uuid",
             "type": [
               "string",
@@ -6111,6 +6130,7 @@
             ]
           },
           "enabled": {
+            "description": "`true` to allow signing in through this provider.",
             "type": [
               "boolean",
               "null"
@@ -6129,6 +6149,7 @@
             ]
           },
           "name": {
+            "description": "Display name shown on the sign-in button.",
             "type": [
               "string",
               "null"
@@ -7973,6 +7994,7 @@
             ]
           },
           "service_id": {
+            "description": "Id of the bookable service.",
             "format": "uuid",
             "type": "string"
           },
@@ -8847,10 +8869,12 @@
         "description": "Prices to add to a price list.",
         "properties": {
           "price_list_id": {
+            "description": "Id of the price list to add prices to; list them with `catalog.list_price_lists`.",
             "format": "uuid",
             "type": "string"
           },
           "prices": {
+            "description": "The prices to add: one per variant and currency.",
             "items": {
               "additionalProperties": false,
               "description": "A price to add.",
@@ -9097,6 +9121,7 @@
             "type": "string"
           },
           "lot_tracked": {
+            "description": "`true` when stock is tracked by lot (batch and expiry).",
             "type": "boolean"
           },
           "org_id": {
@@ -9108,6 +9133,7 @@
             ]
           },
           "serial_tracked": {
+            "description": "`true` when each unit has its own serial number.",
             "type": "boolean"
           },
           "tax_category": {
@@ -10962,12 +10988,238 @@
       },
       "background": null,
       "deprecation": null,
+      "description": "List the price lists in your scope (id, unit, currency, audience, customer group): `catalog.add_prices` and `catalog.resolve_price` need a list's `id`. A new install has none; create the first one over REST (`POST /api/v1/catalog/price-lists`). Follow `pagination.next_cursor` for more.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "One page of the price lists: the same as the query parameters of `GET /api/v1/catalog/price-lists`.",
+        "properties": {
+          "count": {
+            "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "cursor": {
+            "description": "The `next_cursor` of the previous page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "description": "Maximum number of price lists, 1 to 200. Defaults to 50.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "order": {
+            "description": "`desc` (newest first, the default) or `asc`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "name": "catalog.list_price_lists",
+      "output_schema": {
+        "$defs": {
+          "CatalogPriceList": {
+            "description": "A price list.",
+            "properties": {
+              "active": {
+                "type": "boolean"
+              },
+              "adjust_bp": {
+                "description": "Adjustment of a derived list, basis points.",
+                "format": "int64",
+                "type": "integer"
+              },
+              "adjust_minor": {
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "audience": {
+                "description": "`consumer` or `business`.",
+                "type": "string"
+              },
+              "channel": {
+                "description": "Only for this sales channel (step 48).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "company_id": {
+                "description": "Only for this B2B company (step 59).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "currency": {
+                "example": "VND",
+                "type": "string"
+              },
+              "customer_group": {
+                "description": "Only for this customer group.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "derived_from": {
+                "description": "Source list of a derived list.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "market": {
+                "description": "Only for this market (step 63).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The store or chain unit the list applies to (and every unit below it).",
+                "format": "uuid",
+                "type": "string"
+              },
+              "priority": {
+                "description": "Higher wins among lists that tie on unit and filters.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "rounding_rule_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "tax_inclusive": {
+                "type": "boolean"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "org_id",
+              "name",
+              "currency",
+              "tax_inclusive",
+              "audience",
+              "priority",
+              "adjust_bp",
+              "active",
+              "created_at",
+              "updated_at"
+            ],
+            "type": "object"
+          },
+          "Pagination": {
+            "description": "How to get the next page.",
+            "properties": {
+              "limit": {
+                "description": "The limit that was applied to this page.",
+                "example": 50,
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "next_cursor": {
+                "description": "Pass this as `cursor` to get the next page. `null` means this is the last\npage.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "description": "Number of items matching the filters, over all pages. Only on the first page of a request\nwith `count=true`; left out otherwise.",
+                "example": 1234,
+                "format": "int64",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "limit"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "$ref": "#/$defs/CatalogPriceList"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/$defs/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "catalog.prices.read"
+      ],
+      "stability": "experimental",
+      "title": "List price lists"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": true,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
       "description": "List the products in your scope, newest first; filter by status, kind, unit, category, readiness or words; follow `pagination.next_cursor` for more.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Products to list.",
         "properties": {
           "category_id": {
+            "description": "Only products in this category.",
             "format": "uuid",
             "type": [
               "string",
@@ -10989,6 +11241,7 @@
             ]
           },
           "kind": {
+            "description": "Only products of this kind (`physical`, `digital`, `service`, `bundle`).",
             "oneOf": [
               {
                 "description": "Kind of product: `physical` (shipped, stocked), `digital` (downloaded), `service` (not\nshipped), `bundle` (takes stock from each component).",
@@ -11015,6 +11268,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -11029,12 +11283,14 @@
             ]
           },
           "readiness": {
+            "description": "Only products with this readiness: `ready`, `missing_attributes`, `missing_documents` or `restricted`.",
             "type": [
               "string",
               "null"
             ]
           },
           "status": {
+            "description": "Only products with this status (`draft`, `active`, `inactive`, `archived`).",
             "oneOf": [
               {
                 "description": "Sale status: `draft`, `active` (on sale), `inactive` (stopped), `archived`.",
@@ -11215,9 +11471,11 @@
             ]
           },
           "currency": {
+            "description": "ISO 4217 currency code, e.g. `VND`.",
             "type": "string"
           },
           "customer_group": {
+            "description": "Code of the customer group whose price list applies. Omit for the default price.",
             "type": [
               "string",
               "null"
@@ -11229,6 +11487,7 @@
             "type": "string"
           },
           "variant_id": {
+            "description": "Id of the product variant.",
             "format": "uuid",
             "type": "string"
           }
@@ -11502,6 +11761,7 @@
             ]
           },
           "ends_at": {
+            "description": "When the collection stops showing (RFC 3339, UTC). Omit for no end.",
             "format": "date-time",
             "type": [
               "string",
@@ -11565,6 +11825,7 @@
             ]
           },
           "starts_at": {
+            "description": "When the collection starts showing (RFC 3339, UTC). Omit to show at once.",
             "format": "date-time",
             "type": [
               "string",
@@ -11773,6 +12034,7 @@
         "description": "The new sale status of a product.",
         "properties": {
           "id": {
+            "description": "Id of the product.",
             "format": "uuid",
             "type": "string"
           },
@@ -12548,28 +12810,33 @@
         "description": "Changes to a product.",
         "properties": {
           "default_locale": {
+            "description": "Language of the default texts, e.g. `vi` or `en`.",
             "type": [
               "string",
               "null"
             ]
           },
           "id": {
+            "description": "Id of the product.",
             "format": "uuid",
             "type": "string"
           },
           "lot_tracked": {
+            "description": "`true` when stock is tracked by lot.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "serial_tracked": {
+            "description": "`true` when each unit has its own serial number.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "tax_category": {
+            "description": "Tax category code; must be one of `GET /api/v1/tax/categories`.",
             "type": [
               "string",
               "null"
@@ -15244,6 +15511,7 @@
             "type": "string"
           },
           "case_id": {
+            "description": "Id of the compliance case.",
             "format": "uuid",
             "type": "string"
           }
@@ -15334,9 +15602,11 @@
         "description": "A line for the log of a breach.",
         "properties": {
           "body": {
+            "description": "Text of the entry.",
             "type": "string"
           },
           "incident_id": {
+            "description": "Id of the data incident.",
             "format": "uuid",
             "type": "string"
           }
@@ -15628,6 +15898,7 @@
         "description": "One case.",
         "properties": {
           "case_id": {
+            "description": "Id of the compliance case.",
             "format": "uuid",
             "type": "string"
           }
@@ -15915,6 +16186,7 @@
             "type": "string"
           },
           "incident_id": {
+            "description": "Id of the data incident.",
             "format": "uuid",
             "type": "string"
           },
@@ -17147,6 +17419,7 @@
         "description": "A personal data breach to record.",
         "properties": {
           "affected_count": {
+            "description": "Number of people affected, if known.",
             "format": "int64",
             "type": [
               "integer",
@@ -17154,12 +17427,14 @@
             ]
           },
           "data_categories": {
+            "description": "Categories of personal data involved, e.g. `contact`, `identity`.",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "description": {
+            "description": "What happened, in plain words.",
             "type": "string"
           },
           "detected_at": {
@@ -17175,6 +17450,7 @@
             "type": "string"
           },
           "title": {
+            "description": "Short title of the incident.",
             "type": "string"
           }
         },
@@ -17821,6 +18097,7 @@
             "type": "string"
           },
           "document_id": {
+            "description": "Id of the legal document to publish a new version of.",
             "format": "uuid",
             "type": "string"
           },
@@ -17833,6 +18110,7 @@
             "type": "boolean"
           },
           "title": {
+            "description": "Title of the new version.",
             "type": "string"
           },
           "version": {
@@ -18171,6 +18449,7 @@
             "type": "string"
           },
           "notes": {
+            "description": "Free-text notes about the request.",
             "type": [
               "string",
               "null"
@@ -18326,6 +18605,7 @@
         "description": "Hide the target of a case.",
         "properties": {
           "case_id": {
+            "description": "Id of the compliance case.",
             "format": "uuid",
             "type": "string"
           },
@@ -18822,6 +19102,7 @@
             ]
           },
           "website_id": {
+            "description": "Id of the registered website.",
             "format": "uuid",
             "type": "string"
           }
@@ -19481,6 +19762,7 @@
         "description": "Which website.",
         "properties": {
           "website_id": {
+            "description": "Id of the registered website.",
             "format": "uuid",
             "type": "string"
           }
@@ -19645,6 +19927,7 @@
         "description": "Which website.",
         "properties": {
           "website_id": {
+            "description": "Id of the registered website.",
             "format": "uuid",
             "type": "string"
           }
@@ -20517,7 +20800,7 @@
             "type": "string"
           },
           "locale": {
-            "description": "Language, e.g. `vi`; omitted: the default language.",
+            "description": "Language, e.g. `vi`; omitted: the tenant's default language (the `content.default_locale`\nsetting, `en` unless changed). The language of the title is not detected: send `vi` for a Vietnamese post.",
             "type": [
               "string",
               "null"
@@ -20991,6 +21274,7 @@
             "type": "string"
           },
           "org_id": {
+            "description": "Organization that owns the draft. Omit for the caller's default.",
             "format": "uuid",
             "type": [
               "string",
@@ -20998,6 +21282,7 @@
             ]
           },
           "parent_id": {
+            "description": "Id of the parent content item, when the draft is nested.",
             "format": "uuid",
             "type": [
               "string",
@@ -26075,6 +26360,7 @@
             ]
           },
           "link_id": {
+            "description": "Id of the content item the banner links to.",
             "type": [
               "string",
               "null"
@@ -30223,6 +30509,7 @@
         "description": "A group to create (no `id`) or change (with `id`).",
         "properties": {
           "description": {
+            "description": "What the group is for.",
             "type": [
               "string",
               "null"
@@ -33366,6 +33653,7 @@
         "description": "Changes to a form. Omitted fields stay as they are; `null` clears the nullable ones.",
         "properties": {
           "allowed_origins": {
+            "description": "Web origins allowed to submit the form, e.g. `https://shop.example.com`.",
             "items": {
               "type": "string"
             },
@@ -33375,6 +33663,7 @@
             ]
           },
           "email_limit_per_hour": {
+            "description": "Most submissions per hour from one email address; `null` for no limit.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -33402,6 +33691,7 @@
             "type": "string"
           },
           "ip_limit_per_hour": {
+            "description": "Most submissions per hour from one address; `null` for no limit.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -33410,12 +33700,14 @@
             ]
           },
           "key": {
+            "description": "Public key of the form, used in its submit URL.",
             "type": [
               "string",
               "null"
             ]
           },
           "name": {
+            "description": "Display name of the form.",
             "type": [
               "string",
               "null"
@@ -33432,12 +33724,14 @@
             ]
           },
           "reply_to_field": {
+            "description": "Name of the field holding the submitter's email; `null` for none.",
             "type": [
               "string",
               "null"
             ]
           },
           "retention_days": {
+            "description": "Days submissions are kept before deletion; `null` to keep them.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -33453,6 +33747,7 @@
             ]
           },
           "success_message": {
+            "description": "Message shown after a submission, as text per language.",
             "type": [
               "object",
               "null"
@@ -34107,6 +34402,7 @@
         "description": "A goods receipt.",
         "properties": {
           "lines": {
+            "description": "The received lines: variant, quantity and location.",
             "items": {
               "additionalProperties": false,
               "description": "One line of a goods receipt.",
@@ -34164,6 +34460,7 @@
             "type": "string"
           },
           "purchase_order_id": {
+            "description": "Id of the purchase order being received.",
             "format": "uuid",
             "type": [
               "string",
@@ -34175,6 +34472,7 @@
             "type": "string"
           },
           "supplier_id": {
+            "description": "Id of the supplier.",
             "format": "uuid",
             "type": [
               "string",
@@ -34374,10 +34672,12 @@
         "description": "A stock transfer to create.",
         "properties": {
           "from_org_id": {
+            "description": "Organization the stock leaves.",
             "format": "uuid",
             "type": "string"
           },
           "lines": {
+            "description": "The transferred lines: variant and quantity.",
             "items": {
               "additionalProperties": false,
               "description": "One line of a transfer to create.",
@@ -34408,18 +34708,21 @@
             "type": "array"
           },
           "note": {
+            "description": "Free-text note.",
             "type": [
               "string",
               "null"
             ]
           },
           "reference": {
+            "description": "Your own reference for the transfer. Sending the same reference again does not create a second transfer.",
             "type": [
               "string",
               "null"
             ]
           },
           "to_org_id": {
+            "description": "Organization the stock goes to.",
             "format": "uuid",
             "type": "string"
           }
@@ -35053,6 +35356,7 @@
             ]
           },
           "kind": {
+            "description": "Only movements of this kind (e.g. `receipt`, `sale`, `adjustment`).",
             "oneOf": [
               {
                 "description": "Kind of a movement ledger line.",
@@ -35084,6 +35388,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -35099,6 +35404,7 @@
             ]
           },
           "variant_id": {
+            "description": "Id of the product variant.",
             "format": "uuid",
             "type": [
               "string",
@@ -35643,12 +35949,14 @@
         "description": "A draft to write.",
         "properties": {
           "buyer_address": {
+            "description": "Postal address of the buyer.",
             "type": [
               "string",
               "null"
             ]
           },
           "buyer_email": {
+            "description": "Email address the invoice is sent to.",
             "type": [
               "string",
               "null"
@@ -35662,12 +35970,14 @@
             ]
           },
           "buyer_name": {
+            "description": "Name of the buyer (person or company).",
             "type": [
               "string",
               "null"
             ]
           },
           "buyer_tax_code": {
+            "description": "Tax code of the buyer; needed for a company invoice.",
             "type": [
               "string",
               "null"
@@ -35682,6 +35992,7 @@
             "type": "string"
           },
           "lines": {
+            "description": "The lines of the document; at least one.",
             "items": {
               "additionalProperties": false,
               "description": "One line of a draft.",
@@ -36262,6 +36573,7 @@
         "description": "Which document.",
         "properties": {
           "document_id": {
+            "description": "Id of the invoice document.",
             "format": "uuid",
             "type": "string"
           }
@@ -36699,6 +37011,7 @@
             ]
           },
           "kind": {
+            "description": "Only documents of this kind (e.g. `invoice`, `credit_note`).",
             "type": [
               "string",
               "null"
@@ -36722,18 +37035,21 @@
             ]
           },
           "source_id": {
+            "description": "Id of the record the document was made from.",
             "type": [
               "string",
               "null"
             ]
           },
           "source_module": {
+            "description": "Module of the record the document was made from, e.g. `orders`.",
             "type": [
               "string",
               "null"
             ]
           },
           "status": {
+            "description": "Only documents with this status (e.g. `draft`, `issued`).",
             "type": [
               "string",
               "null"
@@ -37201,6 +37517,7 @@
         "description": "Which export.",
         "properties": {
           "export_id": {
+            "description": "Id of the export.",
             "format": "uuid",
             "type": "string"
           }
@@ -37281,6 +37598,7 @@
         "description": "Which document.",
         "properties": {
           "document_id": {
+            "description": "Id of the invoice document.",
             "format": "uuid",
             "type": "string"
           }
@@ -37704,6 +38022,7 @@
         "description": "Which document to print.",
         "properties": {
           "document_id": {
+            "description": "Id of the invoice document.",
             "format": "uuid",
             "type": "string"
           },
@@ -52947,6 +53266,7 @@
             ]
           },
           "kind": {
+            "description": "Only messages of this kind (the template kind).",
             "type": [
               "string",
               "null"
@@ -52969,6 +53289,7 @@
             ]
           },
           "user_id": {
+            "description": "Id of the user.",
             "format": "uuid",
             "type": [
               "string",
@@ -53576,6 +53897,7 @@
             ]
           },
           "kind": {
+            "description": "Kind of the template, e.g. `order_paid`.",
             "type": "string"
           },
           "locale": {
@@ -53960,9 +54282,11 @@
             "type": "string"
           },
           "channel": {
+            "description": "Channel the template is for: `email`, `sms` or `push`.",
             "type": "string"
           },
           "kind": {
+            "description": "Kind of the template, e.g. `order_paid`.",
             "type": "string"
           },
           "locale": {
@@ -54077,6 +54401,7 @@
             "type": "string"
           },
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -54405,6 +54730,7 @@
         "description": "One order.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           }
@@ -55355,6 +55681,7 @@
             ]
           },
           "order_id": {
+            "description": "Id of the order.",
             "format": "uuid",
             "type": [
               "string",
@@ -55362,6 +55689,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -55887,6 +56215,7 @@
             "type": "string"
           },
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -56028,6 +56357,7 @@
         "description": "A shipment to request.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -56134,6 +56464,7 @@
         "description": "A status change of an order.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -56568,6 +56899,7 @@
         "description": "A status change of a warranty claim.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -58677,6 +59009,7 @@
             "type": "integer"
           },
           "sample_data": {
+            "description": "`true` to fill a new tenant on this plan with sample data.",
             "type": "boolean"
           },
           "self_signup": {
@@ -61216,6 +61549,7 @@
             "type": "string"
           },
           "description": {
+            "description": "What the plan includes.",
             "type": "string"
           },
           "features": {
@@ -61226,6 +61560,7 @@
             "type": "array"
           },
           "grace_days": {
+            "description": "Days after a missed renewal before the tenant is limited.",
             "format": "int32",
             "type": "integer"
           },
@@ -61235,6 +61570,7 @@
             "type": "string"
           },
           "is_default": {
+            "description": "`true` to make this the plan new tenants get.",
             "type": "boolean"
           },
           "kind": {
@@ -61271,17 +61607,21 @@
             "type": "string"
           },
           "renewal_lead_days": {
+            "description": "Days before the period ends that the renewal notice is sent.",
             "format": "int32",
             "type": "integer"
           },
           "requires_kyc": {
+            "description": "`true` when a tenant must pass identity verification to use this plan.",
             "type": "boolean"
           },
           "retention_days": {
+            "description": "Days data is kept after the tenant is closed.",
             "format": "int32",
             "type": "integer"
           },
           "sample_data": {
+            "description": "`true` to fill a new tenant on this plan with sample data.",
             "type": "boolean"
           },
           "self_signup": {
@@ -61293,10 +61633,12 @@
             "type": "string"
           },
           "suspend_days": {
+            "description": "Days after the grace period before the tenant is suspended.",
             "format": "int32",
             "type": "integer"
           },
           "trial_days": {
+            "description": "Length of the free trial in days; 0 for none.",
             "format": "int32",
             "type": "integer"
           }
@@ -65029,12 +65371,14 @@
         "description": "Codes to add to a promotion.",
         "properties": {
           "code": {
+            "description": "The exact code to create (one code). Omit to generate random codes.",
             "type": [
               "string",
               "null"
             ]
           },
           "count": {
+            "description": "How many random codes to generate. Defaults to 1.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -65043,23 +65387,23 @@
             ]
           },
           "id": {
+            "description": "Id of the promotion the codes belong to.",
             "format": "uuid",
             "type": "string"
           },
           "prefix": {
+            "description": "Text every generated code starts with.",
             "type": [
               "string",
               "null"
             ]
           },
           "purpose": {
-            "enum": [
-              "redeem",
-              "claim"
-            ],
+            "description": "What the codes are for: `redeem` (coupons of a `code` promotion) or `claim` (codes of a `voucher` promotion).",
             "type": "string"
           },
           "usage_limit": {
+            "description": "Most times one code may be used; omit for no limit.",
             "format": "int64",
             "type": [
               "integer",
@@ -66112,6 +66456,7 @@
             ]
           },
           "user_id": {
+            "description": "Id of the user who receives the voucher.",
             "format": "uuid",
             "type": "string"
           }
@@ -66256,6 +66601,7 @@
             ]
           },
           "kind": {
+            "description": "Filter by kind.",
             "oneOf": [
               {
                 "description": "Kind of promotion.",
@@ -66288,6 +66634,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -66302,6 +66649,7 @@
             ]
           },
           "status": {
+            "description": "Filter by status.",
             "oneOf": [
               {
                 "enum": [
@@ -66473,6 +66821,7 @@
         "description": "Whose wallet to read.",
         "properties": {
           "status": {
+            "description": "Filter by status.",
             "oneOf": [
               {
                 "description": "State of a voucher in a wallet.",
@@ -66491,6 +66840,7 @@
             ]
           },
           "user_id": {
+            "description": "Id of the user.",
             "format": "uuid",
             "type": "string"
           }
@@ -69094,12 +69444,14 @@
             ]
           },
           "cursor": {
+            "description": "The `next_cursor` of the previous page.",
             "type": [
               "string",
               "null"
             ]
           },
           "limit": {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
             "format": "int32",
             "minimum": 0,
             "type": [
@@ -69323,6 +69675,7 @@
             ]
           },
           "order_id": {
+            "description": "Id of the order.",
             "format": "uuid",
             "type": [
               "string",
@@ -69330,6 +69683,7 @@
             ]
           },
           "org_id": {
+            "description": "Only this organization (branch, store or warehouse). Omit for every organization the caller may see.",
             "format": "uuid",
             "type": [
               "string",
@@ -69337,6 +69691,7 @@
             ]
           },
           "status": {
+            "description": "Filter by status.",
             "oneOf": [
               {
                 "description": "Common status of a shipment, mapped from each carrier's own statuses.",
@@ -69748,6 +70103,7 @@
             ]
           },
           "items": {
+            "description": "The items to ship: variant and quantity.",
             "items": {
               "additionalProperties": false,
               "description": "One line of the cart, with the figures of the variant (from the catalog).",
@@ -69822,6 +70178,7 @@
             "type": "string"
           },
           "origin_org_id": {
+            "description": "Organization the goods ship from. Omit for the default.",
             "format": "uuid",
             "type": [
               "string",
@@ -70095,10 +70452,12 @@
         "description": "A status set by hand.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
           "note": {
+            "description": "Free-text note recorded with the status change.",
             "type": "string"
           },
           "status": {
@@ -71121,6 +71480,7 @@
         "description": "A record to link.",
         "properties": {
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },
@@ -71554,6 +71914,7 @@
             "type": "string"
           },
           "text": {
+            "description": "Text of a sample customer message to preview the reply for.",
             "type": "string"
           }
         },
@@ -71875,12 +72236,14 @@
             ]
           },
           "category": {
+            "description": "Category of the ticket.",
             "type": [
               "string",
               "null"
             ]
           },
           "id": {
+            "description": "Id of the record to change.",
             "format": "uuid",
             "type": "string"
           },

@@ -46,9 +46,12 @@ pub(crate) struct GetLevelsInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryListMovementsInput)]
 pub(crate) struct ListMovementsInput {
+    /// Only this organization (branch, store or warehouse). Omit for every organization the caller may see.
     pub org_id: Option<Uuid>,
+    /// Id of the product variant.
     pub variant_id: Option<Uuid>,
     #[schema(inline)]
+    /// Only movements of this kind (e.g. `receipt`, `sale`, `adjustment`).
     pub kind: Option<KindDto>,
     /// Lines written at or after this time.
     pub from: Option<Timestamp>,
@@ -328,11 +331,14 @@ pub(crate) fn all(service: &Arc<InventoryService>) -> Vec<Tool> {
 pub(crate) struct CreateReceiptInput {
     /// The receiving warehouse.
     pub org_id: Uuid,
+    /// Id of the supplier.
     pub supplier_id: Option<Uuid>,
+    /// Id of the purchase order being received.
     pub purchase_order_id: Option<Uuid>,
     /// Your id of this receipt, e.g. the delivery note number.
     pub reference: String,
     #[schema(inline)]
+    /// The received lines: variant, quantity and location.
     pub lines: Vec<ToolReceiptLine>,
 }
 
@@ -370,11 +376,16 @@ pub(crate) struct ToolQuantityLine {
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryCreateTransferInput)]
 pub(crate) struct CreateTransferInput {
+    /// Organization the stock leaves.
     pub from_org_id: Uuid,
+    /// Organization the stock goes to.
     pub to_org_id: Uuid,
+    /// Your own reference for the transfer. Sending the same reference again does not create a second transfer.
     pub reference: Option<String>,
+    /// Free-text note.
     pub note: Option<String>,
     #[schema(inline)]
+    /// The transferred lines: variant and quantity.
     pub lines: Vec<ToolTransferLine>,
 }
 

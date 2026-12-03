@@ -83,6 +83,7 @@ pub(crate) struct SaveBannerInput {
     link_url: Option<String>,
     /// Link to an object instead: its kind (e.g. `catalog.product`) and `link_id`.
     link_kind: Option<String>,
+    /// Id of the content item the banner links to.
     link_id: Option<String>,
     /// Shown from (RFC 3339).
     starts_at: Option<Timestamp>,

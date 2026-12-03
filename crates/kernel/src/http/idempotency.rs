@@ -201,12 +201,18 @@ async fn run(
             .with_retry_after(1));
         }
         Begin::Mismatch => {
-            return Err(Error::new(
+            let error = Error::new(
                 crate::error::ErrorKind::Validation,
                 "idempotency_key_reused",
                 "This `Idempotency-Key` was already used for a different request. Use a new \
                  key for each distinct request.",
-            ));
+            );
+            // Lời gọi tool MCP nhận lỗi tool (`isError`) như mọi lỗi khác của tool, không phải HTTP 422 trần.
+            let body = content.strip_prefix(b"buffered:").unwrap_or_default();
+            return match super::mcp::reused_key_result(parts.uri.path(), body, &error) {
+                Some(response) => Ok(response),
+                None => Err(error),
+            };
         }
     };
 

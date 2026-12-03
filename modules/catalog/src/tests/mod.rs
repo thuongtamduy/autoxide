@@ -10,6 +10,7 @@ mod digital;
 mod display_price;
 mod extensions;
 mod from_images;
+mod mcp_tools;
 mod media_alts;
 mod pages;
 mod pricing;

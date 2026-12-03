@@ -1,4 +1,5 @@
 {
+  "field:must be one of {values}": "phải là một trong {values}",
   "field:1 to 32 letters, digits, `:`, `_` or `-`": "1 tới 32 chữ cái, chữ số, `:`, `_` hay `-`",
   "field:4 to 64 letters, digits, `-` or `_`": "4 tới 64 chữ cái, chữ số, `-` hay `_`",
   "field:`min_items` takes `gte` / `lte` and one number; other kinds take `in` / `not_in`": "`min_items` dùng `gte` / `lte` và một số; loại khác dùng `in` / `not_in`",

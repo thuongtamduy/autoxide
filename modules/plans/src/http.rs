@@ -270,6 +270,7 @@ pub(crate) struct PlanRequest {
     #[serde(default)]
     requires_kyc: bool,
     #[serde(default)]
+    /// `true` to fill a new tenant on this plan with sample data.
     sample_data: bool,
     /// New tenants may choose this plan when they sign up by themselves (an active base plan;
     /// sign-up must be turned on with `AUTOXIDE_PLANS_SIGNUP`). Default `false`.

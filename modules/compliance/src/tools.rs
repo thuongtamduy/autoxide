@@ -69,9 +69,11 @@ impl NaturalPageInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PublishInput {
+    /// Id of the legal document to publish a new version of.
     document_id: Uuid,
     /// e.g. `vi`.
     locale: String,
+    /// Title of the new version.
     title: String,
     /// Full text. Have a legal professional review it first.
     body: String,
@@ -111,6 +113,7 @@ pub(crate) struct ListInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WebsiteInput {
+    /// Id of the registered website.
     website_id: Uuid,
 }
 
@@ -118,6 +121,7 @@ pub(crate) struct WebsiteInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct WebsiteStatusInput {
+    /// Id of the registered website.
     website_id: Uuid,
     /// `not_submitted`, `submitted`, `needs_supplement`, `notified` (sales website),
     /// `registered` (marketplace), `rejected` or `revoked`.

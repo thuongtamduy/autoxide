@@ -2154,12 +2154,14 @@ class CatalogCreateProduct(TypedDict):
     #: Language of `text`; becomes the default language of the product.
     locale: str
 
+    #: `true` when stock is tracked by lot (batch and expiry).
     lot_tracked: NotRequired[bool]
 
     #: The organization unit that owns the product; you need `catalog.products.write` there.
     #: Omit when you work in one unit only (or for the whole tenant).
     org_id: NotRequired[str | None]
 
+    #: `true` when each unit has its own serial number.
     serial_tracked: NotRequired[bool]
 
     #: Tax category code of the tax engine, e.g. `vat.standard` (`GET /api/v1/tax/categories`).
@@ -20874,6 +20876,7 @@ class PlanRequest(TypedDict):
     #: 0 to 3650; default 90.
     retention_days: NotRequired[int]
 
+    #: `true` to fill a new tenant on this plan with sample data.
     sample_data: NotRequired[bool]
 
     #: New tenants may choose this plan when they sign up by themselves (an active base plan;

@@ -4948,6 +4948,7 @@
             "x-autoxide-untrusted": true
           },
           "lot_tracked": {
+            "description": "`true` when stock is tracked by lot (batch and expiry).",
             "type": "boolean"
           },
           "org_id": {
@@ -4959,6 +4960,7 @@
             ]
           },
           "serial_tracked": {
+            "description": "`true` when each unit has its own serial number.",
             "type": "boolean"
           },
           "tax_category": {
@@ -89435,6 +89437,7 @@
             "type": "integer"
           },
           "sample_data": {
+            "description": "`true` to fill a new tenant on this plan with sample data.",
             "type": "boolean"
           },
           "self_signup": {

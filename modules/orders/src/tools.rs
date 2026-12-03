@@ -50,6 +50,7 @@ pub(crate) struct ListOrdersInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersOrderIdInput)]
 pub(crate) struct OrderIdInput {
+    /// Id of the record to change.
     pub id: Uuid,
 }
 
@@ -58,6 +59,7 @@ pub(crate) struct OrderIdInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersTransitionOrderInput)]
 pub(crate) struct TransitionOrderInput {
+    /// Id of the record to change.
     pub id: Uuid,
     /// `preparing`, `shipping`, `delivered`, `delivery_failed` or `cancelled`.
     pub to: String,
@@ -71,6 +73,7 @@ pub(crate) struct TransitionOrderInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersRequestShipmentInput)]
 pub(crate) struct RequestShipmentInput {
+    /// Id of the record to change.
     pub id: Uuid,
     /// Note for the carrier.
     #[validate(length(min = 1, max = 500))]
@@ -82,6 +85,7 @@ pub(crate) struct RequestShipmentInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersRefundOrderInput)]
 pub(crate) struct RefundOrderInput {
+    /// Id of the record to change.
     pub id: Uuid,
     /// Integer amount in minor units, e.g. `"150000"` for 150,000 VND.
     pub amount: String,
@@ -100,7 +104,9 @@ pub(crate) struct RefundOrderInput {
 pub(crate) struct ListReturnsInput {
     /// `requested`, `approved`, `rejected`, `received`, `refunded` or `closed`.
     pub status: Option<String>,
+    /// Only this organization (branch, store or warehouse). Omit for every organization the caller may see.
     pub org_id: Option<Uuid>,
+    /// Id of the order.
     pub order_id: Option<Uuid>,
     /// Maximum number of returns, 1 to 200. Defaults to 50.
     pub limit: Option<u32>,
@@ -115,6 +121,7 @@ pub(crate) struct ListReturnsInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersDecideReturnInput)]
 pub(crate) struct DecideReturnInput {
+    /// Id of the record to change.
     pub id: Uuid,
     /// `approve`, `reject`, `receive`, `refund` or `close`.
     pub action: String,
@@ -152,6 +159,7 @@ pub(crate) struct LookupWarrantyInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = OrdersUpdateWarrantyClaimInput)]
 pub(crate) struct UpdateWarrantyClaimInput {
+    /// Id of the record to change.
     pub id: Uuid,
     /// `inspecting`, `repairing`, `replacing`, `ready`, `returned` or `rejected`.
     pub to: String,
