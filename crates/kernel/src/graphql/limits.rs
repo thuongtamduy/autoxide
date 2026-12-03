@@ -6,6 +6,10 @@ use std::collections::{HashMap, HashSet};
 use async_graphql::parser::types::{ExecutableDocument, Selection, SelectionSet};
 use async_graphql::{ErrorExtensionValues, ServerError};
 
+use super::execute::LibraryError;
+use crate::error::Error;
+use crate::i18n::{Language, Translations};
+
 // Số field gốc của operation sẽ chạy (fragment ở tầng gốc được mở ra; alias tính riêng từng cái). `None` khi
 // không xác định được operation (để bước thực thi báo lỗi chuẩn).
 pub(crate) fn root_fields(
@@ -180,7 +184,8 @@ fn size<'a>(
     total
 }
 
-// Lỗi của chính GraphQL (không phải lỗi REST của một field) nhận `extensions.code`; lỗi đã có mã giữ nguyên.
+// Lỗi của chính GraphQL (không phải lỗi REST của một field) nhận `extensions.code`; lỗi đã có mã giữ nguyên. Lỗi
+// thư viện báo được gắn `Error` của kernel làm nguồn để `localize` dịch như lỗi tự tạo.
 pub(crate) fn classify_errors(errors: &mut [ServerError]) {
     for error in errors {
         let has_code =
@@ -188,23 +193,39 @@ pub(crate) fn classify_errors(errors: &mut [ServerError]) {
         if has_code {
             continue;
         }
-        let code = if error.message.contains("nested too deep") {
-            "graphql_too_deep"
+        let kernel = if error.message.contains("nested too deep") {
+            super::execute::library_error(LibraryError::TooDeep, &error.message)
         } else if error.message.contains("too complex") {
-            "graphql_too_complex"
+            super::execute::library_error(LibraryError::TooComplex, &error.message)
         } else if error.path.is_empty() {
-            "graphql_invalid_query"
+            super::execute::library_error(LibraryError::InvalidQuery, &error.message)
         } else {
-            "internal_error"
-        };
-        if code == "internal_error" {
             // Câu của thư viện có thể nêu tên kiểu Rust bên trong: chỉ ghi log, trả câu chung.
             tracing::warn!(error = %error.message, "GraphQL field failed inside the library");
-            error.message = "The server could not answer this field.".to_owned();
-        }
+            super::execute::could_not_answer()
+        };
         let mut extensions = error.extensions.take().unwrap_or_else(ErrorExtensionValues::default);
-        extensions.set("code", code);
+        extensions.set("code", kernel.code());
         error.extensions = Some(extensions);
+        error.message = kernel.message();
+        error.source = Some(std::sync::Arc::new(kernel));
+    }
+}
+
+// Dịch câu của lỗi GraphQL mang `Error` của kernel (lỗi tự tạo, lỗi thư viện đã phân loại) theo `code`, như lớp
+// ngôn ngữ của REST. Lỗi REST của field đã được dịch bên trong router con (theo `Accept-Language` chép sang).
+pub(crate) fn localize(
+    errors: &mut [ServerError],
+    translations: &Translations,
+    language: Language,
+) {
+    if language == Language::En {
+        return;
+    }
+    for error in errors {
+        if let Some(kernel) = error.source::<Error>() {
+            error.message = translations.message(kernel, language);
+        }
     }
 }
 

@@ -270,9 +270,9 @@ async fn tenant(setup: &Setup, slug: &str, placement: Option<&str>) -> TenantCon
     setup.registry.tenant(TenantId::from_uuid(id)).await.unwrap()
 }
 
-/// Job lịch của module nội bộ `kernel` ở chế độ `multi`: `kernel.verify_domains` và
-/// `kernel.expire_sandboxes`, chỉ trên database chính.
-const KERNEL_JOBS: usize = 2;
+/// Job lịch của module nội bộ `kernel` ở chế độ `multi`: `kernel.verify_domains`,
+/// `kernel.expire_sandboxes` và `kernel.seed_dormant`, chỉ trên database chính.
+const KERNEL_JOBS: usize = 3;
 
 #[tokio::test]
 async fn worker_chia_luot_cong_bang() {

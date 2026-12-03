@@ -1,29 +1,22 @@
 //! Index `audit_entry(module, id)`: lọc nhật ký theo module (`?module=…`) đi theo index thay vì
 //! duyệt cả bảng — bảng chỉ lớn thêm, không bao giờ dọn.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0003_add_module_index"
-    }
-}
-
 const INDEX: &str = "audit_entry_module_idx";
 
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_index(
-                Index::create().name(INDEX).table("audit_entry").col("module").col("id").to_owned(),
-            )
-            .await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0003_add_module_index"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_index(Index::drop().name(INDEX).table("audit_entry").to_owned()).await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_index(Index::new(INDEX).on("audit_entry", ["module", "id"]));
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index(INDEX, "audit_entry");
     }
 }
