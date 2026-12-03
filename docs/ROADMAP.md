@@ -335,8 +335,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đang chạy (ai, mail, SMS, lưu trữ); sổ xử lý gộp tự động; `doctor` cảnh báo bên nhận ngoài Việt Nam
 - [ ] LG-8 code (**sau 1.0**, cùng module sàn): phát `TaxWithheld` khi chi trả cho hộ kinh doanh, lập
       `withholding_certificate`, dữ liệu tờ khai khấu trừ thay
-- [ ] LG-1b: khi có văn bản gốc NĐ 248/2026 — thêm mục kiểm mới (tiêu chí xếp hạng, quy tắc điểm thưởng, báo cáo
-      định kỳ), xác nhận cơ quan tiếp nhận / online.gov.vn và hạn chuyển tiếp
+- [x] LG-1b: `moit.checklist.*` bản 3 (từ 01/7/2026): tiêu chí xếp hạng (Đ11), điểm thưởng (Đ10.3), báo cáo năm
+      15/02 và báo cáo tháng sàn lớn (Đ22), hạn chuyển tiếp 30/6/2027 (Đ53), cơ quan tiếp nhận; nhãn "Do AI rà"
+      (39795324)
+  - [ ] Đối chiếu bản công báo NĐ 248/2026 (Đ10, 11, 22, 53, mẫu logo) — nguồn hiện là bản đăng lại
+  - [ ] "Nền tảng số lớn" chưa tự xác định được (mục tay); nhắc hạn báo cáo 15/02 tự động — sau 1.0 nếu chủ dự án muốn
 
 ### G13 — Phát hành 1.0 (chủ dự án duyệt ngày 26/11/2026)
 
