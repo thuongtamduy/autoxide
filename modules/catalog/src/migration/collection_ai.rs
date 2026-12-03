@@ -3,33 +3,23 @@
 //! 134/2025/QH15 từ 01/3/2026 — cần đối chiếu văn bản gốc; như `content`). Dòng có sẵn: `false`.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(super) struct AddCollectionAiAssisted;
 
-impl MigrationName for AddCollectionAiAssisted {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for AddCollectionAiAssisted {
+    fn name(&self) -> &'static str {
         "m0014_collection_ai_assisted"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for AddCollectionAiAssisted {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("catalog_collections")
-                    .add_column(schema::boolean("ai_assisted").default(false))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("catalog_collections")
+                .add_column(schema::boolean("ai_assisted").default(false)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("catalog_collections").drop_column("ai_assisted").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("catalog_collections").drop_column("ai_assisted"));
     }
 }
