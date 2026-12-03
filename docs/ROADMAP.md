@@ -237,8 +237,8 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       `CLAUDE_CODE_OAUTH_TOKEN`, không chạy cho PR từ fork, hết hạn mức thì "bỏ qua"), gỡ đường gọi API cũ cùng đợt
 - [x] SDK Python sinh từ OpenAPI, có ví dụ và kiểm trong CI như SDK TypeScript (`sdk/python`, `cargo xtask sdk`; job
       `sdk-python`; wheel đính kèm bản phát hành)
-- [ ] Đăng SDK Python lên PyPI: tạo dự án `autoxide-sdk` trên PyPI, bật Trusted Publishing (OIDC, không secret) cho
-      workflow `Release`, thêm bước `uv publish` sau bước dựng wheel (chủ dự án: tạo dự án và cấu hình trên PyPI)
+- [x] Đăng SDK Python lên PyPI: job `pypi` trong `release.yml` (Trusted Publishing, pending publisher đã tạo 03/12;
+      60b266d3) — chạy thật ở bản phát hành kế
 
 ### G5 — Mở rộng không cần Rust — **sau 1.0** (chủ dự án quyết)
 
@@ -344,9 +344,14 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đánh dấu không dùng nữa (legacy, deprecated, baseline tạm trong `xtask/`, cầu nối); rút gọn `docs/DECISIONS.md`, tài
       liệu, lộ trình; lịch sử phát triển (`CHANGELOG.md` 0.x, `docs/roadmap/done.md`, `docs/research/`, báo cáo rà / dùng
       thử) chỉ giữ bản tóm lược cho người dùng
-- [ ] Phát hành gói từ `release.yml`: npm `@autoxide/sdk`, crates.io (`autoxide-cli` và crate công khai), PyPI
-      `autoxide-sdk` — Trusted Publishing (OIDC) nếu được, không thì token trong GitHub secret; chủ dự án đã có tài khoản
-      npm, crates.io, PyPI (03/12)
+- [x] Phát hành gói từ `release.yml`: job `npm` / `pypi` / `crates-io` sau `publish`, chỉ trên tag `v*`; OIDC, token
+      `NPM_TOKEN` / `CARGO_REGISTRY_TOKEN` dự phòng; 44 crate (`docs/RELEASING.md` "Đăng gói"; 60b266d3)
+  - [ ] Chủ dự án: tạo environment `npm`, `crates-io`; giới hạn tag `v*` cho cả ba; tạo org `autoxide` trên npm; xác nhận
+        email crates.io (nên xin nâng giới hạn crate mới); sau bản đầu gắn Trusted Publisher rồi xoá hai secret token
+  - [ ] Sửa tài liệu cài đặt theo gói đã đăng: README `sdk/typescript`, `sdk/python` (còn ghi chưa có trên npm/PyPI),
+        README / GETTING-STARTED / writing-a-module / `examples/external-module` (đang cài bằng URL / git tag),
+        `crates/cli/src/scaffold.rs` (nguồn core theo crates.io); `ci.yml` còn trỏ mục cũ "Đăng lên crates.io"
+  - [ ] Bản đầu có đăng gói nên là bản chính thức (npm gắn `latest` cho bản đầu tiên kể cả rc)
 
 - [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
@@ -425,7 +430,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
 
-- [ ] G4 còn lại: đăng SDK Python lên PyPI (chủ dự án tạo dự án trên PyPI trước); chạy bộ eval agent với mô hình thật
+- [ ] G4 còn lại: ~~đăng SDK Python lên PyPI~~ (xong, job `pypi`); chạy bộ eval agent với mô hình thật
       (chủ dự án thêm secret). Đã xong: người duyệt phải phủ phạm vi của agent, `approve` gắn duyệt, `mcp-approval`
       đối chiếu tool ↔ endpoint, 5 tool trả kiểu có schema, chống prompt injection, `Problem.type` URI,
       `Idempotency-Key` bắt buộc, khung eval agent
@@ -580,8 +585,8 @@ Xong cả giai đoạn (33–37, 40): xem [`roadmap/done.md`](roadmap/done.md).
 Thứ cộng đồng cần là lý do để tin và đường để đóng góp. Không dựng module mới trước bản 1.0, trừ bộ nối nhà cung cấp
 thật (P7).
 
-- [ ] P5 — Đăng gói: SDK TypeScript lên npm, kernel và testkit lên crates.io, tự động lúc phát hành — **ghi nợ, làm
-      sau**; cần tài khoản npm và crates.io của chủ dự án
+- [x] P5 — Đăng gói: SDK TypeScript lên npm, các crate lên crates.io, tự động lúc phát hành (G13 "Phát hành gói",
+      60b266d3)
 - [ ] P7 — Bộ nối nhà cung cấp thật ở Việt Nam, mỗi bộ nối một module nhỏ sau trait của core,
       viết theo tài liệu công khai trước, hạng thử nghiệm cho tới khi chạy thử bằng tài khoản thật:
   - [x] Nền chung: tài khoản nhà cung cấp theo từng khách, khách tự cấu hình qua API (mã hoá, không trả lại secret),
@@ -1082,7 +1087,7 @@ Thứ tự ưu tiên chủ dự án đồng ý; mỗi mục khi làm thì ghi qu
 - [ ] `/kernel/find`, `/kernel/work` bỏ nguồn chậm khi máy bận: đo lại hạn mỗi nguồn và để client hiện rõ phần thiếu
 - [ ] Tách kernel (nút thắt build: sửa kernel phải build lại gần hết)
 - [ ] Phát hành thường hơn (1–2 tuần) cho CHANGELOG mỗi bản gọn (phát hành nay tự chạy khi merge PR phát hành); cài `cargo-semver-checks` cho bước phát hành — **chuyển thành P4 của bước 70** (xong)
-- [ ] Đăng SDK TypeScript lên npm (chờ tài khoản của chủ dự án) — **chuyển thành P5 của bước 70**
+- [x] Đăng SDK TypeScript lên npm — **chuyển thành P5 của bước 70** (xong)
 - [ ] Quét gitleaks định kỳ MỌI nhánh bằng một job riêng không chặn PR (nhánh chưa có PR không được quét)
 - [ ] Nợ nhỏ: tách các file `.rs` trên 800 dòng (đang làm); ~~`chrono` không còn bảo trì~~ — đã thay bằng `jiff`
 
