@@ -154,6 +154,12 @@ impl Principal {
         }
     }
 
+    /// Like [`require_fresh`](Self::require_fresh), by name: for an action that is not a permission (e.g.
+    /// activating an eligible role, `auth.role_activation`), the name shown in the error.
+    pub fn require_fresh_named(&self, name: &str) -> Result<(), Error> {
+        self.fresh_named(name)
+    }
+
     fn fresh_named(&self, name: &str) -> Result<(), Error> {
         let Some(step_up) = self.step_up.as_ref().filter(|step_up| step_up.enforced) else {
             return Ok(());

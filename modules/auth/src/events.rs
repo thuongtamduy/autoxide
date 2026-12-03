@@ -86,6 +86,12 @@ events! {
     SCIM_GROUP_MAPPED, ScimGroupMapped, about_unit, "auth.scim_group_mapped", "A rule now gives the members of a SCIM group a role at a unit (`after`: rule id, group, unit, role).";
     SCIM_GROUP_UNMAPPED, ScimGroupUnmapped, about_unit, "auth.scim_group_unmapped", "A rule from a SCIM group to a role at a unit was removed (`before`: rule id, group, unit, role).";
     OIDC_PROVIDER_DELETED, OidcProviderDeleted, about_tenant, "auth.oidc_provider_deleted", "A sign-in provider was removed from the tenant, with every account link to it.";
+    ROLE_ACTIVATION_RULE_SET, RoleActivationRuleSet, about_tenant, "auth.role_activation_rule_set", "How an eligible role is activated changed (`after`: role, max_minutes, requires_approval; `null` after: the role can no longer be activated).";
+    ROLE_ACTIVATION_REQUESTED, RoleActivationRequested, about_tenant, "auth.role_activation_requested", "A user asked to activate an eligible role and waits for approval (`after`: activation, role, unit, minutes, reason, approval).";
+    ROLE_ACTIVATED, RoleActivated, about_tenant, "auth.role_activated", "An eligible role of a user took effect until `after.expires_at` (`after`: activation, role, unit, minutes, reason, approved_by).";
+    ROLE_ACTIVATION_ENDED, RoleActivationEnded, about_tenant, "auth.role_activation_ended", "An activation of an eligible role ended (`after.status`: `ended` by the user, `expired`, `rejected`, `cancelled`).";
+    EMERGENCY_ACCOUNT_SET, EmergencyAccountSet, about_tenant, "auth.emergency_account_set", "An account was marked as an emergency (break-glass) account, or the mark was removed (`after.emergency`).";
+    EMERGENCY_SIGN_IN, EmergencySignIn, about_tenant, "auth.emergency_sign_in", "An emergency (break-glass) account signed in: every administrator should be told and check why.";
 }
 
 /// Chủ thể (subject) của event về người dùng `id`.

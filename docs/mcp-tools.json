@@ -5589,6 +5589,14 @@
                     }
                   ]
                 },
+                "eligible_role_ids": {
+                  "description": "Roles of `role_ids` the user is only eligible for (activated when needed).",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "org_id": {
                   "description": "The unit; the id of the tenant is the root.",
                   "format": "uuid",
@@ -5806,6 +5814,14 @@
                     }
                   ]
                 },
+                "eligible_role_ids": {
+                  "description": "Roles here the user is only eligible for: in effect only while activated.",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -5837,7 +5853,8 @@
               },
               "required": [
                 "org_id",
-                "roles"
+                "roles",
+                "eligible_role_ids"
               ],
               "type": "object"
             },
@@ -38273,7 +38290,7 @@
       "output_schema": {
         "properties": {
           "data": {
-            "description": "A command an AI agent asked to run, waiting for a person.",
+            "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
             "properties": {
               "api_key_id": {
                 "format": "uuid",
@@ -38308,6 +38325,14 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "kind": {
+                "description": "What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.",
+                "example": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "permissions": {
                 "description": "Any of these permissions may approve it.",
                 "items": {
@@ -38317,6 +38342,13 @@
               },
               "reason": {
                 "description": "Why it was rejected.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "The module's record the request is about (e.g. the id of the role activation), with `kind`.",
                 "type": [
                   "string",
                   "null"
@@ -38333,7 +38365,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`.",
+                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
                 "type": "string"
               },
               "url": {
@@ -39981,7 +40013,7 @@
       "output_schema": {
         "$defs": {
           "ApprovalRequest": {
-            "description": "A command an AI agent asked to run, waiting for a person.",
+            "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
             "properties": {
               "api_key_id": {
                 "format": "uuid",
@@ -40016,6 +40048,14 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "kind": {
+                "description": "What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.",
+                "example": null,
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "permissions": {
                 "description": "Any of these permissions may approve it.",
                 "items": {
@@ -40025,6 +40065,13 @@
               },
               "reason": {
                 "description": "Why it was rejected.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reference": {
+                "description": "The module's record the request is about (e.g. the id of the role activation), with `kind`.",
                 "type": [
                   "string",
                   "null"
@@ -40041,7 +40088,7 @@
                 "type": "string"
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`.",
+                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
                 "type": "string"
               },
               "url": {

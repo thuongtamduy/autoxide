@@ -20,7 +20,10 @@ use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use serde_json::json;
 
+pub(crate) mod activation;
 mod admins;
+mod counts;
+pub(crate) mod emergency;
 mod grants;
 mod members;
 mod principal;
@@ -114,6 +117,28 @@ pub(crate) struct Membership {
     pub roles: Vec<Role>,
     /// Điều kiện theo ngữ cảnh của các role ở nút này (bước 54 P5); `None`: không điều kiện.
     pub conditions: Option<crate::role::conditions::Conditions>,
+    /// Role ở nút này chỉ "đủ điều kiện" (bước 54 P6): có hiệu lực khi người đó kích hoạt.
+    pub eligible_role_ids: Vec<Uuid>,
+}
+
+/// Một nút khi ghi lại membership của một người: role ở đó, điều kiện, role nào chỉ đủ điều kiện.
+pub(crate) struct MembershipWrite {
+    pub org_id: Uuid,
+    pub role_ids: Vec<Uuid>,
+    pub conditions: crate::role::conditions::Conditions,
+    /// Tập con của `role_ids`; role phải có luật kích hoạt.
+    pub eligible: Vec<Uuid>,
+}
+
+impl From<(Uuid, Vec<Uuid>)> for MembershipWrite {
+    fn from((org_id, role_ids): (Uuid, Vec<Uuid>)) -> Self {
+        MembershipWrite {
+            org_id,
+            role_ids,
+            conditions: crate::role::conditions::Conditions::default(),
+            eligible: Vec::new(),
+        }
+    }
 }
 
 pub(crate) struct RoleService {

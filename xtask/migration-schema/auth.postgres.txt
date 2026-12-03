@@ -1265,6 +1265,60 @@
     FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
 
+## m0052_role_activation
++ table auth_emergency_accounts
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column created_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_emergency_accounts_user_unique (tenant_id, user_id)
++ table auth_role_activation_rules
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column role_id uuid NOT NULL
+    column max_minutes integer NOT NULL
+    column requires_approval boolean NOT NULL
+    column updated_by uuid NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_role_activation_rules_role_unique (tenant_id, role_id)
++ table auth_role_activations
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column role_id uuid NOT NULL
+    column org_id uuid NOT NULL
+    column reason character varying(500) NOT NULL
+    column minutes integer NOT NULL
+    column status character varying(16) NOT NULL
+    column approval_id uuid NULL
+    column decided_by uuid NULL
+    column starts_at timestamp with time zone NULL
+    column expires_at timestamp with time zone NULL
+    column ended_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    index auth_role_activations_list_idx (tenant_id, id)
+    index auth_role_activations_sweep_idx (status, expires_at)
+    index auth_role_activations_user_idx (tenant_id, user_id, status, id)
+~ table auth_user_role
+    column tenant_id uuid NOT NULL
+    column id uuid NOT NULL
+    column user_id uuid NOT NULL
+    column role_id uuid NOT NULL
+    column created_at timestamp with time zone NOT NULL
+    column org_id uuid NULL
+    column conditions text NULL
+    column eligible boolean NOT NULL DEFAULT false
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_user_role_unique (tenant_id, user_id, org_id, role_id)
+    index auth_user_role_org_idx (tenant_id, org_id)
+    index auth_user_role_role_idx (tenant_id, role_id)
+    FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
+
 ## k0002_trace_context
 ~ table auth_events
     column tenant_id uuid NOT NULL

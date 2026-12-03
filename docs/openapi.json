@@ -162,6 +162,188 @@
         ],
         "type": "object"
       },
+      "ActivateRequest": {
+        "additionalProperties": false,
+        "description": "An eligible role to activate.",
+        "properties": {
+          "minutes": {
+            "description": "For how long, at most the role's `max_minutes`.",
+            "example": 30,
+            "format": "int32",
+            "type": "integer"
+          },
+          "org_id": {
+            "description": "The unit of that eligible membership.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why you need it now, 10 to 500 characters (kept for audit).",
+            "example": "Refund the customer of ticket 4812",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "role_id": {
+            "description": "A role you are eligible for (see `eligible_role_ids` in `GET /api/v1/auth/me/memberships`).",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role_id",
+          "org_id",
+          "reason",
+          "minutes"
+        ],
+        "type": "object"
+      },
+      "ActivationResponse": {
+        "description": "One activation of an eligible role.",
+        "properties": {
+          "approval_id": {
+            "description": "The approval request, when the role needs approval.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_by": {
+            "description": "Who approved or rejected it.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ended_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "minutes": {
+            "description": "How long it lasts once in effect.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "org_id": {
+            "description": "The unit of the eligible membership.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it was activated.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "role_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "starts_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "description": "`pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or\n`cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.",
+            "example": "active",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "user_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "role_id",
+          "org_id",
+          "reason",
+          "minutes",
+          "status",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ActivationRuleRequest": {
+        "additionalProperties": false,
+        "description": "How an eligible role is activated.",
+        "properties": {
+          "max_minutes": {
+            "description": "The longest one activation may last, in minutes (1 to 1440).",
+            "example": 60,
+            "format": "int32",
+            "type": "integer"
+          },
+          "requires_approval": {
+            "description": "`true`: an activation waits for another person's approval.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "max_minutes"
+        ],
+        "type": "object"
+      },
+      "ActivationRuleResponse": {
+        "description": "How an eligible role is activated.",
+        "properties": {
+          "max_minutes": {
+            "description": "The longest one activation may last, in minutes.",
+            "example": 60,
+            "format": "int32",
+            "type": "integer"
+          },
+          "requires_approval": {
+            "description": "`true`: an activation waits until another person holding `auth.roles.manage` approves it\n(`POST /api/v1/kernel/approvals/{id}/approve`).",
+            "type": "boolean"
+          },
+          "role_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "role_id",
+          "max_minutes",
+          "requires_approval",
+          "updated_at"
+        ],
+        "type": "object"
+      },
       "ActivityItem": {
         "description": "One line of a record's activity: a note, or an event recorded about it.",
         "properties": {
@@ -1230,7 +1412,7 @@
         "type": "object"
       },
       "ApprovalRequest": {
-        "description": "A command an AI agent asked to run, waiting for a person.",
+        "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
         "properties": {
           "api_key_id": {
             "format": "uuid",
@@ -1265,6 +1447,15 @@
             "format": "uuid",
             "type": "string"
           },
+          "kind": {
+            "description": "What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.",
+            "example": null,
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "permissions": {
             "description": "Any of these permissions may approve it.",
             "items": {
@@ -1275,6 +1466,14 @@
           },
           "reason": {
             "description": "Why it was rejected.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "reference": {
+            "description": "The module's record the request is about (e.g. the id of the role activation), with `kind`.",
             "type": [
               "string",
               "null"
@@ -1293,7 +1492,7 @@
             "x-autoxide-untrusted": true
           },
           "summary": {
-            "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`.",
+            "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -18309,6 +18508,151 @@
         ],
         "type": "object"
       },
+      "Data_ActivationResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "One activation of an eligible role.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request, when the role needs approval.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "decided_by": {
+                "description": "Who approved or rejected it.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "ended_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "minutes": {
+                "description": "How long it lasts once in effect.",
+                "format": "int32",
+                "type": "integer"
+              },
+              "org_id": {
+                "description": "The unit of the eligible membership.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "description": "Why it was activated.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "role_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "starts_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or\n`cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.",
+                "example": "active",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "user_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "user_id",
+              "role_id",
+              "org_id",
+              "reason",
+              "minutes",
+              "status",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_ActivationRuleResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "How an eligible role is activated.",
+            "properties": {
+              "max_minutes": {
+                "description": "The longest one activation may last, in minutes.",
+                "example": 60,
+                "format": "int32",
+                "type": "integer"
+              },
+              "requires_approval": {
+                "description": "`true`: an activation waits until another person holding `auth.roles.manage` approves it\n(`POST /api/v1/kernel/approvals/{id}/approve`).",
+                "type": "boolean"
+              },
+              "role_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "updated_by": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "role_id",
+              "max_minutes",
+              "requires_approval",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_AddedResponse": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -18916,7 +19260,7 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "A command an AI agent asked to run, waiting for a person.",
+            "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
             "properties": {
               "api_key_id": {
                 "format": "uuid",
@@ -18951,6 +19295,15 @@
                 "format": "uuid",
                 "type": "string"
               },
+              "kind": {
+                "description": "What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.",
+                "example": null,
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "permissions": {
                 "description": "Any of these permissions may approve it.",
                 "items": {
@@ -18961,6 +19314,14 @@
               },
               "reason": {
                 "description": "Why it was rejected.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "reference": {
+                "description": "The module's record the request is about (e.g. the id of the role activation), with `kind`.",
                 "type": [
                   "string",
                   "null"
@@ -18979,7 +19340,7 @@
                 "x-autoxide-untrusted": true
               },
               "summary": {
-                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`.",
+                "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -46118,6 +46479,14 @@
                     }
                   ]
                 },
+                "eligible_role_ids": {
+                  "description": "Roles here the user is only eligible for: in effect only while activated.",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -46151,7 +46520,8 @@
               },
               "required": [
                 "org_id",
-                "roles"
+                "roles",
+                "eligible_role_ids"
               ],
               "type": "object"
             },
@@ -47729,6 +48099,31 @@
         "required": [
           "email",
           "submissions"
+        ],
+        "type": "object"
+      },
+      "EmergencyAccountResponse": {
+        "description": "An account marked as an emergency (break-glass) account.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "created_at"
         ],
         "type": "object"
       },
@@ -57065,6 +57460,14 @@
               }
             ]
           },
+          "eligible_role_ids": {
+            "description": "Roles of `role_ids` the user is only eligible for: they take effect only while the user\nactivates them (`POST /api/v1/auth/me/role-activations`), with a reason, for a limited time\nand, when the role says so, after another person approves. Each must have an activation\nrule (`PUT /api/v1/auth/roles/{id}/activation`).",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "org_id": {
             "description": "The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.",
             "format": "uuid",
@@ -57099,6 +57502,14 @@
               }
             ]
           },
+          "eligible_role_ids": {
+            "description": "Roles here the user is only eligible for: in effect only while activated.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": "array"
+          },
           "org_id": {
             "description": "The unit; the root unit has the id of the tenant.",
             "format": "uuid",
@@ -57132,7 +57543,8 @@
         },
         "required": [
           "org_id",
-          "roles"
+          "roles",
+          "eligible_role_ids"
         ],
         "type": "object"
       },
@@ -65275,6 +65687,113 @@
         ],
         "type": "object"
       },
+      "Page_ActivationResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "One activation of an eligible role.",
+              "properties": {
+                "approval_id": {
+                  "description": "The approval request, when the role needs approval.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "decided_by": {
+                  "description": "Who approved or rejected it.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "ended_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expires_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "minutes": {
+                  "description": "How long it lasts once in effect.",
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "org_id": {
+                  "description": "The unit of the eligible membership.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "reason": {
+                  "description": "Why it was activated.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "role_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "starts_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "description": "`pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or\n`cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.",
+                  "example": "active",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "user_id": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "user_id",
+                "role_id",
+                "org_id",
+                "reason",
+                "minutes",
+                "status",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_ActivityItem": {
         "description": "One page of a list.",
         "properties": {
@@ -65745,7 +66264,7 @@
           "data": {
             "description": "The items of this page, in the requested order.",
             "items": {
-              "description": "A command an AI agent asked to run, waiting for a person.",
+              "description": "A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.",
               "properties": {
                 "api_key_id": {
                   "format": "uuid",
@@ -65780,6 +66299,15 @@
                   "format": "uuid",
                   "type": "string"
                 },
+                "kind": {
+                  "description": "What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.",
+                  "example": null,
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
                 "permissions": {
                   "description": "Any of these permissions may approve it.",
                   "items": {
@@ -65790,6 +66318,14 @@
                 },
                 "reason": {
                   "description": "Why it was rejected.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "reference": {
+                  "description": "The module's record the request is about (e.g. the id of the role activation), with `kind`.",
                   "type": [
                     "string",
                     "null"
@@ -65808,7 +66344,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "summary": {
-                  "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`.",
+                  "description": "The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
@@ -72368,6 +72904,48 @@
         ],
         "type": "object"
       },
+      "Page_EmergencyAccountResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "An account marked as an emergency (break-glass) account.",
+              "properties": {
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "created_by": {
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "user_id": {
+                  "format": "uuid",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "user_id",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
       "Page_EndpointResponse": {
         "description": "One page of a list.",
         "properties": {
@@ -77247,6 +77825,14 @@
                     }
                   ]
                 },
+                "eligible_role_ids": {
+                  "description": "Roles here the user is only eligible for: in effect only while activated.",
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
                 "org_id": {
                   "description": "The unit; the root unit has the id of the tenant.",
                   "format": "uuid",
@@ -77280,7 +77866,8 @@
               },
               "required": [
                 "org_id",
-                "roles"
+                "roles",
+                "eligible_role_ids"
               ],
               "type": "object"
             },
@@ -115382,6 +115969,144 @@
         "x-public": true
       }
     },
+    "/api/v1/auth/emergency-accounts": {
+      "get": {
+        "description": "Requires `auth.users.read`. Oldest first unless `order=desc`.",
+        "operationId": "auth_list_emergency_accounts",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_EmergencyAccountResponse"
+                }
+              }
+            },
+            "description": "One page of emergency accounts."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.users.read`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; code `validation_failed`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the emergency (break-glass) accounts.",
+        "tags": [
+          "auth"
+        ],
+        "x-autoxide-filters": [
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "auth.list_emergency_accounts",
+        "x-permissions": [
+          "auth.users.read"
+        ]
+      }
+    },
     "/api/v1/auth/guardrails": {
       "get": {
         "description": "Requires `auth.guardrails.manage`. Newest first unless `order=asc`.",
@@ -119832,6 +120557,422 @@
         "x-permissions": []
       }
     },
+    "/api/v1/auth/me/role-activations": {
+      "get": {
+        "description": "Signed in. Newest first unless `order=asc`.",
+        "operationId": "auth_list_my_role_activations",
+        "parameters": [
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ActivationResponse"
+                }
+              }
+            },
+            "description": "One page of your activations."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; code `validation_failed`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List your role activations.",
+        "tags": [
+          "auth"
+        ],
+        "x-autoxide-filters": [
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "auth.list_my_role_activations",
+        "x-permissions": []
+      },
+      "post": {
+        "description": "Signed in with a session, and a recent confirmation of who you are (step-up). The role takes\neffect at once for `minutes`, or — when the role requires approval — once another person\napproves the request named in `approval_id`. Emits `auth.role_activated` or\n`auth.role_activation_requested`.",
+        "operationId": "auth_activate_role",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ActivationResponse"
+                }
+              }
+            },
+            "description": "Activated (`active`) or waiting for approval (`pending`).",
+            "headers": {
+              "Location": {
+                "description": "Where the new record is, e.g. `/api/v1/auth/users/<id>`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in, or no recent confirmation (code `step_up_required`: confirm with `POST /api/v1/auth/me/reauth` and retry)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Called with an API key (`auth.session_required`), or you are not eligible for this role in this unit (`auth.role_not_eligible`)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The role is already active or waiting for approval for you in this unit; code `auth.role_activation_exists`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The role cannot be activated, the reason is too short or long, or `minutes` is out of range; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Activate a role you are eligible for.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      }
+    },
+    "/api/v1/auth/me/role-activations/{id}": {
+      "delete": {
+        "description": "Signed in. A pending one is cancelled. Ending one already over changes nothing. Emits\n`auth.role_activation_ended`.",
+        "operationId": "auth_end_my_role_activation",
+        "parameters": [
+          {
+            "description": "Id of the activation.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ActivationResponse"
+                }
+              }
+            },
+            "description": "The activation after ending it."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No activation of yours has this id; code `auth.role_activation_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "End one of your role activations early.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      },
+      "get": {
+        "description": "Signed in.",
+        "operationId": "auth_get_my_role_activation",
+        "parameters": [
+          {
+            "description": "Id of the activation.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ActivationResponse"
+                }
+              }
+            },
+            "description": "The activation."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No activation of yours has this id; code `auth.role_activation_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Get one of your role activations.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      }
+    },
     "/api/v1/auth/me/sessions": {
       "delete": {
         "description": "Signed in with a password session only. Pass `keep` with your own `session_id` to\nsign out every other device and stay signed in here. Safe to repeat.",
@@ -123261,6 +124402,160 @@
         "x-public": true
       }
     },
+    "/api/v1/auth/role-activations": {
+      "get": {
+        "description": "Requires `auth.users.read`. Newest first unless `order=asc`; `user_id` narrows to one user.",
+        "operationId": "auth_list_role_activations",
+        "parameters": [
+          {
+            "description": "Only the activations of this user.",
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ActivationResponse"
+                }
+              }
+            },
+            "description": "One page of activations."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.users.read`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A paging parameter is invalid; code `validation_failed`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List role activations of the tenant.",
+        "tags": [
+          "auth"
+        ],
+        "x-autoxide-filters": [
+          {
+            "description": "Only the activations of this user.",
+            "kind": "uuid",
+            "name": "user_id",
+            "operator": "eq"
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "auth.list_role_activations",
+        "x-permissions": [
+          "auth.users.read"
+        ]
+      }
+    },
     "/api/v1/auth/roles": {
       "get": {
         "description": "Requires `auth.roles.read`. Newest first unless `order=asc`.",
@@ -124044,6 +125339,342 @@
           }
         ],
         "summary": "Replace a role: its name, description and permissions.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.roles.manage"
+        ]
+      }
+    },
+    "/api/v1/auth/roles/{id}/activation": {
+      "delete": {
+        "description": "Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;\nactivations already in effect last until they expire. Emits `auth.role_activation_rule_set`.",
+        "operationId": "auth_remove_role_activation_rule",
+        "parameters": [
+          {
+            "description": "Id of the role.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "Removed (or there was none)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No role has this id; code `auth.role_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Stop a role from being activated.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.roles.manage"
+        ]
+      },
+      "get": {
+        "description": "Requires `auth.roles.read`.",
+        "operationId": "auth_get_role_activation_rule",
+        "parameters": [
+          {
+            "description": "Id of the role.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ActivationRuleResponse"
+                }
+              }
+            },
+            "description": "The activation rule."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.roles.read`; code `permission_denied`."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The role has no activation rule; code `auth.role_activation_rule_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "See how a role is activated.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.roles.read"
+        ]
+      },
+      "put": {
+        "description": "Requires `auth.roles.manage`, and you must be able to give the role. Users made eligible for it\n(`eligible_role_ids` in `PUT /api/v1/auth/users/{id}/memberships`) hold it only while they\nactivate it. Emits `auth.role_activation_rule_set`.",
+        "operationId": "auth_set_role_activation_rule",
+        "parameters": [
+          {
+            "description": "Id of the role.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActivationRuleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ActivationRuleResponse"
+                }
+              }
+            },
+            "description": "The activation rule now."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or the role has permissions you do not have (code `auth.role_beyond_you`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No role has this id; code `auth.role_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`max_minutes` is out of range; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Let a role be activated just in time.",
         "tags": [
           "auth"
         ],
@@ -128224,6 +129855,228 @@
         ]
       }
     },
+    "/api/v1/auth/users/{id}/emergency": {
+      "delete": {
+        "description": "Same rules as marking it. Emits `auth.emergency_account_set`.",
+        "operationId": "auth_unmark_emergency_account",
+        "parameters": [
+          {
+            "description": "Id of the user.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "Removed (or it was not marked)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in, or no recent confirmation (code `step_up_required`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.users.manage` (code `permission_denied`), not holding every permission (`auth.emergency_admin_only`), or called with an API key (`auth.session_required`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No staff user has this id; code `auth.user_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Remove the emergency mark of an account.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.users.manage"
+        ]
+      },
+      "put": {
+        "description": "Requires `auth.users.manage`, holding every permission, a session and a recent confirmation of\nwho you are. The account must hold the built-in `admin` role at the root unit. Every sign-in of\nit then emits `auth.emergency_sign_in`, for every administrator to check. Emits\n`auth.emergency_account_set`.",
+        "operationId": "auth_mark_emergency_account",
+        "parameters": [
+          {
+            "description": "Id of the user.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "204": {
+            "description": "Marked (or it already was)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in, or no recent confirmation (code `step_up_required`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.users.manage` (code `permission_denied`), not holding every permission (`auth.emergency_admin_only`), or called with an API key (`auth.session_required`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No staff user has this id; code `auth.user_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The account does not hold the built-in `admin` role at the root unit; code `auth.emergency_needs_admin`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Mark an account as an emergency (break-glass) account.",
+        "tags": [
+          "auth"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "auth.users.manage"
+        ]
+      }
+    },
     "/api/v1/auth/users/{id}/memberships": {
       "get": {
         "description": "Requires `auth.users.read`. One entry per unit, by unit id (`order=desc` reverses it); paged\nwith `limit` / `cursor`.",
@@ -128470,7 +130323,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`)."
+            "description": "Missing permission `auth.roles.manage` (code `permission_denied`), or a membership given has a role with permissions you do not have as widely, or a membership taken away has a role you could not give or that bans a permission you do not have (code `auth.role_beyond_you`; for a role given, `errors` names it), or you changed or removed the conditions on your own membership (code `auth.own_conditions`), or you turned a role you are only eligible for into a lasting one for yourself (code `auth.own_eligible_role`)."
           },
           "404": {
             "content": {

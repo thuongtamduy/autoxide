@@ -480,5 +480,7 @@
   "field:must be a domain name in lower case such as `shop.example`, not an IP address, without `https://`, port or path": "phải là tên miền viết thường như `shop.example`, không phải địa chỉ IP, không có `https://`, port hay đường dẫn",
   "kernel.bulk_requires_person": "AI agent không chạy được thao tác hàng loạt `{action}` trên `{resource}`: nhờ một người chạy, hoặc gửi lệnh lẻ cho từng bản ghi, lệnh đó chờ người duyệt.",
   "graphql_disabled": "GraphQL đang tắt trên máy chủ này. Hãy dùng REST API (/api/v1/openapi.json), hoặc đặt AUTOXIDE_GRAPHQL=true rồi khởi động lại.",
-  "graphql_batch_unsupported": "Không nhận request GraphQL gộp lô: gửi từng request (một object JSON), hoặc chọn nhiều field trong một query."
+  "graphql_batch_unsupported": "Không nhận request GraphQL gộp lô: gửi từng request (một object JSON), hoặc chọn nhiều field trong một query.",
+  "text:Approval asked: {command}": "Cần duyệt: {command}",
+  "kernel.approval_self": "Chính bạn đã xin việc này: một người khác có {permissions} sẽ quyết."
 }

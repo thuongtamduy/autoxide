@@ -104,6 +104,13 @@ pub(super) async fn decide(
     if !may_see(principal, &approval) {
         return Err(not_found(id));
     }
+    if approval.kind.is_some() && approval.requested_by == principal.user_id() {
+        return Err(Error::forbidden(
+            "kernel.approval_self",
+            "You asked for this yourself: another person holding {permissions} decides.",
+        )
+        .with_param("permissions", approval.permissions.join(", ")));
+    }
     if !may_decide(principal, &approval) {
         return Err(Error::forbidden(
             "kernel.approval_forbidden",
@@ -120,6 +127,13 @@ pub(super) async fn decide(
         )
         .with_param("permissions", approval.permissions.join(", ")));
     }
+    // Yêu cầu do module tạo trao quyền hay cho lệnh rủi ro chạy: người duyệt xác nhận lại danh tính (step-up).
+    if approval.kind.is_some()
+        && let Some(permission) = approval.permissions.iter().find(|name| principal.allows(name))
+    {
+        principal.require_fresh_named(permission)?;
+    }
+    let reason_text = reason.clone();
     let transaction = tenant.database().begin_write().await?;
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
@@ -152,6 +166,10 @@ pub(super) async fn decide(
                 approval_id: id,
                 status: status.to_owned(),
                 requested_by: approval.requested_by,
+                kind: approval.kind.clone(),
+                reference: approval.reference.clone(),
+                decided_by: Some(principal.user_id()),
+                reason: reason_text,
             },
         )
         .await?;

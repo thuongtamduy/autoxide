@@ -822,6 +822,9 @@ pub(crate) struct MembershipInput {
     #[serde(default)]
     #[schema(inline)]
     conditions: Option<crate::role::conditions::Conditions>,
+    /// Roles of `role_ids` the user is only eligible for (activated when needed).
+    #[serde(default)]
+    eligible_role_ids: Vec<Uuid>,
 }
 
 /// Which memberships to list.
@@ -1110,8 +1113,11 @@ fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
                     let wanted = input
                         .memberships
                         .into_iter()
-                        .map(|entry| {
-                            (entry.org_id, entry.role_ids, entry.conditions.unwrap_or_default())
+                        .map(|entry| crate::role::MembershipWrite {
+                            org_id: entry.org_id,
+                            role_ids: entry.role_ids,
+                            conditions: entry.conditions.unwrap_or_default(),
+                            eligible: entry.eligible_role_ids,
                         })
                         .collect();
                     let after = state

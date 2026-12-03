@@ -462,6 +462,24 @@ class Operations:
             self._call('post', '/api/v1/auth/invitations/accept', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_activate_role(
+        self,
+        *,
+        body: ActivateRequest,
+        idempotency_key: str | None = None,
+    ) -> ActivationResponse:
+        """`POST /api/v1/auth/me/role-activations`: Activate a role you are eligible for.
+
+        Signed in with a session, and a recent confirmation of who you are (step-up). The role takes
+        effect at once for `minutes`, or — when the role requires approval — once another person
+        approves the request named in `approval_id`. Emits `auth.role_activated` or
+        `auth.role_activation_requested`.
+        """
+        return cast(
+            'ActivationResponse',
+            self._call('post', '/api/v1/auth/me/role-activations', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_add_passkey(
         self,
         *,
@@ -1014,6 +1032,22 @@ class Operations:
             self._call('post', '/api/v1/auth/me/mfa/totp/disable', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_end_my_role_activation(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> ActivationResponse:
+        """`DELETE /api/v1/auth/me/role-activations/{id}`: End one of your role activations early.
+
+        Signed in. A pending one is cancelled. Ending one already over changes nothing. Emits
+        `auth.role_activation_ended`.
+        """
+        return cast(
+            'ActivationResponse',
+            self._call('delete', '/api/v1/auth/me/role-activations/{id}', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_end_session(
         self,
         id: str,
@@ -1152,6 +1186,19 @@ class Operations:
             self._call('get', '/api/v1/auth/me/memberships', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def auth_get_my_role_activation(
+        self,
+        id: str,
+    ) -> ActivationResponse:
+        """`GET /api/v1/auth/me/role-activations/{id}`: Get one of your role activations.
+
+        Signed in.
+        """
+        return cast(
+            'ActivationResponse',
+            self._call('get', '/api/v1/auth/me/role-activations/{id}', path_params={'id': id}),
+        )
+
     def auth_get_oidc_provider(
         self,
         id: str,
@@ -1176,6 +1223,19 @@ class Operations:
         return cast(
             'RoleResponse',
             self._call('get', '/api/v1/auth/roles/{id}', path_params={'id': id}),
+        )
+
+    def auth_get_role_activation_rule(
+        self,
+        id: str,
+    ) -> ActivationRuleResponse:
+        """`GET /api/v1/auth/roles/{id}/activation`: See how a role is activated.
+
+        Requires `auth.roles.read`.
+        """
+        return cast(
+            'ActivationRuleResponse',
+            self._call('get', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}),
         )
 
     def auth_get_support_allowed(
@@ -1381,6 +1441,23 @@ class Operations:
             self._call('get', '/api/v1/auth/delegations', query={'direction': direction, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def auth_list_emergency_accounts(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_EmergencyAccountResponse:
+        """`GET /api/v1/auth/emergency-accounts`: List the emergency (break-glass) accounts.
+
+        Requires `auth.users.read`. Oldest first unless `order=desc`.
+        """
+        return cast(
+            'Page_EmergencyAccountResponse',
+            self._call('get', '/api/v1/auth/emergency-accounts', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
     def auth_list_guardrails(
         self,
         *,
@@ -1473,6 +1550,23 @@ class Operations:
         return cast(
             'Page_OAuthGrant',
             self._call('get', '/api/v1/auth/me/oauth-grants', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_list_my_role_activations(
+        self,
+        *,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ActivationResponse:
+        """`GET /api/v1/auth/me/role-activations`: List your role activations.
+
+        Signed in. Newest first unless `order=asc`.
+        """
+        return cast(
+            'Page_ActivationResponse',
+            self._call('get', '/api/v1/auth/me/role-activations', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def auth_list_my_tenants(
@@ -1583,6 +1677,24 @@ class Operations:
         return cast(
             'Page_PublicProviderResponse',
             self._call('get', '/api/v1/auth/oidc/providers', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def auth_list_role_activations(
+        self,
+        *,
+        user_id: str | None = None,
+        limit: int | None = None,
+        cursor: str | None = None,
+        order: Literal["asc", "desc"] | None = None,
+        count: bool | None = None,
+    ) -> Page_ActivationResponse:
+        """`GET /api/v1/auth/role-activations`: List role activations of the tenant.
+
+        Requires `auth.users.read`. Newest first unless `order=asc`; `user_id` narrows to one user.
+        """
+        return cast(
+            'Page_ActivationResponse',
+            self._call('get', '/api/v1/auth/role-activations', query={'user_id': user_id, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
     def auth_list_roles(
@@ -1809,6 +1921,24 @@ class Operations:
             self._call('post', '/api/v1/auth/logout', body=body, content_type='application/json'),
         )
 
+    def auth_mark_emergency_account(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`PUT /api/v1/auth/users/{id}/emergency`: Mark an account as an emergency (break-glass) account.
+
+        Requires `auth.users.manage`, holding every permission, a session and a recent confirmation of
+        who you are. The account must hold the built-in `admin` role at the root unit. Every sign-in of
+        it then emits `auth.emergency_sign_in`, for every administrator to check. Emits
+        `auth.emergency_account_set`.
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('put', '/api/v1/auth/users/{id}/emergency', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
     def auth_me(
         self,
     ) -> MeResponse:
@@ -2011,6 +2141,22 @@ class Operations:
         return cast(
             'dict[str, Any] | None',
             self._call('delete', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def auth_remove_role_activation_rule(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/roles/{id}/activation`: Stop a role from being activated.
+
+        Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;
+        activations already in effect last until they expire. Emits `auth.role_activation_rule_set`.
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_remove_user_passkey(
@@ -2695,6 +2841,24 @@ class Operations:
             self._call('put', '/api/v1/auth/guardrails/{tenant_id}', path_params={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
+    def auth_set_role_activation_rule(
+        self,
+        id: str,
+        *,
+        body: ActivationRuleRequest,
+        idempotency_key: str | None = None,
+    ) -> ActivationRuleResponse | dict[str, Any]:
+        """`PUT /api/v1/auth/roles/{id}/activation`: Let a role be activated just in time.
+
+        Requires `auth.roles.manage`, and you must be able to give the role. Users made eligible for it
+        (`eligible_role_ids` in `PUT /api/v1/auth/users/{id}/memberships`) hold it only while they
+        activate it. Emits `auth.role_activation_rule_set`.
+        """
+        return cast(
+            'ActivationRuleResponse | dict[str, Any]',
+            self._call('put', '/api/v1/auth/roles/{id}/activation', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_set_user_password(
         self,
         id: str,
@@ -2794,6 +2958,21 @@ class Operations:
         return cast(
             'TotpSetupResponse',
             self._call('post', '/api/v1/auth/me/mfa/totp', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_unmark_emergency_account(
+        self,
+        id: str,
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any] | None:
+        """`DELETE /api/v1/auth/users/{id}/emergency`: Remove the emergency mark of an account.
+
+        Same rules as marking it. Emits `auth.emergency_account_set`.
+        """
+        return cast(
+            'dict[str, Any] | None',
+            self._call('delete', '/api/v1/auth/users/{id}/emergency', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_update_customer(

@@ -31,6 +31,7 @@ pub(crate) async fn grant_admin(
             org_id: Some(root),
             created_at: now(),
             conditions,
+            eligible: false,
         })
         .exec()
         .await?;

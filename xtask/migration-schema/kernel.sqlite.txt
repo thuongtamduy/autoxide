@@ -1051,3 +1051,25 @@
     UNIQUE index (auto) (id)
     index kernel_approval_requests_list_idx (tenant_id, id)
     index kernel_approval_requests_status_page_idx (tenant_id, status, id)
+
+## k0006_approval_kind
+~ table kernel_approval_requests
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column requested_by uuid_text NOT NULL
+    column api_key_id uuid_text NULL
+    column summary varchar(600) NOT NULL
+    column body_hash varchar(64) NOT NULL
+    column permissions text NOT NULL
+    column status varchar(16) NOT NULL
+    column decided_by uuid_text NULL
+    column decided_at timestamp_with_timezone_text NULL
+    column reason varchar(2000) NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column requester text NULL
+    column kind varchar(64) NULL
+    column reference varchar(128) NULL
+    UNIQUE index (auto) (id)
+    index kernel_approval_requests_list_idx (tenant_id, id)
+    index kernel_approval_requests_status_page_idx (tenant_id, status, id)

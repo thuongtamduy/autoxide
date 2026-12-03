@@ -649,6 +649,8 @@ fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(crate::search::database::AddSearchTextIndex),
         // Phạm vi của agent khi xin duyệt: người duyệt phải với tới ít nhất bằng (G4).
         Box::new(crate::ops::approvals::AddApprovalRequester),
+        // Yêu cầu duyệt do module tạo: loại, bản ghi liên quan (bước 54).
+        Box::new(crate::ops::approvals::AddApprovalKind),
     ]
 }
 
