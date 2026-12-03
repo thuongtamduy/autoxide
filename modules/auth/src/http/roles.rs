@@ -118,6 +118,43 @@ pub(crate) struct RoleResponse {
     denies: Vec<String>,
     created_at: Timestamp,
     updated_at: Timestamp,
+    /// Only in the answer to saving the role: pairs of its permissions that one person should not
+    /// hold together (separation of duties, declared by modules). A warning — the role is saved —
+    /// also reported in access reviews.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    conflicts: Option<Vec<ConflictResponse>>,
+}
+
+/// Two permissions one person should not hold together.
+#[derive(Debug, Clone, Serialize, Deserialize, Schema)]
+pub(crate) struct ConflictResponse {
+    #[schema(example = "purchasing.suppliers.manage")]
+    first: String,
+    #[schema(example = "payments.approve")]
+    second: String,
+    /// Why one person should not hold both.
+    reason: String,
+}
+
+impl RoleResponse {
+    /// The answer to saving a role: with the conflicting pairs among its permissions (all declared pairs for a
+    /// role with every permission).
+    pub(crate) fn saved(role: Role, catalog: &autoxide_kernel::access::PermissionCatalog) -> Self {
+        let all = role.all_permissions;
+        let held: std::collections::BTreeSet<String> = role.permissions.iter().cloned().collect();
+        let conflicts = catalog
+            .conflicts_among(|name| all || held.contains(name))
+            .into_iter()
+            .map(|conflict| ConflictResponse {
+                first: conflict.first().to_owned(),
+                second: conflict.second().to_owned(),
+                reason: conflict.reason().to_owned(),
+            })
+            .collect();
+        let mut response = RoleResponse::from(role);
+        response.conflicts = Some(conflicts);
+        response
+    }
 }
 
 impl From<Role> for RoleResponse {
@@ -137,6 +174,7 @@ impl From<Role> for RoleResponse {
             denies: role.denies,
             created_at: role.created_at,
             updated_at: role.updated_at,
+            conflicts: None,
         }
     }
 }
@@ -331,7 +369,8 @@ async fn create_role(
 ) -> Result<Created<RoleResponse>, Error> {
     principal.require(&ROLES_MANAGE)?;
     let role = state.roles.create(&tenant, Actor::from(&principal), input.into()).await?;
-    Ok(Created::new(format!("/auth/roles/{}", role.id), role.into()))
+    let saved = RoleResponse::saved(role.clone(), state.roles.catalog());
+    Ok(Created::new(format!("/auth/roles/{}", role.id), saved))
 }
 
 /// Get a role.
@@ -396,7 +435,8 @@ async fn replace_role(
     principal.require(&ROLES_MANAGE)?;
     let expected = if_match.expected()?;
     let role = state.roles.update_as(&tenant, &principal, id, input.into(), expected).await?;
-    Ok(Tagged { version: role.updated_at, data: role.into() })
+    let version = role.updated_at;
+    Ok(Tagged { version, data: RoleResponse::saved(role, state.roles.catalog()) })
 }
 
 /// Delete a role.
