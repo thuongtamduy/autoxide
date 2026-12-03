@@ -28,7 +28,9 @@ impl Module for Shop {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.resource_type("shop.item", Arc::new(Items))?;
-        context.reference_source(Arc::new(ShopReferences));
+        context.contribute::<dyn autoxide_kernel::unstable::usages::ReferenceSource>(Arc::new(
+            ShopReferences,
+        ))?;
         context.resource_type("shop.category", Arc::new(Categories))
     }
 }

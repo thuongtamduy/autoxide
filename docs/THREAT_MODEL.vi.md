@@ -214,7 +214,7 @@ tag…); job nền và bộ phát event; cấu hình tiến trình.
 
 | STRIDE | Mối đe doạ | Control đang có | Còn lại / còn mở |
 | ------ | ---------- | --------------- | ---------------- |
-| S | Một module giả làm module khác để phát event hay cung cấp trait | Tên event mang tiền tố module và khai qua `Module::events`; trait đăng ký một lần lúc khởi động (`module/registry/`) | Trong một tiến trình, đây là việc của rà soát code, không phải ranh giới lúc chạy |
+| S | Một module giả làm module khác để phát event hay cung cấp trait | Tên event mang tiền tố module và khai qua `Manifest::events`; trait đăng ký một lần lúc khởi động (`module/registry/`) | Trong một tiến trình, đây là việc của rà soát code, không phải ranh giới lúc chạy |
 | T | Một module ghi bảng của module khác | Tiền tố tên bảng theo module và bài test sở hữu bảng trong gate; luật `module-import` | Không áp cho module ngoài |
 | T | Bất biến nghiệp vụ bị phá bởi race (bán quá tồn, dùng mã giảm giá hai lần, thanh toán hai lần) | Cập nhật nguyên tử có cận và nhận có điều kiện (rà soát, mục "Money"; M-2); test đồng thời trên cả hai database (CLAUDE.md "Gate") | Việc tiếp theo của P17: trần giá cho giá trị rất lớn, kiểm tiền tệ ở vài đường mua hàng và POS |
 | T | Bên nhận tin mù quáng payload của event | Bên nhận đọc lại trạng thái từ bảng của mình hay trait của bên phát; phải chịu được nhận lại | Event của module có dữ liệu theo đơn vị phải mang `org_id` ở mọi nơi (P16) |
@@ -275,7 +275,7 @@ trú dữ liệu; khách trong lúc chuyển, tách hay gộp.
 | S | Quản trị viên của khách khởi động một lượt chuyển hay tách gộp | `require_platform` + `kernel.tenants.move` / `relocate` (`data/tenancy/moves/http.rs`, `relocate/http.rs`) | — |
 | S | Khách giữ lưu lượng của tên miền không còn thuộc mình | Kiểm DNS lại hằng ngày; ba lần không thấy → `failed`; lỗi DNS không tính là không thấy (`data/tenancy/domains.rs`) | Tới khoảng ba ngày định tuyến cũ sau khi tên miền đổi chủ |
 | T | Mất hay nhân đôi dữ liệu khi chuyển | Mặc định chạy thử; kiểm trước (phiên bản schema, lượt chuyển đang chạy); sao chép chạy bằng job qua các pha trạng thái; bảng chép theo `tenant_id` với cột có kiểu (`data/tenancy/moves/`, `data/transfer.rs`) | Chuyển khi đang tải và placement database riêng chưa được đợt test 2026-11 phủ |
-| T | Tách hay gộp làm gãy tham chiếu | Mỗi module khai cách từng bảng đi theo (`Module::relocation`, `data/tenancy/relocate/policy.rs`) | Cách suy từ cột chỉ là đoán; test của binary chặn bảng chưa khai (`crates/kernel/src/module.rs`), chỉ phủ module trong repo |
+| T | Tách hay gộp làm gãy tham chiếu | Mỗi module khai cách từng bảng đi theo (`Manifest::relocation`, `data/tenancy/relocate/policy.rs`) | Cách suy từ cột chỉ là đoán; test của binary chặn bảng chưa khai (`crates/kernel/src/module.rs`), chỉ phủ module trong repo |
 | I | Lộ thông tin kết nối của placement | URL kết nối và cài đặt kho file riêng được seal, gắn với ID placement (`data/tenancy/registry.rs`) | — |
 | I | Dữ liệu rời khỏi quốc gia đã cam kết | Lưu trú dữ liệu theo khách; chuyển tới placement ở nước khác hay không rõ nước bị từ chối (`data/tenancy/residency.rs`) | Quốc gia của placement do người vận hành khai, không đo được |
 | I | Sandbox sao chép dữ liệu cá nhân | Sandbox chỉ chép cấu hình, ở cùng placement với khách gốc và tự hết hạn (`data/tenancy/sandbox.rs`) | Tính trọn vẹn của "chỉ cấu hình" ở từng module **(cần kiểm chứng)** |

@@ -3,7 +3,7 @@
 //! sổ đối tượng của kernel (vd `content.entry`) thì đích phải có và công khai.
 //!
 //! Mở / đóng / ẩn theo đích (quản trị viên, tool MCP), tự đóng sau `closes_at`, và nghe event
-//! vòng đời mà module sở hữu khai qua `Module::resource_events`: `Closed` → đóng,
+//! vòng đời mà module sở hữu khai qua `Manifest::resource_events`: `Closed` → đóng,
 //! `Removed` → đóng và ẩn. `comments` không viết cứng tên event của module nào. Số đếm nằm ở
 //! `comments_targets`, đếm theo lô tối đa 100 đích.
 
@@ -430,7 +430,7 @@ pub(crate) fn owner_events(
         .collect()
 }
 
-/// Bên nhận event vòng đời của module sở hữu đích (`Module::resource_events`).
+/// Bên nhận event vòng đời của module sở hữu đích (`Manifest::resource_events`).
 pub(crate) struct OwnerEvents {
     pub service: Arc<CommentsService>,
     pub events: Vec<ResourceEvent>,

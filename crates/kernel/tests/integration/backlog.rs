@@ -79,7 +79,7 @@ impl Module for Reports {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.outbox()?);
+        *self.0.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         context.job(JobRegistration::new("reports.send", Arc::new(Nothing)))?;
         Ok(())
     }

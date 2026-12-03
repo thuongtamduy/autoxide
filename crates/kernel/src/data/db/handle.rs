@@ -413,7 +413,7 @@ impl<'a> TenantDb<'a> {
     }
 }
 
-/// The control-plane handles of one module, from `StartContext::control_plane` (modules that own global
+/// The control-plane handles of one module, from `StartContext::kernel::<ControlPlane>()` (modules that own global
 /// tables, such as `auth` and `plans`). Global records only; scanning every tenant is
 /// [`all_tenants`](Self::all_tenants).
 #[derive(Clone)]

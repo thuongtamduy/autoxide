@@ -1,6 +1,6 @@
 //! Export a list by filter (step 51 P16).
 //!
-//! A module declares an exportable list with [`StartContext::export_source`](crate::module::StartContext) —
+//! A module declares an exportable list with [`StartContext::contribute::<dyn ExportSource>`](crate::module::StartContext) —
 //! `resource` equals the P7 list id (`x-autoxide-list`), the columns, the permission, and a paged read
 //! function. `POST /api/v1/kernel/exports {resource, params, columns}` validates `params` against the P7
 //! filter schema, enqueues the job `kernel.export_list` (followed through the P15 job API) and returns 201

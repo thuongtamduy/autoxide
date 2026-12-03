@@ -118,7 +118,7 @@ impl WorkItem {
     }
 }
 
-/// A work source a module declares with [`StartContext::work_source`](crate::module::StartContext).
+/// A work source a module declares with [`StartContext::contribute::<dyn WorkSource>`](crate::module::StartContext).
 ///
 /// The count statement must run on an index. The source applies the caller's (`principal`) scope at the node `target` itself.
 //

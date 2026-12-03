@@ -1,4 +1,4 @@
-//! Lệnh `autoxide task`: liệt kê và chạy lệnh quản trị do module khai (`Module::tasks`).
+//! Lệnh `autoxide task`: liệt kê và chạy lệnh quản trị do module khai (`StartContext::task`).
 
 use std::process::ExitCode;
 

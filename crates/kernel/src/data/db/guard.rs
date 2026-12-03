@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use crate::error::Error;
 
-// Sổ bảng cấp khách của tiến trình: bảng của mọi record `scope = tenant` mà module khai (`Module::records`, ghi khi
+// Sổ bảng cấp khách của tiến trình: bảng của mọi record `scope = tenant` mà module khai (`Manifest::records`, ghi khi
 // dựng `Modules`), cộng mọi bảng có cột `tenant_id` trong schema thật trừ bảng control-plane (ghi ở
 // `Modules::check_records`, sau migration); chỉ thêm. Đọc ở mỗi câu của handle theo khách — khoá đọc rẻ.
 static TENANT_TABLES: OnceLock<RwLock<BTreeSet<String>>> = OnceLock::new();

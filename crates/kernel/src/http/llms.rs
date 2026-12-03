@@ -1,7 +1,7 @@
 //! `/llms.txt` - a page for AI agents to discover the server on their own (step 40 P2), in the format of
 //! [llmstxt.org](https://llmstxt.org): an H1, a one-sentence summary in `>`, `##` sections with lists of links.
 //!
-//! The content is **generated from code when the router is built** (registered modules, `Module::description`,
+//! The content is **generated from code when the router is built** (registered modules, `Manifest::new`,
 //! MCP resources and prompts, OpenAPI / MCP / documentation page paths), so it cannot drift; the tests
 //! `llms_txt_co_moi_module_va_link` and `moi_link_trong_llms_txt_khong_404` guarantee that. The same
 //! content is the MCP resource `autoxide://kernel/llms.txt`.

@@ -10,7 +10,7 @@ use std::sync::{OnceLock, PoisonError, RwLock};
 use super::record::{Record, Scope};
 use crate::database::Database;
 
-/// What a module declares about one of its records (`Module::records`), for the startup cross-check.
+/// What a module declares about one of its records (`Manifest::records`), for the startup cross-check.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct RecordInfo {

@@ -510,7 +510,7 @@ async fn record_lech_schema_thi_khong_khoi_dong() {
     use autoxide_kernel::db::RecordInfo;
     use autoxide_kernel::module::Modules;
     TestDatabase::run(async |test| {
-        // `TestApp` đã chạy chính bước này cho record thật của `notes` (`Module::records`).
+        // `TestApp` đã chạy chính bước này cho record thật của `notes` (`Manifest::records`).
         let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
         let wrong = Modules::new(vec![Box::new(Declares(
             vec![

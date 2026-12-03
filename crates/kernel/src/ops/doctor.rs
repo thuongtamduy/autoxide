@@ -1,7 +1,7 @@
 //! Installation checks: the `autoxide doctor` command (borrowed from `cargo loco doctor` and Django's
 //! system checks).
 //!
-//! A module declares its checks through [`Module::checks`](crate::module::Module::checks): whether the file
+//! A module declares its checks through [`StartContext::check`](crate::module::StartContext::check): whether the file
 //! storage is writable, whether the mail server answers, whether an administrator exists yet… Each check
 //! returns a [`Finding`] with a hint on how to fix it — a stranger installing by themselves and an AI agent
 //! can both read it (`autoxide doctor --json`).

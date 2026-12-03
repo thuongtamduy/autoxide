@@ -657,7 +657,9 @@ impl Wiring {
             seeds,
             settings,
         });
-        context.work_source(Arc::new(super::RelocationRequestsWork(service.clone())))?;
+        context.contribute::<dyn crate::ops::work::WorkSource>(Arc::new(
+            super::RelocationRequestsWork(service.clone()),
+        ))?;
         context.provide::<TenantRelocations>(service.clone())?;
         self.service = Some(service);
         Ok(())

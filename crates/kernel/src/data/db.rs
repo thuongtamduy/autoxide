@@ -25,7 +25,7 @@
 //!
 //! - **The handle decides the tenant.** `tenant.db()` filters every tenant record by the tenant, on reads,
 //!   writes, joins and subqueries; an insert of a row of another tenant is refused; `ON CONFLICT DO UPDATE`
-//!   never touches a row of another tenant. The control-plane handle (`StartContext::control_plane`) does
+//!   never touches a row of another tenant. The control-plane handle (`StartContext::kernel::<ControlPlane>()`) does
 //!   not compile with tenant records; sweeping every tenant is `control_plane.all_tenants("reason")`.
 //! - **A module only touches its own tables** (architecture rule 1): `#[derive(Record)]` refuses, at compile
 //!   time, a table not named `<module>_…`. Two modules whose names would share a prefix (`notes`, `notes_extra`)
@@ -33,7 +33,7 @@
 //! - **Every record is checked at startup** against the live schema of the control database (table, columns,
 //!   nullability, `tenant_id` against the scope; a global record only on a table the module lists in
 //!   `control_plane_tables`); `cargo xtask check` makes sure every derived record is declared in
-//!   `Module::records`. Placements built by the same migrations are not checked again.
+//!   `Manifest::records`. Placements built by the same migrations are not checked again.
 //! - **Both databases behave the same**: row locks, bounded `adjust`, integer aggregates, `LIKE` escaping.
 //!
 //! The record must declare its scope and, for a tenant record, a `tenant_id: TenantKey` field:

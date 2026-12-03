@@ -28,13 +28,3 @@ impl TenantSeed for SampleSeed {
         self.0.sample(tenant).await
     }
 }
-
-/// The old `Module::sample_data` (a [`TenantSeed`]) seen as a [`SampleData`], so both paths are collected alike.
-pub(crate) struct SeedAsSample(pub(crate) Arc<dyn TenantSeed>);
-
-#[async_trait::async_trait]
-impl SampleData for SeedAsSample {
-    async fn sample(&self, tenant: &TenantContext) -> Result<(), Error> {
-        self.0.seed(tenant).await
-    }
-}

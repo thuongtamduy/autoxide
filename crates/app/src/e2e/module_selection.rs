@@ -177,7 +177,7 @@ fn go_sai_ten_hay_tat_thieu_phu_thuoc_bao_loi_ro() {
     assert!(settings.modules.implied().contains(&("media", "content")));
 }
 
-/// Mỗi module, bật MỘT MÌNH (cùng những module nó khai ở `Module::depends_on` và module core), phải
+/// Mỗi module, bật MỘT MÌNH (cùng những module nó khai ở `Manifest::depends_on` và module core), phải
 /// khởi động được và dựng được router, tool MCP, worker, bộ phát event. Module `require` một trait
 /// mà quên khai phụ thuộc thì hỏng ở đây chứ không ở máy người cài.
 #[tokio::test]

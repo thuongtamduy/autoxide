@@ -61,7 +61,7 @@ pub(crate) struct NoteService {
 pub(crate) const NOTES_SYNC: SyncResource =
     SyncResource::new("notes", "", NOTES_READ, "Your notes, in your scope of `notes.read`.");
 
-/// Hạn mức số ghi chú của một khách (bước 35). Mẫu cho module khác: khai trong `Module::limits`,
+/// Hạn mức số ghi chú của một khách (bước 35). Mẫu cho module khác: khai trong `Manifest::limits`,
 /// giữ chỗ trước transaction, xác nhận khi xong, trả lại khi lỗi hay khi xoá.
 pub(crate) const NOTES_LIMIT: autoxide_kernel::entitlement::Limit =
     autoxide_kernel::entitlement::Limit::count("notes.notes", "Notes a tenant can keep.");

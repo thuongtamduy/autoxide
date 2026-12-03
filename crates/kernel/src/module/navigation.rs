@@ -155,7 +155,7 @@ impl NavItem {
     }
 }
 
-/// The navigation part a module declares through `Module::navigation`.
+/// The navigation part a module declares through `Manifest::navigation`.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Navigation {

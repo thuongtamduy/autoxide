@@ -1,6 +1,6 @@
 //! MCP prompts: prompt templates for common tasks (step 40 P2) - drafting an article, moderating comments...
 //!
-//! A module declares them through `Module::prompts` (called after `start`); short names, the kernel adds the
+//! A module declares them through `StartContext::prompt` (called after `start`); short names, the kernel adds the
 //! prefix `<module>.`. A prompt declares the tools it guides the model to call (`uses`): the prompt is shown
 //! only to a caller who can call ALL those tools, so it does not reveal what the caller cannot do. A prompt
 //! calls no tool - the result is only messages for the model; every action still goes through tools with the

@@ -4,7 +4,7 @@
 //! Mọi bảng `plans_*` là bảng **mặt điều khiển**: chỉ có dữ liệu ở database điều khiển,
 //! cùng chỗ với sổ khách hàng. Bảng theo khách có cột `tenant_id` và mọi unique / index bắt đầu
 //! bằng nó, nhưng không theo luật `tenant_id` của bảng cấp khách hàng (khai ở
-//! `Module::control_plane_tables`).
+//! `Manifest::control_plane_tables`).
 
 use autoxide_kernel::migration::prelude::*;
 

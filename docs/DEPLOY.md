@@ -1025,7 +1025,7 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   under the new tenant's prefix. The audit log of what moved is written again into the target's
   hash chain; the source keeps its own chain untouched. Ledger books move with their unit, and their
   seal chain still verifies. The report store of the tree follows (`reporting.rehome`).
-- **What stays.** Each module declares how its tables move (`Module::relocation`): personal data of
+- **What stays.** Each module declares how its tables move (`Manifest::relocation`): personal data of
   the tenant (subscribers, consents, identity checks, comments) stays with the source when
   splitting and moves when merging; staff accounts with a role in the branch are copied (they sign in
   again); roles and similar settings are copied; subscriptions, sessions and counters stay.

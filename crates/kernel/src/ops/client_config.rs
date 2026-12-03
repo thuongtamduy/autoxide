@@ -1,5 +1,5 @@
 //! Configuration for the UI (UI brief C): `GET /api/v1/kernel/client-config` gathers the
-//! section each module declares through [`Module::client_config`](crate::module::Module::client_config) — only
+//! section each module declares through [`StartContext::client_config`](crate::module::StartContext::client_config) — only
 //! non-secret values the UI needs so it does not have to guess the core's defaults (language, upload
 //! limits, public address…).
 //!
@@ -97,11 +97,7 @@ impl ClientConfigs {
         let sections = modules
             .iter()
             .filter_map(|module| {
-                let registered = module.registered();
-                if let Some(error) = &registered.legacy.client_config_error {
-                    tracing::error!(module = module.name(), %error, "client config left out");
-                }
-                registered.client_config.clone().map(|section| (module.name(), section))
+                module.registered().client_config.clone().map(|section| (module.name(), section))
             })
             .collect();
         let _ = self.0.set(sections);

@@ -15,7 +15,7 @@ use crate::storage::ByteStream;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum UploadFailure {
-    /// The body went past the route's body limit (`BodyLimit`, `Module::body_limits`).
+    /// The body went past the route's body limit (`BodyLimit`, `Manifest::body_limits`).
     TooLarge,
     /// The client stopped sending before the whole body arrived.
     Interrupted,

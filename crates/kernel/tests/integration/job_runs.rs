@@ -46,7 +46,7 @@ impl Module for Demo {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.jobs());
+        *self.0.lock().unwrap() = Some(context.kernel::<autoxide_kernel::job::JobQueue>()?);
         context.job(JobRegistration::new(Boom::KIND, Arc::new(Explodes)))?;
         Ok(())
     }

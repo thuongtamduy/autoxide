@@ -135,17 +135,17 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 1. **Module sở hữu bảng của mình.** Không đọc, ghi, join bảng của module khác.
 2. **Gọi module khác qua trait nó công bố:** `context.provide::<dyn Trait>(…)` trong `start`, bên dùng
    `context.require::<dyn Trait>()`; bên cần đăng ký sau bên cung cấp.
-3. **Việc phụ đi qua event** (audit, thông báo), ghi cùng transaction với thay đổi: khai qua `Module::events`, thêm
-   `event::outbox_migration`, ghi bằng `Outbox::record(&transaction, …)`; nhận qua `Module::subscriptions`. Bên nhận chịu
+3. **Việc phụ đi qua event** (audit, thông báo), ghi cùng transaction với thay đổi: khai qua `Manifest::events`, thêm
+   `event::outbox_migration`, ghi bằng `Outbox::record(&transaction, …)`; nhận qua `StartContext::subscribe`. Bên nhận chịu
    được nhận lại.
 4. **Không foreign key xuyên module** — chỉ giữ ID, kể cả với bảng người dùng.
 5. **Logic ở service layer.** Handler: lấy dữ liệu vào → gọi service → trả envelope; không truy vấn database. Thân JSON nhận
    bằng `ValidJson<T>`; trường service kiểm thì chỉ service kiểm, gom mọi lỗi báo **một lần**. Tạo mới trả `Created` (201 +
    `Location`).
 6. **Mọi route có OpenAPI:** handler mang `#[endpoint(…)]` (khai `permission = "…"`, `signed_in` hay `public`), liệt kê
-   trong `routes![…]`, trả qua `Module::endpoints` (module chưa chuyển còn `#[utoipa::path]` + `OpenApiRouter::routes`).
+   trong `routes![…]`, đăng ký bằng `StartContext::routes` trong `start`.
    Không `.route(…)` trần. Route của module `x` dưới `/api/v1/x`; module khai phần đuôi.
-7. **Kiểm quyền bằng permission, không bằng tên role.** Module khai `Module::permissions` (`<module>.<việc>`); handler nhận
+7. **Kiểm quyền bằng permission, không bằng tên role.** Module khai `Manifest::permissions` (`<module>.<việc>`); handler nhận
    `principal: Principal` rồi `principal.require(&NOTES_WRITE)?`; tài liệu handler nêu permission. Module nghiệp vụ không
    phụ thuộc module `auth`.
 8. **REST và MCP dùng chung service.** Tool MCP không có logic riêng, không làm được điều REST cùng permission không làm
@@ -175,7 +175,7 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   theo trách nhiệm, chỉ di chuyển code.
 - Một kiểu lỗi chung: `autoxide_kernel::error::Error`. `code` viết `snake_case`, lỗi của module có tiền tố `<module>.`.
   **`code` là i18n key**: câu tiếng Anh ở chỗ tạo lỗi là mặc định, bản tiếng Việt ở `locales/vi.json` của crate (khai qua
-  `Module::translations`); `xtask check` chặn `code` thiếu bản dịch. Client không nêu ngôn ngữ thì trả tiếng Anh.
+  `Manifest::translation`); `xtask check` chặn `code` thiếu bản dịch. Client không nêu ngôn ngữ thì trả tiếng Anh.
 - Response chỉ có `Data<T>`, `Page<T>`, lỗi `Problem` (RFC 9457). **Mọi danh sách là `Page<T>`** (chủ dự án; gate
   `api-unpaged-list`, `xtask/api-shape-allow.txt` chỉ giảm). Chia trang keyset (`limit` / `cursor` / `order`): `Find::page` +
   `PageQuery`; `Find::page_by` + `NaturalOrderPageQuery` cho thứ tự tự nhiên; có `sort` thì `SortChoicePageQuery`. Cột sắp

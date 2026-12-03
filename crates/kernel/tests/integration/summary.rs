@@ -76,8 +76,10 @@ impl Module for Shop {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.summary_metric(Arc::new(Revenue))?;
-        context.summary_metric(Arc::new(Slow))
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(
+            Revenue,
+        ))?;
+        context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(Arc::new(Slow))
     }
 }
 

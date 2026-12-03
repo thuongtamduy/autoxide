@@ -4,7 +4,7 @@
 //!
 //! The standard approach of sync systems: a **change feed with a cursor** plus **conditional writes**.
 //!
-//! - A module declares its syncable record kinds through `Module::sync_resources` ([`SyncResource`]) and adds
+//! - A module declares its syncable record kinds through `UnstableManifest::sync_resources` ([`SyncResource`]) and adds
 //!   [`changes_migration`] to its migrations: the `<module>_changes` table.
 //! - Every write of a syncable record also writes a change row with [`SyncLog::changed`] /
 //!   [`SyncLog::deleted`] in the SAME transaction (like `Outbox::record`): the change and its row
@@ -73,7 +73,7 @@ const SETTLE: SignedDuration = SignedDuration::from_secs(10);
 const DEFAULT_LIMIT: u32 = 100;
 const MAX_LIMIT: u32 = 500;
 
-/// A syncable record kind, declared by a module through `Module::sync_resources`.
+/// A syncable record kind, declared by a module through `UnstableManifest::sync_resources`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct SyncResource {
@@ -237,7 +237,7 @@ impl<T> SyncChange<T> {
 /// client.
 pub type Loaded<T> = Vec<(Uuid, Timestamp, T)>;
 
-/// Where a module writes and reads its own change feed. Obtained with `StartContext::sync_log` at
+/// Where a module writes and reads its own change feed. Obtained with `StartContext::kernel::<SyncLog>()` at
 /// startup; cheap to clone.
 #[derive(Debug, Clone)]
 pub struct SyncLog {

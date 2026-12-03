@@ -46,7 +46,8 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Thứ tự đăng ký: `address` → `organizations` → `auth`…; `tax` → `ledger` → `invoices` → `compliance` → `notifications` → `newsletter`, `comments`, `content` → `plans` → thương mại → `reporting`. Module trước cần module sau thì công bố điểm cắm đảo chiều trong `api` (`CatalogExtensions`, `OrderExtensions`, mỗi điểm cắm một lần).
 
 ### Trait `Module` và `StartContext`
-- `Module` dùng `manifest() -> Manifest` (mọi thứ tĩnh: tên, migration, permission, event, cài đặt, bản dịch, hạn mức, phụ thuộc, hạng, record), `configure`, `start(&mut self)`, `dormant(&self)`. Module cài `manifest` mà còn cài hàm khai báo cũ → gate `module-contract-mixed` chặn.
+- `Module` dùng `manifest() -> Manifest` (mọi thứ tĩnh: tên, migration, permission, event, cài đặt, bản dịch, hạn mức, phụ thuộc, hạng, record), `configure`, `start(&mut self)`, `dormant(&self)` — trait chỉ có bốn hàm đó (`manifest` bắt buộc); thứ cần service (route, tool MCP, subscription, job, task, check, prompt, resource, client config) đăng ký trên `StartContext` trong `start`. `Manifest::migrations` / `upgrades` nhận closure (manifest dựng lại mỗi lần kernel hỏi, migration chỉ dựng khi cần). `StartContext::routes` gọi lần hai mà trùng route / webhook → lỗi khởi động.
+- Kernel lấy handle (`Outbox`, `JobQueue`, `SyncLog`…) chỉ qua `context.kernel::<H>()`; getter riêng của `StartContext` là nội bộ kernel. Phần đăng ký của module nội bộ `kernel` cần mọi module đã khởi động (route / tool / job xuất dữ liệu cần kho file, tài liệu `client-config`) đi qua `StartContext::when_storage_known` (nội bộ kernel, chạy ngay sau khi biết kho file, giữ đúng vị trí trong danh sách).
 - `contribute::<dyn T>` là đường duy nhất đăng ký điểm mở rộng (`PersonalData`, `WorkSource`, `ExportSource`, `TenantSeed`, `SampleData`, `SandboxCopy`, `SwitchHook`…); thiếu `dyn` → lỗi khởi động. Đăng ký có khoá (`resource_type`, `search_*`…) giữ là hàm có tên.
 - `later::<dyn T>()` chỉ khi thứ tự đăng ký buộc ngược với `require`; `get()` = `None` nghĩa là tính năng không có. Module đăng ký sau cắm gì vào module đăng ký trước thì `provide` + `later`, không tự làm ô `OnceLock<Arc<…>>` trong service (thành vòng tham chiếu).
 - Không vòng `Arc` giữa service module và kernel: ô kernel trỏ tới trait module công bố giữ `Weak` (`Later`, `WeakSlot`; `apis` của `Modules` giữ bản mạnh), và `Drop` của `Modules` dọn các sổ chung kernel trao cho module (khối, gợi ý tìm, số liệu tóm tắt, loại đối tượng, tool tự động hoá, dữ liệu cá nhân, xác minh tài khoản). Ô / sổ đã dọn mà còn bị đọc (handle giữ quá chương trình) thì báo lỗi `shutting_down`, không coi như "không giới hạn" / "đã xác minh" / bản xuất thiếu. Test `e2e::runtime_close` giữ luật này trên cả hai database.
@@ -124,7 +125,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Dời số liệu giữa hai kho: cùng database thì xoá + chèn trong một transaction; khác database thì chèn (bỏ trùng) rồi xoá.
 
 ### Migration
-- Mỗi migration schema chạy cùng dòng lịch sử trong MỘT transaction trên cả hai database; data upgrade (`Module::upgrades`, `DataUpgrade::after`) chạy ngoài transaction, chạy lại được, có `down`. Kernel tự giữ bộ chạy (không `sea-orm-migration`).
+- Mỗi migration schema chạy cùng dòng lịch sử trong MỘT transaction trên cả hai database; data upgrade (`Manifest::upgrades`, `DataUpgrade::after`) chạy ngoài transaction, chạy lại được, có `down`. Kernel tự giữ bộ chạy (không `sea-orm-migration`).
 - Luật sở hữu bảng kiểm bằng cách hỏi database sau khi migrate (`schema_ownership_violations`): bảng thiếu tiền tố, foreign key sang module khác.
 - Migration đã commit chỉ được viết lại mã Rust (vd sang API `Plan`) khi file chụp schema `xtask/migration-schema/<module>.<sqlite|postgres>.txt` không đổi; test `e2e::migration_schema` chụp schema sau từng bước (cả `down`) trên hai database, sinh lại bằng `cargo xtask migration-schema`. Tên migration không bao giờ đổi.
 - "Chưa phát hành" của gate `migration-safety` = chưa có trong `crates/app/migration-releases.json`. Trước 1.0 gate này chỉ cảnh báo, từ 1.0 chặn.
@@ -400,7 +401,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Secret lưu database mã hoá AES-256-GCM qua `ring` (`Sealer`): `sealed:v1:<key_id>:<base64url(nonce‖ct‖tag)>`, nonce 96 bit ngẫu nhiên, AAD = mục đích + khách + ID dòng, `key_id` = 8 hex đầu SHA-256 khoá, khoá = `derive("autoxide/kernel/seal/v1")`. Xoay khoá: `AUTOXIDE_SECRET_KEY_PREVIOUS` + `autoxide secrets reseal` (task `<module>.reseal_secrets`).
 - Đổi khoá gốc làm token form chống spam, link tải bản xuất mất hiệu lực sớm và dấu IP bắt đầu lại — chấp nhận.
 - Cây khoá cho dữ liệu lưu trữ (G16, `security/keys/`, hạng thử nghiệm `unstable::security`): KEK = `derive("autoxide/kernel/kek/v1")` của khoá gốc (bản cũ mở được qua `AUTOXIDE_SECRET_KEY_PREVIOUS`) → tenant key (32 byte ngẫu nhiên, trait `KeyProvider`; mặc định `LocalKeyProvider` giữ mỗi khách một file trong `AUTOXIDE_KEY_STORE`, bọc bằng KEK, ghi bằng file tạm `O_EXCL` + `fsync` + `hard_link` nên không bao giờ đè, `0600` / `0700`) → khoá dữ liệu trong `kernel_data_keys` (bọc bằng tenant key cho loại `data` / `lock` / `index`, bằng KEK cho `chain` / `sign`; AAD = id + khách + purpose + loại; partial unique index `(tenant_id, purpose, kind) WHERE retired_at IS NULL`, tạo bằng `ON CONFLICT … WHERE … DO NOTHING`). `kernel_tenant_keys` chỉ giữ dấu vân tay (HMAC 8 byte); kho thiếu hay khác khoá → `db.tenant_key_missing`, không sinh lại. Tenant key chỉ tạo bằng `autoxide keys init`, không tạo lười; `keys rotate-kek` bọc lại sau khi xoay khoá gốc. Hai bảng ở lại khách nguồn khi tách / gộp; cột `sealed_key` không vào bản xuất. Mỗi máy chủ giữ khoá đang hoạt động `ACTIVE_TTL` = 60 giây.
-- Xoá khách bằng crypto-shredding: xoá khách huỷ tenant key (`TenantAdmin::erase`, sau khi xoá dòng). Chưa làm: DEK của bảng trong `Module::retained_tables` bọc lại bằng retention key trước khi huỷ (cần khi có trường mã hoá trong bảng giữ lại). Backup kho khoá giữ không lâu hơn hạn phải xoá; khôi phục cần backup kho khoá mới bằng hoặc hơn backup database. Xoá theo yêu cầu chủ thể: xoá giá trị + blind index.
+- Xoá khách bằng crypto-shredding: xoá khách huỷ tenant key (`TenantAdmin::erase`, sau khi xoá dòng). Chưa làm: DEK của bảng trong `Manifest::retained_tables` bọc lại bằng retention key trước khi huỷ (cần khi có trường mã hoá trong bảng giữ lại). Backup kho khoá giữ không lâu hơn hạn phải xoá; khôi phục cần backup kho khoá mới bằng hoặc hơn backup database. Xoá theo yêu cầu chủ thể: xoá giá trị + blind index.
 
 ### Chống spam
 - Module nội bộ `antispam`, `SpamGuard` hai pha: `check` trước transaction (bẫy, token form HMAC có nonce, tuổi 3 s – 120 phút, đề, giới hạn theo khối IP / email / người dùng, trùng, bộ phân loại); `Checked::claim` trong transaction chèn nonce vào `<module>_antispam_nonces` — replay trả lại kết quả lần đầu (idempotency cho người lạ). Người lạ không bao giờ biết kết luận: bẫy / vượt giới hạn → `Discard`; quá nhanh / trùng / spam → `Quarantine`; chỉ token sai, đề sai, nhà cung cấp lỗi khi `FAIL_MODE=reject` là lỗi. `antispam.rate_limited` chỉ cho người gọi đã đăng nhập. `GET /antispam/token?scope=` công khai, `no-store`.
@@ -507,7 +508,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - `autoxide_kernel::entitlement`: `Feature`, `Limit` (`count`, `amount`, `metered`, chia phần `.per(…)`) khai tĩnh `<module>.<tên>`; trait `Entitlements` do `plans` công bố; tay cầm `EntitlementsHandle` gắn muộn. Không có bên cung cấp → không giới hạn; khách nền tảng luôn không giới hạn.
 - Module luôn bật (gói không tắt được): `kernel`, `mail`, `files`, `address`, `organizations`, `auth`, `audit`, `idempotency`, `webhooks`, `plans`, `tax`, `ledger`, `invoices`, `compliance`, `notifications`. Module khác bị gói tắt: route → 403 `module_not_enabled`; job hoãn `AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS` không tính lượt thử; event bỏ qua.
 - Mã lỗi kernel: `module_not_enabled`, `feature_not_enabled`, `limit_exceeded`, `tenant_read_only` (403), `quota_exhausted` (429 + `Retry-After`). Tạm khoá (403 `tenant_suspended`) tách khỏi chỉ đọc: khách chỉ đọc chặn lệnh ghi và tool không `read_only`, trừ đăng nhập, đặt lại mật khẩu, link trong thư, rút đồng ý.
-- Chỉ nhân sự khách nền tảng quản lý khách (permission thôi chưa đủ, vì admin khách nào cũng có mọi permission). Tạo khách chạy lại được; `Module::seed_tenant` phải idempotent.
+- Chỉ nhân sự khách nền tảng quản lý khách (permission thôi chưa đủ, vì admin khách nào cũng có mọi permission). Tạo khách chạy lại được; `contribute::<dyn TenantSeed>` phải idempotent.
 - `plans` là module control plane (bảng chỉ ở database điều khiển): gói là dữ liệu (`base` / `addon`, không xoá chỉ `retire`, giá không sửa), một gói mặc định; gộp quyền dùng là hàm thuần (hạn mức cộng `× quantity`, `None` thắng); thuê bao `suspended` / `canceled` / `deleted` → chỉ đọc; cache `AUTOXIDE_PLANS_CACHE_SECONDS`.
 - Hạn mức: giữ chỗ TRƯỚC transaction ghi của module (`reserve` nguyên tử, idempotent theo `reference`), xác nhận khi commit, trả khi lỗi / bản ghi mất; mỗi hạn mức có `UsageCounter` thật; job `plans.expire_holds` và `plans.reconcile_usage` sửa lệch. Phần chưa đặt mức riêng thì không bị giới hạn riêng.
 - Số nhân sự (`auth.members`): sau mỗi lần đổi role, `settle_member` đối chiếu với role thật tới khi ổn định (tối đa 4 lượt).
@@ -539,7 +540,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 
 ### Endpoint cho giao diện
 - `/api/v1/me/…` dành cho kernel (`/me/flags`, `/me/permissions`, `/me/can`, `/me/work`…); `me` cấm làm tên module.
-- `GET /api/v1/kernel/client-config` không cần đăng nhập, gom phần của từng module qua `Module::client_config`; chỉ giá trị ai xem cũng được, không secret.
+- `GET /api/v1/kernel/client-config` không cần đăng nhập, gom phần của từng module qua `StartContext::client_config`; chỉ giá trị ai xem cũng được, không secret.
 - Số liệu tóm tắt khai câu định nghĩa có bản dịch.
 - Tên người / nút qua sổ đối tượng (`auth.user`, `organizations.unit`), module không phụ thuộc `auth`.
 
@@ -562,7 +563,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### files
 - Trait kernel `Storage` (luồng byte, `get_range`, `keys_with_prefix`) do `files` cung cấp; module khác bọc `TenantStorage`.
 - Ổ đĩa tự viết (`AUTOXIDE_FILES_DIR`, ghi tạm + `fsync` + đổi tên) hoặc S3 (`AUTOXIDE_FILES_S3_BUCKET`) bằng `rusty-s3` + `reqwest`, multipart 8 MiB, huỷ khi bỏ dở; credential `AWS_*` hay IAM role (IMDSv2). Test S3 trên `moto` (`TEST_S3_ENDPOINT`).
-- Giới hạn thân theo route bằng `Module::body_limits`.
+- Giới hạn thân theo route bằng `Manifest::body_limits`.
 - `POST /files?name=` nhận nội dung thô (không multipart); tải về luôn `attachment` + `nosniff`, `ETag` = SHA-256. `files.upload` (của mình), `files.manage` (mọi file), không quyền → 404. `AUTOXIDE_FILES_MAX_BYTES` (25 MiB), `AUTOXIDE_FILES_ALLOWED_TYPES`.
 - Job `files.clean_orphans` hằng ngày xoá nội dung không có dòng (bỏ khoá < 24 giờ), đối chiếu đúng database của khách.
 
@@ -736,7 +737,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### Dữ liệu cá nhân
 - Căn cứ (cần đối chiếu): Luật BVDLCN 91/2025/QH15 và NĐ 356/2025/NĐ-CP (hiệu lực 01/01/2026, thay NĐ 13/2023); Luật An ninh mạng 116/2025/QH15 (hiệu lực 01/7/2026) và nghị định hướng dẫn (NĐ 333/2026 thay NĐ 53/2022 — chưa xác nhận).
 - Sổ mục đích = quy tắc `privacy.default_purposes` ∪ mục khách thêm / ghi đè, có bên nhận (tên, nước); nhà cung cấp mã theo dõi đang bật tự vào bên nhận.
-- Mỗi module khai thời hạn lưu qua `Module::retention()` (loại dữ liệu, giữ bao lâu); quy tắc `privacy.retention_limits` là mặc định thận trọng, không phải số của luật; chỉ dữ liệu `accounting` được giữ mãi.
+- Mỗi module khai thời hạn lưu qua `Manifest::retention()` (loại dữ liệu, giữ bao lâu); quy tắc `privacy.retention_limits` là mặc định thận trọng, không phải số của luật; chỉ dữ liệu `accounting` được giữ mãi.
 - Nơi lưu theo khách: `data_residency` (ISO 3166-1); đặt yêu cầu hay dời khách sang placement không đáp ứng bị chặn (`tenant_residency_violation`).
 - Sự cố: hạn báo cáo = lúc phát hiện + `privacy.incident.report_within_hours` (72 giờ); nhắc ở các mốc và mốc hạn, mỗi mốc một lần; bản nháp thông báo từ mẫu cố định (không AI). Cơ quan nhận và mẫu báo cáo chưa chắc.
 - Xuất / xoá dữ liệu người dùng tự bấm chạy ngay, không duyệt; sổ yêu cầu của chủ thể chỉ cho yêu cầu qua kênh khác. Hạn trả lời 72 giờ (chặt hơn 2 ngày làm việc); hạn thực hiện theo ngày thường: rút đồng ý / hạn chế / phản đối 15 ngày, xem / sửa 10 ngày, xoá 20 ngày (quy tắc `privacy.subject_requests` v3, NĐ 356/2025 Điều 5) — ngày thường hay ngày làm việc và ca có bên thứ ba cần đối chiếu.
@@ -786,7 +787,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - `readiness` một giá trị: `restricted` → `missing_attributes` → `missing_documents` → `ready`; mở bán tính lại tại chỗ. Quy tắc hàng cấm / có điều kiện là dữ liệu dùng chung nạp từ `data/vn/restrictions.json` (cần đối chiếu văn bản gốc).
 - Luật "VND + gồm thuế" và kiểm nhóm thuế chỉ áp khi nút có hồ sơ thuế VN.
 - Mô tả là chữ thuần, không HTML; thương hiệu là thuộc tính `brand`; khác biệt giữa biến thể là thuộc tính theo biến thể — không cột gắn ngành.
-- Gợi ý tìm: trait `SuggestSource` ở kernel, module góp bằng `StartContext::suggest_source`; nguồn lỗi bị bỏ qua.
+- Gợi ý tìm: trait `SuggestSource` ở kernel, module góp bằng `StartContext::contribute::<dyn SuggestSource>`; nguồn lỗi bị bỏ qua.
 - Giá giảm tự động vào storefront qua `SalePriceSource` do `promotions` cắm; `ListingGate` do module sàn cắm, hỏi ngoài transaction trước khi mở bán.
 - Số bán / "mua cùng" có một nguồn: từ `orders.order_completed`, cửa sổ 90 ngày, tính lại hằng ngày; điểm đánh giá nhận tổng hiện tại và ghi đè. Sản phẩm tương tự tính sẵn trong job (12 mỗi sản phẩm).
 - Nhập CSV: thân là chính file, job chạy qua service của REST với quyền người yêu cầu, khớp theo SKU, SKU mới thành nháp.
@@ -898,13 +899,13 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Luật cảnh báo và dashboard viết tay ở `deploy/`, mỗi cảnh báo có `action`; gate `deploy-metrics` đòi tên số đo có thật. Sổ tay sự cố ở `docs/DEPLOY.md`.
 
 ### Chẩn đoán, tắt máy, nền tảng
-- `autoxide doctor [--json]` kiểm lần lượt, bước nền hỏng thì bước sau `skipped`; module khai `Module::checks`; không đổi dữ liệu thật, không gọi dịch vụ tốn tiền. Cảnh báo (không chặn) bản database ngoài danh sách, SQLite thiếu QPSG, backup quá cũ.
+- `autoxide doctor [--json]` kiểm lần lượt, bước nền hỏng thì bước sau `skipped`; module khai `StartContext::check`; không đổi dữ liệu thật, không gọi dịch vụ tốn tiền. Cảnh báo (không chặn) bản database ngoài danh sách, SQLite thiếu QPSG, backup quá cũ.
 - Binary `autoxide` dùng jemalloc (`tikv-jemallocator`, `#[global_allocator]` trong `crates/app/src/main.rs`; không có cho Windows MSVC); kernel và module không chọn bộ cấp phát — binary của người viết module tự chọn. Vì bộ cấp phát glibc tranh lock giữa các thread: đo `auth/me` 64 kết nối, SQLite 2 175 → 4 519 request/s, Postgres 1 983 → 3 698 (`docs/BENCHMARKS.md`).
 - Không gộp các lớp middleware `from_fn` hay bớt span tracing khi chưa đo được lợi: cả chồng lớp chung + máy chủ HTTP + span chỉ ~0,1 ms CPU mỗi request (`/health/live`), log `info` so với `warn` chênh trong nhiễu.
 - Khi dừng: `/health/ready` 503 trong `AUTOXIDE_HTTP_DRAIN_SECONDS` (mặc định 0) rồi graceful shutdown.
 - Cam kết ở `docs/COMPATIBILITY.md`: PostgreSQL 16 trở lên còn được hãng bảo trì, SQLite ≥ 3.45, amd64 + arm64, Linux / macOS / Windows; CI Postgres 16 mọi PR, 16, 18 và 19 trên `main`; `compose.yml` dùng 19.
 - SQLite build với `SQLITE_ENABLE_QPSG` (`.cargo/config.toml`), có test chặn build thiếu cờ; kết nối ghi chạy `PRAGMA optimize` lúc mở và đóng. Vì thiếu chúng SQLite biên dịch lại câu và chọn sai index.
-- Lệnh quản trị của module khai qua `Module::tasks`, chạy `autoxide task <module>.<lệnh> tên=giá_trị` (mã thoát 0 / 64 / 1 / 2), chỉ gọi service.
+- Lệnh quản trị của module khai qua `StartContext::task`, chạy `autoxide task <module>.<lệnh> tên=giá_trị` (mã thoát 0 / 64 / 1 / 2), chỉ gọi service.
 
 ### Backup và khôi phục
 - Job `kernel.backup` mỗi `AUTOXIDE_BACKUP_INTERVAL_HOURS` (24) backup mọi database vào nơi lưu file chung, giữ `AUTOXIDE_BACKUP_KEEP` (7) bản; mặc định không chép file (sao bucket ra nơi khác). Không có endpoint HTTP chạy backup.
@@ -1015,5 +1016,5 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### Lộ trình
 - Số bước là mã cố định; `docs/ROADMAP.md` xếp theo thứ tự làm, bước kế tiếp là bước đầu tiên từ trên xuống còn mục `[ ]` mà phụ thuộc đã xong; bước đã xong ở `docs/roadmap/done.md` (chủ dự án).
 - Mỗi bước một đặc tả ở `docs/steps/`, một phiên bản đúng (sửa vào thân, không nối "Bổ sung"); `docs/steps/README.md` giữ luật chung và thắng khi đặc tả lệch (chủ dự án).
-- Sau 1.0: ba mục cuối của bước 67 (thử A/B trang, AI tạo ảnh, khối mã tự viết) và cả nhóm G5; hợp đồng `Module::blocks` phải đủ để thêm sau mà không phá vỡ (chủ dự án).
+- Sau 1.0: ba mục cuối của bước 67 (thử A/B trang, AI tạo ảnh, khối mã tự viết) và cả nhóm G5; hợp đồng `UnstableManifest::blocks` phải đủ để thêm sau mà không phá vỡ (chủ dự án).
 - Bỏ SDK Swift / Kotlin / Dart; app native tự sinh client từ `docs/openapi.json` (chủ dự án).

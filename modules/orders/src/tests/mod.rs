@@ -421,7 +421,7 @@ impl Module for Emitter {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        *self.outbox.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         Ok(())
     }
 }

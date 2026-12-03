@@ -123,7 +123,7 @@ pub fn all() -> Vec<Box<dyn Module>> {
         // nhóm khách vào `dyn OrderExtensions`, nên đứng SAU `orders`.
         Box::new(autoxide_customers::module()),
         // Báo cáo gộp của cây khách hàng (bước 38): nghe event mà mọi module khai số liệu
-        // (`Module::facts`), cần `dyn Ledger` (tỉ giá) và `dyn OrgDirectory` (múi giờ), nên đứng
+        // (`UnstableManifest::facts`), cần `dyn Ledger` (tỉ giá) và `dyn OrgDirectory` (múi giờ), nên đứng
         // CUỐI CÙNG.
         Box::new(autoxide_reporting::module()),
         // Tự động hoá quy trình (bước 58): nghe event của mọi module và gọi tool MCP của mọi module

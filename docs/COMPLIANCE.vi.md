@@ -201,7 +201,7 @@ tư; nhà cung cấp mã theo dõi đang bật hiện ở đó như bên nhận,
 
 ### Thời hạn lưu
 
-Mỗi module khai dữ liệu cá nhân nó giữ và giữ bao lâu (`Module::retention`, đọc từ cấu hình của module). `GET
+Mỗi module khai dữ liệu cá nhân nó giữ và giữ bao lâu (`Manifest::retention`, đọc từ cấu hình của module). `GET
 /retention` liệt kê, mỗi mục so với quy tắc `privacy.retention_limits`: `ok`, `exceeds_limit` hay
 `forever_not_allowed` (chỉ `accounting` — bằng chứng luật buộc giữ — được giữ mãi). Giới hạn đi kèm là mặc định
 thận trọng, không phải con số của luật. `autoxide doctor` cảnh báo (`compliance.retention`) khi có mục không

@@ -549,7 +549,7 @@ impl<'a> TestAppBuilder<'a> {
         modules.extend(self.modules);
         let mut modules = if self.turned_off.is_empty() {
             // Không qua bộ chọn: test của một module thường thay module nó cần bằng bản giả
-            // (`provide`), nên `Module::depends_on` không có module thật để trỏ tới.
+            // (`provide`), nên `Manifest::depends_on` không có module thật để trỏ tới.
             Modules::new(modules).map_err(|e| fail("modules", e))?
         } else {
             // Module tắt đi qua đúng bộ chọn của chương trình thật: `all` trừ từng tên.

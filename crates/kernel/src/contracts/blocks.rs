@@ -1,6 +1,6 @@
 //! Block registry for pages built from blocks (step 67).
 //!
-//! A module declares the blocks it provides with [`Module::blocks`](crate::module::Module::blocks): the name
+//! A module declares the blocks it provides with [`UnstableManifest::blocks`](crate::module::UnstableManifest::blocks): the name
 //! `<module>.<block>`, group, label and hint for AI (English sentences, translated through the module's
 //! `text:` — `cargo xtask check` rejects untranslated sentences), the JSON Schema of the props (sub-parts in
 //! [`schema`]), whether it needs data on public reads, whether it can contain child blocks, and the plan
@@ -8,7 +8,7 @@
 //!
 //! A block that needs data (product grid, flash sale…) attaches a [`BlockData`] at `start` with
 //! `StartContext::block_data`. A module that uses blocks (`content`) keeps the [`Blocks`] obtained from
-//! `StartContext::blocks` — the registry also holds the blocks of modules that start AFTER it — and calls
+//! `StartContext::kernel::<Blocks>()` — the registry also holds the blocks of modules that start AFTER it — and calls
 //! [`Blocks::resolve`]: the kernel groups blocks by type and calls each type **once** (in parallel, with a
 //! timeout); a block that fails or times out becomes `null` and the page is still returned.
 //!
@@ -73,7 +73,7 @@ pub enum Children {
     Blocks,
 }
 
-/// A block type that a module declares through [`Module::blocks`](crate::module::Module::blocks).
+/// A block type that a module declares through [`UnstableManifest::blocks`](crate::module::UnstableManifest::blocks).
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct BlockType {

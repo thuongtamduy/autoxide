@@ -475,7 +475,7 @@ impl TenantTables {
                 return Err(TransferError(format!(
                     "table `{name}` has no `{TENANT_COLUMN}` column: tenant-level tables carry it; \
                      a table shared by the whole platform is declared in \
-                     `Module::control_plane_tables`"
+                     `Manifest::control_plane_tables`"
                 )));
             }
             tables.push(TablePlan { name, from, to });

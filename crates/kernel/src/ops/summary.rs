@@ -64,7 +64,7 @@ pub enum MetricValue {
     },
 }
 
-/// A figure that a module declares with [`StartContext::summary_metric`](crate::module::StartContext).
+/// A figure that a module declares with [`StartContext::contribute::<dyn SummaryMetric>`](crate::module::StartContext).
 /// Heavy figures are read from derived tables, not by scanning the transaction table on every page open.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.

@@ -242,7 +242,7 @@ fn operator(body: &str) -> Option<(String, SearchOp)> {
     (!value.is_empty()).then(|| (field.to_lowercase(), op(value.to_owned())))
 }
 
-/// A search source a module declares with [`StartContext::finder_source`](crate::module::StartContext).
+/// A search source a module declares with [`StartContext::contribute::<dyn FinderSource>`](crate::module::StartContext).
 /// The source applies the caller's node scope itself and returns only records that person may view.
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.

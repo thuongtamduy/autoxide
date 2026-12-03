@@ -1,5 +1,5 @@
 //! Facts for consolidated reports (step 38): a module declares "which of its
-//! events produce which facts" with [`FactSource`] (`Module::facts`); the `reporting` module listens to those
+//! events produce which facts" with [`FactSource`] (`UnstableManifest::facts`); the `reporting` module listens to those
 //! events, extracts [`Fact`]s and pours them into the report store of the tenant tree. The kernel does not
 //! know the business meaning of the facts: it only holds the contract and validates declarations at startup.
 //!
@@ -137,7 +137,7 @@ impl Fact {
 /// Function that extracts facts from an event: pure, no I/O (runs inside `reporting`'s event receiver).
 pub type Extract = fn(&Delivered) -> Result<Vec<Fact>, Error>;
 
-/// Which facts an event of a module produces (`Module::facts`).
+/// Which facts an event of a module produces (`UnstableManifest::facts`).
 #[derive(Clone)]
 pub struct FactSource {
     event: &'static str,
@@ -146,7 +146,7 @@ pub struct FactSource {
 }
 
 impl FactSource {
-    /// `event`: name of the module's OWN event (`<module>.<action>`, declared in `Module::events`).
+    /// `event`: name of the module's OWN event (`<module>.<action>`, declared in `Manifest::events`).
     pub fn new(event: &'static str, kinds: Vec<FactKind>, extract: Extract) -> Self {
         FactSource { event, kinds, extract }
     }
@@ -268,7 +268,7 @@ fn source_problems(
     } else if !events.contains(source.event) {
         problems.push(format!(
             "module `{module}` declares facts for event `{}`, which it does not declare in \
-             Module::events",
+             Manifest::events",
             source.event
         ));
     }

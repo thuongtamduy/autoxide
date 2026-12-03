@@ -1,7 +1,7 @@
 //! Lệnh `autoxide secrets reseal` (bước 33): mã hoá lại mọi secret đã lưu bằng khoá hiện tại
 //! — sau khi xoay `AUTOXIDE_SECRET_KEY` (khoá cũ ở `AUTOXIDE_SECRET_KEY_PREVIOUS`), hay để mã hoá
 //! secret chữ thường còn sót của bản cũ. Chạy mọi task `<module>.reseal_secrets` module khai
-//! (`Module::tasks`), theo thứ tự đăng ký; chạy lại được.
+//! (`StartContext::task`), theo thứ tự đăng ký; chạy lại được.
 
 use std::process::ExitCode;
 

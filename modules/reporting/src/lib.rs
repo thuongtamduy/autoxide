@@ -2,7 +2,7 @@
 //!
 //! Hai chặng, không có transaction xuyên database:
 //!
-//! 1. Rút (`extract.rs`): mỗi module khai số liệu cho event của mình (`Module::facts`); module này
+//! 1. Rút (`extract.rs`): mỗi module khai số liệu cho event của mình (`UnstableManifest::facts`); module này
 //!    nghe đúng các event đó, ghi `reporting_local_facts` ở database của khách nguồn.
 //! 2. Đẩy (`forward.rs`): lịch `reporting.forward` (mỗi `AUTOXIDE_REPORTING_FORWARD_SECONDS`, trên
 //!    từng database) chép số liệu lên kho của cây ở database của khách GỐC — kể cả khi khách con ở

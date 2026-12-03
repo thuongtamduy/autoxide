@@ -1,6 +1,6 @@
 //! Open a record directly by code (step 51 P9): a module registers a **code resolver** (order number,
 //! tracking number, invoice number, article path, ...) with
-//! [`StartContext::code_resolver`](crate::module::StartContext). `GET /api/v1/kernel/resolve?code=` asks, in
+//! [`StartContext::contribute::<dyn CodeResolver>`](crate::module::StartContext). `GET /api/v1/kernel/resolve?code=` asks, in
 //! turn, the resolvers the caller has permission for and returns the first record found. No permission and no
 //! record give the same 404, so existence is not revealed.
 

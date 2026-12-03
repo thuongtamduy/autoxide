@@ -985,7 +985,7 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
   của thứ đi theo được chép sang tiền tố của khách mới. Audit log về thứ đi theo được ghi lại vào
   chuỗi băm của đích; nguồn giữ nguyên chuỗi của mình. Sổ cái đi theo nút của sổ và chuỗi niêm phong
   vẫn kiểm được. Kho báo cáo của cây đi theo (`reporting.rehome`).
-- **Thứ ở lại.** Mỗi module khai bảng của mình đi thế nào (`Module::relocation`): dữ liệu cá nhân
+- **Thứ ở lại.** Mỗi module khai bảng của mình đi thế nào (`Manifest::relocation`): dữ liệu cá nhân
   của khách (người đăng ký, đồng ý, định danh, bình luận) ở lại khách nguồn khi tách và đi theo khi
   gộp; tài khoản nhân viên có role ở nút trong nhánh được chép (đăng nhập lại); role và cấu hình
   tương tự được chép; thuê bao, phiên đăng nhập, bộ đếm ở lại.

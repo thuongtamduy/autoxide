@@ -1,6 +1,6 @@
 //! Analytics event types and funnels declared by modules (step 57): a module says "which events my
-//! website / server produces" with [`AnalyticsEvent`] (`Module::analytics_events`) and "which funnels are
-//! worth measuring" with [`Funnel`] (`Module::funnels`). The `analytics` module reads the
+//! website / server produces" with [`AnalyticsEvent`] (`UnstableManifest::analytics_events`) and "which funnels are
+//! worth measuring" with [`Funnel`] (`UnstableManifest::funnels`). The `analytics` module reads the
 //! [`AnalyticsCatalog`] at startup: it accepts website events only for declared types (unknown types are
 //! dropped, not an error), and listens to the module's events for server-side analytics events (it does not
 //! trust order counts sent by the browser). The kernel does not know what an event means for the business: it
@@ -367,7 +367,7 @@ fn event_problems(module: &str, event: &AnalyticsEvent, events: &EventCatalog) -
         } else if !events.contains(name) {
             problems.push(format!(
                 "analytics event `{}` of module `{module}` reads event `{name}`, which the module \
-                 does not declare in Module::events",
+                 does not declare in Manifest::events",
                 event.key
             ));
         }

@@ -100,7 +100,8 @@ impl Module for Shop {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.block_data("shop.grid", Arc::new(Grid(self.calls.clone())))?;
-        *self.blocks.lock().unwrap() = Some(context.blocks());
+        *self.blocks.lock().unwrap() =
+            Some(context.kernel::<autoxide_kernel::unstable::blocks::Blocks>()?);
         Ok(())
     }
 }

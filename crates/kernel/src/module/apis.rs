@@ -151,7 +151,7 @@ impl Apis {
             Error::internal(format!(
                 "module `{module}` requires `{}`, which no enabled module registered before it \
                  provides. The providing module must be registered before `{module}`, be named \
-                 in `Module::depends_on` of `{module}`, and not be left out by AUTOXIDE_MODULES",
+                 in `Manifest::depends_on` of `{module}`, and not be left out by AUTOXIDE_MODULES",
                 std::any::type_name::<T>()
             ))
         })

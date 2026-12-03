@@ -97,8 +97,8 @@ impl Module for Demo {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.work_source(Arc::new(Waiting))?;
-        context.work_source(Arc::new(Slow))
+        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(Waiting))?;
+        context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(Slow))
     }
 }
 

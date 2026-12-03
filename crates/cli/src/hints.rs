@@ -94,7 +94,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "i18n",
-        "Add the error code to the module's `locales/vi.json` (the code is the i18n key) and list it in `Module::translations`; a translation for a code that no longer exists is deleted from the file.",
+        "Add the error code to the module's `locales/vi.json` (the code is the i18n key) and list it in `Manifest::translation`; a translation for a code that no longer exists is deleted from the file.",
     ),
     (
         "i18n-field",
@@ -136,14 +136,6 @@ const FIXES: &[(&str, &str)] = &[
         "Keep `autoxide_kernel::unstable::…` types out of the `api` of a stable (core or official) module: wrap them in a type the module owns, or move the item out of `api`; a module that must expose them is experimental.",
     ),
     (
-        "module-contract-legacy",
-        "Move the module to the manifest: implement `Module::manifest` (static declarations) and register routes, tools, subscriptions and jobs on `StartContext` in `start` (docs/MODULE_GUIDE.md, `notes` is the example); then lower or remove its line in xtask/module-contract-legacy.txt.",
-    ),
-    (
-        "module-contract-mixed",
-        "A module that implements `Module::manifest` declares everything there or on `StartContext`: move this old `Module` function into the manifest (or into `start`) and delete it.",
-    ),
-    (
         "permission-first",
         "Call `principal.require(&PERMISSION)?` (or the same check the service runs first) before parsing the page request, so a caller without the permission gets 403, not 422; if the order is intended, add `// permission-first: <reason>` above the `fn`.",
     ),
@@ -157,7 +149,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "raw-database",
-        "Query through `tenant.db()` (the kernel `db` layer filters by tenant); control-plane tables through `context.control_plane()`. Old modules stay in xtask/library-baseline.txt until their cluster is converted.",
+        "Query through `tenant.db()` (the kernel `db` layer filters by tenant); control-plane tables through `context.kernel::<ControlPlane>()`. Old modules stay in xtask/library-baseline.txt until their cluster is converted.",
     ),
     (
         "raw-sql",
@@ -169,7 +161,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "record-registered",
-        "Add `RecordInfo::of::<Name>()` to the module's `Module::records()`, so the startup check compares the record with its table.",
+        "Add `RecordInfo::of::<Name>()` to the module's `Manifest::records()`, so the startup check compares the record with its table.",
     ),
     (
         "rust-free-paths",
@@ -190,10 +182,6 @@ const FIXES: &[(&str, &str)] = &[
     (
         "stable-signatures-unstable",
         "Do not take or return an `unstable::` type in a stable public item: gate the item with `#[cfg(feature = \"unstable\")]`, move it under `unstable::`, or give the type a stable path by a recorded decision; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
-    ),
-    (
-        "start-context-legacy",
-        "Get kernel handles with `context.kernel::<Handle>()` and register extension points with `context.contribute::<dyn Trait>(…)` (table in docs/MODULE_GUIDE.md); then lower or remove the file's `start-context-legacy` line in xtask/module-contract-legacy.txt.",
     ),
     (
         "tenant-scope",

@@ -12,10 +12,10 @@ use super::MigrationTrait;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum HelperTable {
-    /// `<module>_events`: transactional outbox sau `Outbox::record` (`StartContext::outbox`).
+    /// `<module>_events`: transactional outbox sau `Outbox::record` (`StartContext::kernel::<Outbox>()`).
     Events,
-    /// `<module>_jobs`: the job queue behind `StartContext::jobs`, `Module::jobs` and
-    /// `Module::schedules`.
+    /// `<module>_jobs`: the job queue behind `StartContext::kernel::<JobQueue>()`, `StartContext::job` and
+    /// `Manifest::schedules`.
     Jobs,
 }
 

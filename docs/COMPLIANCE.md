@@ -208,7 +208,7 @@ country that receives the data.
 
 ### Retention
 
-Every module declares the personal data it keeps and for how long (`Module::retention`, read from its
+Every module declares the personal data it keeps and for how long (`Manifest::retention`, read from its
 settings). `GET /retention` lists them, each compared with the legal rule `privacy.retention_limits`:
 `ok`, `exceeds_limit` or `forever_not_allowed` (only `accounting` — proof the law requires — may be kept
 forever). The limits shipped are cautious defaults, not numbers from the law. `autoxide doctor` warns

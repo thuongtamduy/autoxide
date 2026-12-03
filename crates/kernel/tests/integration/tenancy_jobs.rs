@@ -156,7 +156,7 @@ impl Module for Reports {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        *self.outbox.lock().unwrap() = Some(context.kernel::<autoxide_kernel::event::Outbox>()?);
         context.job(JobRegistration::new("reports.send", self.recorder.clone()))?;
         context.subscribe(Subscription::new("reports.made", self.recorder.clone()))?;
         Ok(())

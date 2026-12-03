@@ -12,8 +12,8 @@
 //! - The kernel calls those parts only for a tenant whose database has the module's tables (its migration
 //!   history): a database that never ran the module holds none of its data.
 //! - Tenant lifecycle needs nothing from the module: deleting, exporting and moving a tenant cover the tables
-//!   of turned-off modules too, by their declarations (`Module::retained_tables`,
-//!   `Module::control_plane_tables`, `Module::relocation`, `Module::migrations`).
+//!   of turned-off modules too, by their declarations (`Manifest::retained_tables`,
+//!   `Manifest::control_plane_tables`, `Manifest::relocation`, `Manifest::migrations`).
 
 use std::sync::Arc;
 
@@ -78,7 +78,7 @@ impl DormantContext<'_> {
     }
 
     /// Where the module writes the change stream for offline apps (`<module>_changes`), as in
-    /// [`StartContext::sync_log`](super::StartContext::sync_log): deleting a person's data records the
+    /// `StartContext::kernel::<SyncLog>()`: deleting a person's data records the
     /// deletions there too.
     pub fn sync_log(&self) -> crate::sync::SyncLog {
         crate::sync::SyncLog::new(self.module, self.sync_keep)

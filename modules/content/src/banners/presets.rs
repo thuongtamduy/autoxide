@@ -1,4 +1,4 @@
-//! Bộ vị trí chuẩn: gieo cho khách mới (`Module::seed_tenant`) chỉ khi khách chưa có vị trí
+//! Bộ vị trí chuẩn: gieo cho khách mới (`contribute::<dyn TenantSeed>`) chỉ khi khách chưa có vị trí
 //! nào, trong một transaction — chạy lại không trùng, không gieo lại vị trí khách đã xoá. Khách có
 //! sẵn thêm phần còn thiếu bằng `POST /placements/presets`.
 
@@ -193,7 +193,7 @@ impl TenantSeed for Seed {
     }
 }
 
-/// Bộ gieo dưới dạng `Arc` cho `Module::seed_tenant`.
+/// Bộ gieo dưới dạng `Arc` cho `contribute::<dyn TenantSeed>`.
 pub(crate) fn seed() -> Arc<dyn TenantSeed> {
     Arc::new(Seed)
 }

@@ -103,11 +103,9 @@ mod song_song {
                 ("shop.c", READ),
                 ("shop.d", READ),
             ] {
-                context.finder_source(Arc::new(Source {
-                    kind,
-                    permission,
-                    gauge: self.0.clone(),
-                }))?;
+                context.contribute::<dyn autoxide_kernel::unstable::find::FinderSource>(
+                    Arc::new(Source { kind, permission, gauge: self.0.clone() }),
+                )?;
             }
             Ok(())
         }

@@ -7,7 +7,7 @@ use autoxide_kernel::event::{Event, EventInfo};
 use serde::Serialize;
 use serde_json::Value;
 
-/// Khai một event: hằng `EventInfo` (cho `Module::events`) và kiểu dữ liệu của nó.
+/// Khai một event: hằng `EventInfo` (cho `Manifest::events`) và kiểu dữ liệu của nó.
 macro_rules! events {
     ($($info:ident, $kind:ident, $name:literal, $description:literal;)*) => {
         $(

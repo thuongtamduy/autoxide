@@ -41,7 +41,7 @@ impl Modules {
         let mut seen = std::collections::BTreeSet::new();
         for module in &self.modules {
             let name = module.name();
-            let declared = module.registered().tools;
+            let declared = module.registered().tools.clone();
             let short: Vec<String> = declared.iter().map(|tool| tool.name().to_owned()).collect();
             let deprecated: Vec<crate::http::Deprecation> = module
                 .manifest()
@@ -59,7 +59,7 @@ impl Modules {
                     {
                         problems.push(format!(
                             "module `{name}` declares a tool {role} `{tool}`, but it has no such \
-                             tool in Module::tools"
+                             tool in StartContext::tools"
                         ));
                     }
                 }
@@ -133,7 +133,7 @@ impl Modules {
         let mut seen = std::collections::BTreeSet::new();
         for module in &self.modules {
             let name = module.name();
-            for resource in module.registered().mcp_resources {
+            for resource in module.registered().mcp_resources.clone() {
                 let resource = resource.qualify(name);
                 problems.extend(resource.problems(name));
                 if let Some(permission) = resource.permission()
@@ -156,18 +156,18 @@ impl Modules {
 
     /// MCP prompts of every module, full name `<module>.<name>` (step 40 P2). Call after
     /// [`start`](Self::start). A wrong declaration (a badly formed or duplicate name, `uses` pointing to a
-    /// tool not present in the same module's `Module::tools`) is a startup error.
+    /// tool not present in the same module's `StartContext::tools`) is a startup error.
     pub fn prompts(&self) -> Result<Vec<crate::mcp::Prompt>, ModuleError> {
         let mut prompts = Vec::new();
         let mut problems = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for module in &self.modules {
             let name = module.name();
-            let declared = module.registered().prompts;
+            let declared = module.registered().prompts.clone();
             if declared.is_empty() {
                 continue;
             }
-            let tools = module.registered().tools;
+            let tools = module.registered().tools.clone();
             for prompt in declared {
                 let mut used = Vec::new();
                 for short in prompt.uses_short() {
@@ -175,7 +175,7 @@ impl Modules {
                         Some(tool) => used.push(tool.clone().qualify(name)),
                         None => problems.push(format!(
                             "prompt `{name}.{}` uses tool `{short}`, but module `{name}` has no \
-                             such tool in Module::tools",
+                             such tool in StartContext::tools",
                             prompt.name()
                         )),
                     }
@@ -200,7 +200,7 @@ impl Modules {
             .collect()
     }
 
-    /// Name and one-sentence description (`Module::description`) of every module, in registration order - for
+    /// Name and one-sentence description (`Manifest::new`) of every module, in registration order - for
     /// `/llms.txt`.
     pub fn descriptions(&self) -> Vec<(&'static str, &'static str)> {
         self.modules.iter().map(|module| (module.name(), module.manifest().description)).collect()
@@ -245,7 +245,7 @@ impl Modules {
         let mut problems = Vec::new();
         for module in &self.modules {
             let name = module.name();
-            let registrations = module.registered().jobs;
+            let registrations = module.registered().jobs.clone();
             if !registrations.is_empty() {
                 modules.push(name);
             }
@@ -313,7 +313,7 @@ impl Modules {
     }
 
     /// The modules that delete or anonymize their data when an account is deleted (they receive
-    /// [`USER_DELETED`](crate::privacy::USER_DELETED)): enabled modules through `Module::subscriptions`,
+    /// [`USER_DELETED`](crate::privacy::USER_DELETED)): enabled modules through `StartContext::subscribe`,
     /// turned-off modules through `Module::dormant`. Call after
     /// [`start`](Self::start).
     // Cho test của chương trình (crate `autoxide`); không thuộc hợp đồng.
@@ -344,7 +344,7 @@ impl Modules {
         let mut subscriptions = Vec::new();
         let mut problems = Vec::new();
         for module in &self.modules {
-            for subscription in module.registered().subscriptions {
+            for subscription in module.registered().subscriptions.clone() {
                 let event = subscription.event();
                 // `privacy::USER_DELETED` và `moderation::TARGET_*` là hợp đồng của kernel: module
                 // dọn dữ liệu / sở hữu đích được đăng ký nhận chúng kể cả khi chưa cài module quản
@@ -385,7 +385,7 @@ impl Modules {
         self.modules
             .iter()
             .flat_map(|module| {
-                module.registered().checks.into_iter().map(|check| (module.name(), check))
+                module.registered().checks.clone().into_iter().map(|check| (module.name(), check))
             })
             .collect()
     }
@@ -398,7 +398,7 @@ impl Modules {
         let mut problems = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
         for module in &self.modules {
-            for task in module.registered().tasks {
+            for task in module.registered().tasks.clone() {
                 let full = format!("{}.{}", module.name(), task.name);
                 if !crate::task::valid_name(task.name) {
                     problems.push(format!(
@@ -436,24 +436,6 @@ impl Modules {
         crate::sync::declared(&self.modules)
     }
 
-    /// The path + method pairs a module serves both through `Module::routes` and `Module::endpoints`, as
-    /// `"<module>: <METHOD> <path>"`, and the webhooks both declare under one name: the two would collide when
-    /// merged. Called at the end of `start`.
-    pub(crate) fn overlapping_routes(&self) -> Vec<String> {
-        let mut overlaps = Vec::new();
-        for module in &self.modules {
-            let registered = module.registered();
-            let endpoints = registered.routes.unwrap_or_default().into_router();
-            let legacy = registered.legacy.routes.unwrap_or_default();
-            overlaps.extend(
-                crate::http::route_collisions(&legacy, &endpoints)
-                    .into_iter()
-                    .map(|collision| format!("{}: {collision}", module.name())),
-            );
-        }
-        overlaps
-    }
-
     /// Routes of each module with the module name, in registration order. Call after [`start`](Self::start).
     /// Besides each module's routes there is also `("me", ...)`: the "mine" endpoint served by the kernel
     /// under `/api/v1/me` (per-user flags) - `me` is a reserved name, no module uses it.
@@ -462,17 +444,7 @@ impl Modules {
             .modules
             .iter()
             .map(|module| {
-                let mut endpoints = module.registered().routes.unwrap_or_default().into_router();
-                // `merge` của utoipa bỏ phần `webhooks` của tài liệu được gộp vào: giữ lại rồi đặt lên bản đã gộp.
-                let webhooks = endpoints.get_openapi_mut().webhooks.take();
-                let mut merged =
-                    module.registered().legacy.routes.unwrap_or_default().merge(endpoints);
-                // Module khai webhook ở cả route kiểu cũ lẫn `Routes::webhook`: giữ cả hai (trùng tên thì `start` đã
-                // báo lỗi, xem `overlapping_routes`).
-                if let Some(webhooks) = webhooks {
-                    let document = merged.get_openapi_mut();
-                    document.webhooks.get_or_insert_default().paths.extend(webhooks.paths);
-                }
+                let merged = module.registered().routes.clone().unwrap_or_default().into_router();
                 (module.name(), merged)
             })
             .collect();

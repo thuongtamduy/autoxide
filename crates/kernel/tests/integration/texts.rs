@@ -26,7 +26,7 @@ impl Module for Shop {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        *self.0.lock().unwrap() = Some(context.text_overrides());
+        *self.0.lock().unwrap() = Some(context.kernel::<TextOverrides>()?);
         Ok(())
     }
 }

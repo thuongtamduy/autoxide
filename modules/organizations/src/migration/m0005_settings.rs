@@ -1,5 +1,5 @@
 //! Cài đặt kế thừa theo cây (bước 34 mục 4): giá trị một nút đặt cho một cài đặt do module khai
-//! (`Module::org_settings`). Nút không đặt dùng giá trị của nút cấp trên gần nhất.
+//! (`Manifest::org_settings`). Nút không đặt dùng giá trị của nút cấp trên gần nhất.
 
 use autoxide_kernel::migration::prelude::*;
 

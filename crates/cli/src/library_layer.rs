@@ -80,7 +80,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
                         rule: "raw-database",
                         location: location.clone(),
                         message: "the raw database (`TenantContext::database()`) skips the tenant filter: query \
-                                  through `tenant.db()` (control-plane tables: `context.control_plane()`)"
+                                  through `tenant.db()` (control-plane tables: `context.kernel::<ControlPlane>()`)"
                             .to_owned(),
                     });
                 }
@@ -93,7 +93,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
 /// Luật không có danh sách chỗ cũ, cho module đã chuyển và cho mọi crate:
 ///
 /// - `record-registered`: mọi `#[derive(Record)]` trong mã không phải test của module có mặt trong
-///   `Module::records()` (`RecordInfo::of::<Tên>()`), để bước đối chiếu lúc khởi động thấy nó.
+///   `Manifest::records()` (`RecordInfo::of::<Tên>()`), để bước đối chiếu lúc khởi động thấy nó.
 /// - `wrapped-paths`: module đã bỏ hết thư viện bọc (không còn dòng `wrapped-libraries`) chỉ được gọi `sea_orm` và
 ///   `migration::prelude` trong `src/migration/` — SeaORM không thành lối đi vòng quanh handle của `db`.
 /// - `testing-feature`: chỉ `crates/testkit` bật feature `testing` của kernel.
@@ -174,7 +174,7 @@ pub fn check_strict(workspace: &Workspace) -> Result<Vec<Violation>, String> {
                     rule: "record-registered",
                     location: format!("{}/{file}", package.dir),
                     message: format!(
-                        "record `{name}` is not declared in `Module::records()`: add \
+                        "record `{name}` is not declared in `Manifest::records()`: add \
                          `RecordInfo::of::<{name}>()` so the startup check compares it with the table"
                     ),
                 });

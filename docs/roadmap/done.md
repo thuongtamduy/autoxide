@@ -915,6 +915,27 @@ cả SQLite và Postgres.
 
 ### G1 — Phạm vi và hợp đồng 1.0
 
+- [x] Hợp đồng `Module` một cách làm cho mỗi việc: gom 49 hàm của trait và ~50 hàm đăng ký của `StartContext` thành một
+      cách khai báo (manifest hay trait con theo nhóm), mỗi khái niệm một đường đăng ký; giữ đường cũ `#[deprecated]` tới khi
+      mọi module đã chuyển; gỡ `TenantContext::legacy_default`
+      - [x] `Manifest` (builder, khái niệm thử nghiệm sau `Manifest::unstable`), đăng ký trong `start` (`subscribe`,
+            `routes`, `tools`, `job`, `task`, `check`, `prompt`, `mcp_resource`, `client_config`, `seed_tenant`,
+            `sample_data`, `sandbox_copy`), `StartContext::kernel::<H>()`; `notes` chuyển làm mẫu; luật
+            `module-contract-legacy` (baseline 38 module) và `module-contract-mixed`; gỡ `legacy_default`
+
+      - [x] `contribute::<dyn Trait>` thay ~20 hàm đăng ký riêng của `StartContext` (`work_source`, `personal_data`…) và
+            `seed_tenant`/`sample_data`/`sandbox_copy`, hook của `relocation` — **làm trước khi chuyển cụm module đầu
+            tiên**; đăng ký có khoá (`resource_type`, `badge_source`…) giữ lệnh riêng,
+            getter và hàm đăng ký cũ đếm bằng luật `start-context-legacy`
+      - [x] Gỡ hàm cũ của trait `Module` và getter / hàm đăng ký cũ của `StartContext` (trước 1.0 gỡ thẳng, không
+            `#[deprecated]`): (1) kernel đọc `manifest()` và phần đăng ký trong `start` (`Loaded`); (2) module nội bộ
+            `kernel` / `antispam` và mọi module thử chuyển sang manifest — phần đăng ký của `kernel` cần mọi module đã
+            khởi động đi qua `StartContext::when_storage_known`; (3) trait chỉ còn `manifest` (bắt buộc), `configure`,
+            `start`, `dormant`; gỡ bộ chuyển, `Manifest::legacy`, trường `declared`, kiểm "trộn", getter / hàm đăng ký
+            cũ (công khai), `Relocation::on_switch`, luật `module-contract-legacy` / `module-contract-mixed` /
+            `start-context-legacy`. Kèm: `StartContext::routes` lần hai trùng route / webhook → lỗi khởi động;
+            `Routes::merge` giữ webhook; `Manifest::migrations` nhận closure; đóng góp một-mỗi-module hai lần → lỗi.
+            OpenAPI / bảng tool MCP không đổi (`regen --check`); kiểm độc lập bước 1 và module `kernel`
 - [x] Hai hạng hợp đồng: kernel tách lõi ổn định khỏi phần thử nghiệm (hoá đơn điện tử, ZNS, thoại, khối trang, phân tích,
       `bench_seed`… sau feature hay mô-đun `unstable`); module gắn nhãn hạng; `docs/COMPATIBILITY.md` (EN + VI) nói rõ hạng
       nào được cam kết gì

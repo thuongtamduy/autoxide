@@ -40,14 +40,12 @@ pub(crate) type UpgradesFn = std::sync::Arc<dyn Fn() -> Vec<Box<dyn DataUpgrade>
 /// New concepts arrive as new builder functions, so a module written today keeps compiling. Concepts whose
 /// shape may still change are declared through [`unstable`](Self::unstable).
 //
-// Trường `pub(crate)`: trait `Module` (ở `module.rs`, mô-đun cha) đọc thẳng để dựng các hàm cũ; người ngoài crate
+// Trường `pub(crate)`: registry của kernel (`module/started.rs`, `registry/`) đọc thẳng; người ngoài crate
 // chỉ thấy builder. `#[non_exhaustive]` không cần vì không có trường công khai — thêm trường không phá vỡ.
 #[derive(Clone)]
 pub struct Manifest {
     pub(crate) name: &'static str,
     pub(crate) description: &'static str,
-    /// `false` only for [`Manifest::legacy`]: the module still declares itself with the old `Module` functions.
-    pub(crate) declared: bool,
     pub(crate) stability: Stability,
     pub(crate) essential: bool,
     pub(crate) always_enabled: bool,
@@ -81,16 +79,9 @@ impl Manifest {
     /// of every table and configuration variable of the module), with one English sentence saying what the module
     /// does (for `/llms.txt` and the module registry).
     pub fn new(name: &'static str, description: &'static str) -> Self {
-        Manifest { name, description, declared: true, ..Self::legacy() }
-    }
-
-    /// What [`Module::manifest`](super::Module::manifest) returns for a module that has not moved to the
-    /// manifest yet: no name, nothing declared. The core then reads the module's old `Module` functions.
-    pub(crate) fn legacy() -> Self {
         Manifest {
-            name: "",
-            description: "",
-            declared: false,
+            name,
+            description,
             stability: Stability::Official,
             essential: false,
             always_enabled: false,

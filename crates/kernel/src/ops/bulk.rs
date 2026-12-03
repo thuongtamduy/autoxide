@@ -1,6 +1,6 @@
 //! Bulk operations (step 51 P8).
 //!
-//! A module declares actions with [`StartContext::bulk_action`](crate::module::StartContext): a list
+//! A module declares actions with [`StartContext::contribute::<dyn BulkAction>`](crate::module::StartContext): a list
 //! (`resource`, the id from P7), the action name, the permission, and a function that works on ONE record.
 //! `POST /api/v1/kernel/bulk/{resource}/{action}` accepts **one of two**: `ids` (at most 500) or `filter` +
 //! `expected_count` (the list's filter; the kernel counts with the P16 export source; if the matching count

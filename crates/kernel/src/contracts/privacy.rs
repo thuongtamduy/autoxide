@@ -1,10 +1,10 @@
 //! Personal data: exporting and deleting one user's data across every module.
 //!
 //! - **Export:** a module that holds user data implements [`PersonalData`] and registers it with
-//!   [`StartContext::personal_data`](crate::module::StartContext::personal_data).
+//!   `context.contribute::<dyn PersonalData>(…)` ([`StartContext::contribute`](crate::module::StartContext::contribute)).
 //!   The account-management module gathers all parts with [`PersonalDataExport::export`].
 //! - **Deletion:** the account-management module emits the [`USER_DELETED`] event when an account is
-//!   deleted; other modules receive it through `Module::subscriptions` and delete that person's data
+//!   deleted; other modules receive it through `StartContext::subscribe` and delete that person's data
 //!   (get the id with [`deleted_user`]). Events are redelivered until the receiver finishes, so the
 //!   receiver must tolerate receiving it again.
 
@@ -65,7 +65,7 @@ impl PersonalDataExport {
     }
 
     /// Registers the part for module `module`. Modules use
-    /// [`StartContext::personal_data`](crate::module::StartContext::personal_data); calling this function
+    /// `context.contribute::<dyn PersonalData>(…)`; calling this function
     /// directly is for tests only.
     pub fn register(
         &self,
@@ -178,7 +178,7 @@ pub enum Keep {
     Forever,
 }
 
-/// A kind of data a module holds and its retention period (`Module::retention`). `keep` is read from the
+/// A kind of data a module holds and its retention period (`Manifest::retention`). `keep` is read from the
 /// module's current configuration (called after `configure`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]

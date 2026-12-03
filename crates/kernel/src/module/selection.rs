@@ -9,10 +9,10 @@
 //!
 //! Three things a module declares itself (all have defaults):
 //!
-//! - [`Module::stability`]: tier `Official` (default) or `Experimental` (may change, must be enabled
+//! - [`Manifest::stability`]: tier `Official` (default) or `Experimental` (may change, must be enabled
 //!   explicitly);
-//! - [`Module::essential`]: the core cannot run without it (login, idempotency) - it cannot be disabled;
-//! - [`Module::depends_on`]: modules it MUST have (`context.require::<…>()?`). Enabling a module also
+//! - [`Manifest::essential`]: the core cannot run without it (login, idempotency) - it cannot be disabled;
+//! - [`Manifest::depends_on`]: modules it MUST have (`context.require::<…>()?`). Enabling a module also
 //!   enables the modules it needs.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -2,7 +2,7 @@
 //! module's events (`bookings.booking_created`, `…_confirmed`, `…_cancelled`, `…_rescheduled`, `…_no_show`,
 //! `…_completed`) are the way to listen for changes. Add traits here when a module needs them.
 
-/// Names of the booking events, for modules to listen to through `Module::subscriptions`.
+/// Names of the booking events, for modules to listen to through `StartContext::subscribe`.
 pub const BOOKING_EVENTS: [&str; 6] = [
     "bookings.booking_created",
     "bookings.booking_confirmed",

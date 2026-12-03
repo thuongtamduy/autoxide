@@ -73,7 +73,6 @@ mod metric_labels;
 mod migration_releases;
 mod migration_safety;
 mod migration_schema;
-mod module_contract;
 mod permission_first;
 mod publish;
 mod regen;
@@ -376,16 +375,6 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(layer.violations);
-        // Hợp đồng module một đường: module còn khai bằng hàm cũ ở
-        // `module-contract-legacy.txt`, chỉ giảm.
-        let mut contract = module_contract::check(&workspace)?;
-        // Getter và hàm đăng ký cũ của `StartContext`, cùng file danh sách.
-        contract.extend(module_contract::check_start_context(&workspace)?);
-        let contract = baseline::apply_file(&workspace.root, module_contract::BASELINE, contract)?;
-        for warning in &contract.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(contract.violations);
         // Đường cũ của `autoxide_kernel::time` (nhận / trả kiểu `jiff`): chỗ cũ ở `time-legacy-baseline.txt`, chỉ giảm.
         let time = time_legacy::check(&workspace)?;
         let time = baseline::apply_file(&workspace.root, time_legacy::BASELINE, time)?;

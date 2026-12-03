@@ -1,6 +1,6 @@
 //! Per-tenant reason lists (step 51 P18): reasons for cancelling an order, refunding, hiding a review…
 //!
-//! A module declares a list and its default codes with [`Module::reason_lists`](crate::module::Module) — name
+//! A module declares a list and its default codes with [`Manifest::reason_lists`](crate::module::Module) — name
 //! `<module>.<action>`, `snake_case` code, English label (translated through the module's `text:`; `xtask`
 //! checks that translations exist). The table `kernel_reason_codes` (tenant level) holds only **what the
 //! tenant changed**: its own labels, enabled / disabled, order of default codes, and codes the tenant added.

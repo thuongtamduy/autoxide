@@ -18,7 +18,7 @@ Việc của bạn:
   menu; luật từ chối link `//host` giữ nguyên ở module mới).
 - Thêm `menus` vào danh sách module chủ dự án đã giao trong `CLAUDE.md` (mục "Hệ quả cho agent").
 
-**Không nhầm với "sổ điều hướng" của bước 51** (`Module::navigation`). Sổ đó là menu của **trang quản trị** (phân
+**Không nhầm với "sổ điều hướng" của bước 51** (`Manifest::navigation`). Sổ đó là menu của **trang quản trị** (phân
 hệ, quyền, gói); module `menus` là menu **trên website** do người quản trị dựng. Hai thứ không gộp.
 
 ## Thiết kế đã chọn (cách 3 "kết hợp", chủ dự án đồng ý hướng này)
@@ -88,7 +88,7 @@ Thêm vào sổ đối tượng: hàm mới có cài đặt mặc định, modul
 ### 3. Chuyển từ menu của `content` (không phá người đang dùng)
 
 Endpoint menu của `content` đã phát hành, nên không sửa hành vi cũ:
-- Khai `/api/v1/content/menus…` và `/api/v1/content/public/menus/{key}` qua `Module::deprecations`, kèm ngày sunset
+- Khai `/api/v1/content/menus…` và `/api/v1/content/public/menus/{key}` qua `Manifest::deprecations`, kèm ngày sunset
   và endpoint thay thế.
 - Có đường chuyển dữ liệu không mất menu cũ. Gợi ý: `content` công bố một trait đọc menu (trong
   `autoxide_content::api`); `menus` có lệnh nhập (CLI hoặc endpoint, chạy được nhiều lần không nhân đôi) để nhập

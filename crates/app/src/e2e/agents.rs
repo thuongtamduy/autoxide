@@ -41,7 +41,7 @@ fn moi_module_co_mo_ta() {
         .filter(|module| module.manifest().description().trim().is_empty())
         .map(|module| module.manifest().name())
         .collect();
-    assert!(missing.is_empty(), "modules without `Module::description`: {missing:?}");
+    assert!(missing.is_empty(), "modules without `Manifest::new`: {missing:?}");
 }
 
 #[tokio::test]

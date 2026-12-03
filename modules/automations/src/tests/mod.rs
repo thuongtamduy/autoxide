@@ -344,8 +344,10 @@ let tag = |tag: &str| {
         }
 
         fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-            let _ = self.outbox.set(context.outbox()?);
-            context.summary_metric(Arc::new(Pending(self.counters.clone())))?;
+            let _ = self.outbox.set(context.kernel::<autoxide_kernel::event::Outbox>()?);
+            context.contribute::<dyn autoxide_kernel::unstable::summary::SummaryMetric>(
+                Arc::new(Pending(self.counters.clone())),
+            )?;
             context.tools({
                 let (tag, place, flaky, purge) =
                     (self.clone(), self.clone(), self.clone(), self.clone());

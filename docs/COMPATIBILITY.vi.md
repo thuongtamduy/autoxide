@@ -33,7 +33,7 @@ Hợp đồng là `docs/openapi.json`, phục vụ ở `/api/v1/openapi.json`.
 - Trong `/api/v1` không có gì bị phá vỡ, ở bất kỳ bản nào: không bỏ hay đổi tên endpoint, không thêm
   đầu vào bắt buộc, không bỏ hay đổi kiểu trường của response, không đổi nghĩa của status code.
 - Thay đổi sẽ làm vỡ client thì làm thành **endpoint mới**. Endpoint cũ chạy y như cũ và được khai
-  deprecated (`Module::deprecations`): tài liệu OpenAPI đánh dấu `deprecated`, response mang header
+  deprecated (`Manifest::deprecations`): tài liệu OpenAPI đánh dấu `deprecated`, response mang header
   `Deprecation`, `Sunset` và `Link` (RFC 9745, RFC 8594) trỏ tới endpoint thay thế.
 - Endpoint deprecated chỉ bị bỏ sau **ngày sunset**, ít nhất **sáu tháng** sau bản phát hành khai
   deprecated, và không bao giờ trong một bản patch.

@@ -19,7 +19,7 @@ use utoipa::openapi::path::Operation;
 
 use super::API_PREFIX;
 
-/// An endpoint about to be removed, declared by a module (`Module::deprecations`).
+/// An endpoint about to be removed, declared by a module (`Manifest::deprecations`).
 ///
 /// ```
 /// use autoxide_kernel::http::Deprecation;
@@ -78,7 +78,7 @@ impl Deprecation {
         Deprecation::new(Method::DELETE, path, since)
     }
 
-    /// MCP tool `name` (short name, as in `Module::tools`) deprecated since date `since`. A breaking change
+    /// MCP tool `name` (short name, as in `StartContext::tools`) deprecated since date `since`. A breaking change
     /// to a tool means creating a new tool (e.g. `create_draft_v2`); the old tool keeps working as before
     /// until the sunset date:
     ///

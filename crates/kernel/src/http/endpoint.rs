@@ -1,6 +1,6 @@
 //! Endpoints and their routes: a function with `#[endpoint(…)]` is listed in [`routes!`](crate::routes), which
 //! builds the module's [`Routes`] (the HTTP routes and their OpenAPI description) for
-//! [`Module::endpoints`](crate::module::Module::endpoints).
+//! [`StartContext::routes`](crate::module::StartContext::routes).
 //!
 //! ```ignore
 //! use autoxide_kernel::http::{Path, Routes, State, endpoint};

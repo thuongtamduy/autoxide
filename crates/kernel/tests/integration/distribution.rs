@@ -151,7 +151,7 @@ impl Module for Samples {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        let _ = self.0.set(context.distributor());
+        let _ = self.0.set(context.kernel::<Distributor>()?);
         for job in self
             .0
             .get()

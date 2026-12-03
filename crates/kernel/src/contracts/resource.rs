@@ -11,7 +11,7 @@
 //!
 //! Two companions, also business-neutral:
 //!
-//! - **Lifecycle events** ([`ResourceEvent`]): the owning module declares through `Module::resource_events`
+//! - **Lifecycle events** ([`ResourceEvent`]): the owning module declares through `Manifest::resource_events`
 //!   which event means an object "no longer accepts new interactions" ([`ResourceChange::Closed`]) or "was
 //!   removed" ([`ResourceChange::Removed`]). A module that attaches data to another module's objects (e.g.
 //!   `comments`) listens to those events without needing to know who the owning module is.
@@ -41,7 +41,7 @@ pub enum ResourceChange {
 }
 
 /// A lifecycle event of a kind of object: event `event` (declared by the owning module itself in
-/// `Module::events`) with subject `<kind>:<id>` means `change` for the object `id`.
+/// `Manifest::events`) with subject `<kind>:<id>` means `change` for the object `id`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ResourceEvent {

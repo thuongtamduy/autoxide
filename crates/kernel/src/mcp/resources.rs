@@ -1,7 +1,7 @@
 //! MCP resources: read-only documents the agent reads by itself when needed (step 40 P2) - a module's guide,
 //! the JSON Schema of a record kind, the module catalog...
 //!
-//! The name `McpResource` avoids confusion with `autoxide_kernel::resource` (the record-kind catalog of). A module declares them through `Module::mcp_resources` (called after `start`); with a short path
+//! The name `McpResource` avoids confusion with `autoxide_kernel::resource` (the record-kind catalog of). A module declares them through `StartContext::mcp_resource` (called after `start`); with a short path
 //! (`guide`, `schema/entry`), and the kernel assembles the URI `autoxide://<module>/<path>`. Like tools: each
 //! resource either needs a permission (`requires`), or is explicitly declared readable by anyone signed in
 //! (`for_any_signed_in`) - missing both is a startup error.
