@@ -240,7 +240,8 @@ impl Actor {
 impl From<&crate::access::Principal> for Actor {
     fn from(principal: &crate::access::Principal) -> Self {
         Actor {
-            user_id: Some(principal.user_id()),
+            // "Xem như" (bước 54 P13): người thật là người xem, không phải người bị xem.
+            user_id: Some(principal.viewer().unwrap_or_else(|| principal.user_id())),
             api_key_id: principal.api_key_id(),
             public: false,
             // Client OAuth làm thay người dùng: audit ghi grant của nó.

@@ -439,6 +439,14 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="auth.token_expired"></a>`auth.token_expired` | [401](#status-401) | Your session has expired. Sign in again. | Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại. |
 | <a id="auth.user_disabled"></a>`auth.user_disabled` | [403](#status-403) | This account is disabled. Ask an administrator to enable it. | Tài khoản này đã bị khoá. Hãy nhờ quản trị viên mở khoá. |
 | <a id="auth.user_not_found"></a>`auth.user_not_found` | [404](#status-404) | User `{id}` does not exist. | Không có người dùng `{id}`. |
+| <a id="auth.view_as_consent_customer_only"></a>`auth.view_as_consent_customer_only` | [403](#status-403) | Only a customer allows support to view their own account. | — |
+| <a id="auth.view_as_consent_invalid"></a>`auth.view_as_consent_invalid` | [403](#status-403) | The consent code is wrong, used or expired. Ask the customer for a new one. | — |
+| <a id="auth.view_as_consent_required"></a>`auth.view_as_consent_required` | [403](#status-403) | Viewing as a customer needs the 6-digit code they made in their account ("Allow support to view my account"); send it as `consent_code`. | — |
+| <a id="auth.view_as_legal_request"></a>`auth.view_as_legal_request` | [403](#status-403) | Access granted for a request of a competent authority cannot view as another user. | — |
+| <a id="auth.view_as_not_allowed"></a>`auth.view_as_not_allowed` | [403](#status-403) | View as is opened by a person signed in to this workspace (or platform staff under a support grant), not from inside another view-as session, a read-only grant or a delegation. | — |
+| <a id="auth.view_as_owner"></a>`auth.view_as_owner` | [403](#status-403) | Nobody views as an owner of the workspace (role `admin` at the root unit). | — |
+| <a id="auth.view_as_self"></a>`auth.view_as_self` | [403](#status-403) | You cannot view as yourself; you already see what you see. | — |
+| <a id="auth.view_as_session_ended"></a>`auth.view_as_session_ended` | [401](#status-401) | This view-as session has ended or expired. Open a new one if you still need it. | — |
 | <a id="auth.wrong_password"></a>`auth.wrong_password` | [400](#status-400) | The current password is incorrect. If you forgot it, you can reset it by email. | Mật khẩu hiện tại không đúng. Nếu bạn quên, có thể đặt lại qua email. |
 
 ## Module `automations`

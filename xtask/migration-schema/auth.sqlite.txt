@@ -1391,6 +1391,33 @@
     index auth_support_requests_sweep_idx (status, expires_at)
     index auth_support_requests_target_idx (tenant_id, target_tenant_id, id)
 
+## m0055_view_as
++ table auth_view_as_consents
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column user_id uuid_text NOT NULL
+    column code_hash varchar(64) NOT NULL
+    column failures integer NOT NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column used_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_view_as_consents_user_unique (tenant_id, user_id)
++ table auth_view_as_sessions
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column actor_id uuid_text NOT NULL
+    column actor_tenant_id uuid_text NOT NULL
+    column target_id uuid_text NOT NULL
+    column target_realm varchar(16) NOT NULL
+    column support_grant_id uuid_text NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column ended_at timestamp_with_timezone_text NULL
+    column ended_by varchar(16) NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    index auth_view_as_sessions_target_idx (tenant_id, target_id, id)
+
 ## k0002_trace_context
 ~ table auth_events
     column tenant_id uuid_text NOT NULL

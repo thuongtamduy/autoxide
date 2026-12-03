@@ -437,6 +437,34 @@ impl SupportService {
         Ok(after)
     }
 
+    /// Lần cấp `grant` có căn cứ `support` (không `legal_request`): chỉ nó mở được phiên "xem như" (bước 54 P13).
+    pub(crate) async fn is_support_basis(&self, grant: Uuid) -> Result<bool, Error> {
+        let row = self
+            .platform()
+            .db()
+            .read_latest()
+            .find::<SupportGrantRow>()
+            .filter(SupportGrantRow::ID.eq(grant))
+            .one()
+            .await?;
+        Ok(row.is_some_and(|row| row.basis == SUPPORT))
+    }
+
+    /// Lần cấp `support` `grant` của nhân sự `staff` vào khách `target` còn hiệu lực lúc này (còn hạn, chưa thu hồi,
+    /// chế độ của khách còn nhận nó) — phiên "xem như" mở bằng nó kiểm lại mỗi request.
+    pub(crate) async fn grant_live(
+        &self,
+        staff: Uuid,
+        target: &TenantContext,
+        grant: Uuid,
+    ) -> Result<bool, Error> {
+        let live = self.live_for(staff, Some(target.id())).await?;
+        let Some(row) = live.into_iter().find(|row| row.id == grant && row.basis == SUPPORT) else {
+            return Ok(false);
+        };
+        Ok(self.policy(target).await?.admits(&row))
+    }
+
     /// Lần cấp còn hiệu lực cho nhân sự `user_id` (mọi khách, hay chỉ `target`).
     pub(crate) async fn live_for(
         &self,
