@@ -901,6 +901,14 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
       `comments`, `forms`, `newsletter`
 - [ ] Nâng quyền đúng lúc (role đủ điều kiện, kích hoạt có lý do, hạn, duyệt); tài khoản khẩn cấp; lệnh hai
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
+  - [x] Nâng quyền đúng lúc + tài khoản khẩn cấp (03/12/2026, 35be12c72): membership `eligible`, luật kích hoạt theo
+        role, `/me/role-activations`, duyệt qua yêu cầu duyệt của kernel (`unstable::approvals::raise`), job hết hạn,
+        `PUT /users/{id}/emergency` + event đăng nhập; kiểm độc lập 2 vòng đã sửa (vòng 3 đang chạy)
+  - [ ] Lệnh hai người và cặp quyền xung đột qua `Manifest`, ngưỡng là dữ liệu (2b)
+  - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
+        luật không kết thúc lần kích hoạt đang chạy; `GET /role-activations` chỉ cần `auth.users.read` ở bất kỳ nút;
+        huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
+        người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
 - [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong
