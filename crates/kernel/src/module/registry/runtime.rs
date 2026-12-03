@@ -556,6 +556,15 @@ impl Modules {
     }
 
     pub fn migrator(&self) -> Result<Migrator, MigrationError> {
+        self.migrator_with(&[])
+    }
+
+    /// Like [`migrator`](Self::migrator), except that the turned-off modules named in `dormant` get their
+    /// migrations on every database, not only where they are installed: the target of a copy, a backup or a
+    /// restore must receive the tables of the turned-off modules its source holds ([`dormant_installed`]).
+    ///
+    /// [`dormant_installed`]: Self::dormant_installed
+    pub fn migrator_with(&self, dormant: &[&str]) -> Result<Migrator, MigrationError> {
         let mut modules: Vec<ModuleMigrations> = self
             .modules
             .iter()
@@ -566,11 +575,29 @@ impl Modules {
             .collect();
         // Module đang tắt (chế độ "nghỉ"): migration chỉ áp ở database đã có bảng của nó, để phần xuất / xoá dữ
         // liệu cá nhân chạy trên schema mới sau nâng cấp; database mới không bao giờ có bảng của nó.
+        // Module tắt nêu trong `dormant` (nguồn của lần chép có bảng của nó): áp ở mọi nơi, để đích nhận bảng của nó.
         modules.extend(self.dormant.iter().map(|module| {
-            ModuleMigrations::new(module.name(), module.migrations())
-                .with_upgrades(module.upgrades())
-                .where_installed()
+            let migrations = ModuleMigrations::new(module.name(), module.migrations())
+                .with_upgrades(module.upgrades());
+            if dormant.contains(&module.name()) { migrations } else { migrations.where_installed() }
         }));
         Ok(Migrator::new(modules)?.with_keys(self.keys.clone()))
+    }
+
+    /// The turned-off modules installed on `database` (its migration history records a migration of the module),
+    /// in registration order: a copy, a backup or a restore of `database` takes their tables along (dormant mode),
+    /// so their data is never left behind. A database that never ran a module has none of its data.
+    pub async fn dormant_installed(
+        &self,
+        database: &crate::database::Database,
+    ) -> Result<Vec<&'static str>, crate::error::Error> {
+        let mut installed = Vec::new();
+        for module in &self.dormant {
+            let history = format!("{}_migrations", module.name());
+            if crate::migration::module_installed(database.read(), &history).await? {
+                installed.push(module.name());
+            }
+        }
+        Ok(installed)
     }
 }

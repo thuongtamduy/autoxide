@@ -247,10 +247,16 @@ impl Modules {
         // Hook trước khi xoá khách: của module bật (đóng góp trong `start`) rồi của module tắt.
         let mut erase_hooks = self.per_module::<dyn crate::tenancy::BeforeTenantErased>()?;
         erase_hooks.extend(dormant_started.erase_hooks);
+        let every_dormant: Vec<&str> = self.dormant.iter().map(|module| module.name()).collect();
+        let backup_migrator = self
+            .migrator_with(&every_dormant)
+            .map_err(|error| ModuleError(error.to_string()))?
+            .keyed_on(registry.control());
         self.moves.fill(crate::tenancy::moves::Setup {
             modules: self.names(),
             control_plane,
             migrator,
+            backup_migrator,
             placements,
             retained,
             policies,
