@@ -4,19 +4,15 @@
 # <đường dẫn>` như `security-baseline.txt`. Chỉ được giảm: chuyển một file sang `time::Duration`, `TimeZone`,
 # `TimeOfDay`, `Weekday`, `DateTime` thì hạ số / xoá dòng. Không thêm dòng mới. Danh sách rỗng thì gắn
 # `#[deprecated]` cho đường cũ ở bản phát hành đó, bản sau gỡ.
-time-legacy 1 crates/app/src/e2e/billing.rs
 time-legacy 6 crates/app/src/e2e/bookings.rs
 time-legacy 2 crates/app/src/e2e/catalog.rs
-time-legacy 6 crates/app/src/e2e/invoices.rs
 time-legacy 1 crates/app/src/e2e/orders.rs
 time-legacy 2 crates/app/src/e2e/privacy.rs
 time-legacy 2 crates/app/src/e2e/sandbox.rs
 time-legacy 2 crates/app/src/e2e/sandbox_isolation.rs
 time-legacy 1 crates/app/src/e2e/usable/ai_drafts.rs
-time-legacy 1 crates/app/src/e2e/usable/checkout_more.rs
 time-legacy 1 crates/app/src/e2e/usable/community.rs
 time-legacy 1 crates/app/src/e2e/usable/content.rs
-time-legacy 1 crates/app/src/e2e/usable/invoice_vs_order.rs
 time-legacy 1 crates/app/src/e2e/usable/kit.rs
 time-legacy 1 crates/app/src/e2e/usable/promotions.rs
 time-legacy 3 crates/app/src/e2e/usable/service_desk.rs
