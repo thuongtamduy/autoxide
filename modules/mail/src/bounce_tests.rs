@@ -121,6 +121,11 @@ async fn chan_theo_tung_khach_go_chan_va_xoa() {
         assert_eq!(foreign.await.unwrap().status_code(), StatusCode::NOT_FOUND);
         let released = app.post(&format!("/api/v1/mail/bounces/{id}/release")).token("owner-b");
         assert_eq!(released.send().await.unwrap().status_code(), StatusCode::NOT_FOUND);
+        // Chủ bản ghi đọc được một bản ghi theo ID.
+        let own = app.get(&format!("/api/v1/mail/bounces/{id}")).token("owner-a").send();
+        let own = own.await.unwrap();
+        assert_eq!(own.status_code(), StatusCode::OK, "{}", own.text());
+        assert_eq!(own.json()["data"]["id"], Value::from(id.as_str()));
         // Thiếu permission.
         assert_eq!(list("reader-a", "").await.unwrap().status_code(), StatusCode::FORBIDDEN);
         let bad = list("owner-a", "?email=not-an-address").await.unwrap();
