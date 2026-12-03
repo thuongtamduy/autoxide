@@ -49,7 +49,12 @@ pub fn is_valid(email: &str) -> bool {
 // ký tự vô hình đều bị từ chối thay vì thành một địa chỉ khác của cùng hộp thư; dạng ASCII (`xn--…`, thứ máy gửi thư
 // dùng) phải vừa giới hạn độ dài.
 fn domain_ok(local_len: usize, domain: &str) -> bool {
-    if domain.is_ascii() {
+    // Nhãn `xn--` là tên miền Unicode viết dạng ASCII: cũng kiểm như tên miền Unicode (punycode giải ra ký tự ẩn hay
+    // dạng không chuẩn thì bị từ chối).
+    let punycode = domain
+        .split('.')
+        .any(|label| label.get(..4).is_some_and(|p| p.eq_ignore_ascii_case("xn--")));
+    if domain.is_ascii() && !punycode {
         return ascii_domain(domain);
     }
     // IDNA vẫn nhận vài ký tự trông như ô trống (U+2800): chặn cùng tập với phần trước `@`.
@@ -58,8 +63,12 @@ fn domain_ok(local_len: usize, domain: &str) -> bool {
     }
     let Ok(ascii) = idna::domain_to_ascii_strict(domain) else { return false };
     let (unicode, result) = idna::domain_to_unicode(&ascii);
+    // So không phân biệt hoa thường: chỗ gọi trên giá trị chưa chuẩn hoá vẫn nhận `Ví-Dụ.vn` như trước.
+    let lower = domain.to_lowercase();
+    let canonical = if punycode { ascii == lower } else { unicode == lower };
     result.is_ok()
-        && unicode == domain
+        && !unicode.chars().any(is_hidden)
+        && canonical
         && ascii_domain(&ascii)
         && local_len + 1 + ascii.len() <= MAX_LENGTH
 }
@@ -82,45 +91,48 @@ fn ascii_domain(domain: &str) -> bool {
 // - Vùng dùng riêng (private use), U+FFFD (ký tự thay thế), U+2800 (ô chữ nổi trống): hiện thành ô trống hay dấu hỏi.
 // - Ký tự trông như `@` hay `.` (`evil＠bank.com@attacker.com`).
 fn is_hidden(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{034F}'
-            | '\u{0600}'..='\u{0605}'
-            | '\u{061C}'
-            | '\u{06DD}'
-            | '\u{070F}'
-            | '\u{0890}'..='\u{0891}'
-            | '\u{08E2}'
-            | '\u{115F}'..='\u{1160}'
-            | '\u{17B4}'..='\u{17B5}'
-            | '\u{180B}'..='\u{180F}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{206F}'
-            | '\u{2800}'
-            | '\u{3164}'
-            | '\u{E000}'..='\u{F8FF}'
-            | '\u{FE00}'..='\u{FE0F}'
-            | '\u{FEFF}'
-            | '\u{FFA0}'
-            | '\u{FFF0}'..='\u{FFFD}'
-            | '\u{110BD}'
-            | '\u{110CD}'
-            | '\u{13430}'..='\u{1343F}'
-            | '\u{1BCA0}'..='\u{1BCA3}'
-            | '\u{1D173}'..='\u{1D17A}'
-            | '\u{E0000}'..='\u{E0FFF}'
-            | '\u{F0000}'..='\u{10FFFF}'
-            // Trông như `@` và `.`.
-            | '\u{FF20}'
-            | '\u{FE6B}'
-            | '\u{FF0E}'
-            | '\u{FE52}'
-            | '\u{3002}'
-            | '\u{FF61}'
-            | '\u{2024}'
-    )
+    // Noncharacter (U+FDD0–FDEF, và hai điểm cuối mọi mặt phẳng: …FFFE, …FFFF).
+    (u32::from(c) & 0xFFFE) == 0xFFFE
+        || matches!(
+            c,
+            '\u{00AD}'
+                | '\u{034F}'
+                | '\u{0600}'..='\u{0605}'
+                | '\u{061C}'
+                | '\u{06DD}'
+                | '\u{070F}'
+                | '\u{0890}'..='\u{0891}'
+                | '\u{08E2}'
+                | '\u{115F}'..='\u{1160}'
+                | '\u{17B4}'..='\u{17B5}'
+                | '\u{180B}'..='\u{180F}'
+                | '\u{200B}'..='\u{200F}'
+                | '\u{202A}'..='\u{202E}'
+                | '\u{2060}'..='\u{206F}'
+                | '\u{2800}'
+                | '\u{3164}'
+                | '\u{E000}'..='\u{F8FF}'
+                | '\u{FE00}'..='\u{FE0F}'
+                | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{FFF0}'..='\u{FFFD}'
+                | '\u{110BD}'
+                | '\u{110CD}'
+                | '\u{13430}'..='\u{1343F}'
+                | '\u{1BCA0}'..='\u{1BCA3}'
+                | '\u{1D173}'..='\u{1D17A}'
+                | '\u{FDD0}'..='\u{FDEF}'
+                | '\u{E0000}'..='\u{E0FFF}'
+                | '\u{F0000}'..='\u{10FFFF}'
+                // Trông như `@` và `.`.
+                | '\u{FF20}'
+                | '\u{FE6B}'
+                | '\u{FF0E}'
+                | '\u{FE52}'
+                | '\u{3002}'
+                | '\u{FF61}'
+                | '\u{2024}'
+        )
 }
 
 /// Error of field `field` when the email has the wrong shape (code `email`).
@@ -256,6 +268,8 @@ mod tests {
             }
         }
         assert!(!is_valid("evil\u{FF20}bank.com@attacker.com"));
+        assert!(!is_valid("a\u{FDD0}b@example.com"));
+        assert!(!is_valid("a\u{FFFF}b@example.com"));
     }
 
     // Tên miền Unicode phải ở dạng chuẩn IDNA: dạng khác của cùng tên miền không thành địa chỉ khác.
@@ -270,10 +284,13 @@ mod tests {
             "name@\u{00BD}.com",             // ½
             "name@\u{2170}.com",             // ⅰ số La Mã
             "name@vi\u{0301}-du\u{0323}.vn", // dạng NFD
-            "name@VÍ-DỤ.VN",                 // chữ hoa: gọi sau `normalize`
         ] {
             assert!(!is_valid(email), "{email:?}");
         }
+        // Nhãn `xn--` giải ra ký tự ẩn hay dạng không chuẩn: từ chối như dạng Unicode của nó.
+        assert!(!is_valid("a@xn--example-j06c.com"));
+        // Chỗ gọi trên giá trị chưa chuẩn hoá: tên miền Unicode chữ hoa vẫn nhận như trước.
+        assert!(is_valid("name@Ví-Dụ.vn"));
         // Nhãn 63 byte UTF-8 nhưng dạng `xn--` dài hơn 63: máy gửi thư không gửi được.
         assert!(!is_valid(&format!("a@{}ệ.com", "a".repeat(60))));
     }
