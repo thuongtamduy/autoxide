@@ -360,7 +360,8 @@ impl TenantRelocations {
         let (tables, resolved) = self.resolve(prepared, source, target, false).await?;
         let context =
             self.context(Uuid::nil(), prepared, source, target, &tables, &resolved).await?;
-        let mut report = plan::report(&tables, &resolved, &context).await?;
+        let policies = self.setup.policies()?;
+        let mut report = plan::report(&policies, &tables, &resolved, &context).await?;
         // Module tắt chỉ có bảng ở nguồn (chế độ "nghỉ"): kế hoạch không tạo bảng ở đích, chỉ đếm dòng ở nguồn.
         let (_, source_only) = self.setup.dry_run_modules(source, target).await?;
         if !source_only.is_empty() {
@@ -369,9 +370,8 @@ impl TenantRelocations {
                 .await
                 .map_err(transfer)?;
             let tenant = TenantId::from_uuid(prepared.source.id);
-            let resolved =
-                self.setup.policies()?.resolve(&only, prepared.kind, tenant, prepared.org)?;
-            report.tables.extend(plan::source_only(&only, &resolved, source, tenant).await?);
+            let resolved = policies.resolve(&only, prepared.kind, tenant, prepared.org)?;
+            plan::source_only(&policies, &only, &resolved, source, tenant, &mut report).await?;
         }
         Ok(Some(report))
     }

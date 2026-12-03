@@ -630,7 +630,16 @@ async fn job_don_ban_ghi_mot_khach_loi_khong_chan_khach_khac() {
         let error = autoxide_kernel::job::JobHandler::run(&purger, &job).await.unwrap_err();
         assert_eq!(error.code(), "conversations.voice_provider_unavailable");
         for (tenant, id) in &good {
-            assert_eq!(call_row(tenant, *id).await.provider_recording_id, None);
+            // Khách `b` không có cuộc trò chuyện của dòng chép sang: xoá bản ghi xong thì dòng mồ côi đi luôn.
+            let row = tenant
+                .db()
+                .read()
+                .find::<call_entity::Model>()
+                .filter(call_entity::Model::ID.eq(*id))
+                .one()
+                .await
+                .unwrap();
+            assert!(row.is_none_or(|row| row.provider_recording_id.is_none()));
             assert!(!v.fake.has_recording(&format!("rec-{id}")), "deleted at the provider");
         }
         for (tenant, id) in &bad {

@@ -263,6 +263,7 @@ impl Module for KernelModule {
             crate::job::runs::JOB_FINISHED,
             crate::ops::records::RECORD_NOTE_ADDED,
             crate::ops::approvals::APPROVAL_DECIDED,
+            crate::ops::approvals::THRESHOLD_SET,
             crate::ops::tags::RECORD_TAGS_CHANGED,
             crate::ops::shares::SHARE_GRANTED,
             crate::ops::shares::SHARE_REVOKED,
@@ -666,6 +667,8 @@ fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(crate::ops::shares::CreateShares),
         // Yêu cầu duyệt do module tạo: loại, bản ghi liên quan (bước 54).
         Box::new(crate::ops::approvals::AddApprovalKind),
+        // Ngưỡng của lệnh hai người theo khách, có ngày hiệu lực (bước 54 P7).
+        Box::new(crate::ops::approvals::CreateDualControlThresholds),
     ]
 }
 

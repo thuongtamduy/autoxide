@@ -61,6 +61,8 @@ pub struct Manifest {
     pub(crate) features: Vec<crate::entitlement::Feature>,
     pub(crate) limits: Vec<crate::entitlement::Limit>,
     pub(crate) permissions: Vec<Permission>,
+    pub(crate) conflicts: Vec<crate::access::PermissionConflict>,
+    pub(crate) dual_control: Vec<crate::access::DualControl>,
     pub(crate) events: Vec<EventInfo>,
     pub(crate) resource_events: Vec<crate::resource::ResourceEvent>,
     pub(crate) schedules: Vec<crate::job::Schedule>,
@@ -98,6 +100,8 @@ impl Manifest {
             features: Vec::new(),
             limits: Vec::new(),
             permissions: Vec::new(),
+            conflicts: Vec::new(),
+            dual_control: Vec::new(),
             events: Vec::new(),
             resource_events: Vec::new(),
             schedules: Vec::new(),
@@ -302,6 +306,26 @@ impl Manifest {
     /// roles that hold the old name lose access.
     pub fn permissions(mut self, permissions: impl IntoIterator<Item = Permission>) -> Self {
         self.permissions.extend(permissions);
+        self
+    }
+
+    /// Pairs of permissions one person should not hold together (separation of duties, step 54 P7). Every permission
+    /// named must exist (of any module). Saving a role that holds both is allowed but warned about.
+    pub fn conflicts(
+        mut self,
+        conflicts: impl IntoIterator<Item = crate::access::PermissionConflict>,
+    ) -> Self {
+        self.conflicts.extend(conflicts);
+        self
+    }
+
+    /// Commands that need a second person (maker-checker, step 54 P7), named `<module>.<name>`; the module calls
+    /// `autoxide_kernel::unstable::approvals::second_person` where the command runs.
+    pub fn dual_control(
+        mut self,
+        commands: impl IntoIterator<Item = crate::access::DualControl>,
+    ) -> Self {
+        self.dual_control.extend(commands);
         self
     }
 

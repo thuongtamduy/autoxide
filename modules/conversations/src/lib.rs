@@ -217,13 +217,35 @@ impl Module for ConversationsModule {
         &self,
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
-        let part = Arc::new(privacy::DormantPrivacy {
-            tenancy: context.tenancy(),
-            voice: context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(),
-        });
+        let voice = context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>();
+        let part =
+            Arc::new(privacy::DormantPrivacy { tenancy: context.tenancy(), voice: voice.clone() });
         context.personal_data(part.clone())?;
         let copies = privacy::ProviderCopies { voice: part.voice.clone() };
         context.before_tenant_erased(Arc::new(copies))?;
-        context.on_user_deleted(part)
+        context.on_user_deleted(part)?;
+        // Dọn theo hạn vẫn chạy khi module tắt (cuộc trò chuyện quá hạn lưu, bản ghi âm quá hạn), theo lịch của
+        // chính hai job đó trong `manifest` và chỉ ở database có bảng của `conversations`.
+        context.retention_job(JobRegistration::new(
+            voice::recordings::PURGE_RECORDINGS,
+            Arc::new(voice::recordings::DormantPurger {
+                tenancy: context.tenancy(),
+                voice,
+                retention_days: self.config.as_ref().map(|config| config.recording_retention_days),
+            }),
+        ))?;
+        match &self.config {
+            Some(config) => context.retention_job(JobRegistration::new(
+                privacy::PURGE,
+                Arc::new(privacy::DormantPurge { retention_days: config.retention_days }),
+            )),
+            None => {
+                tracing::warn!(
+                    "turned-off module `conversations` has no readable configuration: its conversation \
+                     retention clean-up does not run"
+                );
+                Ok(())
+            }
+        }
     }
 }

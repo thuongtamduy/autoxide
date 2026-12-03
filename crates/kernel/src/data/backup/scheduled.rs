@@ -211,9 +211,10 @@ impl ScheduledBackups {
                  AUTOXIDE_BACKUP_INTERVAL_HOURS=0",
             )
         })?;
-        let (modules, _) = self.setup.tables()?;
-        let placements = self.setup.placements()?;
-        let migrator = placements.migrator();
+        // Cả module tắt (chế độ "nghỉ"): bản sao chỉ nhận migration đã áp ở nguồn, nên bảng của module tắt đi theo
+        // ở database đã có bảng đó, và không sinh ra ở database chưa từng chạy nó — như `autoxide backup`.
+        let (modules, _) = self.setup.tenant_tables()?;
+        let migrator = self.setup.backup_migrator()?;
         let control = self.registry.control().clone();
         let mut outcomes = Vec::new();
         for (_, name, database) in self.registry.databases().await? {

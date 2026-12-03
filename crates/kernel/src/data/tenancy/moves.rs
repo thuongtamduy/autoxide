@@ -265,6 +265,9 @@ pub(crate) struct Setup {
     pub(crate) modules: Vec<&'static str>,
     pub(crate) control_plane: Vec<&'static str>,
     pub(crate) migrator: Migrator,
+    /// Like `migrator`, with the migrations of the turned-off modules applied everywhere: a scheduled backup copies
+    /// exactly the migrations applied at its source, so their tables go along where they exist (dormant mode).
+    pub(crate) backup_migrator: Migrator,
     /// Placement management (migrating a placement through the API).
     pub(crate) placements: super::Placements,
     /// Tables kept when a tenant is deleted for good (`Manifest::retained_tables`).
@@ -347,6 +350,11 @@ impl MoveSetup {
         Ok((both, source_only))
     }
 
+    /// The migrator of scheduled backups (`Setup::backup_migrator`).
+    pub(crate) fn backup_migrator(&self) -> Result<&Migrator, Error> {
+        Ok(&self.get()?.backup_migrator)
+    }
+
     /// Split / merge policy of every module.
     pub(crate) fn policies(&self) -> Result<super::relocate::Policies, Error> {
         Ok(self.get()?.policies.clone())
@@ -382,13 +390,7 @@ impl MoveSetup {
         self.0.get().ok_or_else(|| Error::internal("tenant moves are used before modules started"))
     }
 
-    /// Names of every enabled module and the control-plane tables (scheduled backups).
-    pub(crate) fn tables(&self) -> Result<(Vec<&'static str>, Vec<&'static str>), Error> {
-        let setup = self.get()?;
-        Ok((setup.modules.clone(), setup.control_plane.clone()))
-    }
-
-    /// Like [`tables`](Self::tables), with the turned-off modules too: what deleting, exporting, moving,
+    /// Every module's names, the turned-off modules too, and the control-plane tables: what deleting, exporting, moving,
     /// splitting and merging a tenant cover (dormant mode). A module whose tables do not exist in a database
     /// simply has no table there.
     pub(crate) fn tenant_tables(&self) -> Result<(Vec<&'static str>, Vec<&'static str>), Error> {

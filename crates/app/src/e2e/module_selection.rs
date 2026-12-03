@@ -346,12 +346,35 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         assert!(refused.contains("newsletter (1 table(s) with rows)"), "{refused}");
         assert!(refused.contains("`AUTOXIDE_MODULES=official,newsletter`"), "{refused}");
         assert!(refused.contains("`AUTOXIDE_MODULES=official,-newsletter`"), "{refused}");
-        // Lệnh chép dữ liệu từ chối bỏ sót dữ liệu đó.
-        let refused =
-            crate::modules::refuse_dormant_data(&new.modules, &new.database, "copy").await;
-        assert!(refused.unwrap_err().contains("AUTOXIDE_MODULES=official,newsletter"));
         new.dispatcher.run_once().await.unwrap();
         new.database.close().await.unwrap();
+
+        // Lệnh chép dữ liệu (`copy`, `backup`, `restore`) mang theo bảng của module tắt, không bỏ sót dữ liệu đó.
+        let copied_to = test.extra_database().await.unwrap();
+        let target = installed(&copied_to, None).unwrap().config.database;
+        let report = crate::commands::copy::copy(installed(test.url(), None).unwrap(), target)
+            .await
+            .unwrap();
+        assert!(report.contains(" newsletter_lists\n"), "{report}");
+        assert_newsletter_kept(&copied_to).await;
+        let scratch =
+            std::env::temp_dir().join(format!("autoxide-dormant-{}", uuid::Uuid::now_v7()));
+        let backup = scratch.join("backup");
+        crate::commands::backup::run_backup(
+            installed(test.url(), None).unwrap(),
+            backup.clone(),
+            false,
+        )
+        .await
+        .unwrap();
+        let manifest = std::fs::read_to_string(backup.join("backup.json")).unwrap();
+        assert!(manifest.contains("\"newsletter_lists\""), "{manifest}");
+        let restored_to = test.extra_database().await.unwrap();
+        crate::commands::backup::run_restore(installed(&restored_to, None).unwrap(), backup)
+            .await
+            .unwrap();
+        assert_newsletter_kept(&restored_to).await;
+        let _ = std::fs::remove_dir_all(&scratch);
 
         // Tắt CÓ CHỦ Ý (`-newsletter`): khởi động được, chỉ ghi log; `doctor` báo `ok`.
         let quiet = runtime::start(
@@ -379,6 +402,22 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
     })
     .await
     .unwrap();
+}
+
+/// Database ở `url` có bảng của `newsletter` (đang tắt) cùng danh sách `news` chép từ nguồn, và lịch sử migration
+/// của nó: `serve` sau này nâng bảng đó theo như ở nguồn.
+async fn assert_newsletter_kept(url: &str) {
+    let settings = installed(url, None).unwrap();
+    let database = Database::connect(&settings.config.database).await.unwrap();
+    let backend = sea_orm::ConnectionTrait::get_database_backend(database.read());
+    let statement =
+        autoxide_kernel::database::statement(backend, "SELECT key FROM newsletter_lists", []);
+    let rows = sea_orm::ConnectionTrait::query_all_raw(database.read(), statement).await.unwrap();
+    let keys: Vec<String> = rows.iter().map(|row| row.try_get("", "key").unwrap()).collect();
+    assert_eq!(keys, ["news"]);
+    assert!(settings.modules.dormant_installed(&database).await.unwrap().contains(&"newsletter"));
+    assert!(settings.modules.migrator().unwrap().pending(&database).await.unwrap().is_empty());
+    database.close().await.unwrap();
 }
 
 /// Chế độ "nghỉ" (bước 70 P9): module nào góp phần vào bản xuất dữ liệu cá

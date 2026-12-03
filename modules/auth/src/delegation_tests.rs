@@ -284,3 +284,39 @@ async fn dieu_kien_membership_chan_ca_uy_quyen() {
     .await
     .unwrap();
 }
+
+/// Người có membership giới hạn (bước 54) không uỷ quyền role chính mình giữ xuống khách con (mở quyền ở khách khác
+/// còn mãi sau lần kích hoạt có hạn); role mình không giữ thì vẫn uỷ quyền được.
+#[tokio::test]
+async fn nguoi_co_gioi_han_khong_uy_quyen_role_minh_giu() {
+    TestDatabase::run(async |test| {
+        let (chain, _services) = chain(test).await;
+        let conditions = crate::role::conditions::Conditions {
+            allowed_ips: Vec::new(),
+            hours: Some(crate::role::conditions::WorkingHours {
+                days: vec![1, 2, 3, 4, 5, 6, 7],
+                from: "00:00".to_owned(),
+                to: "24:00".to_owned(),
+                time_zone: "UTC".to_owned(),
+            }),
+        };
+        let write = chain.parent.db().begin_write().await.unwrap();
+        write
+            .update::<crate::role::entity::UserRoleRow>()
+            .set(crate::role::entity::UserRoleRow::CONDITIONS, conditions.stored())
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (_, roles) = call(&chain, "GET", "/roles", &chain.admin, None, None).await;
+        let admin_role = roles["data"].as_array().unwrap().iter().find(|role| role["name"] == "admin").unwrap()["id"].clone();
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": admin_role, "reason": "Run the child"});
+        let (status, refused) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!((status, refused["code"].as_str()), (StatusCode::FORBIDDEN, Some("auth.own_conditions")), "{refused}");
+        let body = json!({"child_tenant_id": chain.child.id().as_uuid(), "role_id": chain.role_id, "reason": "Run the shop's customer care"});
+        let (status, granted) = call(&chain, "POST", "/delegations", &chain.admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+    })
+    .await
+    .unwrap();
+}

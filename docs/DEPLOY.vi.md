@@ -978,7 +978,9 @@ autoxide tenant merge acme-north --into acme --under-org <unit> --reason "…" -
 - **Hai database.** Placement đích phải là database khác database của khách nguồn. Muốn tách vào
   database chung, hay gộp hai khách cùng database, hãy dời một khách trước (`autoxide tenant move`).
 - **Chuyện gì xảy ra.** Khách (cả hai khách khi gộp) trả `503 tenant_maintenance`; event chưa giao
-  và job đến hạn của khách chạy hết trước (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, mặc định 300). Rồi
+  và job đến hạn của khách chạy hết trước (`AUTOXIDE_RELOCATION_DRAIN_SECONDS`, mặc định 300; của module
+  đang tắt thì chỉ job dọn theo hạn: job khác và event của nó không chạy khi tắt, nên bị đánh dấu thất bại và
+  kế hoạch cảnh báo). Rồi
   các dòng được chép trong một transaction ở đích, giữ nguyên ID; khách mới mang ID của nút gốc
   nhánh, nút đó thành gốc của nó. Các dòng được kiểm, hai khách chuyển trong một transaction (tên
   miền gắn nút trong nhánh đi theo; khách bị gộp thành `merged`), rồi dòng đã đi bị xoá ở nguồn. File

@@ -1,5 +1,5 @@
 //! Kiểm một bản backup TRƯỚC khi restore chạm database đích (dùng chung cho database chính và placement): mọi lỗi có
-//! thể biết trước (bản backup của bản Autoxide mới hơn, dữ liệu của module đang tắt hay không có trong bản này, thiếu
+//! thể biết trước (bản backup của bản Autoxide mới hơn, dữ liệu của module không có trong bản này, thiếu
 //! file) báo khi đích còn nguyên — chạy lại sau khi sửa cấu hình không vướng "đích đã có bảng".
 
 use std::collections::BTreeSet;
@@ -13,15 +13,16 @@ use serde_json::Value;
 
 use super::backup::describe;
 
-/// Bản sao của `database.sqlite` (trong `scratch`), đã nâng lên schema của chương trình này và đã qua mọi kiểm. Người
-/// gọi đóng `Database` khi xong.
+/// Bản sao của `database.sqlite` (trong `scratch`), đã nâng lên schema của chương trình này và đã qua mọi kiểm, cùng
+/// các module tắt có bảng trong đó (chế độ "nghỉ": restore áp migration của chúng vào đích và chép cả bảng của chúng).
+/// Người gọi đóng `Database` khi xong.
 pub(crate) async fn open_checked(
     modules: &Modules,
     migrator: &Migrator,
     manifest: &Value,
     directory: &Path,
     scratch: &Path,
-) -> Result<Database, String> {
+) -> Result<(Database, Vec<&'static str>), String> {
     refuse_newer_backup(manifest, migrator)?;
     refuse_unknown_modules(manifest, migrator)?;
     let files = count_files(&directory.join(FILES_DIR))?;
@@ -39,13 +40,15 @@ pub(crate) async fn open_checked(
     std::fs::copy(directory.join(DATABASE_FILE), &copy)
         .map_err(|error| format!("cannot read {DATABASE_FILE} of the backup: {error}"))?;
     let source = open_sqlite(&copy, migrator).await.map_err(describe)?;
-    // Xem CHÍNH bản sao (không phải database đang cấu hình): `copy_modules` chỉ chép module đang bật, dữ liệu của
-    // module tắt sẽ bị bỏ lại trong im lặng.
-    if let Err(error) = crate::modules::refuse_dormant_in(modules, &source, "restore").await {
-        let _ = source.close().await;
-        return Err(error);
+    // Xem CHÍNH bản sao (không phải database đang cấu hình): module tắt có bảng trong bản backup thì bảng của nó cũng
+    // được restore, không bỏ lại dữ liệu.
+    match modules.dormant_installed(&source).await {
+        Ok(dormant) => Ok((source, dormant)),
+        Err(error) => {
+            let _ = source.close().await;
+            Err(format!("the backup: {error}"))
+        }
     }
-    Ok(source)
 }
 
 /// Bản backup do một bản Autoxide MỚI hơn làm (module chương trình này biết — bật hay tắt — mà có migration nó không
