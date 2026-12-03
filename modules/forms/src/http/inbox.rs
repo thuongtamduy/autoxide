@@ -355,7 +355,7 @@ pub(crate) struct ErasedResponse {
     responses(
         (status = 200, description = "The data.", body = Data<EmailDataResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.export`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`.", body = Problem),
         (status = 422, description = "`email` is missing or not an email address; see `errors`.", body = Problem),
     )
 )]

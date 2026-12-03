@@ -11702,7 +11702,8 @@ class Operations:
     ) -> ExportResponse:
         """`POST /api/v1/forms/{id}/submissions/exports`: Export the submissions of a form as CSV, in the background.
 
-        Requires `forms.export`. The file is written by a background job, then
+        Requires `forms.export` and `forms.read_personal` (the file carries every answer). The file is written by a
+        background job, then
         `GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.
         One row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,
         `locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields
@@ -11852,8 +11853,9 @@ class Operations:
     ) -> ExportResponse:
         """`GET /api/v1/forms/exports/{export_id}`: Get a CSV export made in the background.
 
-        Requires `forms.export`. While `pending` or `running`, ask again in a few seconds. Once
-        `ready`, `download_url` is a fresh link to the file each time you ask.
+        Requires `forms.export` and `forms.read_personal`. While `pending` or `running`, ask again in a few seconds.
+        Once `ready`, `download_url` is a fresh link to the file each time you ask; handing it out is recorded in the
+        audit log.
         """
         return cast(
             'ExportResponse',

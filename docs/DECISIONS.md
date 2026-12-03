@@ -794,7 +794,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   (email người viết, email bị cấm), `forms` (câu trả lời — `sensitive` — và email; yêu cầu xuất CSV, lấy link tải, `/forms/data`
   và đặt `notify_emails` đều cần `forms.read_personal`; link tải và `/forms/data` có audit), `newsletter` (email người đăng
   ký / bị chặn; lọc, sắp theo email). `read_personal` không theo nút (có là cả khách). Chưa che (việc sau): tên hiển thị,
-  email trong lời mời, `attributes` tự do của người đăng ký, `page_url` / `referrer` của bài gửi, dữ liệu trong event / webhook
+  email trong lời mời, `attributes` tự do của người đăng ký, `page_url` / `referrer` / `consent` của bài gửi, tên hiển thị lấy từ email (lời mời, OIDC), dữ liệu trong event / webhook
   / thông báo; bản xuất dữ liệu cho chính chủ không che (cố ý). `mask_phone` của kernel và hàm che riêng của `orders` còn hai
   cách — gộp khi đụng `orders`. Căn cứ: Luật BVDLCN 91/2025/QH15 (hiệu lực
   01/01/2026) — biện pháp bảo vệ, phân quyền truy cập và ghi nhật ký xử lý dữ liệu cá nhân nhạy cảm; NĐ 356/2025/NĐ-CP hướng

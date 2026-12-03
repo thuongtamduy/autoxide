@@ -125115,7 +125115,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
+            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
           },
           "404": {
             "content": {
@@ -192994,7 +192994,7 @@
                 }
               }
             },
-            "description": "Missing permission `forms.export`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "422": {
             "content": {
@@ -193032,7 +193032,7 @@
     },
     "/api/v1/forms/exports/{export_id}": {
       "get": {
-        "description": "Requires `forms.export`. While `pending` or `running`, ask again in a few seconds. Once\n`ready`, `download_url` is a fresh link to the file each time you ask.",
+        "description": "Requires `forms.export` and `forms.read_personal`. While `pending` or `running`, ask again in a few seconds.\nOnce `ready`, `download_url` is a fresh link to the file each time you ask; handing it out is recorded in the\naudit log.",
         "operationId": "forms_get_form_submissions_export",
         "parameters": [
           {
@@ -193087,7 +193087,7 @@
                 }
               }
             },
-            "description": "Missing permission `forms.export`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -194632,7 +194632,7 @@
     },
     "/api/v1/forms/{id}/submissions/exports": {
       "post": {
-        "description": "Requires `forms.export`. The file is written by a background job, then\n`GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.\nOne row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,\n`locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields\nfirst, then fields only older versions had). UTF-8 with a byte order mark, CRLF line ends,\nevery cell quoted. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a\nleading `'` so spreadsheets do not run them as formulas. Export picked submissions with\n`ids`. One export per form at a time. The file holds personal data and is deleted after\n`AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by\nemail or the form is deleted.",
+        "description": "Requires `forms.export` and `forms.read_personal` (the file carries every answer). The file is written by a\nbackground job, then\n`GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.\nOne row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,\n`locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields\nfirst, then fields only older versions had). UTF-8 with a byte order mark, CRLF line ends,\nevery cell quoted. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a\nleading `'` so spreadsheets do not run them as formulas. Export picked submissions with\n`ids`. One export per form at a time. The file holds personal data and is deleted after\n`AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by\nemail or the form is deleted.",
         "operationId": "forms_create_form_submissions_export",
         "parameters": [
           {
@@ -194719,7 +194719,7 @@
                 }
               }
             },
-            "description": "Missing permission `forms.export`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
