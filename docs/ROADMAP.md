@@ -93,7 +93,7 @@ Nguồn: rà soát core ngày 26/11/2026 (bảy hướng). Mọi mục làm trư
 phó); mục lớn có quyết định thiết kế (skill `record-decision`) trước khi viết code. Mục chạm kernel, bảo mật, tiền, thuế
 qua kiểm độc lập.
 
-**Điều kiện ra 1.0:** mọi mục `[ ]` dưới đây, P4, P6, P9, P16, P17 của bước 70 và các mục còn mở của 54, 52 xong; gate đầy đủ xanh trên SQLite và
+**Điều kiện ra 1.0:** mọi mục `[ ]` dưới đây (trừ mục ghi **(Sau 1.0)** hay "không chặn 1.0"), P4, P6, P9, P16, P17 của bước 70 và các mục còn mở của 54, 52 xong; gate đầy đủ xanh trên SQLite và
 Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không còn lỗi mức cao trở lên; vòng rà pháp lý cuối cùng không còn
 điểm chặn; vòng dùng thử bản RC cuối cùng không còn lỗi hợp đồng mở; các chỉ số của G9 đạt ngưỡng. Ba vòng này do phiên AI
 đóng vai làm; rà bởi luật sư và đội kiểm thử là con người được khuyến nghị nhưng không chặn 1.0.
@@ -253,7 +253,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 ### G6 — Mọi trình độ dùng được (người mới, người code bằng AI)
 
 - [x] Công cụ dòng lệnh độc lập — xong: `cargo autoxide new` / `check` (`crates/cli`), chi tiết ở `docs/roadmap/done.md`
-- [ ] `cargo autoxide make <loại>` kiểu `artisan make:` (thêm thực thể / endpoint / migration vào module có sẵn),
+- [ ] **(Sau 1.0, 03/12)** `cargo autoxide make <loại>` kiểu `artisan make:` (thêm thực thể / endpoint / migration vào module có sẵn),
       `cargo autoxide doctor` (máy người viết module), `migrate-module` (sửa module sang hợp đồng mới); đăng
       `autoxide-cli` lên crates.io (chủ dự án, `docs/RELEASING.md`)
 
@@ -274,12 +274,13 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 - [ ] `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
       đạt thì gate chặn endpoint / tool mới không có test
-- [ ] Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
+- [ ] **(Sau 1.0, 03/12)** Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
 - [x] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
       — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; số gốc đã đặt (02–03/12/2026)
 - [ ] Chỉ số đo mỗi bản phát hành, ngưỡng cho 1.0: tải về tới request đầu tiên dưới 5 phút; người mới xong module đầu
-      tiên dưới 30 phút; nâng cấp trong CI 100% thành công kể cả nhiều khách; agent thật làm xong việc mẫu trên 90%; p95
+      tiên dưới 30 phút; nâng cấp trong CI 100% thành công kể cả nhiều khách; agent thật làm xong việc mẫu trên 90% (không
+      chặn 1.0 vì bộ eval agent không chặn, 03/12); p95
       đường nóng không tệ đi giữa hai bản
       — bảng, ngưỡng và cách đo ở `docs/RELEASING.md` ("Chỉ số của mỗi bản phát hành"), workflow `release-metrics.yml` đã có;
       còn: số đo người mới / agent làm module đầu (`docs/quality/first-module-timing.json`), file kết quả eval của G4,
@@ -295,7 +296,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `verify_signed_callback` của hợp đồng định danh (`crates/kernel/src/contracts/identity.rs`, cùng kiểu đã gỡ ở thanh
       toán; chạm bảo mật — kiểm độc lập); `forms`: chuyển tham số `ids` (xuất các bài đã chọn) sang bản xuất chạy bằng job
       rồi gỡ bản xuất CSV đồng bộ
-- [ ] `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
+- [ ] **(Sau 1.0, 03/12)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
       mà giữ `catalog` thì thành vòng tham chiếu (test `e2e::runtime_close` sẽ đỏ). Chuyển sang `provide` + `later` như
       `SalePriceSource` khi có module cài nó
 - [ ] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
@@ -354,7 +355,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [ ] Sửa tài liệu cài đặt theo gói đã đăng: README `sdk/typescript`, `sdk/python` (còn ghi chưa có trên npm/PyPI),
         README / GETTING-STARTED / writing-a-module / `examples/external-module` (đang cài bằng URL / git tag),
         `crates/cli/src/scaffold.rs` (nguồn core theo crates.io); `ci.yml` còn trỏ mục cũ "Đăng lên crates.io"
-  - [ ] Bản đầu có đăng gói nên là bản chính thức (npm gắn `latest` cho bản đầu tiên kể cả rc)
+  - [ ] Đăng gói lần đầu ở bản 1.0 (chủ dự án): công tắc biến repo `PUBLISH_PACKAGES` (mặc định tắt). ~1 tuần trước
+        1.0 điều phối nhắc chủ dự án: gửi email help@crates.io xin nâng giới hạn crate mới (thư mẫu đã soạn 03/12),
+        kiểm token npm / crates.io, đặt `PUBLISH_PACKAGES=true`
 
 - [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
@@ -428,7 +431,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [x] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
       thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config` — xong ở #690
-- [ ] CI nhanh hơn (chủ dự án đồng ý, làm ngay sau 0.20.0): đo thời gian từng bước; PR chỉ test crate bị sửa (bộ đủ ở
+- [ ] **(Sau 1.0, 03/12)** CI nhanh hơn (chủ dự án đồng ý, làm ngay sau 0.20.0): đo thời gian từng bước; PR chỉ test crate bị sửa (bộ đủ ở
       `main` và lúc phát hành); bỏ lần chạy thừa; cân lại shard; chỉ dùng runner miễn phí
 
 ### G16 — Việc theo sau lô 4 (29/11/2026; phiên điều phối gom từ báo cáo các phiên con)
@@ -532,7 +535,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       đơn; (4) thành phần thuế có trạng thái thứ ba "không kê khai, tính nộp" (thuế 0, khác `exempt` và 0%) đi qua
       `TaxComponent`, tổng theo thuế suất, ảnh chụp dòng `invoices`, bộ nối SePay eInvoice; (5) test SQLite + Postgres
       hai phía 01/01/2026. Chạm thuế, chứng từ: kiểm độc lập; ký hiệu hoá đơn cần người có chuyên môn xác nhận trước
-- [ ] Hoá đơn thương mại điện tử cho người xuất khẩu đủ điều kiện chuyển dữ liệu điện tử (NĐ 123/2020 Điều 8 khoản 2a
+- [ ] **(Sau 1.0, 03/12)** Hoá đơn thương mại điện tử cho người xuất khẩu đủ điều kiện chuyển dữ liệu điện tử (NĐ 123/2020 Điều 8 khoản 2a
       thêm bởi NĐ 70/2025, hiệu lực 01/6/2025): engine luôn khuyên hoá đơn GTGT cho người bán `vat_credit`, kể cả dòng
       `vat.zero` — cần đối chiếu là bắt buộc hay tuỳ chọn rồi mới thêm loại hoá đơn
 - [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
@@ -557,9 +560,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [x] Đo ô tìm của module (`support` tickets, `LIKE` vs `SearchIndex`): **không chuyển sang `SearchIndex`** — phá hợp
         đồng (phạm vi "của mình" thành "đúng nút" lộ phiếu, thứ tự theo hạng, bộ lọc không phải phép bằng, chỉ mục cập nhật
         sau commit), cỡ vài nghìn dòng quét hết chỉ 1,6–2,1 ms (`docs/BENCHMARKS.md`, 9fb7538b)
-  - [ ] Khi khách thật vượt ~50k dòng một bảng: kernel mở `TextIndex` cho cột `fold` trên chính bảng của module (trigram
+  - [ ] **(Sau 1.0, 03/12)** Khi khách thật vượt ~50k dòng một bảng: kernel mở `TextIndex` cho cột `fold` trên chính bảng của module (trigram
         Postgres / FTS5 SQLite), ô tìm module dùng nó — không phải `SearchIndex`
-  - [ ] SQLite 50k dòng một khách: ô tìm phiếu tốn 19–37 ms mọi câu, chữ phổ biến (37 ms) chậm hơn quét hết (19 ms) —
+  - [ ] **(Sau 1.0, 03/12)** SQLite 50k dòng một khách: ô tìm phiếu tốn 19–37 ms mọi câu, chữ phổ biến (37 ms) chậm hơn quét hết (19 ms) —
         xem `EXPLAIN QUERY PLAN` của `page` + `contains_verbatim`, sửa nếu có chỗ rẻ (bài đo `bench_search.rs` có sẵn)
   - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
         nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
@@ -737,7 +740,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
   - [x] PT-8: quyết định quyền theo đơn vị đòi đơn vị có trong cây của khách; `OrgTree::contains` / `ensure_exists`
 
   - [x] PT-10: push subscription chỉ nhận máy chủ công khai; hợp đồng `WebPushSender` đòi bộ gửi chỉ nối IP công khai
-  - [ ] Nợ của rà soát PT-5/6/8 (mức thấp, cần dữ liệu cực đoan do quản trị đặt hay chưa có đường khai thác):
+  - [ ] **(Sau 1.0, 03/12)** Nợ của rà soát PT-5/6/8 (mức thấp, cần dữ liệu cực đoan do quản trị đặt hay chưa có đường khai thác):
         `orders/invoicing.rs` giảm giá × số lượng, `promotions/compliance.rs` giá × bp với giá rất lớn — cần trần giá
         chung của catalog; điều khoản trả trước (`orders/advance.rs`) không so tiền tệ với đơn; phiếu nhập kho theo đơn
         mua không so tiền tệ với đơn mua; tiền tệ của ca POS lấy từ `opening_cash` thay vì tiền của cửa hàng;
@@ -764,7 +767,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         trần chung là setting riêng thay cho 5×; số mã mỗi giờ theo cặp (số, client); client đã đăng nhập bằng số không
         bị trần "mọi client" khoá
 
-  - [ ] Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
+  - [ ] **(Sau 1.0, 03/12)** Mã đăng nhập SMS: token thiết bị có ký, cấp khi đăng nhập đúng, để nhận client quen thay cho địa chỉ (CGNAT di
         động đổi địa chỉ) — cần đổi hợp đồng `PhoneCodes` của `auth` (rủi ro còn lại).
         Đã chọn thiết kế, chưa làm.
   - [x] PT-13, PT-14: lớp kiểm permission chung của kernel đọc `x-permissions` (403 trước validation / ETag / tra bản
@@ -846,15 +849,16 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 Bắt đầu SAU bước 51. Những điều nên có theo nghiên cứu các trang quản trị hàng đầu (Stripe, Shopify,
 Linear, GitHub, Odoo); mỗi mục chạy và có test trên cả hai database.
 
-- [ ] AI trong quản trị: lời thường thành bộ lọc đã kiểm theo schema (`ai/filters/parse`); trợ lý chạy
+- [ ] **(Sau 1.0, 03/12)** AI trong quản trị: lời thường thành bộ lọc đã kiểm theo schema (`ai/filters/parse`); trợ lý chạy
       tool MCP với quyền người gọi, mọi lệnh ghi là bản nháp hay yêu cầu duyệt, trả kèm tool đã gọi
       - [x] `POST /kernel/filters/parse`: lời thường thành bộ lọc đã kiểm theo schema. Còn: trợ lý.
-- [ ] Thông báo: lý do nhận, trạng thái xong / lưu, bộ lọc, cấu hình kênh theo loại event; ghim màn hình hay
-      dùng (`/me/pins`)
+- [x] Thông báo: lý do nhận, trạng thái xong / lưu, bộ lọc, cấu hình kênh theo loại event; ghim màn hình hay
+      dùng (`/me/pins`) — `reason`, `PATCH /me/inbox/{id}`, lọc `state`, saved view kernel, dọn tin xong 90 ngày (43ba69b1)
+      - [ ] Từ 1.0: backfill `reason` của m0013 chạy theo lô; thêm index (tenant, user, done, read_at, id) nếu đo chậm
       - [x] `/api/v1/me/pins`: ghim màn hình hay bản ghi, tối đa 20, xếp lại, dữ liệu cá nhân
-- [ ] Sức khoẻ người bán và sức khoẻ tuân thủ: chỉ số so với ngưỡng (ngưỡng là dữ liệu có ngày hiệu lực), vi
+- [ ] **(Sau 1.0, 03/12)** Sức khoẻ người bán và sức khoẻ tuân thủ: chỉ số so với ngưỡng (ngưỡng là dữ liệu có ngày hiệu lực), vi
       phạm, hạn phải xử lý; huy hiệu người bán tin cậy tính từ số liệu thật, công bố tiêu chí
-- [ ] Quản trị trên điện thoại: gợi ý `mobile` trên sổ điều hướng (tối đa 5 mục thanh đáy); tóm tắt
+- [ ] **(Sau 1.0, 03/12)** Quản trị trên điện thoại: gợi ý `mobile` trên sổ điều hướng (tối đa 5 mục thanh đáy); tóm tắt
       cuối ngày tự bật theo giờ của người dùng (số liệu, việc gấp, cảnh báo bất thường)
       - [x] Gợi ý `mobile` trên `NavItem`, `GET /kernel/navigation?device=mobile`, tool MCP nhận `device`
 
@@ -1084,14 +1088,14 @@ Thứ tự ưu tiên chủ dự án đồng ý; mỗi mục khi làm thì ghi qu
 - [ ] Nối nhà cung cấp thật đầu tiên cho luồng bán chính: thanh toán, SMS, vận chuyển, hoá đơn điện tử (mỗi loại một
       đối tác; chủ dự án chọn đối tác và cấp tài khoản thử) — hiện mọi nhà cung cấp chỉ có bộ giả — **chuyển thành P7
       của bước 70**
-- [ ] Ghép lô chạy thêm test Postgres cho crate bị sửa (lỗi đồng thời của #246 và luồng sự kiện chỉ lộ trên Postgres
+- [ ] **(Sau 1.0, 03/12)** Ghép lô chạy thêm test Postgres cho crate bị sửa (lỗi đồng thời của #246 và luồng sự kiện chỉ lộ trên Postgres
       ở CI) — **xong phần này**: PR lô chờ CI đủ cả hai database rồi mới merge; còn
       lại: rà mọi chỗ "đọc → so → ghi event" ở các module tìm chỗ thiếu khoá
-- [ ] `/kernel/find`, `/kernel/work` bỏ nguồn chậm khi máy bận: đo lại hạn mỗi nguồn và để client hiện rõ phần thiếu
-- [ ] Tách kernel (nút thắt build: sửa kernel phải build lại gần hết)
-- [ ] Phát hành thường hơn (1–2 tuần) cho CHANGELOG mỗi bản gọn (phát hành nay tự chạy khi merge PR phát hành); cài `cargo-semver-checks` cho bước phát hành — **chuyển thành P4 của bước 70** (xong)
+- [ ] **(Sau 1.0, 03/12)** `/kernel/find`, `/kernel/work` bỏ nguồn chậm khi máy bận: đo lại hạn mỗi nguồn và để client hiện rõ phần thiếu
+- [ ] **(Sau 1.0, 03/12)** Tách kernel (nút thắt build: sửa kernel phải build lại gần hết)
+- [ ] **(Sau 1.0, 03/12)** Phát hành thường hơn (1–2 tuần) cho CHANGELOG mỗi bản gọn (phát hành nay tự chạy khi merge PR phát hành); cài `cargo-semver-checks` cho bước phát hành — **chuyển thành P4 của bước 70** (xong)
 - [x] Đăng SDK TypeScript lên npm — **chuyển thành P5 của bước 70** (xong)
-- [ ] Quét gitleaks định kỳ MỌI nhánh bằng một job riêng không chặn PR (nhánh chưa có PR không được quét)
+- [ ] **(Sau 1.0, 03/12)** Quét gitleaks định kỳ MỌI nhánh bằng một job riêng không chặn PR (nhánh chưa có PR không được quét)
 - [ ] Nợ nhỏ: tách các file `.rs` trên 800 dòng (đang làm); ~~`chrono` không còn bảo trì~~ — đã thay bằng `jiff`
 
 ## Cấu hình theo từng khách (chủ dự án giao ngày 25/11/2026)
@@ -1099,25 +1103,25 @@ Thứ tự ưu tiên chủ dự án đồng ý; mỗi mục khi làm thì ghi qu
 SaaS nhiều khách: thứ chỉ đặt được bằng biến môi trường chung (sửa `.env`, khởi động lại) phải đặt được theo từng khách;
 biến chung vẫn là mặc định. Mỗi PR một cụm.
 
-- [ ] `content.embed_hosts` chặn hậu tố công cộng (`com.vn`, `github.io`): repo chưa có danh sách hậu tố công cộng
+- [ ] **(Sau 1.0, 03/12)** `content.embed_hosts` chặn hậu tố công cộng (`com.vn`, `github.io`): repo chưa có danh sách hậu tố công cộng
       (Public Suffix List); hiện chỉ cảnh báo trong mô tả setting
 
-- [ ] Thư dội báo về sau (DSN) và webhook báo dội của nhà cung cấp mail cho mọi thư — hiện chỉ đọc lỗi lúc gửi SMTP
-- [ ] Gộp danh sách chặn riêng của `newsletter` vào sổ dội của `mail` (một nguồn) — newsletter còn nhận dội mềm /
+- [ ] **(Sau 1.0, 03/12)** Thư dội báo về sau (DSN) và webhook báo dội của nhà cung cấp mail cho mọi thư — hiện chỉ đọc lỗi lúc gửi SMTP
+- [ ] **(Sau 1.0, 03/12)** Gộp danh sách chặn riêng của `newsletter` vào sổ dội của `mail` (một nguồn) — newsletter còn nhận dội mềm /
       khiếu nại qua `POST /newsletter/bounces`, đổi nguồn cần chuyển dữ liệu
-- [ ] Xoá sổ dội theo tài khoản bị xoá: `auth.user_deleted` chỉ mang ID, không mang email — cần thêm email vào event
+- [ ] **(Sau 1.0, 03/12)** Xoá sổ dội theo tài khoản bị xoá: `auth.user_deleted` chỉ mang ID, không mang email — cần thêm email vào event
       (module `auth`); hiện xoá theo địa chỉ (`DELETE /mail/bounces/{id}`) và theo thời hạn giữ
-- [ ] Passkey đăng ký trên RP của máy chủ dùng song song với RP của khách (lưu RP vào từng passkey): hiện đổi RP làm
+- [ ] **(Sau 1.0, 03/12)** Passkey đăng ký trên RP của máy chủ dùng song song với RP của khách (lưu RP vào từng passkey): hiện đổi RP làm
       passkey cũ hết dùng được
 - [ ] MCP `resources/read` và `prompts/get` chưa tính hạn mức `kernel.api_requests` và giới hạn request theo khách
       (chỉ `tools/call` tính)
 
 Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này; mỗi mục là việc nên làm, chưa có quyết định):
 
-- [ ] Chỗ đọc cài đặt theo cây chuyển từ `OrgDirectory::setting` sang `SettingSystem::effective` (theo cụm chuyển module),
+- [ ] **(Sau 1.0, 03/12)** Chỗ đọc cài đặt theo cây chuyển từ `OrgDirectory::setting` sang `SettingSystem::effective` (theo cụm chuyển module),
       rồi đánh dấu `OrgDirectory::setting` là đường cũ; lưu nhiều khoá một lần nếu agent cần đổi bộ ngôn ngữ trong một lệnh
 
-- [ ] Passkey không lưu RP ID của nó: không đổi RP mềm được (cùng mục passkey ở trên)
+- [ ] **(Sau 1.0, 03/12)** Passkey không lưu RP ID của nó: không đổi RP mềm được (cùng mục passkey ở trên)
 
 ## Chờ chủ dự án
 
