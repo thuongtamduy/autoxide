@@ -52,6 +52,11 @@ pub(super) async fn call_deadline(request: Request, next: Next) -> Response {
         return next.run(request).await;
     };
     let limit = deadline.saturating_duration_since(Instant::now());
+    if limit.is_zero() {
+        // Đã quá hạn trước khi vào lệnh (vd chờ lâu ở lớp idempotency): chưa làm gì, KHÔNG đánh dấu "không rõ" — lớp
+        // idempotency bỏ dòng và gửi lại chạy được.
+        return timed_out(limit).into_response();
+    }
     match tokio::time::timeout_at(deadline, next.run(request)).await {
         Ok(response) => response,
         Err(_) => {

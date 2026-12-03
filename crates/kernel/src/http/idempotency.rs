@@ -216,18 +216,18 @@ async fn run(
         }
     };
 
-    let response = next.run(Request::from_parts(parts, body)).await;
-    // Lưu kết quả mà hỏng (database bận, mất kết nối): việc đã xong, client vẫn nhận đúng
-    // response; dòng còn khoá tới `locked_until` rồi lần gửi lại chạy lại (đã ghi log).
-    // Lưu trong task riêng: lớp timeout bên ngoài (hay client ngắt kết nối) huỷ future của request thì việc lưu vẫn
-    // chạy xong — không thì dòng ở lại "đang chạy", hết `locked_until` lần gửi lại làm lệnh ghi lần hai.
-    let saving = tokio::spawn(async move {
+    // Chạy lệnh VÀ lưu kết quả trong task riêng: lớp timeout bên ngoài hay client ngắt kết nối huỷ future của request
+    // thì lệnh (đã giữ dòng "đang chạy") vẫn chạy tới cùng và kết quả vẫn được lưu — không thì dòng ở lại "đang
+    // chạy", hết `locked_until` lần gửi lại làm lệnh ghi lần hai. Thời gian chạy vẫn do lớp timeout bên trong giới
+    // hạn (`enforce_timeout` của router chính, `call_deadline` của router con). Task mang span của request (log, trace).
+    let saving = tokio::spawn(tracing::Instrument::in_current_span(async move {
+        let response = next.run(Request::from_parts(parts, body)).await;
         let (response, outcome) = settle(&settings, &tenant, id, response).await;
         if let Err(error) = &outcome {
             tracing::error!(code = error.code(), "cannot save the idempotent result");
         }
         response
-    });
+    }));
     saving.await.map_err(Error::internal)
 }
 
@@ -279,13 +279,7 @@ async fn settle(
     if response.extensions().get::<OutcomeUnknown>().is_some() {
         // Hết giờ hay panic: việc có thể đã xong. Không bỏ (chạy lại có thể làm hai lần),
         // không lưu lỗi 5xx như kết quả: lần gửi lại nhận lời giải thích.
-        let refusal = not_kept(Error::conflict(
-            "idempotency_result_unknown",
-            "The first request with this `Idempotency-Key` did not finish in time, so the \
-             server cannot tell whether it took effect. Look the result up before repeating \
-             it, then use a new key.",
-        ));
-        let outcome = keep(settings, tenant, id, refusal).await;
+        let outcome = keep(settings, tenant, id, unknown_result()).await;
         return (response, outcome);
     }
     // Lệnh chờ người duyệt (bước 51 P12): không giữ 202, để agent gửi lại cùng key khi được duyệt.
@@ -325,7 +319,16 @@ async fn settle(
         ));
         keep(settings, tenant, id, refusal).await
     } else {
-        settings.store.complete(tenant, id, stored(&response_parts, &body)).await
+        match complete(settings, tenant, id, stored(&response_parts, &body)).await {
+            Ok(()) => Ok(()),
+            // Lưu kết quả hỏng hẳn (database bận lâu, mất kết nối): việc đã xong, client vẫn nhận đúng response. Ghi
+            // ít nhất "không rõ kết quả" để lần gửi lại không làm lại; cả việc đó cũng hỏng thì dòng còn khoá tới
+            // `locked_until` rồi lần gửi lại chạy lại (đã ghi log).
+            Err(error) => {
+                let unknown = keep(settings, tenant, id, unknown_result()).await;
+                unknown.and(Err(error))
+            }
+        }
     };
     (Response::from_parts(response_parts, Body::from(body)), outcome)
 }
@@ -352,7 +355,36 @@ async fn keep(
 ) -> Result<(), Error> {
     let (parts, body) = refusal.into_parts();
     let body = axum::body::to_bytes(body, usize::MAX).await.map_err(Error::internal)?;
-    settings.store.complete(tenant, id, stored(&parts, &body)).await
+    complete(settings, tenant, id, stored(&parts, &body)).await
+}
+
+/// The answer kept when the server cannot tell whether the first run took effect.
+fn unknown_result() -> Response {
+    not_kept(Error::conflict(
+        "idempotency_result_unknown",
+        "The first request with this `Idempotency-Key` did not finish in time, so the \
+         server cannot tell whether it took effect. Look the result up before repeating \
+         it, then use a new key.",
+    ))
+}
+
+/// Stores the result of run `id`, retrying a few times (0.1 s, 0.5 s, 2 s apart, well inside the row's lock):
+/// a lost save lets a resend run the write again once the lock expires.
+async fn complete(
+    settings: &Settings,
+    tenant: &crate::tenancy::TenantContext,
+    id: uuid::Uuid,
+    response: StoredResponse,
+) -> Result<(), Error> {
+    let mut outcome = settings.store.complete(tenant, id, response.clone()).await;
+    for millis in [100, 500, 2000] {
+        if outcome.is_ok() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(millis)).await;
+        outcome = settings.store.complete(tenant, id, response.clone()).await;
+    }
+    outcome
 }
 
 /// The stored copy of a response: status, the headers to keep, body.
