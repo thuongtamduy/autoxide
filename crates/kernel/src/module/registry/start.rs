@@ -159,6 +159,18 @@ impl Modules {
         for module in &mut self.modules {
             module.run_later();
         }
+        // Webhook trùng tên trong một module hay giữa hai module: tài liệu chung chỉ có một mục `webhooks`, bản sau
+        // sẽ đè bản trước không báo — báo lỗi khởi động thay vì vậy.
+        let webhooks =
+            crate::http::Routes::webhook_collisions(self.modules.iter().filter_map(|module| {
+                module.registered().routes.as_ref().map(|routes| (module.name(), routes))
+            }));
+        if !webhooks.is_empty() {
+            return Err(ModuleError(format!(
+                "{}; keep one webhook per name in the whole program",
+                webhooks.join("; ")
+            )));
+        }
         self.apis = apis;
         self.tenancy = Some(registry.clone());
         // Sổ điều hướng (bước 51 P1): nhóm trùng phải khai giống hệt, mục không trùng.

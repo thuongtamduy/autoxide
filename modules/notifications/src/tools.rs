@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::api::Notification;
 use crate::custom::Source;
 use crate::http_admin::{MessageResponse, RecipientRequest};
-use crate::http_me::{DeviceTokenResponse, InboxItem, KindResponse, kind_page};
+use crate::http_me::{DeviceTokenResponse, KindResponse, kind_page};
 use crate::http_templates::{
     DraftRequest, DraftResponse, PreviewResponse, SchemaResponse, describe_schema, parse_source,
 };
@@ -83,29 +83,6 @@ pub(crate) struct MessagesInput {
     count: Option<bool>,
 }
 
-/// Which inbox page.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct InboxInput {
-    /// `true`: only unread notifications.
-    #[serde(default)]
-    unread: bool,
-    /// Maximum number of notifications, 1 to 200. Defaults to 50.
-    limit: Option<u32>,
-    /// The `next_cursor` of the previous page.
-    cursor: Option<String>,
-    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
-    count: Option<bool>,
-}
-
-/// Which notification to mark read.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ReadInput {
-    /// Id of one notification of your inbox; omit to mark all as read.
-    id: Option<Uuid>,
-}
-
 /// Which template (kind, channel, language).
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -155,19 +132,11 @@ pub(crate) struct DraftInput {
     zns_template_id: Option<String>,
 }
 
-/// What was marked read.
-#[derive(Debug, serde::Serialize, Schema)]
-pub(crate) struct Marked {
-    /// Number of notifications marked read.
-    updated: u64,
-}
-
 pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
-    let (kinds, send, messages, inbox, read) =
-        (service.clone(), service.clone(), service.clone(), service.clone(), service.clone());
+    let (kinds, send, messages) = (service.clone(), service.clone(), service.clone());
     let (schema, preview, draft) = (service.clone(), service.clone(), service.clone());
     let devices = service.clone();
-    vec![
+    let mut tools = vec![
         Tool::new(
             "list_my_devices",
             "List your mobile devices registered for push notifications (platform, app, last use); \
@@ -282,6 +251,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
                         link: input.link,
                         locale: input.locale,
                         dedupe_key: input.dedupe_key,
+                        reason: None,
                     };
                     service.send_manual(&tenant, &principal, notification).await
                 }
@@ -312,40 +282,7 @@ pub(crate) fn all(service: &Arc<NotificationsService>) -> Vec<Tool> {
         )
         .requires(MESSAGES_READ)
         .read_only(),
-        Tool::new(
-            "list_my_inbox",
-            "List your in-app notifications, newest first.",
-            move |tenant: TenantContext, principal: Principal, input: InboxInput| {
-                let service = inbox.clone();
-                async move {
-                    let page = PageInput::new(input.limit, input.cursor, None)
-                        .with_count(input.count.unwrap_or(false))
-                        .page()?;
-                    let found = service.inbox(&tenant, &principal, input.unread, &page).await?;
-                    Ok::<Page<InboxItem>, Error>(found.map(InboxItem::from))
-                }
-            },
-        )
-        .for_any_signed_in()
-        .read_only(),
-        Tool::new(
-            "mark_inbox_read",
-            "Mark one of your in-app notifications as read, or all of them when `id` is omitted.",
-            move |tenant: TenantContext, principal: Principal, input: ReadInput| {
-                let service = read.clone();
-                async move {
-                    let updated = match input.id {
-                        Some(id) => {
-                            service.mark_read(&tenant, &principal, id).await?;
-                            1
-                        }
-                        None => service.mark_all_read(&tenant, &principal).await?,
-                    };
-                    Ok::<Marked, Error>(Marked { updated })
-                }
-            },
-        )
-        .idempotent()
-        .for_any_signed_in(),
-    ]
+    ];
+    tools.extend(crate::tools_inbox::all(service));
+    tools
 }

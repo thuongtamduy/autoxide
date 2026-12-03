@@ -540,17 +540,35 @@ impl CatalogService {
             .one()
             .await?
             .ok_or_else(|| errors::product_not_found(id))?;
-        self.detail(tenant, row).await
+        self.detail_latest(tenant, row).await
     }
 
-    /// Đọc đủ phần của sản phẩm `row` (nội dung, tuỳ chọn, biến thể, danh mục, ảnh).
+    /// Đọc đủ phần của sản phẩm `row` (nội dung, tuỳ chọn, biến thể, danh mục, ảnh) bằng `read()`: dùng cho
+    /// đường chỉ đọc (bản sao đọc trễ một chút thì chấp nhận được). Gọi ngay sau lệnh ghi thì dùng
+    /// [`detail_latest`](Self::detail_latest).
     pub(crate) async fn detail(
         &self,
         tenant: &TenantContext,
         row: ProductRow,
     ) -> Result<ProductDetail, Error> {
-        let db = tenant.db();
-        let read = db.read();
+        self.detail_on(&tenant.db().read(), row).await
+    }
+
+    /// Như [`detail`](Self::detail) nhưng đọc bản commit mới nhất (`read_latest()`): gọi ngay sau lệnh ghi, bản
+    /// sao đọc có thể chưa thấy bản dịch, biến thể, danh mục hay ảnh vừa ghi. Không chiếm khoá ghi.
+    pub(crate) async fn detail_latest(
+        &self,
+        tenant: &TenantContext,
+        row: ProductRow,
+    ) -> Result<ProductDetail, Error> {
+        self.detail_on(&tenant.db().read_latest(), row).await
+    }
+
+    async fn detail_on(
+        &self,
+        read: &impl autoxide_kernel::db::Handle<Access = autoxide_kernel::db::InTenant>,
+        row: ProductRow,
+    ) -> Result<ProductDetail, Error> {
         let id = row.id;
         let translations = read
             .find::<TranslationRow>()
@@ -581,7 +599,7 @@ impl CatalogService {
             .order_asc(ProductMediaRow::POSITION)
             .all()
             .await?;
-        let options = crate::variants::options_of(&read, id).await?;
+        let options = crate::variants::options_of(read, id).await?;
         let media_alts = read
             .find::<MediaAltRow>()
             .filter(MediaAltRow::PRODUCT_ID.eq(id))
@@ -724,7 +742,7 @@ impl CatalogService {
         }
         let after = self.save_product(&transaction, tenant, actor, &before, row, expected).await?;
         transaction.commit().await?;
-        self.detail(tenant, after).await
+        self.detail_latest(tenant, after).await
     }
 
     /// Xoá sản phẩm chưa từng bán (kèm mọi phần của nó); đã từng bán thì
@@ -860,7 +878,7 @@ impl CatalogService {
         }
         let (row, _) =
             self.write_status(tenant, StatusBy::Person(principal), id, to, expected).await?;
-        self.detail(tenant, row).await
+        self.detail_latest(tenant, row).await
     }
 
     /// Hệ thống dừng bán sản phẩm `id` (người bán trên sàn không còn định danh, LG-3b): chỉ khi nó còn `active`;

@@ -7,6 +7,7 @@ use autoxide_kernel::migration::prelude::*;
 mod m0010_list_indexes;
 mod m0011_template_ids;
 mod m0012_drop_old_templates;
+mod m0013_inbox_states;
 
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
@@ -46,6 +47,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Hộp thư: lý do nhận, trạng thái xong / lưu, bộ lọc đã lưu (bước 52).
+        Box::new(m0013_inbox_states::Migration),
     ]
 }
 

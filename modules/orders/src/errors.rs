@@ -440,6 +440,34 @@ pub(crate) fn cash_currency_mismatch(field: &str, currency: &str) -> Error {
     .with_param("currency", currency)
 }
 
+/// Tiền đầu ca khác tiền tệ của cửa hàng (P17): tiền của ca là `organizations.currency` của cửa hàng
+/// (VND khi chưa đặt), không lấy theo số tiền client gửi.
+pub(crate) fn shift_currency_mismatch(currency: &str) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "orders.shift_currency_mismatch",
+        "`opening_cash` must be in {currency}, the currency of the store (its setting \
+         `organizations.currency`, VND when not set).",
+    )
+    .with_param("currency", currency)
+}
+
+/// Điều khoản trả trước (`orders.preorder_advance`) có số tiền khác tiền tệ của đơn (P17).
+pub(crate) fn advance_currency_mismatch(
+    terms: autoxide_kernel::money::Currency,
+    order: autoxide_kernel::money::Currency,
+) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "orders.advance_currency_mismatch",
+        "The store's pre-order advance terms (setting `orders.preorder_advance`) are in {terms}, \
+         but this order is in {currency}; the store must set the terms in {currency}, or as a rate \
+         only, before pre-orders can be placed.",
+    )
+    .with_param("terms", terms.code())
+    .with_param("currency", order.code())
+}
+
 /// Một khoản thu ở quầy khác tiền tệ của ca (PT-6).
 pub(crate) fn payment_currency_mismatch(index: usize, currency: &str) -> Error {
     Error::new(

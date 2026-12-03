@@ -198,7 +198,11 @@ Turned on per product in `catalog` (`lot_tracked`, `serial_tracked`).
 ## Purchasing
 
 - `POST /suppliers` (`inventory.purchasing.manage`): suppliers belong to a purchasing unit; `GET /suppliers` shows
-  `payable` — what that unit owes each supplier, from module `ledger` (absent without it).
+  `payable` — what that unit owes each supplier, from module `ledger` (absent without it). The payable is kept in the
+  supplier's `currency`: purchase orders, receipts and returns in another currency are refused
+  (`inventory.supplier_currency_mismatch`), a receipt against a purchase order must use the order's currency
+  (`inventory.purchase_order_currency_mismatch`), and the currency cannot change once the supplier has documents
+  (`inventory.supplier_currency_locked`) — use one supplier per currency.
 - Purchase orders (`PO-…`): draft → `POST /purchase-orders/{id}/order` (units count as `incoming`) → goods receipts,
   in parts → `close` (what never arrived leaves `incoming`) or `cancel`.
 - `POST /receipts` (`inventory.receive`, `PN-…`): against a purchase order (never more than ordered) or directly; each

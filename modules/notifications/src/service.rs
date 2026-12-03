@@ -26,7 +26,8 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::{
-    Category, Channel, Notification, NotificationKind, Outcome, Recipient, SkipReason, Skipped,
+    Category, Channel, Notification, NotificationKind, Outcome, Reason, Recipient, SkipReason,
+    Skipped,
 };
 use crate::config::NotificationsConfig;
 use crate::entity::{DeviceToken, Invitation, Message, Preference, PushSubscription};
@@ -223,11 +224,20 @@ impl NotificationsService {
     pub(crate) async fn notify(
         &self,
         tenant: &TenantContext,
-        notification: Notification,
+        mut notification: Notification,
     ) -> Result<Outcome, Error> {
         let kind =
             self.kinds.get(&notification.kind).ok_or_else(|| kind_unknown(&notification.kind))?;
         check_notification(&notification)?;
+        // Lý do nhận: bên gửi không nêu thì suy từ nhóm của loại tin và người nhận.
+        if notification.reason.is_none() {
+            notification.reason = Some(match (kind.category, &notification.recipient) {
+                (Category::Security, _) => Reason::Security,
+                (Category::Marketing, _) => Reason::Subscribed,
+                (_, Recipient::TenantAdmins) => Reason::Role,
+                _ => Reason::Activity,
+            });
+        }
         if notification.recipient != Recipient::TenantAdmins {
             return self.notify_one(tenant, &kind, notification).await;
         }
@@ -503,6 +513,7 @@ impl NotificationsService {
                     tenant_id: TenantKey::new(tenant.id()),
                     kind: kind.key().to_owned(),
                     category: kind.category.as_str().to_owned(),
+                    reason: notification.reason.unwrap_or(Reason::Activity).as_str().to_owned(),
                     channel: plan.channel.as_str().to_owned(),
                     user_id: who.user_id,
                     address: plan.address.clone(),

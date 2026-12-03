@@ -21,9 +21,21 @@ thuế qua `autoxide_tax::api::TaxEngine`.
 | `vat.exempt` | không chịu thuế | ghi "không chịu thuế GTGT", không phải 0% |
 | `excise.beer` | thuế TTĐB 65%, rồi GTGT 10% trên giá đã có TTĐB | mẫu |
 
-Sàn có chức năng thanh toán khấu trừ thay cho hộ kinh doanh (NĐ 117/2025/NĐ-CP; NĐ 68/2026/NĐ-CP Điều 11 — tỉ lệ
-năm 2026 các nguồn không thống nhất, cần đối chiếu văn bản gốc): hàng hoá 1% GTGT +
-0,5% TNCN, dịch vụ 5% + 2%, sản xuất – vận tải 3% + 1,5%. Doanh nghiệp tự kê khai: không khấu trừ. Core hiện làm:
+Sàn có chức năng đặt hàng và thanh toán khấu trừ thay cho hộ kinh doanh (gói `vn` bản 5; do AI rà, cần đối chiếu
+văn bản gốc / người có chuyên môn pháp lý). Tới hết 30/6/2026 theo NĐ 117/2025/NĐ-CP (NĐ 68/2026/NĐ-CP Điều 11 giữ cơ
+chế này); từ 01/7/2026 theo NĐ 252/2026/NĐ-CP Điều 43, 44 (thay NĐ 117/2025), với tỉ lệ của Luật Thuế GTGT và Luật
+Thuế TNCN 109/2025/QH15:
+
+| `business_line` | GTGT | TNCN | Từ |
+|---|---|---|---|
+| `goods` (hàng hoá) | 1% | 0,5% | 01/7/2025 |
+| `services` (dịch vụ) | 5% | 2% | 01/7/2025 |
+| `production_transport` (sản xuất, vận tải, dịch vụ gắn hàng hoá) | 3% | 1,5% | 01/7/2025 |
+| `other` (hoạt động kinh doanh khác) | 2% | 1% | 01/7/2026 |
+| `digital_content` (nội dung số: giải trí, trò chơi, phim, ảnh, nhạc, quảng cáo số) | 5% | 5% | 01/7/2026 |
+
+Ngành không có trong bảng thì không khấu trừ gì; sàn không xác định được ngành thì luật buộc khấu trừ mức cao nhất —
+truyền ngành đó. Doanh nghiệp tự kê khai: không khấu trừ. Core hiện làm:
 tính số tiền (`POST /api/v1/tax/withholding`) và ghi sổ khi một lần quyết toán yêu cầu (`ledger`, bút toán
 `TaxWithheld`). Core **chưa** làm (cùng module sàn, sau 1.0): tự khấu trừ ở mỗi lần chi trả cho người bán là hộ kinh
 doanh, lập chứng từ khấu trừ (loại chứng từ `withholding_certificate` có nhưng chưa ai tạo), và chuẩn bị dữ liệu tờ
@@ -92,17 +104,23 @@ hay số định danh cá nhân 12 số), chế độ thuế, ngành nghề, doa
 `PUT /api/v1/tax/profiles/{org_id}` (`tax.profiles_manage` ở nút). Nút chưa có hồ sơ dùng hồ sơ của nút
 cấp trên gần nhất. Chế độ thuế quyết định loại hoá đơn: `vat_credit` → hoá đơn GTGT; `vat_direct`,
 `household` → hoá đơn bán hàng, không tách GTGT trên dòng; `exempt` → không thuế. Hộ kinh doanh có
-doanh thu từ 1 tỷ đ/năm phải dùng hoá đơn khởi tạo từ máy tính tiền (`TaxEngine::invoice_requirements`,
-NĐ 70/2025/NĐ-CP và NĐ 68/2026/NĐ-CP — cần đối chiếu văn bản gốc).
+doanh thu trên 1 tỷ đ/năm bán tại quầy dùng hoá đơn khởi tạo từ máy tính tiền tới hết 30/6/2026
+(`TaxEngine::invoice_requirements`; NĐ 70/2025/NĐ-CP, với ngưỡng của NĐ 68/2026/NĐ-CP Điều 8 khoản 5 sửa bởi NĐ
+141/2026/NĐ-CP từ 05/3/2026 — trước ngày đó là "từ 1 tỷ"). Từ 01/7/2026 NĐ 254/2026/NĐ-CP thay NĐ 123/2020 và NĐ
+70/2025: hộ đó vẫn bắt buộc hoá đơn điện tử nhưng được chọn hoá đơn có mã của cơ quan thuế hay hoá đơn máy tính tiền
+(Điều 6 khoản 1 điểm d), nên gói không còn buộc máy tính tiền (do AI rà, cần đối chiếu văn bản gốc / người có chuyên
+môn pháp lý).
 
-Hộ kinh doanh theo NĐ 68/2026/NĐ-CP (gói `vn` bản 4; cần đối chiếu văn bản gốc): doanh thu tới 500 triệu đ/năm
-không nộp GTGT, TNCN (quy tắc `household.tax_free_revenue`, tính một lần cho cả hộ), và dưới 500 triệu đ không bắt
-buộc hoá đơn điện tử (quy tắc `einvoice.not_required_below`, từ 05/3/2026). `TaxEngine::invoice_advice` đổi hồ sơ
+Hộ kinh doanh theo NĐ 68/2026/NĐ-CP sửa bởi NĐ 141/2026/NĐ-CP (hiệu lực 01/01/2026; gói `vn` bản 5; do AI rà, cần
+đối chiếu văn bản gốc / người có chuyên môn pháp lý): doanh thu tới 1 tỷ đ/năm (gồm đúng 1 tỷ) không nộp GTGT, TNCN
+cho cả kỳ tính thuế 2026 (quy tắc `household.tax_free_revenue`, từ 01/01/2026, tính một lần cho cả hộ; thuế đã nộp
+hay đã bị sàn khấu trừ được bù trừ, hoàn — core chưa làm phần này), và tới 1 tỷ đ không bắt buộc hoá đơn điện tử
+(quy tắc `einvoice.not_required_below`, từ 05/3/2026; giá trị là 1 tỷ + 1 đ vì quy tắc so "nhỏ hơn"). Ngưỡng 500
+triệu đ của gói bản 4 đã bị NĐ 141/2026 thay từ đầu năm. `TaxEngine::invoice_advice` đổi hồ sơ
 thuế và các quy tắc này thành việc cần làm cho một lần bán; `orders` làm theo: không tự lập hoá đơn điện tử khi
 không bắt buộc (người bán vẫn lập tay được), hoá đơn bán hàng cho người bán không theo phương pháp khấu trừ, hoá đơn
 máy tính tiền khi bán tại quầy mà luật buộc, còn lại theo mặc định của nó (tại quầy → máy tính tiền, nơi khác →
-`orders.invoice_kind`). Khoảng 500 triệu – 1 tỷ đ các nguồn khác nhau nên coi là bắt buộc; doanh thu chưa khai cũng
-vậy.
+`orders.invoice_kind`). Doanh thu chưa khai thì coi là bắt buộc.
 
 ## Đọc dữ liệu
 

@@ -347,6 +347,14 @@ impl OrdersService {
         if method != Method::Cod && self.ledger.is_none() {
             return Err(errors::payment_method_unavailable(&input.payment_method));
         }
+        // Trả trước một phần cho hàng đặt trước: chỉ khi trả online (COD thu khi giao). Tính trước
+        // khi ghi lượt đặt và giữ chỗ: điều khoản lỗi (vd `orders.advance_currency_mismatch`) không để
+        // lại chỗ giữ nào.
+        let advance = if method == Method::Cod {
+            None
+        } else {
+            self.plan_for(tenant, OrgId::from_uuid(row.org_id), &quote).await?
+        };
 
         // 3. Lượt đặt `reserving`.
         let order_id = Uuid::now_v7();
@@ -428,10 +436,6 @@ impl OrdersService {
             self.fail_checkout(tenant, order_id, error.code()).await?;
             return Err(error);
         }
-
-        // Trả trước một phần cho hàng đặt trước: chỉ khi trả online (COD thu khi giao).
-        let advance =
-            if method == Method::Cod { None } else { self.plan_for(tenant, org, &quote).await? };
 
         // 7. Tạo đơn trong một transaction.
         let funds_flow = match &self.ledger {

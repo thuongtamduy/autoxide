@@ -1,5 +1,5 @@
-//! Gửi tin (job `notifications.deliver`), khung giờ gửi tin quảng cáo, nhãn quảng cáo, dọn nhật ký
-//! (job `notifications.purge`) và huỷ tin quảng cáo khi người nhận rút đồng ý.
+//! Gửi tin (job `notifications.deliver`), khung giờ gửi tin quảng cáo, nhãn quảng cáo và huỷ tin quảng cáo khi
+//! người nhận rút đồng ý.
 //!
 //! Căn cứ (cần đối chiếu văn bản gốc / người có chuyên môn pháp lý): NĐ 91/2020/NĐ-CP về chống tin
 //! nhắn rác, thư điện tử rác, cuộc gọi rác — tin quảng cáo chỉ gửi khi người nhận đã đồng ý trước,
@@ -10,7 +10,7 @@
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
-use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
+use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::i18n::Language;
@@ -640,10 +640,14 @@ impl NotificationsService {
                 user_id: user,
                 kind: row.kind.clone(),
                 category: kind.category.as_str().to_owned(),
+                reason: row.reason.clone(),
                 title: rendered.title.chars().take(300).collect(),
                 body: rendered.body.clone(),
                 link: row.link.clone(),
                 read_at: None,
+                done: false,
+                done_at: None,
+                saved: false,
                 created_at: row.created_at,
             })
             .on_conflict_do_nothing([Inbox::ID.key()])
@@ -703,35 +707,6 @@ impl NotificationsService {
         }
         Ok(canceled)
     }
-
-    /// Dọn theo hạn lưu trên cả database (mọi khách): xoá địa chỉ và tham số của tin cũ, xoá hộp thư
-    /// quá hạn. `sweep` là handle quét mọi khách (`JobContext::all_tenants`): việc nền chủ ý không lọc khách, chỉ
-    /// so cột thời gian của từng dòng.
-    pub(crate) async fn purge(
-        &self,
-        sweep: AllTenants<'_>,
-        at: Timestamp,
-    ) -> Result<(u64, u64), Error> {
-        let transaction = sweep.begin_write().await?;
-        let blanked = transaction
-            .update::<Message>()
-            .set(Message::ADDRESS, None)
-            .set(Message::PARAMS, "{}".to_owned())
-            .set(Message::LINK, None)
-            .filter(Message::CREATED_AT.lt(at - Duration::from_days(self.config.retention_days)))
-            .filter(Message::ADDRESS.is_not_null())
-            .exec()
-            .await?;
-        let deleted = transaction
-            .delete::<Inbox>()
-            .filter(
-                Inbox::CREATED_AT.lt(at - Duration::from_days(self.config.inbox_retention_days)),
-            )
-            .exec()
-            .await?;
-        transaction.commit().await?;
-        Ok((blanked, deleted))
-    }
 }
 
 /// Bộ chạy job `notifications.deliver`.
@@ -749,21 +724,6 @@ impl JobHandler for DeliverJob {
             return Ok(());
         };
         self.0.deliver(tenant, id, now()).await
-    }
-}
-
-pub(crate) const PURGE: &str = "notifications.purge";
-
-/// Bộ chạy lịch dọn hằng ngày.
-pub(crate) struct PurgeJob(pub Arc<NotificationsService>);
-
-#[autoxide_kernel::async_trait]
-impl JobHandler for PurgeJob {
-    async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep = job.all_tenants("notifications past retention, every tenant of the database");
-        let (blanked, deleted) = self.0.purge(sweep, now()).await?;
-        tracing::info!(blanked, deleted, "notifications purged");
-        Ok(())
     }
 }
 

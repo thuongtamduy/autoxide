@@ -66,7 +66,7 @@ impl CatalogService {
             .map_err(|error| slug_conflict(error, &slug))?;
         let after = self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
-        self.detail(tenant, after).await
+        self.detail_latest(tenant, after).await
     }
 
     /// Bỏ nội dung bằng ngôn ngữ `locale`; không bỏ được ngôn ngữ mặc định của sản phẩm.
@@ -96,7 +96,7 @@ impl CatalogService {
             .await?;
         let after = self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
-        self.detail(tenant, after).await
+        self.detail_latest(tenant, after).await
     }
 
     /// Thay cả tập danh mục của sản phẩm (danh mục đầu là danh mục chính).
@@ -201,7 +201,7 @@ impl CatalogService {
         transaction.insert_many(rows).exec().await?;
         let after = self.touch(&transaction, tenant, actor, &before, None).await?;
         transaction.commit().await?;
-        self.detail(tenant, after).await
+        self.detail_latest(tenant, after).await
     }
 
     /// Mọi ID trong `ids` là media công khai của khách. Chưa cài `media` thì không gắn ảnh được.

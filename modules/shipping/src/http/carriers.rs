@@ -35,9 +35,9 @@ pub(crate) struct NewAccountRequest {
     /// Settings that are not secret (pickup warehouse at the carrier…).
     #[serde(default)]
     settings: Option<serde_json::Value>,
-    /// Test account of the carrier.
+    /// `production` (default) or `sandbox`: which carrier host the keys belong to.
     #[serde(default)]
-    sandbox: bool,
+    environment: Option<String>,
 }
 
 /// Changes of a carrier account; leave out what stays. `credentials` replaces every field.
@@ -48,7 +48,8 @@ pub(crate) struct AccountChangesRequest {
     name: Option<String>,
     credentials: Option<BTreeMap<String, String>>,
     settings: Option<serde_json::Value>,
-    sandbox: Option<bool>,
+    /// `production` or `sandbox`.
+    environment: Option<String>,
     active: Option<bool>,
 }
 
@@ -62,7 +63,8 @@ pub(crate) struct AccountResponse {
     name: String,
     credential_fields: Vec<String>,
     settings: serde_json::Value,
-    sandbox: bool,
+    /// `production` or `sandbox`.
+    environment: String,
     active: bool,
     /// `never`, `ok` or `failed`: result of the last connection test, or of the last call the
     /// carrier refused for bad credentials.
@@ -92,7 +94,7 @@ impl From<AccountView> for AccountResponse {
             name: row.name,
             credential_fields: view.credential_fields,
             settings: serde_json::from_str(&row.settings).unwrap_or(serde_json::Value::Null),
-            sandbox: row.sandbox,
+            environment: row.environment,
             active: row.active,
             check_status: row.check_status,
             checked_at: row.checked_at,
@@ -161,7 +163,7 @@ pub(crate) async fn create_account(
         name: Some(input.name),
         credentials: Some(input.credentials),
         settings: input.settings,
-        sandbox: Some(input.sandbox),
+        environment: input.environment,
         active: Some(true),
     };
     let view = service.create_account(&tenant, &principal, draft).await?;
@@ -197,7 +199,7 @@ pub(crate) async fn update_account(
         name: input.name,
         credentials: input.credentials,
         settings: input.settings,
-        sandbox: input.sandbox,
+        environment: input.environment,
         active: input.active,
         ..AccountDraft::default()
     };

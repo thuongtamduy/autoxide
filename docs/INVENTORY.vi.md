@@ -188,7 +188,10 @@ Bật theo sản phẩm ở `catalog` (`lot_tracked`, `serial_tracked`).
 ## Nhập hàng
 
 - `POST /suppliers` (`inventory.purchasing.manage`): nhà cung cấp thuộc một nút mua hàng; `GET /suppliers` có `payable`
-  — nút đó đang nợ từng nhà cung cấp bao nhiêu, đọc từ module `ledger` (không có thì vắng).
+  — nút đó đang nợ từng nhà cung cấp bao nhiêu, đọc từ module `ledger` (không có thì vắng). Công nợ giữ theo `currency`
+  của nhà cung cấp: đơn mua, phiếu nhập và phiếu trả bằng tiền khác bị từ chối (`inventory.supplier_currency_mismatch`),
+  phiếu nhập theo đơn mua phải cùng tiền của đơn (`inventory.purchase_order_currency_mismatch`), và nhà cung cấp đã có
+  chứng từ thì không đổi được tiền tệ (`inventory.supplier_currency_locked`) — mỗi loại tiền một nhà cung cấp.
 - Đơn đặt hàng (`PO-…`): nháp → `POST /purchase-orders/{id}/order` (hàng tính vào `incoming`) → phiếu nhập, nhận từng
   phần → `close` (phần không về rời `incoming`) hay `cancel`.
 - `POST /receipts` (`inventory.receive`, `PN-…`): theo đơn đặt hàng (không quá số đặt) hay nhập thẳng; mỗi dòng cập nhật

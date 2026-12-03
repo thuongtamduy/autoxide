@@ -15,6 +15,8 @@ pub(crate) struct Message {
     pub kind: String,
     /// `security`, `transactional` hay `marketing`.
     pub category: String,
+    /// Lý do nhận (`api::Reason`), chép sang hộp thư khi giao in-app.
+    pub reason: String,
     pub channel: String,
     pub user_id: Option<Uuid>,
     /// Email / số E.164 (xoá sau hạn lưu); push và in-app: `None` (gửi theo `user_id`).
@@ -50,10 +52,19 @@ pub(crate) struct Inbox {
     pub user_id: Uuid,
     pub kind: String,
     pub category: String,
+    /// Lý do nhận (`api::Reason`).
+    pub reason: String,
     pub title: String,
     pub body: String,
     pub link: Option<String>,
     pub read_at: Option<Timestamp>,
+    /// Đã xử lý xong: rời hộp thư chính, bị dọn sau 90 ngày (trừ tin đã lưu). Cột boolean để index
+    /// (`tenant_id`, `user_id`, `done`, `id`) khớp đúng bộ lọc mặc định.
+    pub done: bool,
+    /// Lúc đánh dấu xong; tính hạn dọn.
+    pub done_at: Option<Timestamp>,
+    /// Đã lưu: giữ lại, không bị dọn theo hạn.
+    pub saved: bool,
     pub created_at: Timestamp,
 }
 
