@@ -99,7 +99,8 @@ fn rule_invalid(code: &str, error: impl std::fmt::Display) -> Error {
 pub(crate) const CANCEL_RULE: &str = "einvoice.cancel_after_submission";
 
 pub(crate) const REGIMES: [&str; 4] = ["vat_credit", "vat_direct", "household", "exempt"];
-pub(crate) const BUSINESS_LINES: [&str; 4] = ["goods", "services", "production_transport", "other"];
+pub(crate) const BUSINESS_LINES: [&str; 5] =
+    ["goods", "services", "production_transport", "other", "digital_content"];
 
 pub(crate) fn jurisdiction_unknown(code: &str) -> Error {
     Error::new(

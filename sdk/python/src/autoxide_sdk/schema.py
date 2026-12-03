@@ -27901,7 +27901,7 @@ class TaxProfile(TypedDict):
 
     annual_revenue: NotRequired[Money | None]
 
-    #: `goods`, `services`, `production_transport`, `other`.
+    #: `goods`, `services`, `production_transport`, `other`, `digital_content`.
     business_lines: list[str]
 
     jurisdiction: str
@@ -27927,7 +27927,7 @@ class TaxProfileRequest(TypedDict):
 
     annual_revenue: NotRequired[Money | None]
 
-    #: `goods`, `services`, `production_transport`, `other`.
+    #: `goods`, `services`, `production_transport`, `other`, `digital_content`.
     business_lines: NotRequired[list[str]]
 
     jurisdiction: str
@@ -27950,7 +27950,7 @@ class TaxProfileResponse(TypedDict):
 
     annual_revenue: NotRequired[Money | None]
 
-    #: `goods`, `services`, `production_transport`, `other`.
+    #: `goods`, `services`, `production_transport`, `other`, `digital_content`.
     business_lines: list[str]
 
     jurisdiction: str
@@ -28092,7 +28092,7 @@ class TaxWithholdingInput(TypedDict):
 
     amount: Money
 
-    #: `goods`, `services`, `production_transport` or `other`.
+    #: `goods`, `services`, `production_transport`, `other` or `digital_content`.
     business_line: str
 
     jurisdiction: str
