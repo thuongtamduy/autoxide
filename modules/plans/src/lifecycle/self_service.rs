@@ -111,16 +111,9 @@ impl PlansService {
                 .returning()
                 .await?,
         )?;
-        // Giá áp cho kỳ kế đổi (nâng: giá mới ngay; hạ: giá hẹn) mà kỳ gia hạn kế đã lập theo giá cũ: lập lại.
-        let next_before = (
-            sub.scheduled_plan_id.unwrap_or(sub.plan_id),
-            if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id },
-        );
-        let voided = if next_before == (chosen.id, new_price_id) {
-            None
-        } else {
-            self.rebill_renewal(&transaction, &after, chosen.id, new_price.as_ref(), at).await?
-        };
+        // Giá áp cho kỳ kế (nâng: giá mới ngay; hạ: giá hẹn) khác giá của kỳ gia hạn kế đã lập sẵn: lập lại kỳ đó.
+        let voided =
+            self.rebill_renewal(&transaction, &after, chosen.id, new_price.as_ref()).await?;
         // Nâng gói giữa kỳ đang tính tiền: kỳ tỉ lệ cho phần còn lại.
         if upgrade
             && sub.status == "active"
@@ -137,7 +130,7 @@ impl PlansService {
                     start: at,
                     end: sub.current_period_end,
                     due: at,
-                    reissued: None,
+                    reissued: false,
                 };
                 self.insert_period(&transaction, &after, period).await?;
             }
@@ -252,7 +245,7 @@ impl PlansService {
                         start: at,
                         end,
                         due: at,
-                        reissued: None,
+                        reissued: false,
                     };
                     self.insert_period(&transaction, &after, period).await?;
                 }

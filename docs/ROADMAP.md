@@ -246,7 +246,9 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
         gặp `tenant_slug_taken` (cần ID khách xác định từ lượt cấp phát), chết giữa lúc mời và lúc ghi bước — hay một
         bước treo quá 1 giờ rồi bị mở lại — thì có thể gửi hai lời mời (lời mời của `auth` chưa nhận khoá chống trùng);
         `PUT /plans/tenants/{id}/subscription` của nhà vận hành vẫn gán được giá khác tiền tệ với kỳ đang mở; nâng
-        A → B → A → B trong cùng một giây gộp lần B thứ hai (lợi cho khách). Đã sửa: lọc trường nhạy cảm của elicitation tách
+        A → B → A → B trong cùng một giây gộp lần B thứ hai (lợi cho khách); lượt cấp phát của khách tự đăng ký bỏ dở
+        không có job tự mở lại (chờ nhân sự `retry`); mốc kỳ ngày 29–31 trôi về 28 sau tháng 2 (`renew` cộng từ cuối kỳ
+        trước đã kẹp — cần lưu ngày mốc gốc). Đã sửa: lọc trường nhạy cảm của elicitation tách
         camelCase, cụm viết hoa, chữ ↔ số, thêm `otp` / `cvc` / `private_key` (còn lọt acronym số nhiều: `PINs` tách thành `pi` + `ns`); lượt trả form `input_required` và lượt từ
         chối form qua rate limit theo khách
 - [x] Cho máy tự khám phá: `llms-full.txt`, `/.well-known` cho OpenAPI và MCP, mô tả quy trình nhiều bước bằng Arazzo; lỗi

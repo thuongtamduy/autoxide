@@ -414,8 +414,8 @@ async fn backdate(app: &TestApp, slug: &str) {
     sql(app, &text).await;
 }
 
-/// Lần chạy bị coi là bỏ dở mà thật ra còn sống (một bước chạy quá lâu), trong lúc lần chạy khác đã nhận và làm
-/// xong lượt: khi tỉnh lại nó không ghi đè lượt của lần chạy kia.
+/// Lần chạy bị coi là bỏ dở mà thật ra còn sống (một bước chạy quá lâu), trong lúc lần chạy khác đã nhận lượt ở
+/// cùng bước: khi tỉnh lại nó không ghi đè lượt của lần chạy kia.
 #[tokio::test]
 async fn cap_phat_lan_chay_cu_tinh_lai_khong_ghi_de() {
     TestDatabase::run(async |test| {
@@ -444,15 +444,15 @@ async fn cap_phat_lan_chay_cu_tinh_lai_khong_ghi_de() {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         assert_eq!(row["step"], "seeded", "{row}");
-        // Lần chạy khác đã nhận và làm xong lượt (giả bằng SQL).
+        // Lần chạy khác vừa nhận lượt, cùng trạng thái và bước (giả bằng SQL: chỉ `updated_at` mới).
         sql(
             app,
-            "UPDATE plans_provisioning SET status = 'done', step = 'done' WHERE slug = 'acme'",
+            "UPDATE plans_provisioning SET updated_at = '2001-01-01T00:00:00Z' WHERE slug = 'acme'",
         )
         .await;
         drop(hold);
         let finished = old.await.unwrap().unwrap();
-        assert_eq!(finished.status, "done");
+        assert_eq!((finished.step.as_str(), finished.status.as_str()), ("seeded", "running"));
         let id = row["id"].as_str().unwrap();
         let after = ok(app, Method::GET, &format!("/plans/provisionings/{id}"), "ops", None).await;
         assert_eq!(after["data"]["steps"], row["steps"], "lần chạy cũ không ghi thêm bước");

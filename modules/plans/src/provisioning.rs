@@ -501,7 +501,7 @@ impl PlansService {
     }
 
     /// Ghi các cột `edit` đặt cùng `updated_at` của lượt `row`, trong transaction ghi ngắn — chỉ khi lượt vẫn là
-    /// của lần chạy này (`running`, đúng bước đang giữ). `None`: lần chạy khác đã nhận lượt (lượt bị coi là bỏ dở
+    /// của lần chạy này (`running`, đúng bước và `updated_at` lần ghi trước của nó). `None`: lần chạy khác đã nhận lượt (lượt bị coi là bỏ dở
     /// rồi mở lại) hay lượt đã xong; lần chạy này dừng, không ghi đè.
     async fn update_provisioning<F>(
         &self,
@@ -517,6 +517,8 @@ impl PlansService {
             .filter(entity::Model::ID.eq(row.id))
             .filter(entity::Model::STATUS.eq("running".to_owned()))
             .filter(entity::Model::STEP.eq(row.step.clone()))
+            // Mốc ghi lần trước của chính lần chạy này: lần chạy khác đã nhận lượt (ghi `updated_at` mới) thì không khớp.
+            .filter(entity::Model::UPDATED_AT.eq(row.updated_at))
             .returning()
             .await?
             .into_iter()
