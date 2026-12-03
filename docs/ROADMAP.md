@@ -111,8 +111,14 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `exports.rs` (REST/MCP)
       - [x] Crate `autoxide-host` (chỉ `autoxide` khai, gate `dependency` chặn): `logging`, bộ thu Prometheus + `/metrics`,
             xuất trace; kernel bỏ bốn thư viện
-      - [ ] Phần còn bị chính kernel gọi (`backup`, `transfer`, route của kernel `builtin`/`module_catalog`/`user_flags`,
-            `Migrator`): trước hết cho `Modules` nhận module nội bộ từ ngoài, rồi chuyển
+      - [x] Phần còn bị chính kernel gọi (`backup`, `transfer`, route của kernel `builtin`/`module_catalog`/`user_flags`,
+            `Migrator`): hạng nội bộ `autoxide_kernel::host::…` (feature `host`, chỉ host bật), binary dùng
+            `autoxide_host::{backup, transfer, migration}`, gate `host-tier`; code giữ ở kernel vì phần đa khách gọi nó,
+            `Migrator` ổn định vì module dùng, `builtin`/`module_catalog`/`user_flags` vốn `pub(crate)` (xem `DECISIONS.md`)
+      - [ ] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
+            `MigrationReport`, `UpgradeRun`, `DatabaseRegistry` phần vận hành…) và `migration::MigrationLock`
+            (`Placements` nhận nó): sang `autoxide_kernel::host` (binary qua `autoxide_host`) hay `unstable`; module
+            không dùng
 
 ### G2 — Không để thư viện níu chân
 
@@ -382,14 +388,17 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
   - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
         bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
+    - Hướng dẫn đã nêu con số ~30 phút debug / 4 lõi và cách giữ cache (57bb8e3d); còn: đo lại trên máy rảnh cho G9, thử
+      bản release và `sccache`
   - [x] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt, — #593
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`
   - [x] UT-9: tài liệu rate limit khớp hành vi (120/phút/key, thông báo nói key, key đã thu hồi ra 401); bỏ ID quyết định
         nội bộ khỏi dữ liệu công khai của `promotions`; sửa `sandbox.md` (số hoá đơn) và README của SDK (import,
         header tenant) — `api-keys.md`, `errors.md`, README SDK TypeScript; `sandbox.md` và `promotions` đã đúng từ trước
-    - [ ] Test e2e: key đã thu hồi trả 401 khi địa chỉ chưa chạm giới hạn (giới hạn theo địa chỉ chạy trước xác thực,
-          nên địa chỉ đã vượt nhận 429); ví dụ `fetch` gắn `Autoxide-Tenant` trong README SDK chưa qua `tsc`
+    - [x] Test e2e: key đã thu hồi trả 401 khi địa chỉ chưa chạm giới hạn (giới hạn theo địa chỉ chạy trước xác thực,
+          nên địa chỉ đã vượt nhận 429); ví dụ `fetch` gắn `Autoxide-Tenant` trong README SDK chưa qua `tsc` — 57bb8e3d
+          (`e2e/revoked_key.rs`, `sdk/typescript/examples/tenant-header.ts`)
 - [ ] Mô hình mối đe doạ của core (`docs/THREAT_MODEL.md`, EN + VI) làm đầu vào cho đợt kiểm thử bên ngoài; mã hoá ở mức
       trường cho dữ liệu cá nhân nhạy cảm (khoá quản lý được, xoay khoá); nhật ký kiểm toán khó sửa lén (chuỗi băm hay tương
       đương)
@@ -537,9 +546,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         trong `.cargo/config.toml`, chữa cả `LIMIT ?`; ghi tài liệu cho người build binary riêng) hoặc vá sqlx + báo lỗi
         lên sqlx; test chạy lại cùng câu với tham số khác nhau. Không chạm bảo mật. Bác: guard SQL của khách (#624), đọc lại
         settings; chuỗi xác thực chỉ ~7%, middleware `from_fn` ~0,2 ms
-  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: ô tìm của module trên bảng lớn (`support` tickets, `forms`
-        submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`; chữ phổ biến tốn thêm ~1 ms cho câu
-        lấy mẫu chọn đường (`search/text_index.rs`) — đo lại trên dữ liệu thật
+  - [x] Đo ô tìm của module (`support` tickets, `LIKE` vs `SearchIndex`): **không chuyển sang `SearchIndex`** — phá hợp
+        đồng (phạm vi "của mình" thành "đúng nút" lộ phiếu, thứ tự theo hạng, bộ lọc không phải phép bằng, chỉ mục cập nhật
+        sau commit), cỡ vài nghìn dòng quét hết chỉ 1,6–2,1 ms (`docs/BENCHMARKS.md`, 9fb7538b)
+  - [ ] Khi khách thật vượt ~50k dòng một bảng: kernel mở `TextIndex` cho cột `fold` trên chính bảng của module (trigram
+        Postgres / FTS5 SQLite), ô tìm module dùng nó — không phải `SearchIndex`
+  - [ ] SQLite 50k dòng một khách: ô tìm phiếu tốn 19–37 ms mọi câu, chữ phổ biến (37 ms) chậm hơn quét hết (19 ms) —
+        xem `EXPLAIN QUERY PLAN` của `page` + `contains_verbatim`, sửa nếu có chỗ rẻ (bài đo `bench_search.rs` có sẵn)
   - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
         nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
         từ chối (413, 404, `%00`) giờ cũng trừ vào giới hạn API key (chặt hơn trước, vô hại)
