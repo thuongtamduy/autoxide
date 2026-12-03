@@ -24,7 +24,10 @@ Khác thiết kế (đã ghi `docs/DECISIONS.md`):
   `v1`. Job niêm phong chỉ cần khi có audit ghi đồng bộ của `reveal` (đi cùng mã hoá theo trường).
 - `KeyProvider` của module bộ nối chưa cắm được: kernel luôn dùng `LocalKeyProvider`. Không có bộ nối KMS nào trước 1.0.
 
-Còn lại (theo thứ tự): neo ra ngoài (PR 5); mã hoá theo trường (PR 1 phần `Sensitive`/codec, PR 2 phần rekey/finalize, PR 3
+Neo ra ngoài (PR 5) đã làm: `AuditAnchor` + `Checkpoint`, job `audit.anchor`, nơi lưu thư mục; lệnh `autoxide audit
+verify --anchors` của §3.3 thành task `autoxide task audit.verify_anchors` (không thêm lệnh CLI riêng cho một module).
+
+Còn lại (theo thứ tự): mã hoá theo trường (PR 1 phần `Sensitive`/codec, PR 2 phần rekey/finalize, PR 3
 module) — cần bước egress §14.1 cho `reveal` và chạm `crates/kernel/src/data/db/`; retention key; tài liệu `KeyProvider`.
 
 Văn bản pháp luật nêu dưới đây cần đối chiếu văn bản gốc / người có chuyên môn pháp lý.
