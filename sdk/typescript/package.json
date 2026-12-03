@@ -1,9 +1,18 @@
 {
   "name": "@autoxide/sdk",
   "version": "0.21.0",
-  "private": true,
   "description": "Typed TypeScript client for the Autoxide HTTP API, generated from docs/openapi.json.",
   "license": "MIT OR Apache-2.0",
+  "keywords": ["autoxide", "api", "client", "sdk", "openapi"],
+  "homepage": "https://github.com/thuongtamduy/autoxide/tree/main/sdk/typescript",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/thuongtamduy/autoxide.git",
+    "directory": "sdk/typescript"
+  },
+  "bugs": {
+    "url": "https://github.com/thuongtamduy/autoxide/issues"
+  },
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -14,5 +23,9 @@
   },
   "devDependencies": {
     "typescript": "7.0.2"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

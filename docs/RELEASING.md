@@ -136,7 +136,7 @@ và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú từ `CHA
    `0.x` thì chỉ báo cáo, không chặn; từ `1.0` có phá vỡ ở bản không tăng major thì không
    phát hành.
 5. Commit `release: vX.Y.Z`, chạy gate (`./gate.sh`, cả SQLite lẫn Postgres) trên bản này. `cargo xtask publish-check`
-   (các crate vẫn đóng gói và build được như trên crates.io, xem "Đăng lên crates.io") không cần chạy tay: job
+   (các crate vẫn đóng gói và build được như trên crates.io, xem "Đăng gói") không cần chạy tay: job
    "crates.io packaging (publish-check)" của CI chạy nó trên PR phát hành, song song với các job khác
    (~1,5 giờ). **Chờ job này xanh rồi mới merge PR phát hành**: auto-release.yml chỉ xem CI
    của push vào `main`, không xem job này. Đỏ thì sửa trước khi merge. Muốn thử trước trên một nhánh: Actions → CI → Run
@@ -283,65 +283,105 @@ kèm dòng đầu `Includes every change of X.0.0-rc.1 to X.0.0-rc.N, listed bel
 Khi ra `1.0.0`, chủ dự án thêm check **"Rust API compatibility (cargo-semver-checks)"** vào danh sách check bắt buộc
 (mục "Kiểm hợp đồng Rust").
 
-## Đăng lên crates.io (chưa bật — chờ chủ dự án)
+## Đăng gói (npm, PyPI, crates.io)
 
-Mọi crate trừ `xtask` và module mẫu `notes` đã **sẵn sàng** cho crates.io nhưng **chưa đăng**
-: đăng là việc không hoàn tác được (một phiên bản đã đăng chỉ "yank" được, tên crate
-giữ vĩnh viễn) và cần tài khoản của chủ dự án. Agent không tự đăng, không đổi `publish = false`.
+Workflow `Release` đăng gói sau job `publish` (trang Release đã có), chỉ khi chạy trên tag `vX.Y.Z` — tức chỉ khi phát
+hành thật. Ba job độc lập, chạy song song:
 
-Giữ cho sẵn sàng (đã chạy mỗi lần gate và mỗi lần phát hành):
+| Job         | Gói                                                 | GitHub environment | Cách đăng nhập                                                    |
+| ----------- | --------------------------------------------------- | ------------------ | ----------------------------------------------------------------- |
+| `npm`       | `@autoxide/sdk` (đúng tarball đính kèm Release)     | `npm`              | Trusted Publishing; dự phòng secret `NPM_TOKEN`                   |
+| `pypi`      | `autoxide-sdk` (wheel + sdist)                      | `pypi`             | Trusted Publishing (`pypa/gh-action-pypi-publish`)                |
+| `crates-io` | 44 crate: mọi crate trừ `xtask` và module mẫu `notes` | `crates-io`        | Trusted Publishing (`rust-lang/crates-io-auth-action`); dự phòng secret `CARGO_REGISTRY_TOKEN` |
 
-- `cargo xtask check` — luật `publish-ready`: metadata đủ, phụ thuộc nội bộ ghim `version = "=X.Y.Z"`.
-- `cargo xtask publish-check` (lúc phát hành, bước 5 — job CI "crates.io packaging (publish-check)" trên PR phát hành;
-  lâu như một lần build sạch, ghi vào `target/publish-check`) —
-  `cargo package` cho từng crate rồi build từ gói đã đóng, với phiên bản thư viện mới nhất hợp lệ: đúng thứ người
-  dùng crates.io nhận. Đỏ thì sửa trước khi phát hành.
+- **Trusted Publishing** (OIDC): nơi nhận gói tin danh tính của đúng repo + workflow + environment này và cấp token
+  ngắn hạn cho một lần chạy — không có secret lâu dài nào. Mỗi job chỉ có `id-token: write` và `contents: read`.
+- **Secret dự phòng** chỉ dùng khi đã đặt (đặt trong environment, không ở mức repo). Đặt thì job dùng token thay OIDC.
+  Cần cho lần đăng đầu ở npm và crates.io: hai nơi này chỉ gắn Trusted Publishing cho gói **đã có**. PyPI không cần:
+  có "pending publisher" cho dự án chưa tồn tại.
+- **Chạy lại an toàn**: phiên bản đã có trên npm / PyPI / crates.io thì bỏ qua. Một job đỏ thì sửa rồi chạy lại riêng
+  job đó (Actions → lần chạy Release của tag → Re-run failed jobs); không phát hành lại.
+- **Bản thử** (`X.Y.Z-rc.N`): npm gắn dist-tag `next` (không thành `latest`); PyPI và crates.io tự coi là
+  pre-release (`pip install` / `cargo add` không chọn nếu không xin). **Bản vá dòng cũ**: npm dist-tag `release-X.Y`.
+- **crates.io**: `cargo publish --workspace --no-verify` tự xếp thứ tự theo phụ thuộc (`autoxide-macros` →
+  `autoxide-kernel` → `autoxide-testkit` / `autoxide-host` → module → `autoxide`; `autoxide-cli` độc lập) và chờ từng
+  crate lên index trước crate dùng nó. `--no-verify` vì build thử từ gói đã đóng là job "crates.io packaging
+  (publish-check)" của CI trên PR phát hành (bước 5: chờ nó xanh rồi mới merge). crates.io giới hạn số crate **mới**
+  mỗi tài khoản (một đợt vài crate rồi chậm lại): job gặp HTTP 429 thì chờ 10 phút rồi đăng tiếp phần còn lại, tới
+  gần trần 6 giờ của GitHub; vẫn chưa xong thì chạy lại job sau. Nên xin nâng giới hạn trước lần đầu (bên dưới).
+- Đăng là việc **không hoàn tác được**: một phiên bản đã đăng chỉ "yank" (crates.io), "deprecate" (npm) hay "yank"
+  (PyPI) được, không xoá được để đăng lại cùng số; tên gói giữ vĩnh viễn.
 
-Khi chủ dự án bảo đăng, lần đầu (làm tay, một lần):
+Giữ cho crate sẵn sàng (đã chạy mỗi lần gate và mỗi lần phát hành):
 
-1. Chủ dự án tạo tài khoản crates.io (đăng nhập bằng GitHub), xác nhận email, tạo một API token có quyền
-   `publish-new` và `publish-update` (https://crates.io/settings/tokens). Token là secret: không vào git, không dán
-   vào trò chuyện.
-2. Kiểm lại tên còn trống: 36 tên `autoxide`, `autoxide-kernel`, `autoxide-testkit`, `autoxide-<module>` (ngày
-   2026-11-21 đều trống), cùng `autoxide-macros` và `autoxide-host` (thêm sau). Tên đã bị người khác lấy thì dừng lại hỏi chủ dự án.
-3. Đổi `publish = false` ở `[workspace.package]` của `Cargo.toml` gốc thành `publish = true` (`xtask` tự khai `publish = false`;
-   module mẫu `notes` luôn bị loại bằng `--exclude autoxide-notes`), commit.
-4. Trên đúng commit của tag phát hành, gate xanh: `cargo publish --workspace --exclude xtask --exclude
-   autoxide-notes --dry-run`, rồi bỏ `--dry-run`. Cargo tự xếp thứ tự theo phụ thuộc: `autoxide-kernel` →
-   `autoxide-testkit` / `autoxide-host` → các module (module nền trước module dùng nó) → `autoxide`. crates.io giới hạn số crate MỚI
-   mỗi tài khoản (một đợt vài crate, sau đó chậm lại): lệnh dừng giữa chừng vì giới hạn thì chờ rồi chạy lại — crate
-   đã đăng được bỏ qua; có thể xin nâng giới hạn qua help@crates.io trước.
-5. Với từng crate, trên crates.io: Settings → Trusted Publishing → thêm repo GitHub này, workflow `release.yml`
-   (Trusted Publishing chỉ cấu hình được sau khi crate đã có, nên lần đầu phải dùng token). Xong thì thu hồi token.
+- `cargo xtask check` — luật `publish-ready`: metadata đủ, phụ thuộc nội bộ ghim `version = "=X.Y.Z"`, crate không
+  đăng tự khai `publish = false`.
+- `cargo xtask publish-check` — `cargo package` cho từng crate rồi build từ gói đã đóng, với phiên bản thư viện mới
+  nhất hợp lệ: đúng thứ người dùng crates.io nhận. Đỏ thì sửa trước khi phát hành.
+- Dependency dev chỉ dùng trong test mà tạo vòng (kernel ↔ testkit) khai chỉ `path`, không `version`: cargo bỏ nó khi
+  đóng gói, nên đăng được theo thứ tự.
 
-Từ lần sau (tự động, không secret lâu dài): thêm vào `release.yml` một job `crates` chạy sau `publish`, quyền
-`id-token: write`, dùng action `rust-lang/crates-io-auth-action` lấy token ngắn hạn qua OIDC rồi chạy
-`cargo publish --workspace --exclude xtask --exclude autoxide-notes`. Job này CHƯA có trong workflow: thêm nó cùng
-lúc với bước 3, ghim action theo SHA như mọi action khác. Cách cấu hình Trusted Publishing
-và tên action nên đối chiếu lại tài liệu crates.io lúc làm (https://crates.io/docs/trusted-publishing).
+### Việc chủ dự án làm một lần (trước bản phát hành đầu tiên có đăng gói)
 
-Sau khi đăng: sửa `docs/guides/writing-a-module.md` (+ bản `.vi.md`) và `examples/external-module/Cargo.toml` để
-hướng dẫn phụ thuộc bằng phiên bản crates.io thay cho git tag.
+Không ai dán token vào trò chuyện hay commit vào repo. Giá trị phải điền **đúng từng chữ**:
+
+| Ô                         | Giá trị       |
+| ------------------------- | ------------- |
+| Owner / Organization      | `thuongtamduy` |
+| Repository                | `autoxide`    |
+| Workflow                  | `release.yml` |
+| Environment (PyPI)        | `pypi`        |
+| Environment (npm)         | `npm`         |
+| Environment (crates.io)   | `crates-io`   |
+
+1. **GitHub — tạo 3 environment**: repo → Settings → Environments → New environment, lần lượt `pypi`, `npm`,
+   `crates-io`. Với mỗi cái, ở "Deployment branches and tags" chọn "Selected branches and tags" → Add rule → kiểu
+   **Tag**, mẫu `v*` (chỉ tag phát hành mới đăng được gói). Tuỳ chọn: "Required reviewers" (chính mình) nếu muốn bấm
+   duyệt mỗi lần đăng — khi đó job chờ tới khi bấm.
+2. **PyPI — pending publisher** (https://pypi.org/manage/account/publishing/): bật 2FA cho tài khoản nếu chưa bật,
+   rồi ở "Add a new pending publisher" chọn GitHub, điền PyPI Project Name `autoxide-sdk`, Owner `thuongtamduy`,
+   Repository name `autoxide`, Workflow name `release.yml`, Environment name `pypi`. Không cần token PyPI.
+3. **npm**:
+   1. Tạo organization tên `autoxide` (gói `@autoxide/sdk` cần scope `@autoxide`): https://www.npmjs.com/org/create,
+      gói miễn phí (Unlimited public packages). Bật 2FA cho tài khoản.
+   2. Lần đầu (gói chưa có nên chưa gắn Trusted Publishing được): Avatar → Access Tokens → Generate New Token →
+      **Granular Access Token**: Packages and scopes = Read and write, chọn scope `@autoxide`; Organizations: không
+      cần; bật "Bypass two-factor authentication" (để workflow đăng không cần mã 2FA); thời hạn ngắn (7 ngày). Chép
+      token vào GitHub: Settings → Environments → `npm` → Environment secrets → Add secret, tên `NPM_TOKEN`.
+   3. Sau khi bản đầu đã lên npm: trang gói `@autoxide/sdk` → Settings → Trusted Publisher → GitHub Actions, điền
+      Organization or user `thuongtamduy`, Repository `autoxide`, Workflow filename `release.yml`, Environment name
+      `npm`. Rồi ở "Publishing access" chọn "Require two-factor authentication and disallow tokens". Xoá secret
+      `NPM_TOKEN` trên GitHub và thu hồi token trên npm.
+4. **crates.io**:
+   1. Xin nâng giới hạn crate mới trước lần đầu (44 crate mới): email help@crates.io, nêu tên tài khoản, repo và số
+      crate. Không xin thì job vẫn chạy (chờ rồi thử lại), có thể phải chạy lại job vài lần.
+   2. Lần đầu: https://crates.io/settings/tokens → New Token, scope `publish-new` và `publish-update`, thời hạn ngắn
+      (7 ngày), crate pattern để trống hay `autoxide*`. Chép vào GitHub: Settings → Environments → `crates-io` →
+      Environment secrets → Add secret, tên `CARGO_REGISTRY_TOKEN`.
+   3. Sau khi bản đầu đã lên: với **từng** crate trong 44 crate (trang crate → Settings → Trusted Publishing → Add):
+      Repository owner `thuongtamduy`, Repository name `autoxide`, Workflow filename `release.yml`, Environment
+      `crates-io`. Tuỳ chọn: bật "Require trusted publishing" (cấm đăng bằng token). Rồi xoá secret
+      `CARGO_REGISTRY_TOKEN` trên GitHub và thu hồi token trên crates.io. Crate mới thêm sau này (module mới) lại cần
+      token cho lần đầu của nó.
+
+Sau bản đầu tiên đã đăng: sửa hướng dẫn cài (`README*`, `docs/GETTING-STARTED*`, `docs/guides/writing-a-module*`,
+`upgrading-modules*`, README của `sdk/typescript` và `sdk/python`, README / AGENTS của `examples/external-module`) từ
+URL file / git tag sang `npm install @autoxide/sdk`, `pip install autoxide-sdk`, `cargo install autoxide-cli`, và
+`examples/external-module/Cargo.toml` phụ thuộc core bằng phiên bản crates.io.
 
 ### Lệnh `cargo autoxide` (`autoxide-cli`)
 
-`autoxide-cli` (`crates/cli`) không phụ thuộc crate nào của core, nên **đăng được riêng và trước** cả bộ — người dùng có
-`cargo install autoxide-cli` ngay cả khi core chưa lên crates.io. Hôm nay người dùng cài bằng git tag
-(`cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`), không cần làm gì thêm
-lúc phát hành: CLI và core cùng phiên bản, repo nó sinh ra phụ thuộc core bằng tag `v<phiên bản của CLI>`, khuôn nhúng
-(`crates/cli/src/template.bundle`) được `cargo xtask check` giữ khớp `examples/external-module`.
+`autoxide-cli` (`crates/cli`) không phụ thuộc crate nào của core, nên đăng nhanh và độc lập trong cùng job `crates-io`.
+Tới khi bản đầu lên crates.io, người dùng cài bằng git tag
+(`cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`): CLI và core cùng phiên
+bản, repo nó sinh ra phụ thuộc core bằng tag `v<phiên bản của CLI>`, khuôn nhúng (`crates/cli/src/template.bundle`)
+được `cargo xtask check` giữ khớp `examples/external-module`.
 
-Kiểm đóng gói riêng nó (nhanh, không build lại core): `cargo package -p autoxide-cli --allow-dirty` sau khi tạm đổi
-`publish = false` → `true` như `publish-check` làm (hay chạy `cargo xtask publish-check`, gồm cả nó).
+Kiểm đóng gói riêng nó (nhanh, không build lại core): `cargo publish -p autoxide-cli --dry-run --allow-dirty`.
 
-Khi chủ dự án bảo đăng (bước 1–2 ở trên, thêm tên `autoxide-cli` vào danh sách kiểm tên còn trống):
+Khi core đã lên crates.io: thêm vào `crates/cli/src/scaffold.rs` một `CoreSource` theo phiên bản crates.io
+(`autoxide = "=X.Y.Z"`) và làm nó mặc định của `cargo autoxide new` thay git tag.
 
-1. Trên commit của tag phát hành: `cargo publish -p autoxide-cli --dry-run`, rồi bỏ `--dry-run` (cần `publish = true`
-   cho riêng crate này: `publish = true` trong `crates/cli/Cargo.toml` thay `publish.workspace = true`, commit).
-2. Sửa hướng dẫn cài (`README*`, `docs/GETTING-STARTED*`, `docs/guides/writing-a-module*`, `upgrading-modules*`,
-   README / AGENTS của `examples/external-module`) thành `cargo install autoxide-cli --version X.Y.Z`.
-3. Khi core cũng đã lên crates.io: thêm vào `crates/cli/src/scaffold.rs` một `CoreSource` theo phiên bản crates.io
-   (`autoxide = "=X.Y.Z"`) và làm nó mặc định của `cargo autoxide new` thay git tag.
 ## Image cho một tag đã phát hành
 
 Tag đã đẩy mà chưa có image trên ghcr.io (Release bị bỏ qua lúc repo riêng tư, hay chạy lại thì gate đỏ vì

@@ -1,7 +1,8 @@
 # Phát hành khi đẩy tag `vX.Y.Z` hay khi auto-release.yml gọi trên tag: kiểm tag khớp phiên bản trong Cargo.toml, chạy
 # lại gate (chia nhiều máy, dùng chung gate.yml với ci.yml), build image Docker cho `linux/amd64` và `linux/arm64` trên máy build gốc của GitHub
 # (không giả lập), đăng lên GitHub Container Registry bằng `GITHUB_TOKEN`, đính kèm chứng thực
-# nguồn gốc build và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú lấy từ CHANGELOG.md.
+# nguồn gốc build và SBOM đã ký, rồi tạo bản phát hành GitHub với ghi chú lấy từ CHANGELOG.md; sau đó đăng SDK lên
+# npm / PyPI và các crate lên crates.io (job `npm`, `pypi`, `crates-io`; docs/RELEASING.md mục "Đăng gói").
 # Ký không cần khoá giữ tay: image và mọi file đính kèm (binary Linux, gói SDK, SBOM) có
 # chứng thực nguồn gốc build (SLSA) ký bằng Sigstore qua OIDC của GitHub Actions; image còn có chữ ký cosign, file
 # có `SHA256SUMS` ký bằng cosign. Cách kiểm: docs/VERIFYING.md. Bản thử `X.Y.Z-rc.N` là pre-release:
@@ -416,13 +417,28 @@ jobs:
           cp ../../LICENSE-MIT ../../LICENSE-APACHE .
           npm pack
           mv autoxide-sdk-*.tgz ../../dist/
-      # Wheel của SDK Python đính kèm bản phát hành (`pip install <URL của file>`); chưa đăng lên PyPI.
-      - name: Build the Python SDK wheel
+      # SDK Python: wheel + sdist vào `python-dist/` (job `pypi` đăng đúng hai file này); wheel còn đính kèm bản phát
+      # hành (`pip install <URL của file>`). sdist không vào `dist/`: tên `*.tar.gz` của nó lẫn với archive binary.
+      - name: Build the Python SDK
         working-directory: sdk/python
         run: |
           pipx install uv==0.11.32
           cp ../../LICENSE-MIT ../../LICENSE-APACHE .
-          uv build --wheel --out-dir ../../dist
+          uv build --out-dir ../../python-dist
+          cp ../../python-dist/*.whl ../../dist/
+      # Đúng byte đã đính kèm và chứng thực ở đây sang các job đăng npm / PyPI: không đóng gói lại.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: dist/autoxide-sdk-*.tgz
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-package
+          path: python-dist/*
+          if-no-files-found: error
+          retention-days: 7
       # Mọi file đính kèm: một `SHA256SUMS` ký bằng cosign (bundle Sigstore), và chứng thực nguồn gốc build (SLSA) cho
       # từng file, lưu ở GitHub: `gh attestation verify <file> --repo <owner>/autoxide`.
       - name: Checksums of the release files
@@ -503,6 +519,141 @@ jobs:
             gh release create "$TAG" --title "Autoxide $TAG" --notes-file ../notes.md --verify-tag "${flags[@]}" \
               "${files[@]}"
           fi
+
+  # Đăng gói lên npm, PyPI, crates.io (chủ dự án chốt 03/12; docs/RELEASING.md mục "Đăng gói"). Chạy sau `publish`
+  # (trang Release đã có), chỉ trên tag `v*` — `verify` đã kiểm tag khớp `version`. Ba job độc lập, mỗi job một GitHub
+  # environment (bảo vệ cấu hình ở Settings → Environments) và chỉ `id-token: write` cho Trusted Publishing (OIDC, không
+  # secret lâu dài). Secret dự phòng `NPM_TOKEN` / `CARGO_REGISTRY_TOKEN` (trong environment, cho lần đăng đầu khi gói
+  # chưa có để gắn Trusted Publishing) chỉ dùng khi đã đặt. Chạy lại an toàn: phiên bản đã đăng thì bỏ qua.
+  # Bản thử (`-rc.N`) đăng là pre-release: npm dist-tag `next`, PyPI/crates.io tự coi là pre-release.
+  npm:
+    needs: [verify, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: npm
+    permissions:
+      contents: read
+      # Trusted Publishing và chứng thực nguồn gốc (`--provenance`).
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: package
+      # Trusted Publishing cần npm ≥ 11.5.1 (Node 26 kèm npm 11.20).
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "26.13.1"
+          registry-url: "https://registry.npmjs.org"
+          package-manager-cache: false
+      - name: Publish @autoxide/sdk
+        env:
+          # Trống thì npm dùng OIDC (Trusted Publishing); đặt thì dùng token (lần đăng đầu).
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+          LATEST: ${{ needs.verify.outputs.latest }}
+        run: |
+          version="${TAG#v}"
+          tarball="package/autoxide-sdk-$version.tgz"
+          test -f "$tarball" || { echo "::error::$tarball not found (version of sdk/typescript/package.json?)"; exit 1; }
+          npm --version
+          if [ "$(npm view "@autoxide/sdk@$version" version 2>/dev/null)" = "$version" ]; then
+            echo "@autoxide/sdk@$version is already on npm: nothing to do."
+            exit 0
+          fi
+          # dist-tag: bản thử `next`; bản vá dòng cũ `release-X.Y` (không giành `latest` của dòng mới).
+          if [ "$PRERELEASE" = true ]; then dist_tag=next
+          elif [ "$LATEST" = true ]; then dist_tag=latest
+          else minor="${version%.*}"; dist_tag="release-$minor"; fi
+          npm publish "$tarball" --access public --provenance --tag "$dist_tag"
+
+  pypi:
+    needs: [verify, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: pypi
+    permissions:
+      contents: read
+      # Trusted Publishing (PyPI cấp token ngắn hạn qua OIDC) và chứng thực PEP 740.
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-package
+          path: python-dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: python-dist/
+          skip-existing: true
+
+  crates-io:
+    needs: [verify, publish]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-24.04
+    # Lần đầu ~45 crate mới chạm giới hạn crate mới của crates.io: job chờ rồi thử lại, tới gần trần 6 giờ của GitHub.
+    timeout-minutes: 350
+    environment: crates-io
+    permissions:
+      contents: read
+      # Trusted Publishing (`rust-lang/crates-io-auth-action`).
+      id-token: write
+    env:
+      HAS_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # Không có secret thì lấy token ngắn hạn qua OIDC (crate phải đã gắn Trusted Publishing); action tự thu hồi
+      # token khi job xong.
+      - id: auth
+        if: ${{ env.HAS_TOKEN != 'true' }}
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+      # `cargo publish --workspace` tự xếp thứ tự theo phụ thuộc (macros → kernel → testkit/host → module → autoxide)
+      # và chờ từng crate lên index trước crate dùng nó. `--no-verify`: build thử từ gói đã đóng là job "crates.io
+      # packaging (publish-check)" của CI trên PR phát hành (phải xanh trước khi merge), không build lại ~45 crate ở đây. Crate đã có phiên bản này trên crates.io (lần chạy trước dừng
+      # giữa chừng) được loại ra. Bị giới hạn tốc độ (HTTP 429, crate mới) thì chờ 10 phút rồi chạy lại phần còn lại.
+      - name: Publish the crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN || steps.auth.outputs.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -o pipefail
+          version="${TAG#v}"
+          mapfile -t crates < <(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.publish != []) | .name' | sort)
+          echo "Crates to publish: ${crates[*]}"
+          published() {
+            # Sparse index của crates.io: tên ≥ 4 ký tự nằm ở `<2 ký tự đầu>/<2 ký tự kế>/<tên>`.
+            curl -fsS --retry 3 "https://index.crates.io/${1:0:2}/${1:2:2}/$1" 2>/dev/null \
+              | jq -e --arg v "$version" 'select(.vers == $v)' >/dev/null
+          }
+          for attempt in $(seq 1 40); do
+            excludes=(--exclude xtask --exclude autoxide-notes)
+            remaining=0
+            for crate in "${crates[@]}"; do
+              if published "$crate"; then excludes+=(--exclude "$crate"); else remaining=$((remaining + 1)); fi
+            done
+            if [ "$remaining" -eq 0 ]; then
+              echo "Every crate is on crates.io at $version."
+              exit 0
+            fi
+            echo "Attempt $attempt: $remaining crate(s) left."
+            if cargo publish --workspace --no-verify "${excludes[@]}" 2>&1 | tee publish.log; then
+              exit 0
+            fi
+            if ! grep -qiE '429|too many requests|rate limit' publish.log; then
+              echo "::error::cargo publish failed (not a rate limit): see the log above."
+              exit 1
+            fi
+            echo "Rate limited by crates.io: waiting 10 minutes."
+            sleep 600
+          done
+          echo "::error::Still rate limited after 40 attempts: run this job again later (published crates are skipped)."
+          exit 1
 
   # Bảng chỉ số của bản phát hành (71-G9, docs/RELEASING.md): đo sau khi bản đã đăng. Chỉ ghi vào trang tóm tắt và ghi
   # chú bản phát hành (cần `contents: write` đúng cho việc đó), không làm đỏ Release.
