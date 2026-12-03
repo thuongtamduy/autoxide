@@ -21,7 +21,7 @@ pub(crate) async fn grant_admin(
             )
         })?;
     let root = root_of(tenant.id()).as_uuid();
-    let conditions = super::members::unit_conditions(transaction, user_id, root).await?;
+    let conditions = crate::role::conditions::unit_conditions(transaction, user_id, root).await?;
     transaction
         .insert(UserRoleRow {
             id: Uuid::now_v7(),

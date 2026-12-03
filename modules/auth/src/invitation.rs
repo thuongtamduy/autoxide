@@ -528,7 +528,7 @@ impl Invitations {
         let refused = || invalid().with_reason("inviter_not_allowed");
         // Tự mời mình mà đang có membership có điều kiện (bước 54 P5): như tự cấp role — đường vòng qua điều kiện.
         if accepter == Some(inviter)
-            && crate::role::holds_conditions(&tenant.db().read(), inviter).await?
+            && crate::role::conditions::holds_conditions(&tenant.db().read(), inviter).await?
         {
             return Err(refused());
         }

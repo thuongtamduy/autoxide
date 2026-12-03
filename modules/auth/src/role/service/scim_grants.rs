@@ -225,7 +225,7 @@ impl RoleService {
         for (org_id, role_id) in &add {
             let membership = Uuid::now_v7();
             let conditions =
-                super::members::unit_conditions(&transaction, user_id, *org_id).await?;
+                crate::role::conditions::unit_conditions(&transaction, user_id, *org_id).await?;
             transaction
                 .insert(UserRoleRow {
                     id: membership,

@@ -10,6 +10,11 @@
 use std::net::IpAddr;
 
 use autoxide_kernel::config::IpRange;
+use autoxide_kernel::db::{Handle, InTenant, Queries as _};
+use autoxide_kernel::error::Error;
+use uuid::Uuid;
+
+use super::entity::UserRoleRow;
 use autoxide_kernel::error::FieldError;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::{TimeOfDay, TimeZone, Timestamp};
@@ -206,6 +211,68 @@ impl Conditions {
         }
         true
     }
+}
+
+/// Lỗi khi người đang có membership có điều kiện tự cấp role hay tự đổi điều kiện của mình.
+pub(crate) fn own_conditions() -> Error {
+    Error::forbidden(
+        "auth.own_conditions",
+        "Your memberships have conditions (IP ranges, working hours), so you cannot give yourself roles \
+         or change those conditions. Ask another administrator.",
+    )
+}
+
+/// Người dùng `user_id` giữ ít nhất một membership có điều kiện.
+pub(crate) async fn holds_conditions<H: Handle<Access = InTenant>>(
+    connection: &H,
+    user_id: Uuid,
+) -> Result<bool, Error> {
+    connection
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::CONDITIONS.is_not_null())
+        .exists()
+        .await
+}
+
+/// Điều kiện (cột `conditions`) đang áp cho membership của người dùng `user_id` ở nút `org_id`: mọi dòng ở một
+/// nút mang cùng điều kiện, nên role thêm vào nút đó (lời mời, SCIM, `PUT /users/{id}/roles`) nhận đúng điều kiện
+/// ấy — thêm role không âm thầm bỏ điều kiện của nút.
+pub(crate) async fn unit_conditions<H: Handle<Access = InTenant>>(
+    connection: &H,
+    user_id: Uuid,
+    org_id: Uuid,
+) -> Result<Option<String>, Error> {
+    let row = connection
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::ORG_ID.eq(Some(org_id)))
+        .filter(UserRoleRow::CONDITIONS.is_not_null())
+        .one()
+        .await?;
+    Ok(row.and_then(|row| row.conditions))
+}
+
+/// Lần gán `wanted` (nút → role, kèm điều kiện đã lưu `conditions_of` theo cùng thứ tự) cho CHÍNH người đang giữ
+/// `held` có nới điều kiện của họ không. Người đang giữ membership có điều kiện thì không tự cấp thêm role ở đâu cả
+/// (cấp ở nút khác không điều kiện là đường vòng) và không tự đổi điều kiện nào — kể cả thu hẹp: nhờ quản trị viên
+/// khác. Tự gỡ role vẫn được. `root`: nút gốc (dòng cũ có `org_id` NULL).
+pub(crate) fn self_loosens(
+    held: &[UserRoleRow],
+    wanted: &[(Uuid, std::collections::BTreeSet<Uuid>)],
+    conditions_of: &[Option<String>],
+    root: Uuid,
+) -> bool {
+    if !held.iter().any(|row| row.conditions.is_some()) {
+        return false;
+    }
+    wanted.iter().zip(conditions_of).any(|((org, roles), conditions)| {
+        let at_unit: Vec<&UserRoleRow> =
+            held.iter().filter(|row| row.org_id.unwrap_or(root) == *org).collect();
+        let gives = roles.iter().any(|role| !at_unit.iter().any(|row| row.role_id == *role));
+        let before = at_unit.first().and_then(|row| row.conditions.clone());
+        gives || (!at_unit.is_empty() && before != *conditions)
+    })
 }
 
 #[cfg(test)]

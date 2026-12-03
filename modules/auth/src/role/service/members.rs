@@ -1,7 +1,9 @@
 //! Gán role cho người dùng và membership theo nút; đếm người theo role và theo nút.
 
 use super::*;
-use crate::role::conditions::Conditions;
+use crate::role::conditions::{
+    Conditions, holds_conditions, own_conditions, self_loosens, unit_conditions,
+};
 
 impl RoleService {
     /// Các role của người dùng `user_id`, theo thứ tự tên.
@@ -458,23 +460,12 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
-        // Không ai tự nới điều kiện của chính mình (bước 54 P5). Người đang giữ membership có điều kiện thì không tự
-        // cấp thêm role ở đâu cả (cấp ở nút khác không điều kiện là đường vòng) và không tự đổi điều kiện nào — kể cả
-        // thu hẹp: nhờ quản trị viên khác. Tự gỡ role vẫn được.
-        if actor.user_id() == user_id && held.iter().any(|row| row.conditions.is_some()) {
-            let root = root_of(tenant.id()).as_uuid();
-            let changed = wanted.iter().zip(&conditions_of).any(|((org, roles), conditions)| {
-                let at_unit: Vec<&UserRoleRow> =
-                    held.iter().filter(|row| row.org_id.unwrap_or(root) == *org).collect();
-                let gives =
-                    roles.iter().any(|role| !at_unit.iter().any(|row| row.role_id == *role));
-                let before = at_unit.first().and_then(|row| row.conditions.clone());
-                gives || (!at_unit.is_empty() && before != *conditions)
-            });
-            if changed {
-                transaction.rollback().await?;
-                return Err(own_conditions());
-            }
+        // Không ai tự nới điều kiện của chính mình (bước 54 P5).
+        if actor.user_id() == user_id
+            && self_loosens(&held, &wanted, &conditions_of, root_of(tenant.id()).as_uuid())
+        {
+            transaction.rollback().await?;
+            return Err(own_conditions());
         }
         let admins_before = count_active_admins(&transaction).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
@@ -765,46 +756,6 @@ pub(super) fn memberships_json(memberships: &[Membership]) -> serde_json::Value 
     serde_json::Value::Object(map)
 }
 
-/// Lỗi khi người đang có membership có điều kiện tự cấp role hay tự đổi điều kiện của mình.
-pub(crate) fn own_conditions() -> Error {
-    Error::forbidden(
-        "auth.own_conditions",
-        "Your memberships have conditions (IP ranges, working hours), so you cannot give yourself roles \
-         or change those conditions. Ask another administrator.",
-    )
-}
-
-/// Người dùng `user_id` giữ ít nhất một membership có điều kiện.
-pub(crate) async fn holds_conditions<H: Handle<Access = InTenant>>(
-    connection: &H,
-    user_id: Uuid,
-) -> Result<bool, Error> {
-    connection
-        .find::<UserRoleRow>()
-        .filter(UserRoleRow::USER_ID.eq(user_id))
-        .filter(UserRoleRow::CONDITIONS.is_not_null())
-        .exists()
-        .await
-}
-
-/// Điều kiện (cột `conditions`) đang áp cho membership của người dùng `user_id` ở nút `org_id`: mọi dòng ở một
-/// nút mang cùng điều kiện, nên role thêm vào nút đó (lời mời, SCIM, `PUT /users/{id}/roles`) nhận đúng điều kiện
-/// ấy — thêm role không âm thầm bỏ điều kiện của nút.
-pub(crate) async fn unit_conditions<H: Handle<Access = InTenant>>(
-    connection: &H,
-    user_id: Uuid,
-    org_id: Uuid,
-) -> Result<Option<String>, Error> {
-    let row = connection
-        .find::<UserRoleRow>()
-        .filter(UserRoleRow::USER_ID.eq(user_id))
-        .filter(UserRoleRow::ORG_ID.eq(Some(org_id)))
-        .filter(UserRoleRow::CONDITIONS.is_not_null())
-        .one()
-        .await?;
-    Ok(row.and_then(|row| row.conditions))
-}
-
 /// Thêm các role `roles` ở nút `org_id` cho người dùng `user_id` (bỏ qua role đã có ở nút đó),
 /// trong `transaction` của bên gọi (chấp nhận lời mời).
 pub(crate) async fn add_roles(
@@ -840,30 +791,4 @@ pub(crate) async fn add_roles(
             .await?;
     }
     Ok(())
-}
-
-/// Role người dùng `user_id` giữ ở nút gốc của khách `tenant` (uỷ quyền theo cây khách hàng). Với `facts` (request
-/// đang xác thực): bỏ role mà điều kiện của membership (bước 54 P5) không thoả — không thì vào khách con là đường
-/// vòng qua điều kiện. `None` (liệt kê, không phải quyết định quyền): điều kiện coi như thoả.
-pub(crate) async fn root_roles(
-    tenant: &TenantContext,
-    user_id: Uuid,
-    facts: Option<&crate::role::conditions::RequestFacts>,
-) -> Result<Vec<Uuid>, Error> {
-    let root = root_of(tenant.id()).as_uuid();
-    Ok(tenant
-        .db()
-        .read()
-        .find::<UserRoleRow>()
-        .filter(UserRoleRow::USER_ID.eq(user_id))
-        .filter(UserRoleRow::ORG_ID.eq(Some(root)))
-        .all()
-        .await?
-        .into_iter()
-        .filter(|row| match (facts, Conditions::from_stored(row.conditions.as_deref())) {
-            (Some(facts), Some(conditions)) => conditions.hold(facts),
-            _ => true,
-        })
-        .map(|row| row.role_id)
-        .collect())
 }
