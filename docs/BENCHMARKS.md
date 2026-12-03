@@ -872,3 +872,39 @@ trang rảnh về hệ điều hành) thì thấy:
 Bộ đo nóng với `background_threads` không chậm hơn (chênh trong nhiễu; Postgres list 2 688 → 3 109 req/s). Phần còn lại
 ~85 MB ẩn danh: cây `serde_json::Value` của tài liệu theo module và schema tool MCP, cache trang SQLite, stack của thread —
 không có chỗ rẻ để bớt thêm.
+
+## Ô tìm của module: `LIKE` hay `SearchIndex` (G16) — 03/12/2026
+
+Câu hỏi: ô tìm `q` của danh sách trong `support` (phiếu), `forms` (bài gửi), `newsletter` (người đăng ký, danh sách chặn)
+còn `LIKE '%…%'` trên cột dạng `fold` — có nên chuyển sang `SearchIndex` (bảng `kernel_search_docs` + chỉ mục trigram)?
+
+Đo `support` (`GET /tickets?q=`, đúng hàm `TicketService::list`, trang 20, mới trước): bài
+`modules/support/src/tests/bench_search.rs` (`BENCH_ROWS=5000 cargo test -p autoxide-support --lib do_tim_phieu --
+--ignored --nocapture`, thêm `TEST_DATABASE_URL` cho Postgres). Tiêu đề 8 âm tiết lấy theo Zipf trên ~3 000 âm tiết
+tiếng Việt (như bài đo của kernel), một khách, bản debug, sau `ANALYZE`, có khởi động, trung vị 9 lần. Máy cloud 4 vCPU,
+PostgreSQL 16 cùng máy.
+
+| Chữ tìm | SQLite 5k | Postgres 5k | SQLite 50k | Postgres 50k |
+| --- | ---: | ---: | ---: | ---: |
+| 2 âm tiết phổ biến | 3,2 ms | 1,0 ms | 26,7 ms | 1,1 ms |
+| 1 âm tiết phổ biến | 4,5 ms | 1,0 ms | 36,7 ms | 0,8 ms |
+| âm tiết hạng 150 | 4,5 ms | 1,2 ms | 21,0 ms | 1,1 ms |
+| âm tiết hiếm (hạng 2 900) | 2,9 ms | 2,4 ms | 21,6 ms | 4,6 ms |
+| số phiếu (1 kết quả) | 2,1 ms | 2,3 ms | 22,4 ms | 18,9 ms |
+| không khớp gì (quét hết) | 1,6 ms | 2,1 ms | 18,6 ms | 16,1 ms |
+
+Kết luận: **không đổi** ô tìm nào sang `SearchIndex` lúc này.
+
+- Ở cỡ vài nghìn dòng mỗi khách, quét hết chỉ tốn 1,6–2,1 ms; riêng câu lấy mẫu chọn đường của `TextIndex::narrow` đã ~1
+  ms, và `SearchIndex` có thêm bảng lọc và bốn hạng (số đo của kernel trên 100k: chữ phổ biến ngắn 1,2–1,7 ms, chữ hiếm 2–4
+  ms). Không có chỗ để nhanh hơn.
+- `SearchIndex` không giữ đúng hợp đồng của các danh sách này: phạm vi "của mình" (`support.tickets.read` giới hạn theo
+  người được giao) bị hiểu thành "đúng nút" — rộng hơn, lộ phiếu; thứ tự theo hạng thay cho mới trước / `sort` của
+  `newsletter`; bộ lọc không phải phép bằng (chưa giao ai, `link`, khác `spam`, theo danh sách) không khai được; chỉ mục
+  cập nhật bằng job sau commit nên phiếu vừa tạo chưa tìm thấy ngay.
+- `forms` (lọc theo một form trước) và `newsletter` (cột email ngắn) cùng dạng câu — lọc khách, `LIKE` trên cột ngắn, keyset
+  theo id — nên ở cùng cỡ không lợi hơn; **chưa đo riêng** hai module này.
+- Còn mở: SQLite ở 50k dòng một khách tốn 19–37 ms mọi câu, chữ phổ biến còn chậm hơn quét hết (Postgres dừng sớm, ~1 ms)
+  — cần xem kế hoạch truy vấn của `page` + `contains_verbatim` trên SQLite. Khi một khách thật vượt cỡ đó, hướng hợp lý là
+  chỉ mục "chứa" (`TextIndex`) trên chính cột `fold` của module — cần kernel mở API cho bảng module (hiện `TextIndex` chỉ
+  dùng trong kernel) — chứ không phải `SearchIndex`.
