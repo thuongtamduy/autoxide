@@ -21,7 +21,7 @@ invoices, the ledger) compute taxes through `autoxide_tax::api::TaxEngine`.
 | `vat.zero` | 0% | exports |
 | `vat.exempt` | not subject | shown as "not subject to VAT", not as 0% |
 | `vat.farm_produce_trade` | 5%; **not declared** when sold to an `enterprise` from 2026-01-01 | raw farm products an enterprise or cooperative buys and resells, except wood and bamboo shoots (see below) |
-| `excise.beer` | special consumption tax by year — 65% in 2026, 70% in 2027, 75% in 2028, 80% in 2029, 85% in 2030, 90% from 2031 — then 10% VAT on the price including it | for the producer's or importer's sales, who pay this tax (Law 66/2025/QH15 Articles 4 and 8) |
+| `excise.beer` | special consumption tax — 65% from 2025-07-01 (Law 27/2008/QH12 as amended), then by year: 65% in 2026, 70% in 2027, 75% in 2028, 80% in 2029, 85% in 2030, 90% from 2031 — then 10% VAT on the price including it | for the producer's or importer's sales, who pay this tax (Law 66/2025/QH15 Articles 4 and 8) |
 
 **Raw farm products resold between enterprises** (pack `vn` version 6, legal basis updated in version 7; Law
 149/2025/QH15 and Decree 359/2025/ND-CP, in force 2026-01-01; reviewed by AI on 2026-12-03 against the original

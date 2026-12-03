@@ -16,6 +16,31 @@ async fn load_pack(app: &TestApp) {
     assert!(out.contains("restricted-goods rules"), "{out}");
 }
 
+/// Gói có căn cứ dài hơn cột `varchar(300)`: cả hai database trả cùng lỗi rõ, không ghi gì (trước đây Postgres báo
+/// `internal_error`, SQLite lặng lẽ lưu).
+#[tokio::test]
+async fn goi_co_chuoi_qua_dai_bi_tu_choi_tren_ca_hai_database() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let mut pack: Value =
+            serde_json::from_str(include_str!("../../data/vn/restrictions.json")).unwrap();
+        pack["rules"][0]["legal_basis"] = "ệ".repeat(301).into();
+        let path =
+            std::env::temp_dir().join(format!("autoxide-catalog-{}.json", uuid::Uuid::now_v7()));
+        std::fs::write(&path, pack.to_string()).unwrap();
+        let tasks = app.modules().tasks().unwrap();
+        let (_, task) = tasks.iter().find(|(name, _)| name == "catalog.load_restrictions").unwrap();
+        let arguments = [format!("path={}", path.display())];
+        let error = task.run(&task.parse(&arguments).unwrap()).await.unwrap_err();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(error.code(), "catalog.restriction_pack_too_long", "{}", error.message());
+        // Lỗi xảy ra trước khi ghi: gói đi kèm nạp sau vẫn chạy bình thường.
+        load_pack(&app).await;
+    })
+    .await
+    .unwrap();
+}
+
 async fn category(app: &TestApp, name: &str) -> String {
     let body = json!({"texts": {"vi": {"name": name}}});
     let (status, made) = call(app, "POST", "/categories", "boss", Some(body)).await;

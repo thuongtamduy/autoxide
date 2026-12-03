@@ -374,10 +374,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         điều khoản chuyển tiếp)
   - [ ] Luật sửa Luật PCTH thuốc lá (cấm bán trên nền tảng từ 01/7/2027) lên Công báo: nhập gói mới có số hiệu, ngoại
         lệ hợp đồng điện tử B2B (gói hiện chọn mức chặt theo báo chí)
-  - [ ] Quy tắc `compliance` `vn` bản 5: thêm NĐ 248 Đ8 (chính sách giá, sàn báo trước 20 ngày khi đổi phí), Đ12
-        (livestream), Đ15–16 (dịch vụ), Đ22.3 (báo cáo gỡ bỏ 48 giờ), `owner.representative` cho checklist sales
-  - [ ] `load_restrictions` kiểm độ dài căn cứ (cột 300 ký tự) lúc nạp, trả lỗi rõ thay vì `internal_error` (Postgres)
-  - [ ] Gói thuế: giai đoạn 01/7–31/12/2025 thiếu dòng TTĐB bia (lỗi có từ trước)
+  - [x] Pháp lý đợt 2 (do AI rà 03/12, kiểm độc lập; 42e80457): `compliance` `vn` bản 5 thêm NĐ 248 Đ4.1, Đ8.1–8.2,
+        Đ12, Đ15–16, Đ22.3; gói catalog / thuế kiểm độ dài chuỗi lúc nạp (`catalog.restriction_pack_too_long`); gói thuế
+        `vn` bản 9 bù TTĐB bia 01/7–31/12/2025, test chặn lỗ / chồng thời gian
+  - [ ] NĐ 248 Đ17–18 (báo chí nói "gỡ bỏ trong 24 giờ"), Đ21.2–5 (mốc 24 giờ cho hạ tầng, logistics, thanh toán):
+        đọc nguyên văn, cần thì thêm mục checklist
   - [ ] Đọc bản gốc còn thiếu: NQ 173/2024, NQ 15/2026, NQ 204/2025, NĐ 98/2020 (điều khoản xử phạt), Luật 44/2024 sửa
         Luật Dược
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
@@ -689,7 +690,11 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
           restore database chính lỗi giữa chừng không gỡ đích; tách đưa mọi việc tồn của module tắt vào dead-letter kể
           cả phần ở lại (gộp có thể chuyển theo khách); thiếu test nhánh outbox của module tắt; điều kiện `expired`
           OR / IS NULL có thể không dùng index
-    - [ ] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt
+    - [x] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt — bảng `kernel_dormant_seeds` ghi
+          từng khách, job `kernel.seed_dormant` gieo đúng một lần khi module bật lại; kiểm độc lập 2 lượt (46f9fde2)
+      - [ ] Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
+            trạng thái khách để đỡ tải SQLite; máy cấu hình lệch xoá nhầm dòng; xoá khách không dọn dòng; module bật
+            lần đầu không gieo cho khách có từ trước; đường gieo khách đích khi tách chưa có test riêng
     - [x] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (2432d2b3; cả backup theo lịch, kho
           file của `files` nghỉ)
     - [x] `conversations` đang bật mà bộ nối nhà cung cấp thoại tắt: `erase_recording` bỏ qua xoá ở nhà cung cấp nhưng

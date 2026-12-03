@@ -30,13 +30,7 @@ impl CatalogService {
     /// Nạp gói luật (quy tắc hàng cấm / có điều kiện) vào database điều khiển. Nạp lại cùng gói
     /// không đổi gì; quy tắc có cùng (vùng, mã, ngày hiệu lực) được ghi đè.
     pub(crate) async fn load_restrictions(&self, text: &str) -> Result<usize, Error> {
-        let pack: Pack = serde_json::from_str(text).map_err(|error| {
-            Error::bad_request(
-                "catalog.restriction_pack_invalid",
-                "The rules pack is not valid: {reason}.",
-            )
-            .with_param("reason", error.to_string())
-        })?;
+        let pack = parse_pack(text)?;
         let transaction = self.control.begin_write().await?;
         let mut written = 0;
         for rule in &pack.rules {
@@ -92,13 +86,7 @@ impl CatalogService {
         tenant: &TenantContext,
         text: &str,
     ) -> Result<usize, Error> {
-        let pack: Pack = serde_json::from_str(text).map_err(|error| {
-            Error::bad_request(
-                "catalog.restriction_pack_invalid",
-                "The rules pack is not valid: {reason}.",
-            )
-            .with_param("reason", error.to_string())
-        })?;
+        let pack = parse_pack(text)?;
         let write = tenant.db().begin_write().await?;
         let mut created = 0;
         for label in &pack.label_attributes {
@@ -130,6 +118,50 @@ impl CatalogService {
         write.commit().await?;
         Ok(created)
     }
+}
+
+/// Đọc gói và kiểm độ dài mọi chuỗi đi vào cột giới hạn. Postgres từ chối chuỗi dài hơn `varchar(n)` bằng lỗi
+/// database (người chạy lệnh chỉ thấy `internal_error`); SQLite không kiểm gì — nên kiểm ở đây, trước khi ghi, để cả
+/// hai database cho cùng một lỗi rõ ràng.
+fn parse_pack(text: &str) -> Result<Pack, Error> {
+    let pack: Pack = serde_json::from_str(text).map_err(|error| {
+        Error::bad_request(
+            "catalog.restriction_pack_invalid",
+            "The rules pack is not valid: {reason}.",
+        )
+        .with_param("reason", error.to_string())
+    })?;
+    let mut problems = Vec::new();
+    // `varchar(n)` của Postgres đếm ký tự, không đếm byte — tiếng Việt có dấu là nhiều byte / ký tự.
+    let mut check = |place: &str, field: &str, value: &str, limit: usize| {
+        let length = value.chars().count();
+        if length > limit {
+            problems.push(format!("{place}: `{field}` has {length} characters, at most {limit}"));
+        }
+    };
+    check("pack", "jurisdiction", &pack.jurisdiction, 8);
+    check("pack", "pack_version", &pack.pack_version, 32);
+    for rule in &pack.rules {
+        let place = format!("rule `{}`", rule.code);
+        check(&place, "code", &rule.code, 64);
+        check(&place, "level", &rule.level, 16);
+        check(&place, "legal_basis", &rule.legal_basis, 300);
+        check(&place, "source_url", &rule.source_url, 300);
+    }
+    for label in &pack.label_attributes {
+        let place = format!("label attribute `{}`", label.code);
+        check(&place, "code", &label.code, 64);
+        check(&place, "data_type", &label.data_type, 16);
+        check(&place, "legal_basis", &label.legal_basis, 300);
+    }
+    if problems.is_empty() {
+        return Ok(pack);
+    }
+    Err(Error::bad_request(
+        "catalog.restriction_pack_too_long",
+        "The rules pack has text longer than the database column allows: {problems}. Shorten it and load again.",
+    )
+    .with_param("problems", problems.join("; ")))
 }
 
 #[derive(Debug, Deserialize)]
@@ -250,5 +282,32 @@ impl JobHandler for RefreshDocuments {
             transaction.commit().await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BUNDLED_VN, parse_pack};
+
+    #[test]
+    fn goi_phat_hanh_kem_vua_cot() {
+        parse_pack(BUNDLED_VN).unwrap();
+    }
+
+    #[test]
+    fn chuoi_qua_dai_bao_loi_ro_truoc_khi_ghi() {
+        let mut pack: serde_json::Value = serde_json::from_str(BUNDLED_VN).unwrap();
+        // 300 ký tự có dấu: vừa cột (đếm ký tự, không đếm byte).
+        pack["rules"][0]["legal_basis"] = "ệ".repeat(300).into();
+        parse_pack(&pack.to_string()).unwrap();
+        pack["rules"][0]["legal_basis"] = "ệ".repeat(301).into();
+        pack["rules"][1]["source_url"] = "x".repeat(400).into();
+        pack["label_attributes"][0]["code"] = "c".repeat(65).into();
+        let error = parse_pack(&pack.to_string()).unwrap_err();
+        assert_eq!(error.code(), "catalog.restriction_pack_too_long");
+        let message = error.message();
+        assert!(message.contains("`legal_basis` has 301 characters, at most 300"), "{message}");
+        assert!(message.contains("`source_url` has 400 characters, at most 300"), "{message}");
+        assert!(message.contains("`code` has 65 characters, at most 64"), "{message}");
     }
 }
