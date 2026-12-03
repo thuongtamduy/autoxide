@@ -32654,6 +32654,10 @@ input NewShippingCarrierAccountInput {
 	"""
 	credentials: JSON!
 	"""
+	`production` (default) or `sandbox`: which carrier host the keys belong to.
+	"""
+	environment: String
+	"""
 	Your name for the account (1 to 200 characters).
 	"""
 	name: String!
@@ -32661,10 +32665,6 @@ input NewShippingCarrierAccountInput {
 	Organization unit owning the account; defaults to where you work when that is one unit.
 	"""
 	org_id: ID
-	"""
-	Test account of the carrier.
-	"""
-	sandbox: Boolean
 	"""
 	Settings that are not secret (pickup warehouse at the carrier…).
 	"""
@@ -57155,10 +57155,13 @@ type ShippingCarrierAccount {
 	check_status: String
 	checked_at: String
 	credential_fields: [String]
+	"""
+	`production` or `sandbox`.
+	"""
+	environment: String
 	id: ID
 	name: String
 	org_id: ID
-	sandbox: Boolean
 	settings: JSON
 	updated_at: String
 	"""
@@ -57175,8 +57178,11 @@ Changes of a carrier account; leave out what stays. `credentials` replaces every
 input ShippingCarrierAccountChangesInput {
 	active: Boolean
 	credentials: JSON
+	"""
+	`production` or `sandbox`.
+	"""
+	environment: String
 	name: String
-	sandbox: Boolean
 	settings: JSON
 }
 
