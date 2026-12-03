@@ -199533,7 +199533,7 @@
                 }
               }
             },
-            "description": "The code is used already; code `inventory.supplier_code_taken`."
+            "description": "The code is used already (`inventory.supplier_code_taken`), or `currency` changes while the supplier has purchase orders, receipts or returns (`inventory.supplier_currency_locked`)."
           },
           "422": {
             "content": {

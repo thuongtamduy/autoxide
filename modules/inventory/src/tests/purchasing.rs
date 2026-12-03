@@ -183,7 +183,7 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
         let (shop, ledger) = shop_with_ledger(test).await;
         let tea = shop.catalog.item();
         let a = shop.tree.a.as_uuid();
-        let supplier = supplier(&shop, "S-VND").await;
+        let vnd_supplier = supplier(&shop, "S-VND").await;
         let usd = json!({"amount": "2", "currency": "USD"});
         let refused = |problem: &Value| {
             assert_eq!(problem["code"], "inventory.supplier_currency_mismatch", "{problem}");
@@ -192,7 +192,7 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
 
         // Đơn mua: tạo bằng USD bị từ chối; sửa đơn VND sang USD cũng vậy.
         let order = |cost: &Value| {
-            json!({"org_id": a, "supplier_id": supplier,
+            json!({"org_id": a, "supplier_id": vnd_supplier,
             "lines": [{"variant_id": tea, "quantity": 3, "unit_cost": cost}]})
         };
         let (status, problem) =
@@ -212,7 +212,7 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
         assert_eq!(found["data"]["total"], vnd(3_000), "đơn giữ nguyên");
 
         // Phiếu nhập trực tiếp bằng USD: không nhập, không ghi sổ.
-        let receipt = json!({"org_id": a, "supplier_id": supplier, "reference": "GRN-USD",
+        let receipt = json!({"org_id": a, "supplier_id": vnd_supplier, "reference": "GRN-USD",
             "lines": [{"variant_id": tea, "quantity": 5, "unit_cost": usd}]});
         let (status, problem) = call(&shop, "POST", "/receipts", "boss", Some(receipt)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
@@ -220,23 +220,24 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
         assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"].as_i64().unwrap_or(0), 0);
 
         // Nhập VND rồi trả hàng bằng USD: bị từ chối, tồn và công nợ giữ nguyên.
-        let receipt = json!({"org_id": a, "supplier_id": supplier, "reference": "GRN-VND",
+        let receipt = json!({"org_id": a, "supplier_id": vnd_supplier, "reference": "GRN-VND",
             "lines": [{"variant_id": tea, "quantity": 5, "unit_cost": vnd(10_000)}]});
         let (status, made) = call(&shop, "POST", "/receipts", "boss", Some(receipt)).await;
         assert_eq!(status, StatusCode::CREATED, "{made}");
         drain(&shop).await;
-        let back = json!({"org_id": a, "supplier_id": supplier, "reference": "RET-USD",
+        let back = json!({"org_id": a, "supplier_id": vnd_supplier, "reference": "RET-USD",
             "lines": [{"variant_id": tea, "quantity": 2, "unit_cost": usd}]});
         let (status, problem) = call(&shop, "POST", "/supplier-returns", "boss", Some(back)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
         refused(&problem);
         assert_eq!(level(&shop, shop.tree.a, tea).await["on_hand"], 5);
-        let (_, found) = call(&shop, "GET", &format!("/suppliers/{supplier}"), "boss", None).await;
+        let (_, found) =
+            call(&shop, "GET", &format!("/suppliers/{vnd_supplier}"), "boss", None).await;
         assert_eq!(found["data"]["payable"], vnd(50_000));
         assert_eq!(ledger.references().len(), 1, "chỉ phiếu nhập VND được ghi sổ");
 
         // Đã có chứng từ: không đổi tiền tệ của nhà cung cấp (công nợ VND sẽ biến khỏi `payable`).
-        let path = format!("/suppliers/{supplier}");
+        let path = format!("/suppliers/{vnd_supplier}");
         let (status, problem) =
             call(&shop, "PATCH", &path, "boss", Some(json!({"currency": "USD"}))).await;
         assert_eq!(status, StatusCode::CONFLICT, "{problem}");
