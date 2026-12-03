@@ -14,7 +14,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
-use crate::api::{Category, Channel, NotificationKind};
+use crate::api::{Category, Channel, NotificationKind, Reason};
 use crate::delivery::UNSUBSCRIBE_FOOTER;
 use crate::entity::{Inbox, Message, TemplateDraft, TemplateLive, TemplateVersion};
 use crate::events;
@@ -797,10 +797,14 @@ impl NotificationsService {
                         user_id: user,
                         kind: kind.key().to_owned(),
                         category: kind.category.as_str().to_owned(),
+                        reason: Reason::Manual.as_str().to_owned(),
                         title: subject.chars().take(300).collect(),
                         body: rendered.text,
                         link: None,
                         read_at: None,
+                        done: false,
+                        done_at: None,
+                        saved: false,
                         created_at: now(),
                     })
                     .exec()
