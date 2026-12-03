@@ -575,20 +575,30 @@ impl ChainProbe {
         every_checkpoint: bool,
     ) -> Result<Checked, Error> {
         // Sổ khách đọc TRƯỚC khi mở snapshot: trong lúc snapshot mở, một kết nối đọc đã bận (pool đọc có thể chỉ có
-        // một kết nối). Khách không có trong sổ thì coi như đang phục vụ ở đây (đóng khi lỗi).
-        let registry: std::collections::HashMap<
+        // một kết nối). Tra cả khách đã xoá / gộp (không có trong `all_tenants`) để biết placement và trạng thái của
+        // họ; khách tra lỗi thì coi như đang phục vụ ở đây (đóng khi lỗi).
+        let mut registry: std::collections::HashMap<
             Uuid,
             (autoxide_kernel::tenancy::PlacementId, TenantStatus),
-        > = if self.anchors.get().is_some() {
-            self.databases
-                .all_tenants()
-                .await?
-                .into_iter()
-                .map(|tenant| (tenant.id().as_uuid(), (tenant.placement(), tenant.status())))
-                .collect()
-        } else {
-            std::collections::HashMap::new()
-        };
+        > = std::collections::HashMap::new();
+        if self.anchors.get().is_some() {
+            // tenant-scope: liệt kê khách có chuỗi trên database này để tra sổ khách trước khi kiểm.
+            let chained: Vec<(TenantKey,)> = self
+                .control
+                .all_tenants_in(database, "list tenants with an audit chain")
+                .read()
+                .find::<ChainHead>()
+                .select((ChainHead::TENANT_ID,))
+                .all()
+                .await?;
+            for (tenant,) in chained {
+                if let Ok(found) =
+                    self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await
+                {
+                    registry.insert(tenant.as_uuid(), (found.placement(), found.status()));
+                }
+            }
+        }
         // Một bức ảnh nhất quán: dòng mới ghi giữa chừng không làm lệch đầu chuỗi với các dòng. Bước kiểm đọc
         // chuỗi của mọi khách nên dùng handle quét mọi khách (có lý do, đếm trong số đo của kernel).
         let snapshot = self
@@ -636,7 +646,7 @@ impl ChainProbe {
             let anchored_up_to = checkpoints.last().map_or(0, |checkpoint| checkpoint.sequence);
             // Job ký bị chặn (lịch nằm trong chính database) thì cửa sổ tấn công dài ra: dòng đầu tiên chưa được neo
             // đã ghi quá ba chu kỳ mà vẫn chưa có checkpoint là đáng ngờ. Giờ ghi của dòng nằm trong HMAC của chuỗi nên
-            // không sửa được; khách đang bảo trì / dời (job bỏ qua) thì không tính.
+            // không sửa được. Khách đã xoá / gộp (job không ký nữa) không tính; khách đang dời / khởi tạo có hạn dài hơn.
             if head_sequence > anchored_up_to && checked.stale.is_none() {
                 let first = snapshot
                     .find::<AuditEntry>()
@@ -648,11 +658,13 @@ impl ChainProbe {
                 // trong sổ không được thành cách tắt bước kiểm).
                 let limit = match current.map(|(_, status)| status) {
                     Some(TenantStatus::Moving | TenantStatus::Provisioning) => {
-                        crate::anchor::LATE_WHILE_MOVING
+                        Some(crate::anchor::LATE_WHILE_MOVING)
                     }
-                    _ => self.late,
+                    Some(TenantStatus::Deleted | TenantStatus::Merged) => None,
+                    _ => Some(self.late),
                 };
                 if let Some(first) = first
+                    && let Some(limit) = limit
                     && first.recorded_at + limit < autoxide_kernel::time::Timestamp::now()
                 {
                     checked.stale = Some(format!(
@@ -785,13 +797,13 @@ impl autoxide_kernel::task::TaskRun for VerifyAnchors {
         };
         let (mut total, mut anchored) = (0, 0);
         let mut chained = std::collections::HashSet::new();
+        // Chuỗi bị sửa báo trước; checkpoint trễ báo sau khi đã kiểm mọi placement.
+        let mut late = None;
         for (placement, name, database) in self.probe.databases.databases().await? {
             let Checked { entries, checkpoints, broken, stale, .. } =
                 self.probe.check(placement, &database, true).await?;
-            if let Some(stale) = stale {
-                return Err(Error::internal(format!(
-                    "audit checkpoints are not being written on placement `{name}`: {stale}"
-                )));
+            if late.is_none() {
+                late = stale.map(|stale| format!("placement `{name}`: {stale}"));
             }
             if let Some(broken) = broken {
                 return Err(Error::internal(format!(
@@ -839,6 +851,11 @@ impl autoxide_kernel::task::TaskRun for VerifyAnchors {
                 )));
             }
             gone.push(id);
+        }
+        if let Some(late) = late {
+            return Err(Error::internal(format!(
+                "audit checkpoints are not being written: {late}"
+            )));
         }
         Ok(format!(
             "{total} audit entries intact; {anchored} checkpoint(s) in `{}` match; {} erased \

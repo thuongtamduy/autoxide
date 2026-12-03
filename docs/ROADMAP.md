@@ -488,7 +488,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         thời gian, hay hẹn giờ trong tiến trình thay hàng đợi trong database
   - [ ] Neo, kiểm độc lập vòng 4 (03/12), để lại: sau tách / gộp khách, dòng ghi lại giữ `recorded_at` gốc nên doctor
         báo "chưa neo" tới lượt job kế (≤ 15 phút); đổi trạng thái khách trong sổ sang `moving` / `provisioning` kéo
-        hạn báo lên 24 giờ (khách bị ngừng phục vụ nên lộ); Postgres đọc qua bản sao trễ có thể báo nhầm "chuỗi bị cắt"
+        hạn báo lên 24 giờ (khách bị ngừng phục vụ nên lộ); Postgres đọc qua bản sao trễ có thể báo nhầm "chuỗi bị cắt"; lượt dời
+        dài hơn 24 giờ (hay khách kẹt ở `provisioning`) thì doctor báo trễ; nhánh "khách đã xoá / gộp không tính trễ" chưa
+        có test riêng (kiểm vòng 5, 03/12)
   - [ ] Mã hoá theo trường (CHƯA bắt đầu; làm ở phiên mới). Đầu vào: `docs/research/g13-field-encryption-audit.md`
         (mục "Đối chiếu với code" ở đầu file: đã làm / khác thiết kế / còn lại), §14.2 a–l của
         `docs/research/kernel-contract-1-0.md` (nguồn duy nhất cho phần ghép vào `db`), quyết định ở `docs/DECISIONS.md`
