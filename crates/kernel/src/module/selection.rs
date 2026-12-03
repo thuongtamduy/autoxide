@@ -25,6 +25,7 @@ use super::started::Loaded;
 use super::{Module, ModuleError, Modules, module_name_problems};
 use crate::config::Setting;
 use crate::database::Database;
+use crate::error::Error;
 
 /// The module selection variable. Default `official`: a new installation runs only official modules.
 pub const MODULES: Setting = Setting::new(
@@ -430,7 +431,7 @@ impl Modules {
     /// Read-only; it changes nothing. For each module, it lists the tables that hold data so the installer
     /// knows whether disabling it loses a feature in use. It looks at ONE database only; to look at the
     /// placements too, use [`dormant_everywhere`](Self::dormant_everywhere).
-    pub async fn dormant(&self, database: &Database) -> Result<Vec<DormantModule>, DbErr> {
+    pub async fn dormant(&self, database: &Database) -> Result<Vec<DormantModule>, Error> {
         let mut dormant = Vec::new();
         for module in &self.inactive {
             if let Some(tables_with_data) =
@@ -451,10 +452,10 @@ impl Modules {
     /// placement (a tenant with its own database keeps their data there). Call after
     /// [`start`](Self::start). A placement that cannot be connected to is skipped and named in
     /// `unreachable` - a reminder must not block startup.
-    pub async fn dormant_everywhere(&self) -> Result<(Vec<DormantModule>, Vec<String>), DbErr> {
-        let registry = self.tenancy().ok_or_else(|| {
-            DbErr::Custom("start the modules before looking at the placements".to_owned())
-        })?;
+    pub async fn dormant_everywhere(&self) -> Result<(Vec<DormantModule>, Vec<String>), Error> {
+        let registry = self
+            .tenancy()
+            .ok_or_else(|| Error::internal("start the modules before looking at the placements"))?;
         let mut dormant = self.dormant(registry.control()).await?;
         let mut unreachable = Vec::new();
         // Placement chỉ có ở chế độ `multi`; database cài trước khi có sổ placement (0.14) không có bảng đó, nên chế độ
@@ -462,10 +463,11 @@ impl Modules {
         if self.inactive.is_empty() || registry.mode() != crate::tenancy::TenancyMode::Multi {
             return Ok((dormant, unreachable));
         }
-        let placements = match self.placements(&registry) {
-            Ok(placements) => placements.list().await.map_err(|e| DbErr::Custom(e.message())),
-            Err(error) => Err(DbErr::Custom(error.to_string())),
-        }?;
+        let placements = self
+            .placements(&registry)
+            .map_err(|error| Error::internal(error.to_string()))?
+            .list()
+            .await?;
         for placement in placements {
             let id = crate::tenancy::PlacementId::from_uuid(placement.id);
             if id == crate::tenancy::MAIN_PLACEMENT {

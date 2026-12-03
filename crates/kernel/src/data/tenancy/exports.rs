@@ -743,7 +743,7 @@ impl TenantExports {
 
     /// Content of export `id` of tenant `tenant` (the caller's permission has already been checked);
     /// `actor` is written to the tenant's audit.
-    pub async fn content(
+    pub(crate) async fn content(
         &self,
         actor: Actor,
         tenant: TenantId,
@@ -755,13 +755,9 @@ impl TenantExports {
         Ok(response)
     }
 
-    /// Content by the link's token (`<id>.<raw part>`). Wrong, expired or replaced: 404 as if it did not exist.
-    pub async fn content_by_token(&self, token: &str) -> Result<Response, Error> {
-        self.content_by_token_for(token, None).await
-    }
-
-    /// Like [`TenantExports::content_by_token`], for a request from the web origin of tenant `origin`'s verified
-    /// domain: a link to another tenant's export answers like a wrong link.
+    /// Content by the link's token (`<id>.<raw part>`). Wrong, expired or replaced: 404 as if it did not exist. For a
+    /// request from the web origin of tenant `origin`'s verified domain, a link to another tenant's export answers like
+    /// a wrong link.
     pub(crate) async fn content_by_token_for(
         &self,
         token: &str,

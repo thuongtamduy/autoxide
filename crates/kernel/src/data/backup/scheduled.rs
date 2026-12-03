@@ -37,7 +37,7 @@ pub const BACKUP_JOB: &str = "kernel.backup";
 /// Maximum run time of one run (any database).
 pub const BACKUP_TIMEOUT: Duration = Duration::from_secs(6 * 3600);
 /// A `running` run with no heartbeat for this long: the process has died.
-pub const STALE_AFTER: SignedDuration = SignedDuration::from_mins(15);
+pub(crate) const STALE_AFTER: SignedDuration = SignedDuration::from_mins(15);
 /// Interval between `heartbeat_at` updates while running.
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(60);
 /// Maximum length of the stored error (like a job's `last_error`).

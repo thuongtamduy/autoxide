@@ -132,7 +132,8 @@ use crate::i18n::Translations;
 use crate::idempotency::IdempotencyStore;
 
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
-pub use body_limit::{BodyLimit, is_too_large};
+pub use body_limit::BodyLimit;
+pub(crate) use body_limit::is_too_large;
 pub use client::ClientInfo;
 pub(crate) use client::ClientIp;
 pub(crate) use client::ForwardedHost;

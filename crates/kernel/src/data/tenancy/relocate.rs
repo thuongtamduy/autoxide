@@ -533,7 +533,7 @@ impl RelocationContext {
 
     /// Condition "a source tenant row whose `column` is a node of the branch" (split), or "a source tenant row"
     /// (merge). Read at the source database.
-    pub fn branch_condition(&self, column: &str) -> Condition {
+    pub(crate) fn branch_condition(&self, column: &str) -> Condition {
         let mine = Condition::all()
             .add(Expr::col(Alias::new("tenant_id")).eq(self.source_tenant.as_uuid()));
         match self.kind {

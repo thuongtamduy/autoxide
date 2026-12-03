@@ -88,28 +88,20 @@ pub fn exact_key(text: &str) -> String {
 }
 
 /// Condition "column `column` (stored in [`exact_key`] form) contains `text` with exact diacritics".
-pub fn contains_exact<C: ColumnTrait>(column: C, text: &str) -> Expr {
+pub(crate) fn contains_exact<C: ColumnTrait>(column: C, text: &str) -> Expr {
     let pattern = format!("%{}%", escape_like(&exact_key(text)));
     column.like(LikeExpr::new(pattern).escape('\\'))
 }
 
 /// Condition "column `column` (stored in [`fold`] form) contains `text`"; `text` may have diacritics or
 /// not.
-pub fn contains<C: ColumnTrait>(column: C, text: &str) -> Expr {
+pub(crate) fn contains<C: ColumnTrait>(column: C, text: &str) -> Expr {
     let pattern = format!("%{}%", escape_like(&fold(text)));
     column.like(LikeExpr::new(pattern).escape('\\'))
 }
 
-/// Condition "column `column` starts with exactly the string `prefix`" (compared verbatim, no diacritic
-/// folding). Replaces SeaORM's `ColumnTrait::starts_with`, which does not escape `%` / `_`, so a user-chosen
-/// `prefix` (slug, reference code) would become a wildcard. Behaves the same on SQLite and Postgres.
-pub fn starts_with<C: ColumnTrait>(column: C, prefix: &str) -> Expr {
-    let pattern = format!("{}%", escape_like(prefix));
-    column.like(LikeExpr::new(pattern).escape('\\'))
-}
-
 /// Escapes `\`, `%` and `_` for use in a `LIKE … ESCAPE '\'` pattern. Every `LIKE` pattern built from user
-/// data goes through here (or through [`contains`], [`starts_with`]).
+/// data goes through here (or through [`contains`]).
 pub fn escape_like(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {

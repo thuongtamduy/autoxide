@@ -287,8 +287,6 @@ mod tests {
         assert_eq!(vn.to_timestamp(local), Some(at));
         assert_eq!(at.date_in(&vn), Date::new(2026, 11, 28).unwrap());
         assert_eq!(at.to_rfc3339_in(&vn), "2026-11-28T09:30:00+07:00");
-        // Đường cũ cho cùng kết quả.
-        assert_eq!(at.date_in(&super::super::zone("Asia/Ho_Chi_Minh").unwrap()), at.date_in(&vn));
     }
 
     #[test]
