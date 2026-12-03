@@ -150,6 +150,8 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
    phụ thuộc module `auth`.
 8. **REST và MCP dùng chung service.** Tool MCP không có logic riêng, không làm được điều REST cùng permission không làm
    được; permission REST giới hạn theo phạm vi thì tool truyền `principal` vào service (gate `mcp-principal`).
+   GraphQL (`/api/v1/graphql`) không có resolver riêng: mỗi field chạy chính handler REST trong tiến trình (kernel tự
+   chiếu từ OpenAPI); module chỉ khai thêm quan hệ nạp theo lô nếu muốn (`Manifest::graphql`).
 9. **Core chỉ có API** — không giao diện web hay trang quản trị (trang tài liệu API sinh tự động thì được).
 
 ## Luật dữ liệu

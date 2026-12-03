@@ -23,6 +23,7 @@ older curl, replace `--json '…'` with `-H 'Content-Type: application/json' -H 
 - [Connecting an AI agent over MCP](mcp.md): a key for the agent, client setup, the tools
 - [Untrusted content: agents that data cannot steer](untrusted-content.md): `_meta` `autoxide/untrusted`, `x-autoxide-untrusted`, least permissions, approvals
 - [Connecting MCP clients with OAuth sign-in](mcp-oauth.md): Claude, ChatGPT and other clients without a key, the consent page, revoking
+- [Querying the API with GraphQL](graphql.md): one request for several reads, connections, errors with the REST `code`, limits
 - [Receiving events in real time](realtime-events.md): Server-Sent Events, `Last-Event-ID`, limits
 - [Uploading large files straight to storage](direct-uploads.md): signed links to S3, completing, checks
 - [Trying changes in a sandbox](sandbox.md): a test copy of your tenant, simulated partners, bringing drafts back
