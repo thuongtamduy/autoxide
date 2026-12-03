@@ -121,6 +121,8 @@
   "orders.payment_method_unavailable": "Phương thức thanh toán {method} không dùng được cho đơn này.",
   "orders.payment_token_invalid": "Không có thanh toán với mã này, hoặc đã quá hạn thanh toán.",
   "orders.cash_currency_mismatch": "`{field}` phải bằng {currency}, tiền tệ của ca.",
+  "orders.shift_currency_mismatch": "`opening_cash` phải bằng {currency}, tiền tệ của cửa hàng (cài đặt `organizations.currency`, VND khi chưa đặt).",
+  "orders.advance_currency_mismatch": "Điều khoản trả trước của cửa hàng (cài đặt `orders.preorder_advance`) tính bằng {terms}, nhưng đơn này tính bằng {currency}; cửa hàng cần đặt điều khoản bằng {currency}, hay chỉ theo tỉ lệ, rồi mới nhận đặt trước được.",
   "orders.payment_currency_mismatch": "Khoản thanh toán {index} không dùng {currency}, tiền tệ của ca.",
   "orders.payment_received_currency_mismatch": "Khoản thanh toán {payment_id} được nhận bằng {received}, nhưng phải trả bằng {currency}; khoản này không được tính vào đơn. Hãy hoàn khoản qua sổ cái.",
   "orders.payments_mismatch": "Tổng các khoản thanh toán ({paid}) khác tổng đơn ({total}).",

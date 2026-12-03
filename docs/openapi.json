@@ -34434,7 +34434,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/OrdersCartAdvance",
-                    "description": "Pre-ordered items paid in part (when paying online; not with cash on delivery): what is\npaid now and what is asked once the items are ready. Show it, then send\n`accept_preorder_terms: true` at checkout. This is an advance payment, not a deposit."
+                    "description": "Pre-ordered items paid in part (when paying online; not with cash on delivery): what is\npaid now and what is asked once the items are ready. Show it, then send\n`accept_preorder_terms: true` at checkout. This is an advance payment, not a deposit.\n`null` also when the store's advance terms are in another currency than the cart: paying\nonline is then refused at checkout with `orders.advance_currency_mismatch` until the store\nfixes its setting `orders.preorder_advance`."
                   },
                   {
                     "type": "null"
@@ -61221,7 +61221,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/OrdersCartAdvance",
-                "description": "Pre-ordered items paid in part (when paying online; not with cash on delivery): what is\npaid now and what is asked once the items are ready. Show it, then send\n`accept_preorder_terms: true` at checkout. This is an advance payment, not a deposit."
+                "description": "Pre-ordered items paid in part (when paying online; not with cash on delivery): what is\npaid now and what is asked once the items are ready. Show it, then send\n`accept_preorder_terms: true` at checkout. This is an advance payment, not a deposit.\n`null` also when the store's advance terms are in another currency than the cart: paying\nonline is then refused at checkout with `orders.advance_currency_mismatch` until the store\nfixes its setting `orders.preorder_advance`."
               },
               {
                 "type": "null"
@@ -197068,7 +197068,7 @@
                 }
               }
             },
-            "description": "A value is invalid (see `errors`), the unit holds no stock (`inventory.not_a_warehouse`) or a variant tracks no stock (`inventory.not_tracked`)."
+            "description": "A value is invalid (see `errors`), the costs are not in the supplier's currency (`inventory.supplier_currency_mismatch`), the unit holds no stock (`inventory.not_a_warehouse`) or a variant tracks no stock (`inventory.not_tracked`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -197297,7 +197297,7 @@
                 }
               }
             },
-            "description": "A value is invalid; see `errors`."
+            "description": "A value is invalid (see `errors`), or the costs are not in the supplier's currency (`inventory.supplier_currency_mismatch`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -197960,7 +197960,7 @@
                 }
               }
             },
-            "description": "A value is invalid (see `errors`), the cost currency differs (`inventory.currency_mismatch`), the unit holds no stock (`inventory.not_a_warehouse`), or the reference was used for other content (`reference_reused`)."
+            "description": "A value is invalid (see `errors`), the cost currency differs from the stock (`inventory.currency_mismatch`) or from the purchase order (`inventory.purchase_order_currency_mismatch`) or the supplier (`inventory.supplier_currency_mismatch`), the unit holds no stock (`inventory.not_a_warehouse`), or the reference was used for other content (`reference_reused`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -199302,7 +199302,7 @@
                 }
               }
             },
-            "description": "A value is invalid (see `errors`) or the reference was used for other content (`reference_reused`)."
+            "description": "A value is invalid (see `errors`), the costs are not in the supplier's currency (`inventory.supplier_currency_mismatch`), or the reference was used for other content (`reference_reused`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -199913,7 +199913,7 @@
                 }
               }
             },
-            "description": "The code is used already; code `inventory.supplier_code_taken`."
+            "description": "The code is used already (`inventory.supplier_code_taken`), or `currency` changes while the supplier has purchase orders, receipts or returns (`inventory.supplier_currency_locked`)."
           },
           "422": {
             "content": {
@@ -240853,7 +240853,7 @@
                 }
               }
             },
-            "description": "Empty cart (`orders.cart_empty`), delivery missing (`orders.delivery_required`), payment method not usable (`orders.payment_method_unavailable`), a product not on sale (`orders.variant_unavailable`), a tender not accepted (`orders.tender_unavailable`), the key reused for another cart (`orders.idempotency_key_reused`), or invalid values (see `errors`)."
+            "description": "Empty cart (`orders.cart_empty`), delivery missing (`orders.delivery_required`), payment method not usable (`orders.payment_method_unavailable`), a product not on sale (`orders.variant_unavailable`), a tender not accepted (`orders.tender_unavailable`), the store's pre-order advance terms are in another currency than the order (`orders.advance_currency_mismatch`), the key reused for another cart (`orders.idempotency_key_reused`), or invalid values (see `errors`)."
           },
           "428": {
             "content": {
@@ -243472,7 +243472,7 @@
                 }
               }
             },
-            "description": "Invalid values (see `errors`)."
+            "description": "`opening_cash` is not in the store currency, its setting `organizations.currency` or VND when not set (`orders.shift_currency_mismatch`), or invalid values (see `errors`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

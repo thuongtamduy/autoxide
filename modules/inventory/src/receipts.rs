@@ -338,6 +338,10 @@ impl InventoryService {
                 {
                     return Err(crate::transfers::invalid_transition(&po.status, po_status::RECEIVED));
                 }
+                // Giá nhập phải cùng tiền tệ với đơn mua (P17): công nợ và giá vốn ghi theo tiền của phiếu.
+                if po.currency != currency.code() {
+                    return Err(crate::errors::purchase_order_currency_mismatch(&po.currency, currency));
+                }
                 supplier_id = Some(po.supplier_id);
                 let lines = crate::purchasing::load_order(&transaction, po.clone()).await?.lines;
                 let mut received: HashMap<Uuid, i64> = HashMap::new();
@@ -378,12 +382,15 @@ impl InventoryService {
                     .await?;
             }
             if let Some(id) = supplier_id {
-                transaction
+                let supplier = transaction
                     .find::<supplier::Model>()
                     .filter(supplier::Model::ID.eq(id))
+                    // Khoá chia sẻ: đổi tiền tệ nhà cung cấp phải chờ chứng từ này (P17).
+                    .for_share()
                     .one()
                     .await?
                     .ok_or_else(|| supplier_not_found(id))?;
+                crate::purchasing::check_supplier_currency(&supplier, currency)?;
             }
             let posts = self.ledger.is_some() && supplier_id.is_some() && amount.is_positive();
             let stamp = now();
@@ -635,6 +642,8 @@ impl InventoryService {
             let supplier = transaction
                 .find::<supplier::Model>()
                 .filter(supplier::Model::ID.eq(input.supplier_id))
+                // Khoá chia sẻ: đổi tiền tệ nhà cung cấp phải chờ chứng từ này (P17).
+                .for_share()
                 .one()
                 .await?
                 .ok_or_else(|| supplier_not_found(input.supplier_id))?;
@@ -674,6 +683,7 @@ impl InventoryService {
                     "every line must use the same currency",
                 )]));
             }
+            crate::purchasing::check_supplier_currency(&supplier, currency)?;
             let amount = total(
                 input.lines.iter().map(|line| (line.quantity, costs[&line.variant_id])),
                 currency,

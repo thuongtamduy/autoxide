@@ -85,6 +85,47 @@ pub(crate) fn supplier_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
+/// Số tiền `currency` ghi được vào công nợ của nhà cung cấp `row` không: chỉ khi cùng tiền của nó (P17).
+pub(crate) fn check_supplier_currency(
+    row: &supplier::Model,
+    currency: Currency,
+) -> Result<(), Error> {
+    if row.currency == currency.code() {
+        Ok(())
+    } else {
+        Err(crate::errors::supplier_currency_mismatch(row.id, &row.currency, currency))
+    }
+}
+
+/// Nhà cung cấp `id` đã có chứng từ (đơn mua, phiếu nhập, phiếu trả) chưa. Có rồi thì không đổi tiền tệ
+/// được (P17): công nợ cũ nằm ở tài khoản theo tiền cũ, đổi đi thì nợ đó biến khỏi `payable` và đơn mua
+/// đang mở không nhận hàng được nữa.
+async fn has_documents(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
+    use crate::entity::{receipt, supplier_return};
+    let order = transaction
+        .find::<purchase_order::Model>()
+        .filter(purchase_order::Model::SUPPLIER_ID.eq(id))
+        .one()
+        .await?;
+    if order.is_some() {
+        return Ok(true);
+    }
+    let receipt = transaction
+        .find::<receipt::Model>()
+        .filter(receipt::Model::SUPPLIER_ID.eq(Some(id)))
+        .one()
+        .await?;
+    if receipt.is_some() {
+        return Ok(true);
+    }
+    let returned = transaction
+        .find::<supplier_return::Model>()
+        .filter(supplier_return::Model::SUPPLIER_ID.eq(id))
+        .one()
+        .await?;
+    Ok(returned.is_some())
+}
+
 pub(crate) fn purchase_order_not_found(id: Uuid) -> Error {
     Error::not_found(
         "inventory.purchase_order_not_found",
@@ -320,6 +361,11 @@ impl InventoryService {
                     update = update.set(Row::PAYMENT_TERMS_DAYS, days);
                 }
                 if let Some(currency) = currency {
+                    if currency.code() != current.currency
+                        && has_documents(&transaction, id).await?
+                    {
+                        return Err(crate::errors::supplier_currency_locked(&current.currency));
+                    }
                     update = update.set(Row::CURRENCY, currency.code().to_owned());
                 }
                 if let Some(active) = input.active {
@@ -448,6 +494,8 @@ impl InventoryService {
         let supplier = transaction
             .find::<supplier::Model>()
             .filter(supplier::Model::ID.eq(input.supplier_id))
+            // Khoá chia sẻ: đổi tiền tệ nhà cung cấp phải chờ chứng từ này (P17).
+            .for_share()
             .one()
             .await?
             .ok_or_else(|| supplier_not_found(input.supplier_id))?;
@@ -455,6 +503,7 @@ impl InventoryService {
             supplier_not_found(supplier.id)
         })
         .await?;
+        check_supplier_currency(&supplier, total.currency())?;
         let stamp = now();
         let row = purchase_order::Model {
             id: Uuid::now_v7(),
@@ -544,6 +593,15 @@ impl InventoryService {
         if row.status != status::DRAFT {
             return Err(invalid_transition(&row.status, status::DRAFT));
         }
+        let supplier = transaction
+            .find::<supplier::Model>()
+            .filter(supplier::Model::ID.eq(row.supplier_id))
+            // Khoá chia sẻ: đổi tiền tệ nhà cung cấp phải chờ chứng từ này (P17).
+            .for_share()
+            .one()
+            .await?
+            .ok_or_else(|| supplier_not_found(row.supplier_id))?;
+        check_supplier_currency(&supplier, total.currency())?;
         use purchase_order::Model as Order;
         let row = transaction
             .update::<Order>()

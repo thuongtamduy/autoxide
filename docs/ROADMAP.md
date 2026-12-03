@@ -471,7 +471,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       viết tay không cần `:tenant` (`GlobalLatest`/`AllTenantsLatest`, `GlobalRead`) đổi được cấu hình phiên
       (`SET default_transaction_read_only = off`) hay giữ advisory lock cấp phiên trên kết nối của pool — chặn các câu
       `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`)
-- [ ] Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
+- [ ] **(Sau 1.0, chủ dự án 03/12)** Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
   - [x] Cây khoá của kernel (`security/keys/`: `KeyProvider`, `LocalKeyProvider` + kho `AUTOXIDE_KEY_STORE`,
         `kernel_tenant_keys`, `kernel_data_keys`, `autoxide keys init | status | rotate-kek`, doctor `kernel.keys`, xoá
@@ -495,7 +495,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         hạn báo lên 24 giờ (khách bị ngừng phục vụ nên lộ); Postgres đọc qua bản sao trễ có thể báo nhầm "chuỗi bị cắt"; lượt dời
         dài hơn 24 giờ (hay khách kẹt ở `provisioning`) thì doctor báo trễ; nhánh "khách đã xoá / gộp không tính trễ" chưa
         có test riêng (kiểm vòng 5, 03/12)
-  - [ ] Mã hoá theo trường (CHƯA bắt đầu; làm ở phiên mới). Đầu vào: `docs/research/g13-field-encryption-audit.md`
+  - [ ] **(Sau 1.0, chủ dự án 03/12)** Mã hoá theo trường (CHƯA bắt đầu; làm ở phiên mới). Đầu vào: `docs/research/g13-field-encryption-audit.md`
         (mục "Đối chiếu với code" ở đầu file: đã làm / khác thiết kế / còn lại), §14.2 a–l của
         `docs/research/kernel-contract-1-0.md` (nguồn duy nhất cho phần ghép vào `db`), quyết định ở `docs/DECISIONS.md`
         mục "Khoá và secret". Đã có sẵn: `crates/kernel/src/security/keys/` — `DataKeys` (`active`/`all`/`rotate`/`retire`,
@@ -754,12 +754,15 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
   - [x] PT-8: quyết định quyền theo đơn vị đòi đơn vị có trong cây của khách; `OrgTree::contains` / `ensure_exists`
 
   - [x] PT-10: push subscription chỉ nhận máy chủ công khai; hợp đồng `WebPushSender` đòi bộ gửi chỉ nối IP công khai
-  - [ ] **(Sau 1.0, 03/12)** Nợ của rà soát PT-5/6/8 (mức thấp, cần dữ liệu cực đoan do quản trị đặt hay chưa có đường khai thác):
-        `orders/invoicing.rs` giảm giá × số lượng, `promotions/compliance.rs` giá × bp với giá rất lớn — cần trần giá
-        chung của catalog; điều khoản trả trước (`orders/advance.rs`) không so tiền tệ với đơn; phiếu nhập kho theo đơn
-        mua không so tiền tệ với đơn mua; tiền tệ của ca POS lấy từ `opening_cash` thay vì tiền của cửa hàng;
-        sandbox nhận `role_id` không có mà vẫn 201 (kernel không biết role — nay chỉ không uỷ quyền, cần trait vai trò
-        để báo 422 lúc tạo)
+  - [x] Nợ PT-5/6/8: giá × bp của `promotions` tính i128; trả trước so tiền tệ với đơn (422, tính trước khi giữ chỗ);
+        phiếu nhập / đơn mua / trả hàng so tiền tệ với đơn mua và nhà cung cấp, khoá đổi tiền tệ nhà cung cấp đã có
+        chứng từ; tiền của ca POS = `organizations.currency` (kiểm độc lập 3 vòng; 88680930)
+  - [ ] **(Sau 1.0, 03/12)** Trần giá chung của `catalog`; `saturating_mul` còn ở `promotions/engine` (kinds.rs,
+        evaluate.rs, `redemption.rs` `.sum()` không kiểm tràn); sandbox nhận `role_id` không có vẫn 201; giỏ lệch tiền tệ
+        trả trước chỉ log warn mỗi lần xem (cần metric / giới hạn tần suất); index `inventory_supplier_returns`
+        (tenant_id, supplier_id)
+  - [ ] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
+        của nhà cung cấp)
   - [ ] Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
         khách nhưng mở / sửa / xoá theo ID bị 404 / 403 — cần lệnh báo cáo và dọn (gắn về nút gốc hay nút đúng).
         Đã chọn thiết kế, chưa làm.
@@ -835,7 +838,7 @@ Bắt đầu SAU bước 34. Mô hình: RBAC theo cây tổ chức có độ sâ
 và rào + điều kiện theo ngữ cảnh — luật là dữ liệu có kiểu, không ngôn ngữ chính sách tự do. Đối chiếu với
 Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe và chuẩn OpenID AuthZEN.
 
-- [ ] Cache quyền theo phiên bản quyền của khách (P11): chỉ làm khi benchmark bước 39 cho thấy câu nạp quyền
+- [ ] **(Sau 1.0, chủ dự án 03/12)** Cache quyền theo phiên bản quyền của khách (P11): chỉ làm khi benchmark bước 39 cho thấy câu nạp quyền
       đáng kể
 - [ ] API key chọn bản ghi cụ thể (qua `kernel_shares` với `subject_kind = api_key`): làm cùng mục chia sẻ bản ghi
 - [ ] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
@@ -847,9 +850,10 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
       `comments`, `forms`, `newsletter`
 - [ ] Nâng quyền đúng lúc (role đủ điều kiện, kích hoạt có lý do, hạn, duyệt); tài khoản khẩn cấp; lệnh hai
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
-- [ ] Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
+- [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
-- [ ] Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
+- [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong
+- [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [ ] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: `per_request` mặc định, tối đa 4 giờ,
       duyệt qua yêu cầu duyệt, `legal_request`
