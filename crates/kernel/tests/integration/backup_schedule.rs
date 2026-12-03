@@ -8,9 +8,9 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::Arc;
 
-use autoxide_kernel::backup::scheduled::{BackupOutcome, ScheduledBackups, latest_successes};
-use autoxide_kernel::backup::{BACKUP_PREFIX, MANIFEST};
 use autoxide_kernel::doctor::Status;
+use autoxide_kernel::host::backup::scheduled::{BackupOutcome, ScheduledBackups, latest_successes};
+use autoxide_kernel::host::backup::{BACKUP_PREFIX, MANIFEST};
 use autoxide_kernel::storage::Storage;
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
@@ -173,19 +173,24 @@ async fn ban_ghim_khong_bi_xoay_vong_xoa() {
             other => panic!("{other:?}"),
         };
         let until = Timestamp::now() + SignedDuration::from_hours(24);
-        autoxide_kernel::backup::scheduled::pin(app.database(), &[first], until).await.unwrap();
+        autoxide_kernel::host::backup::scheduled::pin(app.database(), &[first], until)
+            .await
+            .unwrap();
         for _ in 0..2 {
             backups.run().await.unwrap();
         }
         let manifest = format!("{BACKUP_PREFIX}main/{first}/{MANIFEST}");
         assert!(storage.keys().await.unwrap().contains(&manifest), "bản ghim còn file");
         assert_eq!(rows(&app).await.len(), 2, "bản ghim + bản mới nhất");
-        let good = autoxide_kernel::backup::scheduled::newest_good(app.database()).await.unwrap();
+        let good =
+            autoxide_kernel::host::backup::scheduled::newest_good(app.database()).await.unwrap();
         assert_ne!(good[0].id, first, "bản mới nhất vẫn là bản mới");
 
         // Hết hạn ghim: lượt sau xoá nó.
         let past = Timestamp::now() - SignedDuration::from_hours(1);
-        autoxide_kernel::backup::scheduled::pin(app.database(), &[first], past).await.unwrap();
+        autoxide_kernel::host::backup::scheduled::pin(app.database(), &[first], past)
+            .await
+            .unwrap();
         backups.run().await.unwrap();
         assert!(!storage.keys().await.unwrap().contains(&manifest), "hết hạn thì xoay vòng");
         assert_eq!(rows(&app).await.len(), 1);

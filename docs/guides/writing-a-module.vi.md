@@ -205,7 +205,12 @@ fn main() -> ExitCode {
 
 ## 4. Chạy
 
-Chạy từ thư mục workspace. Lần build đầu biên dịch cả core nên mất một lúc.
+Chạy từ thư mục workspace. Lần build đầu biên dịch cả core vào thư mục `target/` riêng của workspace. Trong vòng dùng thử bản RC, build debug mất **khoảng 30 phút** trên máy 4 lõi (đo được 32 phút 08 giây, lúc đó máy còn chạy một lần build khác). Các lần build sau dùng lại phần đó và chỉ biên dịch lại crate của bạn. Để chỉ trả giá này một lần mỗi máy:
+
+- Giữ `target/` giữa các lần chạy: đừng chạy `cargo clean`, và trong CI hãy cache nó — `.github/workflows/ci.yml` được sinh sẵn đã làm việc này bằng `Swatinem/rust-cache`, nên chỉ lần CI đầu tiên chậm.
+- Bắt đầu build lần đầu trước khi đọc tiếp (`cargo build`, hoặc `cargo test --no-run`); các lệnh bên dưới sẽ chạy ngay.
+
+Các cách rút ngắn khác (build release, cache trình biên dịch dùng chung như `sccache`) chưa được đo cho hướng dẫn này.
 
 ```bash
 cargo run -p acme-server -- config                # every setting, yours included; checks them
