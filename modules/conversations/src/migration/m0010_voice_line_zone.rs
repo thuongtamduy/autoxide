@@ -4,34 +4,25 @@
 //! `down` thêm lại cột với giá trị mặc định cũ (420, giờ Việt Nam).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
 const TABLE: &str = "conversations_voice_lines";
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0010_voice_line_zone"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // migration-safety: giá trị cũ được thay bằng `organizations.timezone`; trước 1.0 không giữ bản chạy song song.
-        manager
-            .alter_table(Table::alter().table(TABLE).drop_column("utc_offset_minutes").to_owned())
-            .await
+        plan.alter_table(Alter::table(TABLE).drop_column("utc_offset_minutes"));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table(TABLE)
-                    .add_column(schema::integer("utc_offset_minutes").default(420))
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table(TABLE).add_column(schema::integer("utc_offset_minutes").default(420)),
+        );
     }
 }

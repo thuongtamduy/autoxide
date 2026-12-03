@@ -2,14 +2,9 @@
 //! nằm sẵn trên `customers_wishlist_items` (m0007).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0011_wishlist_alerts"
-    }
-}
 
 const TABLES: [&str; 3] = [
     "customers_wishlist_alert_batches",
@@ -17,104 +12,68 @@ const TABLES: [&str; 3] = [
     "customers_wishlist_alert_settings",
 ];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("customers_wishlist_alert_settings")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("profile_id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::boolean("back_in_stock"))
-                    .col(schema::boolean("price_drop"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("tenant_id").col("profile_id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("customers_wishlist_alert_queue")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("profile_id"))
-                    .col(schema::uuid("product_id"))
-                    .col(schema::string_len("variant_key", 36))
-                    // `back_in_stock` / `price_drop`.
-                    .col(schema::string_len("kind", 16))
-                    // Biến thể vừa có hàng (dòng theo sản phẩm); giá lúc xếp hàng (giảm giá).
-                    .col(schema::uuid_null("variant_id"))
-                    .col(schema::big_integer_null("price_minor"))
-                    .col(schema::string_len_null("currency", 3))
-                    .col(schema::timestamp_with_time_zone("queued_at"))
-                    .primary_key(
-                        Index::create()
-                            .col("tenant_id")
-                            .col("profile_id")
-                            .col("product_id")
-                            .col("variant_key")
-                            .col("kind"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("customers_wishlist_alert_queue_at")
-                    .table("customers_wishlist_alert_queue")
-                    .col("tenant_id")
-                    .col("queued_at")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("customers_wishlist_alert_batches")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("profile_id"))
-                    .col(schema::uuid("user_id"))
-                    // Ngày theo giờ của khách (`YYYY-MM-DD`): trần tin mỗi ngày.
-                    .col(schema::string_len("local_day", 10))
-                    .col(schema::text("items"))
-                    // `pending` / `sent`.
-                    .col(schema::string_len("status", 16))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone_null("sent_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("customers_wishlist_alert_batches_day")
-                    .table("customers_wishlist_alert_batches")
-                    .col("tenant_id")
-                    .col("profile_id")
-                    .col("local_day")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("customers_wishlist_alert_batches_status")
-                    .table("customers_wishlist_alert_batches")
-                    .col("tenant_id")
-                    .col("status")
-                    .to_owned(),
-            )
-            .await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0011_wishlist_alerts"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("customers_wishlist_alert_settings")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("profile_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::boolean("back_in_stock"))
+                .column(schema::boolean("price_drop"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "profile_id"]),
+        );
+        plan.create_table(
+            Table::new("customers_wishlist_alert_queue")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("profile_id"))
+                .column(schema::uuid("product_id"))
+                .column(schema::string_len("variant_key", 36))
+                // `back_in_stock` / `price_drop`.
+                .column(schema::string_len("kind", 16))
+                // Biến thể vừa có hàng (dòng theo sản phẩm); giá lúc xếp hàng (giảm giá).
+                .column(schema::uuid_null("variant_id"))
+                .column(schema::big_integer_null("price_minor"))
+                .column(schema::string_len_null("currency", 3))
+                .column(schema::timestamp_with_time_zone("queued_at"))
+                .primary_key(["tenant_id", "profile_id", "product_id", "variant_key", "kind"]),
+        );
+        plan.create_index(
+            Index::new("customers_wishlist_alert_queue_at")
+                .on("customers_wishlist_alert_queue", ["tenant_id", "queued_at"]),
+        );
+        plan.create_table(
+            Table::new("customers_wishlist_alert_batches")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("profile_id"))
+                .column(schema::uuid("user_id"))
+                // Ngày theo giờ của khách (`YYYY-MM-DD`): trần tin mỗi ngày.
+                .column(schema::string_len("local_day", 10))
+                .column(schema::text("items"))
+                // `pending` / `sent`.
+                .column(schema::string_len("status", 16))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone_null("sent_at")),
+        );
+        plan.create_index(
+            Index::new("customers_wishlist_alert_batches_day")
+                .on("customers_wishlist_alert_batches", ["tenant_id", "profile_id", "local_day"]),
+        );
+        plan.create_index(
+            Index::new("customers_wishlist_alert_batches_status")
+                .on("customers_wishlist_alert_batches", ["tenant_id", "status"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
         for table in TABLES {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }
