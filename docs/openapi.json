@@ -1524,7 +1524,7 @@
         "description": "Approving a member of a SCIM group.",
         "properties": {
           "email": {
-            "description": "The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):\nyou vouch for it.",
+            "description": "The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):\nyou vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -9475,9 +9475,10 @@
             ]
           },
           "value": {
-            "description": "User id, email address or `ip_fingerprint`.",
+            "description": "User id, email address or `ip_fingerprint`. An email address is masked\n(`a•••@example.com`) in lists without `comments.read_personal`.",
             "type": "string",
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           }
         },
         "required": [
@@ -9531,12 +9532,13 @@
         "description": "A comment with everything moderators see.",
         "properties": {
           "author_email": {
-            "description": "Address given for reply mails (lower case).",
+            "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
             "type": [
               "string",
               "null"
             ],
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "author_kind": {
             "$ref": "#/components/schemas/CommentAuthorKind"
@@ -16834,7 +16836,7 @@
             "x-autoxide-untrusted": true
           },
           "notify_emails": {
-            "description": "Up to 20 addresses mailed for each new submission (the mails carry the answers).\nSetting them also needs the permission `forms.read`.",
+            "description": "Up to 20 addresses mailed for each new submission (the mails carry the answers).\nSetting them also needs the permissions `forms.read` and `forms.read_personal`.",
             "items": {
               "type": "string",
               "x-autoxide-untrusted": true
@@ -18484,9 +18486,11 @@
             ]
           },
           "email": {
+            "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
             "example": "buyer@example.com",
             "type": "string",
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "email_verified_at": {
             "description": "When the email was confirmed; `null` while not verified.",
@@ -22907,9 +22911,10 @@
                 ]
               },
               "value": {
-                "description": "User id, email address or `ip_fingerprint`.",
+                "description": "User id, email address or `ip_fingerprint`. An email address is masked\n(`a•••@example.com`) in lists without `comments.read_personal`.",
                 "type": "string",
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               }
             },
             "required": [
@@ -22956,12 +22961,13 @@
             "description": "A comment with everything moderators see.",
             "properties": {
               "author_email": {
-                "description": "Address given for reply mails (lower case).",
+                "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "author_kind": {
                 "$ref": "#/components/schemas/CommentAuthorKind"
@@ -27741,9 +27747,11 @@
                 ]
               },
               "email": {
+                "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
                 "example": "buyer@example.com",
                 "type": "string",
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the email was confirmed; `null` while not verified.",
@@ -42690,16 +42698,17 @@
                 "type": "string"
               },
               "data": {
-                "description": "The answers, by field key.",
+                "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                 "type": "object"
               },
               "email": {
-                "description": "The sender's email address (lower case), when the form asks for one.",
+                "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "form_id": {
                 "format": "uuid",
@@ -42865,10 +42874,11 @@
                 "type": "string"
               },
               "email": {
-                "description": "In lower case.",
+                "description": "In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.",
                 "example": "ada@example.com",
                 "type": "string",
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "id": {
                 "format": "uuid",
@@ -44029,9 +44039,11 @@
                 "type": "string"
               },
               "email": {
+                "description": "Masked (`a•••@example.com`) without `newsletter.read_personal`.",
                 "example": "ada@example.com",
                 "type": "string",
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "id": {
                 "format": "uuid",
@@ -45830,10 +45842,11 @@
                 ]
               },
               "email": {
-                "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+                "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
                 "example": "ada@example.com",
                 "type": "string",
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "email_verified_at": {
                 "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -57277,13 +57290,14 @@
           {
             "properties": {
               "user_email": {
-                "description": "Email of that user; `null` like `user_name`.",
+                "description": "Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.",
                 "example": "ada@example.com",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "user_id": {
                 "description": "The user the key acts as.",
@@ -69489,9 +69503,10 @@
                   ]
                 },
                 "value": {
-                  "description": "User id, email address or `ip_fingerprint`.",
+                  "description": "User id, email address or `ip_fingerprint`. An email address is masked\n(`a•••@example.com`) in lists without `comments.read_personal`.",
                   "type": "string",
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 }
               },
               "required": [
@@ -69525,12 +69540,13 @@
               "description": "A comment with everything moderators see.",
               "properties": {
                 "author_email": {
-                  "description": "Address given for reply mails (lower case).",
+                  "description": "Address given for reply mails (lower case). Masked (`a•••@example.com`) without\n`comments.read_personal`, except on your own comments.",
                   "type": [
                     "string",
                     "null"
                   ],
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "author_kind": {
                   "$ref": "#/components/schemas/CommentAuthorKind"
@@ -72933,9 +72949,11 @@
                   ]
                 },
                 "email": {
+                  "description": "Masked (`b•••@example.com`) without `auth.read_personal`.",
                   "example": "buyer@example.com",
                   "type": "string",
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "email_verified_at": {
                   "description": "When the email was confirmed; `null` while not verified.",
@@ -77823,13 +77841,14 @@
                 {
                   "properties": {
                     "user_email": {
-                      "description": "Email of that user; `null` like `user_name`.",
+                      "description": "Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.",
                       "example": "ada@example.com",
                       "type": [
                         "string",
                         "null"
                       ],
-                      "x-autoxide-untrusted": true
+                      "x-autoxide-untrusted": true,
+                      "x-data-class": "personal"
                     },
                     "user_id": {
                       "description": "The user the key acts as.",
@@ -86446,16 +86465,17 @@
                   "type": "string"
                 },
                 "data": {
-                  "description": "The answers, by field key.",
+                  "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
                   "type": "object"
                 },
                 "email": {
-                  "description": "The sender's email address (lower case), when the form asks for one.",
+                  "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
                   "type": [
                     "string",
                     "null"
                   ],
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "form_id": {
                   "format": "uuid",
@@ -86578,10 +86598,11 @@
                   "type": "string"
                 },
                 "email": {
-                  "description": "In lower case.",
+                  "description": "In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.",
                   "example": "ada@example.com",
                   "type": "string",
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "id": {
                   "format": "uuid",
@@ -87287,9 +87308,11 @@
                   "type": "string"
                 },
                 "email": {
+                  "description": "Masked (`a•••@example.com`) without `newsletter.read_personal`.",
                   "example": "ada@example.com",
                   "type": "string",
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "id": {
                   "format": "uuid",
@@ -89068,10 +89091,11 @@
                   ]
                 },
                 "email": {
-                  "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+                  "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
                   "example": "ada@example.com",
                   "type": "string",
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "email_verified_at": {
                   "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -104556,16 +104580,17 @@
             "type": "string"
           },
           "data": {
-            "description": "The answers, by field key.",
+            "description": "The answers, by field key. Each answer reads `•••` without `forms.read_personal`;\nwith it, every read is recorded in the audit log (answers may hold sensitive data).",
             "type": "object"
           },
           "email": {
-            "description": "The sender's email address (lower case), when the form asks for one.",
+            "description": "The sender's email address (lower case), when the form asks for one. Masked\n(`a•••@example.com`) without `forms.read_personal`.",
             "type": [
               "string",
               "null"
             ],
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "form_id": {
             "format": "uuid",
@@ -104866,10 +104891,11 @@
             "type": "string"
           },
           "email": {
-            "description": "In lower case.",
+            "description": "In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.",
             "example": "ada@example.com",
             "type": "string",
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "id": {
             "format": "uuid",
@@ -106375,9 +106401,11 @@
             "type": "string"
           },
           "email": {
+            "description": "Masked (`a•••@example.com`) without `newsletter.read_personal`.",
             "example": "ada@example.com",
             "type": "string",
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "id": {
             "format": "uuid",
@@ -109955,7 +109983,7 @@
             "x-autoxide-untrusted": true
           },
           "notify_emails": {
-            "description": "The whole new list of addresses mailed for each new submission (the mails carry the\nanswers). Changing it also needs the permission `forms.read`.",
+            "description": "The whole new list of addresses mailed for each new submission (the mails carry the\nanswers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.",
             "items": {
               "type": "string",
               "x-autoxide-untrusted": true
@@ -110629,10 +110657,11 @@
             ]
           },
           "email": {
-            "description": "Normalized email: lower case, no surrounding spaces. Unique.",
+            "description": "Normalized email: lower case, no surrounding spaces. Unique. Another user's email is\nmasked (`a•••@example.com`) without `auth.read_personal`.",
             "example": "ada@example.com",
             "type": "string",
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "email_verified_at": {
             "description": "When the owner confirmed `email` through a verification mail; `null` while it\nis not verified.",
@@ -127006,7 +127035,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
+            "description": "Missing permission `auth.scim.manage` or `auth.read_personal` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
           },
           "404": {
             "content": {
@@ -194823,7 +194852,7 @@
         ]
       },
       "post": {
-        "description": "Requires `forms.manage`, and also `forms.read` when `notify_emails` is not empty (the\nnotification mails carry the answers). Every problem of the definition is reported at once\nin `errors` (paths like `fields[2].options`). The form takes submissions at once unless\n`status` is `closed`. Retry safely with an `Idempotency-Key` header.",
+        "description": "Requires `forms.manage`, and also `forms.read` and `forms.read_personal` when `notify_emails` is not empty (the\nnotification mails carry the answers). Every problem of the definition is reported at once\nin `errors` (paths like `fields[2].options`). The form takes submissions at once unless\n`status` is `closed`. Retry safely with an `Idempotency-Key` header.",
         "operationId": "forms_create_form",
         "parameters": [
           {
@@ -195107,7 +195136,7 @@
                 }
               }
             },
-            "description": "Missing permission `forms.export`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "422": {
             "content": {
@@ -195145,7 +195174,7 @@
     },
     "/api/v1/forms/exports/{export_id}": {
       "get": {
-        "description": "Requires `forms.export`. While `pending` or `running`, ask again in a few seconds. Once\n`ready`, `download_url` is a fresh link to the file each time you ask.",
+        "description": "Requires `forms.export` and `forms.read_personal`. While `pending` or `running`, ask again in a few seconds.\nOnce `ready`, `download_url` is a fresh link to the file each time you ask; handing it out is recorded in the\naudit log.",
         "operationId": "forms_get_form_submissions_export",
         "parameters": [
           {
@@ -195200,7 +195229,7 @@
                 }
               }
             },
-            "description": "Missing permission `forms.export`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
+            "description": "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`)."
           },
           "404": {
             "content": {
@@ -196225,7 +196254,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `forms.manage`, and also `forms.read` to change `notify_emails` (the notification\nmails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;\na change makes a new `version` (old submissions keep their own labels). Close a form with\n`{\"status\": \"closed\"}`.",
+        "description": "Requires `forms.manage`, and also `forms.read` and `forms.read_personal` to change `notify_emails` (the notification\nmails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;\na change makes a new `version` (old submissions keep their own labels). Close a form with\n`{\"status\": \"closed\"}`.",
         "operationId": "forms_update_form",
         "parameters": [
           {
@@ -196745,7 +196774,7 @@
     },
     "/api/v1/forms/{id}/submissions/exports": {
       "post": {
-        "description": "Requires `forms.export`. The file is written by a background job, then\n`GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.\nOne row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,\n`locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields\nfirst, then fields only older versions had). UTF-8 with a byte order mark, CRLF line ends,\nevery cell quoted. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a\nleading `'` so spreadsheets do not run them as formulas. Export picked submissions with\n`ids`. One export per form at a time. The file holds personal data and is deleted after\n`AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by\nemail or the form is deleted.",
+        "description": "Requires `forms.export` and `forms.read_personal` (the file carries every answer). The file is written by a\nbackground job, then\n`GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.\nOne row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,\n`locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields\nfirst, then fields only older versions had). UTF-8 with a byte order mark, CRLF line ends,\nevery cell quoted. Cells starting with `=`, `+`, `-`, `@`, tab or carriage return get a\nleading `'` so spreadsheets do not run them as formulas. Export picked submissions with\n`ids`. One export per form at a time. The file holds personal data and is deleted after\n`AUTOXIDE_FORMS_EXPORT_KEEP_HOURS`, or as soon as submissions of the form are deleted by\nemail or the form is deleted.",
         "operationId": "forms_create_form_submissions_export",
         "parameters": [
           {
@@ -196832,7 +196861,7 @@
                 }
               }
             },
-            "description": "Missing permission `forms.export`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -218517,6 +218546,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A module could not delete what it keeps outside the tenant's database first (e.g. `conversations.voice_provider_unavailable`: call recordings still held by a voice provider whose connector is off); nothing was deleted, the tenant stays suspended: fix the cause and call again."
           },
           "default": {
             "$ref": "#/components/responses/Problem"

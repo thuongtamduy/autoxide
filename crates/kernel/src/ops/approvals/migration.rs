@@ -38,42 +38,24 @@ impl MigrationTrait for AddApprovalRequester {
 /// takes one column per `ALTER TABLE`.
 pub(crate) struct AddApprovalKind;
 
-impl MigrationName for AddApprovalKind {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddApprovalKind {
+    fn name(&self) -> &'static str {
         "k0006_approval_kind"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddApprovalKind {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table(Alias::new(TABLE))
-                    .add_column(schema::string_len_null("kind", 64))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table(Alias::new(TABLE))
-                    .add_column(schema::string_len_null("reference", 128))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut crate::migration::Plan) {
+        plan.alter_table(
+            crate::migration::Alter::table(TABLE).add_column(schema::string_len_null("kind", 64)),
+        )
+        .alter_table(
+            crate::migration::Alter::table(TABLE)
+                .add_column(schema::string_len_null("reference", 128)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table(Alias::new(TABLE)).drop_column("reference").to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(Table::alter().table(Alias::new(TABLE)).drop_column("kind").to_owned())
-            .await
+    fn down(&self, plan: &mut crate::migration::Plan) {
+        plan.alter_table(crate::migration::Alter::table(TABLE).drop_column("reference"))
+            .alter_table(crate::migration::Alter::table(TABLE).drop_column("kind"));
     }
 }
 

@@ -1,0 +1,375 @@
+//! The kernel's own way to write a migration: [`Migration::up`] / [`down`](Migration::down) only record steps in a
+//! [`Plan`]; the kernel builds the SQL for the database in use and runs the steps in the migration's transaction.
+//! Nothing here names a type of the library the kernel builds statements with.
+//!
+//! ```
+//! use autoxide_kernel::migration::{Index, Migration, Plan, Table};
+//! use autoxide_kernel::migration::schema;
+//!
+//! struct CreateNote;
+//!
+//! impl Migration for CreateNote {
+//!     fn name(&self) -> &'static str {
+//!         "m0001_create_note"
+//!     }
+//!
+//!     fn up(&self, plan: &mut Plan) {
+//!         plan.create_table(
+//!             Table::new("notes_note")
+//!                 .column(schema::pk_uuid("id"))
+//!                 .column(schema::uuid("tenant_id"))
+//!                 .column(schema::string_len("title", 200)),
+//!         );
+//!         plan.create_index(Index::new("notes_note_tenant_idx").on("notes_note", ["tenant_id", "id"]));
+//!     }
+//!
+//!     fn down(&self, plan: &mut Plan) {
+//!         plan.drop_table("notes_note");
+//!     }
+//! }
+//! ```
+
+use sea_orm::sea_query::{
+    self, Alias, ForeignKeyCreateStatement, IndexCreateStatement, TableAlterStatement,
+    TableCreateStatement,
+};
+use sea_orm::{ConnectionTrait, DbErr};
+
+use super::schema::Column;
+use crate::config::DatabaseBackend;
+use crate::db::MigrationDb;
+use crate::error::Error;
+
+/// A module migration written as a [`Plan`]. `up` and `down` only record steps (they are not `async` and touch no
+/// database); the kernel runs the recorded steps in one transaction on both databases.
+///
+/// The name (`m0001_create_note`) is the key of the history table `<module>_migrations`: it never changes.
+pub trait Migration: Send + Sync {
+    /// Name of the migration, unique within the module (`m0001_create_note`).
+    fn name(&self) -> &'static str;
+
+    /// Records the steps that apply the migration.
+    fn up(&self, plan: &mut Plan);
+
+    /// Records the steps that revert it.
+    fn down(&self, plan: &mut Plan);
+
+    /// `true` for a migration whose `down` cannot give an earlier release back its data — typically the contract
+    /// step of an expand–contract change. `autoxide rollback` refuses to cross it and says to restore the backup
+    /// taken before the upgrade instead.
+    fn irreversible(&self) -> bool {
+        false
+    }
+}
+
+/// A data step of a migration (`plan.data(…)`): reads and writes rows with hand-written SQL through
+/// [`MigrationDb::sql`](crate::db::Queries::sql), in the migration's transaction. Must run on both databases.
+//
+// `#[async_trait]`: hàm `async` gọi qua `dyn DataStep` (Rust chưa hỗ trợ trực tiếp).
+#[async_trait::async_trait]
+pub trait DataStep: Send + Sync {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error>;
+}
+
+/// The steps of one direction of a migration, in order.
+pub struct Plan {
+    backend: DatabaseBackend,
+    steps: Vec<Step>,
+}
+
+enum Step {
+    CreateTable(Box<TableCreateStatement>),
+    AlterTable(Box<TableAlterStatement>),
+    DropTable(String),
+    RenameTable(String, String),
+    CreateIndex(Box<IndexCreateStatement>),
+    DropIndex(String, String),
+    Sql(String),
+    SqlFor(DatabaseBackend, String),
+    Data(Box<dyn DataStep>),
+}
+
+impl std::fmt::Debug for Plan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Plan")
+            .field("backend", &self.backend)
+            .field("steps", &self.steps.len())
+            .finish()
+    }
+}
+
+impl Plan {
+    pub(crate) fn new(backend: DatabaseBackend) -> Self {
+        Plan { backend, steps: Vec::new() }
+    }
+
+    /// The database the plan will run on, for a column that differs per database (`COLLATE "C"` on Postgres).
+    /// Prefer [`sql_for`](Self::sql_for) for whole statements.
+    pub fn backend(&self) -> DatabaseBackend {
+        self.backend
+    }
+
+    /// Creates a table.
+    pub fn create_table(&mut self, table: Table) -> &mut Self {
+        self.push(Step::CreateTable(Box::new(table.0)))
+    }
+
+    /// Changes a table. SQLite changes one column per statement: one [`Alter`] per column.
+    pub fn alter_table(&mut self, alter: Alter) -> &mut Self {
+        self.push(Step::AlterTable(Box::new(alter.0)))
+    }
+
+    /// Drops a table (with its indexes).
+    pub fn drop_table(&mut self, table: impl AsRef<str>) -> &mut Self {
+        self.push(Step::DropTable(table.as_ref().to_owned()))
+    }
+
+    /// Renames a table.
+    pub fn rename_table(&mut self, from: impl AsRef<str>, to: impl AsRef<str>) -> &mut Self {
+        self.push(Step::RenameTable(from.as_ref().to_owned(), to.as_ref().to_owned()))
+    }
+
+    /// Creates an index.
+    pub fn create_index(&mut self, index: Index) -> &mut Self {
+        self.push(Step::CreateIndex(Box::new(index.0)))
+    }
+
+    /// Drops the index `name` of `table`.
+    pub fn drop_index(&mut self, name: impl AsRef<str>, table: impl AsRef<str>) -> &mut Self {
+        self.push(Step::DropIndex(name.as_ref().to_owned(), table.as_ref().to_owned()))
+    }
+
+    /// One SQL statement that runs unchanged on both databases.
+    pub fn sql(&mut self, statement: impl Into<String>) -> &mut Self {
+        self.push(Step::Sql(statement.into()))
+    }
+
+    /// One SQL statement for `backend` only; skipped on the other database. Pair it with the statement for the
+    /// other database.
+    pub fn sql_for(&mut self, backend: DatabaseBackend, statement: impl Into<String>) -> &mut Self {
+        self.push(Step::SqlFor(backend, statement.into()))
+    }
+
+    /// A data step, run in order with the other steps.
+    pub fn data(&mut self, step: impl DataStep + 'static) -> &mut Self {
+        self.push(Step::Data(Box::new(step)))
+    }
+
+    fn push(&mut self, step: Step) -> &mut Self {
+        self.steps.push(step);
+        self
+    }
+
+    /// Runs the steps in order on `connection` (the migration's transaction).
+    pub(crate) async fn run<C: ConnectionTrait>(self, connection: &C) -> Result<(), DbErr> {
+        for step in self.steps {
+            match step {
+                Step::CreateTable(statement) => connection.execute(&*statement).await.map(drop)?,
+                Step::AlterTable(statement) => connection.execute(&*statement).await.map(drop)?,
+                Step::DropTable(table) => {
+                    let statement = sea_query::Table::drop().table(Alias::new(table)).take();
+                    connection.execute(&statement).await.map(drop)?;
+                }
+                Step::RenameTable(from, to) => {
+                    let statement =
+                        sea_query::Table::rename().table(Alias::new(from), Alias::new(to)).take();
+                    connection.execute(&statement).await.map(drop)?;
+                }
+                Step::CreateIndex(statement) => connection.execute(&*statement).await.map(drop)?,
+                Step::DropIndex(name, table) => {
+                    let statement =
+                        sea_query::Index::drop().name(name).table(Alias::new(table)).to_owned();
+                    connection.execute(&statement).await.map(drop)?;
+                }
+                Step::Sql(statement) => {
+                    connection.execute_unprepared(&statement).await.map(drop)?
+                }
+                Step::SqlFor(backend, statement) => {
+                    if backend == self.backend {
+                        connection.execute_unprepared(&statement).await.map(drop)?;
+                    }
+                }
+                Step::Data(step) => step
+                    .run(&MigrationDb::of(connection))
+                    .await
+                    .map_err(|error| DbErr::Custom(error.to_string()))?,
+            }
+        }
+        Ok(())
+    }
+}
+
+fn names<I, S>(columns: I) -> Vec<Alias>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    columns.into_iter().map(|column| Alias::new(column.as_ref())).collect()
+}
+
+/// A table to create: `Table::new("notes_note").column(schema::pk_uuid("id"))…`.
+#[derive(Debug, Clone)]
+#[must_use = "a table does nothing until it is passed to `Plan::create_table`"]
+pub struct Table(TableCreateStatement);
+
+impl Table {
+    pub fn new(name: impl AsRef<str>) -> Self {
+        Table(sea_query::Table::create().table(Alias::new(name.as_ref())).take())
+    }
+
+    /// Creates the table only when it does not exist yet.
+    pub fn if_not_exists(mut self) -> Self {
+        self.0.if_not_exists();
+        self
+    }
+
+    /// Adds a column.
+    pub fn column(mut self, column: Column) -> Self {
+        self.0.col(column);
+        self
+    }
+
+    /// A primary key over several columns (one column: [`Column::primary_key`]).
+    pub fn primary_key<I, S>(mut self, columns: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        let mut key = sea_query::Index::create();
+        for column in names(columns) {
+            key.col(column);
+        }
+        self.0.primary_key(&mut key);
+        self
+    }
+
+    /// A foreign key to a table of the same module (never across modules).
+    pub fn foreign_key(mut self, key: ForeignKey) -> Self {
+        let mut key = key.0;
+        self.0.foreign_key(&mut key);
+        self
+    }
+}
+
+/// Changes to one table: `Alter::table("notes_note").add_column(schema::uuid_null("org_id"))`.
+#[derive(Debug, Clone)]
+#[must_use = "an alter does nothing until it is passed to `Plan::alter_table`"]
+pub struct Alter(TableAlterStatement);
+
+impl Alter {
+    pub fn table(name: impl AsRef<str>) -> Self {
+        Alter(sea_query::Table::alter().table(Alias::new(name.as_ref())).take())
+    }
+
+    pub fn add_column(mut self, column: Column) -> Self {
+        self.0.add_column(column);
+        self
+    }
+
+    /// Changes the type or nullability of a column (Postgres; SQLite cannot: rebuild the table).
+    pub fn modify_column(mut self, column: Column) -> Self {
+        self.0.modify_column(column);
+        self
+    }
+
+    pub fn rename_column(mut self, from: impl AsRef<str>, to: impl AsRef<str>) -> Self {
+        self.0.rename_column(Alias::new(from.as_ref()), Alias::new(to.as_ref()));
+        self
+    }
+
+    pub fn drop_column(mut self, name: impl AsRef<str>) -> Self {
+        self.0.drop_column(Alias::new(name.as_ref()));
+        self
+    }
+}
+
+/// An index to create: `Index::new("notes_note_tenant_idx").on("notes_note", ["tenant_id", "id"])`.
+#[derive(Debug, Clone)]
+#[must_use = "an index does nothing until it is passed to `Plan::create_index`"]
+pub struct Index(IndexCreateStatement);
+
+impl Index {
+    pub fn new(name: impl AsRef<str>) -> Self {
+        Index(sea_query::Index::create().name(name.as_ref()).take())
+    }
+
+    /// A unique index.
+    pub fn unique(name: impl AsRef<str>) -> Self {
+        Index(sea_query::Index::create().name(name.as_ref()).unique().take())
+    }
+
+    /// The table and the indexed columns, in order.
+    pub fn on<I, S>(mut self, table: impl AsRef<str>, columns: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.0.table(Alias::new(table.as_ref()));
+        for column in names(columns) {
+            self.0.col(column);
+        }
+        self
+    }
+
+    /// Creates the index only when it does not exist yet.
+    pub fn if_not_exists(mut self) -> Self {
+        self.0.if_not_exists();
+        self
+    }
+}
+
+/// What a foreign key does to the referencing rows when the referenced row is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ForeignKeyAction {
+    Cascade,
+    SetNull,
+    Restrict,
+}
+
+/// A foreign key inside one module: `ForeignKey::new("notes_tag_note_fk").from("notes_tag", ["note_id"])
+/// .to("notes_note", ["id"]).on_delete(ForeignKeyAction::Cascade)`.
+#[derive(Debug, Clone)]
+#[must_use = "a foreign key does nothing until it is passed to `Table::foreign_key`"]
+pub struct ForeignKey(ForeignKeyCreateStatement);
+
+impl ForeignKey {
+    pub fn new(name: impl AsRef<str>) -> Self {
+        ForeignKey(sea_query::ForeignKey::create().name(name.as_ref()).take())
+    }
+
+    /// The referencing table and columns.
+    pub fn from<I, S>(mut self, table: impl AsRef<str>, columns: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.0.from_tbl(Alias::new(table.as_ref()));
+        for column in names(columns) {
+            self.0.from_col(column);
+        }
+        self
+    }
+
+    /// The referenced table and columns.
+    pub fn to<I, S>(mut self, table: impl AsRef<str>, columns: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: AsRef<str>,
+    {
+        self.0.to_tbl(Alias::new(table.as_ref()));
+        for column in names(columns) {
+            self.0.to_col(column);
+        }
+        self
+    }
+
+    pub fn on_delete(mut self, action: ForeignKeyAction) -> Self {
+        self.0.on_delete(match action {
+            ForeignKeyAction::Cascade => sea_query::ForeignKeyAction::Cascade,
+            ForeignKeyAction::SetNull => sea_query::ForeignKeyAction::SetNull,
+            ForeignKeyAction::Restrict => sea_query::ForeignKeyAction::Restrict,
+        });
+        self
+    }
+}

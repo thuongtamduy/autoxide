@@ -118,11 +118,12 @@ async fn thanh_vien_do_token_quyen_thap_dua_vao_cho_duyet() {
             assert!(!is_admin(&services, &x).await);
         }
 
-        // Người quyền thấp không duyệt được (không cấp được `admin`); người lạ / nhóm lạ: 404.
+        // Người quyền thấp không duyệt được (thiếu `auth.read_personal` — người duyệt bảo lãnh email, bước 54 P8 — và
+        // không cấp được `admin`); người lạ / nhóm lạ: 404.
         let approve = format!("/scim/groups/{group_id}/members/{x}/approve");
         let (status, _, refused) = call(&app, "POST", &approve, Some(&low), Some(approval(&services, &approve).await)).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
-        assert_eq!(refused["code"], "auth.role_beyond_you", "{refused}");
+        assert_eq!(refused["code"], "permission_denied", "{refused}");
         let stranger = uuid::Uuid::now_v7();
         let missing = format!("/scim/groups/{group_id}/members/{stranger}/approve");
         let (status, _, body) = call(&app, "POST", &missing, Some(&admin), Some(approval(&services, &missing).await)).await;

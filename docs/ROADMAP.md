@@ -662,7 +662,11 @@ thật (P7).
 hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả bảng của module
         tắt; `files` tắt vẫn mở kho từ cấu hình để xoá nội dung file, `conversations` tắt xoá ghi âm qua kho và bộ nối
         thoại đang bật
-    - [ ] Module tắt: dọn dữ liệu theo thời hạn lưu (job của module chưa chạy khi tắt)
+    - [x] Module tắt: dọn dữ liệu theo thời hạn lưu (2e044e10): `DormantContext::retention_job`, worker chỉ nhận đúng kind
+          đó ở database có bảng; mới đăng ký cho `forms`
+    - [ ] Đăng ký `retention_job` cho các module còn lại có hạn lưu (`conversations` ghi âm, …)
+    - [ ] Rút hàng đợi khi tách / gộp / dời đếm cả job cũ của module tắt (cố ý nằm chờ) → khách còn job như
+          `forms.export` luôn hết giờ ở bước rút: lọc kind hay cho job đi theo khách
     - [ ] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt
     - [ ] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (hiện từ chối khi còn dữ liệu)
     - [x] `conversations` đang bật mà bộ nối nhà cung cấp thoại tắt: `erase_recording` bỏ qua xoá ở nhà cung cấp nhưng
@@ -671,13 +675,17 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
           (và khách lỗi) rồi báo lỗi để thử lại; xoá tài khoản không trả lỗi cho event (lỗi chặn mọi module nhận sau)
           mà xoá bản sao trong nơi lưu, giữ `provider_recording_id`, đưa hạn lưu về bây giờ cho job dọn
 
-    - [ ] Xoá khách (`crates/kernel/src/data/tenancy/erasure.rs`) xoá dòng `conversations_calls` và file trong kho mà
+    - [x] (2e044e10: hook `BeforeTenantErased`, `conversations` xoá bản ghi ở nhà cung cấp trước, thiếu bộ nối → 503) Xoá khách (`crates/kernel/src/data/tenancy/erasure.rs`) xoá dòng `conversations_calls` và file trong kho mà
           không xoá bản ghi âm còn ở nhà cung cấp thoại (`provider_recording_id`): module chưa có hook chạy trước khi
           xoá khách. Khoảng hở có từ trước, không do thay đổi gần đây.
-    - [ ] `forms` tắt: job dọn file CSV xuất theo `expires_at` không chạy (cần xác minh; thuộc mục dọn theo thời hạn lưu)
-    - [ ] Kế hoạch tách / gộp (dry run) đếm cả dòng của module tắt chỉ có bảng ở nguồn (dời đã đếm)
-    - [ ] Test chiều ngược cho tách / gộp, test lệch phiên bản migration của module tắt giữa hai database
-    - [ ] Test dry run dời khách không tạo bảng ở đích
+    - [x] `forms` tắt: job dọn file CSV xuất theo `expires_at` không chạy (cần xác minh; thuộc mục dọn theo thời hạn lưu)
+    - [x] Kế hoạch tách / gộp (dry run) đếm cả dòng của module tắt chỉ có bảng ở nguồn (dời đã đếm)
+    - [x] Test chiều ngược cho tách / gộp, test lệch phiên bản migration của module tắt giữa hai database
+    - [x] Test dry run dời khách không tạo bảng ở đích (2e044e10; kèm sửa `relocate::set_state` gán `error` hai lần làm
+          Postgres không ghi được `failed`)
+    - [ ] Rủi ro thấp (P9): kho riêng của placement chưa dùng cho dọn CSV khi tắt; bia mộ xoá khách chưa cập nhật có điều
+          kiện `status = suspended`; chưa test hook của module đang bật qua luồng xoá của kernel; `fetch_recording`
+          đang chạy có thể ghi file sau khi xoá khách
   - [x] Mẫu câu OTP khách tự sửa cho khớp template đã đăng ký với nhà mạng (đang viết cứng ở `compliance`, `orders`,
         `bookings`): cấu hình theo khách nhóm `sms_template`, kiểm `{code}` đúng một lần
   - [x] 139 endpoint GET trả `Data<Vec<T>>` không phân trang: endpoint mới trả `Page<T>`, khai deprecation cho cái cũ —
@@ -896,11 +904,26 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
   - [ ] Rủi ro còn lại: sync ngoại tuyến không xét chia sẻ (đóng, không lộ); module tự lọc bằng `Principal::grants()` phải
         tự xét `has_record_fence`; chưa đo câu con OR trên SQLite; `ShareTarget` đọc `read()` (replica trễ → 404); xoá nút
         không dọn chia sẻ cho nút; chưa có endpoint liệt kê bản ghi của một key
-- [ ] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
+- [x] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
       thiếu `<module>.read_personal`, đọc dữ liệu nhạy cảm có audit (Luật 91/2025) — áp cho `auth`,
       `comments`, `forms`, `newsletter`
+  — xong 03/12/2026 (bcfe0f7b4): `autoxide_kernel::privacy` (`DataClass`, che email / điện thoại / chữ, event
+  `kernel.sensitive_data_read`), `x-data-class` trong OpenAPI, che ở service (REST = MCP), lọc / sắp theo trường phân
+  loại đòi cùng quyền; kiểm độc lập 2 lần (2 critical + 5 important đã sửa)
+  - [ ] Rủi ro còn lại: chưa che tên hiển thị (có chỗ tên = email: lời mời, OIDC), email trong lời mời, `attributes`
+        người đăng ký, `page_url` / `referrer` / `consent` của bài gửi, payload event / webhook / thông báo; ETag giống
+        nhau cho bản che / không che; `read_personal` không theo nút; audit mở `begin_write` mỗi lần đọc (chưa đo trên
+        SQLite); phiên cần step-up bị che lặng lẽ; `mask_phone` trùng hàm riêng của `orders`
 - [ ] Nâng quyền đúng lúc (role đủ điều kiện, kích hoạt có lý do, hạn, duyệt); tài khoản khẩn cấp; lệnh hai
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
+  - [x] Nâng quyền đúng lúc + tài khoản khẩn cấp (03/12/2026, 35be12c72): membership `eligible`, luật kích hoạt theo
+        role, `/me/role-activations`, duyệt qua yêu cầu duyệt của kernel (`unstable::approvals::raise`), job hết hạn,
+        `PUT /users/{id}/emergency` + event đăng nhập; kiểm độc lập 2 vòng đã sửa (vòng 3 đang chạy)
+  - [ ] Lệnh hai người và cặp quyền xung đột qua `Manifest`, ngưỡng là dữ liệu (2b)
+  - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
+        luật không kết thúc lần kích hoạt đang chạy; `GET /role-activations` chỉ cần `auth.users.read` ở bất kỳ nút;
+        huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
+        người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
 - [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong

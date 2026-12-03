@@ -48,6 +48,9 @@ const MAX_ERROR_LENGTH: usize = 2000;
 /// wait for the next round (the starting point rotates).
 const MAX_TENANTS_PER_ROUND: u64 = 256;
 
+/// Whether a turned-off module is installed on a database, and when that was checked.
+type Installed = (bool, Instant);
+
 /// A database assigned to the worker: placement and connection.
 type Placement = (PlacementId, String, Database);
 
@@ -56,6 +59,14 @@ pub struct Worker {
     databases: DatabaseRegistry,
     /// Modules that have a job table.
     modules: Vec<&'static str>,
+    /// Turned-off modules whose retention jobs still run (dormant mode, `DormantContext::retention_job`), with
+    /// those job kinds: their job table exists only on databases where the module once ran, so they are looked at
+    /// only there, and only jobs of those kinds are claimed (other queued jobs wait for the module to be on).
+    /// An error on their tables never stops the round for the enabled modules.
+    dormant: Vec<(&'static str, Vec<&'static str>)>,
+    /// Whether a turned-off module is installed on a database, and when that was checked: `true` is kept, `false`
+    /// is checked again after [`CLEANUP_EVERY`] (a move can bring the module's tables to a database).
+    installed: Mutex<HashMap<(PlacementId, &'static str), Installed>>,
     handlers: Arc<HashMap<&'static str, Arc<dyn JobHandler>>>,
     /// The job kind's own maximum run time (`JobRegistration::timeout`).
     timeouts: Arc<HashMap<&'static str, Duration>>,
@@ -116,6 +127,8 @@ impl Worker {
         Worker {
             databases,
             modules,
+            dormant: Vec::new(),
+            installed: Mutex::new(HashMap::new()),
             handlers: Arc::new(handlers),
             timeouts: Arc::new(HashMap::new()),
             lease: LEASE,
@@ -134,6 +147,59 @@ impl Worker {
     pub(crate) fn with_sync(mut self, sync: Vec<crate::sync::SyncLog>) -> Self {
         self.sync = sync;
         self
+    }
+
+    /// Turned-off modules whose retention jobs run (dormant mode).
+    pub(crate) fn with_dormant(mut self, dormant: Vec<(&'static str, Vec<&'static str>)>) -> Self {
+        self.dormant = dormant;
+        self
+    }
+
+    /// The turned-off modules installed on `database` (placement `placement`): their job table exists there.
+    async fn dormant_on(
+        &self,
+        placement: PlacementId,
+        database: &Database,
+    ) -> Result<Vec<&'static str>, Error> {
+        let mut modules = Vec::new();
+        for (module, _) in &self.dormant {
+            let known = {
+                let cache = self.installed.lock().map_err(|_| Error::internal("installed lock"))?;
+                cache.get(&(placement, *module)).copied()
+            };
+            let installed = match known {
+                Some((true, _)) => true,
+                Some((false, at)) if at.elapsed() < CLEANUP_EVERY => false,
+                _ => {
+                    let history = format!("{module}_migrations");
+                    let installed =
+                        crate::migration::module_installed(database.read(), &history).await?;
+                    self.installed
+                        .lock()
+                        .map_err(|_| Error::internal("installed lock"))?
+                        .insert((placement, *module), (installed, Instant::now()));
+                    installed
+                }
+            };
+            if installed {
+                modules.push(*module);
+            }
+        }
+        Ok(modules)
+    }
+
+    /// An error on the tables of turned-off module `module` (its tables were removed meanwhile, e.g. by
+    /// `migrate down`): logged, and installation is checked again next round, without stopping the round.
+    fn forget(&self, placement: PlacementId, module: &'static str, error: &Error) {
+        tracing::warn!(module, error = %error, "retention job of a turned-off module skipped this round");
+        if let Ok(mut cache) = self.installed.lock() {
+            cache.remove(&(placement, module));
+        }
+    }
+
+    /// The job kinds a turned-off module runs; `None` for an enabled module (every kind).
+    fn kinds_of(&self, module: &str) -> Option<&[&'static str]> {
+        self.dormant.iter().find(|(known, _)| *known == module).map(|(_, kinds)| kinds.as_slice())
     }
 
     pub(crate) fn with_timeouts(mut self, timeouts: HashMap<&'static str, Duration>) -> Self {
@@ -180,6 +246,17 @@ impl Worker {
                     running.spawn(self.job_task(*placement, database, module, job, None));
                 }
             }
+            for module in self.dormant_on(*placement, database).await? {
+                match self.claim(database, module, self.concurrency).await {
+                    Ok(jobs) => {
+                        for job in jobs {
+                            ran += 1;
+                            running.spawn(self.job_task(*placement, database, module, job, None));
+                        }
+                    }
+                    Err(error) => self.forget(*placement, module, &error),
+                }
+            }
         }
         while let Some(result) = running.join_next().await {
             log_task(result);
@@ -198,6 +275,7 @@ impl Worker {
         let slots: HashMap<&'static str, Arc<Semaphore>> = self
             .modules
             .iter()
+            .chain(self.dormant.iter().map(|(module, _)| module))
             .map(|module| {
                 let permits = usize::try_from(self.concurrency).unwrap_or(usize::MAX);
                 (*module, Arc::new(Semaphore::new(permits)))
@@ -246,30 +324,60 @@ impl Worker {
         self.cleanup(&databases).await?;
         let mut claimed = 0;
         // Chỉ module còn chỗ trống mới cần hỏi; mọi module đầy chỗ thì lượt này không hỏi database.
-        let open: Vec<&'static str> = self
-            .modules
-            .iter()
-            .copied()
-            .filter(|module| slots.get(module).is_some_and(|slots| slots.available_permits() > 0))
-            .collect();
+        let has_room = |module: &&'static str| {
+            slots.get(module).is_some_and(|slots| slots.available_permits() > 0)
+        };
+        let open: Vec<&'static str> = self.modules.iter().copied().filter(has_room).collect();
         let tables: Vec<String> = open.iter().map(|module| table_name(module)).collect();
         for (placement, _, database) in &databases {
-            if open.is_empty() {
-                break;
-            }
             // Một câu hỏi bảng nào có job tới hạn, rồi chỉ nhận ở các bảng đó: lượt rảnh là một câu mỗi database thay
             // vì một câu mỗi module.
             let busy = crate::data::busy::tables_with(database, &tables, &pending(now())).await?;
-            for (module, busy) in open.iter().zip(busy) {
-                if !busy {
-                    continue;
+            let mut due: Vec<&'static str> = open
+                .iter()
+                .zip(busy)
+                .filter(|(_, busy)| *busy)
+                .map(|(module, _)| *module)
+                .collect();
+            // Module tắt: một câu riêng, chỉ job dọn theo hạn của nó; lỗi ở bảng của nó không dừng lượt.
+            let dormant: Vec<&'static str> =
+                self.dormant_on(*placement, database).await?.into_iter().filter(has_room).collect();
+            if !dormant.is_empty() {
+                let dormant_tables: Vec<String> =
+                    dormant.iter().map(|module| table_name(module)).collect();
+                let kinds: Vec<&'static str> =
+                    self.dormant.iter().flat_map(|(_, kinds)| kinds.iter().copied()).collect();
+                let condition = super::claim::pending_of(now(), Some(&kinds));
+                match crate::data::busy::tables_with(database, &dormant_tables, &condition).await {
+                    Ok(busy) => due.extend(
+                        dormant
+                            .iter()
+                            .zip(busy)
+                            .filter(|(_, busy)| *busy)
+                            .map(|(module, _)| *module),
+                    ),
+                    Err(error) => {
+                        for module in dormant {
+                            self.forget(*placement, module, &error);
+                        }
+                    }
                 }
+            }
+            for module in due {
                 let Some(slots) = slots.get(module) else { continue };
                 let free = u64::try_from(slots.available_permits()).unwrap_or(0);
                 if free == 0 {
                     continue;
                 }
-                for job in self.claim(database, module, free).await? {
+                let jobs = match self.claim(database, module, free).await {
+                    Ok(jobs) => jobs,
+                    Err(error) if self.kinds_of(module).is_some() => {
+                        self.forget(*placement, module, &error);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                };
+                for job in jobs {
                     // Còn chỗ (vừa đếm, và chỉ vòng này lấy chỗ): `try_acquire` không hụt.
                     let Ok(permit) = Arc::clone(slots).try_acquire_owned() else { break };
                     claimed += 1;
@@ -292,8 +400,12 @@ impl Worker {
         let table = table_name(module);
         let claim = claim_for(database.write().get_database_backend());
         let connection = database.write();
-        let request = ClaimRequest::new(&table, &self.id, now, until, limit);
-        let tenants = due_tenants(database, &table, now).await?;
+        let kinds = self.kinds_of(module);
+        let mut request = ClaimRequest::new(&table, &self.id, now, until, limit);
+        if let Some(kinds) = kinds {
+            request = request.only_kinds(kinds);
+        }
+        let tenants = due_tenants(database, &table, now, kinds).await?;
         if tenants.len() <= 1 {
             // Không ai, hay chỉ một khách: không có gì để chia.
             return if tenants.is_empty() {
@@ -368,7 +480,10 @@ impl Worker {
     ) -> Result<Vec<JobRecord>, Error> {
         self.known(module)?;
         let mut all = Vec::new();
-        for (_, _, database) in self.databases.databases().await? {
+        for (placement, _, database) in self.databases.databases().await? {
+            if !self.has_table(placement, &database, module).await? {
+                continue;
+            }
             all.extend(queue::list(database.read(), module, status, limit).await?);
         }
         all.sort_by_key(|record| std::cmp::Reverse(record.id));
@@ -379,7 +494,10 @@ impl Worker {
     /// Puts the permanently failed job `id` of module `module` back into the queue.
     pub async fn retry(&self, module: &str, id: Uuid) -> Result<(), Error> {
         self.known(module)?;
-        for (_, _, database) in self.databases.databases().await? {
+        for (placement, _, database) in self.databases.databases().await? {
+            if !self.has_table(placement, &database, module).await? {
+                continue;
+            }
             if queue::retry(database.write(), module, id).await? {
                 tracing::info!(module, job_id = %id, "failed job queued again");
                 return Ok(());
@@ -399,8 +517,24 @@ impl Worker {
         &self.modules
     }
 
+    /// The job table of `module` exists on `database`: always for an enabled module, only where it is installed
+    /// for a turned-off one.
+    async fn has_table(
+        &self,
+        placement: PlacementId,
+        database: &Database,
+        module: &str,
+    ) -> Result<bool, Error> {
+        if self.kinds_of(module).is_none() {
+            return Ok(true);
+        }
+        Ok(self.dormant_on(placement, database).await?.contains(&module))
+    }
+
+    /// Whether `module` has a job queue here: an enabled module with jobs, or a turned-off module with retention
+    /// jobs (`autoxide jobs failed <module>` must show a failing retention clean-up).
     fn known(&self, module: &str) -> Result<(), Error> {
-        if self.modules.contains(&module) {
+        if self.modules.contains(&module) || self.kinds_of(module).is_some() {
             return Ok(());
         }
         Err(Error::not_found(
@@ -434,16 +568,26 @@ impl Worker {
                 let module = module_of(schedule.kind).ok_or_else(|| {
                     Error::internal(format!("schedule `{}` has an invalid job kind", schedule.name))
                 })?;
-                let module: &'static str =
-                    self.modules.iter().find(|known| **known == module).copied().ok_or_else(
-                        || Error::internal(format!("module `{module}` has no job queue")),
-                    )?;
+                let module: &'static str = self
+                    .modules
+                    .iter()
+                    .chain(self.dormant.iter().map(|(module, _)| module))
+                    .find(|known| **known == module)
+                    .copied()
+                    .ok_or_else(|| {
+                        Error::internal(format!("module `{module}` has no job queue"))
+                    })?;
+                // Module tắt: chỉ ở database có bảng của nó.
+                let dormant = self.kinds_of(module).is_some();
+                if dormant && !self.dormant_on(*placement, database).await?.contains(&module) {
+                    continue;
+                }
                 let options = EnqueueOptions {
                     run_at: Timestamp::from_unix_seconds(slot * every),
                     max_attempts: None,
                     unique_key: Some(format!("schedule:{}:{slot}", schedule.name)),
                 };
-                JobQueue::new(module)
+                let queued = JobQueue::new(module)
                     .enqueue_value(
                         database.write(),
                         NO_TENANT,
@@ -451,7 +595,15 @@ impl Worker {
                         schedule.payload.clone(),
                         options,
                     )
-                    .await?;
+                    .await;
+                match queued {
+                    Ok(_) => {}
+                    Err(error) if dormant => {
+                        self.forget(*placement, module, &error);
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
                 self.last_slots
                     .lock()
                     .map_err(|_| Error::internal("schedule lock"))?
@@ -470,9 +622,14 @@ impl Worker {
             }
             *last = Some(Instant::now());
         }
-        for (_, _, database) in databases {
+        for (placement, _, database) in databases {
             for module in &self.modules {
                 cleanup_table(database, module).await?;
+            }
+            for module in self.dormant_on(*placement, database).await? {
+                if let Err(error) = cleanup_table(database, module).await {
+                    self.forget(*placement, module, &error);
+                }
             }
             for log in &self.sync {
                 log.purge(database).await?;
@@ -487,12 +644,13 @@ async fn due_tenants(
     database: &Database,
     table: &str,
     now: Timestamp,
+    kinds: Option<&[&'static str]>,
 ) -> Result<Vec<TenantId>, Error> {
     let select = Query::select()
         .distinct()
         .column(Alias::new("tenant_id"))
         .from(Alias::new(table))
-        .cond_where(pending(now))
+        .cond_where(super::claim::pending_of(now, kinds))
         .limit(MAX_TENANTS_PER_ROUND)
         .to_owned();
     let rows = database.write().query_all(&select).await?;

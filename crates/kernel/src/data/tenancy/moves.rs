@@ -276,6 +276,9 @@ pub(crate) struct Setup {
     /// tenant cover their tables too. `control_plane`, `retained` and `policies` already include their
     /// declarations.
     pub(crate) dormant: Vec<(&'static str, Migrator)>,
+    /// What modules do before a tenant is erased for good (`BeforeTenantErased`): enabled modules' contributions,
+    /// then turned-off modules' (`DormantContext::before_tenant_erased`), in registration order.
+    pub(crate) erase_hooks: Vec<super::erasure::NamedEraseHook>,
 }
 
 /// How long a move waits for a migration run that holds the migration lock before it fails (and is retried).
@@ -363,6 +366,11 @@ impl MoveSetup {
     /// Tables that every module declares kept when a tenant is deleted for good.
     pub(crate) fn retained(&self) -> Result<Vec<&'static str>, Error> {
         Ok(self.get()?.retained.clone())
+    }
+
+    /// The modules' hooks run before a tenant is erased for good.
+    pub(crate) fn erase_hooks(&self) -> Result<&[super::erasure::NamedEraseHook], Error> {
+        Ok(&self.get()?.erase_hooks)
     }
 
     /// Placement management, once every module has started.

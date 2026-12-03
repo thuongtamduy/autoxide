@@ -510,7 +510,7 @@ export type ApprovalRequest = {
 export type ApproveScimMemberRequest = {
   /**
    * The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-   * you vouch for it.
+   * you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
    */
   email: string;
 };
@@ -3085,7 +3085,10 @@ export type CommentBan = {
   reason: string;
   /** When it ends; `null`: never. */
   until?: string | null;
-  /** User id, email address or `ip_fingerprint`. */
+  /**
+   * User id, email address or `ip_fingerprint`. An email address is masked
+   * (`a•••@example.com`) in lists without `comments.read_personal`.
+   */
   value: string;
 };
 
@@ -3105,7 +3108,10 @@ export type CommentDeleted = {
 
 /** A comment with everything moderators see. */
 export type CommentDetail = {
-  /** Address given for reply mails (lower case). */
+  /**
+   * Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+   * `comments.read_personal`, except on your own comments.
+   */
   author_email?: string | null;
   author_kind: CommentAuthorKind;
   /** Guest name or the user's display name. */
@@ -5441,7 +5447,7 @@ export type CreateFormRequest = {
   name: string;
   /**
    * Up to 20 addresses mailed for each new submission (the mails carry the answers).
-   * Setting them also needs the permission `forms.read`.
+   * Setting them also needs the permissions `forms.read` and `forms.read_personal`.
    */
   notify_emails?: string[] | null;
   /**
@@ -5974,6 +5980,7 @@ export type CustomerResponse = {
   created_at: string;
   /** When the account was disabled; `null` while active. */
   disabled_at?: string | null;
+  /** Masked (`b•••@example.com`) without `auth.read_personal`. */
   email: string;
   /** When the email was confirmed; `null` while not verified. */
   email_verified_at?: string | null;
@@ -7339,7 +7346,10 @@ export type Data_CommentBan = {
     reason: string;
     /** When it ends; `null`: never. */
     until?: string | null;
-    /** User id, email address or `ip_fingerprint`. */
+    /**
+     * User id, email address or `ip_fingerprint`. An email address is masked
+     * (`a•••@example.com`) in lists without `comments.read_personal`.
+     */
     value: string;
   };
 };
@@ -7356,7 +7366,10 @@ export type Data_CommentDeleted = {
 export type Data_CommentDetail = {
   /** A comment with everything moderators see. */
   data: {
-    /** Address given for reply mails (lower case). */
+    /**
+     * Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+     * `comments.read_personal`, except on your own comments.
+     */
     author_email?: string | null;
     author_kind: CommentAuthorKind;
     /** Guest name or the user's display name. */
@@ -8852,6 +8865,7 @@ export type Data_CustomerResponse = {
     created_at: string;
     /** When the account was disabled; `null` while active. */
     disabled_at?: string | null;
+    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
     email: string;
     /** When the email was confirmed; `null` while not verified. */
     email_verified_at?: string | null;
@@ -13488,9 +13502,15 @@ export type Data_SubmissionResponse = {
      */
     consent?: Record<string, unknown> | null;
     created_at: string;
-    /** The answers, by field key. */
+    /**
+     * The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+     * with it, every read is recorded in the audit log (answers may hold sensitive data).
+     */
     data: Record<string, unknown>;
-    /** The sender's email address (lower case), when the form asks for one. */
+    /**
+     * The sender's email address (lower case), when the form asks for one. Masked
+     * (`a•••@example.com`) without `forms.read_personal`.
+     */
     email?: string | null;
     form_id: string;
     form_key: string;
@@ -13547,7 +13567,7 @@ export type Data_SubscriberResponse = {
     attributes: Record<string, unknown>;
     blocked_reason?: string | null;
     created_at: string;
-    /** In lower case. */
+    /** In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`. */
     email: string;
     id: string;
     /** Language of the confirmation mail. */
@@ -13893,6 +13913,7 @@ export type Data_SuppressionResponse = {
   /** An address that gets no campaign mail. */
   data: {
     created_at: string;
+    /** Masked (`a•••@example.com`) without `newsletter.read_personal`. */
     email: string;
     id: string;
     /** A note, or the SMTP code of a bounce. */
@@ -14518,7 +14539,10 @@ export type Data_UserResponse = {
      * cannot sign in or use its tokens.
      */
     disabled_at?: string | null;
-    /** Normalized email: lower case, no surrounding spaces. Unique. */
+    /**
+     * Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+     * masked (`a•••@example.com`) without `auth.read_personal`.
+     */
     email: string;
     /**
      * When the owner confirmed `email` through a verification mail; `null` while it
@@ -18172,7 +18196,7 @@ export type LoyaltyRule = {
 
 /** An API key of any user, for administrators. */
 export type ManagedApiKeyResponse = ApiKeyResponse & {
-  /** Email of that user; `null` like `user_name`. */
+  /** Email of that user; `null` like `user_name`. Masked without `auth.read_personal`. */
   user_email?: string | null;
   /** The user the key acts as. */
   user_id: string;
@@ -22036,7 +22060,10 @@ export type Page_CommentBan = {
     reason: string;
     /** When it ends; `null`: never. */
     until?: string | null;
-    /** User id, email address or `ip_fingerprint`. */
+    /**
+     * User id, email address or `ip_fingerprint`. An email address is masked
+     * (`a•••@example.com`) in lists without `comments.read_personal`.
+     */
     value: string;
   }[];
   pagination: Pagination;
@@ -22046,7 +22073,10 @@ export type Page_CommentBan = {
 export type Page_CommentDetail = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Address given for reply mails (lower case). */
+    /**
+     * Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+     * `comments.read_personal`, except on your own comments.
+     */
     author_email?: string | null;
     author_kind: CommentAuthorKind;
     /** Guest name or the user's display name. */
@@ -23003,6 +23033,7 @@ export type Page_CustomerResponse = {
     created_at: string;
     /** When the account was disabled; `null` while active. */
     disabled_at?: string | null;
+    /** Masked (`b•••@example.com`) without `auth.read_personal`. */
     email: string;
     /** When the email was confirmed; `null` while not verified. */
     email_verified_at?: string | null;
@@ -24378,7 +24409,7 @@ export type Page_LoyaltyRule = {
 export type Page_ManagedApiKeyResponse = {
   /** The items of this page, in the requested order. */
   data: (ApiKeyResponse & {
-    /** Email of that user; `null` like `user_name`. */
+    /** Email of that user; `null` like `user_name`. Masked without `auth.read_personal`. */
     user_email?: string | null;
     /** The user the key acts as. */
     user_id: string;
@@ -26940,9 +26971,15 @@ export type Page_SubmissionResponse = {
      */
     consent?: Record<string, unknown> | null;
     created_at: string;
-    /** The answers, by field key. */
+    /**
+     * The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+     * with it, every read is recorded in the audit log (answers may hold sensitive data).
+     */
     data: Record<string, unknown>;
-    /** The sender's email address (lower case), when the form asks for one. */
+    /**
+     * The sender's email address (lower case), when the form asks for one. Masked
+     * (`a•••@example.com`) without `forms.read_personal`.
+     */
     email?: string | null;
     form_id: string;
     form_key: string;
@@ -26980,7 +27017,7 @@ export type Page_SubscriberResponse = {
     attributes: Record<string, unknown>;
     blocked_reason?: string | null;
     created_at: string;
-    /** In lower case. */
+    /** In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`. */
     email: string;
     id: string;
     /** Language of the confirmation mail. */
@@ -27170,6 +27207,7 @@ export type Page_SuppressionResponse = {
   /** The items of this page, in the requested order. */
   data: {
     created_at: string;
+    /** Masked (`a•••@example.com`) without `newsletter.read_personal`. */
     email: string;
     id: string;
     /** A note, or the SMTP code of a bounce. */
@@ -27708,7 +27746,10 @@ export type Page_UserResponse = {
      * cannot sign in or use its tokens.
      */
     disabled_at?: string | null;
-    /** Normalized email: lower case, no surrounding spaces. Unique. */
+    /**
+     * Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+     * masked (`a•••@example.com`) without `auth.read_personal`.
+     */
     email: string;
     /**
      * When the owner confirmed `email` through a verification mail; `null` while it
@@ -32711,9 +32752,15 @@ export type SubmissionResponse = {
    */
   consent?: Record<string, unknown> | null;
   created_at: string;
-  /** The answers, by field key. */
+  /**
+   * The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+   * with it, every read is recorded in the audit log (answers may hold sensitive data).
+   */
   data: Record<string, unknown>;
-  /** The sender's email address (lower case), when the form asks for one. */
+  /**
+   * The sender's email address (lower case), when the form asks for one. Masked
+   * (`a•••@example.com`) without `forms.read_personal`.
+   */
   email?: string | null;
   form_id: string;
   form_key: string;
@@ -32817,7 +32864,7 @@ export type SubscriberResponse = {
   attributes: Record<string, unknown>;
   blocked_reason?: string | null;
   created_at: string;
-  /** In lower case. */
+  /** In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`. */
   email: string;
   id: string;
   /** Language of the confirmation mail. */
@@ -33282,6 +33329,7 @@ export type SupportWorkingHours = {
 /** An address that gets no campaign mail. */
 export type SuppressionResponse = {
   created_at: string;
+  /** Masked (`a•••@example.com`) without `newsletter.read_personal`. */
   email: string;
   id: string;
   /** A note, or the SMTP code of a bounce. */
@@ -34452,7 +34500,7 @@ export type UpdateFormRequest = {
   name?: string | null;
   /**
    * The whole new list of addresses mailed for each new submission (the mails carry the
-   * answers). Changing it also needs the permission `forms.read`.
+   * answers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.
    */
   notify_emails?: string[] | null;
   reply_to_field?: string | null;
@@ -34657,7 +34705,10 @@ export type UserResponse = {
    * cannot sign in or use its tokens.
    */
   disabled_at?: string | null;
-  /** Normalized email: lower case, no surrounding spaces. Unique. */
+  /**
+   * Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+   * masked (`a•••@example.com`) without `auth.read_personal`.
+   */
   email: string;
   /**
    * When the owner confirmed `email` through a verification mail; `null` while it
@@ -47236,6 +47287,7 @@ export interface paths {
         409: Problem;
         422: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

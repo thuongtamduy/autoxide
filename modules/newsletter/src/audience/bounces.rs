@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::campaigns::sending::DeliveryStatus;
 use crate::entity::{DeliveryRow, SubscriberRow, SuppressionRow};
 use crate::events::{self, Change};
-use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ};
+use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_READ_PERSONAL};
 use crate::service::{NewsletterService, now, suppression_not_found};
 use crate::text;
 
@@ -88,15 +88,28 @@ impl NewsletterService {
         page: &PageRequest,
     ) -> Result<Page<SuppressionRow>, Error> {
         principal.require(&NEWSLETTER_READ)?;
+        let personal = principal.require(&NEWSLETTER_READ_PERSONAL).is_ok();
         let read = tenant.db().read();
         let mut select = read.find::<SuppressionRow>();
         if let Some(email) =
             filter.email.as_deref().map(str::trim).filter(|email| !email.is_empty())
         {
+            // Lọc theo email làm lộ email (bước 54 P8).
+            principal.require(&NEWSLETTER_READ_PERSONAL)?;
             select = select
                 .filter(SuppressionRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
         }
-        select.page(SuppressionRow::ID, page).await
+        let Page { data, pagination } = select.page(SuppressionRow::ID, page).await?;
+        let data = data
+            .into_iter()
+            .map(|mut row| {
+                if !personal {
+                    row.email = autoxide_kernel::privacy::mask_email(&row.email);
+                }
+                row
+            })
+            .collect();
+        Ok(Page { data, pagination })
     }
 
     /// Chặn `email` bằng tay. Đã có thì trả dòng cũ. Cần `newsletter.manage`.

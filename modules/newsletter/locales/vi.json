@@ -67,7 +67,6 @@
   "text:Newsletter": "Bản tin",
   "text:Newsletter subscribers": "Người đăng ký bản tin",
   "text:People in the newsletter's address book who are not blocked, whatever lists they are in and whether they confirmed.": "Người trong sổ địa chỉ của bản tin không bị chặn, ở bất kỳ danh sách nào, đã xác nhận hay chưa.",
-  "text:Read lists, subscribers (personal data), campaigns with their progress, and suppressions.": "Xem danh sách, người đăng ký (dữ liệu cá nhân), chiến dịch và tiến độ, và danh sách không gửi.",
   "text:Send, schedule, pause, resume and cancel campaigns, send test mails, and set a list to send new posts automatically (`new_posts: send`).": "Gửi, hẹn giờ, tạm dừng, tiếp tục và huỷ chiến dịch, gửi thư thử, và đặt danh sách tự gửi bài mới (`new_posts: send`).",
   "text:Sending resumed with the recipients left.": "Tiếp tục gửi cho những người nhận còn lại.",
   "text:Sending was paused.": "Việc gửi đã tạm dừng.",
@@ -76,5 +75,7 @@
   "text:The daily job deleted subscriptions left unconfirmed too long.": "Việc chạy hằng ngày đã xoá các lượt đăng ký chưa xác nhận quá lâu.",
   "text:Newsletter sign-up": "Đăng ký nhận tin",
   "text:Use to let visitors join the newsletter with their email; it always shows a consent checkbox and the privacy policy link.": "Dùng để người xem đăng ký nhận bản tin bằng email; luôn có ô đồng ý và link chính sách bảo mật.",
-  "field:must be one line of 1 to {max} characters": "phải là một dòng dài 1 tới {max} ký tự"
+  "field:must be one line of 1 to {max} characters": "phải là một dòng dài 1 tới {max} ký tự",
+  "text:Read lists, subscribers, campaigns with their progress, and suppressions (email addresses masked without `newsletter.read_personal`).": "Đọc danh sách, người đăng ký, chiến dịch kèm tiến độ, và danh sách chặn (email bị che nếu thiếu `newsletter.read_personal`).",
+  "text:See subscriber and suppressed email addresses unmasked, and filter or sort by them.": "Xem email người đăng ký và email bị chặn không bị che, và lọc hay sắp theo email."
 }

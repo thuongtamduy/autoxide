@@ -674,7 +674,7 @@ class ApproveScimMemberRequest(TypedDict):
     """Approving a member of a SCIM group."""
 
     #: The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-    #: you vouch for it.
+    #: you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
     email: str
 
 
@@ -3978,7 +3978,8 @@ class CommentBan(TypedDict):
     #: When it ends; `null`: never.
     until: NotRequired[str | None]
 
-    #: User id, email address or `ip_fingerprint`.
+    #: User id, email address or `ip_fingerprint`. An email address is masked
+    #: (`a•••@example.com`) in lists without `comments.read_personal`.
     value: str
 
 
@@ -4003,7 +4004,8 @@ class CommentDeleted(TypedDict):
 class CommentDetail(TypedDict):
     """A comment with everything moderators see."""
 
-    #: Address given for reply mails (lower case).
+    #: Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+    #: `comments.read_personal`, except on your own comments.
     author_email: NotRequired[str | None]
 
     author_kind: CommentAuthorKind
@@ -7222,7 +7224,7 @@ class CreateFormRequest(TypedDict):
     name: str
 
     #: Up to 20 addresses mailed for each new submission (the mails carry the answers).
-    #: Setting them also needs the permission `forms.read`.
+    #: Setting them also needs the permissions `forms.read` and `forms.read_personal`.
     notify_emails: NotRequired[list[str] | None]
 
     #: The organization unit (store, seller) that owns the form; you need `forms.manage` there.
@@ -8067,6 +8069,7 @@ class CustomerResponse(TypedDict):
     #: When the account was disabled; `null` while active.
     disabled_at: NotRequired[str | None]
 
+    #: Masked (`b•••@example.com`) without `auth.read_personal`.
     email: str
 
     #: When the email was confirmed; `null` while not verified.
@@ -15744,7 +15747,7 @@ class ManagedApiKeyResponse(TypedDict):
     #: 401 `auth.api_key_pending`).
     status: str
 
-    #: Email of that user; `null` like `user_name`.
+    #: Email of that user; `null` like `user_name`. Masked without `auth.read_personal`.
     user_email: NotRequired[str | None]
 
     #: The user the key acts as.
@@ -27195,10 +27198,12 @@ class SubmissionResponse(TypedDict):
 
     created_at: str
 
-    #: The answers, by field key.
+    #: The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+    #: with it, every read is recorded in the audit log (answers may hold sensitive data).
     data: dict[str, Any]
 
-    #: The sender's email address (lower case), when the form asks for one.
+    #: The sender's email address (lower case), when the form asks for one. Masked
+    #: (`a•••@example.com`) without `forms.read_personal`.
     email: NotRequired[str | None]
 
     form_id: str
@@ -27329,7 +27334,7 @@ class SubscriberResponse(TypedDict):
 
     created_at: str
 
-    #: In lower case.
+    #: In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.
     email: str
 
     id: str
@@ -28121,6 +28126,7 @@ class SuppressionResponse(TypedDict):
 
     created_at: str
 
+    #: Masked (`a•••@example.com`) without `newsletter.read_personal`.
     email: str
 
     id: str
@@ -29778,7 +29784,7 @@ class UpdateFormRequest(TypedDict):
     name: NotRequired[str | None]
 
     #: The whole new list of addresses mailed for each new submission (the mails carry the
-    #: answers). Changing it also needs the permission `forms.read`.
+    #: answers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.
     notify_emails: NotRequired[list[str] | None]
 
     reply_to_field: NotRequired[str | None]
@@ -30108,7 +30114,8 @@ class UserResponse(TypedDict):
     #: cannot sign in or use its tokens.
     disabled_at: NotRequired[str | None]
 
-    #: Normalized email: lower case, no surrounding spaces. Unique.
+    #: Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+    #: masked (`a•••@example.com`) without `auth.read_personal`.
     email: str
 
     #: When the owner confirmed `email` through a verification mail; `null` while it

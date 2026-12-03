@@ -44,6 +44,33 @@ pub trait MigrationTrait: MigrationName + Send + Sync {
     }
 }
 
+// Cầu nối tạm (G2): migration viết theo `Plan` chạy qua bộ chạy cũ (vốn gọi `MigrationTrait`). Đợt chuyển module
+// cuối đảo lại: bộ chạy gọi `Migration`, gỡ `MigrationTrait` / `SchemaManager` và cầu nối này.
+impl<T: super::Migration> MigrationName for T {
+    fn name(&self) -> &str {
+        super::Migration::name(self)
+    }
+}
+
+#[async_trait::async_trait]
+impl<T: super::Migration> MigrationTrait for T {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        let mut plan = super::Plan::new(crate::db::backend_of(manager.get_database_backend()));
+        super::Migration::up(self, &mut plan);
+        plan.run(manager.get_connection()).await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        let mut plan = super::Plan::new(crate::db::backend_of(manager.get_database_backend()));
+        super::Migration::down(self, &mut plan);
+        plan.run(manager.get_connection()).await
+    }
+
+    fn irreversible(&self) -> bool {
+        super::Migration::irreversible(self)
+    }
+}
+
 /// Runs schema-building statements on a connection or a transaction.
 pub struct SchemaManager<'c> {
     connection: DatabaseExecutor<'c>,

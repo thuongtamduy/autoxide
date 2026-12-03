@@ -647,3 +647,40 @@ async fn hook_buoc_chuyen_loi_thi_khach_moi_khong_mo() {
     .await
     .unwrap();
 }
+
+/// Lượt tách dừng vì hàng đợi của khách không rỗng kịp (`tenancy.relocation_drain_timeout`): lượt chạy ghi
+/// `failed` kèm lỗi (một câu UPDATE, không gán cột `error` hai lần — Postgres từ chối) và khách phục vụ lại.
+#[tokio::test]
+async fn tach_that_bai_ghi_loi_va_khach_chay_lai() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        // Một job tới hạn của khách `a` không ai chạy: bước rút hàng đợi hết giờ.
+        #[derive(serde::Serialize)]
+        struct Waiting;
+        impl autoxide_kernel::job::Job for Waiting {
+            const KIND: &'static str = "kernel.waiting_test";
+        }
+        let a = tenant(&app, "a").await;
+        let write = a.database().begin_write().await.unwrap();
+        {
+            let executor = autoxide_kernel::db::executor_for_tests(&write);
+            let options = autoxide_kernel::job::EnqueueOptions::default();
+            autoxide_kernel::job::JobQueue::new("kernel")
+                .enqueue(&executor, &a, &Waiting, options)
+                .await
+                .unwrap();
+        }
+        write.commit().await.unwrap();
+        let service = app.api::<TenantRelocations>().unwrap();
+        let started =
+            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap();
+        let ended = service.run(started.id, "test").await.unwrap();
+        assert_eq!(ended.state, "failed", "{ended:?}");
+        let error = ended.error.clone().unwrap_or_default();
+        assert!(error.contains("relocation_drain_timeout"), "{ended:?}");
+        assert_eq!(tenant(&app, "a").await.status().as_str(), "active");
+    })
+    .await
+    .unwrap();
+}

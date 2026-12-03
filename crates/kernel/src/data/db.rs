@@ -160,10 +160,10 @@ pub use handle::Connection;
 pub use handle::{
     AcceptedBy, Access, AllTenants, AllTenantsLatest, AllTenantsRead, AllTenantsSnapshot,
     AllTenantsTx, ControlPlane, ControlPlaneOnly, EveryTenant, Executor, GlobalLatest, GlobalRead,
-    GlobalTx, Handle, InTenant, Latest, Read, Snapshot, TenantDb, TenantLatest, TenantRead,
-    TenantSnapshot, TenantTx, Tx,
+    GlobalTx, Handle, InTenant, Latest, MigrationDb, Read, Snapshot, TenantDb, TenantLatest,
+    TenantRead, TenantSnapshot, TenantTx, Tx,
 };
-pub(crate) use handle::{Raw, Via};
+pub(crate) use handle::{Raw, Via, backend_of};
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use handle::{all_tenants_for_tests, control_plane_for_tests, executor_for_tests};

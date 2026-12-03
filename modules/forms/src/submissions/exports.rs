@@ -137,6 +137,9 @@ impl FormsService {
         ids: &[Uuid],
     ) -> Result<ExportView, Error> {
         principal.require(&FORMS_EXPORT)?;
+        // Bản CSV mang câu trả lời đầy đủ (dữ liệu nhạy cảm, bước 54 P8): cần cả `forms.read_personal`; event yêu cầu
+        // xuất là dấu vết audit của lần đọc này.
+        principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
         self.check_form_id(tenant, principal, &FORMS_EXPORT, form_id).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng form tới hết transaction: hai yêu cầu cùng lúc cho một form xét lần lượt,
@@ -214,6 +217,9 @@ impl FormsService {
         id: Uuid,
     ) -> Result<ExportView, Error> {
         principal.require(&FORMS_EXPORT)?;
+        // Link tải mở CSV đầy đủ câu trả lời (dữ liệu nhạy cảm, bước 54 P8): cần `forms.read_personal`, và mỗi lần cấp
+        // link có sẵn được ghi audit.
+        principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
         let row = tenant
             .db()
             .read()
@@ -227,7 +233,13 @@ impl FormsService {
                 if error.code() == "forms.not_found" { export_not_found() } else { error }
             },
         )?;
-        self.view(tenant, row).await
+        let view = self.view(tenant, row).await?;
+        if view.download.is_some() {
+            self.sensitive
+                .record(tenant, principal, "forms", "forms.export", &[id], &["data", "email"])
+                .await?;
+        }
+        Ok(view)
     }
 
     async fn view(&self, tenant: &TenantContext, row: export::Model) -> Result<ExportView, Error> {
@@ -456,24 +468,7 @@ impl FormsService {
         tenant: &TenantContext,
         rows: Vec<export::Model>,
     ) -> Result<u64, Error> {
-        let store = self.store(tenant);
-        let mut purged = 0;
-        for row in rows {
-            if let Some(key) = &row.storage_key
-                && let Err(error) = store.delete(key).await
-            {
-                tracing::warn!(export_id = %row.id, error = %error, "forms export file not deleted");
-                continue;
-            }
-            let transaction = tenant.db().begin_write().await?;
-            purged += transaction
-                .delete::<export::Model>()
-                .filter(export::Model::ID.eq(row.id))
-                .exec()
-                .await?;
-            transaction.commit().await?;
-        }
-        Ok(purged)
+        purge_exports(&self.storage, tenant, rows).await
     }
 
     /// Mọi bản xuất của các form `form_ids`.
@@ -491,22 +486,48 @@ impl FormsService {
             .all()
             .await
     }
+}
 
-    /// Bản xuất quá hạn giữ lúc `now`.
-    pub(crate) async fn expired_exports(
-        &self,
-        tenant: &TenantContext,
-        now: Timestamp,
-    ) -> Result<Vec<export::Model>, Error> {
-        tenant
-            .db()
-            .read()
-            .find::<export::Model>()
-            .filter(export::Model::EXPIRES_AT.lt(Some(now)))
-            .order_asc(export::Model::ID)
-            .all()
-            .await
+/// Xoá các bản xuất `rows` của khách `tenant` trong `storage`: file trước, dòng sau; xoá file lỗi thì để dòng lại
+/// cho lần dọn sau. Trả số bản đã xoá. Dùng chung cho module bật và phần "nghỉ" (job dọn theo hạn).
+pub(crate) async fn purge_exports(
+    storage: &Arc<dyn autoxide_kernel::storage::Storage>,
+    tenant: &TenantContext,
+    rows: Vec<export::Model>,
+) -> Result<u64, Error> {
+    let store = autoxide_kernel::storage::TenantStorage::new(storage.clone(), tenant);
+    let mut purged = 0;
+    for row in rows {
+        if let Some(key) = &row.storage_key
+            && let Err(error) = store.delete(key).await
+        {
+            tracing::warn!(export_id = %row.id, error = %error, "forms export file not deleted");
+            continue;
+        }
+        let transaction = tenant.db().begin_write().await?;
+        purged += transaction
+            .delete::<export::Model>()
+            .filter(export::Model::ID.eq(row.id))
+            .exec()
+            .await?;
+        transaction.commit().await?;
     }
+    Ok(purged)
+}
+
+/// Bản xuất của khách `tenant` quá hạn giữ lúc `now`.
+pub(crate) async fn expired_exports(
+    tenant: &TenantContext,
+    now: Timestamp,
+) -> Result<Vec<export::Model>, Error> {
+    tenant
+        .db()
+        .read()
+        .find::<export::Model>()
+        .filter(export::Model::EXPIRES_AT.lt(Some(now)))
+        .order_asc(export::Model::ID)
+        .all()
+        .await
 }
 
 /// Khoá ở nơi lưu của file xuất `id`.

@@ -513,9 +513,10 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
             "list_users",
             "List user accounts, newest first; `search` finds users by email or name. Follow \
              `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, _: Principal, input: ListUsersInput| {
+            move |tenant: TenantContext, principal: Principal, input: ListUsersInput| {
                 let state = list.clone();
                 async move {
+                    crate::http::users::require_search(&principal, input.search.as_deref())?;
                     let page = PageInput::new(input.limit, input.cursor, input.order)
                         .with_count(input.count.unwrap_or(false));
                     let page = state
@@ -523,7 +524,8 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                         .list(&tenant, input.search.as_deref(), None, &page.page()?)
                         .await?;
                     let page =
-                        describe_page(&state.users, &state.roles, &tenant, page, false).await?;
+                        describe_page(&state.users, &state.roles, &tenant, &principal, page, false)
+                            .await?;
                     Ok::<Page<UserResponse>, Error>(page)
                 }
             },
@@ -548,7 +550,7 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                         .users
                         .update(&tenant, Actor::from(&principal), input.id, changes, None)
                         .await?;
-                    describe(&state.users, &tenant, user).await
+                    describe(&state.users, &tenant, &principal, user).await
                 }
             },
         )
@@ -794,8 +796,11 @@ mod tests {
             // Kết quả có secret: response MCP mang `Cache-Control: no-store`.
             assert!(tools.iter().any(|tool| tool.name() == "create_api_key" && tool.is_secret()));
             let key_id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+            // Gọi bằng API key: tool ẩn hẳn (`not_for_api_keys`); gọi thẳng vẫn bị service từ chối như REST.
             let via_key = admin.clone().via_api_key(key_id);
-            let refused = call(&tools, &tenant, "create_api_key", via_key, input).await.unwrap_err();
+            let tool = tools.iter().find(|tool| tool.name() == "create_api_key").unwrap();
+            assert!(!tool.allows(&via_key));
+            let refused = tool.call(tenant.clone(), via_key, input).await.unwrap_err();
             assert_eq!(refused.code(), "auth.api_key_cannot_create_keys");
             let keys = call(&tools, &tenant, "list_api_keys", admin.clone(), json!({})).await.unwrap();
             assert!(keys["data"][0].get("key").is_none());

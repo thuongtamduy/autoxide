@@ -114,6 +114,8 @@ pub struct Modules {
     pub(super) dormant: Vec<Loaded>,
     /// The account-deletion handlers turned-off modules registered in `dormant`, filled at `start`.
     dormant_subscriptions: Vec<(&'static str, crate::event::Subscription)>,
+    /// The retention jobs turned-off modules registered in `dormant`, filled at `start`.
+    dormant_jobs: Vec<(&'static str, crate::job::JobRegistration)>,
     /// `(module enabled along, module that needs it)` (`Modules::select`).
     pub(super) implied: Vec<(&'static str, &'static str)>,
     /// The verbatim `AUTOXIDE_MODULES` the installer wrote, if any.
@@ -381,6 +383,7 @@ impl Modules {
                 inactive: Vec::new(),
                 dormant: Vec::new(),
                 dormant_subscriptions: Vec::new(),
+                dormant_jobs: Vec::new(),
                 implied: Vec::new(),
                 selection_text: None,
             })

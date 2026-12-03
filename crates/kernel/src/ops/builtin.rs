@@ -267,6 +267,7 @@ impl Module for KernelModule {
             crate::ops::tags::RECORD_TAGS_CHANGED,
             crate::ops::shares::SHARE_GRANTED,
             crate::ops::shares::SHARE_REVOKED,
+            crate::privacy::SENSITIVE_DATA_READ,
             crate::tenancy::admin::TENANT_CREATED,
             crate::tenancy::admin::TENANT_UPDATED,
             crate::tenancy::domains::DOMAIN_ADDED,
@@ -387,6 +388,10 @@ impl Module for KernelModule {
         let shares = crate::access::Shares::new(context.shareables(), context.outbox()?);
         context.provide::<crate::access::Shares>(Arc::new(shares.clone()))?;
         self.shares = Some(shares);
+        // Đọc dữ liệu nhạy cảm có audit (bước 54 P8).
+        context.provide::<crate::privacy::SensitiveReads>(Arc::new(
+            crate::privacy::SensitiveReads::new(context.outbox()?),
+        ))?;
         // Stream event SSE (bước 40 P5): một hub mỗi tiến trình; `serve` đóng nó khi tắt.
         let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.events());
         self.stream = Some(hub.clone());

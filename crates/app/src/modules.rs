@@ -693,8 +693,14 @@ mod tests {
             assert_eq!(a.unwrap() + b.unwrap(), total, "{counts:?}");
             let done =
                 first.list("auth", autoxide_kernel::job::JobStatus::Completed, 10).await.unwrap();
-            assert_eq!(done.len(), 1);
-            assert_eq!(done[0].kind, "auth.cleanup");
+            // `auth` có nhiều lịch (dọn, hết hạn kích hoạt role…): mỗi lịch đúng một job đã xong.
+            let auth = counts
+                .iter()
+                .find(|(module, _)| *module == "auth")
+                .map(|(_, count)| *count)
+                .unwrap();
+            assert_eq!(done.len(), auth, "{done:?}");
+            assert!(done.iter().any(|job| job.kind == "auth.cleanup"), "{done:?}");
             db.close().await.unwrap();
         })
         .await
