@@ -222,7 +222,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       `Problem` có `type` là URI ổn định cho mỗi mã và gợi ý sửa; khoá chống gọi trùng bắt buộc trên mọi lệnh ghi — đã có
       `llms-full.txt`, `/.well-known/api-catalog`, `docs/arazzo.json`, `type` URI của `Problem`
       (`docs/error-codes.md`), `Idempotency-Key` bắt buộc với `POST` đã đăng nhập
-- [ ] Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
+- [ ] (Không chặn 1.0, chủ dự án 03/12) Bộ test bằng agent thật: 10–20 việc mẫu làm qua MCP và REST với mô hình cố định, chạy hằng đêm, đo tỉ lệ xong và chi
       phí; dùng để chấm chất lượng mô tả tool — đã có 14 việc (`evals/agent/tasks/`), bộ khung `e2e::agent_eval` (mô hình
       giả trong CI cả hai database) và `agent-eval.yml`; còn: chủ dự án tạo tổ chức API từ trang thanh toán gói Claude Team (gói kèm tín dụng API
       hằng tháng), lấy API key vào secret `AGENT_EVAL_AI_API_KEY` + biến `AGENT_EVAL_AI_MODEL`, chạy lượt đầu, chép kết
@@ -258,7 +258,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       `service.version`), `traceparent` mọi lời gọi ra ngoài (`telemetry::propagate`), xuất metrics và log qua OTLP
       (`AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS`), `traceparent` qua job / event (kernel +
       `telemetry::trace_context_migration` ở mọi module)
-- [ ] GraphQL (chủ dự án quyết): endpoint GraphQL gọi cùng service layer như REST và MCP,
+- [ ] GraphQL (chủ dự án quyết; làm trước 1.0, xác nhận 03/12): endpoint GraphQL gọi cùng service layer như REST và MCP,
       không logic riêng; quyết định thiết kế trước (thư viện, cách module khai resolver không phải sửa core, permission
       và phạm vi khách như REST, pagination keyset như `Page<T>`, giới hạn độ sâu / chi phí truy vấn, lỗi theo `code` ổn
       định, schema sinh ra và kiểm khớp code trong gate như `openapi.json`); rồi kernel + một module mẫu (`notes`), rồi
@@ -295,7 +295,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
       Hôm nay không đường nào chạy quá `Modules`, nhưng việc chạy muộn (vd dựng lại storefront của `catalog`) sẽ lưu
       thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
-- [ ] Trước 1.0: làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
+- [ ] Trước 1.0 (chủ dự án chốt 03/12: làm lại cơ chế, không sửa lời hứa): làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
       (`shipping` dùng IANA, `support` / `conversations` dùng `utc_offset_minutes`, `bookings` dùng
@@ -303,7 +303,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G11 — Ứng dụng tham chiếu
 
-- [ ] Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
+- [ ] (Chờ chủ dự án tạo repo) Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
       thành việc của core — **chờ chủ dự án tạo repo**
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
@@ -333,6 +333,14 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       định kỳ), xác nhận cơ quan tiếp nhận / online.gov.vn và hạn chuyển tiếp
 
 ### G13 — Phát hành 1.0 (chủ dự án duyệt ngày 26/11/2026)
+
+- [ ] Dọn trước `1.0.0-rc.1` (chủ dự án 03/12; làm SAU khi mọi mục khác của điều kiện ra 1.0 xong): gỡ khỏi mã nguồn mọi thứ
+      đánh dấu không dùng nữa (legacy, deprecated, baseline tạm trong `xtask/`, cầu nối); rút gọn `docs/DECISIONS.md`, tài
+      liệu, lộ trình; lịch sử phát triển (`CHANGELOG.md` 0.x, `docs/roadmap/done.md`, `docs/research/`, báo cáo rà / dùng
+      thử) chỉ giữ bản tóm lược cho người dùng
+- [ ] Phát hành gói từ `release.yml`: npm `@autoxide/sdk`, crates.io (`autoxide-cli` và crate công khai), PyPI
+      `autoxide-sdk` — Trusted Publishing (OIDC) nếu được, không thì token trong GitHub secret; chủ dự án đã có tài khoản
+      npm, crates.io, PyPI (03/12)
 
 - [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
