@@ -21,10 +21,8 @@ use jiff::SignedDuration;
 use std::sync::Arc;
 
 use crate::http::Validate;
-use crate::migration::prelude::{
-    DbErr, Index, MigrationName, MigrationTrait, SchemaManager, Table,
-};
 use crate::migration::schema;
+use crate::migration::{Index, Plan, Table};
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
@@ -157,51 +155,38 @@ use entity::{Column, Entity, Model};
 /// The `kernel_tenant_exports` table.
 pub(crate) struct CreateTenantExports;
 
-impl MigrationName for CreateTenantExports {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateTenantExports {
+    fn name(&self) -> &'static str {
         "m0015_create_tenant_exports"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateTenantExports {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("kernel_tenant_exports")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::string_len("reason", 32))
-                    .col(schema::uuid_null("requested_by"))
-                    .col(schema::text("tables"))
-                    .col(schema::big_integer_null("size"))
-                    .col(schema::text_null("error"))
-                    .col(schema::string_len_null("link_hash", 64))
-                    .col(schema::timestamp_with_time_zone_null("link_expires_at"))
-                    .col(schema::timestamp_with_time_zone_null("expires_at"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("kernel_tenant_exports")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("status", 16))
+                .column(schema::string_len("reason", 32))
+                .column(schema::uuid_null("requested_by"))
+                .column(schema::text("tables"))
+                .column(schema::big_integer_null("size"))
+                .column(schema::text_null("error"))
+                .column(schema::string_len_null("link_hash", 64))
+                .column(schema::timestamp_with_time_zone_null("link_expires_at"))
+                .column(schema::timestamp_with_time_zone_null("expires_at"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
         for (name, columns) in [
             ("kernel_tenant_exports_tenant_idx", &["tenant_id", "id"][..]),
             ("kernel_tenant_exports_expiry_idx", &["status", "expires_at"][..]),
         ] {
-            let mut index = Index::create();
-            index.name(name).table("kernel_tenant_exports");
-            for column in columns {
-                index.col(*column);
-            }
-            manager.create_index(index.to_owned()).await?;
+            plan.create_index((Index::new(name)).on("kernel_tenant_exports", columns));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("kernel_tenant_exports").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("kernel_tenant_exports");
     }
 }
 

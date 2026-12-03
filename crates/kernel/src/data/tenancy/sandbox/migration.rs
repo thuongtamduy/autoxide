@@ -1,20 +1,18 @@
 //! Sandbox columns of `kernel_tenants` (control plane; every database has the same schema).
 
 use crate::migration::prelude::*;
+use crate::migration::{Alter, Index, Plan};
 
 pub(crate) struct AddSandbox;
 
-impl MigrationName for AddSandbox {
-    fn name(&self) -> &str {
-        "m0037_tenant_sandbox"
-    }
-}
-
 const TABLE: &str = "kernel_tenants";
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddSandbox {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+impl crate::migration::Migration for AddSandbox {
+    fn name(&self) -> &'static str {
+        "m0037_tenant_sandbox"
+    }
+
+    fn up(&self, plan: &mut Plan) {
         // SQLite chỉ nhận một cột mỗi câu `ALTER TABLE`.
         let columns = [
             // Dòng cũ nhận `production`.
@@ -24,36 +22,21 @@ impl MigrationTrait for AddSandbox {
             schema::text_null("sandbox_options"),
         ];
         for column in columns {
-            manager.alter_table(Table::alter().table(TABLE).add_column(column).to_owned()).await?;
+            plan.alter_table(Alter::table(TABLE).add_column(column));
         }
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_tenants_sandbox_of_idx")
-                    .table(TABLE)
-                    .col("sandbox_of")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_tenants_sandbox_expiry_idx")
-                    .table(TABLE)
-                    .col("kind")
-                    .col("sandbox_expires_at")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(Index::new("kernel_tenants_sandbox_of_idx").on(TABLE, ["sandbox_of"]));
+        plan.create_index(
+            Index::new("kernel_tenants_sandbox_expiry_idx")
+                .on(TABLE, ["kind", "sandbox_expires_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for index in ["kernel_tenants_sandbox_expiry_idx", "kernel_tenants_sandbox_of_idx"] {
-            manager.drop_index(Index::drop().name(index).table(TABLE).to_owned()).await?;
+            plan.drop_index(index, TABLE);
         }
         for column in ["sandbox_options", "sandbox_expires_at", "sandbox_of", "kind"] {
-            manager.alter_table(Table::alter().table(TABLE).drop_column(column).to_owned()).await?;
+            plan.alter_table(Alter::table(TABLE).drop_column(column));
         }
-        Ok(())
     }
 }

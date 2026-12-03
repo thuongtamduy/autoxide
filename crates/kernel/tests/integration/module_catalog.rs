@@ -19,6 +19,7 @@ use autoxide_kernel::http::{self, Deprecation};
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::TenantContext;
@@ -35,48 +36,31 @@ const NOTES_WRITE: Permission = Permission::new("notes.write", "Write notes.");
 /// Migration tạo bảng `notes_items`.
 struct CreateItems;
 
-impl MigrationName for CreateItems {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateItems {
+    fn name(&self) -> &'static str {
         "m0001_create_items"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateItems {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("notes_items")
-                    .col(schema::uuid("id").primary_key())
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new("notes_items").column(schema::uuid("id").primary_key()));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("notes_items").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("notes_items");
     }
 }
 
 /// Migration thứ hai, test để nó chưa áp dụng.
 struct AddIndex;
 
-impl MigrationName for AddIndex {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for AddIndex {
+    fn name(&self) -> &'static str {
         "m0002_add_index"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddIndex {
-    async fn up(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
-        Ok(())
-    }
+    fn up(&self, _plan: &mut Plan) {}
 
-    async fn down(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
-        Ok(())
-    }
+    fn down(&self, _plan: &mut Plan) {}
 }
 
 struct Noop;

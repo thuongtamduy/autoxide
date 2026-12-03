@@ -37,6 +37,8 @@ pub(crate) fn kernel_relocation() -> Relocation {
             "kernel_tags",
             "kernel_text_overrides",
             "kernel_custom_fields",
+            // Ngưỡng lệnh hai người: khách mới giữ đúng mức bảo vệ của nguồn (không tự hạ xuống "không cần duyệt").
+            "kernel_dual_control_thresholds",
         ])
         // Cài đặt (có secret của đối tác): ở lại khách nguồn — khách mới tự kết nối đối tác của mình.
         .stay(&["kernel_tenant_settings", "kernel_record_notes", "kernel_record_tags"])

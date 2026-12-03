@@ -11,6 +11,7 @@
 //!   staff who are "entering" another tenant with a header do this from inside that tenant.
 //! - `single` mode: only the default tenant exists; creating a tenant is the error `tenant_single_mode`.
 
+use crate::migration::{Alter, Plan};
 use crate::time::Timestamp;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -952,36 +953,19 @@ fn describe(row: tenant::Model, placements: &[placement::Model]) -> Tenant {
 /// independent of `status` (suspension blocks reads too); see design 2, A-3.11.
 pub(crate) struct AddReadOnly;
 
-impl crate::migration::prelude::MigrationName for AddReadOnly {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddReadOnly {
+    fn name(&self) -> &'static str {
         "m0013_tenant_read_only"
     }
-}
 
-#[async_trait::async_trait]
-impl crate::migration::prelude::MigrationTrait for AddReadOnly {
-    async fn up(
-        &self,
-        manager: &crate::migration::prelude::SchemaManager,
-    ) -> Result<(), crate::migration::prelude::DbErr> {
-        use crate::migration::prelude::*;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_tenants")
-                    .add_column(schema::boolean("read_only").default(false))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        use crate::migration::schema;
+        plan.alter_table(
+            Alter::table("kernel_tenants").add_column(schema::boolean("read_only").default(false)),
+        );
     }
 
-    async fn down(
-        &self,
-        manager: &crate::migration::prelude::SchemaManager,
-    ) -> Result<(), crate::migration::prelude::DbErr> {
-        use crate::migration::prelude::*;
-        manager
-            .alter_table(Table::alter().table("kernel_tenants").drop_column("read_only").to_owned())
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("kernel_tenants").drop_column("read_only"));
     }
 }

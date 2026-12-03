@@ -13,6 +13,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
+use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::secret::{SecretKey, is_sealed};
@@ -83,28 +84,21 @@ async fn khoa_trong_database_van_mo_duoc_sau_khi_dat_bien_moi_truong() {
 /// Bảng `vault_items` giữ secret dạng chữ thường (bản cũ); upgrade `u0001_seal_values` mã hoá.
 struct CreateVault;
 
-impl MigrationName for CreateVault {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateVault {
+    fn name(&self) -> &'static str {
         "m0001_create_vault"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateVault {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("vault_items")
-                    .col(schema::string_len("id", 20).primary_key())
-                    .col(schema::text("value"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("vault_items")
+                .column(schema::string_len("id", 20).primary_key())
+                .column(schema::text("value")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("vault_items").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("vault_items");
     }
 }
 
