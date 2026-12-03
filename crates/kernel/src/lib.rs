@@ -57,6 +57,7 @@ pub use values::{csv, decimal, email, money, phone, public_url, slug, template, 
 pub mod config;
 pub mod error;
 pub mod event;
+pub mod graphql;
 #[cfg(feature = "host")]
 pub mod host;
 pub mod http;
