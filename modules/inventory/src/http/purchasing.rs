@@ -281,7 +281,7 @@ async fn get_supplier(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `inventory.purchasing.manage` (`permission_denied`) or the unit is frozen (`org_frozen`).", body = Problem),
         (status = 404, description = "No supplier with this id in your scope; code `inventory.supplier_not_found`.", body = Problem),
-        (status = 409, description = "The code is used already; code `inventory.supplier_code_taken`.", body = Problem),
+        (status = 409, description = "The code is used already (`inventory.supplier_code_taken`), or `currency` changes while the supplier has purchase orders, receipts or returns (`inventory.supplier_currency_locked`).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

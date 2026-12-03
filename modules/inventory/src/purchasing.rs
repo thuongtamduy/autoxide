@@ -97,6 +97,35 @@ pub(crate) fn check_supplier_currency(
     }
 }
 
+/// Nhà cung cấp `id` đã có chứng từ (đơn mua, phiếu nhập, phiếu trả) chưa. Có rồi thì không đổi tiền tệ
+/// được (P17): công nợ cũ nằm ở tài khoản theo tiền cũ, đổi đi thì nợ đó biến khỏi `payable` và đơn mua
+/// đang mở không nhận hàng được nữa.
+async fn has_documents(transaction: &TenantTx, id: Uuid) -> Result<bool, Error> {
+    use crate::entity::{receipt, supplier_return};
+    let order = transaction
+        .find::<purchase_order::Model>()
+        .filter(purchase_order::Model::SUPPLIER_ID.eq(id))
+        .one()
+        .await?;
+    if order.is_some() {
+        return Ok(true);
+    }
+    let receipt = transaction
+        .find::<receipt::Model>()
+        .filter(receipt::Model::SUPPLIER_ID.eq(Some(id)))
+        .one()
+        .await?;
+    if receipt.is_some() {
+        return Ok(true);
+    }
+    let returned = transaction
+        .find::<supplier_return::Model>()
+        .filter(supplier_return::Model::SUPPLIER_ID.eq(id))
+        .one()
+        .await?;
+    Ok(returned.is_some())
+}
+
 pub(crate) fn purchase_order_not_found(id: Uuid) -> Error {
     Error::not_found(
         "inventory.purchase_order_not_found",
@@ -332,6 +361,11 @@ impl InventoryService {
                     update = update.set(Row::PAYMENT_TERMS_DAYS, days);
                 }
                 if let Some(currency) = currency {
+                    if currency.code() != current.currency
+                        && has_documents(&transaction, id).await?
+                    {
+                        return Err(crate::errors::supplier_currency_locked(&current.currency));
+                    }
                     update = update.set(Row::CURRENCY, currency.code().to_owned());
                 }
                 if let Some(active) = input.active {

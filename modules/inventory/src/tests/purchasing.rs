@@ -234,6 +234,28 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
         let (_, found) = call(&shop, "GET", &format!("/suppliers/{supplier}"), "boss", None).await;
         assert_eq!(found["data"]["payable"], vnd(50_000));
         assert_eq!(ledger.references().len(), 1, "chỉ phiếu nhập VND được ghi sổ");
+
+        // Đã có chứng từ: không đổi tiền tệ của nhà cung cấp (công nợ VND sẽ biến khỏi `payable`).
+        let path = format!("/suppliers/{supplier}");
+        let (status, problem) =
+            call(&shop, "PATCH", &path, "boss", Some(json!({"currency": "USD"}))).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["code"], "inventory.supplier_currency_locked");
+        let (status, same) =
+            call(&shop, "PATCH", &path, "boss", Some(json!({"currency": "VND"}))).await;
+        assert_eq!(status, StatusCode::OK, "giữ nguyên tiền tệ thì được: {same}");
+        // Nhà cung cấp chưa có chứng từ thì đổi được.
+        let fresh = supplier(&shop, "S-NEW").await;
+        let (status, changed) = call(
+            &shop,
+            "PATCH",
+            &format!("/suppliers/{fresh}"),
+            "boss",
+            Some(json!({"currency": "USD"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(changed["data"]["currency"], "USD", "{changed}");
         assert_consistent(&shop).await;
     })
     .await

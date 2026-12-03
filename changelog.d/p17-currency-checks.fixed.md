@@ -10,6 +10,7 @@
 - Module `inventory`: a receipt against a purchase order whose unit costs are in another currency than
   the order is refused with 422 `inventory.purchase_order_currency_mismatch`; purchase orders, receipts
   and supplier returns in another currency than the supplier are refused with 422
-  `inventory.supplier_currency_mismatch` (the supplier's payable is kept in its own currency).
+  `inventory.supplier_currency_mismatch` (the supplier's payable is kept in its own currency), and a
+  supplier with documents can no longer change its currency (409 `inventory.supplier_currency_locked`).
 - Module `promotions`: the legal discount limit check computes the discount share of very large prices
   without saturating, so a program above the limit can no longer pass it.

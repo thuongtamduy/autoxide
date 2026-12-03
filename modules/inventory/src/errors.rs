@@ -64,11 +64,21 @@ pub(crate) fn supplier_currency_mismatch(
         ErrorKind::Validation,
         "inventory.supplier_currency_mismatch",
         "The amounts are in {given}, but the payable of supplier `{supplier_id}` is kept in {currency}; \
-         give the amounts in {currency}, or change the supplier's `currency` first.",
+         give the amounts in {currency}.",
     )
     .with_param("supplier_id", supplier)
     .with_param("currency", expected.to_owned())
     .with_param("given", given.code())
+}
+
+/// Đổi tiền tệ của nhà cung cấp đã có chứng từ (P17): công nợ cũ sẽ nằm ở tài khoản không ai đọc nữa.
+pub(crate) fn supplier_currency_locked(currency: &str) -> Error {
+    Error::conflict(
+        "inventory.supplier_currency_locked",
+        "The supplier already has purchase orders, receipts or returns in {currency}, so its currency \
+         cannot change; create a new supplier for the other currency.",
+    )
+    .with_param("currency", currency.to_owned())
 }
 
 pub(crate) fn variant_not_found(id: Uuid) -> Error {
