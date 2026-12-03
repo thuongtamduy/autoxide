@@ -167,6 +167,7 @@ impl Module for ConversationsModule {
         let service = Arc::new(ConversationsService::new(parts, config));
         let databases: DatabaseRegistry = context.kernel()?;
         context.contribute::<dyn PersonalData>(service.clone())?;
+        context.contribute::<dyn autoxide_kernel::tenancy::BeforeTenantErased>(service.clone())?;
         // Cuộc trò chuyện là một loại đối tượng: phiếu hỗ trợ chuyển từ chat trỏ về nó.
         context.resource_type("conversations.thread", Arc::new(resource::ThreadResolver))?;
         // Hộp việc (bước 51): yêu cầu gọi lại đang mở.
@@ -220,6 +221,7 @@ impl Module for ConversationsModule {
             voice: context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(),
         });
         context.personal_data(part.clone())?;
+        context.before_tenant_erased(part.clone())?;
         context.on_user_deleted(part)
     }
 }

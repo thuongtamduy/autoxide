@@ -5,15 +5,20 @@
 //!
 //! - A turned-off module never starts: no routes, no MCP tools, no jobs, no event other than
 //!   [`USER_DELETED`](crate::privacy::USER_DELETED), no migrations on a database that never had its tables.
+//!   The one exception is retention: a job registered with [`DormantContext::retention_job`] still runs on the
+//!   module's own schedules, only on databases that have its tables, so data past its retention period is
+//!   deleted even while the module is off.
 //! - Instead the kernel calls [`Module::dormant`](super::Module::dormant) after every enabled module has
 //!   started. The module registers there its part of a person's data export
 //!   ([`DormantContext::personal_data`]) and what it deletes when an account is deleted
 //!   ([`DormantContext::on_user_deleted`]) — usually the same objects it registers in `start`.
 //! - The kernel calls those parts only for a tenant whose database has the module's tables (its migration
 //!   history): a database that never ran the module holds none of its data.
-//! - Tenant lifecycle needs nothing from the module: deleting, exporting and moving a tenant cover the tables
-//!   of turned-off modules too, by their declarations (`Manifest::retained_tables`,
-//!   `Manifest::control_plane_tables`, `Manifest::relocation`, `Manifest::migrations`).
+//! - The tenant lifecycle covers the tables of turned-off modules by their declarations: deleting, exporting and
+//!   moving a tenant need nothing more from the module (`Manifest::retained_tables`,
+//!   `Manifest::control_plane_tables`, `Manifest::relocation`, `Manifest::migrations`). What the module keeps
+//!   OUTSIDE the tenant's database and storage it deletes in a hook run before a tenant is erased for good
+//!   ([`DormantContext::before_tenant_erased`]).
 
 use std::sync::Arc;
 
@@ -28,8 +33,8 @@ use crate::tenancy::{DatabaseRegistry, TenantContext};
 ///
 /// Boundary: a turned-off module reads its configuration and may open its own resources (e.g. its file store)
 /// only to export, delete and move personal data. Nothing registered here serves requests: no routes, MCP
-/// tools, jobs, schedules or events other than [`USER_DELETED`](crate::privacy::USER_DELETED), and no trait for
-/// other modules. [`tenancy`](Self::tenancy) hands out the whole database registry because a dormant part reads
+/// tools, events other than [`USER_DELETED`](crate::privacy::USER_DELETED), no trait for other modules, and no
+/// jobs other than retention jobs ([`retention_job`](Self::retention_job)). [`tenancy`](Self::tenancy) hands out the whole database registry because a dormant part reads
 /// a tenant's database at call time; a dormant part uses it only to reach tenant databases and the shared file
 /// store, never to change the registry.
 pub struct DormantContext<'a> {
@@ -41,11 +46,22 @@ pub struct DormantContext<'a> {
     pub(super) subscriptions: &'a mut Vec<(&'static str, Subscription)>,
     pub(super) sync_keep: jiff::SignedDuration,
     pub(super) storage: &'a mut Option<SharedStorage>,
+    pub(super) erase_hooks: &'a mut Vec<crate::tenancy::erasure::NamedEraseHook>,
+    pub(super) jobs: &'a mut Vec<(&'static str, crate::job::JobRegistration)>,
 }
 
-/// What setting up the turned-off modules gives back: their account-deletion subscriptions and the file store
-/// one of them opened, if any.
-pub(super) type Started = (Vec<(&'static str, Subscription)>, Option<SharedStorage>);
+/// What setting up the turned-off modules gives back.
+#[derive(Default)]
+pub(super) struct Started {
+    /// Their account-deletion subscriptions.
+    pub subscriptions: Vec<(&'static str, Subscription)>,
+    /// The file store one of them opened, if any.
+    pub storage: Option<SharedStorage>,
+    /// What they do before a tenant is erased for good.
+    pub erase_hooks: Vec<crate::tenancy::erasure::NamedEraseHook>,
+    /// Their retention jobs.
+    pub jobs: Vec<(&'static str, crate::job::JobRegistration)>,
+}
 
 /// The file store a turned-off module opened itself, with its opener of placement stores.
 pub(super) type SharedStorage =
@@ -130,6 +146,47 @@ impl DormantContext<'_> {
         self.subscriptions.push((self.module, Subscription::new(USER_DELETED, handler)));
         Ok(())
     }
+
+    /// Registers a job that keeps the module's data within its retention periods while the module is off (e.g.
+    /// deleting expired submissions and export files): the worker runs it on the module's own schedules
+    /// (`Manifest::schedules`) for that job kind, and only on databases that have the module's tables. Nothing
+    /// else of the module runs, so the job works without other turned-off modules and records no events (nobody
+    /// delivers a turned-off module's events). Its kind starts with `<module>.`, like every job kind.
+    pub fn retention_job(&mut self, job: crate::job::JobRegistration) -> Result<(), Error> {
+        let kind = job.kind();
+        if crate::job::module_of(kind) != Some(self.module) {
+            return Err(Error::internal(format!(
+                "module `{}` registers the dormant job kind `{kind}`; its job kinds must start with `{}.`",
+                self.module, self.module
+            )));
+        }
+        if self.jobs.iter().any(|(_, known)| known.kind() == kind) {
+            return Err(Error::internal(format!(
+                "module `{}` registers the dormant job kind `{kind}` twice",
+                self.module
+            )));
+        }
+        self.jobs.push((self.module, job));
+        Ok(())
+    }
+
+    /// Registers what the module does before a tenant is erased for good (the same
+    /// [`BeforeTenantErased`](crate::tenancy::BeforeTenantErased) it contributes in `start`), e.g. deleting call
+    /// recordings still held by a provider. Called only for tenants whose database has the module's tables.
+    pub fn before_tenant_erased(
+        &mut self,
+        hook: Arc<dyn crate::tenancy::BeforeTenantErased>,
+    ) -> Result<(), Error> {
+        if self.erase_hooks.iter().any(|(module, _)| *module == self.module) {
+            return Err(Error::internal(format!(
+                "module `{}` registers its dormant tenant-erasure hook twice; register it once",
+                self.module
+            )));
+        }
+        let hook = Arc::new(EraseWhenInstalled { module: self.module, inner: hook });
+        self.erase_hooks.push((self.module, hook));
+        Ok(())
+    }
 }
 
 /// Calls [`Module::dormant`] of every turned-off module, after every enabled module has started; returns the
@@ -142,8 +199,7 @@ pub(super) fn start(
     personal_data: &PersonalDataExport,
     sync_keep: jiff::SignedDuration,
 ) -> Result<Started, ModuleError> {
-    let mut subscriptions = Vec::new();
-    let mut storage = None;
+    let mut started = Started::default();
     for module in dormant {
         let name = module.name();
         let mut context = DormantContext {
@@ -152,9 +208,11 @@ pub(super) fn start(
             tenancy: tenancy.clone(),
             translations,
             personal_data,
-            subscriptions: &mut subscriptions,
+            subscriptions: &mut started.subscriptions,
             sync_keep,
-            storage: &mut storage,
+            storage: &mut started.storage,
+            erase_hooks: &mut started.erase_hooks,
+            jobs: &mut started.jobs,
         };
         module.module().dormant(&mut context).map_err(|error| {
             ModuleError::new(format!(
@@ -162,14 +220,14 @@ pub(super) fn start(
             ))
         })?;
         // Kho module tắt vừa mở thì module tắt đăng ký sau thấy được ngay (vd `conversations` sau `files`).
-        if let Some((shared, opener)) = &storage
+        if let Some((shared, opener)) = &started.storage
             && apis.get::<dyn crate::storage::Storage>().is_none()
             && tenancy.shared_storage().is_none()
         {
             tenancy.use_storage(Some(shared.clone()), opener.clone());
         }
     }
-    Ok((subscriptions, storage))
+    Ok(started)
 }
 
 /// One migrator per turned-off module (its own migrations only), keyed on the control database like the
@@ -205,6 +263,23 @@ pub(crate) async fn installed(module: &str, tenant: &TenantContext) -> Result<bo
 struct WhenInstalled {
     module: &'static str,
     inner: Arc<dyn EventHandler>,
+}
+
+/// Calls the dormant tenant-erasure hook only when the tenant's database has the module's tables.
+struct EraseWhenInstalled {
+    module: &'static str,
+    inner: Arc<dyn crate::tenancy::BeforeTenantErased>,
+}
+
+#[async_trait::async_trait]
+impl crate::tenancy::BeforeTenantErased for EraseWhenInstalled {
+    async fn before_erase(&self, tenant: &TenantContext) -> Result<(), Error> {
+        if installed(self.module, tenant).await? {
+            self.inner.before_erase(tenant).await
+        } else {
+            Ok(())
+        }
+    }
 }
 
 #[async_trait::async_trait]

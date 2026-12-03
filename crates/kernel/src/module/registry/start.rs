@@ -125,7 +125,7 @@ impl Modules {
         apis.fill_later();
         // Module đang tắt (chế độ "nghỉ", bước 70 P9): chỉ phần dữ liệu cá nhân, sau khi mọi module bật
         // đã khởi động — chúng chỉ thấy thứ module bật công bố.
-        let (subscriptions, shared_storage) = crate::module::dormant::start(
+        let dormant_started = crate::module::dormant::start(
             &self.dormant,
             &apis,
             registry,
@@ -133,7 +133,9 @@ impl Modules {
             &self.personal_data,
             self.sync_keep,
         )?;
-        self.dormant_subscriptions = subscriptions;
+        self.dormant_subscriptions = dormant_started.subscriptions;
+        self.dormant_jobs = dormant_started.jobs;
+        let shared_storage = dormant_started.storage;
         self.dns.fill(apis.get::<dyn crate::tenancy::DnsTxtLookup>());
         partners.fill(apis.get::<dyn crate::tenancy::sandbox::SandboxRecipients>());
         self.orgs.fill(apis.get::<dyn crate::tenancy::OrgNodes>());
@@ -242,6 +244,9 @@ impl Modules {
         let hooks = self.apis.contributions::<dyn crate::tenancy::SwitchHook>();
         policies.add_switch_hooks(hooks);
         let dormant = crate::module::dormant::migrators(&self.dormant, &self.keys, registry)?;
+        // Hook trước khi xoá khách: của module bật (đóng góp trong `start`) rồi của module tắt.
+        let mut erase_hooks = self.per_module::<dyn crate::tenancy::BeforeTenantErased>()?;
+        erase_hooks.extend(dormant_started.erase_hooks);
         self.moves.fill(crate::tenancy::moves::Setup {
             modules: self.names(),
             control_plane,
@@ -250,6 +255,7 @@ impl Modules {
             retained,
             policies,
             dormant,
+            erase_hooks,
         });
         self.backlog.fill(self.job_modules(), self.events.modules());
         Ok(())

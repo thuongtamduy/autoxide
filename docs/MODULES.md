@@ -153,7 +153,7 @@ stay, `autoxide migrate up` keeps applying the module's new migrations to them, 
 on again continues from there.
 
 While it is off, the module still takes part in personal data and in the tenant lifecycle
-("dormant mode") — it serves no routes, MCP tools, jobs or other events, but:
+("dormant mode") — it serves no routes, MCP tools, events or jobs other than its retention clean-up, but:
 
 - a person's data export (`GET /api/v1/auth/me/export`, subject access requests) includes its part,
   and deleting an account deletes or anonymizes that person's data in it, as when it is on;
@@ -163,13 +163,20 @@ While it is off, the module still takes part in personal data and in the tenant 
 - `files` still reads its own configuration while off and opens its storage, so deleting an account
   deletes the stored content too, and `conversations` deletes call recordings through that storage and the
   enabled voice connector; when the storage cannot be opened, the deletion is retried (nothing is reported
-  done while content remains).
+  done while content remains);
+- deleting a tenant for good first deletes what a module keeps outside the tenant's database and storage:
+  `conversations` deletes call recordings still held by the voice provider, through the enabled voice
+  connector; when that connector is off, the deletion stops before deleting anything and the tenant stays
+  suspended, so it can be run again once the connector is on;
+- a module may keep its retention clean-up running while off: `forms` still deletes submissions past their
+  retention period, spent IP traces and CSV exports past their expiry, on its usual schedule and only on
+  databases that have its tables.
 
 This is an obligation of personal data protection law (Vietnam: Law 91/2025/QH15, Decree
 356/2025/ND-CP), so it does not depend on whether you use the module any more. What it still does not
 do while off:
 
-- retention clean-up of its data does not run (the module's jobs do not run);
+- retention clean-up of its data does not run, except for modules that keep it running (above);
 - tenants created in the meantime do not get the module's starting data;
 - events other modules publish in the meantime are not delivered to it later.
 
