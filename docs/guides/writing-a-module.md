@@ -205,7 +205,12 @@ fn main() -> ExitCode {
 
 ## 4. Run it
 
-From the workspace directory. The first build compiles the whole core and takes a while.
+From the workspace directory. The first build compiles the whole core into your workspace's own `target/` directory. In the release trial it took **about 30 minutes** in a debug build on a 4-core machine (32 min 08 s measured, while a second build ran on the same machine). Later builds reuse that work and only recompile your own crates. To keep the cost to once per machine:
+
+- Keep `target/` between runs: do not run `cargo clean`, and in CI cache it — the generated `.github/workflows/ci.yml` already does this with `Swatinem/rust-cache`, so only the first CI run is slow.
+- Start the first build before you read on (`cargo build`, or `cargo test --no-run`); the commands below then start at once.
+
+Other ways to shorten it (a release build, a shared compiler cache such as `sccache`) have not been timed for this guide.
 
 ```bash
 cargo run -p acme-server -- config                # every setting, yours included; checks them
