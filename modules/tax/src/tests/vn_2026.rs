@@ -46,10 +46,16 @@ async fn khau_tru_thay_doi_can_cu_ngay_01_07_2026() {
             assert_eq!(after, parts(pit, vat), "{line}");
             assert!(basis_after.contains("252/2026"), "{basis_after}");
         }
-        // Nhóm mới từ NĐ 252/2026 (tỉ lệ của luật thuế): trước 01/7/2026 không có dòng nào.
-        assert!(withheld(&app, "2026-06-30", "other", 1_000_000).await.0.is_empty());
+        // Nhóm mới từ NĐ 252/2026 (tỉ lệ của luật thuế). Trước 01/7/2026 NĐ 117/2025 chỉ có ba nhóm: giao dịch
+        // ngoài ba nhóm khấu trừ mức cao nhất, GTGT 5% + TNCN 2% (Điều 5 khoản 2 điểm c; kiểm độc lập 03/12/2026).
+        for line in ["other", "digital_content"] {
+            assert_eq!(withheld(&app, "2025-07-01", line, 1_000_000).await.0, parts(20_000, 50_000));
+            let (before, basis) = withheld(&app, "2026-06-30", line, 1_000_000).await;
+            assert_eq!(before, parts(20_000, 50_000), "{line}");
+            assert!(basis.contains("point c"), "{basis}");
+            assert!(withheld(&app, "2025-06-30", line, 1_000_000).await.0.is_empty());
+        }
         assert_eq!(withheld(&app, "2026-07-01", "other", 1_000_000).await.0, parts(10_000, 20_000));
-        assert!(withheld(&app, "2026-06-30", "digital_content", 1_000_000).await.0.is_empty());
         assert_eq!(
             withheld(&app, "2026-07-01", "digital_content", 1_000_000).await.0,
             parts(50_000, 50_000)
