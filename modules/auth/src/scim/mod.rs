@@ -17,6 +17,7 @@
 //! Lỗi theo lược đồ lỗi SCIM ([`error`]), danh sách theo `ListResponse`, phân trang
 //! `startIndex` / `count` — ngoại lệ có chủ đích với envelope chung của Autoxide.
 
+mod authority;
 pub(crate) mod discovery;
 pub(crate) mod entity;
 pub(crate) mod error;
