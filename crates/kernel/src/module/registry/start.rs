@@ -222,7 +222,13 @@ impl Modules {
                 )
             })
             .collect();
-        self.seeds.fill(seeds, samples);
+        // Tên module bật / tắt: tạo khách lúc module tắt thì ghi dấu để gieo bù khi bật lại (bước 70 P9).
+        self.seeds.fill(
+            seeds,
+            samples,
+            self.modules.iter().map(|module| module.name()).collect(),
+            self.dormant.iter().map(|module| module.name()).collect(),
+        );
         let migrator = self.migrator().map_err(|error| ModuleError(error.to_string()))?;
         let placements = crate::tenancy::Placements::new(
             registry.clone(),
