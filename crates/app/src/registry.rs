@@ -50,8 +50,8 @@ mod tests {
     struct Extra;
 
     impl Module for Extra {
-        fn name(&self) -> &'static str {
-            "extra"
+        fn manifest(&self) -> autoxide_kernel::module::Manifest {
+            autoxide_kernel::module::Manifest::new("extra", "An extra module.")
         }
     }
 

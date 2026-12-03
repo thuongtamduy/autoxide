@@ -101,16 +101,17 @@ fn rows(modules: &Modules, data: Option<&BTreeMap<&'static str, Vec<String>>>) -
     registry::all()
         .iter()
         .map(|module| {
-            let manifest = module.manifest();
-            let name = manifest.name();
+            // Module thêm từ repo khác có thể còn khai bằng hàm cũ của `Module` (tới khi hàm cũ bị gỡ, G1 bước 3):
+            // đọc qua hàm của trait, đúng cho cả hai kiểu.
+            let name = module.name();
             let is_enabled = enabled.contains(&name);
             Row {
                 name,
-                description: manifest.description(),
-                tier: manifest.declared_stability().as_str(),
+                description: module.description(),
+                tier: module.stability().as_str(),
                 enabled: is_enabled,
-                essential: manifest.declared_essential(),
-                depends_on: manifest.declared_depends_on().to_vec(),
+                essential: module.essential(),
+                depends_on: module.depends_on(),
                 enabled_because_of: modules
                     .implied()
                     .iter()
@@ -193,7 +194,7 @@ mod tests {
             // Mỗi module của binary đúng một dòng, theo thứ tự đăng ký.
             let names: Vec<&str> = rows.iter().map(|row| row.name).collect();
             let registered: Vec<&str> =
-                registry::all().iter().map(|module| module.manifest().name()).collect();
+                registry::all().iter().map(|module| module.name()).collect();
             assert_eq!(names, registered);
 
             let printed = table(&rows);
