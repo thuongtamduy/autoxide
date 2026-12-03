@@ -79,14 +79,14 @@ pub(super) async fn idempotency(
     if !writes || request.uri().path() == super::GRAPHQL_PATH {
         return next.run(request).await;
     }
-    match run(&settings, key, request, next).await {
+    match run(settings, key, request, next).await {
         Ok(response) => response,
         Err(error) => error.into_response(),
     }
 }
 
 async fn run(
-    settings: &Settings,
+    settings: Arc<Settings>,
     key: HeaderValue,
     request: Request,
     next: Next,
@@ -107,7 +107,7 @@ async fn run(
     // Người gọi = danh tính đã xác thực (người dùng, và API key nếu có) — không phải chuỗi
     // token: access token đổi mỗi lần làm mới, lần gửi lại sau đó vẫn phải nhận ra. Không
     // xác thực được thì bỏ qua idempotency: handler tự trả lỗi, không đọc, không lưu gì.
-    let (principal, request) = authenticate(settings, request).await?;
+    let (principal, request) = authenticate(&settings, request).await?;
     // Token OAuth dùng sai resource: không đọc hay lưu gì, lớp xác thực bên trong trả 401.
     let Some(principal) =
         principal.filter(|principal| settings.resources.admits(request.uri().path(), principal))
@@ -219,11 +219,16 @@ async fn run(
     let response = next.run(Request::from_parts(parts, body)).await;
     // Lưu kết quả mà hỏng (database bận, mất kết nối): việc đã xong, client vẫn nhận đúng
     // response; dòng còn khoá tới `locked_until` rồi lần gửi lại chạy lại (đã ghi log).
-    let (response, outcome) = settle(settings, &tenant, id, response).await;
-    if let Err(error) = outcome {
-        tracing::error!(code = error.code(), "cannot save the idempotent result");
-    }
-    Ok(response)
+    // Lưu trong task riêng: lớp timeout bên ngoài (hay client ngắt kết nối) huỷ future của request thì việc lưu vẫn
+    // chạy xong — không thì dòng ở lại "đang chạy", hết `locked_until` lần gửi lại làm lệnh ghi lần hai.
+    let saving = tokio::spawn(async move {
+        let (response, outcome) = settle(&settings, &tenant, id, response).await;
+        if let Err(error) = &outcome {
+            tracing::error!(code = error.code(), "cannot save the idempotent result");
+        }
+        response
+    });
+    saving.await.map_err(Error::internal)
 }
 
 /// Authenticates the caller through the same path the handler's `Principal` extractor uses

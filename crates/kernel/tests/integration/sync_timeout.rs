@@ -24,6 +24,8 @@ const LOT_WRITE: Permission = Permission::new("lot.write", "Write lots.");
 /// Số lần lệnh chậm và lệnh nhanh bắt đầu chạy.
 static SLOW_RUNS: AtomicUsize = AtomicUsize::new(0);
 static FAST_RUNS: AtomicUsize = AtomicUsize::new(0);
+/// Số lần lệnh của bài lưu chậm chạy (biến riêng: hai bài chạy song song).
+static SAVED_RUNS: AtomicUsize = AtomicUsize::new(0);
 
 /// Do something slow.
 #[autoxide_kernel::http::endpoint(post, path = "/items/slow", permission = "lot.write",
@@ -44,6 +46,15 @@ async fn run_fast(principal: Principal) -> Result<Data<bool>, Error> {
     Ok(Data { data: true })
 }
 
+/// Do something fast, counted apart.
+#[autoxide_kernel::http::endpoint(post, path = "/items/saved", permission = "lot.write",
+    responses((status = 200, description = "Done.", body = Data<bool>)))]
+async fn run_saved(principal: Principal) -> Result<Data<bool>, Error> {
+    principal.require(&LOT_WRITE)?;
+    SAVED_RUNS.fetch_add(1, Ordering::SeqCst);
+    Ok(Data { data: true })
+}
+
 struct Lot;
 
 impl Module for Lot {
@@ -54,14 +65,18 @@ impl Module for Lot {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(autoxide_kernel::routes![run_slow, run_fast])?;
+        context.routes(autoxide_kernel::routes![run_slow, run_fast, run_saved])?;
         Ok(())
     }
 }
 
-/// Nơi lưu idempotency key trong bộ nhớ, cùng giao kèo với module `idempotency`.
+/// Nơi lưu idempotency key trong bộ nhớ, cùng giao kèo với module `idempotency`; `slow_save` làm lần lưu kết quả
+/// kế tiếp chậm (database bận).
 #[derive(Default)]
-struct MemoryStore(Mutex<HashMap<String, (Uuid, Option<StoredResponse>)>>);
+struct MemoryStore {
+    keys: Mutex<HashMap<String, (Uuid, Option<StoredResponse>)>>,
+    slow_save: Mutex<Option<std::time::Duration>>,
+}
 
 #[autoxide_kernel::async_trait]
 impl IdempotencyStore for MemoryStore {
@@ -73,7 +88,7 @@ impl IdempotencyStore for MemoryStore {
         _: &str,
         _: Timestamp,
     ) -> Result<Begin, Error> {
-        let mut keys = self.0.lock().unwrap();
+        let mut keys = self.keys.lock().unwrap();
         match keys.get(&format!("{scope}|{key}")) {
             Some((_, Some(stored))) => Ok(Begin::Replay(stored.clone())),
             Some((_, None)) => Ok(Begin::InProgress),
@@ -91,7 +106,11 @@ impl IdempotencyStore for MemoryStore {
         id: Uuid,
         response: StoredResponse,
     ) -> Result<(), Error> {
-        for value in self.0.lock().unwrap().values_mut() {
+        let delay = self.slow_save.lock().unwrap().take();
+        if let Some(delay) = delay {
+            tokio::time::sleep(delay).await;
+        }
+        for value in self.keys.lock().unwrap().values_mut() {
             if value.0 == id {
                 value.1 = Some(response.clone());
             }
@@ -100,19 +119,22 @@ impl IdempotencyStore for MemoryStore {
     }
 
     async fn abandon(&self, _: &TenantContext, id: Uuid) -> Result<(), Error> {
-        self.0.lock().unwrap().retain(|_, value| value.0 != id);
+        self.keys.lock().unwrap().retain(|_, value| value.0 != id);
         Ok(())
     }
 }
 
-async fn batch(app: &TestApp, operations: &Value) -> Vec<Value> {
-    let answer = app
-        .post("/api/v1/kernel/sync/batch")
+async fn send(app: &TestApp, operations: &Value) -> autoxide_testkit::TestResponse {
+    app.post("/api/v1/kernel/sync/batch")
         .token("ann")
         .json(json!({ "operations": operations }))
         .send()
         .await
-        .unwrap();
+        .unwrap()
+}
+
+async fn batch(app: &TestApp, operations: &Value) -> Vec<Value> {
+    let answer = send(app, operations).await;
     assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
     answer.json()["data"].as_array().unwrap().clone()
 }
@@ -158,6 +180,37 @@ async fn het_gio_giua_lo_gui_lai_khong_ghi_hai_lan() {
         assert_eq!(third[1]["status"], 200, "{third:?}");
         assert_eq!(SLOW_RUNS.load(Ordering::SeqCst) - slow_before, 1);
         assert_eq!(FAST_RUNS.load(Ordering::SeqCst) - fast_before, 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn luu_ket_qua_cham_van_xong_khi_ca_lo_bi_cat() {
+    TestDatabase::run(async |test| {
+        let store = Arc::new(MemoryStore::default());
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS", "4")
+            .user("ann", 1, &["lot.write"])
+            .provide::<dyn IdempotencyStore>(store.clone())
+            .module(Lot)
+            .build()
+            .await
+            .unwrap();
+        let operations = json!([
+            {"id": "fast", "method": "POST", "path": "/api/v1/lot/items/saved",
+             "idempotency_key": Uuid::now_v7().to_string()},
+        ]);
+        let before = SAVED_RUNS.load(Ordering::SeqCst);
+        // Lệnh xong ngay nhưng lưu kết quả mất 5 giây: timeout 4 giây của cả lô cắt request giữa lúc lưu.
+        *store.slow_save.lock().unwrap() = Some(std::time::Duration::from_secs(5));
+        let cut = send(&app, &operations).await;
+        assert_eq!(cut.status_code(), StatusCode::SERVICE_UNAVAILABLE, "{}", cut.text());
+        // Việc lưu vẫn chạy xong (không bị huỷ cùng request): gửi lại nhận kết quả đã lưu, lệnh không chạy lần hai.
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        let again = batch(&app, &operations).await;
+        assert_eq!(again[0]["status"], 200, "{again:?}");
+        assert_eq!(SAVED_RUNS.load(Ordering::SeqCst) - before, 1, "{again:?}");
     })
     .await
     .unwrap();

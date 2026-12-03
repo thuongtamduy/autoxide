@@ -70,3 +70,33 @@ pub(super) fn timed_out(limit: Duration) -> Error {
     )
     .with_param("seconds", limit.as_secs())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn han_chot_ben_trong_chua_bien_truoc_han_cua_request() {
+        let mut extensions = Extensions::new();
+        let end = Instant::now() + Duration::from_secs(30);
+        extensions.insert(RequestDeadline(end));
+        // Timeout dài: chừa 2 giây.
+        assert_eq!(
+            inner_deadline(&extensions, Duration::from_secs(30)),
+            end - Duration::from_secs(2)
+        );
+        // Timeout ngắn: chừa 1/4.
+        assert_eq!(
+            inner_deadline(&extensions, Duration::from_secs(1)),
+            end - Duration::from_millis(250)
+        );
+    }
+
+    #[test]
+    fn ngoai_lop_timeout_tinh_tu_bay_gio() {
+        let before = Instant::now();
+        let deadline = inner_deadline(&Extensions::new(), Duration::from_secs(4));
+        assert!(deadline >= before + Duration::from_secs(3));
+        assert!(deadline <= Instant::now() + Duration::from_secs(3));
+    }
+}
