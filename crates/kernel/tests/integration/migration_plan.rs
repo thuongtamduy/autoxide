@@ -1,0 +1,268 @@
+//! Migration viết theo `Plan` (lớp migration của kernel): tạo / sửa / xoá bảng, index, câu SQL theo database, bước
+//! dữ liệu — chạy trong transaction của migration, giống nhau trên SQLite và Postgres.
+
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseBackend, DatabaseConfig};
+use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{MigrationDb, Queries as _, all_tenants_for_tests};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::{
+    Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Migrator, ModuleMigrations,
+    Plan, Table, schema,
+};
+use autoxide_testkit::TestDatabase;
+use uuid::Uuid;
+
+const FIRST: &str = "0198a000-0000-7000-8000-000000000001";
+
+struct CreateItems;
+
+impl Migration for CreateItems {
+    fn name(&self) -> &'static str {
+        "m0001_create_items"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("plan_item")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("title", 50))
+                .column(schema::boolean("done").default(false)),
+        )
+        .create_table(
+            Table::new("plan_tag")
+                .column(schema::uuid("item_id"))
+                .column(schema::string_len("tag", 20))
+                .primary_key(["item_id", "tag"])
+                .foreign_key(
+                    ForeignKey::new("plan_tag_item_fk")
+                        .from("plan_tag", ["item_id"])
+                        .to("plan_item", ["id"])
+                        .on_delete(ForeignKeyAction::Cascade),
+                ),
+        )
+        .create_index(
+            Index::unique("plan_item_title_unique").on("plan_item", ["tenant_id", "title"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("plan_tag").drop_table("plan_item");
+    }
+}
+
+/// Bước dữ liệu: ghi một dòng, rồi sửa nó (cột vừa thêm ở cùng migration).
+struct SeedItem;
+
+#[autoxide_kernel::async_trait]
+impl DataStep for SeedItem {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        let id = Uuid::parse_str(FIRST).unwrap();
+        db.sql(
+            "INSERT INTO plan_item (id, tenant_id, title, done) VALUES (:id, :id, 'first', false)",
+        )
+        .bind("id", id)
+        .execute()
+        .await?;
+        let backend = match db.backend() {
+            DatabaseBackend::Sqlite => "sqlite",
+            DatabaseBackend::Postgres => "postgres",
+        };
+        db.sql("UPDATE plan_item SET note = :note WHERE id = :id")
+            .bind("note", backend.to_owned())
+            .bind("id", id)
+            .execute()
+            .await?;
+        Ok(())
+    }
+}
+
+struct AddNote;
+
+impl Migration for AddNote {
+    fn name(&self) -> &'static str {
+        "m0002_add_note"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("plan_item").add_column(schema::text_null("note")))
+            .data(SeedItem)
+            // Cùng một index, hai câu theo database: mỗi database chỉ chạy câu của nó.
+            .sql_for(DatabaseBackend::Sqlite, "CREATE INDEX plan_item_note_idx ON plan_item (note)")
+            .sql_for(
+                DatabaseBackend::Postgres,
+                "CREATE INDEX plan_item_note_idx ON plan_item USING btree (note)",
+            );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("plan_item_note_idx", "plan_item")
+            .sql("DELETE FROM plan_item")
+            .alter_table(Alter::table("plan_item").drop_column("note"));
+    }
+}
+
+/// Bước dữ liệu hỏng giữa chừng.
+struct Fails;
+
+#[autoxide_kernel::async_trait]
+impl DataStep for Fails {
+    async fn run(&self, _db: &MigrationDb<'_>) -> Result<(), Error> {
+        Err(Error::internal("deliberate failure"))
+    }
+}
+
+struct CreateThenFail;
+
+impl Migration for CreateThenFail {
+    fn name(&self) -> &'static str {
+        "m0001_create_then_fail"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new("broken_plan").column(schema::pk_uuid("id"))).data(Fails);
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("broken_plan");
+    }
+}
+
+struct Irreversible;
+
+impl Migration for Irreversible {
+    fn name(&self) -> &'static str {
+        "m0003_contract"
+    }
+
+    fn up(&self, _plan: &mut Plan) {}
+
+    fn down(&self, _plan: &mut Plan) {}
+
+    fn irreversible(&self) -> bool {
+        true
+    }
+}
+
+fn migrator() -> Migrator {
+    Migrator::new(vec![ModuleMigrations::new(
+        "plan",
+        vec![Box::new(CreateItems), Box::new(AddNote)],
+    )])
+    .unwrap()
+}
+
+async fn connect(database: &TestDatabase) -> Database {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = DatabaseConfig::read(&mut reader);
+    Database::connect(&reader.finish(config).unwrap().0).await.unwrap()
+}
+
+async fn tables(database: &Database) -> Vec<String> {
+    let read = all_tenants_for_tests(database).read();
+    let text = match database.backend() {
+        DatabaseBackend::Sqlite => {
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'index') AND name LIKE 'plan_%' ORDER BY name"
+        }
+        DatabaseBackend::Postgres => {
+            "SELECT relname FROM pg_class WHERE relnamespace = CURRENT_SCHEMA()::regnamespace \
+             AND relname LIKE 'plan_%' AND relkind IN ('r', 'i') ORDER BY relname"
+        }
+    };
+    read.sql(text).all::<(String,)>().await.unwrap().into_iter().map(|(name,)| name).collect()
+}
+
+#[tokio::test]
+async fn plan_tao_bang_index_va_chay_buoc_du_lieu_tren_ca_hai_database() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let migrator = migrator();
+
+        migrator.up(&db).await.unwrap();
+
+        let found = tables(&db).await;
+        for name in [
+            "plan_item",
+            "plan_item_note_idx",
+            "plan_item_title_unique",
+            "plan_migrations",
+            "plan_tag",
+        ] {
+            assert!(found.iter().any(|table| table == name), "{name} missing in {found:?}");
+        }
+        let rows = all_tenants_for_tests(&db)
+            .read()
+            .sql("SELECT title, note FROM plan_item")
+            .all::<(String, Option<String>)>()
+            .await
+            .unwrap();
+        let expected = match db.backend() {
+            DatabaseBackend::Sqlite => "sqlite",
+            DatabaseBackend::Postgres => "postgres",
+        };
+        assert_eq!(rows, vec![("first".to_owned(), Some(expected.to_owned()))]);
+        // Index unique của `Plan` có hiệu lực.
+        let duplicate = all_tenants_for_tests(&db)
+            .begin_write()
+            .await
+            .unwrap()
+            .sql("INSERT INTO plan_item (id, tenant_id, title, done) VALUES (:other, :id, 'first', false)")
+            .bind("other", Uuid::now_v7())
+            .bind("id", Uuid::parse_str(FIRST).unwrap())
+            .execute()
+            .await;
+        assert!(duplicate.is_err());
+
+        // `down` từng bước rồi về rỗng: chỉ còn bảng lịch sử (rỗng).
+        migrator.down(&db, "plan", 2).await.unwrap();
+        let found = tables(&db).await;
+        assert!(!found.iter().any(|name| name == "plan_item"), "{found:?}");
+        assert!(!found.iter().any(|name| name == "plan_tag"), "{found:?}");
+
+        // Chạy lại được từ đầu (down đã dọn sạch).
+        migrator.up(&db).await.unwrap();
+        assert!(tables(&db).await.iter().any(|name| name == "plan_item_note_idx"));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn buoc_du_lieu_hong_thi_ca_migration_khong_de_lai_gi() {
+    TestDatabase::run(async |database| {
+        let db = connect(database).await;
+        let migrator =
+            Migrator::new(vec![ModuleMigrations::new("broken", vec![Box::new(CreateThenFail)])])
+                .unwrap();
+
+        let error = migrator.up(&db).await.unwrap_err();
+
+        assert!(error.to_string().contains("deliberate failure"), "{error}");
+        let read = all_tenants_for_tests(&db).read();
+        let text = match db.backend() {
+            DatabaseBackend::Sqlite => {
+                "SELECT COUNT(*) FROM sqlite_master WHERE name = 'broken_plan'"
+            }
+            DatabaseBackend::Postgres => {
+                "SELECT COUNT(*) FROM pg_class WHERE relname = 'broken_plan' \
+                 AND relnamespace = CURRENT_SCHEMA()::regnamespace"
+            }
+        };
+        assert_eq!(read.sql(text).all::<(i64,)>().await.unwrap(), vec![(0,)]);
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn migration_theo_plan_giu_ten_va_irreversible_qua_bo_chay() {
+    let migration: Box<dyn MigrationTrait> = Box::new(Irreversible);
+    assert_eq!(migration.name(), "m0003_contract");
+    assert!(migration.irreversible());
+    let reversible: Box<dyn MigrationTrait> = Box::new(CreateItems);
+    assert!(!reversible.irreversible());
+}

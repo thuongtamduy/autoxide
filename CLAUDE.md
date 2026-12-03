@@ -164,7 +164,8 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   khách hay nhánh người gọi không có quyền.
 - **Đọc / ghi tách kết nối:** trên handle của `db` (`tenant.db()`…): `read()`, đọc bản vừa commit `read_latest()`, ghi
   `begin_write()`. Handle đọc bị cấm ghi. Transaction ghi ngắn: không gọi mạng, không hash mật khẩu bên trong.
-- **Migration:** khai qua `ModuleMigrations`; bảng của module `x` tên `x_…` (cả `x_migrations`); có `down`. Migration **đã
+- **Migration:** khai qua `ModuleMigrations`; viết mới theo `migration::{Migration, Plan}` (bước dữ liệu `DataStep`), không
+  `MigrationTrait` / `SchemaManager` (gate `migration-legacy`, baseline chỉ giảm); bảng của module `x` tên `x_…` (cả `x_migrations`); có `down`. Migration **đã
   phát hành** không sửa — thêm migration mới. Từ 1.0: không phá bản đang chạy (mở rộng rồi thu hẹp; gate `migration-safety`).
 - **Truy vấn qua `autoxide_kernel::db`:** `#[derive(Record)]` + `tenant.db()`; module không khai `sea-orm` / `sea-query`
   (gate `wrapped-libraries`; module chưa chuyển nằm trong `xtask/library-baseline.txt`, chỉ giảm — sửa kiểu cũ tới khi chuyển
