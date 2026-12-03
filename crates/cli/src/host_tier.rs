@@ -315,8 +315,7 @@ fn enables_host(manifest: &str) -> Vec<usize> {
             && (GATED.iter().any(|name| key == *name || key.starts_with(&format!("{name}.")))
                 || names_gated_package(&entry.text));
         let in_gated_table = gated_tables.contains(&entry.table.as_str());
-        let enables = passthrough
-            || ((inline_gated || in_gated_table) && lists_host(&entry.text));
+        let enables = passthrough || ((inline_gated || in_gated_table) && lists_host(&entry.text));
         if enables {
             found.push(entry.line);
         }
