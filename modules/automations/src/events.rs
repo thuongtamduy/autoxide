@@ -10,14 +10,17 @@ pub(crate) const RULE_CHANGED: EventInfo = EventInfo::new(
     "automations.rule_changed",
     "An automation rule was created, changed, enabled, disabled or deleted.",
 )
+.about_unit()
 .activity("{actor} changed the automation rule {name}", AUTOMATIONS_READ);
 pub(crate) const RUN_FAILED: EventInfo =
-    EventInfo::new("automations.run_failed", "A run of an automation rule failed at a step.");
+    EventInfo::new("automations.run_failed", "A run of an automation rule failed at a step.")
+        .about_unit();
 pub(crate) const RULE_PAUSED: EventInfo = EventInfo::new(
     "automations.rule_paused",
     "An automation rule stopped by itself: it ran too often, or its author lost a permission it \
      needs.",
-);
+)
+.about_unit();
 
 /// Dữ liệu chung: `{"before": …, "after": …}` như mọi module (audit ghi "trước / sau").
 #[derive(Debug, Default, Serialize)]

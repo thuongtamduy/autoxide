@@ -244,6 +244,9 @@ pub(crate) fn parse_pack(text: &str) -> Result<Pack, Error> {
         if found.code == crate::service::CANCEL_RULE && !found.value["allowed"].is_boolean() {
             problems.push(format!("{what}: `value.allowed` must be true or false"));
         }
+        if found.code == crate::service::NOT_DECLARED_RULE {
+            not_declared_problems(found, &what, &categories, &pack.rates, &mut problems);
+        }
         window(&found.effective_from, found.effective_to.as_deref(), &what, &mut problems);
     }
     if problems.is_empty() {
@@ -257,6 +260,60 @@ pub(crate) fn parse_pack(text: &str) -> Result<Pack, Error> {
         })
         .collect();
     Err(Error::validation(fields))
+}
+
+/// Kiểm giá trị của quy tắc `vat.not_declared`: đúng dạng, nhóm thuế có trong gói, chế độ người bán và loại người mua
+/// là tên đã biết — tên gõ sai làm quy tắc lặng lẽ không bao giờ khớp.
+fn not_declared_problems(
+    found: &PackRule,
+    what: &str,
+    categories: &BTreeSet<(&str, &str)>,
+    rates: &[PackRate],
+    problems: &mut Vec<String>,
+) {
+    let value: crate::service::NotDeclaredRule = match serde_json::from_value(found.value.clone()) {
+        Ok(value) => value,
+        Err(_) => {
+            problems.push(format!(
+                "{what}: `value` must be {{\"tax_kind\", \"categories\", \"seller_regimes\", \"buyer_kinds\"}}"
+            ));
+            return;
+        }
+    };
+    if value.categories.is_empty()
+        || value.seller_regimes.is_empty()
+        || value.buyer_kinds.is_empty()
+    {
+        problems.push(format!(
+            "{what}: `categories`, `seller_regimes` and `buyer_kinds` must not be empty"
+        ));
+    }
+    for category in &value.categories {
+        if !categories.contains(&(found.jurisdiction.as_str(), category.as_str())) {
+            problems.push(format!("{what}: unknown category {category}"));
+        }
+    }
+    // Quy tắc đổi thuế `tax_kind` của dòng: thuế suất của nhóm phải có tầng thuế đó, không thì quy tắc không làm gì.
+    for category in &value.categories {
+        let has_kind = rates.iter().any(|rate| {
+            rate.jurisdiction == found.jurisdiction
+                && rate.category_code == *category
+                && rate.tax_kind == value.tax_kind
+        });
+        if categories.contains(&(found.jurisdiction.as_str(), category.as_str())) && !has_kind {
+            problems.push(format!("{what}: category {category} has no {} rate", value.tax_kind));
+        }
+    }
+    for regime in &value.seller_regimes {
+        if !crate::service::REGIMES.contains(&regime.as_str()) {
+            problems.push(format!("{what}: unknown seller regime {regime}"));
+        }
+    }
+    for kind in &value.buyer_kinds {
+        if crate::api::BuyerKind::parse(kind).is_none() {
+            problems.push(format!("{what}: unknown buyer kind {kind}"));
+        }
+    }
 }
 
 /// Kết quả một lần nhập.
@@ -702,5 +759,35 @@ mod tests {
         let problems =
             problems_of(|pack| pack["withholding_rates"][0]["jurisdiction"] = "ZZ".into());
         assert!(has(&problems, "withholding rate 0: unknown jurisdiction"), "{problems:?}");
+    }
+
+    /// Quy tắc `vat.not_declared`: dạng đúng thì nhận; tên nhóm thuế, chế độ người bán, loại người mua gõ sai hay danh
+    /// sách rỗng bị báo — quy tắc như vậy lặng lẽ không bao giờ khớp.
+    #[test]
+    fn goi_kiem_quy_tac_khong_ke_khai() {
+        let with = |value: serde_json::Value| {
+            problems_of(|pack| {
+                pack["rules"] = serde_json::json!([{"jurisdiction": "XX", "code": "vat.not_declared", "value": value,
+                    "effective_from": "2026-01-01", "effective_to": null, "legal_basis": ""}]);
+            })
+        };
+        let good = serde_json::json!({"tax_kind": "vat", "categories": ["a"], "seller_regimes": ["vat_credit"],
+                                      "buyer_kinds": ["enterprise"]});
+        assert!(with(good).is_empty());
+        let problems = with(serde_json::json!({"tax_kind": "vat", "categories": ["b"],
+            "seller_regimes": ["credit"], "buyer_kinds": ["company"]}));
+        assert!(has(&problems, "unknown category b"), "{problems:?}");
+        assert!(has(&problems, "unknown seller regime credit"), "{problems:?}");
+        assert!(has(&problems, "unknown buyer kind company"), "{problems:?}");
+        let problems = with(
+            serde_json::json!({"tax_kind": "vat", "categories": [], "seller_regimes": ["vat_credit"],
+            "buyer_kinds": ["enterprise"]}),
+        );
+        assert!(has(&problems, "must not be empty"), "{problems:?}");
+        let problems = with(serde_json::json!({"categories": ["a"]}));
+        assert!(has(&problems, "`value` must be"), "{problems:?}");
+        let problems = with(serde_json::json!({"tax_kind": "excise", "categories": ["a"],
+            "seller_regimes": ["vat_credit"], "buyer_kinds": ["enterprise"]}));
+        assert!(has(&problems, "category a has no excise rate"), "{problems:?}");
     }
 }

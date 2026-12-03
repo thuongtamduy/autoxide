@@ -304,6 +304,7 @@ impl OrdersService {
         transaction: &TenantTx,
         tenant: &TenantContext,
         order_id: Uuid,
+        org_id: Uuid,
         request_key: &str,
         to: OrderStatus,
     ) -> Result<bool, Error> {
@@ -360,7 +361,7 @@ impl OrdersService {
                 })
                 .collect();
             let event = FulfillmentDelivered(Change::after(json!({
-                "order_id": order_id, "fulfillment_id": row.id, "lines": delivered,
+                "order_id": order_id, "org_id": org_id, "fulfillment_id": row.id, "lines": delivered,
             })));
             self.outbox
                 .record(

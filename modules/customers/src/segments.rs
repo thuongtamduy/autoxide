@@ -393,7 +393,8 @@ impl CustomersService {
                 Actor::user(principal.user_id()),
                 Some(format!("customers.group:{}", row.id)),
                 &GroupChanged(Change::after(json!({
-                    "group_id": row.id, "name": row.name, "kind": row.kind, "action": action,
+                    "group_id": row.id, "org_id": row.org_id, "name": row.name, "kind": row.kind,
+                    "action": action,
                 }))),
             )
             .await

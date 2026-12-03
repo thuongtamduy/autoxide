@@ -128,6 +128,8 @@ pub(crate) mod line {
         pub rate_percent: Option<String>,
         pub tax_minor: i64,
         pub total_minor: i64,
+        /// GTGT "không kê khai, tính nộp" (KKKNT): thuế 0, `rate_percent` rỗng, khác dòng không chịu thuế.
+        pub vat_not_declared: bool,
         /// Chế độ giá riêng của dòng; `None`: theo chứng từ.
         pub tax_inclusive: Option<bool>,
         /// Thuế module nguồn đưa cho dòng (`fixed_tax`), cùng loại tiền với chứng từ.

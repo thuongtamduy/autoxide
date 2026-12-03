@@ -352,7 +352,7 @@ impl ContentService {
         before: Option<&ContentType>,
         after: Option<&ContentType>,
     ) -> Result<(), Error> {
-        let view = |row: &ContentType| json!({"id": row.id, "key": row.key, "active": row.active, "routable": row.routable, "path_prefix": row.path_prefix});
+        let view = |row: &ContentType| json!({"id": row.id, "org_id": row.org_id, "key": row.key, "active": row.active, "routable": row.routable, "path_prefix": row.path_prefix});
         let id = after.or(before).map_or(Uuid::nil(), |row| row.id);
         let event = events::TypeChanged(Change {
             before: before.map(view),

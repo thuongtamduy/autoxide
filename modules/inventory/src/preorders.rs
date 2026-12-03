@@ -211,17 +211,21 @@ impl InventoryService {
                     .filter(reservation_line::Model::ID.eq(line.id))
                     .exec()
                     .await?;
-                let order = transaction
+                let reservation = transaction
                     .find::<reservation::Model>()
                     .filter(reservation::Model::ID.eq(line.reservation_id))
                     .one()
-                    .await?
-                    .map(|row| row.order_id);
+                    .await?;
+                let order = reservation.as_ref().map(|row| row.order_id);
+                // Đơn vị bán, như mọi event giữ hàng của đơn: luật của nhánh bán thấy hàng đặt trước đã về;
+                // kho (nhánh khác) không nhận dữ liệu đơn của nhánh bán.
+                let selling = reservation.map(|row| row.selling_org_id);
                 let after = json!({
                     "reservation_id": line.reservation_id,
                     "order_id": order,
                     "line_key": line.line_key,
                     "variant_id": line.variant_id,
+                    "org_id": selling,
                     "warehouse_org_id": line.org_id,
                     "quantity": part,
                     "allocated_quantity": line.allocated_quantity + part,

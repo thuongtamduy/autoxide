@@ -259,8 +259,10 @@ impl SupportService {
         let created =
             events::TicketCreated(Change { before: None, after: Some(snapshot(&inserted)) });
         outbox.record(&transaction, tenant, actor, subject.clone(), &created).await?;
-        let added =
-            events::MessageAdded(Change { before: None, after: Some(message_snapshot(&first)) });
+        let added = events::MessageAdded(Change {
+            before: None,
+            after: Some(message_snapshot(&first, inserted.org_id)),
+        });
         outbox.record(&transaction, tenant, actor, subject, &added).await?;
         transaction.commit().await?;
         tracing::info!(ticket_id = %id, channel = opening.channel.as_str(), "support ticket opened");
@@ -683,11 +685,13 @@ pub(crate) fn snapshot(ticket: &Ticket) -> Value {
     })
 }
 
-/// Event về tin nhắn: không mang nội dung.
-pub(crate) fn message_snapshot(message: &message::Model) -> Value {
+/// Event về tin nhắn: không mang nội dung. `org_id`: đơn vị của phiếu (automation của đơn vị con
+/// chỉ thấy event nêu đơn vị).
+pub(crate) fn message_snapshot(message: &message::Model, org_id: Uuid) -> Value {
     json!({
         "id": message.id,
         "ticket_id": message.ticket_id,
+        "org_id": org_id,
         "kind": message.kind,
         "author_kind": message.author_kind,
         "author_user_id": message.author_user_id,

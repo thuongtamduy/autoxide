@@ -6,9 +6,11 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) const FILE_UPLOADED: EventInfo =
-    EventInfo::new("files.file_uploaded", "A file was uploaded; `after` holds its details.");
+    EventInfo::new("files.file_uploaded", "A file was uploaded; `after` holds its details.")
+        .about_tenant();
 pub(crate) const FILE_DELETED: EventInfo =
-    EventInfo::new("files.file_deleted", "A file was deleted; `before` holds its details.");
+    EventInfo::new("files.file_deleted", "A file was deleted; `before` holds its details.")
+        .about_tenant();
 
 #[derive(Debug, Serialize)]
 pub(crate) struct FileUploaded {

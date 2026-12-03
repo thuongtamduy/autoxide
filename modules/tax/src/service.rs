@@ -25,6 +25,13 @@ use crate::entity::{Category, Jurisdiction, Profile, Rate, Rule, Withholding};
 use crate::events;
 use crate::permissions::{PROFILES_MANAGE, READ};
 
+mod rules;
+
+pub(crate) use rules::{
+    CANCEL_RULE, NOT_DECLARED_RULE, NOT_REQUIRED_RULE, NotDeclaredRule, TIME_ZONE_RULE,
+};
+use rules::{in_force, jurisdiction_date_in, not_declared_rules, rule_invalid, without_time_zone};
+
 pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
@@ -83,21 +90,6 @@ pub(crate) struct TaxService {
     pub warning_days: i64,
 }
 
-/// Mã quy tắc trong gói thuế khai múi giờ của vùng thuế: ngày thuế, ngày lập hoá đơn tính theo nó.
-pub(crate) const TIME_ZONE_RULE: &str = "tax_date.time_zone";
-
-/// Mã quy tắc trong gói thuế: dưới ngưỡng doanh thu năm này người bán thuộc chế độ đã nêu không bắt buộc dùng hoá
-/// đơn điện tử (`{"regimes": [...], "annual_revenue_minor": ..., "currency": "VND"}`; Việt Nam: NĐ 68/2026/NĐ-CP).
-pub(crate) const NOT_REQUIRED_RULE: &str = "einvoice.not_required_below";
-
-/// Quy tắc trong gói không đọc được: lỗi, không đoán (gói nhập hỏng).
-fn rule_invalid(code: &str, error: impl std::fmt::Display) -> Error {
-    Error::internal(format!("the tax pack rule {code} cannot be read: {error}"))
-}
-
-/// Mã quy tắc trong gói thuế: có được huỷ hoá đơn điện tử đã gửi cơ quan thuế không (`{"allowed": bool}`).
-pub(crate) const CANCEL_RULE: &str = "einvoice.cancel_after_submission";
-
 pub(crate) const REGIMES: [&str; 4] = ["vat_credit", "vat_direct", "household", "exempt"];
 pub(crate) const BUSINESS_LINES: [&str; 5] =
     ["goods", "services", "production_transport", "other", "digital_content"];
@@ -136,20 +128,6 @@ pub(crate) fn profile_not_found() -> Error {
         "tax.profile_not_found",
         "Neither this unit nor any unit above it has a tax profile. Create one first.",
     )
-}
-
-/// Ngày của lúc `at` theo múi giờ trong giá trị JSON (dạng chuỗi) của quy tắc [`TIME_ZONE_RULE`]
-/// (`{"time_zone": "…"}`); `None` khi giá trị không có múi giờ hợp lệ. Kiểu múi giờ của kernel không lộ ra đây:
-/// module không phụ thuộc thẳng thư viện thời gian.
-pub(crate) fn rule_date(raw: &str, at: Timestamp) -> Option<Date> {
-    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-    let zone = value["time_zone"].as_str().and_then(autoxide_kernel::time::TimeZone::get)?;
-    Some(at.date_in(&zone))
-}
-
-/// `from <= on < to` (nửa mở), ngày dạng `YYYY-MM-DD` so sánh như chữ.
-fn in_force(from: &str, to: Option<&str>, on: &str) -> bool {
-    from <= on && to.is_none_or(|to| on < to)
 }
 
 /// Mã số thuế: 10 hay 13 chữ số (`10 chữ số-3 chữ số` cho đơn vị phụ thuộc), hay số định danh cá
@@ -191,32 +169,6 @@ pub(crate) fn describe_profile(row: &Profile) -> TaxProfile {
         legal_name: row.legal_name.clone(),
         address: row.address.as_deref().and_then(|raw| serde_json::from_str(raw).ok()),
     }
-}
-
-/// Ngày của `at` theo quy tắc [`TIME_ZONE_RULE`] của vùng `jurisdiction` trong `tables` (xem
-/// [`TaxService::jurisdiction_date`]). Tách khỏi service để test không cần database.
-fn jurisdiction_date_in(tables: &Tables, jurisdiction: &str, at: Timestamp) -> Option<Date> {
-    // Tìm quy tắc theo ngày UTC: múi giờ của một vùng không đổi sát ranh giới ngày.
-    let day = at.date_utc().format("%Y-%m-%d").to_string();
-    tables
-        .rules
-        .iter()
-        .filter(|rule| {
-            rule.jurisdiction == jurisdiction
-                && rule.code == TIME_ZONE_RULE
-                && in_force(&rule.effective_from, rule.effective_to.as_deref(), &day)
-        })
-        .find_map(|rule| rule_date(&rule.value, at))
-}
-
-/// Mã các vùng thuế trong `tables` không có múi giờ đang hiệu lực lúc `at`, theo thứ tự đã nhập.
-fn without_time_zone(tables: &Tables, at: Timestamp) -> Vec<String> {
-    tables
-        .jurisdictions
-        .iter()
-        .filter(|found| jurisdiction_date_in(tables, &found.code, at).is_none())
-        .map(|found| found.code.clone())
-        .collect()
 }
 
 /// Thuế suất kết thúc trong (`today`, `today` + `warning_days`] mà không có bản nối tiếp (xem
@@ -365,10 +317,31 @@ impl TaxService {
             .nearest_profile(tenant, request.seller)
             .await?
             .map_or_else(|| "vat_credit".to_owned(), |row| row.regime);
+        let not_declared = not_declared_rules(
+            &tables,
+            &request.jurisdiction,
+            request.tax_point,
+            &regime,
+            request.buyer_kind,
+        )?;
+        let mut applied: Vec<&Rule> = Vec::new();
         let mut lines = Vec::with_capacity(request.lines.len());
         for line in &request.lines {
-            let chain =
+            let mut chain =
                 Self::chain(&tables, &request.jurisdiction, &line.category, request.tax_point)?;
+            for (rule, value) in &not_declared {
+                if !value.categories.contains(&line.category) {
+                    continue;
+                }
+                for found in chain.iter_mut().filter(|found| found.tax_kind == value.tax_kind) {
+                    found.basis = Basis::NotDeclared;
+                    found.rate_percent = Decimal::ZERO;
+                    found.per_unit = None;
+                }
+                if !applied.iter().any(|seen| seen.id == rule.id) {
+                    applied.push(rule);
+                }
+            }
             // Người bán không khấu trừ GTGT: hoá đơn bán hàng không tách GTGT trên dòng; miễn thuế:
             // không thuế nào.
             let chain: Vec<ResolvedRate> = match regime.as_str() {
@@ -403,6 +376,7 @@ impl TaxService {
                     json!({
                         "line_id": line.line_id, "rate_id": found.id, "tax_kind": found.tax_kind,
                         "rate_percent": to_column(found.rate_percent), "stage": found.stage,
+                        "not_declared": found.basis == Basis::NotDeclared,
                     })
                 })
             })
@@ -423,10 +397,13 @@ impl TaxService {
                 "tax_point": request.tax_point.format("%Y-%m-%d").to_string(),
                 "pack_version": pack_versions.first(),
                 "regime": regime,
-                // Ghi giả định về người mua lúc tính: gói hiện chưa có luật nào theo loại người mua (xem
-                // docs/DECISIONS.md, mục thuế), nhưng ảnh chụp lưu cùng chứng từ phải cho biết thuế được tính
-                // cho ai khi luật đó có.
+                // Thuế được tính cho ai: quy tắc `vat.not_declared` phụ thuộc loại người mua, ảnh chụp lưu cùng chứng
+                // từ phải đọc lại được vì sao một dòng không có thuế.
                 "buyer_kind": request.buyer_kind,
+                "rules": applied
+                    .iter()
+                    .map(|rule| json!({"rule_id": rule.id, "code": rule.code, "legal_basis": rule.legal_basis}))
+                    .collect::<Vec<_>>(),
                 "rounding": "half_up_per_rate_group",
                 "rates": used,
             }),
@@ -478,6 +455,7 @@ impl TaxService {
                 tax_kind: found.tax_kind.clone(),
                 rate_percent: found.rate_percent.clone(),
                 exempt: false,
+                not_declared: false,
                 amount,
             });
         }

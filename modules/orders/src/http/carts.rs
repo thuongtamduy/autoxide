@@ -3,6 +3,8 @@
 
 use std::sync::Arc;
 
+use autoxide_tax::api::BuyerKind;
+
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
@@ -104,9 +106,10 @@ pub(crate) async fn create_cart(
     public,
     operation_id = "get_orders_cart",
     security((), ("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Id of the cart."), ("Cart-Token" = Option<String>, Header, description = "Token of a guest cart.")),
+    params(("id" = Uuid, Path, description = "Id of the cart."), ("Cart-Token" = Option<String>, Header, description = "Token of a guest cart."), CartViewQuery),
     responses(
         (status = 200, description = "The cart and its quote.", body = Data<CartResponse>),
+        (status = 400, description = "Unknown `buyer_kind`.", body = Problem),
         (status = 401, description = "Guest cart without the right `Cart-Token`; code `orders.cart_token_invalid`.", body = Problem),
         (status = 404, description = "No such cart of yours, or it expired; code `orders.cart_not_found`.", body = Problem),
     )
@@ -117,10 +120,23 @@ pub(crate) async fn get_cart(
     principal: Option<Principal>,
     headers: Headers,
     Path(id): Path<Uuid>,
+    Query(query): Query<CartViewQuery>,
 ) -> Result<Data<CartResponse>, Error> {
     let owner = owner(principal.as_ref(), &headers)?;
     let row = service.owned_cart(&tenant, id, &owner).await?;
-    Ok(Data { data: CartResponse::new(service.view(&tenant, row, &owner).await?, None) })
+    let kind = query.buyer_kind.unwrap_or(BuyerKind::Consumer);
+    Ok(Data { data: CartResponse::new(service.view_for(&tenant, row, &owner, kind).await?, None) })
+}
+
+/// Who the quote is for.
+#[derive(Debug, Deserialize, Params)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct CartViewQuery {
+    /// Tax the quote for this kind of buyer: `consumer` (default), `business` or `enterprise`. Checking out with an
+    /// `invoice_request` of `kind` `enterprise` (and the enterprise's tax code) is priced for an enterprise, so get
+    /// the `quote_token` with `buyer_kind=enterprise` first: from 2026-01-01 raw farm products sold to an
+    /// enterprise carry no VAT in Vietnam.
+    buyer_kind: Option<BuyerKind>,
 }
 
 /// The quantity of one product in the cart.

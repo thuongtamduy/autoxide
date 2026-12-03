@@ -316,7 +316,7 @@ impl CatalogService {
         .exec()
         .await?;
         let after = json!({
-            "transfer_id": saved.id, "status": saved.status, "total_rows": saved.total_rows,
+            "transfer_id": saved.id, "org_id": saved.org_id, "status": saved.status, "total_rows": saved.total_rows,
             "ok_rows": saved.ok_rows, "error_count": outcome.errors.len(),
         });
         let change = Change { before: None, after: Some(after) };

@@ -52286,7 +52286,7 @@
             "x-autoxide-untrusted": true
           },
           "kind": {
-            "description": "`consumer` or `business`.",
+            "description": "`consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state\nagency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax\ncode). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT \"not\ndeclared, not paid\" in Vietnam; mark a buyer so only when certain.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -52891,7 +52891,7 @@
             "x-autoxide-untrusted": true
           },
           "rate_percent": {
-            "description": "VAT rate applied, e.g. `\"8\"`; `null` when not taxed.",
+            "description": "VAT rate applied, e.g. `\"8\"`; `null` when not subject to VAT or when `vat_not_declared`.",
             "type": [
               "string",
               "null"
@@ -52920,6 +52920,10 @@
           },
           "unit_price": {
             "$ref": "#/components/schemas/Money"
+          },
+          "vat_not_declared": {
+            "description": "`true`: VAT \"not declared, not paid\" on this line (Vietnam: raw farm products resold by an enterprise to an\nenterprise buyer from 2026-01-01; \"KKKNT\" on the invoice). The tax is 0 and it is not \"not subject to VAT\".",
+            "type": "boolean"
           }
         },
         "required": [
@@ -53568,7 +53572,7 @@
             "description": "Amount before tax: increases minus decrease adjustments."
           },
           "rate_percent": {
-            "description": "VAT rate in percent as written on the lines, e.g. `\"10\"`; `null` for lines without a rate\n(not subject to VAT).",
+            "description": "VAT rate in percent as written on the lines, e.g. `\"10\"`; `null` for lines without a rate\n(not subject to VAT, or not declared).",
             "type": [
               "string",
               "null"
@@ -53578,10 +53582,15 @@
           "tax": {
             "$ref": "#/components/schemas/Money",
             "description": "VAT: increases minus decrease adjustments."
+          },
+          "vat_not_declared": {
+            "description": "`true`: lines with VAT \"not declared, not paid\" (raw farm products resold between enterprises in Vietnam).",
+            "type": "boolean"
           }
         },
         "required": [
           "kind",
+          "vat_not_declared",
           "net",
           "tax",
           "documents"
@@ -61927,10 +61936,14 @@
             ]
           },
           "invoice_request": {
-            "description": "Company details for a VAT invoice (tax code, name, address).",
-            "type": [
-              "object",
-              "null"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrdersInvoiceRequest",
+                "description": "Company details for a VAT invoice (`tax_code`, `name`, `address`, `email`, `kind`). With `kind`\n`enterprise` (and the shop's `orders.enterprise_buyers` on) the order is taxed for an enterprise: read the cart\nwith `?buyer_kind=enterprise` to get the matching `quote_token`."
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "note": {
@@ -62523,6 +62536,15 @@
             "x-autoxide-untrusted": true
           },
           "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "kind": {
+            "description": "`business` (default with a tax code: a household business, state agency or other buyer not known to be an\nenterprise) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit\ntax code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry no VAT in\nVietnam, when the shop's setting `orders.enterprise_buyers` is on. An order priced for an enterprise at checkout\nneeds `enterprise` here; an order taxed at the full rate stays taxed so on its invoice (buyer kind `business`).",
+            "example": "enterprise",
             "type": [
               "string",
               "null"
@@ -105389,10 +105411,11 @@
         "type": "string"
       },
       "TaxBuyerKind": {
-        "description": "Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack\ndepends on it yet, so today it changes neither the rates nor the invoice type. Known gap: from\n2026-01-01 Vietnam does not charge VAT on raw farm products resold between enterprises (Law\n149/2025/QH15); the pack has no category for that case yet.",
+        "description": "Who buys. Recorded in the quote snapshot. A pack rule `vat.not_declared` may depend on it: in the bundled\n`vn` pack, from 2026-01-01 raw farm products resold by an enterprise to an `enterprise` buyer carry VAT\n\"not declared, not paid\" instead of 5% (Law 149/2025/QH15). Only a buyer marked `enterprise` gets that\ntreatment: a `business` buyer of unknown kind pays the full rate.",
         "enum": [
           "consumer",
-          "business"
+          "business",
+          "enterprise"
         ],
         "type": "string"
       },
@@ -105439,6 +105462,10 @@
           },
           "exempt": {
             "description": "`true`: not subject to this tax (shown as such on the invoice, not as 0%).",
+            "type": "boolean"
+          },
+          "not_declared": {
+            "description": "`true`: the goods are subject to this tax but the seller neither declares nor pays it on this sale\n(Vietnam: raw farm products resold between enterprises from 2026-01-01; \"KKKNT\" on the invoice). The\namount is 0 and `rate_percent` is `\"0\"`; it is neither `exempt` nor a 0% rate.",
             "type": "boolean"
           },
           "rate_percent": {
@@ -105806,7 +105833,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TaxBuyerKind",
-                "description": "`consumer` (default) or `business`. Recorded in `snapshot`;\nit does not change the rates or the invoice type yet (raw farm products resold between\nenterprises, untaxed in Vietnam from 2026-01-01, have no category yet)."
+                "description": "`consumer` (default), `business` or `enterprise`. Recorded in `snapshot`. A pack rule may depend on\nit: in Vietnam from 2026-01-01, a line of category `vat.farm_produce_trade` sold by a VAT-credit seller to\nan `enterprise` (enterprise, cooperative or union of cooperatives) carries VAT \"not declared, not paid\"\n(`not_declared`, amount 0) instead of 5%. Use `enterprise` only when the buyer is certainly one."
               },
               {
                 "type": "null"
@@ -105994,6 +106021,10 @@
             "description": "Amount the tax is computed on."
           },
           "exempt": {
+            "type": "boolean"
+          },
+          "not_declared": {
+            "description": "Not declared, not paid (see [`TaxComponent::not_declared`]).",
             "type": "boolean"
           },
           "rate_percent": {
@@ -124637,7 +124668,7 @@
                 }
               }
             },
-            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`)."
+            "description": "Missing permission `auth.scim.manage` (code `permission_denied`), or a rule of the group gives a role you cannot give (code `auth.role_beyond_you`), or you approve yourself while your memberships have conditions (code `auth.own_conditions`)."
           },
           "404": {
             "content": {
@@ -197949,7 +197980,7 @@
         "x-stability": "experimental"
       },
       "post": {
-        "description": "Requires `inventory.receive` covering the warehouse (and the plan feature\n`inventory.purchasing` when a supplier or purchase order is given). Each line updates the\naverage cost; a purchase order can be received in parts, never beyond what was ordered. With\na supplier and module `ledger`, a job posts Debit inventory / Credit supplier payable. Send the\nsame `reference` and content again to get the receipt already made (`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `inventory.receive` covering the warehouse (and the plan feature\n`inventory.purchasing` when a supplier or purchase order is given); naming a supplier directly\nalso requires `inventory.purchasing.read` covering the supplier. Each line updates the\naverage cost; a purchase order can be received in parts, never beyond what was ordered. With\na supplier and module `ledger`, a job posts Debit inventory / Credit supplier payable. Send the\nsame `reference` and content again to get the receipt already made (`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "inventory_create_inventory_receipt",
         "parameters": [
           {
@@ -198035,7 +198066,7 @@
                 }
               }
             },
-            "description": "Missing `inventory.receive` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan does not allow it (`feature_not_enabled`, `limit_exceeded`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `inventory.receive`, or `inventory.purchasing.read` when naming a supplier (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan does not allow it (`feature_not_enabled`, `limit_exceeded`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -199291,7 +199322,7 @@
         "x-stability": "experimental"
       },
       "post": {
-        "description": "Requires `inventory.purchasing.manage` covering the warehouse. Takes only stock not reserved\nfor orders; with module `ledger`, a job reverses the receipt posting (Debit supplier payable /\nCredit inventory). Send the same `reference` and content again to get the return already made\n(`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `inventory.purchasing.manage` covering the warehouse and `inventory.purchasing.read`\ncovering the supplier. Takes only stock not reserved\nfor orders; with module `ledger`, a job reverses the receipt posting (Debit supplier payable /\nCredit inventory). Send the same `reference` and content again to get the return already made\n(`200`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "inventory_create_inventory_supplier_return",
         "parameters": [
           {
@@ -199377,7 +199408,7 @@
                 }
               }
             },
-            "description": "Missing `inventory.purchasing.manage` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan lacks purchasing (`feature_not_enabled`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `inventory.purchasing.manage` or `inventory.purchasing.read` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or frozen (`org_frozen`), or the plan lacks purchasing (`feature_not_enabled`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -199387,7 +199418,7 @@
                 }
               }
             },
-            "description": "No such supplier (`inventory.supplier_not_found`) or variant (`inventory.variant_not_found`)."
+            "description": "No such supplier (`inventory.supplier_not_found`), variant (`inventory.variant_not_found`), or goods receipt of the same warehouse and supplier (`inventory.receipt_not_found`)."
           },
           "409": {
             "content": {
@@ -239653,6 +239684,15 @@
             }
           },
           {
+            "description": "Tax the quote for this kind of buyer: `consumer` (default), `business` or `enterprise`. Checking out with an\n`invoice_request` of `kind` `enterprise` (and the enterprise's tax code) is priced for an enterprise, so get\nthe `quote_token` with `buyer_kind=enterprise` first: from 2026-01-01 raw farm products sold to an\nenterprise carry no VAT in Vietnam.",
+            "in": "query",
+            "name": "buyer_kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/TaxBuyerKind"
+            }
+          },
+          {
             "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
             "in": "header",
             "name": "Accept-Language",
@@ -239675,6 +239715,16 @@
               }
             },
             "description": "The cart and its quote."
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unknown `buyer_kind`."
           },
           "401": {
             "content": {

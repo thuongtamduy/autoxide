@@ -220,11 +220,11 @@ enum Command {
 /// a binary of your own and add them:
 ///
 /// ```no_run
-/// # use autoxide_kernel::module::Module;
+/// # use autoxide_kernel::module::{Manifest, Module};
 /// # struct Bookmarks;
 /// # impl Module for Bookmarks {
-/// #     fn name(&self) -> &'static str {
-/// #         "bookmarks"
+/// #     fn manifest(&self) -> Manifest {
+/// #         Manifest::new("bookmarks", "Saved links.")
 /// #     }
 /// # }
 /// # fn module() -> impl Module {

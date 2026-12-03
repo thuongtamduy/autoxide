@@ -270,6 +270,7 @@ impl SupportService {
             &transaction,
             tenant,
             principal,
+            row.org_id,
             json!({"team": row.id, "name": row.name}),
         )
         .await?;
@@ -302,8 +303,14 @@ impl SupportService {
             .exec()
             .await?;
         transaction.delete::<Team>().filter(Team::ID.eq(id)).exec().await?;
-        self.settings_event(&transaction, tenant, principal, json!({"team": id, "deleted": true}))
-            .await?;
+        self.settings_event(
+            &transaction,
+            tenant,
+            principal,
+            row.org_id,
+            json!({"team": id, "deleted": true}),
+        )
+        .await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -361,6 +368,7 @@ impl SupportService {
             &transaction,
             tenant,
             principal,
+            team.org_id,
             json!({"team": team_id, "member": user, "accepting": accepting}),
         )
         .await?;
@@ -390,6 +398,7 @@ impl SupportService {
             &transaction,
             tenant,
             principal,
+            team.org_id,
             json!({"team": team_id, "removed": user}),
         )
         .await?;
@@ -467,6 +476,7 @@ impl SupportService {
             &transaction,
             tenant,
             principal,
+            row.org_id,
             json!({"rule": row.id, "team": row.team_id}),
         )
         .await?;
@@ -491,20 +501,35 @@ impl SupportService {
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
         principal.require_write_at(&transaction, &SETTINGS_MANAGE, target).await?;
         transaction.delete::<Rule>().filter(Rule::ID.eq(id)).exec().await?;
-        self.settings_event(&transaction, tenant, principal, json!({"rule": id, "deleted": true}))
-            .await?;
+        self.settings_event(
+            &transaction,
+            tenant,
+            principal,
+            row.org_id,
+            json!({"rule": id, "deleted": true}),
+        )
+        .await?;
         transaction.commit().await?;
         Ok(())
     }
 
-    /// Event `support.settings_changed` cho audit.
+    /// Event `support.settings_changed` cho audit; `org_id`: đơn vị của dòng cài đặt vừa đổi (thêm vào
+    /// `after` — automation của đơn vị con chỉ thấy event nêu đơn vị).
     pub(crate) async fn settings_event<C: Executor>(
         &self,
         connection: &C,
         tenant: &TenantContext,
         principal: &Principal,
+        org_id: Uuid,
         after: serde_json::Value,
     ) -> Result<(), Error> {
+        // Mọi chỗ gọi truyền object; giá trị khác (không xảy ra) thì gói vào `value` thay vì panic.
+        let mut fields = match after {
+            serde_json::Value::Object(fields) => fields,
+            other => serde_json::Map::from_iter([("value".to_owned(), other)]),
+        };
+        fields.insert("org_id".to_owned(), json!(org_id));
+        let after = serde_json::Value::Object(fields);
         let event = events::SettingsChanged(Change { before: None, after: Some(after) });
         self.parts.outbox.record(connection, tenant, Actor::from(principal), None, &event).await
     }

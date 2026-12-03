@@ -63,6 +63,8 @@ impl SubmissionStatus {
 pub(crate) struct Submission {
     pub row: submission::Model,
     pub form_key: String,
+    /// Đơn vị của form (event của bài gửi nêu `org_id` này).
+    pub org_id: Option<Uuid>,
     pub fields: Vec<Field>,
     pub data: Map<String, Value>,
     pub consent: Option<Value>,
@@ -97,9 +99,10 @@ pub(crate) fn export_file_name(form: &Form) -> String {
     format!("{}-submissions.csv", form.row.key)
 }
 
-pub(crate) fn summary(row: &submission::Model, form_key: &str) -> Value {
+pub(crate) fn summary(row: &submission::Model, form_key: &str, org_id: Option<Uuid>) -> Value {
     json!({
         "id": row.id,
+        "org_id": org_id,
         "form_id": row.form_id,
         "form_key": form_key,
         "status": row.status,
@@ -270,8 +273,8 @@ impl FormsService {
         let actor = Actor::from(principal);
         let subject = events::submission_subject(id);
         let change = Change {
-            before: Some(summary(&before.row, &before.form_key)),
-            after: Some(summary(&after, &before.form_key)),
+            before: Some(summary(&before.row, &before.form_key, before.org_id)),
+            after: Some(summary(&after, &before.form_key, before.org_id)),
         };
         self.outbox
             .record(
@@ -283,7 +286,10 @@ impl FormsService {
             )
             .await?;
         if before.status() == SubmissionStatus::Spam {
-            let received = Change { before: None, after: Some(summary(&after, &before.form_key)) };
+            let received = Change {
+                before: None,
+                after: Some(summary(&after, &before.form_key, before.org_id)),
+            };
             self.outbox
                 .record(&transaction, tenant, actor, subject, &events::SubmissionReceived(received))
                 .await?;
@@ -311,7 +317,10 @@ impl FormsService {
         if deleted == 0 {
             return Err(submission_not_found(id));
         }
-        let change = Change { before: Some(summary(&before.row, &before.form_key)), after: None };
+        let change = Change {
+            before: Some(summary(&before.row, &before.form_key, before.org_id)),
+            after: None,
+        };
         self.outbox
             .record(
                 &transaction,
@@ -485,7 +494,7 @@ impl FormsService {
     ) -> Result<Vec<Submission>, Error> {
         let form_ids: Vec<Uuid> =
             rows.iter().map(|row| row.form_id).collect::<HashSet<_>>().into_iter().collect();
-        let keys: HashMap<Uuid, String> = tenant
+        let forms: HashMap<Uuid, (String, Option<Uuid>)> = tenant
             .db()
             .read()
             .find::<form::Model>()
@@ -493,15 +502,17 @@ impl FormsService {
             .all()
             .await?
             .into_iter()
-            .map(|row| (row.id, row.key))
+            .map(|row| (row.id, (row.key, row.org_id)))
             .collect();
         let versions = self.versions(tenant, &form_ids).await?;
         rows.into_iter()
             .map(|row| {
                 let fields =
                     versions.get(&(row.form_id, row.form_version)).cloned().unwrap_or_default();
+                let (form_key, org_id) = forms.get(&row.form_id).cloned().unwrap_or_default();
                 Ok(Submission {
-                    form_key: keys.get(&row.form_id).cloned().unwrap_or_default(),
+                    form_key,
+                    org_id,
                     data: from_json(&row.data)?,
                     consent: row.consent.as_deref().map(from_json).transpose()?,
                     fields,

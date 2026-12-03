@@ -489,6 +489,8 @@ impl OrdersService {
             client: Some("pos".to_owned()),
             first_order: false,
             at: now(),
+            // Quầy chưa nhận thông tin doanh nghiệp người mua: tính thuế đủ (thu thiếu thì người bán chịu).
+            buyer_kind: autoxide_tax::api::BuyerKind::Consumer,
         })
     }
 

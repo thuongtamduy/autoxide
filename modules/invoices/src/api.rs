@@ -40,7 +40,10 @@ pub fn is_sales_kind(kind: &str) -> bool {
 #[schema(as = InvoicesBuyer)]
 #[non_exhaustive]
 pub struct Buyer {
-    /// `consumer` or `business`.
+    /// `consumer`, `business` (has a tax code, kind unknown or not an enterprise: household business, state
+    /// agency…) or `enterprise` (an enterprise, cooperative or union of cooperatives, with its 10- or 13-digit tax
+    /// code). Only `enterprise` changes the tax: raw farm products resold to it from 2026-01-01 carry VAT "not
+    /// declared, not paid" in Vietnam; mark a buyer so only when certain.
     #[serde(default = "consumer")]
     pub kind: String,
     /// Up to 200 characters.
@@ -52,6 +55,25 @@ pub struct Buyer {
     pub email: Option<String>,
 }
 
+/// Whether `code` is a Vietnamese tax code a buyer may give: 10 or 13 digits (`0101234567-001` for a
+/// dependent unit), or a 12-digit personal id used as tax code (Circular 86/2024/TT-BTC — needs checking against
+/// the original document).
+pub fn valid_tax_code(code: &str) -> bool {
+    let bytes = code.as_bytes();
+    let digits = |part: &[u8]| part.iter().all(u8::is_ascii_digit);
+    match bytes.len() {
+        10 | 12 | 13 => digits(bytes),
+        14 => digits(&bytes[..10]) && bytes[10] == b'-' && digits(&bytes[11..]),
+        _ => false,
+    }
+}
+
+/// Whether `code` is a tax code an enterprise, cooperative or union of cooperatives can have: a valid tax code
+/// ([`valid_tax_code`]) that is not a 12-digit personal id (which belongs to a person or a household business).
+pub fn enterprise_tax_code(code: &str) -> bool {
+    valid_tax_code(code) && code.len() != 12
+}
+
 fn consumer() -> String {
     "consumer".to_owned()
 }
@@ -59,6 +81,11 @@ fn consumer() -> String {
 impl Buyer {
     pub fn consumer(name: Option<String>) -> Self {
         Buyer { kind: consumer(), name, ..Buyer::default() }
+    }
+
+    /// An enterprise, cooperative or union of cooperatives (see [`Buyer::kind`]).
+    pub fn enterprise(name: impl Into<String>, tax_code: impl Into<String>) -> Self {
+        Buyer { kind: "enterprise".to_owned(), ..Buyer::business(name, tax_code) }
     }
 
     pub fn business(name: impl Into<String>, tax_code: impl Into<String>) -> Self {
@@ -281,8 +308,12 @@ pub struct DocumentLine {
     /// Amount before taxes.
     pub net: Money,
     pub tax_category: Option<String>,
-    /// VAT rate applied, e.g. `"8"`; `null` when not taxed.
+    /// VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
     pub rate_percent: Option<String>,
+    /// `true`: VAT "not declared, not paid" on this line (Vietnam: raw farm products resold by an enterprise to an
+    /// enterprise buyer from 2026-01-01; "KKKNT" on the invoice). The tax is 0 and it is not "not subject to VAT".
+    #[serde(default)]
+    pub vat_not_declared: bool,
     pub tax: Money,
     pub total: Money,
     /// The line's own price mode (`true`: its price includes tax); `null`: the document's.

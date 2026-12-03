@@ -82,6 +82,17 @@ async fn shipping_fee(app: &TestApp, amount: i64) {
 
 /// Người mua đặt `lines` (biến thể, số lượng), giao hàng xong; trả (đơn đã đặt, chứng từ của đơn, hoá đơn).
 async fn invoiced_order(app: &TestApp, key: &str, lines: &[(&str, i64)]) -> (Value, Value, Value) {
+    invoiced_order_for(app, key, lines, None).await
+}
+
+/// Như [`invoiced_order`], với thông tin xuất hoá đơn `invoice_request` lúc đặt: `kind` `enterprise` thì lấy báo giá
+/// của giỏ với `?buyer_kind=enterprise` (báo giá phải khớp lượt đặt).
+async fn invoiced_order_for(
+    app: &TestApp,
+    key: &str,
+    lines: &[(&str, i64)],
+    invoice_request: Option<Value>,
+) -> (Value, Value, Value) {
     let cart = id(&expect(app, "POST", "/api/v1/orders/carts", BUYER, Some(json!({})), 201).await);
     let path = format!("/api/v1/orders/carts/{cart}");
     for (variant, quantity) in lines {
@@ -100,9 +111,19 @@ async fn invoiced_order(app: &TestApp, key: &str, lines: &[(&str, i64)]) -> (Val
     let priced =
         expect(app, "PUT", &format!("{path}/delivery"), BUYER, Some(delivery.clone()), 200).await;
     delivery["shipping_option"] = priced["data"]["shipping"]["options"][0]["option_key"].clone();
-    let priced = expect(app, "PUT", &format!("{path}/delivery"), BUYER, Some(delivery), 200).await;
-    let body = json!({"cart_id": cart, "quote_token": priced["data"]["quote_token"], "payment_method": "cod",
+    let mut priced =
+        expect(app, "PUT", &format!("{path}/delivery"), BUYER, Some(delivery), 200).await;
+    if let Some(request) = &invoice_request
+        && request["kind"] == "enterprise"
+    {
+        priced =
+            expect(app, "GET", &format!("{path}?buyer_kind=enterprise"), BUYER, None, 200).await;
+    }
+    let mut body = json!({"cart_id": cart, "quote_token": priced["data"]["quote_token"], "payment_method": "cod",
                       "contact": {"name": "An", "phone": "0901234567"}});
+    if let Some(request) = invoice_request {
+        body["invoice_request"] = request;
+    }
     let answer = app
         .post("/api/v1/orders/checkout")
         .token(BUYER)
@@ -239,6 +260,102 @@ async fn hang_hai_tang_thue_khong_bao_nham() {
             "{invoice} {order}"
         );
         assert_eq!(document["differs_from_order"], false, "{document}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nông sản thô bán cho doanh nghiệp (Luật 149/2025/QH15, từ 01/01/2026 — hôm nay đã qua mốc): giỏ xem với
+/// `?buyer_kind=enterprise`, lượt đặt có `invoice_request.kind = enterprise` → dòng hàng không có GTGT (không kê khai,
+/// tính nộp), hoá đơn mang cờ `vat_not_declared` và khớp đơn từng đồng — chỉ khi cửa hàng bật `orders.enterprise_buyers`
+/// (mặc định tắt: vẫn 5%); người mua không đánh dấu thì 5%; xin hoá đơn lại mà bỏ `enterprise` bị từ chối; mã số thuế
+/// sai báo lỗi của trường, không phải "báo giá đổi".
+#[tokio::test]
+async fn nong_san_tho_ban_cho_doanh_nghiep_hoa_don_khop_don() {
+    TestDatabase::run(async |test| {
+        let (app, _gateway, _, _) = shop(test, &[]).await;
+        series(&app).await;
+        let list = net_price_list(&app).await;
+        let rice = product(&app, "RICE-1", "vat.farm_produce_trade").await;
+        price(&app, &list, &rice, 1_000_000).await;
+        vietnam_profile(&app).await;
+        let enterprise =
+            json!({"kind": "enterprise", "tax_code": "0101234567", "name": "Công ty Gạo Ví Dụ"});
+
+        // Mặc định cửa hàng không nhận người mua tự khai là doanh nghiệp: vẫn 5%, hoá đơn khớp đơn.
+        let (order, document, invoice) =
+            invoiced_order_for(&app, "farm-0", &[(&rice, 1)], Some(enterprise.clone())).await;
+        assert_eq!(amount(&order["lines"][0]["tax"]), 50_000, "{order}");
+        assert_eq!(amount(&invoice["total"]), amount(&order["totals"]["total"]), "{invoice}");
+        assert_eq!(document["differs_from_order"], false, "{document}");
+        assert_eq!(invoice["buyer"]["kind"], "business", "{invoice}");
+
+        let root = root_of(DEFAULT_TENANT).as_uuid();
+        let setting = format!("/api/v1/organizations/units/{root}/settings/orders.enterprise_buyers");
+        expect(&app, "PUT", &setting, ADMIN, Some(json!({"value": true})), 200).await;
+        let (order, document, invoice) =
+            invoiced_order_for(&app, "farm-1", &[(&rice, 1)], Some(enterprise.clone())).await;
+        // 1.000.000 không thuế + phí giao 30.000 đã gồm thuế.
+        assert_eq!(amount(&order["totals"]["total"]), 1_030_000, "{order}");
+        assert_eq!(amount(&order["lines"][0]["tax"]), 0, "{order}");
+        assert_eq!(amount(&invoice["total"]), 1_030_000, "{invoice}");
+        assert_eq!(amount(&invoice["tax"]), amount(&order["totals"]["tax"]), "{invoice} {order}");
+        assert_eq!(document["differs_from_order"], false, "{document}");
+        assert_eq!(invoice["buyer"]["kind"], "enterprise", "{invoice}");
+        let line = invoice["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|line| line["item_ref"] == "RICE-1")
+            .cloned()
+            .unwrap_or_else(|| panic!("{invoice}"));
+        assert_eq!(line["vat_not_declared"], true, "{invoice}");
+        assert_eq!(line["rate_percent"], Value::Null, "{invoice}");
+        assert_eq!(amount(&line["tax"]), 0, "{invoice}");
+
+        // Đơn đã tính cho doanh nghiệp: xin hoá đơn với người mua không rõ loại bị từ chối (422).
+        let order_id = order["id"].as_str().unwrap();
+        let business = json!({"tax_code": "0101234567", "name": "Công ty Gạo Ví Dụ"});
+        let refused = expect(
+            &app,
+            "POST",
+            &format!("/api/v1/orders/{order_id}/invoice"),
+            ADMIN,
+            Some(business),
+            422,
+        )
+        .await;
+        assert!(refused.to_string().contains("enterprise"), "{refused}");
+
+        // Không đánh dấu doanh nghiệp: GTGT 5%.
+        let (order, document, invoice) = invoiced_order(&app, "farm-2", &[(&rice, 1)]).await;
+        assert_eq!(amount(&order["lines"][0]["tax"]), 50_000, "{order}");
+        assert_eq!(amount(&invoice["total"]), amount(&order["totals"]["total"]), "{invoice}");
+        assert_eq!(document["differs_from_order"], false, "{document}");
+
+        // Mã số thuế cá nhân 12 số với `enterprise`: lỗi của trường (422), không bị che bởi 409 "báo giá đổi".
+        // Để cuối: lượt đặt bị từ chối để lại giỏ đang mở.
+        let cart =
+            id(&expect(&app, "POST", "/api/v1/orders/carts", BUYER, Some(json!({})), 201).await);
+        let path = format!("/api/v1/orders/carts/{cart}");
+        let body = json!({"quantity": 1});
+        expect(&app, "PUT", &format!("{path}/lines/{rice}"), BUYER, Some(body), 200).await;
+        let priced = expect(&app, "GET", &format!("{path}?buyer_kind=enterprise"), BUYER, None, 200).await;
+        let body = json!({"cart_id": cart, "quote_token": priced["data"]["quote_token"], "payment_method": "cod",
+            "contact": {"name": "An", "phone": "0901234567"},
+            "invoice_request": {"kind": "enterprise", "tax_code": "001203004005", "name": "Hộ Ví Dụ"}});
+        let answer = app
+            .post("/api/v1/orders/checkout")
+            .token(BUYER)
+            .header("idempotency-key", "farm-bad")
+            .json(body)
+            .send()
+            .await
+            .unwrap();
+        let refused = answer.json();
+        assert_eq!(answer.status_code(), 422, "{refused}");
+        assert!(refused.to_string().contains("invoice_request.tax_code"), "{refused}");
+
     })
     .await
     .unwrap();

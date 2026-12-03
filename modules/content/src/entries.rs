@@ -359,6 +359,7 @@ pub(crate) fn changed_columns<'t>(
 /// Những gì audit cần biết về một mục (thân bài không chép vào audit — quá lớn — chỉ số chữ).
 pub(crate) fn summary(entry: &Entry) -> Value {
     json!({
+        "org_id": entry.org_id,
         "kind": entry.kind,
         "locale": entry.locale,
         "status": entry.status,
@@ -374,6 +375,17 @@ pub(crate) fn summary(entry: &Entry) -> Value {
         "ai_generated": entry.ai_generated,
         "ai_assisted": entry.ai_assisted,
     })
+}
+
+/// Đơn vị của mục `id`, đọc trong `transaction` — để event nêu `org_id` (mục không còn hay không
+/// thuộc đơn vị nào: `None`).
+pub(crate) async fn entry_org(transaction: &TenantTx, id: Uuid) -> Result<Option<Uuid>, Error> {
+    Ok(transaction
+        .find::<Entry>()
+        .filter(Entry::ID.eq(id))
+        .one()
+        .await?
+        .and_then(|entry| entry.org_id))
 }
 
 /// Khoá dòng mục `id` tới hết transaction (`FOR UPDATE`). `false`: không còn.

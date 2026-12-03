@@ -98,9 +98,11 @@ fn subject(id: Uuid) -> Option<String> {
     Some(format!("inventory.transfer:{id}"))
 }
 
-fn snapshot(transfer: &Transfer) -> serde_json::Value {
+/// `org_id`: kho của việc vừa làm — kho đi khi xuất, kho đến khi nhận.
+fn snapshot(transfer: &Transfer, org_id: Uuid) -> serde_json::Value {
     json!({
         "id": transfer.row.id,
+        "org_id": org_id,
         "number": transfer.row.number,
         "from_org_id": transfer.row.from_org_id,
         "to_org_id": transfer.row.to_org_id,
@@ -458,7 +460,10 @@ impl InventoryService {
                     tenant,
                     actor,
                     subject(id),
-                    &events::TransferShipped(Change::after(snapshot(&transfer))),
+                    &events::TransferShipped(Change::after(snapshot(
+                        &transfer,
+                        transfer.row.from_org_id,
+                    ))),
                 )
                 .await?;
             stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;
@@ -589,7 +594,10 @@ impl InventoryService {
                     tenant,
                     actor,
                     subject(id),
-                    &events::TransferReceived(Change::after(snapshot(&transfer))),
+                    &events::TransferReceived(Change::after(snapshot(
+                        &transfer,
+                        transfer.row.to_org_id,
+                    ))),
                 )
                 .await?;
             stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;
