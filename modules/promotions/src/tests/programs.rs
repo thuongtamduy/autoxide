@@ -305,13 +305,16 @@ async fn ro_ri_giua_hai_cua_hang_anh_em() {
 
 /// Payload của mọi event `promotions.automatic_prices_changed` đã ghi, cũ trước.
 async fn price_events(setup: &super::Setup) -> Vec<serde_json::Value> {
+    events_named(setup, "promotions.automatic_prices_changed").await
+}
+
+/// Payload của mọi event tên `name` đã ghi, cũ trước.
+async fn events_named(setup: &super::Setup, name: &str) -> Vec<serde_json::Value> {
     use autoxide_kernel::db::Queries as _;
     autoxide_testkit::all_tenants(setup.app.database())
         .read()
-        .sql(
-            "SELECT payload FROM promotions_events \
-             WHERE name = 'promotions.automatic_prices_changed' ORDER BY id",
-        )
+        .sql("SELECT payload FROM promotions_events WHERE name = :name ORDER BY id")
+        .bind("name", name.to_owned())
         .all::<(String,)>()
         .await
         .unwrap()
@@ -347,6 +350,13 @@ async fn gia_tu_dong_doi_khi_bat_dau_va_ket_thuc() {
             assert_eq!(event["after"]["promotion_id"], id.as_str());
             assert_eq!(event["after"]["variant_ids"], json!([variant]));
             assert_eq!(event["after"]["whole_store"], false);
+            assert_eq!(event["after"]["org_id"], json!(setup.tree.a.as_uuid()));
+        }
+        // Event về chương trình nêu đơn vị ở `/after/org_id` (quy tắc tự động của đơn vị con).
+        for name in ["promotions.promotion_activated", "promotions.promotion_ended"] {
+            let found = events_named(&setup, name).await;
+            assert_eq!(found.len(), 1, "{name}: {found:?}");
+            assert_eq!(found[0]["after"]["org_id"], json!(setup.tree.a.as_uuid()), "{name}");
         }
 
         // Có điều kiện theo giỏ (đơn tối thiểu): giá chỉ biết lúc tính giỏ, không phát event.

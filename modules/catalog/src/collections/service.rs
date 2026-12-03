@@ -404,7 +404,7 @@ impl CatalogService {
         let after = CollectionRow { updated_at: at, ..found.clone() };
         let event = events::CollectionChanged(Change {
             before: None,
-            after: Some(json!({"products": product_ids.len()})),
+            after: Some(json!({"org_id": found.org_id, "products": product_ids.len()})),
         });
         self.outbox
             .record(

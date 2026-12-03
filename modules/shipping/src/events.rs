@@ -53,45 +53,56 @@ pub(crate) fn all() -> Vec<EventInfo> {
         EventInfo::new(
             names::SHIPMENT_CREATED,
             "A shipment was created (pending), from an order or by staff.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::SHIPMENT_BOOKED,
             "A shipment was booked with its carrier and has a tracking number.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::SHIPMENT_STATUS_CHANGED,
             "The status of a shipment changed (any change).",
-        ),
-        EventInfo::new(names::SHIPMENT_DELIVERED, "A shipment was delivered to the buyer."),
-        EventInfo::new(names::SHIPMENT_DELIVERY_FAILED, "A delivery attempt failed."),
-        EventInfo::new(names::SHIPMENT_RETURNED, "A shipment came back to the shop."),
-        EventInfo::new(names::SHIPMENT_CANCELLED, "A shipment was cancelled before pickup."),
+        )
+        .about_unit(),
+        EventInfo::new(names::SHIPMENT_DELIVERED, "A shipment was delivered to the buyer.")
+            .about_unit(),
+        EventInfo::new(names::SHIPMENT_DELIVERY_FAILED, "A delivery attempt failed.").about_unit(),
+        EventInfo::new(names::SHIPMENT_RETURNED, "A shipment came back to the shop.").about_unit(),
+        EventInfo::new(names::SHIPMENT_CANCELLED, "A shipment was cancelled before pickup.")
+            .about_unit(),
         EventInfo::new(
             names::BOOKING_FAILED,
             "The carrier refused a booking; the shipment is pending again.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::COD_COLLECTED,
             "The carrier collected the cash on delivery of a shipment.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::COD_SETTLED,
             "A carrier statement settled the cash on delivery of a shipment; carries `seller_org_id` and \
              where the money was paid.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::COD_MISMATCH,
             "A carrier statement does not match a shipment, or a delivered shipment is missing from \
              statements for too long.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::COD_DISCREPANCY_RESOLVED,
             "A cash-on-delivery discrepancy was resolved with a reason code.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::CARRIER_ACCOUNT_CHANGED,
             "A carrier account was connected or changed (never with its credentials).",
-        ),
+        )
+        .about_unit(),
     ]
 }
 

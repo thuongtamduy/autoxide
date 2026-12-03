@@ -226,7 +226,7 @@ impl FormsService {
             let actor = principal.map_or_else(Actor::public, Actor::from);
             let event = events::SubmissionReceived(Change {
                 before: None,
-                after: Some(summary(&row, &form.row.key)),
+                after: Some(summary(&row, &form.row.key, form.row.org_id)),
             });
             self.outbox
                 .record(&transaction, tenant, actor, events::submission_subject(row.id), &event)

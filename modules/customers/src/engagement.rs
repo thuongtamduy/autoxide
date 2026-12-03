@@ -525,15 +525,17 @@ impl CustomersService {
             .exec()
             .await?;
         if changed == 1 {
+            let org_id = crate::loyalty::points::profile_org(&transaction, row.profile_id).await?;
             self.outbox
                 .record(
                     &transaction,
                     tenant,
                     Actor::system(),
                     Some(subject(row.profile_id)),
-                    &CartReminderSent(Change::after(
-                        json!({"profile_id": row.profile_id, "cart_id": cart, "step": step}),
-                    )),
+                    &CartReminderSent(Change::after(json!({
+                        "profile_id": row.profile_id, "org_id": org_id, "cart_id": cart,
+                        "step": step,
+                    }))),
                 )
                 .await?;
         }

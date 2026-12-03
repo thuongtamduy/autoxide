@@ -166,7 +166,7 @@ impl PromotionsService {
                 tenant,
                 actor,
                 subject.clone(),
-                &events::PromotionActivated(Change::after(after.snapshot())),
+                &events::PromotionActivated(Change::after(after.event_snapshot())),
             )
             .await?;
         if next == Status::Active {
@@ -179,7 +179,9 @@ impl PromotionsService {
                     tenant,
                     actor,
                     subject,
-                    &events::PromotionStarted(Change::after(json!({"id": id}))),
+                    &events::PromotionStarted(Change::after(
+                        json!({"id": id, "org_id": after.row.org_id}),
+                    )),
                 )
                 .await?;
         }
@@ -235,7 +237,9 @@ impl PromotionsService {
             record_version(&transaction, tenant, &after, to.as_str(), &actor).await?;
         }
         bump_revision(&transaction, tenant).await?;
-        let change = Change::after(json!({"id": id, "from": from.as_str(), "to": to.as_str()}));
+        let change = Change::after(
+            json!({"id": id, "org_id": view.row.org_id, "from": from.as_str(), "to": to.as_str()}),
+        );
         let subject = events::promotion_subject(id);
         // Giá giảm tự động chỉ có khi chương trình `active`: vào hay rời trạng thái đó là giá đổi.
         if (from == Status::Active || to == Status::Active)
@@ -327,8 +331,9 @@ impl PromotionsService {
                 continue;
             }
             bump_revision(&transaction, tenant).await?;
-            let change =
-                Change::after(json!({"id": row.id, "from": from.as_str(), "to": to.as_str()}));
+            let change = Change::after(
+                json!({"id": row.id, "org_id": row.org_id, "from": from.as_str(), "to": to.as_str()}),
+            );
             let subject = events::promotion_subject(row.id);
             // Bắt đầu hay hết hạn khi đang chạy: giá giảm tự động đổi (catalog tính lại giá).
             if from == Status::Active || to == Status::Active {

@@ -88,52 +88,67 @@ pub(crate) fn automatic_prices_changed(
     }))))
 }
 
+/// Mọi event của module. `about_unit`: payload nêu đơn vị (`org_id`) ở `after`; `about_tenant`:
+/// cả khách (voucher dùng cho đơn không nêu đơn vị của chương trình; gói dữ liệu luật của nền tảng).
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
-        EventInfo::new(names::PROMOTION_CREATED, "A promotion was created as a draft."),
+        EventInfo::new(names::PROMOTION_CREATED, "A promotion was created as a draft.")
+            .about_unit(),
         EventInfo::new(
             names::PROMOTION_UPDATED,
             "A promotion's rules, texts, targets or limits changed.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::PROMOTION_ACTIVATED,
             "A promotion was turned on (scheduled or running).",
-        ),
-        EventInfo::new(names::PROMOTION_STARTED, "A scheduled promotion reached its start time."),
-        EventInfo::new(names::PROMOTION_PAUSED, "A running promotion was paused."),
+        )
+        .about_unit(),
+        EventInfo::new(names::PROMOTION_STARTED, "A scheduled promotion reached its start time.")
+            .about_unit(),
+        EventInfo::new(names::PROMOTION_PAUSED, "A running promotion was paused.").about_unit(),
         EventInfo::new(
             names::PROMOTION_ENDED,
             "A promotion ended (end time reached or ended early).",
-        ),
-        EventInfo::new(names::PROMOTION_CANCELLED, "A promotion was cancelled."),
-        EventInfo::new(names::CODES_GENERATED, "A batch of coupon or claim codes was generated."),
+        )
+        .about_unit(),
+        EventInfo::new(names::PROMOTION_CANCELLED, "A promotion was cancelled.").about_unit(),
+        EventInfo::new(names::CODES_GENERATED, "A batch of coupon or claim codes was generated.")
+            .about_unit(),
         EventInfo::new(
             names::REDEMPTION_CONFIRMED,
             "The promotion usage held for an order was confirmed.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::REDEMPTION_RELEASED,
             "The promotion usage held for an order was given back.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::NOTICE_SUBMITTED,
             "A promotion notice was recorded as submitted to an authority.",
-        ),
-        EventInfo::new(names::VOUCHER_ISSUED, "A voucher was put into a user's wallet."),
-        EventInfo::new(names::VOUCHER_USED, "A voucher was used for an order."),
-        EventInfo::new(names::BUDGET_EXHAUSTED, "A promotion used up its budget."),
+        )
+        .about_unit(),
+        EventInfo::new(names::VOUCHER_ISSUED, "A voucher was put into a user's wallet.")
+            .about_unit(),
+        EventInfo::new(names::VOUCHER_USED, "A voucher was used for an order.").about_unit(),
+        EventInfo::new(names::BUDGET_EXHAUSTED, "A promotion used up its budget.").about_unit(),
         EventInfo::new(
             names::PARTICIPATION_REVIEWED,
             "A seller's application to join a platform promotion was approved or rejected.",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             names::AUTOMATIC_PRICES_CHANGED,
             "The automatic sale price of some variants changed (for public product lists).",
-        ),
+        )
+        .about_unit(),
         EventInfo::new(
             "promotions.legal_data_imported",
             "A promotion law data pack (limits, notice rules) was imported.",
-        ),
+        )
+        .about_tenant(),
     ]
 }
 

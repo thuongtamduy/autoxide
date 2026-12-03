@@ -772,7 +772,7 @@ impl InvoicesService {
                     return Err(export_not_found());
                 }
                 let event = events::ExportReady(json!({
-                    "export_id": id, "profile": row.profile, "format": row.format, "rows": count,
+                    "export_id": id, "org_id": row.org_id, "profile": row.profile, "format": row.format, "rows": count,
                 }));
                 self.outbox
                     .record(

@@ -6,11 +6,12 @@ use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) const MENU_CREATED: EventInfo =
-    EventInfo::new("menus.menu_created", "A website menu was created.");
+    EventInfo::new("menus.menu_created", "A website menu was created.").about_unit();
 pub(crate) const MENU_REPLACED: EventInfo =
-    EventInfo::new("menus.menu_replaced", "The items of a website menu were replaced.");
+    EventInfo::new("menus.menu_replaced", "The items of a website menu were replaced.")
+        .about_unit();
 pub(crate) const MENU_DELETED: EventInfo =
-    EventInfo::new("menus.menu_deleted", "A website menu was deleted.");
+    EventInfo::new("menus.menu_deleted", "A website menu was deleted.").about_unit();
 
 /// Dữ liệu chung của mọi event của module.
 #[derive(Debug, Default, Serialize)]

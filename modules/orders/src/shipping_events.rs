@@ -100,8 +100,9 @@ impl OrdersService {
                 Err(error) if error.code() == "orders.order_not_found" => return Ok(()),
                 Err(error) => return Err(error),
             };
-            let complete =
-                self.note_fulfillment(&transaction, tenant, order_id, request_key, to).await?;
+            let complete = self
+                .note_fulfillment(&transaction, tenant, order_id, current.org_id, request_key, to)
+                .await?;
             let to =
                 if to == OrderStatus::Delivered && !complete { OrderStatus::Shipping } else { to };
             for step in path(&current.status, to) {

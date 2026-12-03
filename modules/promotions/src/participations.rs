@@ -410,6 +410,9 @@ impl PromotionsService {
                 events::promotion_subject(id),
                 &events::ParticipationReviewed(Change::after(json!({
                     "promotion_id": id,
+                    // Đơn vị của người bán được duyệt: luật của nhánh người bán thấy kết quả duyệt của mình.
+                    "org_id": row.seller_org_id,
+                    "promotion_org_id": program.org_id,
                     "participation_id": row.id,
                     "seller_org_id": row.seller_org_id,
                     "status": status,

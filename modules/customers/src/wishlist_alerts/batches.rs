@@ -388,6 +388,8 @@ impl CustomersService {
             .exec()
             .await?;
         if changed == 1 {
+            let org_id =
+                crate::loyalty::points::profile_org(&transaction, batch.profile_id).await?;
             self.outbox
                 .record(
                     &transaction,
@@ -395,7 +397,8 @@ impl CustomersService {
                     Actor::system(),
                     Some(subject(batch.profile_id)),
                     &WishlistAlertSent(Change::after(json!({
-                        "profile_id": batch.profile_id, "batch_id": batch.id, "items": items,
+                        "profile_id": batch.profile_id, "org_id": org_id, "batch_id": batch.id,
+                        "items": items,
                     }))),
                 )
                 .await?;

@@ -9,32 +9,38 @@ pub(crate) const DOCUMENT_ISSUED: EventInfo = EventInfo::new(
     "invoices.document_issued",
     "A document was issued (`document_id`, `org_id`, `kind`, `symbol`, `number`, `total`, \
      `source_module`, `source_id`).",
-);
+)
+.about_unit();
 
 pub(crate) const DOCUMENT_ACCEPTED: EventInfo = EventInfo::new(
     "invoices.document_accepted",
-    "The tax authority accepted an e-invoice (`document_id`, `authority_code`).",
-);
+    "The tax authority accepted an e-invoice (`document_id`, `org_id`, `authority_code`).",
+)
+.about_unit();
 
 pub(crate) const DOCUMENT_REJECTED: EventInfo = EventInfo::new(
     "invoices.document_rejected",
-    "An e-invoice was refused (`document_id`, `reason`); fix it and issue it again.",
-);
+    "An e-invoice was refused (`document_id`, `org_id`, `reason`); fix it and issue it again.",
+)
+.about_unit();
 
 pub(crate) const DOCUMENT_CANCELLED: EventInfo = EventInfo::new(
     "invoices.document_cancelled",
-    "An issued document was cancelled (`document_id`, `source_module`, `source_id`).",
-);
+    "An issued document was cancelled (`document_id`, `org_id`, `source_module`, `source_id`).",
+)
+.about_unit();
 
 pub(crate) const DOCUMENT_CORRECTED: EventInfo = EventInfo::new(
     "invoices.document_corrected",
-    "An issued document was adjusted or replaced (`document_id`, `relation`, `by_document_id`).",
-);
+    "An issued document was adjusted or replaced (`document_id`, `org_id`, `relation`, `by_document_id`).",
+)
+.about_unit();
 
 pub(crate) const EXPORT_READY: EventInfo = EventInfo::new(
     "invoices.export_ready",
-    "An accounting export file is ready to download (`export_id`, `profile`, `format`, `rows`).",
-);
+    "An accounting export file is ready to download (`export_id`, `org_id`, `profile`, `format`, `rows`).",
+)
+.about_unit();
 
 macro_rules! event {
     ($kind:ident, $name:literal) => {
