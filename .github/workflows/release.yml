@@ -532,6 +532,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: npm
+    # Hai lần chạy trên cùng tag (chạy lại tay khi lần đầu chưa xong) không đăng đua nhau.
+    concurrency:
+      group: publish-npm-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       # Trusted Publishing và chứng thực nguồn gốc (`--provenance`).
@@ -575,6 +579,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: pypi
+    # Hai lần chạy trên cùng tag (chạy lại tay khi lần đầu chưa xong) không đăng đua nhau.
+    concurrency:
+      group: publish-pypi-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       # Trusted Publishing (PyPI cấp token ngắn hạn qua OIDC) và chứng thực PEP 740.
@@ -593,9 +601,14 @@ jobs:
     needs: [verify, publish]
     if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
-    # Lần đầu ~45 crate mới chạm giới hạn crate mới của crates.io: job chờ rồi thử lại, tới gần trần 6 giờ của GitHub.
+    # Lần đầu 44 crate mới chạm giới hạn crate mới của crates.io (5 liền, rồi 1 mỗi 10 phút ≈ 390 phút): job chờ rồi thử
+    # lại tới gần trần 6 giờ của GitHub; chưa xin nâng giới hạn thì chắc chắn phải chạy lại job một lần.
     timeout-minutes: 350
     environment: crates-io
+    # Hai lần chạy trên cùng tag (chạy lại tay khi lần đầu chưa xong) không đăng đua nhau.
+    concurrency:
+      group: publish-crates-io-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: read
       # Trusted Publishing (`rust-lang/crates-io-auth-action`).
@@ -623,9 +636,16 @@ jobs:
         run: |
           set -o pipefail
           version="${TAG#v}"
-          mapfile -t crates < <(cargo metadata --no-deps --format-version 1 --locked \
-            | jq -r '.packages[] | select(.publish != []) | .name' | sort)
-          echo "Crates to publish: ${crates[*]}"
+          # Qua biến (không `< <(…)`): lỗi của `cargo metadata` / `jq` phải làm job đỏ, không thành danh sách rỗng
+          # rồi báo "đã đăng hết".
+          list="$(cargo metadata --no-deps --format-version 1 --locked \
+            | jq -r '.packages[] | select(.publish != []) | .name' | sort)"
+          mapfile -t crates <<< "$list"
+          for required in autoxide autoxide-kernel autoxide-cli; do
+            printf '%s\n' "${crates[@]}" | grep -qx "$required" \
+              || { echo "::error::$required is missing from the crates to publish"; exit 1; }
+          done
+          echo "Crates to publish (${#crates[@]}): ${crates[*]}"
           published() {
             # Sparse index của crates.io: tên ≥ 4 ký tự nằm ở `<2 ký tự đầu>/<2 ký tự kế>/<tên>`.
             curl -fsS --retry 3 "https://index.crates.io/${1:0:2}/${1:2:2}/$1" 2>/dev/null \

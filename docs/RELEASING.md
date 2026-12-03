@@ -296,19 +296,26 @@ hành thật. Ba job độc lập, chạy song song:
 
 - **Trusted Publishing** (OIDC): nơi nhận gói tin danh tính của đúng repo + workflow + environment này và cấp token
   ngắn hạn cho một lần chạy — không có secret lâu dài nào. Mỗi job chỉ có `id-token: write` và `contents: read`.
-- **Secret dự phòng** chỉ dùng khi đã đặt (đặt trong environment, không ở mức repo). Đặt thì job dùng token thay OIDC.
-  Cần cho lần đăng đầu ở npm và crates.io: hai nơi này chỉ gắn Trusted Publishing cho gói **đã có**. PyPI không cần:
-  có "pending publisher" cho dự án chưa tồn tại.
+- **Secret dự phòng** chỉ dùng khi đã đặt: secret cấp repo (Settings → Secrets and variables → Actions) hay cấp
+  environment đều được; cùng tên thì bản của environment thắng. Đặt thì job dùng token thay OIDC — nên **xoá** nó sau
+  khi đã gắn Trusted Publishing, không thì job vẫn dùng token. Cần cho lần đăng đầu ở npm và crates.io: hai nơi này
+  chỉ gắn Trusted Publishing cho gói **đã có**. PyPI không cần: có "pending publisher" cho dự án chưa tồn tại.
+  Cấp environment chặt hơn (chỉ job đi qua environment đọc được — chỉ tag `v*` nếu đã giới hạn; secret cấp repo thì
+  mọi workflow của repo đọc được), nhưng token sống vài ngày cho lần đầu thì để cấp repo cũng chấp nhận được.
 - **Chạy lại an toàn**: phiên bản đã có trên npm / PyPI / crates.io thì bỏ qua. Một job đỏ thì sửa rồi chạy lại riêng
   job đó (Actions → lần chạy Release của tag → Re-run failed jobs); không phát hành lại.
 - **Bản thử** (`X.Y.Z-rc.N`): npm gắn dist-tag `next` (không thành `latest`); PyPI và crates.io tự coi là
   pre-release (`pip install` / `cargo add` không chọn nếu không xin). **Bản vá dòng cũ**: npm dist-tag `release-X.Y`.
+  Lần đăng npm **đầu tiên** nên là bản chính thức: gói chưa có `latest` thì registry gắn `latest` cho bản đầu dù nó
+  là bản thử; lỡ vậy thì sau bản chính thức chạy `npm dist-tag add @autoxide/sdk@X.Y.Z latest`.
 - **crates.io**: `cargo publish --workspace --no-verify` tự xếp thứ tự theo phụ thuộc (`autoxide-macros` →
   `autoxide-kernel` → `autoxide-testkit` / `autoxide-host` → module → `autoxide`; `autoxide-cli` độc lập) và chờ từng
   crate lên index trước crate dùng nó. `--no-verify` vì build thử từ gói đã đóng là job "crates.io packaging
   (publish-check)" của CI trên PR phát hành (bước 5: chờ nó xanh rồi mới merge). crates.io giới hạn số crate **mới**
   mỗi tài khoản (một đợt vài crate rồi chậm lại): job gặp HTTP 429 thì chờ 10 phút rồi đăng tiếp phần còn lại, tới
-  gần trần 6 giờ của GitHub; vẫn chưa xong thì chạy lại job sau. Nên xin nâng giới hạn trước lần đầu (bên dưới).
+  gần trần 6 giờ của GitHub. Giới hạn là 5 crate liền rồi 1 crate mỗi 10 phút: 44 crate mới ≈ 390 phút, quá trần,
+  nên lần đầu **chắc chắn** phải chạy lại job một lần (không phải lỗi) nếu chưa xin nâng giới hạn (bên dưới). Đăng
+  bằng token Trusted Publishing (từ lần thứ hai) không chịu giới hạn này.
 - Đăng là việc **không hoàn tác được**: một phiên bản đã đăng chỉ "yank" (crates.io), "deprecate" (npm) hay "yank"
   (PyPI) được, không xoá được để đăng lại cùng số; tên gói giữ vĩnh viễn.
 
@@ -334,8 +341,9 @@ Không ai dán token vào trò chuyện hay commit vào repo. Giá trị phải 
 | Environment (npm)         | `npm`         |
 | Environment (crates.io)   | `crates-io`   |
 
-1. **GitHub — tạo 3 environment**: repo → Settings → Environments → New environment, lần lượt `pypi`, `npm`,
-   `crates-io`. Với mỗi cái, ở "Deployment branches and tags" chọn "Selected branches and tags" → Add rule → kiểu
+1. **GitHub — 3 environment**: repo → Settings → Environments → New environment, lần lượt `pypi`, `npm`,
+   `crates-io` (thiếu environment nào thì GitHub tự tạo nó trống ở lần chạy đầu, không giới hạn gì). Job đăng chạy
+   trên ref **tag `vX.Y.Z`** (workflow `Release` chạy trên tag, kể cả khi `Auto release` gọi nó), không trên `main`. Với mỗi cái, ở "Deployment branches and tags" chọn "Selected branches and tags" → Add rule → kiểu
    **Tag**, mẫu `v*` (chỉ tag phát hành mới đăng được gói). Tuỳ chọn: "Required reviewers" (chính mình) nếu muốn bấm
    duyệt mỗi lần đăng — khi đó job chờ tới khi bấm.
 2. **PyPI — pending publisher** (https://pypi.org/manage/account/publishing/): bật 2FA cho tài khoản nếu chưa bật,
@@ -347,18 +355,20 @@ Không ai dán token vào trò chuyện hay commit vào repo. Giá trị phải 
    2. Lần đầu (gói chưa có nên chưa gắn Trusted Publishing được): Avatar → Access Tokens → Generate New Token →
       **Granular Access Token**: Packages and scopes = Read and write, chọn scope `@autoxide`; Organizations: không
       cần; bật "Bypass two-factor authentication" (để workflow đăng không cần mã 2FA); thời hạn ngắn (7 ngày). Chép
-      token vào GitHub: Settings → Environments → `npm` → Environment secrets → Add secret, tên `NPM_TOKEN`.
+      token vào GitHub thành secret tên `NPM_TOKEN` (cấp repo, hay cấp environment `npm` → Environment secrets).
    3. Sau khi bản đầu đã lên npm: trang gói `@autoxide/sdk` → Settings → Trusted Publisher → GitHub Actions, điền
       Organization or user `thuongtamduy`, Repository `autoxide`, Workflow filename `release.yml`, Environment name
       `npm`. Rồi ở "Publishing access" chọn "Require two-factor authentication and disallow tokens". Xoá secret
       `NPM_TOKEN` trên GitHub và thu hồi token trên npm.
 4. **crates.io**:
    1. Xin nâng giới hạn crate mới trước lần đầu (44 crate mới): email help@crates.io, nêu tên tài khoản, repo và số
-      crate. Không xin thì job vẫn chạy (chờ rồi thử lại), có thể phải chạy lại job vài lần.
-   2. Lần đầu: https://crates.io/settings/tokens → New Token, scope `publish-new` và `publish-update`, thời hạn ngắn
-      (7 ngày), crate pattern để trống hay `autoxide*`. Chép vào GitHub: Settings → Environments → `crates-io` →
-      Environment secrets → Add secret, tên `CARGO_REGISTRY_TOKEN`.
-   3. Sau khi bản đầu đã lên: với **từng** crate trong 44 crate (trang crate → Settings → Trusted Publishing → Add):
+      crate. Không xin thì job vẫn chạy (chờ rồi thử lại) nhưng chắc chắn phải chạy lại job một lần.
+   2. Đăng nhập crates.io bằng GitHub, vào https://crates.io/settings/profile **xác nhận email** (crates.io từ chối
+      mọi lần đăng của tài khoản chưa xác nhận email).
+   3. Lần đầu: https://crates.io/settings/tokens → New Token, scope `publish-new` và `publish-update`, thời hạn ngắn
+      (7 ngày), crate pattern để trống hay `autoxide*`. Chép vào GitHub thành secret tên `CARGO_REGISTRY_TOKEN` (cấp
+      repo, hay cấp environment `crates-io` → Environment secrets).
+   4. Sau khi bản đầu đã lên: với **từng** crate trong 44 crate (trang crate → Settings → Trusted Publishing → Add):
       Repository owner `thuongtamduy`, Repository name `autoxide`, Workflow filename `release.yml`, Environment
       `crates-io`. Tuỳ chọn: bật "Require trusted publishing" (cấm đăng bằng token). Rồi xoá secret
       `CARGO_REGISTRY_TOKEN` trên GitHub và thu hồi token trên crates.io. Crate mới thêm sau này (module mới) lại cần
