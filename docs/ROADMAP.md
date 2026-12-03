@@ -162,11 +162,15 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       thư viện đã có lớp
       - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
             `catalog` đã chuyển
-      - [ ] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
+      - [x] Rủi ro nhỏ (kiểm độc lập G2 invoices / plans): hai luật email trong kernel — `email::is_valid` (hồ sơ
             xuất hoá đơn, cấp phát của `plans`) nhận ký tự định dạng Unicode (U+202E, U+200D) ở phần trước `@` mà
             `#[validate(email)]` (`http::check::email`, luật HTML5) từ chối; `billing_email` của `plans` vẫn kiểm
             bằng luật sau. `http::check::email` đã là hàm của kernel (không còn `validator`); còn gộp về một luật,
-            chặn thêm ký tự định dạng (Cf) ở `email::is_valid`
+            chặn thêm ký tự định dạng (Cf) ở `email::is_valid` — xong: `http::check::email` gọi
+            `email::is_valid` trên dạng chuẩn hoá; chặn ký tự vô hình / giả dạng, tên miền Unicode phải ở dạng chuẩn IDNA
+      - [ ] Rủi ro nhỏ (kiểm độc lập G2 email): `auth` còn luật email HTML5 riêng (`html5_email`,
+            `modules/auth/src/user/service.rs`) — chuyển sang `email::is_valid` (đổi luật đăng ký tài khoản: cần kiểm
+            độc lập); tên miền IDN trông giống chữ Latin (Cyrillic `е`) vẫn hợp lệ — việc của nhà đăng ký tên miền
       - [x] Cụm 1. Kernel thêm `http::NoStore<T>`, `JobContext::all_tenants`, `Update::adjust` cho cột `i32`, `response::Accepted<T>`,
             `UpgradeContext::all_tenants`, testkit `Reply` (header, độ trễ), `http::Headers` + `verify_signed` của
             trait thanh toán, `http::Upload` / `StreamedDownload` (upload và tải về dạng

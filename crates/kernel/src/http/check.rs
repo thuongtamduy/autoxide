@@ -214,9 +214,10 @@ pub fn length_bound(bound: impl LengthBound) -> u64 {
 /// `email`: the kernel's email rule ([`crate::email::is_valid`]): the one every module checks addresses with.
 pub fn email(value: &str) -> bool {
     // Một luật email cho cả kernel: trước đây `#[validate(email)]` theo luật HTML5 (của `validator`) và lệch với
-    // `email::is_valid` (nhận `a@b`, `a..b@x.vn`, từ chối `người@x.vn`). Giá trị chưa chuẩn hoá: chữ hoa vẫn hợp lệ,
-    // khoảng trắng hai đầu thì không (như trước).
-    crate::email::is_valid(value)
+    // `email::is_valid` (nhận `a@b`, `a..b@x.vn`, từ chối `người@x.vn`). Kiểm trên dạng chuẩn hoá (chữ thường) như
+    // service sẽ lưu, để giá trị qua được bước này không bị service từ chối sau (vd `İ` thành `i̇` khi về chữ thường);
+    // khoảng trắng hai đầu vẫn bị từ chối như trước.
+    value.trim() == value && crate::email::is_valid(&crate::email::normalize(value))
 }
 
 /// `url`: an absolute URL, as before.
@@ -272,7 +273,18 @@ mod tests {
         ];
         for (value, valid) in cases {
             assert_eq!(email(value), valid, "email {value:?}");
-            assert_eq!(email(value), crate::email::is_valid(value), "email {value:?}");
+        }
+        // Giá trị qua `#[validate(email)]` thì service (chuẩn hoá rồi kiểm) cũng nhận, và ngược lại — kể cả `İ`, chữ
+        // đổi độ dài khi về chữ thường.
+        let long_dotted = format!("{}@example.com", "\u{130}".repeat(32));
+        for value in
+            ["a@\u{130}stanbul.com", "\u{130}@example.com", long_dotted.as_str(), "Ada@Example.COM"]
+        {
+            assert_eq!(
+                email(value),
+                crate::email::is_valid(&crate::email::normalize(value)),
+                "email {value:?}"
+            );
         }
     }
 
