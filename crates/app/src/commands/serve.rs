@@ -233,7 +233,14 @@ where
             let stop = async move {
                 let _ = stopped.wait_for(|stop| *stop).await;
             };
-            if let Err(error) = http::serve(listener, router, stop, grace).await {
+            if let Err(error) = http::serve(
+                listener,
+                autoxide_kernel::http::AppRouter::from_axum(router),
+                stop,
+                grace,
+            )
+            .await
+            {
                 tracing::error!(error = %error, "the /metrics listener stopped");
             }
         });

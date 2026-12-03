@@ -13,8 +13,8 @@ use autoxide_kernel::http::State;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::response::Data;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use uuid::Uuid;
 
 /// Trait một module "khác" công bố; ở đây test đưa vào bằng `provide`.

@@ -171,10 +171,39 @@ pub use webhook::Webhook;
 /// Prefix of every API route.
 pub const API_PREFIX: &str = "/api/v1";
 
+/// The whole HTTP application the kernel assembled (every route and layer). Opaque: the test kit sends requests to it
+/// (`autoxide_testkit::http::Client`, `TestApp::router`) and the binary serves it, without the HTTP library in the
+/// kernel's stable signatures.
+#[derive(Clone)]
+pub struct AppRouter(pub(crate) Router);
+
+impl std::fmt::Debug for AppRouter {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppRouter").finish_non_exhaustive()
+    }
+}
+
+// Đổi qua lại với `axum::Router`: kernel dùng nội bộ; ngoài kernel chỉ khi bật feature `unstable` (binary phục vụ nó
+// bằng `serve`, testkit gửi request vào, test thêm layer). Bản dựng mặc định (hợp đồng ổn định) không có, như kết nối
+// thô của `Database`. Hai bản của cùng hàm vì Rust không có `pub` theo điều kiện.
+impl AppRouter {
+    /// The `axum` router inside (experimental tier: feature `unstable`).
+    #[cfg(feature = "unstable")]
+    pub fn into_axum(self) -> Router {
+        self.0
+    }
+
+    /// Wraps an `axum` router (experimental tier: feature `unstable`), for a test that adds a layer of its own.
+    #[cfg(feature = "unstable")]
+    pub fn from_axum(router: Router) -> Self {
+        AppRouter(router)
+    }
+}
+
 /// The fully assembled router, with the OpenAPI documentation of every route in it.
 #[non_exhaustive]
 pub struct Api {
-    pub router: Router,
+    pub router: AppRouter,
     pub openapi: OpenApi,
     /// Schema names declared in two places (modules or the kernel) with different content. When merging the
     /// documentation, utoipa keeps one copy and silently drops the other - one side's endpoint would be
@@ -717,7 +746,7 @@ pub fn build(
         .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, request_id::MakeUuidV7))
         .layer(middleware::from_fn(request_id::drop_untrusted));
 
-    Api { router, openapi, schema_conflicts }
+    Api { router: AppRouter(router), openapi, schema_conflicts }
 }
 
 /// The kernel's two resources: `/llms.txt` and the OpenAPI document, readable by anyone logged in (the same

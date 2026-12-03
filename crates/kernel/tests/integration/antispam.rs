@@ -371,6 +371,7 @@ async fn endpoint_lay_token() {
         let ok = api
             .router
             .clone()
+            .into_axum()
             .oneshot(get("/api/v1/antispam/token?scope=demo:contact"))
             .await
             .unwrap();
@@ -385,6 +386,7 @@ async fn endpoint_lay_token() {
         let bad = api
             .router
             .clone()
+            .into_axum()
             .oneshot(get("/api/v1/antispam/token?scope=Bad%20Scope"))
             .await
             .unwrap();

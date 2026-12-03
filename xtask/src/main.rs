@@ -7,6 +7,8 @@
 //!   CI `semver` và lúc phát hành (xem `semver.rs`).
 //! - `sdk [--check | --extract-examples <dir>]` — sinh kiểu TypeScript và SDK Python từ
 //!   `docs/openapi.json`; `--check` (trong gate) báo khi file đã commit lệch (xem `sdk.rs`, `sdk_python.rs`).
+//! - `deps [--try <crate>]` — nhịp nâng thư viện: bản lớn còn chậm, crate trùng phiên bản, cảnh báo RUSTSEC đang bỏ
+//!   qua; `--try` dựng thử bản lớn mới trong worktree tạm và báo chỗ vỡ (xem `deps.rs`).
 //! - `upgrade-test [--from <tag>] [--image <image>] [--database …]` — test nâng cấp từ bản phát
 //!   hành trước bằng image Docker của nó; chạy trong CI và lúc phát hành (xem `upgrade.rs`).
 //! - `check` — kiểm luật ranh giới của workspace (xem `boundaries.rs`), bản dịch i18n
@@ -62,6 +64,7 @@ mod changelog;
 mod contract_tiers;
 mod coverage;
 mod deploy_metrics;
+mod deps;
 mod doc_language;
 mod docs;
 mod doctor;
@@ -103,6 +106,7 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask stable-signatures             the stable public API of kernel and testkit exposes no wrapped library or unstable type
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
+       cargo xtask deps [--try <crate>]          major versions behind, duplicate crates, ignored advisories; --try: build with the next major
        cargo xtask upgrade-test [--from <tag>|previous|oldest] [--image <image>] [--database sqlite|postgres|both]
        cargo xtask new-module <module> <entity>   e.g. new-module bookmarks bookmark
        cargo xtask new-module --minimal <module>  the smallest module that runs (one endpoint, no table)
@@ -162,6 +166,8 @@ fn main() -> ExitCode {
         ["sdk", "--check"] => sdk(true),
         ["sdk", "--extract-examples", dir] => sdk_examples(dir),
         ["upgrade-test", rest @ ..] => upgrade_test(rest),
+        ["deps"] => deps(None),
+        ["deps", "--try", name] => deps(Some(name)),
         ["new-module", "--minimal", module] => new_minimal_module(module),
         ["new-module", module, entity] => new_module(module, entity),
         ["test-all"] => test_all(false, shard),
@@ -311,6 +317,23 @@ fn sdk(check: bool) -> ExitCode {
         Ok(false) => ExitCode::FAILURE,
         Err(error) => {
             eprintln!("xtask sdk: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn deps(try_crate: Option<&str>) -> ExitCode {
+    let result =
+        workspace::load().map_err(|error| error.to_string()).and_then(
+            |workspace| match try_crate {
+                Some(name) => deps::try_major(&workspace.root, name),
+                None => deps::report(&workspace.root),
+            },
+        );
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("xtask deps: {error}");
             ExitCode::FAILURE
         }
     }

@@ -49,7 +49,7 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
     );
     let send = async |path: &str| {
         let request = Request::builder().uri(path).body(Body::empty()).unwrap();
-        api.router.clone().oneshot(request).await.unwrap()
+        api.router.clone().into_axum().oneshot(request).await.unwrap()
     };
 
     // Ba request tới CÙNG một mẫu route với ba ID khác nhau, một request lỗi, một

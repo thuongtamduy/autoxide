@@ -141,7 +141,7 @@ async fn sandbox_tao_gia_han_va_dua_ban_ghi_ve_khach_that_bang_tool() {
         // Trong sandbox: tin nhắn giữ lại thay vì gửi đi. Client MCP vào sandbox bằng header
         // `Autoxide-Tenant` như REST.
         let sandbox_header = axum::http::HeaderValue::from_str(&sandbox_id).unwrap();
-        let router = app.router().layer(axum::middleware::map_request(
+        let router = app.router().into_axum().layer(axum::middleware::map_request(
             move |mut request: axum::extract::Request| {
                 let value = sandbox_header.clone();
                 async move {
@@ -150,7 +150,11 @@ async fn sandbox_tao_gia_han_va_dua_ban_ghi_ve_khach_that_bang_tool() {
                 }
             },
         ));
-        let client = autoxide_testkit::mcp::McpClient::new(router, "/mcp", Some(admin));
+        let client = autoxide_testkit::mcp::McpClient::new(
+            autoxide_kernel::http::AppRouter::from_axum(router),
+            "/mcp",
+            Some(admin),
+        );
         let kept = client
             .call_tool(autoxide_testkit::tool("kernel.list_sandbox_messages", json!({})))
             .await

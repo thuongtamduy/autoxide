@@ -1,8 +1,8 @@
 //! Sổ đối tượng trên chương trình thật, cả SQLite và Postgres: danh sách loại đối tượng kèm
 //! cờ "có cây", lọc theo quyền đọc của module.
 
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::Value;
 
 async fn app(test: &TestDatabase) -> TestApp {

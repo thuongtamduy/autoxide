@@ -7,8 +7,8 @@ use autoxide_kernel::http::{NoContent, Routes, endpoint};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::routes;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 
 const PROBE_READ: Permission = Permission::new("probe.read", "Read probes.");
 const PROBE_WRITE: Permission = Permission::new("probe.write", "Change probes.");
@@ -113,11 +113,20 @@ async fn signed_in_bi_ep_dang_nhap_du_handler_khong_nhan_principal() {
         let public = app.get("/api/v1/probe/ping").send().await.unwrap();
         assert_eq!(public.status_code(), StatusCode::OK);
         // Gate phủ mọi method mà tài liệu khai, kể cả `TRACE`: không token thì 401.
-        let trace =
-            app.request(axum::http::Method::TRACE, "/api/v1/probe/opts").send().await.unwrap();
+        let trace = app
+            .request(
+                autoxide_testkit::http::Method::from_name("TRACE").unwrap(),
+                "/api/v1/probe/opts",
+            )
+            .send()
+            .await
+            .unwrap();
         assert_eq!(trace.status_code(), StatusCode::UNAUTHORIZED);
         let trace = app
-            .request(axum::http::Method::TRACE, "/api/v1/probe/opts")
+            .request(
+                autoxide_testkit::http::Method::from_name("TRACE").unwrap(),
+                "/api/v1/probe/opts",
+            )
             .token("ada")
             .send()
             .await
@@ -302,7 +311,7 @@ async fn body_tho_va_chuyen_huong() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(Raw).build().await.unwrap();
         let answer = app
-            .request(axum::http::Method::POST, "/api/v1/raw/echo")
+            .request(autoxide_testkit::http::Method::POST, "/api/v1/raw/echo")
             .header("content-type", "application/x-www-form-urlencoded")
             .bytes("a=1&b=2")
             .send()
