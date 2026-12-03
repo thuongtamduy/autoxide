@@ -13,6 +13,7 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpCo
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::{
     OrgSetting, OrgSettingStore, SettingRule, SettingSystem, StoredOrgSetting, TenantContext,
@@ -64,16 +65,10 @@ fn problem(message: &'static str) -> FieldError {
 }
 
 impl Module for Rulez {
-    fn name(&self) -> &'static str {
-        "rulez"
-    }
-
-    fn tenant_settings(&self) -> Vec<TenantSetting> {
-        vec![LOCALES, DEFAULT_LOCALE]
-    }
-
-    fn org_settings(&self) -> Vec<OrgSetting> {
-        vec![LIMIT, CAP]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("rulez", "")
+            .tenant_settings([LOCALES, DEFAULT_LOCALE])
+            .org_settings([LIMIT, CAP])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

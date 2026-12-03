@@ -4,6 +4,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::collections::HashMap;
@@ -18,7 +19,6 @@ use autoxide_kernel::job::{
     ClaimRequest, EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
     JobStatus, Schedule, claim_for, jobs_migration, tenant_table,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
@@ -65,23 +65,23 @@ struct Reports {
 }
 
 impl Module for Reports {
-    fn name(&self) -> &'static str {
-        "reports"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("reports", "")
+            .migrations(|| {
+                vec![
+                    jobs_migration("m0001_create_jobs", "reports"),
+                    adopt("m0002_tenancy", vec![tenant_table("reports")]),
+                ]
+            })
+            .schedules(self.schedules.clone())
     }
 
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            jobs_migration("m0001_create_jobs", "reports"),
-            adopt("m0002_tenancy", vec![tenant_table("reports")]),
-        ]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("reports.send", self.recorder.clone())]
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        self.schedules.clone()
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.job(JobRegistration::new("reports.send", self.recorder.clone()))?;
+        Ok(())
     }
 }
 

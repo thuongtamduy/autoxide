@@ -10,22 +10,20 @@ use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::mcp::{NoInput, Tool};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
-use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::http::StatusCode;
 use serde_json::json;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
 const OFF_READ: Permission = Permission::new("off.read", "See the module that is off.");
 
 /// Read the shop.
-#[utoipa::path(get, path = "/", extensions(("x-permissions" = json!(["shop.read"]))), responses(
+#[autoxide_kernel::http::endpoint(get, path = "/", permission = "shop.read", responses(
     (status = 200, description = "Read.", body = Data<bool>),
-    (status = 403, description = "Missing permission; code `permission_denied`.", body = Problem),
 ))]
 async fn read_shop(principal: Principal) -> Result<Data<bool>, Error> {
     principal.require(&SHOP_READ)?;
@@ -33,9 +31,8 @@ async fn read_shop(principal: Principal) -> Result<Data<bool>, Error> {
 }
 
 /// Read the module that is off.
-#[utoipa::path(get, path = "/", extensions(("x-permissions" = json!(["off.read"]))), responses(
+#[autoxide_kernel::http::endpoint(get, path = "/", permission = "off.read", responses(
     (status = 200, description = "Read.", body = Data<bool>),
-    (status = 403, description = "Missing permission; code `permission_denied`.", body = Problem),
 ))]
 async fn read_off(principal: Principal) -> Result<Data<bool>, Error> {
     principal.require(&OFF_READ)?;
@@ -45,20 +42,17 @@ async fn read_off(principal: Principal) -> Result<Data<bool>, Error> {
 struct Shop;
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "").permissions([SHOP_READ])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![SHOP_READ]
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(read_shop))
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        vec![peek().requires(SHOP_READ)]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![read_shop])?;
+        context.tools([peek().requires(SHOP_READ)])?;
+        Ok(())
     }
 }
 
@@ -73,20 +67,17 @@ fn peek() -> Tool {
 struct Off;
 
 impl Module for Off {
-    fn name(&self) -> &'static str {
-        "off"
+    fn manifest(&self) -> Manifest {
+        Manifest::new("off", "").permissions([OFF_READ])
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![OFF_READ]
-    }
-
-    fn routes(&self) -> OpenApiRouter {
-        OpenApiRouter::new().routes(routes!(read_off))
-    }
-
-    fn tools(&self) -> Vec<Tool> {
-        vec![peek().requires(OFF_READ)]
+    fn start(
+        &mut self,
+        context: &mut autoxide_kernel::module::StartContext<'_>,
+    ) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![read_off])?;
+        context.tools([peek().requires(OFF_READ)])?;
+        Ok(())
     }
 }
 

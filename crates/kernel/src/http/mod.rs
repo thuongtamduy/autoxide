@@ -140,6 +140,7 @@ pub(crate) use cors::OriginGrant;
 pub use deprecation::Deprecation;
 pub use discovery::{API_CATALOG_PATH, LLMS_FULL_PATH};
 pub use disposition::{Disposition, content_disposition};
+pub(crate) use endpoint::route_collisions;
 pub use endpoint::{Endpoint, EndpointDoc, Routes};
 pub use extract::ValidJson;
 pub(crate) use extract::{contains_nul_escape, nul_refused, value_contains_nul};

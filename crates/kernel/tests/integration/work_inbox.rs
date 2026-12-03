@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Date;
@@ -91,12 +92,8 @@ impl WorkSource for Slow {
 struct Demo;
 
 impl Module for Demo {
-    fn name(&self) -> &'static str {
-        "demo"
-    }
-
-    fn permissions(&self) -> Vec<Permission> {
-        vec![DEMO_REVIEW, DEMO_SLOW]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("demo", "").permissions([DEMO_REVIEW, DEMO_SLOW])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {

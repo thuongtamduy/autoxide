@@ -12,10 +12,14 @@ use crate::migration::{DataUpgrade, MigrationTrait};
 use super::Stability;
 use super::navigation::Navigation;
 
-/// Builds the module's migrations (usually the module's own `migration::all`).
-pub type MigrationsFn = fn() -> Vec<Box<dyn MigrationTrait>>;
-/// Builds the module's data upgrades (usually the module's own `migration::upgrades`).
-pub type UpgradesFn = fn() -> Vec<Box<dyn DataUpgrade>>;
+// `Arc<dyn Fn…>`: manifest được dựng lại mỗi lần kernel hỏi, nên migration chỉ dựng khi cần (hàm chứ không phải
+// danh sách). Closure (không chỉ con trỏ hàm) để module chọn migration theo cấu hình của chính nó; `Arc` để
+// `Manifest` vẫn `Clone`.
+/// Builds the module's migrations.
+pub(crate) type MigrationsFn =
+    std::sync::Arc<dyn Fn() -> Vec<Box<dyn MigrationTrait>> + Send + Sync>;
+/// Builds the module's data upgrades.
+pub(crate) type UpgradesFn = std::sync::Arc<dyn Fn() -> Vec<Box<dyn DataUpgrade>> + Send + Sync>;
 
 /// What a module declares to the core before it starts: returned by
 /// [`Module::manifest`](super::Module::manifest).
@@ -145,7 +149,7 @@ impl Manifest {
 
     /// Whether the module declares migrations.
     pub fn has_migrations(&self) -> bool {
-        self.migrations.is_some_and(|build| !build().is_empty())
+        self.migrations.as_ref().is_some_and(|build| !build().is_empty())
     }
 
     /// The declared permissions.
@@ -215,17 +219,23 @@ impl Manifest {
         self
     }
 
-    /// The function that builds the module's migrations, in the order they are applied. Once committed a
-    /// migration is never edited - add a new one at the end.
-    pub fn migrations(mut self, migrations: MigrationsFn) -> Self {
-        self.migrations = Some(migrations);
+    /// The function that builds the module's migrations (usually the module's own `migration::all`), in the
+    /// order they are applied. Once committed a migration is never edited - add a new one at the end.
+    pub fn migrations(
+        mut self,
+        migrations: impl Fn() -> Vec<Box<dyn MigrationTrait>> + Send + Sync + 'static,
+    ) -> Self {
+        self.migrations = Some(std::sync::Arc::new(migrations));
         self
     }
 
-    /// The function that builds the module's data upgrades: upgrades that need the program's
-    /// configuration, such as re-encrypting old secrets.
-    pub fn upgrades(mut self, upgrades: UpgradesFn) -> Self {
-        self.upgrades = Some(upgrades);
+    /// The function that builds the module's data upgrades (usually the module's own `migration::upgrades`):
+    /// upgrades that need the program's configuration, such as re-encrypting old secrets.
+    pub fn upgrades(
+        mut self,
+        upgrades: impl Fn() -> Vec<Box<dyn DataUpgrade>> + Send + Sync + 'static,
+    ) -> Self {
+        self.upgrades = Some(std::sync::Arc::new(upgrades));
         self
     }
 

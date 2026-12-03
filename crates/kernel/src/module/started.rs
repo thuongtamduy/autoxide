@@ -64,13 +64,29 @@ impl StartContext<'_> {
 
     /// The module's REST endpoints (functions with `#[endpoint]`, listed in [`routes!`](crate::routes)), mounted
     /// under `/api/v1/<module name>`: `/` and `/{id}` of module `notes` become `/api/v1/notes` and
-    /// `/api/v1/notes/{id}`. Called once; a second call adds to the first.
+    /// `/api/v1/notes/{id}`. Usually called once; a second call adds to the first, and is an error when a route
+    /// (path and method, a path the router cannot hold next to an earlier one) or a webhook name collides.
     pub fn routes(&mut self, routes: crate::http::Routes) -> Result<(), Error> {
+        let module = self.module;
         let registered = self.registered("routes (`StartContext::routes`)")?;
-        registered.routes = Some(match registered.routes.take() {
-            Some(earlier) => earlier.merge(routes),
+        let merged = match registered.routes.take() {
+            Some(earlier) => {
+                // axum dừng tiến trình khi gộp hai route trùng: báo lỗi khởi động rõ ràng thay vì để panic.
+                let collisions =
+                    crate::http::route_collisions(earlier.as_router(), routes.as_router());
+                if !collisions.is_empty() {
+                    registered.routes = Some(earlier);
+                    return Err(Error::internal(format!(
+                        "routes of module `{module}` collide: {}; keep one route per path and method, one \
+                         webhook per name",
+                        collisions.join(", ")
+                    )));
+                }
+                earlier.merge(routes)
+            }
             None => routes,
-        });
+        };
+        registered.routes = Some(merged);
         Ok(())
     }
 

@@ -29,7 +29,7 @@ use autoxide_kernel::job::{
     jobs_migration,
 };
 use autoxide_kernel::migration::MigrationLock;
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
@@ -126,40 +126,34 @@ struct Notes {
 }
 
 impl Module for Notes {
-    fn name(&self) -> &'static str {
-        "notes"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            outbox_migration("m0001_create_events", "notes"),
-            autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "notes"),
-            jobs_migration("m0003_create_jobs", "notes"),
-            autoxide_kernel::tenancy::migration::adopt(
-                "m0004_tenancy",
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
+            .migrations(|| {
                 vec![
-                    autoxide_kernel::event::tenant_table("notes"),
-                    autoxide_kernel::job::tenant_table("notes"),
-                ],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![NOTE_CREATED]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("notes.index", Arc::new(IndexHandler(self.jobs.clone())))]
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        vec![Schedule::new("notes.reindex", "notes.index", Duration::from_secs(3600))]
+                    outbox_migration("m0001_create_events", "notes"),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0002_add_event_actor",
+                        "notes",
+                    ),
+                    jobs_migration("m0003_create_jobs", "notes"),
+                    autoxide_kernel::tenancy::migration::adopt(
+                        "m0004_tenancy",
+                        vec![
+                            autoxide_kernel::event::tenant_table("notes"),
+                            autoxide_kernel::job::tenant_table("notes"),
+                        ],
+                    ),
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
+                ]
+            })
+            .events([NOTE_CREATED])
+            .schedules([Schedule::new("notes.reindex", "notes.index", Duration::from_secs(3600))])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        context
+            .job(JobRegistration::new("notes.index", Arc::new(IndexHandler(self.jobs.clone()))))?;
         Ok(())
     }
 }
@@ -171,12 +165,13 @@ struct Listener {
 }
 
 impl Module for Listener {
-    fn name(&self) -> &'static str {
-        self.name
+    fn manifest(&self) -> Manifest {
+        Manifest::new(self.name, "")
     }
 
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new("notes.note_created", self.handler.clone())]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.subscribe(Subscription::new("notes.note_created", self.handler.clone()))?;
+        Ok(())
     }
 }
 

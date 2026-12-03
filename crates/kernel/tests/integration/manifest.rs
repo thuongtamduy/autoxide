@@ -64,19 +64,6 @@ impl Module for Memo {
     }
 }
 
-/// Module kiểu cũ (chưa cài `manifest`) mà đăng ký kiểu mới: bị từ chối, không lặng lẽ bỏ qua.
-struct Mixed;
-
-impl Module for Mixed {
-    fn name(&self) -> &'static str {
-        "mixed"
-    }
-
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.subscribe(Subscription::new(USER_DELETED, Arc::new(Forget)))
-    }
-}
-
 /// Module khai manifest không có event mà xin outbox.
 struct NoEvents;
 
@@ -176,18 +163,6 @@ async fn thu_dang_ky_trong_start_den_duoc_kernel() {
         // Sau `start`, module vẫn trả đúng phần khai tĩnh (qua manifest của module bên trong).
         assert!(modules.permissions().contains("memo.read"));
         assert!(modules.dispatcher().is_ok());
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn module_kieu_cu_khong_duoc_dang_ky_kieu_moi() {
-    TestDatabase::run(async |database| {
-        let db = connect(database).await;
-        let mut modules = Modules::new(vec![Box::new(Mixed)]).unwrap();
-        let error = modules.start(&db).unwrap_err().to_string();
-        assert!(error.contains("does not implement `Module::manifest`"), "{error}");
     })
     .await
     .unwrap();

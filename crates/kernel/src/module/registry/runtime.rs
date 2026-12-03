@@ -440,73 +440,16 @@ impl Modules {
     /// `"<module>: <METHOD> <path>"`, and the webhooks both declare under one name: the two would collide when
     /// merged. Called at the end of `start`.
     pub(crate) fn overlapping_routes(&self) -> Vec<String> {
-        const METHODS: [&str; 8] =
-            ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
-        // Cặp (path, method) mà một router khai trong tài liệu OpenAPI của nó (route nào cũng có tài liệu, luật 6).
-        let pairs = |router: &OpenApiRouter| {
-            let document = serde_json::to_value(&router.get_openapi().paths).unwrap_or_default();
-            let mut found = std::collections::BTreeSet::new();
-            if let Some(paths) = document.as_object() {
-                for (path, item) in paths {
-                    for method in METHODS.iter().filter(|method| item.get(**method).is_some()) {
-                        // Path rỗng là `/` với axum: chuẩn hoá trước khi so, để báo lỗi rõ thay vì để axum dừng tiến trình.
-                        let path = if path.is_empty() { "/".to_owned() } else { path.clone() };
-                        found.insert((path, method.to_uppercase()));
-                    }
-                }
-            }
-            found
-        };
-        // Hỏi chính bộ khớp route của axum (matchit, cùng bản axum ghim): `/{id}` với `/{key}`, hay `/{id}` với
-        // `/{*rest}`, là xung đột với nó, dù method khác nhau. Cùng path và khác method thì axum gộp, không xung đột.
         let mut overlaps = Vec::new();
         for module in &self.modules {
-            let endpoints = module.registered().routes.unwrap_or_default().into_router();
-            // Webhook cùng tên ở cả hai cách: khi gộp tài liệu (`routes`) một bản đè bản kia, mất mô tả không báo.
-            let legacy = module.registered().legacy.routes.unwrap_or_default();
-            if let (Some(old), Some(new)) =
-                (&legacy.get_openapi().webhooks, &endpoints.get_openapi().webhooks)
-            {
-                for name in old.paths.keys().filter(|name| new.paths.contains_key(*name)) {
-                    overlaps.push(format!(
-                        "{}: webhook `{name}` is in both routes and endpoints",
-                        module.name()
-                    ));
-                }
-            }
-            let endpoints = pairs(&endpoints);
-            if endpoints.is_empty() {
-                continue;
-            }
-            let mut known: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
-                std::collections::BTreeMap::new();
-            for (path, method) in pairs(&legacy) {
-                known.entry(path).or_default().insert(method);
-            }
-            let mut matcher = matchit::Router::new();
-            for path in known.keys() {
-                // Xung đột giữa các route cũ với nhau không thuộc phép kiểm này (axum đã chạy chúng như thế).
-                let _ = matcher.insert(path.as_str(), ());
-            }
-            for (path, method) in &endpoints {
-                if let Some(methods) = known.get(path) {
-                    if methods.contains(method) {
-                        overlaps.push(format!(
-                            "{}: {method} {path} is in both routes and endpoints",
-                            module.name()
-                        ));
-                    }
-                    continue;
-                }
-                if let Err(error) = matcher.insert(path.as_str(), ()) {
-                    overlaps.push(format!(
-                        "{}: {method} {path} (endpoints) conflicts: {error}",
-                        module.name()
-                    ));
-                    continue;
-                }
-                known.entry(path.clone()).or_default().insert(method.clone());
-            }
+            let registered = module.registered();
+            let endpoints = registered.routes.unwrap_or_default().into_router();
+            let legacy = registered.legacy.routes.unwrap_or_default();
+            overlaps.extend(
+                crate::http::route_collisions(&legacy, &endpoints)
+                    .into_iter()
+                    .map(|collision| format!("{}: {collision}", module.name())),
+            );
         }
         overlaps
     }

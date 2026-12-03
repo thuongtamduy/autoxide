@@ -13,6 +13,7 @@ use autoxide_kernel::event::{Actor, outbox_migration};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::jobs_migration;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{
@@ -163,25 +164,41 @@ impl autoxide_kernel::tenancy::SwitchHook for Gate {
 }
 
 impl Module for Shop {
-    fn name(&self) -> &'static str {
-        "shop"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            Box::new(CreateShop),
-            jobs_migration("m0002_create_jobs", "shop"),
-            outbox_migration("m0003_create_events", "shop"),
-            autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "shop"),
-            adopt(
-                "m0005_tenancy",
+    fn manifest(&self) -> Manifest {
+        Manifest::new("shop", "")
+            .migrations(|| {
                 vec![
-                    autoxide_kernel::job::tenant_table("shop"),
-                    autoxide_kernel::event::tenant_table("shop"),
-                ],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "shop"),
-        ]
+                    Box::new(CreateShop),
+                    jobs_migration("m0002_create_jobs", "shop"),
+                    outbox_migration("m0003_create_events", "shop"),
+                    autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "shop"),
+                    adopt(
+                        "m0005_tenancy",
+                        vec![
+                            autoxide_kernel::job::tenant_table("shop"),
+                            autoxide_kernel::event::tenant_table("shop"),
+                        ],
+                    ),
+                    autoxide_kernel::event::outbox_access_migration("k0001_event_access", "shop"),
+                ]
+            })
+            .relocation({
+                let relocation = match &self.hook {
+                    Some(hook) => Relocation::new().on_switch(hook.clone()),
+                    None => Relocation::new(),
+                };
+                relocation
+                    .by_org(&["shop_items", "shop_notes"])
+                    .follow("shop_lines", "item_id", "shop_items")
+                    .copy_on_split(&["shop_settings"])
+                    .table(
+                        "shop_buyers",
+                        TablePolicy::TenantWide {
+                            on_split: autoxide_kernel::tenancy::Split::Stay,
+                            on_merge: autoxide_kernel::tenancy::Merge::Import,
+                        },
+                    )
+            })
     }
 
     fn start(
@@ -194,24 +211,6 @@ impl Module for Shop {
             }
             None => Ok(()),
         }
-    }
-
-    fn relocation(&self) -> Relocation {
-        let relocation = match &self.hook {
-            Some(hook) => Relocation::new().on_switch(hook.clone()),
-            None => Relocation::new(),
-        };
-        relocation
-            .by_org(&["shop_items", "shop_notes"])
-            .follow("shop_lines", "item_id", "shop_items")
-            .copy_on_split(&["shop_settings"])
-            .table(
-                "shop_buyers",
-                TablePolicy::TenantWide {
-                    on_split: autoxide_kernel::tenancy::Split::Stay,
-                    on_merge: autoxide_kernel::tenancy::Merge::Import,
-                },
-            )
     }
 }
 

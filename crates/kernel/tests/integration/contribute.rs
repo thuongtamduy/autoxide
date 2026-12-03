@@ -78,19 +78,16 @@ impl Module for Garden {
     }
 }
 
-/// Module kiểu cũ khai seed bằng `Module::seed_tenant` và còn đóng góp `dyn TenantSeed`.
+/// Module đóng góp `dyn TenantSeed` hai lần.
 struct TwiceSeed;
 
 impl Module for TwiceSeed {
-    fn name(&self) -> &'static str {
-        "twice_seed"
-    }
-
-    fn seed_tenant(&self) -> Option<Arc<dyn TenantSeed>> {
-        Some(Arc::new(Counter::default()))
+    fn manifest(&self) -> Manifest {
+        Manifest::new("twice_seed", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.contribute::<dyn TenantSeed>(Arc::new(Counter::default()))?;
         context.contribute::<dyn TenantSeed>(Arc::new(Counter::default()))
     }
 }
@@ -99,15 +96,12 @@ impl Module for TwiceSeed {
 struct TwiceCopy;
 
 impl Module for TwiceCopy {
-    fn name(&self) -> &'static str {
-        "twice_copy"
-    }
-
-    fn sandbox_copy(&self) -> Option<Arc<dyn SandboxCopy>> {
-        Some(Arc::new(NoCopy))
+    fn manifest(&self) -> Manifest {
+        Manifest::new("twice_copy", "")
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.contribute::<dyn SandboxCopy>(Arc::new(NoCopy))?;
         context.contribute::<dyn SandboxCopy>(Arc::new(NoCopy))
     }
 }
@@ -130,12 +124,8 @@ impl SwitchHook for NoHook {
 struct TwiceHook;
 
 impl Module for TwiceHook {
-    fn name(&self) -> &'static str {
-        "twice_hook"
-    }
-
-    fn relocation(&self) -> Relocation {
-        Relocation::new().on_switch(Arc::new(NoHook))
+    fn manifest(&self) -> Manifest {
+        Manifest::new("twice_hook", "").relocation(Relocation::new().on_switch(Arc::new(NoHook)))
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -222,12 +212,12 @@ async fn dong_gop_bang_contribute_den_dung_registry_cua_kernel() {
 }
 
 #[tokio::test]
-async fn ham_cu_va_contribute_cung_khai_niem_bi_tu_choi() {
+async fn mot_khai_niem_hai_duong_hay_hai_lan_bi_tu_choi() {
     TestDatabase::run(async |test| {
         let (seed, _) = started(test, vec![Box::new(TwiceSeed)]).await;
         let error = seed.err().unwrap();
         assert!(
-            error.contains("`twice_seed` implements `Module::seed_tenant` and also contributes"),
+            error.contains("`twice_seed` contributes `dyn ") && error.contains("TenantSeed` twice"),
             "{error}"
         );
     })
@@ -237,7 +227,8 @@ async fn ham_cu_va_contribute_cung_khai_niem_bi_tu_choi() {
         let (copy, _) = started(test, vec![Box::new(TwiceCopy)]).await;
         let error = copy.err().unwrap();
         assert!(
-            error.contains("`twice_copy` implements `Module::sandbox_copy` and also contributes"),
+            error.contains("`twice_copy` contributes `dyn ")
+                && error.contains("SandboxCopy` twice"),
             "{error}"
         );
     })

@@ -16,8 +16,8 @@ use autoxide_kernel::event::{
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::migration::{HelperTable, helper_tables};
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
@@ -114,43 +114,44 @@ struct Emitter {
 }
 
 impl Module for Emitter {
-    fn name(&self) -> &'static str {
-        self.name
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        if self.with_trace {
-            // Chuỗi của module mới: có sẵn bước thêm `traceparent` cho cả hai bảng.
-            return helper_tables(self.name, &[HelperTable::Events, HelperTable::Jobs]);
-        }
-        // Module cũ, chưa thêm `telemetry::trace_context_migration`.
-        vec![
-            autoxide_kernel::event::outbox_migration("m0001_events", self.name),
-            autoxide_kernel::event::outbox_actor_migration("m0002_actor", self.name),
-            adopt("m0003_tenancy", vec![autoxide_kernel::event::tenant_table(self.name)]),
-            autoxide_kernel::event::outbox_access_migration("m0004_access", self.name),
-            autoxide_kernel::job::jobs_migration("m0005_jobs", self.name),
-            adopt("m0006_tenancy", vec![autoxide_kernel::job::tenant_table(self.name)]),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        let name = if self.with_trace { Ping::NAME } else { PlainPing::NAME };
-        vec![EventInfo::new(name, "A ping.")]
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        let name = if self.with_trace { Ping::NAME } else { PlainPing::NAME };
-        vec![Subscription::new(name, self.events.clone())]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        let kind = if self.with_trace { "traced.ping" } else { "plain.ping" };
-        vec![JobRegistration::new(kind, self.jobs.clone())]
+    fn manifest(&self) -> Manifest {
+        let (name, with_trace) = (self.name, self.with_trace);
+        Manifest::new(name, "")
+            .migrations(move || {
+                if with_trace {
+                    // Chuỗi của module mới: có sẵn bước thêm `traceparent` cho cả hai bảng.
+                    return helper_tables(name, &[HelperTable::Events, HelperTable::Jobs]);
+                }
+                // Module cũ, chưa thêm `telemetry::trace_context_migration`.
+                vec![
+                    autoxide_kernel::event::outbox_migration("m0001_events", name),
+                    autoxide_kernel::event::outbox_actor_migration("m0002_actor", name),
+                    adopt("m0003_tenancy", vec![autoxide_kernel::event::tenant_table(name)]),
+                    autoxide_kernel::event::outbox_access_migration("m0004_access", name),
+                    autoxide_kernel::job::jobs_migration("m0005_jobs", name),
+                    adopt("m0006_tenancy", vec![autoxide_kernel::job::tenant_table(name)]),
+                ]
+            })
+            .events({
+                let name = if self.with_trace { Ping::NAME } else { PlainPing::NAME };
+                vec![EventInfo::new(name, "A ping.")]
+            })
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        for subscription in {
+            let name = if self.with_trace { Ping::NAME } else { PlainPing::NAME };
+            vec![Subscription::new(name, self.events.clone())]
+        } {
+            context.subscribe(subscription)?;
+        }
+        for job in {
+            let kind = if self.with_trace { "traced.ping" } else { "plain.ping" };
+            vec![JobRegistration::new(kind, self.jobs.clone())]
+        } {
+            context.job(job)?;
+        }
         Ok(())
     }
 }

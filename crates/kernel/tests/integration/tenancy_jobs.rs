@@ -6,6 +6,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -125,46 +126,39 @@ impl MigrationTrait for CreateMark {
 }
 
 impl Module for Reports {
-    fn name(&self) -> &'static str {
-        "reports"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            jobs_migration("m0001_create_jobs", "reports"),
-            outbox_migration("m0002_create_events", "reports"),
-            Box::new(CreateMark),
-            autoxide_kernel::event::outbox_actor_migration("m0004_add_event_actor", "reports"),
-            adopt(
-                "m0005_tenancy",
+    fn manifest(&self) -> Manifest {
+        Manifest::new("reports", "")
+            .migrations(|| {
                 vec![
-                    autoxide_kernel::job::tenant_table("reports"),
-                    autoxide_kernel::event::tenant_table("reports"),
-                ],
-            ),
-            // Đường người làm vào khách (bước 34).
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "reports"),
-        ]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new("reports.made", "A report was made.")]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("reports.send", self.recorder.clone())]
-    }
-
-    fn schedules(&self) -> Vec<Schedule> {
-        self.schedules.clone()
-    }
-
-    fn subscriptions(&self) -> Vec<Subscription> {
-        vec![Subscription::new("reports.made", self.recorder.clone())]
+                    jobs_migration("m0001_create_jobs", "reports"),
+                    outbox_migration("m0002_create_events", "reports"),
+                    Box::new(CreateMark),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0004_add_event_actor",
+                        "reports",
+                    ),
+                    adopt(
+                        "m0005_tenancy",
+                        vec![
+                            autoxide_kernel::job::tenant_table("reports"),
+                            autoxide_kernel::event::tenant_table("reports"),
+                        ],
+                    ),
+                    // Đường người làm vào khách (bước 34).
+                    autoxide_kernel::event::outbox_access_migration(
+                        "k0001_event_access",
+                        "reports",
+                    ),
+                ]
+            })
+            .events([EventInfo::new("reports.made", "A report was made.")])
+            .schedules(self.schedules.clone())
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.outbox.lock().unwrap() = Some(context.outbox()?);
+        context.job(JobRegistration::new("reports.send", self.recorder.clone()))?;
+        context.subscribe(Subscription::new("reports.made", self.recorder.clone()))?;
         Ok(())
     }
 }

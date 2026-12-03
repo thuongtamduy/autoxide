@@ -4,6 +4,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
@@ -17,7 +18,6 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
     tenant_table,
 };
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
@@ -52,33 +52,35 @@ impl JobHandler for Nothing {
 struct Reports(Arc<Mutex<Option<Outbox>>>);
 
 impl Module for Reports {
-    fn name(&self) -> &'static str {
-        "reports"
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            jobs_migration("m0001_create_jobs", "reports"),
-            outbox_migration("m0002_create_events", "reports"),
-            autoxide_kernel::event::outbox_actor_migration("m0003_add_event_actor", "reports"),
-            adopt(
-                "m0004_tenancy",
-                vec![tenant_table("reports"), autoxide_kernel::event::tenant_table("reports")],
-            ),
-            autoxide_kernel::event::outbox_access_migration("k0001_event_access", "reports"),
-        ]
-    }
-
-    fn jobs(&self) -> Vec<JobRegistration> {
-        vec![JobRegistration::new("reports.send", Arc::new(Nothing))]
-    }
-
-    fn events(&self) -> Vec<EventInfo> {
-        vec![EventInfo::new("reports.sent", "A report was sent.")]
+    fn manifest(&self) -> Manifest {
+        Manifest::new("reports", "")
+            .migrations(|| {
+                vec![
+                    jobs_migration("m0001_create_jobs", "reports"),
+                    outbox_migration("m0002_create_events", "reports"),
+                    autoxide_kernel::event::outbox_actor_migration(
+                        "m0003_add_event_actor",
+                        "reports",
+                    ),
+                    adopt(
+                        "m0004_tenancy",
+                        vec![
+                            tenant_table("reports"),
+                            autoxide_kernel::event::tenant_table("reports"),
+                        ],
+                    ),
+                    autoxide_kernel::event::outbox_access_migration(
+                        "k0001_event_access",
+                        "reports",
+                    ),
+                ]
+            })
+            .events([EventInfo::new("reports.sent", "A report was sent.")])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         *self.0.lock().unwrap() = Some(context.outbox()?);
+        context.job(JobRegistration::new("reports.send", Arc::new(Nothing)))?;
         Ok(())
     }
 }
