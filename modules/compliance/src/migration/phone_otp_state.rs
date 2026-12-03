@@ -10,61 +10,74 @@
 //!   khoá gần nhất, đếm như một lần đúng cho giới hạn mã sai mỗi ngày).
 
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{Plan, Table};
 
 pub(super) struct PhoneOtpState;
 
 const KNOWN: &str = "compliance_phone_known_clients";
 const FAILURES: &str = "compliance_phone_failures";
 
-impl autoxide_kernel::migration::Migration for PhoneOtpState {
-    fn name(&self) -> &'static str {
+impl MigrationName for PhoneOtpState {
+    fn name(&self) -> &str {
         "m0023_phone_otp_state"
     }
+}
 
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            Table::new(KNOWN)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("phone_key", 64))
-                .column(schema::string_len("requester_block", 32))
-                .column(schema::timestamp_with_time_zone("last_success_at")),
-        );
+#[autoxide_kernel::async_trait]
+impl MigrationTrait for PhoneOtpState {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .create_table(
+                Table::create()
+                    .table(KNOWN)
+                    .col(schema::pk_uuid("id"))
+                    .col(schema::uuid("tenant_id"))
+                    .col(schema::string_len("phone_key", 64))
+                    .col(schema::string_len("requester_block", 32))
+                    .col(schema::timestamp_with_time_zone("last_success_at"))
+                    .to_owned(),
+            )
+            .await?;
         super::index(
-            plan,
+            manager,
             KNOWN,
             "compliance_phone_known_clients_unique",
             &["tenant_id", "phone_key", "requester_block"],
             true,
-        );
+        )
+        .await?;
         super::index(
-            plan,
+            manager,
             KNOWN,
             "compliance_phone_known_clients_sweep_idx",
             &["last_success_at"],
             false,
-        );
-        plan.create_table(
-            Table::new(FAILURES)
-                .column(schema::pk_uuid("id"))
-                .column(schema::uuid("tenant_id"))
-                .column(schema::string_len("phone_key", 64))
-                .column(schema::integer("failures"))
-                .column(schema::timestamp_with_time_zone("updated_at"))
-                .column(schema::timestamp_with_time_zone_null("unlocked_at")),
-        );
+        )
+        .await?;
+        manager
+            .create_table(
+                Table::create()
+                    .table(FAILURES)
+                    .col(schema::pk_uuid("id"))
+                    .col(schema::uuid("tenant_id"))
+                    .col(schema::string_len("phone_key", 64))
+                    .col(schema::integer("failures"))
+                    .col(schema::timestamp_with_time_zone("updated_at"))
+                    .col(schema::timestamp_with_time_zone_null("unlocked_at"))
+                    .to_owned(),
+            )
+            .await?;
         super::index(
-            plan,
+            manager,
             FAILURES,
             "compliance_phone_failures_unique",
             &["tenant_id", "phone_key"],
             true,
-        );
+        )
+        .await
     }
 
-    fn down(&self, plan: &mut Plan) {
-        plan.drop_table(FAILURES);
-        plan.drop_table(KNOWN);
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.drop_table(Table::drop().table(FAILURES).to_owned()).await?;
+        manager.drop_table(Table::drop().table(KNOWN).to_owned()).await
     }
 }
