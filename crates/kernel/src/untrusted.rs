@@ -134,10 +134,24 @@ pub(crate) fn mark(schema: &mut Value) {
 /// Marks a successful MCP tool result (`structuredContent` present, not `isError`) whose output schema has
 /// free-text strings at `paths`: `_meta` `autoxide/untrusted` for programs and a note for the model.
 pub(crate) fn annotate(result: &mut Map<String, Value>, paths: &[String]) {
-    if paths.is_empty()
-        || result.get("isError") == Some(&Value::Bool(true))
+    if result.get("isError") == Some(&Value::Bool(true))
         || !result.contains_key("structuredContent")
     {
+        return;
+    }
+    mark_result(result, paths);
+}
+
+/// Marks a failed MCP result (`isError`) whose error body — the JSON text in `content` — holds free-text strings
+/// at `paths` (JSON Pointers into that body, e.g. `/state/data/note`): the same `_meta` and note. For a background
+/// work that ended without its result, whose last state and error text are shown in the error.
+pub(crate) fn annotate_error(result: &mut Map<String, Value>, paths: &[String]) {
+    mark_result(result, paths);
+}
+
+/// `_meta` `autoxide/untrusted` and the note for the model, when `paths` is not empty.
+fn mark_result(result: &mut Map<String, Value>, paths: &[String]) {
+    if paths.is_empty() {
         return;
     }
     if let Value::Object(meta) = result.entry("_meta").or_insert_with(|| Value::Object(Map::new()))

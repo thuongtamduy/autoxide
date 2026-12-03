@@ -21,6 +21,10 @@ Luật cố ý rộng: chuỗi do chính máy chủ viết có thể cũng bị 
 
   Đặc tả MCP (`2026-07-28`) chưa có trường chuẩn cho nội dung chưa tin cậy; `_meta` là chỗ đặc tả dành cho phần mở
   rộng, và key có thể đổi sang trường chuẩn khi đặc tả thêm.
+- **Task MCP.** Task chạy nền đã xong (`tasks/get`, trạng thái `completed`) mang cùng dấu trong `result` như kết quả
+  `tools/call` của chính tool trạng thái. Task có việc hỏng trả `result` lỗi; dấu trỏ vào thân lỗi (chuỗi JSON):
+  `/message`, nơi trích lỗi của việc, và trạng thái cuối của việc ở `/state/…`. Khi `statusMessage` trích lỗi gần
+  nhất của việc, chính task mang `_meta["autoxide/untrusted"]` = `{"paths": ["/statusMessage"]}`.
 - **REST / OpenAPI.** Mỗi thuộc tính chuỗi tự do trong `docs/openapi.json` (và `/api/v1/openapi.json`) mang
   `x-autoxide-untrusted: true`. Agent dựng tool từ tài liệu OpenAPI có thể mang dấu này vào prompt.
 - **Prompt MCP.** Đối số được đặt trong khối `<tên>…</tên>`, `<` và `>` bị thay, nên giá trị không tự đóng khối được.
