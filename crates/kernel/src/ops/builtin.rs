@@ -201,174 +201,96 @@ impl KernelModule {
 }
 
 impl Module for KernelModule {
-    fn navigation(&self) -> crate::module::navigation::Navigation {
-        use crate::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
-        use crate::tenancy::{PLACEMENTS_READ, TENANTS_READ};
-        Navigation::default()
-            .group(NavGroup::new("home", "Home", "home", 10))
-            .group(NavGroup::new("settings", "Settings", "gear", 110))
-            .group(NavGroup::new("platform", "Platform", "server", 200).platform())
-            .item(
-                NavItem::new("home.dashboard", "home", "Overview", 10)
-                    .mobile(MobilePlacement::Primary, 10),
-            )
-            .item(
-                NavItem::new("home.work", "home", "Work and activity", 20)
-                    .counter("work")
-                    .mobile(MobilePlacement::Primary, 20),
-            )
-            .item(NavItem::new("settings.general", "settings", "General", 10).permissions(&[
-                crate::ops::module_catalog::MODULES_READ,
-                crate::tenancy::SETTINGS_MANAGE,
-            ]))
-            .item(
-                NavItem::new("platform.tenants", "platform", "Tenants", 10)
-                    .permissions(&[TENANTS_READ]),
-            )
-            .item(
-                NavItem::new("platform.fleet", "platform", "Databases", 40)
-                    .permissions(&[PLACEMENTS_READ])
-                    .mobile(MobilePlacement::Hidden, 40),
-            )
-            .item(
-                NavItem::new("platform.health", "platform", "Health", 50)
-                    .permissions(&[TENANTS_READ]),
-            )
-    }
-
-    fn name(&self) -> &'static str {
-        NAME
-    }
-
-    fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
-        vec![
-            Box::new(CreateSecrets),
-            Box::new(user_flags::CreateUserFlags),
-            // Bảng mặt điều khiển của phần đa khách, gieo khách mặc định (bước 33).
-            Box::new(crate::tenancy::schema::CreateTenancy),
-            user_flags::adopt_tenancy(),
-            // Cấu hình theo khách và bảng event của kernel (`kernel.setting_changed`).
-            Box::new(crate::tenancy::settings::CreateTenantSettings),
-            crate::event::outbox_migration("m0006_create_events", NAME),
-            crate::event::outbox_actor_migration("m0007_add_event_actor", NAME),
-            crate::tenancy::migration::adopt(
-                "m0008_tenancy_events",
-                vec![crate::event::tenant_table(NAME)],
-            ),
-            // Hàng đợi job của kernel (`kernel.verify_domains`), theo khách từ đầu.
-            crate::job::jobs_migration("m0009_create_jobs", NAME),
-            crate::tenancy::migration::adopt(
-                "m0010_tenancy_jobs",
-                vec![crate::job::tenant_table(NAME)],
-            ),
-            // Lượt dời khách giữa các placement (mặt điều khiển).
-            Box::new(crate::tenancy::moves::CreateTenantMoves),
-            // Số lần kiểm lại hằng ngày liên tiếp không thấy bản ghi TXT của tên miền đã xác minh.
-            Box::new(crate::tenancy::domains::AddCheckFailures),
-            // Khách chỉ đọc, tách khỏi tạm khoá (đối chiếu thiết kế 2, A-3.11).
-            Box::new(crate::tenancy::admin::AddReadOnly),
-            // Cấu trúc cây tổ chức trong mỗi khách (bước 34): nút và bảng tổ tiên – con cháu.
-            Box::new(crate::tenancy::org_tree::CreateOrgTree),
-            // Đường người làm vào khách (bước 34).
-            crate::event::outbox_access_migration("k0001_event_access", NAME),
-            // Xuất toàn bộ dữ liệu một khách (bước 35).
-            Box::new(crate::tenancy::exports::CreateTenantExports),
-            // Dãy số tuần tự không nhảy số (bước 36): cấp khách hàng, có ở mọi database dữ liệu.
-            Box::new(crate::numbering::CreateSequences),
-            // Lượt migrate placement bằng API (mặt điều khiển).
-            Box::new(crate::tenancy::migration_runs::CreateMigrationRuns),
-            // Job người dùng theo dõi được (bước 51 P15): cấp khách hàng, mọi database dữ liệu.
-            Box::new(crate::job::runs::CreateJobRuns),
-            // View đã lưu của danh sách (bước 51 P7): cấp khách hàng, mọi database dữ liệu.
-            Box::new(crate::ops::views::CreateSavedViews),
-            // File của job (bản xuất danh sách, bước 51 P16).
-            Box::new(crate::job::runs::AddJobFiles),
-            // Nơi lưu dữ liệu theo khách (bước 37): nước của placement, yêu cầu của khách.
-            Box::new(crate::tenancy::residency::AddDataResidency),
-            // Hoãn / giao việc của hộp việc (bước 51 P10).
-            Box::new(crate::ops::work_states::CreateWorkStates),
-            // Ghi chú trên mọi bản ghi (bước 51 P13).
-            Box::new(crate::ops::records::CreateRecordNotes),
-            // Yêu cầu duyệt lệnh của agent (bước 51 P12).
-            Box::new(crate::ops::approvals::CreateApprovalRequests),
-            // Danh sách lý do theo khách (bước 51 P18).
-            Box::new(crate::ops::reasons::CreateReasonCodes),
-            // Lần dùng / lỗi cuối của kết nối ra ngoài (bước 51).
-            Box::new(crate::ops::connections::CreateConnectionStatus),
-            // Nhãn nội bộ gắn bản ghi (bước 51 P20).
-            Box::new(crate::ops::tags::CreateTags),
-            // Câu chữ khách đổi (bước 51 P21).
-            Box::new(crate::ops::texts::CreateTextOverrides),
-            // Trường tự định nghĩa (bước 51 P19).
-            Box::new(crate::ops::custom_fields::CreateCustomFields),
-            // Ghim của người dùng (bước 52 mục 4).
-            Box::new(crate::ops::pins::CreatePins),
-            // Nhật ký request theo khách (bước 52 mục 1).
-            Box::new(crate::ops::request_log::CreateRequestLog),
-            // Bảng đếm rate limit theo API key dùng chung mọi máy chủ (bước 40 P6).
-            crate::throttle::throttle_migration("m0032_create_throttle", NAME),
-            crate::tenancy::migration::adopt(
-                "m0033_tenancy_throttle",
-                vec![crate::throttle::tenant_table(NAME)],
-            ),
-            // Chỉ mục tìm kiếm mặc định (bước 40 P7): cấp khách hàng, mọi database dữ liệu.
-            Box::new(crate::search::database::CreateSearchDocs),
-            // Lượt tách / gộp khách (bước 38, mặt điều khiển).
-            Box::new(crate::tenancy::relocate::CreateRelocations),
-            // Sổ các lượt backup theo lịch (bước 39, mặt điều khiển).
-            Box::new(crate::backup::scheduled::CreateBackups),
-            // Khách thử nghiệm (bước 38): cột sandbox của `kernel_tenants`.
-            Box::new(crate::tenancy::sandbox::AddSandbox),
-            // Hộp thư giả của sandbox (bước 38): cấp khách hàng, mọi database dữ liệu.
-            Box::new(crate::tenancy::sandbox::CreateSandboxMessages),
-            // Mỗi lúc một lượt migrate placement: unique `active_key` (rà đồng thời mục 31).
-            Box::new(crate::tenancy::migration_runs::AddMigrationRunActiveKey),
-            // Nhiều khách cùng chờ một tên miền, ai xác minh trước được (P-4).
-            Box::new(crate::tenancy::domains::ShareClaims),
-            // Index cho danh sách "của tôi" có phân trang: ghim, view đã lưu (bước 70 P9).
-            Box::new(crate::ops::list_indexes::AddListIndexes),
-            // Index cho danh sách của kernel có phân trang ở cụm 3: job, trường tự định nghĩa (bước 70 P9).
-            Box::new(crate::ops::list_indexes::AddListIndexesKernel),
-            // Loại lượt và phiên bản đi / đến trên `kernel_migration_runs` (bước 71 G3).
-            Box::new(crate::tenancy::migration_runs::kind::AddMigrationRunKind),
-            // Trạng thái giao event theo từng bên nhận: bên lỗi thử lại riêng (bước 71 G1).
-            Box::new(crate::event::deliveries::CreateEventDeliveries),
-            // Bản sao lưu lần nâng cấp dựa vào: chỗ ghi ở lượt, bản định kỳ được ghim (bước 71 G3).
-            Box::new(crate::tenancy::migration_runs::kind::AddUpgradeRecords),
-            // `traceparent` của bảng job / event của kernel: lần chạy nối vào trace của request (bước 71 G7).
-            crate::telemetry::trace_context_migration(
-                "k0002_trace_context",
-                NAME,
-                &[crate::migration::HelperTable::Events, crate::migration::HelperTable::Jobs],
-            ),
-            // Lượt dời khách mà job đã hết lượt thử lại (bước 71 G4): task MCP báo lỗi thay vì `working` mãi.
-            Box::new(crate::tenancy::moves::AddTenantMoveGaveUp),
-            // Cây khoá cho dữ liệu lưu trữ: khoá của khách, khoá dữ liệu đã bọc (bước 71 G16).
-            Box::new(crate::security::keys::schema::CreateKeyTables),
-            // Chỉ mục "chứa" của tìm kiếm mặc định: FTS5 trigram (SQLite), `pg_trgm` (Postgres) (G16).
-            Box::new(crate::search::database::AddSearchTextIndex),
-            // Phạm vi của agent khi xin duyệt: người duyệt phải với tới ít nhất bằng (G4).
-            Box::new(crate::ops::approvals::AddApprovalRequester),
-        ]
-    }
-
-    fn relocation(&self) -> crate::tenancy::Relocation {
-        crate::tenancy::relocate::kernel_relocation()
-    }
-
-    fn control_plane_tables(&self) -> Vec<&'static str> {
-        // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
-        vec![
-            "kernel_secrets",
-            "kernel_tenants",
-            "kernel_placements",
-            "kernel_tenant_domains",
-            "kernel_tenant_moves",
-            "kernel_tenant_exports",
-            "kernel_migration_runs",
-            "kernel_relocations",
-            "kernel_backups",
-        ]
+    fn manifest(&self) -> crate::module::Manifest {
+        crate::module::Manifest::new(
+            NAME,
+            "The core: tenants and their databases, domains, settings, the module catalog, \
+         navigation, background jobs and the shared tools of every module.",
+        )
+        .migrations(migrations)
+        .relocation(crate::tenancy::relocate::kernel_relocation())
+        .control_plane_tables(
+            // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
+            [
+                "kernel_secrets",
+                "kernel_tenants",
+                "kernel_placements",
+                "kernel_tenant_domains",
+                "kernel_tenant_moves",
+                "kernel_tenant_exports",
+                "kernel_migration_runs",
+                "kernel_relocations",
+                "kernel_backups",
+            ],
+        )
+        .permissions([
+            module_catalog::MODULES_READ,
+            TENANTS_OPERATE,
+            crate::tenancy::SETTINGS_MANAGE,
+            crate::tenancy::TENANTS_READ,
+            crate::tenancy::TENANTS_MANAGE,
+            crate::tenancy::PLACEMENTS_READ,
+            crate::tenancy::DOMAINS_MANAGE,
+            crate::tenancy::TENANTS_MOVE,
+            crate::tenancy::TENANTS_RELOCATE,
+            crate::tenancy::RELOCATIONS_REQUEST,
+            crate::tenancy::SANDBOXES_READ,
+            crate::tenancy::SANDBOXES_MANAGE,
+            crate::tenancy::DATA_EXPORT,
+            crate::tenancy::TENANTS_DELETE,
+            crate::job::runs::JOBS_READ,
+            crate::ops::views::VIEWS_SHARE,
+            crate::ops::reasons::REASONS_MANAGE,
+            crate::ops::tags::TAGS_MANAGE,
+            crate::ops::texts::TEXTS_MANAGE,
+            crate::ops::custom_fields::CUSTOM_FIELDS_MANAGE,
+            crate::job::runs::JOBS_MANAGE,
+            crate::ops::request_log::DEVTOOLS_READ,
+            crate::ops::request_log::DEVTOOLS_MANAGE,
+            crate::job::backlog_api::OPS_READ,
+        ])
+        .events([
+            crate::tenancy::settings::SETTING_CHANGED,
+            crate::job::runs::JOB_RETRIED,
+            crate::job::runs::JOB_FINISHED,
+            crate::ops::records::RECORD_NOTE_ADDED,
+            crate::ops::approvals::APPROVAL_DECIDED,
+            crate::ops::tags::RECORD_TAGS_CHANGED,
+            crate::tenancy::admin::TENANT_CREATED,
+            crate::tenancy::admin::TENANT_UPDATED,
+            crate::tenancy::domains::DOMAIN_ADDED,
+            crate::tenancy::domains::DOMAIN_VERIFIED,
+            crate::tenancy::domains::DOMAIN_REVOKED,
+            crate::tenancy::domains::DOMAIN_FAILED,
+            crate::tenancy::domains::DOMAIN_UPDATED,
+            crate::tenancy::moves::TENANT_MOVED,
+            crate::tenancy::relocate::RELOCATION_STARTED,
+            crate::tenancy::relocate::RELOCATION_FINISHED,
+            crate::tenancy::relocate::RELOCATION_FAILED,
+            crate::tenancy::erasure::TENANT_DELETED,
+            crate::tenancy::sandbox::SANDBOX_CREATED,
+            crate::tenancy::sandbox::SANDBOX_EXTENDED,
+            crate::tenancy::sandbox::SANDBOX_DELETED,
+            crate::tenancy::sandbox::SANDBOX_PROMOTED,
+            crate::tenancy::exports::TENANT_EXPORT_REQUESTED,
+            crate::tenancy::exports::TENANT_EXPORT_ACCESSED,
+            crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
+        ])
+        .limits([
+            crate::entitlement::API_REQUESTS,
+            crate::http::tenant_rate_limit::API_RATE,
+            crate::ops::custom_fields::CUSTOM_FIELDS_LIMIT,
+            crate::tenancy::SANDBOXES_LIMIT,
+        ])
+        .tenant_settings([
+            crate::tenancy::PUBLIC_URL,
+            crate::tenancy::BUSINESS_MODEL,
+            crate::ops::tags::TAGS_RESTRICTED,
+            crate::tenancy::sandbox::WEBHOOK_URLS,
+        ])
+        .navigation(navigation())
+        // Lịch phụ thuộc tên miền riêng và kho file: manifest được đọc lại sau `start`.
+        .schedules(self.schedules())
     }
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
@@ -442,87 +364,206 @@ impl Module for KernelModule {
         Ok(())
     }
 
-    fn permissions(&self) -> Vec<Permission> {
-        vec![
-            module_catalog::MODULES_READ,
-            TENANTS_OPERATE,
-            crate::tenancy::SETTINGS_MANAGE,
-            crate::tenancy::TENANTS_READ,
-            crate::tenancy::TENANTS_MANAGE,
-            crate::tenancy::PLACEMENTS_READ,
-            crate::tenancy::DOMAINS_MANAGE,
-            crate::tenancy::TENANTS_MOVE,
-            crate::tenancy::TENANTS_RELOCATE,
-            crate::tenancy::RELOCATIONS_REQUEST,
-            crate::tenancy::SANDBOXES_READ,
-            crate::tenancy::SANDBOXES_MANAGE,
-            crate::tenancy::DATA_EXPORT,
-            crate::tenancy::TENANTS_DELETE,
-            crate::job::runs::JOBS_READ,
-            crate::ops::views::VIEWS_SHARE,
-            crate::ops::reasons::REASONS_MANAGE,
-            crate::ops::tags::TAGS_MANAGE,
-            crate::ops::texts::TEXTS_MANAGE,
-            crate::ops::custom_fields::CUSTOM_FIELDS_MANAGE,
-            crate::job::runs::JOBS_MANAGE,
-            crate::ops::request_log::DEVTOOLS_READ,
-            crate::ops::request_log::DEVTOOLS_MANAGE,
-            crate::job::backlog_api::OPS_READ,
-        ]
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        self.jobs = Some(context.jobs());
+        self.resources = Some((context.resources(), context.permissions().clone()));
+        self.database = Some(context.database().clone());
+        self.translations = context.translations().clone();
+        self.entitlements = Some(context.entitlements());
+        self.outbox = Some(context.outbox()?);
+        // Stream event SSE (bước 40 P5): một hub mỗi tiến trình; `serve` đóng nó khi tắt.
+        let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.events());
+        self.stream = Some(hub.clone());
+        context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
+        // Chỉ mục tìm kiếm thay được (bước 40 P7): module khai loại tài liệu, bộ máy theo cấu hình.
+        let search = crate::search::SearchIndex::new(&self.search_backend);
+        self.search = Some(search.clone());
+        context.provide::<crate::search::SearchIndex>(Arc::new(search))?;
+        // Yêu cầu duyệt của agent vào hộp việc của người quyết được (bước 51 P12).
+        context.work_source(Arc::new(crate::ops::approvals::ApprovalsWork))?;
+        let flags = Arc::new(UserFlags::new(self.max_flags));
+        context.personal_data(flags.clone())?;
+        self.flags.fill(flags);
+        let key = self.keys.key_for(context.database());
+        // Khoá dữ liệu của mọi khách (bước 71 G16): audit ký chuỗi băm, trường nhạy cảm mã hoá.
+        let data_keys = crate::security::keys::DataKeys::new(key.clone(), self.key_store.clone());
+        self.data_keys = Some(data_keys.clone());
+        context.provide::<crate::security::keys::DataKeys>(Arc::new(data_keys.clone()))?;
+        // Sổ database mở URL placement đã mã hoá bằng khoá gốc này.
+        context.tenancy().use_secret_key(key.clone());
+        let settings = Arc::new(crate::tenancy::settings::SettingsService::new(
+            self.tenant_settings.clone(),
+            key.clone(),
+            context.outbox()?,
+            std::time::Duration::from_secs(context.tenancy().config().cache_seconds),
+        ));
+        self.registry = Some(context.tenancy().clone());
+        self.settings = Some(settings.clone());
+        let accounts = crate::provider::ProviderAccounts::new(
+            settings.clone(),
+            context.tenancy().clone(),
+            key.clone(),
+            self.public_url.clone(),
+        );
+        self.accounts = Some(accounts.clone());
+        context.provide::<crate::provider::ProviderAccounts>(Arc::new(accounts))?;
+        let admin = Arc::new(
+            crate::tenancy::TenantAdmin::new(
+                context.tenancy().clone(),
+                self.seeds.clone(),
+                context.outbox()?,
+            )
+            .with_entitlements(context.entitlements())
+            .with_setup(self.move_setup.clone())
+            .with_data_keys(data_keys),
+        );
+        self.admin = Some(admin.clone());
+        self.sandboxes.start(context, admin.clone())?;
+        context.provide::<crate::tenancy::TenantAdmin>(admin)?;
+        let platform_host =
+            self.public_url.base().ok().and_then(crate::tenancy::domains::host_of_url);
+        let domains = Arc::new(crate::tenancy::TenantDomains::new(
+            context.tenancy().clone(),
+            context.outbox()?,
+            self.dns.clone(),
+            self.orgs.clone(),
+            platform_host.clone(),
+        ));
+        self.domains = Some(domains.clone());
+        // Link riêng của khách trong mail chỉ trỏ được tới host khách sở hữu.
+        let trust = crate::tenancy::settings::LinkTrust::new(
+            Some(context.tenancy().clone()),
+            platform_host,
+        );
+        settings.use_link_trust(trust.clone());
+        let links = crate::tenancy::SiteLinks::new(settings.clone()).with_trust(trust);
+        context.provide::<crate::tenancy::SiteLinks>(Arc::new(links))?;
+        context.provide::<crate::tenancy::TenantDomains>(domains)?;
+        let moves = Arc::new(crate::tenancy::TenantMoves::new(
+            context.tenancy().clone(),
+            self.move_setup.clone(),
+            context.outbox()?,
+            context.jobs(),
+            self.request_timeout,
+            context.translations().clone(),
+        ));
+        self.moves = Some(moves.clone());
+        context.provide::<crate::tenancy::TenantMoves>(moves)?;
+        self.relocations.start(
+            context,
+            self.move_setup.clone(),
+            key.clone(),
+            self.seeds.clone(),
+            self.request_timeout,
+            self.settings.clone(),
+        )?;
+        let exports = Arc::new(crate::tenancy::TenantExports::new(
+            context.tenancy().clone(),
+            self.move_setup.clone(),
+            context.jobs(),
+            context.outbox()?,
+            self.export_days,
+        ));
+        self.exports = Some(exports.clone());
+        context.provide::<crate::tenancy::TenantExports>(exports)?;
+        let backups = Arc::new(crate::backup::scheduled::ScheduledBackups::new(
+            context.tenancy().clone(),
+            self.move_setup.clone(),
+            self.backup_config,
+        ));
+        self.backups = Some(backups.clone());
+        context.provide::<crate::backup::scheduled::ScheduledBackups>(backups)?;
+        let runs = Arc::new(crate::tenancy::migration_runs::MigrationRuns::new(
+            context.tenancy().clone(),
+            self.move_setup.clone(),
+            context.jobs(),
+        ));
+        self.migration_runs = Some(runs.clone());
+        context.provide::<crate::tenancy::PlacementMigrationQueue>(Arc::new(
+            crate::tenancy::PlacementMigrationQueue::new(runs),
+        ))?;
+        // Một hệ cài đặt: cùng dịch vụ, thêm phạm vi theo cây, cache và luật chéo.
+        context.provide::<crate::tenancy::SettingSystem>(Arc::new(
+            crate::tenancy::SettingSystem::new(settings.clone(), context.org_settings()),
+        ))?;
+        context.provide::<dyn crate::tenancy::TenantSettings>(settings)?;
+        context.provide::<SecretKey>(Arc::new(key))?;
+        context.provide::<crate::template::TemplateEngine>(Arc::new(self.templates.clone()))?;
+        context.provide::<PublicUrl>(Arc::new(self.public_url.clone()))?;
+        self.register(context)
     }
+}
 
-    fn events(&self) -> Vec<crate::event::EventInfo> {
-        vec![
-            crate::tenancy::settings::SETTING_CHANGED,
-            crate::job::runs::JOB_RETRIED,
-            crate::job::runs::JOB_FINISHED,
-            crate::ops::records::RECORD_NOTE_ADDED,
-            crate::ops::approvals::APPROVAL_DECIDED,
-            crate::ops::tags::RECORD_TAGS_CHANGED,
-            crate::tenancy::admin::TENANT_CREATED,
-            crate::tenancy::admin::TENANT_UPDATED,
-            crate::tenancy::domains::DOMAIN_ADDED,
-            crate::tenancy::domains::DOMAIN_VERIFIED,
-            crate::tenancy::domains::DOMAIN_REVOKED,
-            crate::tenancy::domains::DOMAIN_FAILED,
-            crate::tenancy::domains::DOMAIN_UPDATED,
-            crate::tenancy::moves::TENANT_MOVED,
-            crate::tenancy::relocate::RELOCATION_STARTED,
-            crate::tenancy::relocate::RELOCATION_FINISHED,
-            crate::tenancy::relocate::RELOCATION_FAILED,
-            crate::tenancy::erasure::TENANT_DELETED,
-            crate::tenancy::sandbox::SANDBOX_CREATED,
-            crate::tenancy::sandbox::SANDBOX_EXTENDED,
-            crate::tenancy::sandbox::SANDBOX_DELETED,
-            crate::tenancy::sandbox::SANDBOX_PROMOTED,
-            crate::tenancy::exports::TENANT_EXPORT_REQUESTED,
-            crate::tenancy::exports::TENANT_EXPORT_ACCESSED,
-            crate::tenancy::exports::TENANT_EXPORT_CANCELLED,
-        ]
-    }
-
-    fn limits(&self) -> Vec<crate::entitlement::Limit> {
-        vec![
-            crate::entitlement::API_REQUESTS,
-            crate::http::tenant_rate_limit::API_RATE,
-            crate::ops::custom_fields::CUSTOM_FIELDS_LIMIT,
-            crate::tenancy::SANDBOXES_LIMIT,
-        ]
-    }
-
-    fn tenant_settings(&self) -> Vec<crate::tenancy::TenantSetting> {
-        vec![
-            crate::tenancy::PUBLIC_URL,
-            crate::tenancy::BUSINESS_MODEL,
-            crate::ops::tags::TAGS_RESTRICTED,
-            crate::tenancy::sandbox::WEBHOOK_URLS,
-        ]
+impl KernelModule {
+    /// Registers on `context` what the kernel module serves (routes, MCP tools, jobs, checks…), at the end of `start`.
+    /// Tenant export (routes, tools, jobs) needs a file storage, known only after every module has started: it is
+    /// added then (`StartContext::when_storage_known`), at the same place in the lists as the other parts.
+    fn register(&self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(crate::http::Routes::from_router(self.routes()))?;
+        let (tools, tools_at) = self.tools();
+        context.tools(tools)?;
+        let (jobs, jobs_at) = self.jobs();
+        for job in jobs {
+            context.job(job)?;
+        }
+        for task in self.tasks() {
+            context.task(task)?;
+        }
+        for check in self.checks() {
+            context.check(check)?;
+        }
+        for resource in self.mcp_resources() {
+            context.mcp_resource(resource)?;
+        }
+        for subscription in self.subscriptions() {
+            context.subscribe(subscription)?;
+        }
+        if let Some(section) = self.client_config()? {
+            context.client_config(section)?;
+        }
+        // Tài liệu của `GET /client-config` ghép phần của mọi module: chỉ đủ sau khi mọi module đã khởi động.
+        let configs = self.client_configs.clone();
+        context.when_storage_known(move |registered| {
+            let routes =
+                crate::http::Routes::from_router(crate::ops::client_config::routes(configs));
+            registered.routes = Some(match registered.routes.take() {
+                Some(earlier) => earlier.merge(routes),
+                None => routes,
+            });
+        });
+        if let (Some(exports), Some(registry)) = (self.exports.clone(), self.registry.clone()) {
+            context.when_storage_known(move |registered| {
+                if registry.shared_storage().is_none() {
+                    return;
+                }
+                let routes = crate::http::Routes::from_router(crate::tenancy::exports::routes(
+                    exports.clone(),
+                ));
+                registered.routes = Some(match registered.routes.take() {
+                    Some(earlier) => earlier.merge(routes),
+                    None => routes,
+                });
+                let tools = crate::tenancy::exports::tools(exports.clone());
+                registered.tools.splice(tools_at..tools_at, tools);
+                let jobs = [
+                    crate::job::JobRegistration::new(
+                        crate::tenancy::exports::EXPORT_TENANT,
+                        Arc::new(crate::tenancy::exports::ExportRunner(exports.clone())),
+                    ),
+                    crate::job::JobRegistration::new(
+                        crate::tenancy::exports::CLEAN_EXPORTS,
+                        Arc::new(crate::tenancy::exports::CleanRunner(exports)),
+                    ),
+                ];
+                registered.jobs.splice(jobs_at..jobs_at, jobs);
+            });
+        }
+        Ok(())
     }
 
     fn routes(&self) -> OpenApiRouter {
         let catalog = self.catalog_state().map_or_else(OpenApiRouter::new, module_catalog::routes);
         let mut routes = catalog
-            .merge(crate::ops::client_config::routes(self.client_configs.clone()))
             .merge(crate::ops::whats_new::routes())
             .merge(crate::ops::alerts::routes(self.alerts.clone()));
         if let Some(state) = self.backlog_state() {
@@ -674,9 +715,6 @@ impl Module for KernelModule {
         if let Some(moves) = &self.moves {
             routes = routes.merge(crate::tenancy::moves::routes(moves.clone()));
         }
-        if let Some(exports) = self.live_exports() {
-            routes = routes.merge(crate::tenancy::exports::routes(exports.clone()));
-        }
         if let Some(runs) = &self.migration_runs {
             routes = routes.merge(crate::tenancy::migration_runs::routes(runs.clone()));
         }
@@ -685,31 +723,7 @@ impl Module for KernelModule {
         routes
     }
 
-    fn client_config(&self) -> Result<Option<crate::module::ClientSection>, Error> {
-        let section = crate::ops::client_config::KernelClientConfig {
-            public_url: self.public_url.base().ok().map(str::to_owned),
-            version: env!("CARGO_PKG_VERSION").to_owned(),
-        };
-        crate::module::ClientSection::new(&section).map(Some)
-    }
-
-    fn subscriptions(&self) -> Vec<crate::event::Subscription> {
-        // Tài khoản bị xoá: xoá cờ của người đó.
-        self.flags.get().map_or_else(Vec::new, |flags| {
-            vec![crate::event::Subscription::new(crate::privacy::USER_DELETED, flags)]
-        })
-    }
-
-    fn description(&self) -> &'static str {
-        "The core: tenants and their databases, domains, settings, the module catalog, \
-         navigation, background jobs and the shared tools of every module."
-    }
-
-    fn mcp_resources(&self) -> Vec<crate::mcp::McpResource> {
-        self.catalog_state().map_or_else(Vec::new, module_catalog::resources)
-    }
-
-    fn tools(&self) -> Vec<crate::mcp::Tool> {
+    fn tools(&self) -> (Vec<crate::mcp::Tool>, usize) {
         let mut tools = self.catalog_state().map_or_else(Vec::new, module_catalog::tools);
         if let Some(state) = self.backlog_state() {
             tools.extend(crate::job::backlog_api::tools(state));
@@ -733,9 +747,8 @@ impl Module for KernelModule {
         if let Some(moves) = &self.moves {
             tools.extend(crate::tenancy::moves::tools(moves.clone()));
         }
-        if let Some(exports) = self.live_exports() {
-            tools.extend(crate::tenancy::exports::tools(exports.clone()));
-        }
+        // Tool xuất dữ liệu của khách chen vào đúng chỗ này khi đã biết kho file (`register`).
+        let exports_at = tools.len();
         if let Some(runs) = &self.migration_runs {
             tools.extend(crate::tenancy::migration_runs::tools(runs.clone()));
         }
@@ -748,10 +761,10 @@ impl Module for KernelModule {
                 permissions: self.resources.as_ref().map(|(_, catalog)| catalog.clone()),
             }));
         }
-        tools
+        (tools, exports_at)
     }
 
-    fn jobs(&self) -> Vec<crate::job::JobRegistration> {
+    fn jobs(&self) -> (Vec<crate::job::JobRegistration>, usize) {
         let mut jobs = Vec::new();
         if let Some(search) = &self.search {
             jobs.push(crate::job::JobRegistration::new(
@@ -789,16 +802,8 @@ impl Module for KernelModule {
                 Arc::new(crate::tenancy::moves::MoveTenantRunner(moves.clone())),
             ));
         }
-        if let Some(exports) = self.live_exports() {
-            jobs.push(crate::job::JobRegistration::new(
-                crate::tenancy::exports::EXPORT_TENANT,
-                Arc::new(crate::tenancy::exports::ExportRunner(exports.clone())),
-            ));
-            jobs.push(crate::job::JobRegistration::new(
-                crate::tenancy::exports::CLEAN_EXPORTS,
-                Arc::new(crate::tenancy::exports::CleanRunner(exports.clone())),
-            ));
-        }
+        // Job xuất dữ liệu của khách chen vào đúng chỗ này khi đã biết kho file (`register`).
+        let exports_at = jobs.len();
         if let Some(runs) = &self.migration_runs {
             jobs.push(crate::job::JobRegistration::new(
                 crate::tenancy::migration_runs::MIGRATE_PLACEMENTS,
@@ -816,7 +821,26 @@ impl Module for KernelModule {
             );
         }
         jobs.extend(self.sandboxes.jobs());
-        jobs
+        (jobs, exports_at)
+    }
+
+    fn client_config(&self) -> Result<Option<crate::module::ClientSection>, Error> {
+        let section = crate::ops::client_config::KernelClientConfig {
+            public_url: self.public_url.base().ok().map(str::to_owned),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+        };
+        crate::module::ClientSection::new(&section).map(Some)
+    }
+
+    fn subscriptions(&self) -> Vec<crate::event::Subscription> {
+        // Tài khoản bị xoá: xoá cờ của người đó.
+        self.flags.get().map_or_else(Vec::new, |flags| {
+            vec![crate::event::Subscription::new(crate::privacy::USER_DELETED, flags)]
+        })
+    }
+
+    fn mcp_resources(&self) -> Vec<crate::mcp::McpResource> {
+        self.catalog_state().map_or_else(Vec::new, module_catalog::resources)
     }
 
     fn checks(&self) -> Vec<crate::doctor::Check> {
@@ -885,134 +909,154 @@ impl Module for KernelModule {
         schedules.extend(self.sandboxes.schedules(multi));
         schedules
     }
+}
 
-    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        self.jobs = Some(context.jobs());
-        self.resources = Some((context.resources(), context.permissions().clone()));
-        self.database = Some(context.database().clone());
-        self.translations = context.translations().clone();
-        self.entitlements = Some(context.entitlements());
-        self.outbox = Some(context.outbox()?);
-        // Stream event SSE (bước 40 P5): một hub mỗi tiến trình; `serve` đóng nó khi tắt.
-        let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.events());
-        self.stream = Some(hub.clone());
-        context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
-        // Chỉ mục tìm kiếm thay được (bước 40 P7): module khai loại tài liệu, bộ máy theo cấu hình.
-        let search = crate::search::SearchIndex::new(&self.search_backend);
-        self.search = Some(search.clone());
-        context.provide::<crate::search::SearchIndex>(Arc::new(search))?;
-        // Yêu cầu duyệt của agent vào hộp việc của người quyết được (bước 51 P12).
-        context.work_source(Arc::new(crate::ops::approvals::ApprovalsWork))?;
-        let flags = Arc::new(UserFlags::new(self.max_flags));
-        context.personal_data(flags.clone())?;
-        self.flags.fill(flags);
-        let key = self.keys.key_for(context.database());
-        // Khoá dữ liệu của mọi khách (bước 71 G16): audit ký chuỗi băm, trường nhạy cảm mã hoá.
-        let data_keys = crate::security::keys::DataKeys::new(key.clone(), self.key_store.clone());
-        self.data_keys = Some(data_keys.clone());
-        context.provide::<crate::security::keys::DataKeys>(Arc::new(data_keys.clone()))?;
-        // Sổ database mở URL placement đã mã hoá bằng khoá gốc này.
-        context.tenancy().use_secret_key(key.clone());
-        let settings = Arc::new(crate::tenancy::settings::SettingsService::new(
-            self.tenant_settings.clone(),
-            key.clone(),
-            context.outbox()?,
-            std::time::Duration::from_secs(context.tenancy().config().cache_seconds),
-        ));
-        self.registry = Some(context.tenancy().clone());
-        self.settings = Some(settings.clone());
-        let accounts = crate::provider::ProviderAccounts::new(
-            settings.clone(),
-            context.tenancy().clone(),
-            key.clone(),
-            self.public_url.clone(),
-        );
-        self.accounts = Some(accounts.clone());
-        context.provide::<crate::provider::ProviderAccounts>(Arc::new(accounts))?;
-        let admin = Arc::new(
-            crate::tenancy::TenantAdmin::new(
-                context.tenancy().clone(),
-                self.seeds.clone(),
-                context.outbox()?,
-            )
-            .with_entitlements(context.entitlements())
-            .with_setup(self.move_setup.clone())
-            .with_data_keys(data_keys),
-        );
-        self.admin = Some(admin.clone());
-        self.sandboxes.start(context, admin.clone())?;
-        context.provide::<crate::tenancy::TenantAdmin>(admin)?;
-        let platform_host =
-            self.public_url.base().ok().and_then(crate::tenancy::domains::host_of_url);
-        let domains = Arc::new(crate::tenancy::TenantDomains::new(
-            context.tenancy().clone(),
-            context.outbox()?,
-            self.dns.clone(),
-            self.orgs.clone(),
-            platform_host.clone(),
-        ));
-        self.domains = Some(domains.clone());
-        // Link riêng của khách trong mail chỉ trỏ được tới host khách sở hữu.
-        let trust = crate::tenancy::settings::LinkTrust::new(
-            Some(context.tenancy().clone()),
-            platform_host,
-        );
-        settings.use_link_trust(trust.clone());
-        let links = crate::tenancy::SiteLinks::new(settings.clone()).with_trust(trust);
-        context.provide::<crate::tenancy::SiteLinks>(Arc::new(links))?;
-        context.provide::<crate::tenancy::TenantDomains>(domains)?;
-        let moves = Arc::new(crate::tenancy::TenantMoves::new(
-            context.tenancy().clone(),
-            self.move_setup.clone(),
-            context.outbox()?,
-            context.jobs(),
-            self.request_timeout,
-            context.translations().clone(),
-        ));
-        self.moves = Some(moves.clone());
-        context.provide::<crate::tenancy::TenantMoves>(moves)?;
-        self.relocations.start(
-            context,
-            self.move_setup.clone(),
-            key.clone(),
-            self.seeds.clone(),
-            self.request_timeout,
-            self.settings.clone(),
-        )?;
-        let exports = Arc::new(crate::tenancy::TenantExports::new(
-            context.tenancy().clone(),
-            self.move_setup.clone(),
-            context.jobs(),
-            context.outbox()?,
-            self.export_days,
-        ));
-        self.exports = Some(exports.clone());
-        context.provide::<crate::tenancy::TenantExports>(exports)?;
-        let backups = Arc::new(crate::backup::scheduled::ScheduledBackups::new(
-            context.tenancy().clone(),
-            self.move_setup.clone(),
-            self.backup_config,
-        ));
-        self.backups = Some(backups.clone());
-        context.provide::<crate::backup::scheduled::ScheduledBackups>(backups)?;
-        let runs = Arc::new(crate::tenancy::migration_runs::MigrationRuns::new(
-            context.tenancy().clone(),
-            self.move_setup.clone(),
-            context.jobs(),
-        ));
-        self.migration_runs = Some(runs.clone());
-        context.provide::<crate::tenancy::PlacementMigrationQueue>(Arc::new(
-            crate::tenancy::PlacementMigrationQueue::new(runs),
-        ))?;
-        // Một hệ cài đặt: cùng dịch vụ, thêm phạm vi theo cây, cache và luật chéo.
-        context.provide::<crate::tenancy::SettingSystem>(Arc::new(
-            crate::tenancy::SettingSystem::new(settings.clone(), context.org_settings()),
-        ))?;
-        context.provide::<dyn crate::tenancy::TenantSettings>(settings)?;
-        context.provide::<SecretKey>(Arc::new(key))?;
-        context.provide::<crate::template::TemplateEngine>(Arc::new(self.templates.clone()))?;
-        context.provide::<PublicUrl>(Arc::new(self.public_url.clone()))
-    }
+/// The menu of the kernel module (step 51 P1).
+fn navigation() -> crate::module::navigation::Navigation {
+    use crate::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
+    use crate::tenancy::{PLACEMENTS_READ, TENANTS_READ};
+    Navigation::default()
+        .group(NavGroup::new("home", "Home", "home", 10))
+        .group(NavGroup::new("settings", "Settings", "gear", 110))
+        .group(NavGroup::new("platform", "Platform", "server", 200).platform())
+        .item(
+            NavItem::new("home.dashboard", "home", "Overview", 10)
+                .mobile(MobilePlacement::Primary, 10),
+        )
+        .item(
+            NavItem::new("home.work", "home", "Work and activity", 20)
+                .counter("work")
+                .mobile(MobilePlacement::Primary, 20),
+        )
+        .item(NavItem::new("settings.general", "settings", "General", 10).permissions(&[
+            crate::ops::module_catalog::MODULES_READ,
+            crate::tenancy::SETTINGS_MANAGE,
+        ]))
+        .item(
+            NavItem::new("platform.tenants", "platform", "Tenants", 10)
+                .permissions(&[TENANTS_READ]),
+        )
+        .item(
+            NavItem::new("platform.fleet", "platform", "Databases", 40)
+                .permissions(&[PLACEMENTS_READ])
+                .mobile(MobilePlacement::Hidden, 40),
+        )
+        .item(
+            NavItem::new("platform.health", "platform", "Health", 50).permissions(&[TENANTS_READ]),
+        )
+}
+
+/// The kernel module's migrations, in order.
+fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+    vec![
+        Box::new(CreateSecrets),
+        Box::new(user_flags::CreateUserFlags),
+        // Bảng mặt điều khiển của phần đa khách, gieo khách mặc định (bước 33).
+        Box::new(crate::tenancy::schema::CreateTenancy),
+        user_flags::adopt_tenancy(),
+        // Cấu hình theo khách và bảng event của kernel (`kernel.setting_changed`).
+        Box::new(crate::tenancy::settings::CreateTenantSettings),
+        crate::event::outbox_migration("m0006_create_events", NAME),
+        crate::event::outbox_actor_migration("m0007_add_event_actor", NAME),
+        crate::tenancy::migration::adopt(
+            "m0008_tenancy_events",
+            vec![crate::event::tenant_table(NAME)],
+        ),
+        // Hàng đợi job của kernel (`kernel.verify_domains`), theo khách từ đầu.
+        crate::job::jobs_migration("m0009_create_jobs", NAME),
+        crate::tenancy::migration::adopt(
+            "m0010_tenancy_jobs",
+            vec![crate::job::tenant_table(NAME)],
+        ),
+        // Lượt dời khách giữa các placement (mặt điều khiển).
+        Box::new(crate::tenancy::moves::CreateTenantMoves),
+        // Số lần kiểm lại hằng ngày liên tiếp không thấy bản ghi TXT của tên miền đã xác minh.
+        Box::new(crate::tenancy::domains::AddCheckFailures),
+        // Khách chỉ đọc, tách khỏi tạm khoá (đối chiếu thiết kế 2, A-3.11).
+        Box::new(crate::tenancy::admin::AddReadOnly),
+        // Cấu trúc cây tổ chức trong mỗi khách (bước 34): nút và bảng tổ tiên – con cháu.
+        Box::new(crate::tenancy::org_tree::CreateOrgTree),
+        // Đường người làm vào khách (bước 34).
+        crate::event::outbox_access_migration("k0001_event_access", NAME),
+        // Xuất toàn bộ dữ liệu một khách (bước 35).
+        Box::new(crate::tenancy::exports::CreateTenantExports),
+        // Dãy số tuần tự không nhảy số (bước 36): cấp khách hàng, có ở mọi database dữ liệu.
+        Box::new(crate::numbering::CreateSequences),
+        // Lượt migrate placement bằng API (mặt điều khiển).
+        Box::new(crate::tenancy::migration_runs::CreateMigrationRuns),
+        // Job người dùng theo dõi được (bước 51 P15): cấp khách hàng, mọi database dữ liệu.
+        Box::new(crate::job::runs::CreateJobRuns),
+        // View đã lưu của danh sách (bước 51 P7): cấp khách hàng, mọi database dữ liệu.
+        Box::new(crate::ops::views::CreateSavedViews),
+        // File của job (bản xuất danh sách, bước 51 P16).
+        Box::new(crate::job::runs::AddJobFiles),
+        // Nơi lưu dữ liệu theo khách (bước 37): nước của placement, yêu cầu của khách.
+        Box::new(crate::tenancy::residency::AddDataResidency),
+        // Hoãn / giao việc của hộp việc (bước 51 P10).
+        Box::new(crate::ops::work_states::CreateWorkStates),
+        // Ghi chú trên mọi bản ghi (bước 51 P13).
+        Box::new(crate::ops::records::CreateRecordNotes),
+        // Yêu cầu duyệt lệnh của agent (bước 51 P12).
+        Box::new(crate::ops::approvals::CreateApprovalRequests),
+        // Danh sách lý do theo khách (bước 51 P18).
+        Box::new(crate::ops::reasons::CreateReasonCodes),
+        // Lần dùng / lỗi cuối của kết nối ra ngoài (bước 51).
+        Box::new(crate::ops::connections::CreateConnectionStatus),
+        // Nhãn nội bộ gắn bản ghi (bước 51 P20).
+        Box::new(crate::ops::tags::CreateTags),
+        // Câu chữ khách đổi (bước 51 P21).
+        Box::new(crate::ops::texts::CreateTextOverrides),
+        // Trường tự định nghĩa (bước 51 P19).
+        Box::new(crate::ops::custom_fields::CreateCustomFields),
+        // Ghim của người dùng (bước 52 mục 4).
+        Box::new(crate::ops::pins::CreatePins),
+        // Nhật ký request theo khách (bước 52 mục 1).
+        Box::new(crate::ops::request_log::CreateRequestLog),
+        // Bảng đếm rate limit theo API key dùng chung mọi máy chủ (bước 40 P6).
+        crate::throttle::throttle_migration("m0032_create_throttle", NAME),
+        crate::tenancy::migration::adopt(
+            "m0033_tenancy_throttle",
+            vec![crate::throttle::tenant_table(NAME)],
+        ),
+        // Chỉ mục tìm kiếm mặc định (bước 40 P7): cấp khách hàng, mọi database dữ liệu.
+        Box::new(crate::search::database::CreateSearchDocs),
+        // Lượt tách / gộp khách (bước 38, mặt điều khiển).
+        Box::new(crate::tenancy::relocate::CreateRelocations),
+        // Sổ các lượt backup theo lịch (bước 39, mặt điều khiển).
+        Box::new(crate::backup::scheduled::CreateBackups),
+        // Khách thử nghiệm (bước 38): cột sandbox của `kernel_tenants`.
+        Box::new(crate::tenancy::sandbox::AddSandbox),
+        // Hộp thư giả của sandbox (bước 38): cấp khách hàng, mọi database dữ liệu.
+        Box::new(crate::tenancy::sandbox::CreateSandboxMessages),
+        // Mỗi lúc một lượt migrate placement: unique `active_key` (rà đồng thời mục 31).
+        Box::new(crate::tenancy::migration_runs::AddMigrationRunActiveKey),
+        // Nhiều khách cùng chờ một tên miền, ai xác minh trước được (P-4).
+        Box::new(crate::tenancy::domains::ShareClaims),
+        // Index cho danh sách "của tôi" có phân trang: ghim, view đã lưu (bước 70 P9).
+        Box::new(crate::ops::list_indexes::AddListIndexes),
+        // Index cho danh sách của kernel có phân trang ở cụm 3: job, trường tự định nghĩa (bước 70 P9).
+        Box::new(crate::ops::list_indexes::AddListIndexesKernel),
+        // Loại lượt và phiên bản đi / đến trên `kernel_migration_runs` (bước 71 G3).
+        Box::new(crate::tenancy::migration_runs::kind::AddMigrationRunKind),
+        // Trạng thái giao event theo từng bên nhận: bên lỗi thử lại riêng (bước 71 G1).
+        Box::new(crate::event::deliveries::CreateEventDeliveries),
+        // Bản sao lưu lần nâng cấp dựa vào: chỗ ghi ở lượt, bản định kỳ được ghim (bước 71 G3).
+        Box::new(crate::tenancy::migration_runs::kind::AddUpgradeRecords),
+        // `traceparent` của bảng job / event của kernel: lần chạy nối vào trace của request (bước 71 G7).
+        crate::telemetry::trace_context_migration(
+            "k0002_trace_context",
+            NAME,
+            &[crate::migration::HelperTable::Events, crate::migration::HelperTable::Jobs],
+        ),
+        // Lượt dời khách mà job đã hết lượt thử lại (bước 71 G4): task MCP báo lỗi thay vì `working` mãi.
+        Box::new(crate::tenancy::moves::AddTenantMoveGaveUp),
+        // Cây khoá cho dữ liệu lưu trữ: khoá của khách, khoá dữ liệu đã bọc (bước 71 G16).
+        Box::new(crate::security::keys::schema::CreateKeyTables),
+        // Chỉ mục "chứa" của tìm kiếm mặc định: FTS5 trigram (SQLite), `pg_trgm` (Postgres) (G16).
+        Box::new(crate::search::database::AddSearchTextIndex),
+        // Phạm vi của agent khi xin duyệt: người duyệt phải với tới ít nhất bằng (G4).
+        Box::new(crate::ops::approvals::AddApprovalRequester),
+    ]
 }
 
 /// Staff of the platform tenant enter another tenant with the `Autoxide-Tenant` header (step 33). Permissions

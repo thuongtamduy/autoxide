@@ -27,6 +27,9 @@ pub(crate) struct Registered {
     pub(crate) legacy: Legacy,
 }
 
+/// A registration step that runs once the file storage is known, after every module has started.
+pub(crate) type Later = Box<dyn FnOnce(&mut Registered) + Send + Sync>;
+
 /// The old start-time answers that have no place in [`Registered`] (gone with the old functions).
 #[derive(Clone, Default)]
 pub(crate) struct Legacy {
@@ -143,6 +146,16 @@ impl StartContext<'_> {
         Ok(())
     }
 
+    /// Runs `step` on what this module registered once every module has started and the file storage is known (the
+    /// files module publishes it at its own start), with the client configuration of every module collected: for
+    /// the kernel's own routes, tools and jobs that depend on those.
+    pub(crate) fn when_storage_known(
+        &mut self,
+        step: impl FnOnce(&mut Registered) + Send + Sync + 'static,
+    ) {
+        self.later.push(Box::new(step));
+    }
+
     /// A handle of the kernel for this module: `context.kernel::<Outbox>()?`, `context.kernel::<SyncLog>()?`,
     /// `context.kernel::<EntitlementsHandle>()?`… (the types that implement [`KernelHandle`]).
     pub fn kernel<H: KernelHandle>(&self) -> Result<H, Error> {
@@ -207,12 +220,13 @@ pub(crate) struct Loaded {
     name: &'static str,
     module: Box<dyn Module>,
     registered: Registered,
+    later: Vec<Later>,
 }
 
 impl Loaded {
     pub(crate) fn new(module: Box<dyn Module>) -> Self {
         let name = manifest_of(module.as_ref()).name;
-        Loaded { name, module, registered: Registered::default() }
+        Loaded { name, module, registered: Registered::default(), later: Vec::new() }
     }
 
     /// The module name (from the manifest, read once: it never changes).
@@ -268,7 +282,11 @@ impl Loaded {
 
     /// Keeps what the module registered in its `start`. A module with a manifest that still implements old
     /// start-time functions is an error.
-    pub(crate) fn started(&mut self, registered: Registered) -> Result<(), String> {
+    pub(crate) fn started(
+        &mut self,
+        registered: Registered,
+        later: Vec<Later>,
+    ) -> Result<(), String> {
         if !self.module.manifest().declared {
             return Ok(());
         }
@@ -279,7 +297,15 @@ impl Loaded {
             return Err(mixed_message(self.name, &old));
         }
         self.registered = registered;
+        self.later = later;
         Ok(())
+    }
+
+    /// Runs the registration steps that waited for the file storage (see `StartContext::when_storage_known`).
+    pub(crate) fn run_later(&mut self) {
+        for step in std::mem::take(&mut self.later) {
+            step(&mut self.registered);
+        }
     }
 }
 

@@ -573,17 +573,11 @@ mod tests {
     }
 
     impl Module for Fake {
-        fn name(&self) -> &'static str {
-            self.name
-        }
-        fn stability(&self) -> Stability {
-            self.stability
-        }
-        fn essential(&self) -> bool {
-            self.essential
-        }
-        fn depends_on(&self) -> Vec<&'static str> {
-            self.depends_on.clone()
+        fn manifest(&self) -> crate::module::Manifest {
+            let manifest = crate::module::Manifest::new(self.name, "")
+                .stability(self.stability)
+                .depends_on(self.depends_on.clone());
+            if self.essential { manifest.essential() } else { manifest }
         }
     }
 
