@@ -30,7 +30,7 @@
 //!   `crates/app/migration-releases.json` cho `autoxide rollback`; chạy lúc phát hành (xem `migration_releases.rs`).
 //! - `changelog` — gộp các mảnh trong `changelog.d/` vào `## [Unreleased]` của `CHANGELOG.md` rồi
 //!   xoá chúng; chạy lúc phát hành (xem `changelog.rs`).
-//! - `coverage-api [--run]` — endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` chưa
+//! - `coverage-api [--run] [--check]` — endpoint trong `docs/openapi.json` và tool trong `docs/mcp-tools.json` chưa
 //!   được test nào gọi thành công; `--run` chạy `test-all` để đo trước (xem `coverage.rs`).
 //! - `new-module <module> <entity>` — sinh module mới từ khuôn `modules/notes` (xem
 //!   `scaffold.rs`); `new-module --minimal <module>` từ khuôn `examples/external-module/hello`.
@@ -95,7 +95,7 @@ use std::process::ExitCode;
 
 const USAGE: &str = "usage: cargo xtask check
        cargo xtask doctor                        is this machine ready to work on Autoxide? (read-only)
-       cargo xtask coverage-api [--run]          endpoints and MCP tools no test calls successfully
+       cargo xtask coverage-api [--run] [--check]   endpoints and MCP tools no test calls successfully (--check: fail if any)
        cargo xtask regen [--check]               regenerate every generated file (openapi, mcp-tools, .env.example, error codes, SDK)
        cargo xtask changelog                     fold changelog.d/ fragments into CHANGELOG.md (at release)
        cargo xtask migration-schema [--postgres <url>]   regenerate xtask/migration-schema/ (schema after each migration)
@@ -145,8 +145,12 @@ fn main() -> ExitCode {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["check"] => check(),
         ["doctor"] => doctor::run(),
-        ["coverage-api"] => coverage_api(false),
-        ["coverage-api", "--run"] => coverage_api(true),
+        ["coverage-api"] => coverage_api(false, false),
+        ["coverage-api", "--run"] => coverage_api(true, false),
+        ["coverage-api", "--check"] => coverage_api(false, true),
+        ["coverage-api", "--run", "--check"] | ["coverage-api", "--check", "--run"] => {
+            coverage_api(true, true)
+        }
         ["regen"] => regen(false),
         ["regen", "--check"] => regen(true),
         ["changelog"] => changelog(),
@@ -629,13 +633,17 @@ fn new_module(module: &str, entity: &str) -> ExitCode {
     }
 }
 
-fn coverage_api(run_tests: bool) -> ExitCode {
+fn coverage_api(run_tests: bool, check: bool) -> ExitCode {
     let result = workspace::load()
         .map_err(|error| error.to_string())
         .and_then(|workspace| coverage::run(&workspace.root, run_tests));
     match result {
         Ok(report) => {
             coverage::print(&report);
+            if check && !report.is_complete() {
+                eprintln!("{}", coverage::HOW_TO_FIX);
+                return ExitCode::FAILURE;
+            }
             ExitCode::SUCCESS
         }
         Err(error) => {

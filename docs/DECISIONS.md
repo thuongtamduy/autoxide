@@ -987,7 +987,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Profile: dev `debug = "line-tables-only"`, thư viện ngoài `debug = false`, `opt-level = 1` (`argon2`, `blake2` = 3); release `strip = "symbols"`, `lto = "thin"`, `codegen-units = 1`, `overflow-checks = true` (tràn số thành lỗi 500 thay vì sai lặng lẽ), không `panic = "abort"`.
 - Không dùng cargo-hakari; `cargo test -p` lẻ build lại thư viện vì hợp feature khác — `test-affected` build cả workspace rồi chọn test (trừ khi chỉ crate công cụ bị ảnh hưởng).
 - Property test bằng `proptest` (stable, cạnh hàm, 256 ca trong gate, 20 000 ca hằng đêm ở `property.yml`); đích nhận dữ liệu ngoài phải không panic, sửa một byte thì từ chối, mã hoá rồi đọc lại nguyên vẹn; tiền không âm, không tràn; commit `proptest-regressions/`. Không dùng `cargo-fuzz`.
-- Độ phủ API: `cargo xtask coverage-api --run` đếm endpoint / tool MCP được test gọi thành công; mục tiêu 100% trước 1.0, hiện chỉ báo.
+- Độ phủ API: `cargo xtask coverage-api --run` đếm endpoint / tool MCP được test gọi thành công; `--check` đỏ khi còn mục chưa phủ. CI chặn ở lần chạy đủ mọi test (push `main`, tag, chạy tay): shard SQLite ghi, job `api coverage` (gate.yml) gộp rồi chạy `--check` — pull request thường chỉ chạy test crate bị sửa nên không đo; không có trong gate nhanh; job bật bằng biến repo `API_COVERAGE_GATE=true` khi đạt 100%. Chỉ đo trên SQLite vì test nào cũng chạy cả hai database.
 - Trần thời gian nguồn module là Setting `AUTOXIDE_SOURCE_TIMEOUT_MS`; `TestApp` đặt 60000, bài test nguồn chậm tự đặt trần ngắn — không dùng vòng hỏi lại.
 - Test độ phủ phân quyền (`e2e/access.rs`): mọi operation không công khai trả 401 khi thiếu token, 403 khi thiếu quyền; tool MCP phải `.requires(…)` hay `.for_any_signed_in()`.
 
