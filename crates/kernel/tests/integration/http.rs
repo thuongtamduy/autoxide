@@ -198,12 +198,13 @@ async fn route_cua_module_nam_duoi_api_v1_ten_module() {
     let api = api_with(&default_config());
     let paths: Vec<&str> = api.openapi.paths.paths.keys().map(String::as_str).collect();
     // `/` (trang chủ), `/llms.txt` (bước 40 P2), tài liệu theo module, `/llms-full.txt`
-    // và danh mục RFC 9727 luôn có.
+    // danh mục RFC 9727 và endpoint GraphQL luôn có.
     assert_eq!(
         paths,
         [
             "/",
             "/.well-known/api-catalog",
+            "/api/v1/graphql",
             "/api/v1/notes",
             "/api/v1/notes/{id}",
             "/api/v1/openapi/{file}",

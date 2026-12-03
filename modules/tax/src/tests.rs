@@ -452,6 +452,15 @@ async fn huy_hoa_don_dien_tu_theo_vung_thue_va_ngay() {
         );
         let basis = engine.einvoice_cancel_forbidden(&tenant, tree.store, after).await.unwrap();
         assert!(basis.is_some_and(|basis| basis.contains("70/2025")));
+        // Từ 01/7/2026 TT 91/2026 Điều 10 khoản 1 (gồm cả hoá đơn đã cấp mã chưa gửi người mua): vẫn cấm, căn cứ mới.
+        for on in [Date::new(2026, 6, 30).unwrap(), Date::new(2026, 7, 1).unwrap()] {
+            let basis = engine.einvoice_cancel_forbidden(&tenant, tree.store, on).await.unwrap();
+            let basis = basis.unwrap_or_default();
+            let circular =
+                basis.contains("Circular 91/2026/TT-BTC") && basis.contains("Article 10 clause 1");
+            assert_eq!(circular, on >= Date::new(2026, 7, 1).unwrap(), "{on}: {basis}");
+            assert!(!basis.is_empty(), "{on}");
+        }
         // Nhánh không có hồ sơ thuế: không cấm.
         assert_eq!(
             engine.einvoice_cancel_forbidden(&tenant, tree.south, after).await.unwrap(),
