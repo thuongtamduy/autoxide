@@ -967,8 +967,9 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
   - [x] Lệnh hai người và cặp quyền xung đột qua `Manifest` (`conflicts`, `dual_control`), ngưỡng theo khách + lệnh +
         tiền tệ có ngày hiệu lực (`kernel_dual_control_thresholds`, nâng ngưỡng hiệu lực sau ≥ 24 giờ),
         `unstable::approvals::second_person` (e15fca742); chưa module nào dùng (`orders.refund` sẽ dùng)
-  - [ ] Lỗ: người đang kích hoạt role tự chia sẻ bản ghi cho mình / role mình giữ, không hạn → còn quyền sau khi hết
-        kích hoạt (đang sửa, phiên bước 54)
+  - [x] Lỗ tự chia sẻ khi đang kích hoạt role: chia sẻ cho mình / role / nút của mình bị cắt theo hạn kích hoạt, có điều
+        kiện IP / giờ thì 403 `kernel.share_self_temporary`; kiểm vòng 2 cho 2b đã sửa (so cả ngưỡng đã hẹn, chỉ người
+        của khách quyết yêu cầu duyệt do module tạo) (4bb9cc1e)
   - [ ] Rủi ro thấp (2b): agent gọi lệnh vừa `x-approval: agent` vừa hai người sẽ kẹt (chung header
         `Autoxide-Approval`); cảnh báo `conflicts` không trừ `denies`; `reason` chỉ tiếng Anh
   - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
@@ -980,8 +981,15 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 - [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
-- [ ] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: `per_request` mặc định, tối đa 4 giờ,
-      duyệt qua yêu cầu duyệt, `legal_request`
+- [x] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: chế độ `disabled` / `per_request` (mặc định) / `standing`
+      ở `auth_support_policy`, `/auth/support-requests` qua yêu cầu duyệt kernel, phạm vi `read` chặn mọi lệnh ghi
+      REST / MCP (`read_only_access`), `legal_request` + `withhold_notice` (do AI rà 03/12, chỉ dựng cơ chế), hết hạn
+      24 giờ; kiểm độc lập 2 vòng (4bb9cc1e)
+  - [ ] Còn: báo quản trị khách khi có yêu cầu (notifications); `GET /support-access/{id}/requests`; yêu cầu hiện trong
+        `GET /support-access` của khách; event ghi sang khách sau commit ở nền tảng chưa qua job mirror; cài đặt cũ
+        `auth.support_access` không chuyển (mọi khách về `per_request`)
+  - [ ] Chấp nhận (thấp): kết thúc kích hoạt sớm không rút ngắn chia sẻ đã cắt; automation coi điều kiện IP / giờ là thoả;
+        endpoint đọc dùng POST (AuthZEN, simulate) bị chặn khi `read_only`
 - [ ] "Xem như" người dùng chỉ đọc thay cho đăng nhập thay: người mua phải cấp phép, không xem người
       quyền cao hơn, mọi lệnh ghi bị chặn kể cả qua MCP, không trả secret, audit hai id
 
