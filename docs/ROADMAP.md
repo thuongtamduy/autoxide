@@ -115,10 +115,11 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
             `Migrator`): hạng nội bộ `autoxide_kernel::host::…` (feature `host`, chỉ host bật), binary dùng
             `autoxide_host::{backup, transfer, migration}`, gate `host-tier`; code giữ ở kernel vì phần đa khách gọi nó,
             `Migrator` ổn định vì module dùng, `builtin`/`module_catalog`/`user_flags` vốn `pub(crate)` (xem `DECISIONS.md`)
-      - [ ] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
+      - [x] Phân hạng phần đa khách chỉ binary dùng còn ở đường ổn định `tenancy` (`Placements`, `PlacementMigrations`,
             `MigrationReport`, `UpgradeRun`, `DatabaseRegistry` phần vận hành…) và `migration::MigrationLock`
             (`Placements` nhận nó): sang `autoxide_kernel::host` (binary qua `autoxide_host`) hay `unstable`; module
-            không dùng
+            không dùng — xong: `host::tenancy::…`, `host::migration::MigrationLock`, testkit chỉ chạm qua
+            `host_bridge.rs` riêng tư, gate `host-tier` quét cả testkit (kiểm độc lập: không lỗi nghiêm trọng, đã vá)
 
 ### G2 — Không để thư viện níu chân
 
@@ -156,7 +157,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       out`, lượt `Partial`): không phải khoá hay pool tự chặn mà Postgres hết chỗ (`too many clients`, sqlx thử lại tới
       hết 10 s). `upgrade` dựng tới ba chương trình (chính nó, sao lưu, `doctor`), pool placement của chúng không bao
       giờ đóng (vòng `Later` giữ sổ database sống) và pool cỡ máy chủ phình khi máy bận; đỉnh 35 → 17 kết nối:
-      `DatabaseRegistry::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
+      `host::tenancy::close_placements`, `Runtime::close`, pool cỡ lệnh (2 + 2)
 - [x] `autoxide upgrade`: kiểm tương thích theo bảng phiên bản ghi trong binary (nâng từ bản nào được, bước tay bắt buộc),
       tự sao lưu mọi nơi đặt dữ liệu và kho file (hay từ chối nếu không có `--no-backup`), migrate database chính rồi mọi
       khách song song kèm báo cáo JSON tiếp tục được, chạy `doctor` kiểm lại, ghi kế hoạch quay về; `doctor` báo có bản mới;
