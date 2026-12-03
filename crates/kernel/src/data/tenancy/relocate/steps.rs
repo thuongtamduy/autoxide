@@ -338,14 +338,13 @@ impl TenantRelocations {
                 PlacementId::from_uuid(prepared.placement.id),
                 context.target().clone(),
             );
-            self.seeds.seed_tenant(&self.registry, &tenant).await.map_err(
-                |(module, error)| match module {
-                    Some(module) => Error::internal(format!(
+            self.seeds
+                .seed_tenant(&self.registry, &tenant, |module, error| {
+                    Error::internal(format!(
                         "module `{module}` cannot prepare the new tenant: {error}"
-                    )),
-                    None => error,
-                },
-            )?;
+                    ))
+                })
+                .await?;
         }
         let rows: Vec<TenantTableRows> = copied.into_iter().map(TenantTableRows::from).collect();
         let json = serde_json::to_string(&rows).map_err(Error::internal)?;

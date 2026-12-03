@@ -13,14 +13,14 @@ use crate::config::{Config, ConfigReader, ConfigSource};
 use crate::database::Database;
 use crate::error::Error;
 use crate::migration::{Migrator, ModuleMigrations};
+use crate::tenancy::TenantId;
 use crate::tenancy::admin::{Seeds, tenant};
 use crate::tenancy::{
     DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantSeed,
 };
-use crate::tenancy::TenantId;
 use crate::time::Timestamp;
 
-/// Bộ gieo đếm số lần gieo mỗi khách; `slow` làm mỗi lượt chậm (để hai lượt chạy chồng nhau); `fail` báo lỗi.
+// Bộ gieo đếm số lần gieo mỗi khách; `slow` làm mỗi lượt chậm (để hai lượt chạy chồng nhau); `fail` báo lỗi.
 #[derive(Default)]
 struct Counting {
     calls: Mutex<HashMap<Uuid, u32>>,
@@ -63,7 +63,7 @@ async fn registry(test: &TestDatabase) -> DatabaseRegistry {
     crate::host::tenancy::registry(database, config.database, tenancy)
 }
 
-/// Tiến trình có `seedy` đang bật (bộ gieo `seed`), `plain` bật mà không có bộ gieo, `off` đang tắt.
+// Tiến trình có `seedy` đang bật (bộ gieo `seed`), `plain` bật mà không có bộ gieo, `off` đang tắt.
 fn seeds(seed: &Arc<Counting>) -> Seeds {
     let seeds = Seeds::default();
     let named: Arc<dyn TenantSeed> = seed.clone();
@@ -93,8 +93,12 @@ async fn add_tenant(registry: &DatabaseRegistry, slug: &str, status: &str) -> Uu
 }
 
 async fn set_status(registry: &DatabaseRegistry, id: Uuid, status: &str) {
-    let mut active: tenant::ActiveModel =
-        tenant::Entity::find_by_id(id).one(registry.control().write()).await.unwrap().unwrap().into();
+    let mut active: tenant::ActiveModel = tenant::Entity::find_by_id(id)
+        .one(registry.control().write())
+        .await
+        .unwrap()
+        .unwrap()
+        .into();
     active.status = Set(status.to_owned());
     active.update(registry.control().write()).await.unwrap();
     registry.invalidate(crate::tenancy::TenantId::from_uuid(id));
@@ -104,7 +108,7 @@ async fn rows(registry: &DatabaseRegistry) -> Vec<row::Model> {
     row::Entity::find().all(registry.control().write()).await.unwrap()
 }
 
-/// Tiến trình có `seedy` tắt tạo khách `slug`: đánh dấu trước khi gieo.
+// Tiến trình có `seedy` tắt tạo khách `slug`: đánh dấu trước khi gieo.
 async fn provisioned_while_off(registry: &DatabaseRegistry, slug: &str, status: &str) -> Uuid {
     let id = add_tenant(registry, slug, status).await;
     mark(registry, &["seedy", "plain", "other"], TenantId::from_uuid(id)).await.unwrap();
@@ -172,7 +176,12 @@ async fn khach_chua_san_sang_hay_loi_giu_dong_de_thu_lai() {
         seed.fail.store(true, Ordering::SeqCst);
         assert!(run(&registry, &seeds).await.is_err());
         assert_eq!(seed.calls(waiting[0]), 0);
-        assert!(rows(&registry).await.iter().any(|row| row.tenant_id == waiting[0] && row.module == "seedy"));
+        assert!(
+            rows(&registry)
+                .await
+                .iter()
+                .any(|row| row.tenant_id == waiting[0] && row.module == "seedy")
+        );
 
         seed.fail.store(false, Ordering::SeqCst);
         for tenant in &waiting {

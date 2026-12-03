@@ -117,19 +117,18 @@ impl Seeds {
     }
 
     /// Seeds every module turned on for `tenant`, after marking the modules turned off so they seed it once
-    /// turned on again (`dormant_seeds`). An error names the module that failed.
+    /// turned on again (`dormant_seeds`). A seeder's error goes through `wrap` with the module's name.
     pub(super) async fn seed_tenant(
         &self,
         registry: &DatabaseRegistry,
         tenant: &TenantContext,
-    ) -> Result<(), (Option<&'static str>, Error)> {
-        super::dormant_seeds::mark(registry, self.dormant(), tenant.id())
-            .await
-            .map_err(|error| (None, error))?;
+        wrap: impl Fn(&'static str, Error) -> Error,
+    ) -> Result<(), Error> {
+        super::dormant_seeds::mark(registry, self.dormant(), tenant.id()).await?;
         for (module, seed) in self.all() {
             seed.seed(tenant).await.map_err(|error| {
                 tracing::error!(module, tenant_id = %tenant.id(), error = %error, "seeding a tenant failed");
-                (Some(*module), error)
+                wrap(module, error)
             })?;
         }
         Ok(())
@@ -754,10 +753,7 @@ impl TenantAdmin {
         let tenant_id = TenantId::from_uuid(id);
         self.registry.invalidate(tenant_id);
         let context = self.registry.tenant(tenant_id).await?;
-        self.seeds
-            .seed_tenant(&self.registry, &context)
-            .await
-            .map_err(|(_, error)| error)?;
+        self.seeds.seed_tenant(&self.registry, &context, |_, error| error).await?;
         let row = self.find(id).await?;
         if row.status != TenantStatus::Provisioning.as_str() {
             return self.describe(row).await;
