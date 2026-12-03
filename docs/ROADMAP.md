@@ -373,9 +373,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [ ] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt,
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`
-  - [ ] UT-9: tài liệu rate limit khớp hành vi (120/phút/key, thông báo nói key, key đã thu hồi ra 401); bỏ ID quyết định
+  - [x] UT-9: tài liệu rate limit khớp hành vi (120/phút/key, thông báo nói key, key đã thu hồi ra 401); bỏ ID quyết định
         nội bộ khỏi dữ liệu công khai của `promotions`; sửa `sandbox.md` (số hoá đơn) và README của SDK (import,
-        header tenant)
+        header tenant) — `api-keys.md`, `errors.md`, README SDK TypeScript; `sandbox.md` và `promotions` đã đúng từ trước
+    - [ ] Test e2e: key đã thu hồi trả 401 khi địa chỉ chưa chạm giới hạn (giới hạn theo địa chỉ chạy trước xác thực,
+          nên địa chỉ đã vượt nhận 429); ví dụ `fetch` gắn `Autoxide-Tenant` trong README SDK chưa qua `tsc`
 - [ ] Mô hình mối đe doạ của core (`docs/THREAT_MODEL.md`, EN + VI) làm đầu vào cho đợt kiểm thử bên ngoài; mã hoá ở mức
       trường cho dữ liệu cá nhân nhạy cảm (khoá quản lý được, xoay khoá); nhật ký kiểm toán khó sửa lén (chuỗi băm hay tương
       đương)
@@ -391,9 +393,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G15 — Việc theo sau v0.20.0 (đánh giá ngày 27/11/2026)
 
-- [ ] Hoá đơn: chế độ giá (gồm / chưa thuế) theo từng dòng, dòng phí giao thuế cố định; `update_draft` khi khoá chỉ so
-      `status`, không so `updated_at` → hai PATCH đồng thời ghi đè dòng của nhau (cần so `updated_at` hay `version`)
-- [ ] `ledger`: `bookings` và `plans` chưa gọi `Ledger::keep_late_payment`
+- [x] Hoá đơn: chế độ giá (gồm / chưa thuế) theo từng dòng, dòng phí giao thuế cố định; `update_draft` khi khoá chỉ so
+      `status`, không so `updated_at` → hai PATCH đồng thời ghi đè dòng của nhau (cần so `updated_at` hay `version`) — xong ở #690 (khoá lạc quan, 412 theo quy ước ETag chung) và 21dc2195 + 0d312d57 (chế độ giá, thuế cố định; kiểm độc lập #733)
+- [x] `ledger`: `bookings` và `plans` gọi `Ledger::keep_late_payment` — đã có từ #690 / #698 (`bookings/src/jobs.rs`, `plans/src/billing.rs`), test hai database; chưa có test đầu-cuối với `ledger` thật (dùng `FakeLedger`)
 - [x] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
       thêm header `Autoxide-Sandbox: true`; gom ba bản `parse_bool` về `autoxide_kernel::config` — xong ở #690

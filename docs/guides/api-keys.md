@@ -41,7 +41,7 @@ curl -sS "$API/api/v1/content/entries" -H "Authorization: Bearer $KEY" -H "Idemp
 # expect: 403
 ```
 
-Requests with an API key have their own rate limit (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, 120 by default). Past it the answer is `429` with `Retry-After`; see [errors](errors.md).
+Requests with an API key have their own rate limit (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE`, 120 by default). Past it the answer is `429` `rate_limited` with `Retry-After`, and the message says "this API key". The limit is a steady 120 requests a minute with a burst of 30 (`AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST`). The limit per client address (`AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`, 600 a minute with a burst of 60) is checked first, so one address sending fast sees "your address" instead. A revoked or unknown key is refused with `401` before the key is counted, unless that address is already over its own limit (then `429`). See [errors](errors.md).
 
 ## List and revoke
 
