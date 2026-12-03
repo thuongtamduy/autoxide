@@ -6286,6 +6286,17 @@ class ConfirmedList(TypedDict):
     name: NewsletterText
 
 
+class ConflictResponse(TypedDict):
+    """Two permissions one person should not hold together."""
+
+    first: str
+
+    #: Why one person should not hold both.
+    reason: str
+
+    second: str
+
+
 class ConnectionTest(TypedDict):
     """The result of testing a connection."""
 
@@ -11235,6 +11246,12 @@ class Data_Vec_CommentCount(TypedDict):
     data: list[CommentCount]
 
 
+class Data_Vec_DualControlView(TypedDict):
+    """Envelope of a single result."""
+
+    data: list[DualControlView]
+
+
 class Data_Vec_InventoryPublicAvailability(TypedDict):
     """Envelope of a single result."""
 
@@ -11569,6 +11586,26 @@ class DryStep(TypedDict):
     #: For `stop_if`: whether the run would stop here (results of earlier steps are unknown in a
     #: dry run and read as missing).
     would_stop: NotRequired[bool | None]
+
+
+class DualControlView(TypedDict):
+    """A dual-control command and its thresholds."""
+
+    #: `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
+    #: is enough). `false`: every run needs a second person.
+    above_threshold: bool
+
+    #: The permission of the second person.
+    approver: str
+
+    #: The command, e.g. `orders.refund`.
+    command: str
+
+    #: What it does.
+    description: str
+
+    #: Every threshold set, newest effective date first per currency (including ones taking effect later).
+    thresholds: list[ThresholdView]
 
 
 class DuplicateFormRequest(TypedDict):
@@ -24722,6 +24759,11 @@ class RoleResponse(TypedDict):
     #: deleted.
     all_permissions: bool
 
+    #: Only in the answer to saving the role: pairs of its permissions that one person should not
+    #: hold together (separation of duties, declared by modules). A warning — the role is saved —
+    #: also reported in access reviews.
+    conflicts: NotRequired[list[ConflictResponse] | None]
+
     created_at: str
 
     #: Permissions the role denies, sorted by name; they win over every grant of the user's
@@ -29210,6 +29252,35 @@ class ThreadComment(TypedDict):
     #: The first shown replies, oldest first (at most `replies_limit`); get the rest from
     #: `GET /api/v1/comments/public/comments/{id}/replies`.
     replies: list[PublicComment]
+
+
+class ThresholdRequest(TypedDict):
+    """A threshold to set."""
+
+    #: Amounts at or above this, in minor units, need a second person (0: every amount).
+    amount_minor: int
+
+    #: A command declared with a threshold (see `GET /api/v1/kernel/dual-control`).
+    command: str
+
+    #: ISO 4217 code.
+    currency: str
+
+    #: From when (default: now). A later date schedules a change; the past is not rewritten.
+    effective_from: NotRequired[str | None]
+
+
+class ThresholdView(TypedDict):
+    """A threshold from a date on."""
+
+    #: Amounts at or above this, in minor units, need a second person.
+    amount_minor: int
+
+    created_by: NotRequired[str | None]
+
+    currency: str
+
+    effective_from: str
 
 
 class TokenResponse(TypedDict):

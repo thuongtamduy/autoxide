@@ -4773,6 +4773,14 @@ export type ConfirmedList = {
   name: NewsletterText;
 };
 
+/** Two permissions one person should not hold together. */
+export type ConflictResponse = {
+  first: string;
+  /** Why one person should not hold both. */
+  reason: string;
+  second: string;
+};
+
 /** The result of testing a connection. */
 export type ConnectionTest = {
   /** The connection tested, `<module>.connection.<kind>`. */
@@ -12766,6 +12774,12 @@ export type Data_RoleResponse = {
      * deleted.
      */
     all_permissions: boolean;
+    /**
+     * Only in the answer to saving the role: pairs of its permissions that one person should not
+     * hold together (separation of duties, declared by modules). A warning — the role is saved —
+     * also reported in access reviews.
+     */
+    conflicts?: ConflictResponse[] | null;
     created_at: string;
     /**
      * Permissions the role denies, sorted by name; they win over every grant of the user's
@@ -14681,6 +14695,25 @@ export type Data_Vec_CommentCount = {
 };
 
 /** Envelope of a single result. */
+export type Data_Vec_DualControlView = {
+  data: {
+    /**
+     * `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
+     * is enough). `false`: every run needs a second person.
+     */
+    above_threshold: boolean;
+    /** The permission of the second person. */
+    approver: string;
+    /** The command, e.g. `orders.refund`. */
+    command: string;
+    /** What it does. */
+    description: string;
+    /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
+    thresholds: ThresholdView[];
+  }[];
+};
+
+/** Envelope of a single result. */
 export type Data_Vec_InventoryPublicAvailability = {
   data: {
     level: InventoryPublicStockLevel;
@@ -14918,6 +14951,12 @@ export type Data_Vec_RoleResponse = {
      * deleted.
      */
     all_permissions: boolean;
+    /**
+     * Only in the answer to saving the role: pairs of its permissions that one person should not
+     * hold together (separation of duties, declared by modules). A warning — the role is saved —
+     * also reported in access reviews.
+     */
+    conflicts?: ConflictResponse[] | null;
     created_at: string;
     /**
      * Permissions the role denies, sorted by name; they win over every grant of the user's
@@ -15212,6 +15251,23 @@ export type DryStep = {
    * dry run and read as missing).
    */
   would_stop?: boolean | null;
+};
+
+/** A dual-control command and its thresholds. */
+export type DualControlView = {
+  /**
+   * `true`: only amounts at or above the threshold of their currency need a second person (none set: one person
+   * is enough). `false`: every run needs a second person.
+   */
+  above_threshold: boolean;
+  /** The permission of the second person. */
+  approver: string;
+  /** The command, e.g. `orders.refund`. */
+  command: string;
+  /** What it does. */
+  description: string;
+  /** Every threshold set, newest effective date first per currency (including ones taking effect later). */
+  thresholds: ThresholdView[];
 };
 
 /** What to call the copy of a form. */
@@ -26107,6 +26163,12 @@ export type Page_RoleResponse = {
      * deleted.
      */
     all_permissions: boolean;
+    /**
+     * Only in the answer to saving the role: pairs of its permissions that one person should not
+     * hold together (separation of duties, declared by modules). A warning — the role is saved —
+     * also reported in access reviews.
+     */
+    conflicts?: ConflictResponse[] | null;
     created_at: string;
     /**
      * Permissions the role denies, sorted by name; they win over every grant of the user's
@@ -30849,6 +30911,12 @@ export type RoleResponse = {
    * deleted.
    */
   all_permissions: boolean;
+  /**
+   * Only in the answer to saving the role: pairs of its permissions that one person should not
+   * hold together (separation of duties, declared by modules). A warning — the role is saved —
+   * also reported in access reviews.
+   */
+  conflicts?: ConflictResponse[] | null;
   created_at: string;
   /**
    * Permissions the role denies, sorted by name; they win over every grant of the user's
@@ -34041,6 +34109,27 @@ export type ThreadComment = PublicComment & {
    * `GET /api/v1/comments/public/comments/{id}/replies`.
    */
   replies: PublicComment[];
+};
+
+/** A threshold to set. */
+export type ThresholdRequest = {
+  /** Amounts at or above this, in minor units, need a second person (0: every amount). */
+  amount_minor: number;
+  /** A command declared with a threshold (see `GET /api/v1/kernel/dual-control`). */
+  command: string;
+  /** ISO 4217 code. */
+  currency: string;
+  /** From when (default: now). A later date schedules a change; the past is not rewritten. */
+  effective_from?: string | null;
+};
+
+/** A threshold from a date on. */
+export type ThresholdView = {
+  /** Amounts at or above this, in minor units, need a second person. */
+  amount_minor: number;
+  created_by?: string | null;
+  currency: string;
+  effective_from: string;
 };
 
 /** A new pair of tokens. */
@@ -46186,6 +46275,35 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/dual-control": {
+    /** List the commands that need a second person, with their thresholds. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_Vec_DualControlView;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/dual-control/thresholds": {
+    /** Set the threshold of a dual-control command for a currency. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: ThresholdRequest;
+      responses: {
+        200: Data_Vec_DualControlView;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

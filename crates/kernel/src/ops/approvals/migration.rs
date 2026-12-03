@@ -125,3 +125,54 @@ impl MigrationTrait for CreateApprovalRequests {
         manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
     }
 }
+
+/// Migration that creates `kernel_dual_control_thresholds` (step 54 P7): per tenant, command and currency, the amount
+/// from which a second person must approve, from a date on (tenant level, every data database).
+pub(crate) struct CreateDualControlThresholds;
+
+impl MigrationName for CreateDualControlThresholds {
+    fn name(&self) -> &str {
+        "k0007_dual_control_thresholds"
+    }
+}
+
+#[async_trait::async_trait]
+impl MigrationTrait for CreateDualControlThresholds {
+    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .create_table(
+                Table::create()
+                    .table(Alias::new("kernel_dual_control_thresholds"))
+                    .col(schema::pk_uuid("id"))
+                    .col(schema::uuid("tenant_id"))
+                    .col(schema::string_len("command", 128))
+                    .col(schema::string_len("currency", 3))
+                    .col(schema::big_integer("amount_minor"))
+                    .col(schema::timestamp_with_time_zone("effective_from"))
+                    .col(schema::uuid_null("created_by"))
+                    .col(schema::timestamp_with_time_zone("created_at"))
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create()
+                    .name("kernel_dual_control_thresholds_lookup_idx")
+                    .table(Alias::new("kernel_dual_control_thresholds"))
+                    .col(Alias::new("tenant_id"))
+                    .col(Alias::new("command"))
+                    .col(Alias::new("currency"))
+                    .col(Alias::new("effective_from"))
+                    .to_owned(),
+            )
+            .await
+    }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager
+            .drop_table(
+                Table::drop().table(Alias::new("kernel_dual_control_thresholds")).to_owned(),
+            )
+            .await
+    }
+}

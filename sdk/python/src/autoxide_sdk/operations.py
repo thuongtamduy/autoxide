@@ -14741,6 +14741,18 @@ class Operations:
             self._call('get', '/api/v1/kernel/custom-fields', query={'target': target, 'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def kernel_list_dual_control(
+        self,
+    ) -> list[DualControlView]:
+        """`GET /api/v1/kernel/dual-control`: List the commands that need a second person, with their thresholds.
+
+        Requires `kernel.settings.manage`.
+        """
+        return cast(
+            'list[DualControlView]',
+            self._call('get', '/api/v1/kernel/dual-control'),
+        )
+
     def kernel_list_jobs(
         self,
         *,
@@ -15466,6 +15478,22 @@ class Operations:
         return cast(
             'BulkPreview | JobRunView',
             self._call('post', '/api/v1/kernel/bulk/{resource}/{action}', path_params={'resource': resource, 'action': action}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def kernel_set_dual_control_threshold(
+        self,
+        *,
+        body: ThresholdRequest,
+        idempotency_key: str | None = None,
+    ) -> list[DualControlView] | dict[str, Any]:
+        """`PUT /api/v1/kernel/dual-control/thresholds`: Set the threshold of a dual-control command for a currency.
+
+        Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect
+        at `effective_from`; earlier values stay for the past. Emits nothing else: the change is kept with its author.
+        """
+        return cast(
+            'list[DualControlView] | dict[str, Any]',
+            self._call('put', '/api/v1/kernel/dual-control/thresholds', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def kernel_set_reason(

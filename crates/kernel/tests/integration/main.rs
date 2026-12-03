@@ -30,6 +30,7 @@ mod db_text_search;
 mod db_within;
 mod distribution;
 mod dormant;
+mod dual_control;
 mod endpoint;
 mod event;
 mod event_per_subscriber;

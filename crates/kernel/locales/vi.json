@@ -497,5 +497,9 @@
   "text:A share of a record was revoked.": "Một lượt chia sẻ bản ghi bị thu hồi.",
   "kernel.share_escalation": "Bạn không thể chia sẻ quyền mình không có: bạn thiếu `{permission}` trên bản ghi này. Chọn quan hệ chỉ cho những permission bạn có trên bản ghi.",
   "text:Approval asked: {command}": "Cần duyệt: {command}",
-  "kernel.approval_self": "Chính bạn đã xin việc này: một người khác có {permissions} sẽ quyết."
+  "kernel.approval_self": "Chính bạn đã xin việc này: một người khác có {permissions} sẽ quyết.",
+  "field:must be a dual-control command with a threshold": "phải là lệnh hai người có ngưỡng",
+  "field:must be an ISO 4217 currency code": "phải là mã tiền tệ ISO 4217",
+  "field:must not be in the past": "không được ở quá khứ",
+  "field:must not be negative": "không được âm"
 }

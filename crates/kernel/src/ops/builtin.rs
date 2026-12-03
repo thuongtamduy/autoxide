@@ -661,6 +661,8 @@ fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(crate::ops::shares::CreateShares),
         // Yêu cầu duyệt do module tạo: loại, bản ghi liên quan (bước 54).
         Box::new(crate::ops::approvals::AddApprovalKind),
+        // Ngưỡng của lệnh hai người theo khách, có ngày hiệu lực (bước 54 P7).
+        Box::new(crate::ops::approvals::CreateDualControlThresholds),
     ]
 }
 

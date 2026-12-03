@@ -304,7 +304,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 async move {
                     let role =
                         state.roles.create(&tenant, Actor::from(&principal), input.into()).await?;
-                    Ok::<_, Error>(RoleResponse::from(role))
+                    Ok::<_, Error>(RoleResponse::saved(role, state.roles.catalog()))
                 }
             },
         )
@@ -333,7 +333,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                     };
                     let role =
                         state.roles.update_as(&tenant, &principal, input.id, role, None).await?;
-                    Ok::<_, Error>(RoleResponse::from(role))
+                    Ok::<_, Error>(RoleResponse::saved(role, state.roles.catalog()))
                 }
             },
         )

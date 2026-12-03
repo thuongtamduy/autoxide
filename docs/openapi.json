@@ -14900,6 +14900,32 @@
         ],
         "type": "object"
       },
+      "ConflictResponse": {
+        "description": "Two permissions one person should not hold together.",
+        "properties": {
+          "first": {
+            "example": "purchasing.suppliers.manage",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reason": {
+            "description": "Why one person should not hold both.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "second": {
+            "example": "payments.approve",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "first",
+          "second",
+          "reason"
+        ],
+        "type": "object"
+      },
       "ConnectionTest": {
         "description": "The result of testing a connection.",
         "properties": {
@@ -40408,6 +40434,16 @@
                 "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                 "type": "boolean"
               },
+              "conflicts": {
+                "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                "items": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                },
+                "type": [
+                  "array",
+                  "null"
+                ]
+              },
               "created_at": {
                 "format": "date-time",
                 "type": "string"
@@ -46462,6 +46498,57 @@
         ],
         "type": "object"
       },
+      "Data_Vec_DualControlView": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "items": {
+              "description": "A dual-control command and its thresholds.",
+              "properties": {
+                "above_threshold": {
+                  "description": "`true`: only amounts at or above the threshold of their currency need a second person (none set: one person\nis enough). `false`: every run needs a second person.",
+                  "type": "boolean"
+                },
+                "approver": {
+                  "description": "The permission of the second person.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "command": {
+                  "description": "The command, e.g. `orders.refund`.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "description": {
+                  "description": "What it does.",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "thresholds": {
+                  "description": "Every threshold set, newest effective date first per currency (including ones taking effect later).",
+                  "items": {
+                    "$ref": "#/components/schemas/ThresholdView"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "command",
+                "description",
+                "approver",
+                "above_threshold",
+                "thresholds"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_Vec_InventoryPublicAvailability": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -47161,6 +47248,16 @@
                 "all_permissions": {
                   "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                   "type": "boolean"
+                },
+                "conflicts": {
+                  "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                  "items": {
+                    "$ref": "#/components/schemas/ConflictResponse"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
                 },
                 "created_at": {
                   "format": "date-time",
@@ -48012,6 +48109,45 @@
           "action",
           "needs_approval",
           "problems"
+        ],
+        "type": "object"
+      },
+      "DualControlView": {
+        "description": "A dual-control command and its thresholds.",
+        "properties": {
+          "above_threshold": {
+            "description": "`true`: only amounts at or above the threshold of their currency need a second person (none set: one person\nis enough). `false`: every run needs a second person.",
+            "type": "boolean"
+          },
+          "approver": {
+            "description": "The permission of the second person.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "command": {
+            "description": "The command, e.g. `orders.refund`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "description": {
+            "description": "What it does.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "thresholds": {
+            "description": "Every threshold set, newest effective date first per currency (including ones taking effect later).",
+            "items": {
+              "$ref": "#/components/schemas/ThresholdView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "command",
+          "description",
+          "approver",
+          "above_threshold",
+          "thresholds"
         ],
         "type": "object"
       },
@@ -83736,6 +83872,16 @@
                   "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
                   "type": "boolean"
                 },
+                "conflicts": {
+                  "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+                  "items": {
+                    "$ref": "#/components/schemas/ConflictResponse"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
                 "created_at": {
                   "format": "date-time",
                   "type": "string"
@@ -98831,6 +98977,16 @@
             "description": "`true` only for the built-in `admin` role: it grants every permission,\nincluding permissions added later, and cannot be changed (except `requires_mfa`) or\ndeleted.",
             "type": "boolean"
           },
+          "conflicts": {
+            "description": "Only in the answer to saving the role: pairs of its permissions that one person should not\nhold together (separation of duties, declared by modules). A warning — the role is saved —\nalso reported in access reviews.",
+            "items": {
+              "$ref": "#/components/schemas/ConflictResponse"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -108654,6 +108810,77 @@
           }
         ],
         "description": "A top-level comment with its first replies."
+      },
+      "ThresholdRequest": {
+        "additionalProperties": false,
+        "description": "A threshold to set.",
+        "properties": {
+          "amount_minor": {
+            "description": "Amounts at or above this, in minor units, need a second person (0: every amount).",
+            "example": 10000000,
+            "format": "int64",
+            "type": "integer"
+          },
+          "command": {
+            "description": "A command declared with a threshold (see `GET /api/v1/kernel/dual-control`).",
+            "example": "orders.refund",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "currency": {
+            "description": "ISO 4217 code.",
+            "example": "VND",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "effective_from": {
+            "description": "From when (default: now). A later date schedules a change; the past is not rewritten.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "command",
+          "currency",
+          "amount_minor"
+        ],
+        "type": "object"
+      },
+      "ThresholdView": {
+        "description": "A threshold from a date on.",
+        "properties": {
+          "amount_minor": {
+            "description": "Amounts at or above this, in minor units, need a second person.",
+            "example": 10000000,
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "example": "VND",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "effective_from": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "currency",
+          "amount_minor",
+          "effective_from"
+        ],
+        "type": "object"
       },
       "TokenResponse": {
         "description": "A new pair of tokens.",
@@ -210297,6 +210524,196 @@
         ],
         "x-permissions": [
           "kernel.domains.manage"
+        ]
+      }
+    },
+    "/api/v1/kernel/dual-control": {
+      "get": {
+        "description": "Requires `kernel.settings.manage`.",
+        "operationId": "kernel_list_dual_control",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_DualControlView"
+                }
+              }
+            },
+            "description": "Every declared command; a short fixed list, so not paged."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `kernel.settings.manage`; code `permission_denied`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the commands that need a second person, with their thresholds.",
+        "tags": [
+          "kernel"
+        ],
+        "x-permissions": [
+          "kernel.settings.manage"
+        ]
+      }
+    },
+    "/api/v1/kernel/dual-control/thresholds": {
+      "put": {
+        "description": "Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect\nat `effective_from`; earlier values stay for the past. Emits nothing else: the change is kept with its author.",
+        "operationId": "kernel_set_dual_control_threshold",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThresholdRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_Vec_DualControlView"
+                }
+              }
+            },
+            "description": "Every declared command with its thresholds after the change."
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Called by an AI agent (API key of kind `agent`): nothing was done yet. The body is the approval request (`data`); once a person approves it, send the same request again, with the same `Idempotency-Key`, and the header `Autoxide-Approval: <id>`."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in, or no recent confirmation (code `step_up_required`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `kernel.settings.manage`; code `permission_denied`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Unknown command, a command without threshold, unknown currency, a negative amount, or an effective date in the past; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Set the threshold of a dual-control command for a currency.",
+        "tags": [
+          "kernel"
+        ],
+        "x-approval": "agent",
+        "x-permissions": [
+          "kernel.settings.manage"
         ]
       }
     },
