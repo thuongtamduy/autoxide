@@ -35,6 +35,7 @@
   "catalog.prohibited_goods": "Sản phẩm thuộc danh mục hàng cấm kinh doanh ({rule}), không bán được.",
   "catalog.required_attributes_missing": "Còn thiếu thuộc tính bắt buộc của danh mục: {attributes}.",
   "catalog.restriction_pack_invalid": "Gói quy tắc không hợp lệ: {reason}.",
+  "catalog.restriction_pack_too_long": "Gói quy tắc có chuỗi dài hơn cột database cho phép: {problems}. Rút ngắn rồi nạp lại.",
   "catalog.restriction_pack_unknown": "Không có gói quy tắc phát hành kèm tên `{pack}`; gói phát hành kèm là `vn`.",
   "catalog.restriction_pack_unreadable": "Không đọc được `{file}`: {reason}.",
   "catalog.restriction_rule_not_found": "Không có quy tắc hàng cấm / có điều kiện `{code}`. Hãy nạp quy tắc bằng `autoxide task catalog.load_restrictions` và xem `GET /api/v1/catalog/restriction-rules`.",

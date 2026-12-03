@@ -230,6 +230,7 @@ impl Module for KernelModule {
                 "kernel_migration_runs",
                 "kernel_relocations",
                 "kernel_backups",
+                "kernel_dormant_seeds",
             ],
         )
         .permissions([
@@ -555,7 +556,7 @@ fn navigation() -> crate::module::navigation::Navigation {
 }
 
 /// The kernel module's migrations, in order.
-fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn migrations() -> Vec<Box<dyn MigrationTrait>> {
     vec![
         Box::new(CreateSecrets),
         Box::new(user_flags::CreateUserFlags),
@@ -670,6 +671,8 @@ fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(crate::ops::approvals::AddApprovalKind),
         // Ngưỡng của lệnh hai người theo khách, có ngày hiệu lực (bước 54 P7).
         Box::new(crate::ops::approvals::CreateDualControlThresholds),
+        // Module tắt lúc tạo khách: gieo dữ liệu khởi đầu khi bật lại (bước 70 P9, mặt điều khiển).
+        Box::new(crate::tenancy::dormant_seeds::CreateDormantSeeds),
     ]
 }
 

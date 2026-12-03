@@ -2,48 +2,33 @@
 //! (`Storage`), khoá `files/<id>`.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0001_create_file"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("files_file")
-                    .col(schema::pk_uuid("id"))
-                    // Người tải lên. Chỉ giữ ID, không foreign key sang module `auth`.
-                    .col(schema::uuid("owner_id"))
-                    .col(schema::string_len("name", 255))
-                    .col(schema::string_len("content_type", 255))
-                    .col(schema::big_integer("size"))
-                    // SHA-256 của nội dung, dạng hex: client kiểm file tải về còn nguyên.
-                    .col(schema::string_len("sha256", 64))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("files_file")
+                .column(schema::pk_uuid("id"))
+                // Người tải lên. Chỉ giữ ID, không foreign key sang module `auth`.
+                .column(schema::uuid("owner_id"))
+                .column(schema::string_len("name", 255))
+                .column(schema::string_len("content_type", 255))
+                .column(schema::big_integer("size"))
+                // SHA-256 của nội dung, dạng hex: client kiểm file tải về còn nguyên.
+                .column(schema::string_len("sha256", 64))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         // Danh sách file của một người, phân trang theo ID.
-        manager
-            .create_index(
-                Index::create()
-                    .name("files_file_owner_idx")
-                    .table("files_file")
-                    .col("owner_id")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(Index::new("files_file_owner_idx").on("files_file", ["owner_id", "id"]));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("files_file").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("files_file");
     }
 }

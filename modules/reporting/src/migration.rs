@@ -3,6 +3,7 @@
 //! database `…_sweep_idx`).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
     vec![
@@ -25,229 +26,180 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
 /// Nhật ký dời kho báo cáo khi tách / gộp khách (bước 38).
 struct CreateRehomes;
 
-impl MigrationName for CreateRehomes {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for CreateRehomes {
+    fn name(&self) -> &'static str {
         "m0004_create_rehomes"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateRehomes {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("reporting_rehomes")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("relocation_id"))
-                    .col(schema::uuid("from_root"))
-                    .col(schema::uuid("to_root"))
-                    .col(schema::string_len("status", 16))
-                    .col(schema::big_integer("moved_facts"))
-                    .col(schema::timestamp_with_time_zone("started_at"))
-                    .col(schema::timestamp_with_time_zone_null("finished_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("reporting_rehomes")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("relocation_id"))
+                .column(schema::uuid("from_root"))
+                .column(schema::uuid("to_root"))
+                .column(schema::string_len("status", 16))
+                .column(schema::big_integer("moved_facts"))
+                .column(schema::timestamp_with_time_zone("started_at"))
+                .column(schema::timestamp_with_time_zone_null("finished_at")),
+        );
         index(
-            manager,
+            plan,
             "reporting_rehomes",
             "reporting_rehomes_started_idx",
             &["tenant_id", "started_at"],
             false,
-        )
-        .await
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("reporting_rehomes").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("reporting_rehomes");
     }
 }
 
-async fn index(
-    manager: &SchemaManager<'_>,
-    table: &str,
-    name: &str,
-    columns: &[&str],
-    unique: bool,
-) -> Result<(), DbErr> {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    if unique {
-        index.unique();
-    }
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    manager.create_index(index.to_owned()).await
+fn index(plan: &mut Plan, table: &str, name: &str, columns: &[&str], unique: bool) {
+    plan.create_index(
+        (if unique { Index::unique(name) } else { Index::new(name) }).on(table, columns),
+    );
 }
 
 struct CreateReporting;
 
-impl MigrationName for CreateReporting {
-    fn name(&self) -> &str {
-        "m0001_create_reporting"
-    }
-}
-
 const TABLES: [&str; 4] =
     ["reporting_daily", "reporting_fact_dimensions", "reporting_facts", "reporting_local_facts"];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for CreateReporting {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("reporting_local_facts")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("source_event_id"))
-                    .col(schema::integer("fact_index"))
-                    .col(schema::string_len("kind", 64))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::timestamp_with_time_zone("occurred_at"))
-                    .col(schema::date("local_day"))
-                    .col(schema::big_integer_null("amount_minor"))
-                    .col(schema::string_len_null("amount_currency", 3))
-                    .col(schema::big_integer_null("quantity"))
-                    .col(schema::text("dimensions"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone_null("forwarded_at"))
-                    .to_owned(),
-            )
-            .await?;
+impl autoxide_kernel::migration::Migration for CreateReporting {
+    fn name(&self) -> &'static str {
+        "m0001_create_reporting"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("reporting_local_facts")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("source_event_id"))
+                .column(schema::integer("fact_index"))
+                .column(schema::string_len("kind", 64))
+                .column(schema::uuid("org_id"))
+                .column(schema::timestamp_with_time_zone("occurred_at"))
+                .column(schema::date("local_day"))
+                .column(schema::big_integer_null("amount_minor"))
+                .column(schema::string_len_null("amount_currency", 3))
+                .column(schema::big_integer_null("quantity"))
+                .column(schema::text("dimensions"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone_null("forwarded_at")),
+        );
         // Nhận lại event không tạo bản trùng.
         index(
-            manager,
+            plan,
             "reporting_local_facts",
             "reporting_local_facts_event_idx",
             &["tenant_id", "source_event_id", "fact_index"],
             true,
-        )
-        .await?;
+        );
         // Đẩy theo khách: số liệu chưa đẩy theo `id`.
         index(
-            manager,
+            plan,
             "reporting_local_facts",
             "reporting_local_facts_pending_idx",
             &["tenant_id", "forwarded_at", "id"],
             false,
-        )
-        .await?;
+        );
         // Lịch dọn quét cả database theo lúc đẩy.
         index(
-            manager,
+            plan,
             "reporting_local_facts",
             "reporting_local_facts_forwarded_sweep_idx",
             &["forwarded_at"],
             false,
-        )
-        .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("reporting_facts")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("source_tenant_id"))
-                    .col(schema::string_len("kind", 64))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::timestamp_with_time_zone("occurred_at"))
-                    .col(schema::date("local_day"))
-                    .col(schema::big_integer_null("amount_minor"))
-                    .col(schema::string_len_null("amount_currency", 3))
-                    .col(schema::big_integer_null("quantity"))
-                    .col(schema::text("dimensions"))
-                    .col(schema::timestamp_with_time_zone("received_at"))
-                    .to_owned(),
-            )
-            .await?;
+        );
+        plan.create_table(
+            Table::new("reporting_facts")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("source_tenant_id"))
+                .column(schema::string_len("kind", 64))
+                .column(schema::uuid("org_id"))
+                .column(schema::timestamp_with_time_zone("occurred_at"))
+                .column(schema::date("local_day"))
+                .column(schema::big_integer_null("amount_minor"))
+                .column(schema::string_len_null("amount_currency", 3))
+                .column(schema::big_integer_null("quantity"))
+                .column(schema::text("dimensions"))
+                .column(schema::timestamp_with_time_zone("received_at")),
+        );
         index(
-            manager,
+            plan,
             "reporting_facts",
             "reporting_facts_source_idx",
             &["tenant_id", "source_tenant_id", "id"],
             true,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             "reporting_facts",
             "reporting_facts_kind_idx",
             &["tenant_id", "kind", "local_day"],
             false,
-        )
-        .await?;
+        );
         index(
-            manager,
+            plan,
             "reporting_facts",
             "reporting_facts_source_kind_idx",
             &["tenant_id", "source_tenant_id", "kind", "local_day"],
             false,
-        )
-        .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("reporting_fact_dimensions")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("fact_id"))
-                    .col(schema::string_len("name", 64))
-                    .col(schema::string_len("value", 100))
-                    .primary_key(Index::create().col("tenant_id").col("fact_id").col("name"))
-                    .to_owned(),
-            )
-            .await?;
+        );
+        plan.create_table(
+            Table::new("reporting_fact_dimensions")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("fact_id"))
+                .column(schema::string_len("name", 64))
+                .column(schema::string_len("value", 100))
+                .primary_key(["tenant_id", "fact_id", "name"]),
+        );
         index(
-            manager,
+            plan,
             "reporting_fact_dimensions",
             "reporting_fact_dimensions_value_idx",
             &["tenant_id", "name", "value", "fact_id"],
             false,
-        )
-        .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("reporting_daily")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("source_tenant_id"))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::string_len("kind", 64))
-                    .col(schema::date("local_day"))
-                    .col(schema::string_len("currency", 3))
-                    .col(schema::big_integer("amount_minor"))
-                    .col(schema::big_integer("quantity"))
-                    .col(schema::big_integer("fact_count"))
-                    .primary_key(
-                        Index::create()
-                            .col("tenant_id")
-                            .col("source_tenant_id")
-                            .col("org_id")
-                            .col("kind")
-                            .col("local_day")
-                            .col("currency"),
-                    )
-                    .to_owned(),
-            )
-            .await?;
+        );
+        plan.create_table(
+            Table::new("reporting_daily")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("source_tenant_id"))
+                .column(schema::uuid("org_id"))
+                .column(schema::string_len("kind", 64))
+                .column(schema::date("local_day"))
+                .column(schema::string_len("currency", 3))
+                .column(schema::big_integer("amount_minor"))
+                .column(schema::big_integer("quantity"))
+                .column(schema::big_integer("fact_count"))
+                .primary_key([
+                    "tenant_id",
+                    "source_tenant_id",
+                    "org_id",
+                    "kind",
+                    "local_day",
+                    "currency",
+                ]),
+        );
         // Tổng theo loại và ngày của cả cây (mọi khách nguồn).
         index(
-            manager,
+            plan,
             "reporting_daily",
             "reporting_daily_kind_idx",
             &["tenant_id", "kind", "local_day"],
             false,
-        )
-        .await
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in TABLES {
-            manager.drop_table(Table::drop().table(Alias::new(table)).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }

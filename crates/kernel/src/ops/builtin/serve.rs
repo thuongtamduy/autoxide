@@ -313,6 +313,12 @@ impl KernelModule {
                 Arc::new(crate::ops::list_exports::CleanRunner { registry: registry.clone() }),
             ));
         }
+        if let Some(registry) = &self.registry {
+            jobs.push(crate::job::JobRegistration::new(
+                crate::tenancy::dormant_seeds::SEED_DORMANT,
+                crate::tenancy::dormant_seeds::runner(registry.clone(), self.seeds.clone()),
+            ));
+        }
         if let Some(domains) = &self.domains {
             jobs.push(crate::job::JobRegistration::new(
                 crate::tenancy::domains::VERIFY_DOMAINS,
@@ -429,6 +435,10 @@ impl KernelModule {
             schedules.push(schedule);
         }
         let multi = self.domains.as_ref().is_some_and(|domains| domains.multi_tenant());
+        // Chỉ chế độ `multi` tạo được khách mới, nên chỉ ở đó mới có khách thiếu dữ liệu của module tắt.
+        if multi {
+            schedules.push(crate::tenancy::dormant_seeds::schedule());
+        }
         schedules.extend(self.sandboxes.schedules(multi));
         schedules
     }
