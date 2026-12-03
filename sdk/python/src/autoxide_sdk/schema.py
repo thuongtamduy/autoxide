@@ -6143,6 +6143,35 @@ class ComplianceWebsiteStatusRequest(TypedDict):
     status: str
 
 
+# Working hours in a time zone: the days and the time of day the roles take effect.
+ConditionsHours1 = TypedDict(
+    'ConditionsHours1',
+    {
+        #: Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).
+        'days': 'list[int]',
+        #: Start, `HH:MM`, inclusive.
+        'from': 'str',
+        #: IANA time zone the hours are in.
+        'time_zone': 'str',
+        #: End, `HH:MM`, exclusive; must be after `from` (a shift past midnight is two entries' worth of hours:
+        #: not supported, give the longer part).
+        'to': 'str',
+    },
+)
+
+
+class Conditions(TypedDict):
+    """When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+    Banned permissions of the roles (`effect = deny`) always apply.
+    """
+
+    #: Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.
+    allowed_ips: NotRequired[list[str]]
+
+    #: Only during these working hours.
+    hours: NotRequired[ConditionsHours1 | None]
+
+
 class ConfirmBody(TypedDict):
     """The token of a confirmation link."""
 
@@ -15644,6 +15673,8 @@ class MemberCountResponse(TypedDict):
 class MembershipRequest(TypedDict):
     """The roles to give in one unit."""
 
+    conditions: NotRequired[Conditions | None]
+
     #: The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.
     org_id: str
 
@@ -15653,6 +15684,8 @@ class MembershipRequest(TypedDict):
 
 class MembershipResponse(TypedDict):
     """The roles a user has in one organization unit."""
+
+    conditions: NotRequired[Conditions | None]
 
     #: The unit; the root unit has the id of the tenant.
     org_id: str

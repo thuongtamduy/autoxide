@@ -1,6 +1,7 @@
 //! Gán role cho người dùng và membership theo nút; đếm người theo role và theo nút.
 
 use super::*;
+use crate::role::conditions::Conditions;
 
 impl RoleService {
     /// Các role của người dùng `user_id`, theo thứ tự tên.
@@ -159,6 +160,7 @@ impl RoleService {
         }
         let admins_before = count_active_admins(&transaction).await?;
         let before = role_names(&roles_of_user(&transaction, user_id).await?);
+        let conditions = unit_conditions(&transaction, user_id, root).await?;
         transaction
             .delete::<UserRoleRow>()
             .filter(UserRoleRow::USER_ID.eq(user_id))
@@ -175,6 +177,7 @@ impl RoleService {
                     role_id: *role_id,
                     org_id: Some(root),
                     created_at: now,
+                    conditions: conditions.clone(),
                 })
                 .exec()
                 .await?;
@@ -308,6 +311,10 @@ impl RoleService {
                     })
                     .cloned()
                     .collect(),
+                conditions: rows
+                    .iter()
+                    .find(|row| row.org_id == Some(*org_id))
+                    .and_then(|row| Conditions::from_stored(row.conditions.as_deref())),
             })
             .collect();
         let next_cursor = has_more
@@ -323,6 +330,8 @@ impl RoleService {
     /// Thay mọi membership của người dùng `user_id` bằng `memberships` (nút → role). Người gán
     /// phải làm việc ở từng nút và có mọi permission của role mình gán; role `admin` chỉ gán ở
     /// nút gốc.
+    // Đường không điều kiện chỉ còn cho test; REST và MCP đi qua `set_conditional_memberships`.
+    #[cfg(test)]
     pub(crate) async fn set_memberships(
         &self,
         tenant: &TenantContext,
@@ -330,7 +339,23 @@ impl RoleService {
         user_id: Uuid,
         memberships: Vec<(Uuid, Vec<Uuid>)>,
     ) -> Result<Vec<Membership>, Error> {
-        let will_hold = memberships.iter().any(|(_, roles)| !roles.is_empty());
+        let memberships = memberships
+            .into_iter()
+            .map(|(org, roles)| (org, roles, Conditions::default()))
+            .collect();
+        self.set_conditional_memberships(tenant, actor, user_id, memberships).await
+    }
+
+    /// Như [`Self::set_memberships`], mỗi nút kèm điều kiện theo ngữ cảnh (dải IP, khung giờ — bước 54 P5) cho
+    /// các role ở nút đó.
+    pub(crate) async fn set_conditional_memberships(
+        &self,
+        tenant: &TenantContext,
+        actor: &Principal,
+        user_id: Uuid,
+        memberships: Vec<(Uuid, Vec<Uuid>, Conditions)>,
+    ) -> Result<Vec<Membership>, Error> {
+        let will_hold = memberships.iter().any(|(_, roles, _)| !roles.is_empty());
         let change = async {
             let written = self.write_memberships(tenant, actor, user_id, memberships).await;
             written.map(|memberships| (memberships, true))
@@ -343,11 +368,19 @@ impl RoleService {
         tenant: &TenantContext,
         actor: &Principal,
         user_id: Uuid,
-        memberships: Vec<(Uuid, Vec<Uuid>)>,
+        memberships: Vec<(Uuid, Vec<Uuid>, Conditions)>,
     ) -> Result<Vec<Membership>, Error> {
         let mut problems = Vec::new();
         let mut wanted: Vec<(Uuid, BTreeSet<Uuid>)> = Vec::new();
-        for (index, (org_id, role_ids)) in memberships.into_iter().enumerate() {
+        let mut conditions_of: Vec<Option<String>> = Vec::new();
+        for (index, (org_id, role_ids, conditions)) in memberships.into_iter().enumerate() {
+            match conditions.checked(&format!("memberships[{index}].conditions.")) {
+                Ok(conditions) => conditions_of.push(conditions.stored()),
+                Err(found) => {
+                    problems.extend(found);
+                    conditions_of.push(None);
+                }
+            }
             if wanted.iter().any(|(org, _)| *org == org_id) {
                 problems.push(FieldError::new(
                     format!("memberships[{index}].org_id"),
@@ -422,7 +455,7 @@ impl RoleService {
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
         transaction.delete::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exec().await?;
         let now = now();
-        for (org_id, roles) in &wanted {
+        for ((org_id, roles), conditions) in wanted.iter().zip(&conditions_of) {
             for role_id in roles {
                 transaction
                     .insert(UserRoleRow {
@@ -432,6 +465,7 @@ impl RoleService {
                         role_id: *role_id,
                         org_id: Some(*org_id),
                         created_at: now,
+                        conditions: conditions.clone(),
                     })
                     .exec()
                     .await?;
@@ -672,16 +706,56 @@ pub(super) async fn memberships_of<H: Handle<Access = InTenant>>(
             by_org.entry(row.org_id.unwrap_or(root)).or_default().push(role.clone());
         }
     }
-    Ok(by_org.into_iter().map(|(org_id, roles)| Membership { user_id, org_id, roles }).collect())
+    // Mọi dòng của một nút ghi cùng điều kiện (`write_memberships`): lấy của dòng đầu.
+    let conditions_at = |org: Uuid| {
+        rows.iter()
+            .find(|row| row.org_id.unwrap_or(root) == org)
+            .and_then(|row| Conditions::from_stored(row.conditions.as_deref()))
+    };
+    Ok(by_org
+        .into_iter()
+        .map(|(org_id, roles)| Membership {
+            user_id,
+            org_id,
+            roles,
+            conditions: conditions_at(org_id),
+        })
+        .collect())
 }
 
 /// Membership cho audit: nút → tên role.
 pub(super) fn memberships_json(memberships: &[Membership]) -> serde_json::Value {
     let map: serde_json::Map<String, serde_json::Value> = memberships
         .iter()
-        .map(|membership| (membership.org_id.to_string(), role_names(&membership.roles)))
+        .map(|membership| {
+            let roles = role_names(&membership.roles);
+            // Membership có điều kiện: audit ghi cả điều kiện (đổi điều kiện cũng là đổi quyền).
+            let value = match &membership.conditions {
+                Some(conditions) => serde_json::json!({"roles": roles, "conditions": conditions}),
+                None => roles,
+            };
+            (membership.org_id.to_string(), value)
+        })
         .collect();
     serde_json::Value::Object(map)
+}
+
+/// Điều kiện (cột `conditions`) đang áp cho membership của người dùng `user_id` ở nút `org_id`: mọi dòng ở một
+/// nút mang cùng điều kiện, nên role thêm vào nút đó (lời mời, SCIM, `PUT /users/{id}/roles`) nhận đúng điều kiện
+/// ấy — thêm role không âm thầm bỏ điều kiện của nút.
+pub(crate) async fn unit_conditions<H: Handle<Access = InTenant>>(
+    connection: &H,
+    user_id: Uuid,
+    org_id: Uuid,
+) -> Result<Option<String>, Error> {
+    let row = connection
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::ORG_ID.eq(Some(org_id)))
+        .filter(UserRoleRow::CONDITIONS.is_not_null())
+        .one()
+        .await?;
+    Ok(row.and_then(|row| row.conditions))
 }
 
 /// Thêm các role `roles` ở nút `org_id` cho người dùng `user_id` (bỏ qua role đã có ở nút đó),
@@ -702,6 +776,7 @@ pub(crate) async fn add_roles(
         .into_iter()
         .map(|row| row.role_id)
         .collect();
+    let conditions = unit_conditions(transaction, user_id, org_id).await?;
     let now = now();
     for role_id in roles.difference(&held) {
         transaction
@@ -712,6 +787,7 @@ pub(crate) async fn add_roles(
                 role_id: *role_id,
                 org_id: Some(org_id),
                 created_at: now,
+                conditions: conditions.clone(),
             })
             .exec()
             .await?;

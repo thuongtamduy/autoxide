@@ -20,14 +20,17 @@ pub(crate) async fn grant_admin(
                  provision the tenant again",
             )
         })?;
+    let root = root_of(tenant.id()).as_uuid();
+    let conditions = super::members::unit_conditions(transaction, user_id, root).await?;
     transaction
         .insert(UserRoleRow {
             id: Uuid::now_v7(),
             tenant_id: TenantKey::new(tenant.id()),
             user_id,
             role_id: admin.id,
-            org_id: Some(root_of(tenant.id()).as_uuid()),
+            org_id: Some(root),
             created_at: now(),
+            conditions,
         })
         .exec()
         .await?;

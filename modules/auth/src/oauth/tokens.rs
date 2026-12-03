@@ -351,6 +351,7 @@ impl OAuthService {
         &self,
         token: &str,
         step_up: &crate::step_up::StepUpPolicy,
+        facts: &crate::role::conditions::RequestFacts,
     ) -> Result<Principal, Error> {
         let invalid = crate::token::invalid_token;
         let tenant_id = tenant_of(token, ACCESS_PREFIX).ok_or_else(invalid)?;
@@ -374,8 +375,11 @@ impl OAuthService {
         {
             return Err(invalid());
         }
-        let (user, principal) =
-            self.roles.user_principal(&tenant, grant.user_id).await?.ok_or_else(invalid)?;
+        let (user, principal) = self
+            .roles
+            .user_principal_at(&tenant, grant.user_id, facts)
+            .await?
+            .ok_or_else(invalid)?;
         if !user.is_active() {
             return Err(crate::user::user_disabled());
         }
@@ -392,7 +396,7 @@ impl OAuthService {
             ));
         // Không có lần xác nhận lại nào gắn với token của client: permission nhạy cảm theo chính sách step-up của
         // khách vẫn bị đòi xác nhận (tức là không dùng được qua client).
-        let principal = step_up.apply(&tenant, principal, None).await?;
+        let principal = step_up.apply(&tenant, principal, None, false).await?;
         let principal = self.guardrails.apply(principal).await?;
         if grant.last_used_at.is_none_or(|last| last + TOUCH_EVERY < now) {
             touch(&tenant, grant.id, now).await;

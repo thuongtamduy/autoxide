@@ -1,6 +1,7 @@
 //! Role: một nhóm permission đặt tên, gán cho người dùng. Người dùng có hợp các
 //! permission của mọi role của mình.
 
+pub(crate) mod conditions;
 pub(crate) mod entity;
 mod service;
 

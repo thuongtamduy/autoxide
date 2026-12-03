@@ -88,24 +88,21 @@ mod tests {
     #[test]
     fn mot_trong_cac_quyen_van_doi_xac_nhan_lai_cho_viec_nhay_cam() {
         let window = crate::time::Duration::from_mins(15);
-        let stale = StepUp {
-            authenticated_at: Some(Timestamp::now() - SignedDuration::from_mins(16)),
-            window,
-        };
+        let stale = StepUp::new(Some(Timestamp::now() - SignedDuration::from_mins(16)), window);
         // Có quyền huỷ (Destructive) mà phiên cũ: như `require`, phải xác nhận lại.
-        let destroyer =
-            Principal::new(uuid::Uuid::now_v7(), ["demo.drop".to_owned()]).with_step_up(stale);
+        let destroyer = Principal::new(uuid::Uuid::now_v7(), ["demo.drop".to_owned()])
+            .with_step_up(stale.clone());
         assert_eq!(
             destroyer.require_any(&[&DROP, &DROP_OWN]).unwrap_err().code(),
             "step_up_required"
         );
-        let fresh = StepUp { authenticated_at: Some(Timestamp::now()), window };
+        let fresh = StepUp::new(Some(Timestamp::now()), window);
         let destroyer =
             Principal::new(uuid::Uuid::now_v7(), ["demo.drop".to_owned()]).with_step_up(fresh);
         assert!(destroyer.require_any(&[&DROP, &DROP_OWN]).is_ok());
         // Chỉ có quyền thường trong danh sách: không đòi.
-        let own =
-            Principal::new(uuid::Uuid::now_v7(), ["demo.drop_own".to_owned()]).with_step_up(stale);
+        let own = Principal::new(uuid::Uuid::now_v7(), ["demo.drop_own".to_owned()])
+            .with_step_up(stale.clone());
         assert!(own.require_any(&[&DROP, &DROP_OWN]).is_ok());
         // Có cả hai, phiên cũ: quyền thường đủ để bắt đầu — thứ tự danh sách không đổi kết quả.
         let both = Principal::new(

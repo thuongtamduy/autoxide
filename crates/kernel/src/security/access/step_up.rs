@@ -6,24 +6,75 @@
 //! `Principal` with [`Principal::with_step_up`]; a caller without it (API key, job, test, another
 //! authenticator) is not asked.
 
+use std::sync::Arc;
+
 use super::{Permission, Principal, Risk};
 use crate::error::Error;
 use crate::time::{Duration, Timestamp};
 
+/// The `acr` value (RFC 9470) of an authentication that used a second factor or a passkey.
+pub const ACR_MULTI_FACTOR: &str = "mfa";
+/// The `acr` value of an authentication with one factor (password, email link, phone code, external sign-in).
+pub const ACR_SINGLE_FACTOR: &str = "pwd";
+
 /// Time of the session's most recent authentication and the window for sensitive actions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct StepUp {
     /// Most recent sign-in or re-confirmation; `None`: unknown (an old token), treated as stale.
     pub authenticated_at: Option<Timestamp>,
     /// How long after that time sensitive actions can still be done.
     pub window: Duration,
+    /// That authentication used a second factor or a passkey (`acr` = `mfa`).
+    pub multi_factor: bool,
+    /// The tenant accepts only an authentication with a second factor or a passkey for sensitive actions.
+    pub require_multi_factor: bool,
+    /// Permissions the tenant marked as sensitive, besides those whose `risk` is `destructive` or `money`.
+    marked: Option<Arc<[String]>>,
 }
 
 impl StepUp {
     /// The time of the session's most recent authentication (`None`: unknown) and the window for sensitive actions.
     pub fn new(authenticated_at: Option<Timestamp>, window: impl Into<Duration>) -> Self {
-        Self { authenticated_at, window: window.into() }
+        Self {
+            authenticated_at,
+            window: window.into(),
+            multi_factor: false,
+            require_multi_factor: false,
+            marked: None,
+        }
+    }
+
+    /// The most recent authentication used a second factor or a passkey (`true`) or one factor.
+    #[must_use]
+    pub fn with_multi_factor(mut self, multi_factor: bool) -> Self {
+        self.multi_factor = multi_factor;
+        self
+    }
+
+    /// Sensitive actions need an authentication with a second factor or a passkey.
+    #[must_use]
+    pub fn requiring_multi_factor(mut self, required: bool) -> Self {
+        self.require_multi_factor = required;
+        self
+    }
+
+    /// The tenant also marks these permissions as sensitive (they need re-confirmation whatever their risk).
+    #[must_use]
+    pub fn with_marked(mut self, permissions: impl IntoIterator<Item = String>) -> Self {
+        let list: Vec<String> = permissions.into_iter().collect();
+        self.marked = (!list.is_empty()).then(|| list.into());
+        self
+    }
+
+    /// The permission `name` was marked sensitive by the tenant.
+    pub fn is_marked(&self, name: &str) -> bool {
+        self.marked.as_deref().is_some_and(|marked| marked.iter().any(|item| item == name))
+    }
+
+    /// The `acr` value of the most recent authentication.
+    pub fn acr(&self) -> &'static str {
+        if self.multi_factor { ACR_MULTI_FACTOR } else { ACR_SINGLE_FACTOR }
     }
 }
 
@@ -37,13 +88,16 @@ impl Principal {
 
     /// The attached authentication time and window, if any.
     pub fn step_up(&self) -> Option<StepUp> {
-        self.step_up
+        self.step_up.clone()
     }
 
     /// `Ok` when `permission` does not need re-confirmation, or the most recent authentication is still
-    /// within the window; otherwise 401 `step_up_required` with a `WWW-Authenticate` header per RFC 9470.
+    /// within the window (and strong enough); otherwise 401 `step_up_required` with a `WWW-Authenticate` header
+    /// per RFC 9470.
     pub(super) fn fresh_for(&self, permission: &Permission) -> Result<(), Error> {
-        if !matches!(permission.risk(), Risk::Destructive | Risk::Money) {
+        let marked =
+            self.step_up.as_ref().is_some_and(|step_up| step_up.is_marked(permission.name()));
+        if !marked && !matches!(permission.risk(), Risk::Destructive | Risk::Money) {
             return Ok(());
         }
         self.require_fresh(permission)
@@ -54,26 +108,38 @@ impl Principal {
     /// A caller without [`StepUp`] attached (API key, job) is not asked,
     /// like [`require`](Self::require).
     pub fn require_fresh(&self, permission: &Permission) -> Result<(), Error> {
-        let Some(step_up) = self.step_up else { return Ok(()) };
-        let fresh = step_up
+        let Some(step_up) = &self.step_up else { return Ok(()) };
+        let recent = step_up
             .authenticated_at
             .is_some_and(|at| Duration::from(Timestamp::now() - at) <= step_up.window);
-        if fresh {
+        let strong = !step_up.require_multi_factor || step_up.multi_factor;
+        if recent && strong {
             return Ok(());
         }
         let seconds = step_up.window.as_secs().max(0);
-        Err(Error::unauthenticated(
-            "step_up_required",
-            "`{permission}` is a sensitive permission: confirm it is you again (passkey, \
-             authenticator code or password) with `POST /api/v1/auth/me/reauth`, then retry \
-             with the access token it returns. A confirmation lasts {minutes} minutes.",
-        )
-        .with_param("permission", permission.name())
-        .with_param("minutes", seconds / 60)
-        .with_challenge(format!(
-            "Bearer error=\"insufficient_user_authentication\", error_description=\"A recent \
-             sign-in is required\", max_age={seconds}"
-        )))
+        let (message, acr_values) = if step_up.require_multi_factor {
+            (
+                "`{permission}` is a sensitive permission: confirm it is you again with a passkey or \
+                 an authenticator code (`POST /api/v1/auth/me/reauth`; this workspace does not accept \
+                 a password alone for it), then retry with the access token it returns. A \
+                 confirmation lasts {minutes} minutes.",
+                format!(", acr_values=\"{ACR_MULTI_FACTOR}\""),
+            )
+        } else {
+            (
+                "`{permission}` is a sensitive permission: confirm it is you again (passkey, \
+                 authenticator code or password) with `POST /api/v1/auth/me/reauth`, then retry \
+                 with the access token it returns. A confirmation lasts {minutes} minutes.",
+                String::new(),
+            )
+        };
+        Err(Error::unauthenticated("step_up_required", message)
+            .with_param("permission", permission.name())
+            .with_param("minutes", seconds / 60)
+            .with_challenge(format!(
+                "Bearer error=\"insufficient_user_authentication\", error_description=\"A recent \
+                 sign-in is required\"{acr_values}, max_age={seconds}"
+            )))
     }
 }
 
@@ -89,13 +155,11 @@ mod tests {
     fn viec_nhay_cam_doi_xac_thuc_lai() {
         let window = Duration::from_mins(15);
         let fresh = Principal::with_all_permissions(uuid::Uuid::now_v7())
-            .with_step_up(StepUp { authenticated_at: Some(Timestamp::now()), window });
+            .with_step_up(StepUp::new(Some(Timestamp::now()), window));
         assert!(fresh.require(&DROP).is_ok());
 
-        let stale = Principal::with_all_permissions(uuid::Uuid::now_v7()).with_step_up(StepUp {
-            authenticated_at: Some(Timestamp::now() - Duration::from_mins(16)),
-            window,
-        });
+        let stale = Principal::with_all_permissions(uuid::Uuid::now_v7())
+            .with_step_up(StepUp::new(Some(Timestamp::now() - Duration::from_mins(16)), window));
         let error = stale.require(&DROP).unwrap_err();
         assert_eq!(error.code(), "step_up_required");
         assert_eq!(error.kind(), crate::error::ErrorKind::Unauthenticated);
@@ -105,13 +169,41 @@ mod tests {
             Permission::new("demo.people", "See people.").with_risk(Risk::SensitiveData);
         assert!(stale.require(&PERSONAL).is_ok(), "đọc dữ liệu nhạy cảm không đòi");
         let unknown = Principal::with_all_permissions(uuid::Uuid::now_v7())
-            .with_step_up(StepUp { authenticated_at: None, window });
+            .with_step_up(StepUp::new(None, window));
         assert!(unknown.require(&DROP).is_err());
         // Không gắn (API key, job): không đòi.
         assert!(Principal::with_all_permissions(uuid::Uuid::now_v7()).require(&DROP).is_ok());
         // Thiếu permission vẫn là `permission_denied`, không phải đòi xác nhận lại.
-        let none = Principal::new(uuid::Uuid::now_v7(), [])
-            .with_step_up(StepUp { authenticated_at: None, window });
+        let none = Principal::new(uuid::Uuid::now_v7(), []).with_step_up(StepUp::new(None, window));
         assert_eq!(none.require(&DROP).unwrap_err().code(), "permission_denied");
+    }
+
+    #[test]
+    fn khach_doi_yeu_to_thu_hai_va_danh_dau_quyen() {
+        let window = Duration::from_mins(15);
+        const LIST: Permission = Permission::new("demo.list", "List.");
+        let weak = StepUp::new(Some(Timestamp::now()), window).requiring_multi_factor(true);
+        let principal = Principal::with_all_permissions(uuid::Uuid::now_v7());
+        let error = principal.clone().with_step_up(weak.clone()).require(&DROP).unwrap_err();
+        assert_eq!(error.code(), "step_up_required");
+        assert!(error.challenge().unwrap().contains("acr_values=\"mfa\""));
+        let strong = weak.clone().with_multi_factor(true);
+        assert_eq!(strong.acr(), "mfa");
+        assert!(principal.clone().with_step_up(strong.clone()).require(&DROP).is_ok());
+        // Không đòi yếu tố thứ hai: không có `acr_values`.
+        let stale = StepUp::new(None, window);
+        let error = principal.clone().with_step_up(stale.clone()).require(&DROP).unwrap_err();
+        assert!(!error.challenge().unwrap().contains("acr_values"));
+        // Quyền thường khách đánh dấu: đòi như quyền rủi ro cao.
+        assert!(principal.clone().with_step_up(stale.clone()).require(&LIST).is_ok());
+        let marked = stale.with_marked(["demo.list".to_owned()]);
+        assert!(marked.is_marked("demo.list"));
+        assert!(principal.clone().with_step_up(marked).require(&LIST).is_err());
+        assert!(
+            principal
+                .with_step_up(strong.with_marked(["demo.list".to_owned()]))
+                .require(&LIST)
+                .is_ok()
+        );
     }
 }
