@@ -5,84 +5,59 @@
 //! xuyên module.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0001_create_menus"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("menus_menus")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("key", 64))
-                    .col(schema::string_len("locale", 35))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("menus_menus")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("key", 64))
+                .column(schema::string_len("locale", 35))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
         // Một menu cho mỗi (`key`, `locale`): database chặn cả khi hai request tạo cùng lúc. Index
         // này cũng phục vụ đọc menu công khai.
-        manager
-            .create_index(
-                Index::create()
-                    .name("menus_menus_key_locale_unique")
-                    .table("menus_menus")
-                    .col("key")
-                    .col("locale")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("menus_items")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("menu_id"))
-                    .col(schema::uuid_null("parent_id"))
-                    .col(schema::integer("position"))
-                    // Rỗng: lấy tiêu đề của đối tượng đích.
-                    .col(schema::string_len("label", 200))
-                    .col(schema::string_len_null("url", 2048))
-                    .col(schema::string_len_null("ref_kind", 64))
-                    .col(schema::string_len_null("ref_id", 64))
-                    .col(schema::boolean("auto_children"))
-                    .col(schema::integer_null("auto_children_limit"))
-                    .col(schema::string_len_null("icon", 32))
-                    .col(schema::string_len_null("highlight", 16))
-                    .col(schema::string_len_null("badge_text", 32))
-                    .col(schema::string_len_null("badge_tone", 16))
-                    .col(schema::timestamp_with_time_zone_null("badge_from"))
-                    .col(schema::timestamp_with_time_zone_null("badge_until"))
-                    .col(schema::string_len_null("feature_kind", 64))
-                    .col(schema::string_len_null("feature_id", 64))
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_index(
+            Index::unique("menus_menus_key_locale_unique").on("menus_menus", ["key", "locale"]),
+        );
+        plan.create_table(
+            Table::new("menus_items")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("menu_id"))
+                .column(schema::uuid_null("parent_id"))
+                .column(schema::integer("position"))
+                // Rỗng: lấy tiêu đề của đối tượng đích.
+                .column(schema::string_len("label", 200))
+                .column(schema::string_len_null("url", 2048))
+                .column(schema::string_len_null("ref_kind", 64))
+                .column(schema::string_len_null("ref_id", 64))
+                .column(schema::boolean("auto_children"))
+                .column(schema::integer_null("auto_children_limit"))
+                .column(schema::string_len_null("icon", 32))
+                .column(schema::string_len_null("highlight", 16))
+                .column(schema::string_len_null("badge_text", 32))
+                .column(schema::string_len_null("badge_tone", 16))
+                .column(schema::timestamp_with_time_zone_null("badge_from"))
+                .column(schema::timestamp_with_time_zone_null("badge_until"))
+                .column(schema::string_len_null("feature_kind", 64))
+                .column(schema::string_len_null("feature_id", 64)),
+        );
         // Mục của một menu theo thứ tự.
-        manager
-            .create_index(
-                Index::create()
-                    .name("menus_items_menu_position_idx")
-                    .table("menus_items")
-                    .col("menu_id")
-                    .col("position")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new("menus_items_menu_position_idx").on("menus_items", ["menu_id", "position"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("menus_items").to_owned()).await?;
-        manager.drop_table(Table::drop().table("menus_menus").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("menus_items");
+        plan.drop_table("menus_menus");
     }
 }
