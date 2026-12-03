@@ -194,8 +194,11 @@ impl AccessTokens {
     fn sign(&self, tenant: TenantId, claims: &Claims) -> Result<String, Error> {
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(claims).map_err(Error::internal)?);
         let signing_input = format!("{HEADER}.{payload}");
-        let signature =
-            URL_SAFE_NO_PAD.encode(mac(&self.key, tenant, &signing_input)?.finalize().into_bytes());
+        let signature = URL_SAFE_NO_PAD.encode(
+            signer(&self.key, tenant, claims.vas.is_some(), &signing_input)?
+                .finalize()
+                .into_bytes(),
+        );
         Ok(format!("{signing_input}.{signature}"))
     }
 
@@ -222,7 +225,10 @@ impl AccessTokens {
         // qua thời gian trả lời. Thử khoá hiện tại rồi từng khoá cũ (đang đổi khoá).
         let mut valid = false;
         for key in std::iter::once(&self.key).chain(&self.previous) {
-            if mac(key, tenant, signing_input)?.verify_slice(&signature).is_ok() {
+            if signer(key, tenant, claims.vas.is_some(), signing_input)?
+                .verify_slice(&signature)
+                .is_ok()
+            {
                 valid = true;
                 break;
             }
@@ -257,6 +263,28 @@ impl AccessTokens {
 }
 
 /// HMAC đã nạp `signing_input`, với khoá ký của khách `tenant` dẫn từ `key` (xem đầu file).
+/// Mục đích của khoá ký token "xem như" (bước 54 P13): khoá riêng, dẫn xuất cả với khách mặc định — bản cũ của
+/// chương trình (chạy song song lúc nâng cấp, hay quay về) kiểm bằng khoá access token nên không nhận nó, không bao
+/// giờ đọc nó thành access token thường của người bị xem (ghi được).
+const VIEW_AS_PURPOSE: &str = "auth.view_as_token";
+
+/// HMAC cho token: token "xem như" (`view_as`) dùng khoá riêng, còn lại như [`mac`].
+fn signer(
+    key: &[u8],
+    tenant: TenantId,
+    view_as: bool,
+    signing_input: &str,
+) -> Result<HmacSha256, Error> {
+    if !view_as {
+        return mac(key, tenant, signing_input);
+    }
+    let mut derive = hmac(key)?;
+    derive.update(format!("{VIEW_AS_PURPOSE}\0tenant\0{tenant}").as_bytes());
+    let mut mac = hmac(&derive.finalize().into_bytes())?;
+    mac.update(signing_input.as_bytes());
+    Ok(mac)
+}
+
 fn mac(key: &[u8], tenant: TenantId, signing_input: &str) -> Result<HmacSha256, Error> {
     let mut mac = if tenant == DEFAULT_TENANT {
         hmac(key)?

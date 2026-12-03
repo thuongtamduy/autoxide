@@ -22,6 +22,7 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::uuid("tenant_id"))
                 .column(schema::uuid("actor_id"))
                 .column(schema::uuid("actor_tenant_id"))
+                .column(schema::uuid("actor_session_id"))
                 .column(schema::uuid("target_id"))
                 .column(schema::string_len("target_realm", 16))
                 .column(schema::uuid_null("support_grant_id"))
@@ -34,6 +35,10 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.create_index(
             Index::new("auth_view_as_sessions_target_idx")
                 .on("auth_view_as_sessions", ["tenant_id", "target_id", "id"]),
+        );
+        plan.create_index(
+            Index::new("auth_view_as_sessions_sweep_idx")
+                .on("auth_view_as_sessions", ["expires_at"]),
         );
         plan.create_table(
             Table::new("auth_view_as_consents")
@@ -49,6 +54,10 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.create_index(
             Index::unique("auth_view_as_consents_user_unique")
                 .on("auth_view_as_consents", ["tenant_id", "user_id"]),
+        );
+        plan.create_index(
+            Index::new("auth_view_as_consents_sweep_idx")
+                .on("auth_view_as_consents", ["expires_at"]),
         );
     }
 

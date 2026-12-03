@@ -116,6 +116,11 @@ impl SupportService {
         self.databases.default_tenant()
     }
 
+    /// Khách nền tảng (khách của nhân sự nền tảng).
+    pub(crate) fn platform_tenant(&self) -> TenantContext {
+        self.platform()
+    }
+
     /// Ghi event vào outbox của khách được vào (audit của khách thấy). Database của khách có thể
     /// khác database nền tảng: transaction riêng, sau khi việc chính đã commit.
     async fn record_at_target<E: Event + Sync>(
@@ -448,21 +453,6 @@ impl SupportService {
             .one()
             .await?;
         Ok(row.is_some_and(|row| row.basis == SUPPORT))
-    }
-
-    /// Lần cấp `support` `grant` của nhân sự `staff` vào khách `target` còn hiệu lực lúc này (còn hạn, chưa thu hồi,
-    /// chế độ của khách còn nhận nó) — phiên "xem như" mở bằng nó kiểm lại mỗi request.
-    pub(crate) async fn grant_live(
-        &self,
-        staff: Uuid,
-        target: &TenantContext,
-        grant: Uuid,
-    ) -> Result<bool, Error> {
-        let live = self.live_for(staff, Some(target.id())).await?;
-        let Some(row) = live.into_iter().find(|row| row.id == grant && row.basis == SUPPORT) else {
-            return Ok(false);
-        };
-        Ok(self.policy(target).await?.admits(&row))
     }
 
     /// Lần cấp còn hiệu lực cho nhân sự `user_id` (mọi khách, hay chỉ `target`).

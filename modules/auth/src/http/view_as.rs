@@ -87,11 +87,24 @@ async fn open_view_as(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     principal: Principal,
+    headers: Headers,
     ValidJson(input): ValidJson<ViewAsRequest>,
 ) -> Result<Created<ViewAsResponse>, Error> {
+    // Phiên đăng nhập của người xem (từ access token của request): phiên xem gắn với nó.
+    let actor_session = crate::session::bearer_token(headers.get("authorization"))
+        .and_then(|token| state.sessions.verify_access(token))
+        .ok()
+        .filter(|verified| verified.view_as.is_none())
+        .and_then(|verified| verified.session);
     let opened = state
         .view_as
-        .open(&tenant, &principal, input.target_user_id, input.consent_code.as_deref())
+        .open(
+            &tenant,
+            &principal,
+            input.target_user_id,
+            input.consent_code.as_deref(),
+            actor_session,
+        )
         .await?;
     let data = ViewAsResponse {
         token: opened.token,

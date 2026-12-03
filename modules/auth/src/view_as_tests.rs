@@ -250,3 +250,69 @@ async fn nguoi_mua_phai_cap_ma_dung_mot_lan_va_rut_phep() {
     .await
     .unwrap();
 }
+
+/// Người xem đăng xuất mọi phiên: phiên xem gắn với phiên đăng nhập đó dừng ngay.
+#[tokio::test]
+async fn nguoi_xem_dang_xuat_thi_phien_xem_dung() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let (admin, ada) = setup(&app, &services).await;
+        let (status, opened) = open(&app, &admin, json!({"target_user_id": ada})).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let view = format!("Bearer {}", opened["data"]["token"].as_str().unwrap());
+        let (status, _, _) = call(&app, "GET", "/me", Some(&view), None).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, ended) = call(&app, "DELETE", "/me/sessions", Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK, "{ended}");
+        let (status, _, refused) = call(&app, "GET", "/me", Some(&view), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
+        assert_eq!(refused["code"], "auth.view_as_session_ended");
+    })
+    .await
+    .unwrap();
+}
+
+/// Đoán mã đồng ý song song: mọi lần sai đều được đếm (khoá dòng), quá 5 lần thì mã đúng cũng không dùng được nữa.
+#[tokio::test]
+async fn doan_ma_song_song_deu_bi_dem() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let (admin, _) = setup(&app, &services).await;
+        let input = NewUser {
+            email: "buyer@example.com".to_owned(),
+            name: "Buyer".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let buyer =
+            services.users.create_customer(&services.tenant, Actor::system(), input).await.unwrap();
+        let login =
+            json!({"email": "buyer@example.com", "password": PASSWORD, "realm": "customer"});
+        let (_, _, signed) = call(&app, "POST", "/login", None, Some(login)).await;
+        let buyer_token = format!("Bearer {}", signed["data"]["access_token"].as_str().unwrap());
+        let (_, _, consent) =
+            call(&app, "POST", "/me/view-as-consent", Some(&buyer_token), None).await;
+        let code = consent["data"]["code"].as_str().unwrap().to_owned();
+        let wrong = if code == "000000" { "111111" } else { "000000" };
+        let body = json!({"target_user_id": buyer.id, "consent_code": wrong});
+        let guess = || open(&app, &admin, body.clone());
+        let (a, b, c, d, e, f) = tokio::join!(guess(), guess(), guess(), guess(), guess(), guess());
+        for (status, _) in [a, b, c, d, e, f] {
+            assert_eq!(status, StatusCode::FORBIDDEN);
+        }
+        let body = json!({"target_user_id": buyer.id, "consent_code": code});
+        let (status, refused) = open(&app, &admin, body).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        let failures = services
+            .tenant
+            .db()
+            .read()
+            .sql("SELECT failures FROM auth_view_as_consents WHERE tenant_id = :tenant")
+            .all::<(i32,)>()
+            .await
+            .unwrap();
+        // 6 lần đoán song song + lần mã đúng sau khi đã khoá (cũng tính là sai).
+        assert_eq!(failures, vec![(7,)]);
+    })
+    .await
+    .unwrap();
+}

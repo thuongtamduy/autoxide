@@ -529,8 +529,6 @@ impl SessionService {
         self.tokens(tenant, user_id, session, &refresh_token, expires_at, now)
     }
 
-    /// Kiểm access token `token` (không có chữ `Bearer`): khách ghi trong token, người dùng, phiên,
-    /// lần xác thực gần nhất. Chữ ký đã kiểm bằng khoá của đúng khách đó; chưa hỏi database nào.
     /// Token "xem như" (bước 54 P13), xem [`token::AccessTokens::issue_view_as`].
     pub(crate) fn issue_view_as(
         &self,
@@ -544,6 +542,8 @@ impl SessionService {
         self.access_tokens.issue_view_as(tenant, target, actor, session, now, expires_at)
     }
 
+    /// Kiểm access token `token` (không có chữ `Bearer`): khách ghi trong token, người dùng, phiên,
+    /// lần xác thực gần nhất. Chữ ký đã kiểm bằng khoá của đúng khách đó; chưa hỏi database nào.
     pub(crate) fn verify_access(&self, token: &str) -> Result<token::Verified, Error> {
         self.access_tokens.verify(token, Timestamp::now())
     }

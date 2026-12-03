@@ -14,6 +14,7 @@ use crate::oauth::entity::{ClientRow, GrantRow, TokenRow};
 use crate::passkey::entity::CeremonyRow;
 use crate::session::challenge::ChallengeRow;
 use crate::session::entity::RefreshTokenRow;
+use crate::view_as::{ViewAsConsentRow, ViewAsSessionRow};
 
 /// Loại job (cũng là tên lịch).
 pub(crate) const KIND: &str = "auth.cleanup";
@@ -74,6 +75,11 @@ impl JobHandler for Cleanup {
             .with(GrantRow::PARENT_GRANT_ID.is_not_null())
             .with(GrantRow::EXPIRES_AT.lt(now - Duration::from_days(30)));
         removed += delete(&sweep, GrantRow::ID, exchanged).await?;
+        // "Xem như" (bước 54 P13): mã đồng ý hết hạn; phiên hết hạn quá 90 ngày (event audit của nó giữ).
+        removed +=
+            delete(&sweep, ViewAsConsentRow::ID, ViewAsConsentRow::EXPIRES_AT.lt(now)).await?;
+        let old_views = ViewAsSessionRow::EXPIRES_AT.lt(now - Duration::from_days(90));
+        removed += delete(&sweep, ViewAsSessionRow::ID, old_views).await?;
         tracing::info!(removed, "expired sign-in data removed");
         Ok(())
     }

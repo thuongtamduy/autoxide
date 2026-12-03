@@ -627,6 +627,12 @@ async fn nhan_su_nen_tang_xem_nhu_bang_lan_cap_ho_tro() {
         assert_eq!(status, StatusCode::OK, "{me}");
         assert_eq!(me["data"]["id"], json!(clerk));
 
+        // Người bị xem được nâng thành chủ khách giữa phiên: phiên xem thôi dùng được ngay (kiểm lại mỗi request).
+        let write = setup.shop.db().begin_write().await.unwrap();
+        crate::role::grant_admin(&write, &setup.shop, clerk).await.unwrap();
+        write.commit().await.unwrap();
+        let (status, ended) = call(&setup, "GET", "/me", &view, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{ended}");
         // Khách thu hồi lần cấp: phiên xem thôi dùng được ngay.
         let id = granted["data"]["id"].as_str().unwrap().to_owned();
         let (status, _) =

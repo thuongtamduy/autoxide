@@ -46,6 +46,8 @@ pub(crate) struct ViewAsSessionRow {
     pub actor_id: Uuid,
     /// Khách của người xem: khách này, hay khách nền tảng với nhân sự vào hỗ trợ.
     pub actor_tenant_id: Uuid,
+    /// Phiên đăng nhập của người xem (ở khách của người xem) mở phiên xem này.
+    pub actor_session_id: Uuid,
     pub target_id: Uuid,
     /// `staff` hay `customer`.
     pub target_realm: String,
@@ -101,9 +103,12 @@ impl ViewAsService {
         principal: &Principal,
         target: Uuid,
         consent_code: Option<&str>,
+        actor_session: Option<Uuid>,
     ) -> Result<Opened, Error> {
         principal.require(&VIEW_AS)?;
         crate::access::require_session(principal)?;
+        // Phiên xem gắn với phiên đăng nhập của người xem: đăng xuất, thu hồi phiên, đổi mật khẩu thì phiên xem dừng.
+        let Some(actor_session) = actor_session else { return Err(not_allowed()) };
         principal.require_fresh(&VIEW_AS)?;
         // Đã ở trong phiên xem như, hay lần cấp chỉ đọc: không mở phiên mới (cũng là lệnh ghi).
         if principal.is_read_only() {
@@ -169,9 +174,11 @@ impl ViewAsService {
                 .await?;
             if used != 1 {
                 // Sai: đếm vào mã còn sống của người mua; đủ 5 lần thì mã không dùng được nữa.
+                // Khoá dòng (`FOR UPDATE`): các lần đoán song song xếp hàng, mỗi lần sai đều được đếm.
                 let current = transaction
                     .find::<ViewAsConsentRow>()
                     .filter(ViewAsConsentRow::USER_ID.eq(target))
+                    .for_update()
                     .one()
                     .await?;
                 if let Some(current) = current {
@@ -197,6 +204,7 @@ impl ViewAsService {
                 .operator_from()
                 .unwrap_or_else(|| principal.tenant_id())
                 .as_uuid(),
+            actor_session_id: actor_session,
             target_id: target,
             target_realm: realm_name(user.realm).to_owned(),
             support_grant_id,
@@ -303,15 +311,41 @@ impl ViewAsService {
             })
             .ok_or_else(session_ended)?;
         // Kiểm lại người xem mỗi request: mất quyền, mất lần cấp hỗ trợ thì phiên thôi dùng được ngay.
-        let still = match session.support_grant_id {
-            Some(grant) => self.support.grant_live(claim.actor, tenant, grant).await?,
-            None => match self.roles.user_principal_at(tenant, claim.actor, facts).await? {
-                Some((actor, viewer)) if actor.is_active() && viewer.allows(VIEW_AS.name()) => {
-                    session.target_realm == realm_name(Realm::Customer)
-                        || self.require_viewable_staff(tenant, &viewer, user).await.is_ok()
+        // Người xem lúc này: phiên đăng nhập của họ còn sống, tài khoản còn hoạt động; nhân sự nền tảng thì dựng lại
+        // đúng quyền vào bằng lần cấp như mọi request vào khách (role, cấm, MFA, chế độ của khách).
+        let viewer = match session.support_grant_id {
+            Some(grant) => {
+                let home_tenant = self.support.platform_tenant();
+                match self
+                    .roles
+                    .session_principal(&home_tenant, claim.actor, session.actor_session_id, facts)
+                    .await?
+                {
+                    Some((actor, home, true)) if actor.is_active() => self
+                        .support
+                        .enter(&home, tenant)
+                        .await?
+                        .filter(|entered| entered.access() == AccessPath::Support(grant)),
+                    _ => None,
                 }
-                _ => false,
+            }
+            None => match self
+                .roles
+                .session_principal(tenant, claim.actor, session.actor_session_id, facts)
+                .await?
+            {
+                Some((actor, viewer, true)) if actor.is_active() => Some(viewer),
+                _ => None,
             },
+        };
+        // Rồi đúng luật lúc mở: còn `auth.view_as`; người bị xem là nhân viên thì không phải chủ khách, người xem còn
+        // bao trùm họ — nâng quyền người bị xem giữa phiên thì phiên dừng.
+        let still = match viewer {
+            Some(viewer) if viewer.allows(VIEW_AS.name()) => {
+                session.target_realm == realm_name(Realm::Customer)
+                    || self.require_viewable_staff(tenant, &viewer, user).await.is_ok()
+            }
+            _ => false,
         };
         if !still {
             return Err(session_ended());
@@ -398,6 +432,18 @@ impl ViewAsService {
         principal: &Principal,
     ) -> Result<Consent, Error> {
         require_customer(principal)?;
+        // Hai lần cấp cùng lúc: một bên vấp unique index của người mua; thử lại thì thay mã của bên kia.
+        match self.write_consent(tenant, principal).await {
+            Err(_) => self.write_consent(tenant, principal).await,
+            done => done,
+        }
+    }
+
+    async fn write_consent(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+    ) -> Result<Consent, Error> {
         let user = principal.user_id();
         let code = six_digits()?;
         let now = Timestamp::now();

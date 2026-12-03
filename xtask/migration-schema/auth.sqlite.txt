@@ -1403,11 +1403,13 @@
     column created_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (id)
     UNIQUE index auth_view_as_consents_user_unique (tenant_id, user_id)
+    index auth_view_as_consents_sweep_idx (expires_at)
 + table auth_view_as_sessions
     column id uuid_text NOT NULL
     column tenant_id uuid_text NOT NULL
     column actor_id uuid_text NOT NULL
     column actor_tenant_id uuid_text NOT NULL
+    column actor_session_id uuid_text NOT NULL
     column target_id uuid_text NOT NULL
     column target_realm varchar(16) NOT NULL
     column support_grant_id uuid_text NULL
@@ -1416,6 +1418,7 @@
     column ended_by varchar(16) NULL
     column created_at timestamp_with_timezone_text NOT NULL
     UNIQUE index (auto) (id)
+    index auth_view_as_sessions_sweep_idx (expires_at)
     index auth_view_as_sessions_target_idx (tenant_id, target_id, id)
 
 ## k0002_trace_context
