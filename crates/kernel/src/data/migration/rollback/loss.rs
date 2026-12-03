@@ -477,7 +477,11 @@ mod tests {
             };
             database.write().execute_raw(Statement::from_string(backend, notes)).await.unwrap();
             let shape = shape(database.write()).await.unwrap();
-            assert!(shape.contains_key("tmod_notes_text"), "{:?}", shape.keys().collect::<Vec<_>>());
+            assert!(
+                shape.contains_key("tmod_notes_text"),
+                "{:?}",
+                shape.keys().collect::<Vec<_>>()
+            );
         })
         .await
         .unwrap();
