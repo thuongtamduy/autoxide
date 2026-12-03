@@ -958,7 +958,7 @@ Approving a member of a SCIM group.
 input ApproveScimMemberRequestInput {
 	"""
 	The account's email as you saw it when you decided to approve (`GET /api/v1/auth/users/{id}`):
-	you vouch for it.
+	you vouch for it. Approving needs `auth.read_personal`, so that you saw it unmasked.
 	"""
 	email: String!
 }
@@ -5408,7 +5408,8 @@ type CommentBan {
 	"""
 	until: String
 	"""
-	User id, email address or `ip_fingerprint`.
+	User id, email address or `ip_fingerprint`. An email address is masked
+	(`a•••@example.com`) in lists without `comments.read_personal`.
 	"""
 	value: String
 }
@@ -5464,7 +5465,8 @@ A comment with everything moderators see.
 """
 type CommentDetail {
 	"""
-	Address given for reply mails (lower case).
+	Address given for reply mails (lower case). Masked (`a•••@example.com`) without
+	`comments.read_personal`, except on your own comments.
 	"""
 	author_email: String
 	author_kind: String
@@ -9653,7 +9655,7 @@ input CreateFormRequestInput {
 	name: String!
 	"""
 	Up to 20 addresses mailed for each new submission (the mails carry the answers).
-	Setting them also needs the permission `forms.read`.
+	Setting them also needs the permissions `forms.read` and `forms.read_personal`.
 	"""
 	notify_emails: [String]
 	"""
@@ -10514,6 +10516,9 @@ type CustomerResponse {
 	When the account was disabled; `null` while active.
 	"""
 	disabled_at: String
+	"""
+	Masked (`b•••@example.com`) without `auth.read_personal`.
+	"""
 	email: String
 	"""
 	When the email was confirmed; `null` while not verified.
@@ -24611,7 +24616,7 @@ type Mutation {
 	"""
 	Create a form.
 	
-	Requires `forms.manage`, and also `forms.read` when `notify_emails` is not empty (the
+	Requires `forms.manage`, and also `forms.read` and `forms.read_personal` when `notify_emails` is not empty (the
 	notification mails carry the answers). Every problem of the definition is reported at once
 	in `errors` (paths like `fields[2].options`). The form takes submissions at once unless
 	`status` is `closed`. Retry safely with an `Idempotency-Key` header.
@@ -24627,7 +24632,8 @@ type Mutation {
 	"""
 	Export the submissions of a form as CSV, in the background.
 	
-	Requires `forms.export`. The file is written by a background job, then
+	Requires `forms.export` and `forms.read_personal` (the file carries every answer). The file is written by a
+	background job, then
 	`GET /api/v1/forms/exports/{export_id}` (the `Location` of the answer) gives a download link.
 	One row per submission, oldest first; columns `id`, `created_at`, `status`, `form_version`,
 	`locale`, `email`, `page_url`, `referrer`, then one column per field key (current fields
@@ -24760,7 +24766,7 @@ type Mutation {
 	"""
 	Change a form.
 	
-	Requires `forms.manage`, and also `forms.read` to change `notify_emails` (the notification
+	Requires `forms.manage`, and also `forms.read` and `forms.read_personal` to change `notify_emails` (the notification
 	mails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;
 	a change makes a new `version` (old submissions keep their own labels). Close a form with
 	`{"status": "closed"}`.
@@ -47661,8 +47667,9 @@ type Query {
 	"""
 	Get a CSV export made in the background.
 	
-	Requires `forms.export`. While `pending` or `running`, ask again in a few seconds. Once
-	`ready`, `download_url` is a fresh link to the file each time you ask.
+	Requires `forms.export` and `forms.read_personal`. While `pending` or `running`, ask again in a few seconds.
+	Once `ready`, `download_url` is a fresh link to the file each time you ask; handing it out is recorded in the
+	audit log.
 	
 	REST: `GET /api/v1/forms/exports/{export_id}`. Permission: `forms.export`.
 	"""
@@ -59504,11 +59511,13 @@ type SubmissionResponse {
 	consent: JSON
 	created_at: String
 	"""
-	The answers, by field key.
+	The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+	with it, every read is recorded in the audit log (answers may hold sensitive data).
 	"""
 	data: JSON
 	"""
-	The sender's email address (lower case), when the form asks for one.
+	The sender's email address (lower case), when the form asks for one. Masked
+	(`a•••@example.com`) without `forms.read_personal`.
 	"""
 	email: String
 	form_id: ID
@@ -59687,7 +59696,7 @@ type SubscriberResponse {
 	blocked_reason: String
 	created_at: String
 	"""
-	In lower case.
+	In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.
 	"""
 	email: String
 	id: ID
@@ -60497,6 +60506,9 @@ An address that gets no campaign mail.
 """
 type SuppressionResponse {
 	created_at: String
+	"""
+	Masked (`a•••@example.com`) without `newsletter.read_personal`.
+	"""
 	email: String
 	id: ID
 	"""
@@ -62584,7 +62596,7 @@ input UpdateFormRequestInput {
 	name: String
 	"""
 	The whole new list of addresses mailed for each new submission (the mails carry the
-	answers). Changing it also needs the permission `forms.read`.
+	answers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.
 	"""
 	notify_emails: [String]
 	reply_to_field: String
@@ -62896,7 +62908,8 @@ type UserResponse {
 	"""
 	disabled_at: String
 	"""
-	Normalized email: lower case, no surrounding spaces. Unique.
+	Normalized email: lower case, no surrounding spaces. Unique. Another user's email is
+	masked (`a•••@example.com`) without `auth.read_personal`.
 	"""
 	email: String
 	"""

@@ -132,6 +132,7 @@ impl Module for FormsModule {
             jobs: context.kernel()?,
             public_url: context.require::<PublicUrl>()?,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
+            sensitive: context.require::<autoxide_kernel::privacy::SensitiveReads>()?,
         };
         let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
         let service = Arc::new(FormsService::new(parts, config));
@@ -332,6 +333,7 @@ pub(crate) mod testing {
             jobs: JobQueue::new("forms"),
             public_url: Arc::new(PublicUrl::default()),
             settings,
+            sensitive: Arc::new(autoxide_kernel::privacy::SensitiveReads::standalone()),
         };
         (Arc::new(FormsService::new(parts, config)), mailer, database, storage)
     }
@@ -344,6 +346,6 @@ pub(crate) mod testing {
     /// Mọi quyền quản trị của module (không có `forms.submit`: quản trị viên gửi form như mọi
     /// người).
     pub fn admin() -> Principal {
-        user(&["read", "manage", "review", "export"])
+        user(&["read", "manage", "review", "export", "read_personal"])
     }
 }

@@ -73,8 +73,9 @@
   "text:Every comment written with one email address was cleared (a data subject request); the address is not in the payload.": "Mọi bình luận viết bằng một địa chỉ email đã bị xoá sạch (yêu cầu của chủ thể dữ liệu); nội dung event không có địa chỉ.",
   "text:Export or erase every comment written with an email address.": "Xuất hay xoá mọi bình luận viết bằng một địa chỉ email.",
   "text:Marketing": "Tiếp thị",
-  "text:Read every comment in any status, with author emails, network fingerprints and reports.": "Xem mọi bình luận ở mọi trạng thái, kèm email người viết, dấu vết mạng và báo cáo.",
   "text:The daily job deleted comments that waited for approval or were spam for too long.": "Việc chạy hằng ngày đã xoá các bình luận chờ duyệt hay là spam quá lâu.",
   "text:{actor} moderated a comment": "{actor} duyệt một bình luận",
-  "text:Use to let visitors read and write comments under the page; leave the target out to use the page itself.": "Dùng để người xem đọc và viết bình luận dưới trang; bỏ trống đích thì dùng chính trang này."
+  "text:Use to let visitors read and write comments under the page; leave the target out to use the page itself.": "Dùng để người xem đọc và viết bình luận dưới trang; bỏ trống đích thì dùng chính trang này.",
+  "text:Read every comment in any status, with network fingerprints and reports (author emails masked without `comments.read_personal`).": "Đọc mọi bình luận ở mọi trạng thái, kèm dấu vết mạng và báo cáo (email người viết bị che nếu thiếu `comments.read_personal`).",
+  "text:See the personal data in comments unmasked: author emails, banned email addresses.": "Xem dữ liệu cá nhân trong bình luận không bị che: email người viết, email bị cấm."
 }

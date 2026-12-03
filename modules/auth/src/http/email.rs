@@ -218,7 +218,9 @@ async fn confirm_email(
     // Khách lấy từ token trong link: chạy cả trên tên miền chính không header.
     let (tenant, user) =
         state.verifications.confirm(tenant.as_ref(), &input.token, language).await?;
-    Ok(Data { data: super::users::describe(&state.users, &tenant, user).await? })
+    // Người có token trong link là chủ tài khoản: thấy email của chính mình.
+    let owner = autoxide_kernel::access::Principal::with_grants(user.id, []);
+    Ok(Data { data: super::users::describe(&state.users, &tenant, &owner, user).await? })
 }
 
 /// Report an email change you did not make.

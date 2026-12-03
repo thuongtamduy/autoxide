@@ -32,7 +32,8 @@ pub(crate) struct AnswerResponse {
     pub label: Localized,
     /// A string; a number for `number`; an array of values for `checkbox`; `true` for
     /// `consent`.
-    #[schema(schema_with = answer_value)]
+    /// `•••` without `forms.read_personal`.
+    #[schema(schema_with = answer_value, extensions(("x-data-class" = json!("sensitive"))))]
     pub value: Value,
     /// For `select`, `radio` and `checkbox`: the chosen options with their labels in the form
     /// version the submission was sent with (in the order of `value`). A value no longer among
@@ -89,12 +90,15 @@ pub(crate) struct SubmissionResponse {
     /// Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
     /// commas); `null` unless `spam`.
     pub spam_reason: Option<String>,
-    /// The answers, by field key.
-    #[schema(value_type = Object)]
+    /// The answers, by field key. Each answer reads `•••` without `forms.read_personal`;
+    /// with it, every read is recorded in the audit log (answers may hold sensitive data).
+    #[schema(value_type = Object, extensions(("x-data-class" = json!("sensitive"))))]
     pub data: Map<String, Value>,
     /// The answers in the order of the form version, with their labels.
     pub answers: Vec<AnswerResponse>,
-    /// The sender's email address (lower case), when the form asks for one.
+    /// The sender's email address (lower case), when the form asks for one. Masked
+    /// (`a•••@example.com`) without `forms.read_personal`.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub email: Option<String>,
     /// Language the sender saw: `en` or `vi`.
     pub locale: Option<String>,
@@ -351,7 +355,7 @@ pub(crate) struct ErasedResponse {
     responses(
         (status = 200, description = "The data.", body = Data<EmailDataResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing permission `forms.export`; code `permission_denied`.", body = Problem),
+        (status = 403, description = "Missing permission `forms.export` or `forms.read_personal`; code `permission_denied`.", body = Problem),
         (status = 422, description = "`email` is missing or not an email address; see `errors`.", body = Problem),
     )
 )]

@@ -137,6 +137,9 @@ impl FormsService {
         ids: &[Uuid],
     ) -> Result<ExportView, Error> {
         principal.require(&FORMS_EXPORT)?;
+        // Bản CSV mang câu trả lời đầy đủ (dữ liệu nhạy cảm, bước 54 P8): cần cả `forms.read_personal`; event yêu cầu
+        // xuất là dấu vết audit của lần đọc này.
+        principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
         self.check_form_id(tenant, principal, &FORMS_EXPORT, form_id).await?;
         let transaction = tenant.db().begin_write().await?;
         // Khoá dòng form tới hết transaction: hai yêu cầu cùng lúc cho một form xét lần lượt,
@@ -214,6 +217,9 @@ impl FormsService {
         id: Uuid,
     ) -> Result<ExportView, Error> {
         principal.require(&FORMS_EXPORT)?;
+        // Link tải mở CSV đầy đủ câu trả lời (dữ liệu nhạy cảm, bước 54 P8): cần `forms.read_personal`, và mỗi lần cấp
+        // link có sẵn được ghi audit.
+        principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
         let row = tenant
             .db()
             .read()
@@ -227,7 +233,13 @@ impl FormsService {
                 if error.code() == "forms.not_found" { export_not_found() } else { error }
             },
         )?;
-        self.view(tenant, row).await
+        let view = self.view(tenant, row).await?;
+        if view.download.is_some() {
+            self.sensitive
+                .record(tenant, principal, "forms", "forms.export", &[id], &["data", "email"])
+                .await?;
+        }
+        Ok(view)
     }
 
     async fn view(&self, tenant: &TenantContext, row: export::Model) -> Result<ExportView, Error> {

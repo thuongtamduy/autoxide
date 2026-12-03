@@ -112,7 +112,7 @@ pub(crate) struct CreateFormRequest {
     /// Up to 1000 characters per language.
     success_message: Option<Localized>,
     /// Up to 20 addresses mailed for each new submission (the mails carry the answers).
-    /// Setting them also needs the permission `forms.read`.
+    /// Setting them also needs the permissions `forms.read` and `forms.read_personal`.
     notify_emails: Option<Vec<String>>,
     /// Key of an `email` field.
     reply_to_field: Option<String>,
@@ -156,7 +156,7 @@ pub(crate) struct UpdateFormRequest {
     allowed_origins: Option<Vec<String>>,
     success_message: Option<Localized>,
     /// The whole new list of addresses mailed for each new submission (the mails carry the
-    /// answers). Changing it also needs the permission `forms.read`.
+    /// answers). Changing it also needs the permissions `forms.read` and `forms.read_personal`.
     notify_emails: Option<Vec<String>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, nullable)]
@@ -249,7 +249,7 @@ pub(crate) async fn counted(
 
 /// Create a form.
 ///
-/// Requires `forms.manage`, and also `forms.read` when `notify_emails` is not empty (the
+/// Requires `forms.manage`, and also `forms.read` and `forms.read_personal` when `notify_emails` is not empty (the
 /// notification mails carry the answers). Every problem of the definition is reported at once
 /// in `errors` (paths like `fields[2].options`). The form takes submissions at once unless
 /// `status` is `closed`. Retry safely with an `Idempotency-Key` header.
@@ -307,7 +307,7 @@ pub(crate) async fn get_form(
 
 /// Change a form.
 ///
-/// Requires `forms.manage`, and also `forms.read` to change `notify_emails` (the notification
+/// Requires `forms.manage`, and also `forms.read` and `forms.read_personal` to change `notify_emails` (the notification
 /// mails carry the answers). `If-Match` is required. Sending `fields` replaces the whole list;
 /// a change makes a new `version` (old submissions keep their own labels). Close a form with
 /// `{"status": "closed"}`.

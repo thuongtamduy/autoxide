@@ -24,7 +24,8 @@ use crate::service::NewsletterService;
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 pub(crate) struct SuppressionResponse {
     pub id: Uuid,
-    #[schema(example = "ada@example.com")]
+    /// Masked (`a•••@example.com`) without `newsletter.read_personal`.
+    #[schema(example = "ada@example.com", extensions(("x-data-class" = json!("personal"))))]
     pub email: String,
     /// `hard_bounce`, `soft_bounce`, `complaint` or `manual`.
     pub reason: String,
