@@ -15,7 +15,7 @@ Bốn việc, mỗi việc 2000 lần (sau 200 lần chạy nóng), một databa
 | ---- | ----- |
 | write | `POST /api/v1/notes`: kiểm đầu vào, INSERT + event outbox trong một transaction |
 | read | `GET /api/v1/notes/{id}`: một SELECT theo khoá chính |
-| list | `GET /api/v1/notes?limit=50`: một trang 50 dòng qua `fetch_page` (index chủ + id) |
+| list | `GET /api/v1/notes?limit=50`: một trang 50 dòng qua `Find::page` (index chủ + id) |
 | concurrent write | như write, từ 16 task cùng lúc |
 
 ## Số gốc
@@ -50,7 +50,7 @@ production nhiều người ghi nên dùng PostgreSQL (`STACK.md`, mục Databas
 
 ## Khi nào chạy lại
 
-Trước và sau mọi thay đổi chạm đường nóng (lớp HTTP của kernel, `fetch_page`, outbox,
+Trước và sau mọi thay đổi chạm đường nóng (lớp HTTP của kernel, `Find::page`, outbox,
 cách mở kết nối hay transaction). Chậm đi rõ rệt (hơn ~20% ở p50 hay số việc / giây,
 chạy vài lần cho chắc) thì tìm nguyên nhân trước khi commit; nhanh lên nhờ một thay đổi
 có chủ ý thì cập nhật bảng trên kèm ngày.
