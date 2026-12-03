@@ -325,10 +325,32 @@ pub(super) async fn principal_from_rows(
     let mut grants = Vec::with_capacity(rows.len());
     let mut denied = Vec::new();
     let mut everything = false;
+    // Role của người dùng, cho chia sẻ bản ghi theo role (bước 54): chỉ membership đang có hiệu lực — role đòi MFA mà
+    // chưa bật MFA, điều kiện IP / khung giờ không thoả, role đủ điều kiện chưa kích hoạt thì không tính, như
+    // permission của nó.
+    let mut roles: Vec<Uuid> = Vec::new();
     for row in rows {
         let Some(all_permissions) = row.all_permissions else {
             continue;
         };
+        let conditions_hold = match (facts, Conditions::from_stored(row.conditions.as_deref())) {
+            (Some(facts), Some(conditions)) => conditions.hold(facts),
+            _ => true,
+        };
+        let mfa_blocked =
+            potential == Potential::No && row.requires_mfa == Some(true) && has_mfa == Some(false);
+        let unit = row.org.unwrap_or_else(|| root.as_uuid());
+        let dormant = potential == Potential::No
+            && row.eligible == Some(true)
+            && !row.role.is_some_and(|role| active.contains(&(role, unit)));
+        if let Some(role) = row.role
+            && !mfa_blocked
+            && conditions_hold
+            && !dormant
+            && !roles.contains(&role)
+        {
+            roles.push(role);
+        }
         let permission = row.permission.clone();
         // Cấm luôn áp, kể cả role đủ điều kiện chưa kích hoạt.
         if row.effect.as_deref() == Some(DENY) {
@@ -371,7 +393,7 @@ pub(super) async fn principal_from_rows(
         Principal::with_grants(user_id, grants)
     };
     // `in_tenant` trước `without`: người toàn quyền mở ra grant ở nút gốc của đúng khách.
-    Ok(principal.in_tenant(tenant.id()).without(denied, catalog))
+    Ok(principal.in_tenant(tenant.id()).without(denied, catalog).with_roles(roles))
 }
 
 /// Role trong `ids` (của khách `tenant`) bắt buộc MFA mà người dùng `user_id` của khách đó

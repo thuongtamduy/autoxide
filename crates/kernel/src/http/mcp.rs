@@ -82,6 +82,10 @@ pub(super) struct McpCatalog {
     pub(super) tenant_limiter: Option<Arc<super::tenant_rate_limit::TenantLimiter>>,
 }
 
+/// The message of `precondition_failed` over MCP: there is no `If-Match` header, the tool takes `version`.
+const STALE_VERSION: &str = "The record changed since you read it. Read it again, reapply your change, and \
+     pass the new `version`.";
+
 /// Names of the modules that have an MCP endpoint (`/mcp/<module>`): at least one tool, resource or prompt.
 pub(super) fn endpoint_modules(
     tools: &[Tool],
@@ -320,10 +324,16 @@ impl McpServer {
         if error.kind() == ErrorKind::Internal {
             tracing::error!(tool, error = ?error, "MCP tool failed");
         }
-        let mut body = json!({
-            "code": error.code(),
-            "message": self.translations.message(error, language),
-        });
+        // Câu của `precondition_failed` nhắc header `If-Match`, vô nghĩa với agent MCP: ở đây nói tham số `version`.
+        let message = if error.code() == "precondition_failed" {
+            // Chỉ để tra câu và bản dịch theo mã riêng; `code` trả về vẫn là `precondition_failed`.
+            let variant =
+                Error::new(ErrorKind::PreconditionFailed, "kernel.version_changed", STALE_VERSION);
+            self.translations.message(&variant, language)
+        } else {
+            self.translations.message(error, language)
+        };
+        let mut body = json!({"code": error.code(), "message": message});
         if let Some(reason) = error.reason() {
             body["reason"] = Value::from(reason);
         }
@@ -806,9 +816,48 @@ fn describe_prompt(prompt: &Prompt) -> Value {
     json!({"name": prompt.name(), "description": description, "arguments": arguments})
 }
 
+/// The answer to a `tools/call` sent with an `Idempotency-Key` that was already used for a different request: a
+/// tool error (`isError`, with `code` and `message`) like any other failure an agent can read, instead of a bare
+/// HTTP 422. `None` when the request is not a `tools/call` to an MCP endpoint (the caller answers as for REST).
+pub(super) fn reused_key_result(
+    path: &str,
+    body: &[u8],
+    error: &Error,
+) -> Option<axum::response::Response> {
+    let on_endpoint =
+        path == MCP_PATH || path.strip_prefix(MCP_PATH).is_some_and(|rest| rest.starts_with('/'));
+    if !on_endpoint {
+        return None;
+    }
+    let request: Value = serde_json::from_slice(body).ok()?;
+    if request.get("method").and_then(Value::as_str) != Some("tools/call") {
+        return None;
+    }
+    let id = request.get("id").filter(|id| !id.is_null())?.clone();
+    let failure = json!({"code": error.code(), "message": error.message()});
+    let result = protocol::tool_error(&failure);
+    Some(transport::json_response(
+        axum::http::StatusCode::OK,
+        &json!({"jsonrpc": "2.0", "id": id, "result": result}),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_trung_cua_tool_call_thanh_loi_tool() {
+        let error = Error::new(ErrorKind::Validation, "idempotency_key_reused", "Reused.");
+        let call = br#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"x.y"}}"#;
+        let response = reused_key_result("/mcp/notes", call, &error).unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::OK);
+        // Không phải tools/call, hay không phải endpoint MCP: để lớp REST trả 422.
+        let list = br#"{"jsonrpc":"2.0","id":7,"method":"tools/list"}"#;
+        assert!(reused_key_result("/mcp", list, &error).is_none());
+        assert!(reused_key_result("/api/v1/notes", call, &error).is_none());
+        assert!(reused_key_result("/mcpx", call, &error).is_none());
+    }
 
     #[test]
     fn ket_qua_cung_envelope_voi_rest() {

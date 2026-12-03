@@ -786,6 +786,11 @@ type ApiKeyResponse {
 	"""
 	prefix: String
 	"""
+	`true`: the key reaches only the records chosen when it was created (on every kind of record
+	that can be shared).
+	"""
+	records_only: Boolean
+	"""
 	The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
 	created from scratch.
 	"""
@@ -3230,12 +3235,18 @@ input CatalogCreateProductInput {
 	Language of `text`; becomes the default language of the product.
 	"""
 	locale: String!
+	"""
+	`true` when stock is tracked by lot (batch and expiry).
+	"""
 	lot_tracked: Boolean
 	"""
 	The organization unit that owns the product; you need `catalog.products.write` there.
 	Omit when you work in one unit only (or for the whole tenant).
 	"""
 	org_id: ID
+	"""
+	`true` when each unit has its own serial number.
+	"""
 	serial_tracked: Boolean
 	"""
 	Tax category code of the tax engine, e.g. `vat.standard` (`GET /api/v1/tax/categories`).
@@ -9118,7 +9129,7 @@ type ConversationVoiceInfo {
 	"""
 	browser_calls: Boolean
 	"""
-	When the shop calls back (local time of the shop).
+	When the shop calls back (local time of the unit: its setting `organizations.timezone`).
 	"""
 	callback_hours: [CallbackHoursRange]
 	"""
@@ -9130,7 +9141,6 @@ type ConversationVoiceInfo {
 	"""
 	recording: Boolean
 	recording_notice: String
-	utc_offset_minutes: Int
 }
 
 """
@@ -9138,13 +9148,15 @@ The phone line of a unit.
 """
 type ConversationVoiceLine {
 	active: Boolean
+	"""
+	Call-back hours, in the local time of the unit (its setting `organizations.timezone`).
+	"""
 	callback_hours: [CallbackHoursRange]
 	hotline: String
 	org_id: ID
 	provider: String
 	recording_enabled: Boolean
 	updated_at: String
-	utc_offset_minutes: Int
 	"""
 	Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
 	new token was made — keep it, it is not shown again.
@@ -9228,10 +9240,36 @@ input CreateApiKeyRequestInput {
 	"""
 	reauth_token: String
 	"""
+	Limit the key to these records, at most 100 (like a fine-grained token that picks
+	repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
+	the key then reaches only the records listed here, with the relation given — and never more
+	than you reach yourself. You must be able to share each record with that relation. Omit for a key
+	not limited to records. The records stay with the key when it is rotated.
+	"""
+	records: [CreateApiKeyRequestRecordsInputItem]
+	"""
 	A code from your authenticator app, instead of the password (two-step sign-in must be
 	on). Wrong codes count towards the same limit as at sign-in.
 	"""
 	totp_code: String
+}
+
+"""
+A record an API key is limited to.
+"""
+input CreateApiKeyRequestRecordsInputItem {
+	"""
+	Id of the record.
+	"""
+	id: ID!
+	"""
+	Kind of the record, e.g. `notes.note`.
+	"""
+	kind: String!
+	"""
+	One of the kind's relations, e.g. `viewer`.
+	"""
+	relation: String!
 }
 
 """
@@ -25828,6 +25866,31 @@ type Mutation {
 		idempotency_key: String!,		input: NewRecordNoteInput!
 	): RecordNote
 	"""
+	Share a record.
+	
+	Gives a person, everyone holding a role, or everyone whose membership is at an organization unit a relation
+	(e.g. `viewer`) on one record, until `expires_at` or until revoked. Requires the kind's manage permission on
+	the record and every permission the relation gives (you cannot share access you lack). The receivers must
+	still hold those permissions somewhere: a share widens which records a permission reaches, it never adds a
+	permission. Sharing again with the same subject and relation returns the share with `200` and its new expiry.
+	Only someone who reaches the record through their own scope can share it: a person who reaches it through a share
+	cannot share it on, renew their own share, or revoke others'.
+	
+	An AI agent's call waits for a person's approval (202, see `x-approval`).
+	
+	REST: `POST /api/v1/kernel/shares`.
+	"""
+	kernel_create_share(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: ShareInputInput!
+	): Share
+	"""
 	Create a tag.
 	
 	Requires `kernel.tags.manage`.
@@ -26009,6 +26072,23 @@ type Mutation {
 		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
 		"""
 		approval: ID
+	): Boolean
+	"""
+	Revoke a share.
+	
+	Requires the kind's manage permission on the shared record. Takes effect on the next request.
+	
+	REST: `DELETE /api/v1/kernel/shares/{id}`.
+	"""
+	kernel_delete_share(
+		"""
+		Id of the share.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
 	): Boolean
 	"""
 	Delete a tag.
@@ -37180,6 +37260,9 @@ input PlanRequestInput {
 	0 to 3650; default 90.
 	"""
 	retention_days: Int
+	"""
+	`true` to fill a new tenant on this plan with sample data.
+	"""
 	sample_data: Boolean
 	"""
 	New tenants may choose this plan when they sign up by themselves (an active base plan;
@@ -49512,6 +49595,66 @@ type Query {
 		count: Boolean
 	): TenantSettingStateConnection
 	"""
+	List the kinds of records that can be shared.
+	
+	Requires signing in, no permission: every shareable kind with its relations and the permissions each
+	relation gives. By kind name; paged with `limit` / `cursor`.
+	
+	REST: `GET /api/v1/kernel/shares/kinds`.
+	"""
+	kernel_list_share_kinds(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`asc` (the list's natural order, the default; the endpoint says what it is) or `desc` (reversed). Text is ordered by the database's collation. Keep the same order while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ShareKindInfoConnection
+	"""
+	List the shares of a record.
+	
+	Requires the record kind's manage permission (see `GET /api/v1/kernel/shares/kinds`) on that record. Newest
+	first unless `order=asc`; paged with `limit` / `cursor`. Expired shares stay listed until revoked.
+	
+	REST: `GET /api/v1/kernel/shares`.
+	"""
+	kernel_list_shares(
+		"""
+		Kind of the record, e.g. `notes.note`.
+		"""
+		object_kind: String!,
+		"""
+		Id of the record.
+		"""
+		object_id: ID!,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ShareConnection
+	"""
 	List what an offline app can keep in sync.
 	
 	Each kind of record has a change feed (`changes`): load the list endpoint once, then ask the
@@ -55573,6 +55716,21 @@ input RejectRequestInput {
 }
 
 """
+A relation a share of this kind can carry.
+"""
+type RelationInfo {
+	"""
+	The relation's name.
+	"""
+	name: String
+	"""
+	The permissions it gives on the shared record. The person receiving the share must still hold each
+	permission somewhere (a share widens which records a permission reaches, it never adds a permission).
+	"""
+	permissions: [String]
+}
+
+"""
 The changes of one version.
 """
 type Release {
@@ -57197,7 +57355,8 @@ The phone line of a unit.
 input SetConversationVoiceLineRequestInput {
 	active: Boolean
 	"""
-	Call-back hours (default 08:00–20:00 every day).
+	Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+	`organizations.timezone`).
 	"""
 	callback_hours: [CallbackHoursRangeInput]
 	"""
@@ -57216,10 +57375,6 @@ input SetConversationVoiceLineRequestInput {
 	Make a new webhook token (the old one stops working).
 	"""
 	rotate_token: Boolean
-	"""
-	Minutes from UTC of the hours (default 420, Vietnam).
-	"""
-	utc_offset_minutes: Int
 }
 
 """
@@ -57437,6 +57592,136 @@ type SetupView {
 	incomplete: [String]
 	steps: [SetupStepView]
 	total: Int
+}
+
+"""
+A share of a record.
+"""
+type Share {
+	created_at: String
+	"""
+	When the share ends; `null`: until revoked.
+	"""
+	expires_at: String
+	"""
+	Who shared it.
+	"""
+	granted_by: ID
+	id: ID
+	"""
+	Id of the shared record.
+	"""
+	object_id: ID
+	"""
+	Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).
+	"""
+	object_kind: String
+	"""
+	The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.
+	"""
+	relation: String
+	"""
+	Id of the user, role, organization unit or API key.
+	"""
+	subject_id: ID
+	"""
+	`user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.
+	"""
+	subject_kind: String
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ShareConnection {
+	edges: [ShareEdge!]!
+	nodes: [Share]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ShareEdge {
+	node: Share
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+What to share.
+"""
+input ShareInputInput {
+	"""
+	When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject
+	and relation sets the new expiry.
+	"""
+	expires_at: String
+	"""
+	Id of the record.
+	"""
+	object_id: ID!
+	"""
+	Kind of the record, from `GET /api/v1/kernel/shares/kinds`.
+	"""
+	object_kind: String!
+	"""
+	One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record.
+	"""
+	relation: String!
+	"""
+	Id of the user, role or organization unit.
+	"""
+	subject_id: ID!
+	"""
+	`user`, `role` or `org` (everyone whose membership is at that unit, not the units below it).
+	"""
+	subject_kind: String!
+}
+
+"""
+A kind of record that can be shared.
+"""
+type ShareKindInfo {
+	"""
+	`<module>.<kind>`, e.g. `notes.note`.
+	"""
+	kind: String
+	"""
+	The permission needed on a record to list, grant and revoke its shares.
+	"""
+	manage: String
+	relations: [RelationInfo]
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ShareKindInfoConnection {
+	edges: [ShareKindInfoEdge!]!
+	nodes: [ShareKindInfo]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ShareKindInfoEdge {
+	node: ShareKindInfo
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
 }
 
 """
@@ -59908,10 +60193,6 @@ input SupportPolicyInput {
 	count.
 	"""
 	resolve_minutes: JSON!
-	"""
-	Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-	"""
-	utc_offset_minutes: Int!
 }
 
 """

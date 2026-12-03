@@ -69,11 +69,13 @@ pub(crate) struct ListPage {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MessagesInput {
+    /// Only messages of this kind (the template kind).
     kind: Option<String>,
     /// `queued`, `deferred`, `sent`, `failed`, `skipped` or `canceled`.
     status: Option<String>,
     /// e.g. `email`.
     channel: Option<String>,
+    /// Id of the user.
     user_id: Option<Uuid>,
     /// Maximum number of messages, 1 to 200. Defaults to 50.
     limit: Option<u32>,
@@ -95,6 +97,7 @@ pub(crate) struct SchemaInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PreviewInput {
+    /// Kind of the template, e.g. `order_paid`.
     kind: String,
     /// One channel of the kind, e.g. `email`.
     channel: String,
@@ -113,7 +116,9 @@ pub(crate) struct PreviewInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct DraftInput {
+    /// Kind of the template, e.g. `order_paid`.
     kind: String,
+    /// Channel the template is for: `email`, `sms` or `push`.
     channel: String,
     /// `en` or `vi`.
     locale: String,

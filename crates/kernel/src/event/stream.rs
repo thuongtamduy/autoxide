@@ -773,7 +773,8 @@ fn time_of(id: Uuid) -> Option<Timestamp> {
 /// How far the caller sees an event that needs `permission`; `None`: does not see it.
 fn reach(principal: &Principal, permission: &Permission) -> Option<Reach> {
     let grants = principal.grants(permission);
-    if grants.is_empty() {
+    // Key chỉ bản ghi đã chọn: event của loại chia sẻ được đóng (luồng không xét chia sẻ).
+    if grants.is_empty() || principal.fenced_out(permission) {
         None
     } else if grants.iter().any(|grant| grant.scope == Scope::Tenant) && principal.fence().is_none()
     {

@@ -136,6 +136,9 @@ pub(crate) struct CartViewQuery {
     /// `invoice_request` of `kind` `enterprise` (and the enterprise's tax code) is priced for an enterprise, so get
     /// the `quote_token` with `buyer_kind=enterprise` first: from 2026-01-01 raw farm products sold to an
     /// enterprise carry no VAT in Vietnam.
+    // `inline`: kiểu `TaxBuyerKind` thuộc module `tax`; khi chỉ bật `orders` (không route nào của `tax`) thì
+    // `$ref` tới nó trỏ vào khoảng trống trong tài liệu OpenAPI.
+    #[param(inline)]
     buyer_kind: Option<BuyerKind>,
 }
 

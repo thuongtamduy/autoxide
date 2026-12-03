@@ -67,7 +67,7 @@ async fn setup(test: &TestDatabase, auto_reply: bool, blocked: &[&str]) -> Setup
     let root = app.default_tenant().id().as_uuid();
     let (_, policy) = call(&app, "GET", &format!("/policies/{root}"), "agent", None).await;
     let mut policy = policy["data"].clone();
-    for field in ["org_id", "defined_at"] {
+    for field in ["org_id", "defined_at", "timezone"] {
         policy.as_object_mut().unwrap().remove(field);
     }
     policy["auto_reply"] = json!(auto_reply);

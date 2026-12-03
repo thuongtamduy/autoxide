@@ -292,9 +292,9 @@
     column line_token_hash varchar(64) NOT NULL
     column recording_enabled boolean NOT NULL
     column callback_hours text NOT NULL
-    column utc_offset_minutes integer NOT NULL
     column active boolean NOT NULL
     column updated_at timestamp_with_timezone_text NOT NULL
+    column utc_offset_minutes integer NOT NULL DEFAULT 420
     UNIQUE index (auto) (id)
     UNIQUE index conversations_voice_lines_org_unique (tenant_id, org_id)
     index conversations_voice_lines_token_idx (tenant_id, line_token_hash)
@@ -361,6 +361,22 @@
     index conversations_calls_recording_idx (tenant_id, recording_expires_at)
     index conversations_calls_thread_idx (tenant_id, thread_id, created_at)
     index conversations_calls_thread_page_idx (tenant_id, thread_id, id)
+
+## m0010_voice_line_zone
+~ table conversations_voice_lines
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column provider varchar(32) NOT NULL
+    column hotline varchar(32) NOT NULL
+    column line_token_hash varchar(64) NOT NULL
+    column recording_enabled boolean NOT NULL
+    column callback_hours text NOT NULL
+    column active boolean NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index conversations_voice_lines_org_unique (tenant_id, org_id)
+    index conversations_voice_lines_token_idx (tenant_id, line_token_hash)
 
 ## k0002_trace_context
 ~ table conversations_events

@@ -1,6 +1,8 @@
 //! Hạn trả lời (SLA): tính theo giờ làm và ngày nghỉ của nút, dừng khi chờ người mua, job đánh
 //! dấu quá hạn và tự đóng, hộp việc, báo cáo.
 
+use std::sync::Arc;
+
 use autoxide_kernel::db::Col;
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::http::StatusCode;
@@ -19,7 +21,7 @@ fn always_open() -> Value {
         "categories": ["order", "other"],
         "first_response_minutes": {"low": 600, "normal": 60, "high": 30, "urgent": 10},
         "resolve_minutes": {"low": 6000, "normal": 600, "high": 300, "urgent": 100},
-        "business_hours": hours, "holidays": [], "utc_offset_minutes": 0, "auto_close_days": 2,
+        "business_hours": hours, "holidays": [], "auto_close_days": 2,
         "guest_tickets": false, "inbound_email": false, "auto_reply": false,
         "auto_reply_min_confidence_bp": 9000, "auto_reply_max_per_thread": 2, "auto_reply_blocked_terms": []
     })
@@ -238,4 +240,93 @@ async fn tu_dong_khong_ghi_de_du_lieu_vua_xoa() {
 
 fn urlencode(raw: &str) -> String {
     raw.replace('+', "%2B").replace(':', "%3A")
+}
+
+/// Cây tổ chức giả: mọi nút đặt múi giờ Việt Nam.
+struct VietnamTime;
+
+#[autoxide_kernel::async_trait]
+impl autoxide_organizations::api::OrgDirectory for VietnamTime {
+    async fn unit(
+        &self,
+        _: &autoxide_kernel::tenancy::TenantContext,
+        _: autoxide_kernel::tenancy::OrgId,
+    ) -> Result<Option<autoxide_organizations::api::Unit>, autoxide_kernel::error::Error> {
+        Ok(None)
+    }
+    async fn root(
+        &self,
+        _: &autoxide_kernel::tenancy::TenantContext,
+    ) -> Result<autoxide_organizations::api::Unit, autoxide_kernel::error::Error> {
+        Err(autoxide_kernel::error::Error::internal("not used"))
+    }
+    async fn ancestors(
+        &self,
+        _: &autoxide_kernel::tenancy::TenantContext,
+        _: autoxide_kernel::tenancy::OrgId,
+    ) -> Result<Vec<autoxide_organizations::api::Unit>, autoxide_kernel::error::Error> {
+        Ok(Vec::new())
+    }
+    async fn is_within(
+        &self,
+        _: &autoxide_kernel::tenancy::TenantContext,
+        _: autoxide_kernel::tenancy::OrgId,
+        _: autoxide_kernel::tenancy::OrgId,
+    ) -> Result<bool, autoxide_kernel::error::Error> {
+        Ok(true)
+    }
+    async fn setting(
+        &self,
+        _: &autoxide_kernel::tenancy::TenantContext,
+        id: autoxide_kernel::tenancy::OrgId,
+        key: &str,
+    ) -> Result<Option<autoxide_organizations::api::EffectiveSetting>, autoxide_kernel::error::Error>
+    {
+        Ok(Some(autoxide_organizations::api::EffectiveSetting::new(
+            key,
+            Some(json!("Asia/Ho_Chi_Minh")),
+            Some(id),
+            false,
+        )))
+    }
+}
+
+#[tokio::test]
+async fn chua_co_organizations_thi_gio_lam_tinh_theo_utc() {
+    TestDatabase::run(async |test| {
+        let harness = harness(test).await;
+        let app = &harness.app;
+        let root = app.default_tenant().id().as_uuid();
+        let (_, policy) = call(app, "GET", &format!("/policies/{root}"), "agent", None).await;
+        assert_eq!(policy["data"]["timezone"], "UTC", "{policy}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn gio_lam_tinh_theo_mui_gio_cua_nut() {
+    TestDatabase::run(async |test| {
+        // Múi giờ của nút là cài đặt `organizations.timezone`, đọc qua `OrgDirectory`.
+        let harness = super::harness_with(test, |builder| {
+            builder.provide::<dyn autoxide_organizations::api::OrgDirectory>(Arc::new(VietnamTime))
+        })
+        .await;
+        let app = &harness.app;
+        let root = app.default_tenant().id().as_uuid();
+        let (_, policy) = call(app, "GET", &format!("/policies/{root}"), "agent", None).await;
+        assert_eq!(policy["data"]["timezone"], "Asia/Ho_Chi_Minh", "{policy}");
+
+        // Giờ làm mặc định 08:00–17:00 (thứ Hai–Sáu) là giờ Việt Nam: tính trực tiếp trên chính sách đang hiệu lực.
+        let effective = service_of(app).policy(&app.default_tenant(), root).await.unwrap();
+        let calendar = effective.policy.calendar().unwrap();
+        // Thứ Sáu 2026-11-20 09:00 (+07) cộng 2 giờ làm = 11:00 (+07).
+        let start: Timestamp = "2026-11-20T09:00:00+07:00".parse().unwrap();
+        assert_eq!(
+            calendar.add(start, 120).unwrap(),
+            "2026-11-20T11:00:00+07:00".parse::<Timestamp>().unwrap()
+        );
+    })
+    .await
+    .unwrap();
 }

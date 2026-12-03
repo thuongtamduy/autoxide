@@ -11,7 +11,7 @@ pub(crate) struct Migration;
 
 impl MigrationName for Migration {
     fn name(&self) -> &str {
-        "m0052_role_activation"
+        "m0053_role_activation"
     }
 }
 

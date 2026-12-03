@@ -162,7 +162,9 @@ pub(crate) struct UpdateFormInput {
     /// The `etag` you read (or `*`). Refused with `precondition_failed` if the form changed
     /// since: read it again and retry. (Not the form's `version`, which counts field changes.)
     etag: String,
+    /// Public key of the form, used in its submit URL.
     key: Option<String>,
+    /// Display name of the form.
     name: Option<String>,
     /// `open` or `closed` (closed forms refuse submissions with `forms.closed`).
     status: Option<String>,
@@ -170,23 +172,29 @@ pub(crate) struct UpdateFormInput {
     /// submissions keep the labels of their own version.
     #[schema(value_type = Option<Vec<Object>>)]
     fields: Option<Vec<Value>>,
+    /// Web origins allowed to submit the form, e.g. `https://shop.example.com`.
     allowed_origins: Option<Vec<String>>,
     #[schema(value_type = Option<Object>)]
+    /// Message shown after a submission, as text per language.
     success_message: Option<Value>,
     /// The whole new list of addresses mailed for each new submission (the mails carry the
     /// answers). Changing it also needs the permission `forms.read`.
     notify_emails: Option<Vec<String>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, nullable)]
+    /// Name of the field holding the submitter's email; `null` for none.
     reply_to_field: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<u32>, nullable)]
+    /// Most submissions per hour from one address; `null` for no limit.
     ip_limit_per_hour: Option<Option<u32>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<u32>, nullable)]
+    /// Most submissions per hour from one email address; `null` for no limit.
     email_limit_per_hour: Option<Option<u32>>,
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<u32>, nullable)]
+    /// Days submissions are kept before deletion; `null` to keep them.
     retention_days: Option<Option<u32>>,
 }
 

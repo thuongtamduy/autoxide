@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, OrgSetting, TenantContext};
+use autoxide_kernel::time::TimeZone;
 use autoxide_organizations::api::OrgDirectory;
 use serde_json::Value;
 
@@ -81,6 +82,19 @@ impl Settings {
             return Ok(None);
         };
         Ok(orgs.setting(tenant, org, key).await?.and_then(|found| found.value))
+    }
+
+    /// Múi giờ của nút `org` (`organizations.timezone`, kế thừa theo cây); chưa đặt hay không đọc được thì UTC.
+    pub(crate) async fn timezone(&self, tenant: &TenantContext, org: OrgId) -> TimeZone {
+        let value = match self.value(tenant, org, "organizations.timezone").await {
+            Ok(value) => value,
+            Err(error) => {
+                // Như `support`: không đọc được thì UTC, không làm hỏng yêu cầu của người mua.
+                tracing::warn!(%error, "cannot read the unit time zone; using UTC");
+                None
+            }
+        };
+        value.and_then(|value| value.as_str().and_then(TimeZone::get)).unwrap_or(TimeZone::UTC)
     }
 
     /// Chính sách hiệu lực ở nút `org`.

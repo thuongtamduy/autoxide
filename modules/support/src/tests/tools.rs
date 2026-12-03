@@ -134,7 +134,7 @@ async fn email_tra_loi_vao_lai_phieu_khi_bat() {
         let root = tenant.id().as_uuid();
         let (_, policy) = call(app, "GET", &format!("/policies/{root}"), "agent", None).await;
         let mut policy = policy["data"].clone();
-        for field in ["org_id", "defined_at"] {
+        for field in ["org_id", "defined_at", "timezone"] {
             policy.as_object_mut().unwrap().remove(field);
         }
         policy["inbound_email"] = json!(true);

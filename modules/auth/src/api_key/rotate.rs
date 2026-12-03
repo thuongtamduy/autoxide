@@ -79,7 +79,18 @@ impl ApiKeyService {
             .iter()
             .map(ToString::to_string)
             .collect();
+        // Key chỉ bản ghi đã chọn: key mới giữ đúng các bản ghi đó (kiểm lại với quyền hiện tại của chủ key).
+        // Cờ chép tường minh: key cũ rào thì key mới rào, kể cả khi không còn bản ghi nào (khi đó không thấy gì).
+        let records = if old.records_only {
+            let shares = self.shares.as_ref().ok_or_else(|| {
+                Error::internal("API key records need the kernel's share service")
+            })?;
+            Some(shares.of_key(tenant, old.id).await?)
+        } else {
+            None
+        };
         let input = NewApiKey {
+            records,
             name: old.name.clone(),
             kind: autoxide_kernel::access::ActorKind::of_key(&old.kind),
             permissions: permissions.unwrap_or_default(),
@@ -105,6 +116,7 @@ impl ApiKeyService {
 /// đã bị thu hồi (xoá) giữa chừng thì hỏng cả lần xoay: không tạo key thay cho thứ không còn.
 pub(super) async fn retire(
     transaction: &TenantTx,
+    tenant: &TenantContext,
     owner: Uuid,
     replacing: &Replacing,
 ) -> Result<(), Error> {
@@ -122,5 +134,8 @@ pub(super) async fn retire(
         .filter(KeyRow::ID.eq(replacing.id))
         .exec()
         .await?;
+    // Bản ghi của key cũ hết hạn cùng key cũ.
+    let key = autoxide_kernel::access::ShareSubject::ApiKey(replacing.id);
+    autoxide_kernel::access::Shares::expire_subject(transaction, tenant, key, until).await?;
     Ok(())
 }

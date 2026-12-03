@@ -1042,3 +1042,15 @@
     index orders_refunds_ledger_idx (tenant_id, ledger_refund_id)
     index orders_refunds_order_page_idx (tenant_id, order_id, id)
     index orders_refunds_status_sweep_idx (status, ledger_refund_id, updated_at)
+
+## m0019_line_tax_not_declared
+~ table orders_line_taxes
+    column tenant_id uuid NOT NULL
+    column line_id uuid NOT NULL
+    column tax_code character varying(40) NOT NULL
+    column rate character varying(20) NOT NULL
+    column exempt boolean NOT NULL
+    column base_minor bigint NOT NULL
+    column amount_minor bigint NOT NULL
+    column not_declared boolean NOT NULL DEFAULT false
+    UNIQUE index (auto) (tenant_id, line_id, tax_code)

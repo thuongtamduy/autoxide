@@ -69,6 +69,7 @@ async fn setup(test: &TestDatabase) -> (Services, Principal) {
 
 fn new_key(permissions: &[&str]) -> NewApiKey {
     NewApiKey {
+        records: None,
         allowed_ips: Vec::new(),
         kind: autoxide_kernel::access::ActorKind::Human,
         org_id: None,
@@ -164,6 +165,7 @@ async fn key_khong_vuot_quyen_chu_key() {
         let tenant = services.tenant.clone();
         let past = Timestamp::now() - Duration::from_hours(1);
         let input = NewApiKey {
+            records: None,
             allowed_ips: Vec::new(),
             kind: autoxide_kernel::access::ActorKind::Human,
             org_id: None,

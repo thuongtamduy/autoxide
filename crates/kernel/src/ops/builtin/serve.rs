@@ -31,6 +31,15 @@ impl KernelModule {
         if let Some(section) = self.client_config()? {
             context.client_config(section)?;
         }
+        // Tool chia sẻ bản ghi chỉ có khi một module cho chia sẻ loại bản ghi nào đó: sổ loại chỉ đủ sau khi mọi
+        // module đã khởi động. Không có loại nào thì agent không thấy tool vô dụng.
+        if let Some(shares) = self.shares.clone() {
+            context.when_storage_known(move |registered| {
+                if !shares.kinds().all().is_empty() {
+                    registered.tools.extend(crate::ops::shares::tools(shares.clone()));
+                }
+            });
+        }
         // Tài liệu của `GET /client-config` ghép phần của mọi module: chỉ đủ sau khi mọi module đã khởi động.
         let configs = self.client_configs.clone();
         context.when_storage_known(move |registered| {
@@ -96,6 +105,9 @@ impl KernelModule {
             ));
         }
         routes = routes.merge(crate::ops::request_log::routes());
+        if let Some(shares) = &self.shares {
+            routes = routes.merge(crate::ops::shares::routes(shares.clone()));
+        }
         if let Some(hub) = &self.stream {
             routes = routes.merge(crate::http::stream::routes(hub.clone()));
             routes =
@@ -248,6 +260,7 @@ impl KernelModule {
         if let Some(accounts) = &self.accounts {
             tools.extend(crate::provider::tools(accounts.clone()));
         }
+
         if let Some(admin) = &self.admin {
             tools.extend(crate::tenancy::admin::tools(admin.clone()));
         }

@@ -92,6 +92,11 @@ pub(super) struct Reach {
 }
 
 impl Reach {
+    /// Whether the part is the whole tenant (depth `tenant`).
+    pub(super) fn everywhere(&self) -> bool {
+        self.everywhere
+    }
+
     /// SQL condition: the record has its node in column `org` and its owner in column `owner` (if any).
     pub(super) fn condition<C: ColumnTrait>(&self, org: C, owner: Option<C>) -> Condition {
         let column = |c: C| Expr::col((c.entity_name(), c));
@@ -193,6 +198,10 @@ impl Principal {
         let db = &crate::db::Via::of(db);
         let Some(reach) = self.reach(permission) else { return Ok(Decision::Missing) };
         self.fresh_for(permission)?;
+        // Key chỉ bản ghi đã chọn trên đường không xét chia sẻ: đóng (bản ghi chọn được kiểm ở `check_on`).
+        if self.fenced_out(permission) {
+            return Ok(Decision::OutOfScope);
+        }
         Ok(if reach.covers(db, target).await? { Decision::Allow } else { Decision::OutOfScope })
     }
 
@@ -208,6 +217,10 @@ impl Principal {
     ) -> Result<Condition, Error> {
         let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
         self.fresh_for(permission)?;
+        if self.fenced_out(permission) {
+            // Nhóm "một trong" rỗng: không dòng nào khớp.
+            return Ok(Condition::any());
+        }
         Ok(reach.condition(org, owner))
     }
 
@@ -226,6 +239,9 @@ impl Principal {
     {
         let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
         self.fresh_for(permission)?;
+        if self.fenced_out(permission) {
+            return Ok(crate::db::Cond::any());
+        }
         let condition = reach.condition_on(org.sq(), owner.map(crate::db::Col::sq));
         Ok(crate::db::Cond::from_condition(condition))
     }

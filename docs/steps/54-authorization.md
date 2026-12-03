@@ -73,7 +73,7 @@ nguồn sự thật; điều kiện SQL được sinh từ cùng mô tả luật
   tượng), `subject_kind` (`user` / `team` / `org` / `role`), `subject_id`, `relation`, `expires_at`
   NULL, `granted_by`, `created_at`; khoá (`tenant_id`, `object`, `subject_kind`, `subject_id`, `relation`);
   index (`tenant_id`, `subject_kind`, `subject_id`, `object`).
-- Module khai quan hệ của loại đối tượng: `Module::share_relations` → `ShareRelation { kind, relation:
+- Module khai quan hệ của loại đối tượng (đã làm: `StartContext::shareable(ShareKind, ShareTarget)`): `Module::share_relations` → `ShareRelation { kind, relation:
   "viewer"|"editor"|…, permissions: &[Permission] }` (mặc định rỗng). Chia sẻ chỉ trao được quyền mà
   người chia sẻ đang có trên bản ghi đó (không leo thang).
 - Điều kiện SQL: `scope_condition OR id IN (SELECT … FROM kernel_shares WHERE …)` — một subquery có index,
@@ -325,7 +325,8 @@ P12, P13: `auth.support_access.manage` (đổi chế độ; `sensitive_data`, ch
 `outside_guardrail` / `outside_key_scope` / `ip_not_allowed` / `outside_hours`), `auth.activation_required`
 (403, có role đủ điều kiện nhưng chưa kích hoạt), `auth.dual_control_self_approval` (409),
 `auth.api_key_expiry_required` (422), `auth.api_key_pending` (401), `kernel.share_escalation` (403 — chia
-quyền mình không có), `kernel.share_kind_unknown` (422).
+quyền mình không có), `kernel.share_kind_unknown` (422 ở ô `object_kind` khi chia; 404 khi liệt kê chia sẻ của loại không có),
+`kernel.share_object_not_found` / `kernel.share_not_found` (404), `kernel.share_busy` (409 — hai lệnh chia cùng lúc).
 
 P12, P13 (dùng lại `auth.support_access_disabled`, `auth.support_duration_exceeded` của bước 34):
 

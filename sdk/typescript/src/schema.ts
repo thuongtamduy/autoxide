@@ -428,6 +428,11 @@ export type ApiKeyResponse = {
    */
   prefix: string;
   /**
+   * `true`: the key reaches only the records chosen when it was created (on every kind of record
+   * that can be shared).
+   */
+  records_only: boolean;
+  /**
    * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
    * created from scratch.
    */
@@ -1717,12 +1722,14 @@ export type CatalogCreateProduct = {
   kind: "physical" | "digital" | "service" | "bundle";
   /** Language of `text`; becomes the default language of the product. */
   locale: string;
+  /** `true` when stock is tracked by lot (batch and expiry). */
   lot_tracked?: boolean;
   /**
    * The organization unit that owns the product; you need `catalog.products.write` there.
    * Omit when you work in one unit only (or for the whole tenant).
    */
   org_id?: string | null;
+  /** `true` when each unit has its own serial number. */
   serial_tracked?: boolean;
   /** Tax category code of the tax engine, e.g. `vat.standard` (`GET /api/v1/tax/categories`). */
   tax_category: string;
@@ -5061,26 +5068,25 @@ export type ConversationVoiceInfo = {
   available: boolean;
   /** Calling from the browser or app works. */
   browser_calls: boolean;
-  /** When the shop calls back (local time of the shop). */
+  /** When the shop calls back (local time of the unit: its setting `organizations.timezone`). */
   callback_hours: CallbackHoursRange[];
   /** "Call me back" works. */
   callbacks: boolean;
   /** Calls are recorded: show `recording_notice` and send `recording_ack: true`. */
   recording: boolean;
   recording_notice?: string | null;
-  utc_offset_minutes?: number | null;
 };
 
 /** The phone line of a unit. */
 export type ConversationVoiceLine = {
   active: boolean;
+  /** Call-back hours, in the local time of the unit (its setting `organizations.timezone`). */
   callback_hours: CallbackHoursRange[];
   hotline: string;
   org_id: string;
   provider: string;
   recording_enabled: boolean;
   updated_at: string;
-  utc_offset_minutes: number;
   /**
    * Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
    * new token was made — keep it, it is not shown again.
@@ -5149,6 +5155,21 @@ export type CreateApiKeyRequest = {
   permissions: string[];
   /** A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password. */
   reauth_token?: string | null;
+  /**
+   * Limit the key to these records, at most 100 (like a fine-grained token that picks
+   * repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
+   * the key then reaches only the records listed here, with the relation given — and never more
+   * than you reach yourself. You must be able to share each record with that relation. Omit for a key
+   * not limited to records. The records stay with the key when it is rotated.
+   */
+  records?: {
+    /** Id of the record. */
+    id: string;
+    /** Kind of the record, e.g. `notes.note`. */
+    kind: string;
+    /** One of the kind's relations, e.g. `viewer`. */
+    relation: string;
+  }[];
   /**
    * A code from your authenticator app, instead of the password (two-step sign-in must be
    * on). Wrong codes count towards the same limit as at sign-in.
@@ -6190,6 +6211,11 @@ export type Data_ApiKeyResponse = {
      * their first 12 characters.
      */
     prefix: string;
+    /**
+     * `true`: the key reaches only the records chosen when it was created (on every kind of record
+     * that can be shared).
+     */
+    records_only: boolean;
     /**
      * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
      * created from scratch.
@@ -8542,14 +8568,13 @@ export type Data_ConversationVoiceInfo = {
     available: boolean;
     /** Calling from the browser or app works. */
     browser_calls: boolean;
-    /** When the shop calls back (local time of the shop). */
+    /** When the shop calls back (local time of the unit: its setting `organizations.timezone`). */
     callback_hours: CallbackHoursRange[];
     /** "Call me back" works. */
     callbacks: boolean;
     /** Calls are recorded: show `recording_notice` and send `recording_ack: true`. */
     recording: boolean;
     recording_notice?: string | null;
-    utc_offset_minutes?: number | null;
   };
 };
 
@@ -8558,13 +8583,13 @@ export type Data_ConversationVoiceLine = {
   /** The phone line of a unit. */
   data: {
     active: boolean;
+    /** Call-back hours, in the local time of the unit (its setting `organizations.timezone`). */
     callback_hours: CallbackHoursRange[];
     hotline: string;
     org_id: string;
     provider: string;
     recording_enabled: boolean;
     updated_at: string;
-    utc_offset_minutes: number;
     /**
      * Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
      * new token was made — keep it, it is not shown again.
@@ -13000,6 +13025,29 @@ export type Data_SetupView = {
 };
 
 /** Envelope of a single result. */
+export type Data_Share = {
+  /** A share of a record. */
+  data: {
+    created_at: string;
+    /** When the share ends; `null`: until revoked. */
+    expires_at?: string | null;
+    /** Who shared it. */
+    granted_by: string;
+    id: string;
+    /** Id of the shared record. */
+    object_id: string;
+    /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+    object_kind: string;
+    /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+    relation: string;
+    /** Id of the user, role, organization unit or API key. */
+    subject_id: string;
+    /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+    subject_kind: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_SharedSectionResponse = {
   /** A shared section: blocks placed on many pages with the block `content.shared_section`. */
   data: {
@@ -13666,6 +13714,11 @@ export type Data_SupportPolicyInForce = {
     defined_at?: string | null;
     /** The unit asked about. */
     org_id: string;
+    /**
+     * Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+     * are local to it; change it through the organization settings.
+     */
+    timezone: string;
   };
 };
 
@@ -21071,6 +21124,11 @@ export type Page_ApiKeyResponse = {
      */
     prefix: string;
     /**
+     * `true`: the key reaches only the records chosen when it was created (on every kind of record
+     * that can be shared).
+     */
+    records_only: boolean;
+    /**
      * The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
      * created from scratch.
      */
@@ -26420,6 +26478,43 @@ export type Page_SettingResponse = {
 };
 
 /** One page of a list. */
+export type Page_Share = {
+  /** The items of this page, in the requested order. */
+  data: {
+    created_at: string;
+    /** When the share ends; `null`: until revoked. */
+    expires_at?: string | null;
+    /** Who shared it. */
+    granted_by: string;
+    id: string;
+    /** Id of the shared record. */
+    object_id: string;
+    /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+    object_kind: string;
+    /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+    relation: string;
+    /** Id of the user, role, organization unit or API key. */
+    subject_id: string;
+    /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+    subject_kind: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_ShareKindInfo = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** `<module>.<kind>`, e.g. `notes.note`. */
+    kind: string;
+    /** The permission needed on a record to list, grant and revoke its shares. */
+    manage: string;
+    relations: RelationInfo[];
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
 export type Page_SharedSectionResponse = {
   /** The items of this page, in the requested order. */
   data: {
@@ -27956,6 +28051,7 @@ export type PlanRequest = {
   requires_kyc?: boolean;
   /** 0 to 3650; default 90. */
   retention_days?: number;
+  /** `true` to fill a new tenant on this plan with sample data. */
   sample_data?: boolean;
   /**
    * New tenants may choose this plan when they sign up by themselves (an active base plan;
@@ -30303,6 +30399,17 @@ export type RejectRequest = {
   reason: string;
 };
 
+/** A relation a share of this kind can carry. */
+export type RelationInfo = {
+  /** The relation's name. */
+  name: string;
+  /**
+   * The permissions it gives on the shared record. The person receiving the share must still hold each
+   * permission somewhere (a share widens which records a permission reaches, it never adds a permission).
+   */
+  permissions: string[];
+};
+
 /** The changes of one version. */
 export type Release = {
   /** Release day (`YYYY-MM-DD`); `null` for `unreleased`. */
@@ -31284,7 +31391,10 @@ export type SessionResponse = {
 /** The phone line of a unit. */
 export type SetConversationVoiceLineRequest = {
   active?: boolean;
-  /** Call-back hours (default 08:00–20:00 every day). */
+  /**
+   * Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+   * `organizations.timezone`).
+   */
   callback_hours?: CallbackHoursRange[] | null;
   /** Public number of the shop; customers see it when called back. */
   hotline: string;
@@ -31294,8 +31404,6 @@ export type SetConversationVoiceLineRequest = {
   recording_enabled?: boolean;
   /** Make a new webhook token (the old one stops working). */
   rotate_token?: boolean;
-  /** Minutes from UTC of the hours (default 420, Vietnam). */
-  utc_offset_minutes?: number | null;
 };
 
 /** Referral of the cart. */
@@ -31424,6 +31532,54 @@ export type SetupView = {
 
 /** How urgent a piece of work is. */
 export type Severity = "blocking" | "attention" | "info";
+
+/** A share of a record. */
+export type Share = {
+  created_at: string;
+  /** When the share ends; `null`: until revoked. */
+  expires_at?: string | null;
+  /** Who shared it. */
+  granted_by: string;
+  id: string;
+  /** Id of the shared record. */
+  object_id: string;
+  /** Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`). */
+  object_kind: string;
+  /** The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`. */
+  relation: string;
+  /** Id of the user, role, organization unit or API key. */
+  subject_id: string;
+  /** `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`. */
+  subject_kind: string;
+};
+
+/** What to share. */
+export type ShareInput = {
+  /**
+   * When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject
+   * and relation sets the new expiry.
+   */
+  expires_at?: string | null;
+  /** Id of the record. */
+  object_id: string;
+  /** Kind of the record, from `GET /api/v1/kernel/shares/kinds`. */
+  object_kind: string;
+  /** One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record. */
+  relation: string;
+  /** Id of the user, role or organization unit. */
+  subject_id: string;
+  /** `user`, `role` or `org` (everyone whose membership is at that unit, not the units below it). */
+  subject_kind: string;
+};
+
+/** A kind of record that can be shared. */
+export type ShareKindInfo = {
+  /** `<module>.<kind>`, e.g. `notes.note`. */
+  kind: string;
+  /** The permission needed on a record to list, grant and revoke its shares. */
+  manage: string;
+  relations: RelationInfo[];
+};
 
 /** A shared section to create or replace. */
 export type SharedSectionRequest = {
@@ -32870,8 +33026,6 @@ export type SupportPolicy = {
    * count.
    */
   resolve_minutes: Record<string, unknown>;
-  /** Offset of the unit's local time from UTC, in minutes (Vietnam: 420). */
-  utc_offset_minutes: number;
 };
 
 /** The policy in force at a unit, and where it comes from. */
@@ -32880,6 +33034,11 @@ export type SupportPolicyInForce = SupportPolicy & {
   defined_at?: string | null;
   /** The unit asked about. */
   org_id: string;
+  /**
+   * Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+   * are local to it; change it through the organization settings.
+   */
+  timezone: string;
 };
 
 /** How urgent a ticket is. */
@@ -46635,6 +46794,64 @@ export interface paths {
       };
     };
   };
+  "/api/v1/kernel/shares": {
+    /** List the shares of a record. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { object_kind: string; object_id: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_Share;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Share a record. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: ShareInput;
+      responses: {
+        200: Data_Share;
+        201: Data_Share;
+        202: Record<string, unknown>;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/shares/kinds": {
+    /** List the kinds of records that can be shared. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_ShareKindInfo;
+        401: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/kernel/shares/{id}": {
+    /** Revoke a share. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; path: { id: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/kernel/summary": {
     /** Get the summary figures. */
     get: {
@@ -49627,7 +49844,7 @@ export interface paths {
   "/api/v1/orders/carts/{id}": {
     /** Read a cart with its quote. */
     get: {
-      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: TaxBuyerKind }; };
+      parameters: { header: { "Cart-Token"?: string | null; "Accept-Language"?: string }; path: { id: string }; query: { buyer_kind?: "consumer" | "business" | "enterprise" }; };
       responses: {
         200: Data_OrdersCart;
         400: Problem;

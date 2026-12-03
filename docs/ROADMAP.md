@@ -317,11 +317,12 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
 - [x] Trước 1.0 (chủ dự án chốt 03/12: làm lại cơ chế, không sửa lời hứa): làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần — xong: `Setting::renamed_from`, cảnh báo ở `serve` / `config` / `doctor`, `.env.example` (3a2c1c61)
-- [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
+- [x] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
       (`shipping` dùng IANA, `support` / `conversations` dùng `utc_offset_minutes`, `bookings` dùng
       `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment` — GHN `environment` và
-      chốt `Find::page*` cho code mới đã xong (1c3652ad, chờ kiểm độc lập migration `m0007_carrier_environment`); múi giờ
-      đang làm
+      chốt `Find::page*` cho code mới đã xong (1c3652ad, kiểm độc lập migration + test backfill 4f78f1a4); múi giờ: một
+      cách = IANA từ `organizations.timezone` của nút, `support` / `conversations` đã chuyển (47102896). Ngoại lệ có chủ
+      đích: độ lệch cố định trong quy tắc pháp lý (`compliance` rules `vn`), `customers` / `notifications` (DECISIONS)
 - [ ] Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
       exports,migration_runs,admin/*}, search/database): chuyển các bảng control-plane sang `Record` (cùng đợt G1)
 
@@ -350,10 +351,15 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [x] Rà `tax_date.time_zone`, `einvoice.cancel_after_submission` theo NĐ 254/2026 + TT 91/2026 (thay NĐ 123/2020, NĐ
         70/2025 từ 01/7/2026), nhất là luật huỷ hoá đơn — xong (gói `vn` bản 6, 025bc23f): dòng mới từ 01/7/2026, giá trị
         không đổi
-    - [ ] TT 91 Đ10: hoá đơn có mã chưa gửi người mua còn được huỷ không — nguồn không thống nhất, cần đối chiếu nguyên văn
-    - [ ] NĐ 254 Đ9 khoản 5 (giao dịch ban đêm: lập hoá đơn chậm nhất ngày làm việc tiếp theo) engine chưa dùng
-  - [ ] Đối chiếu nguyên văn tỉ lệ TNCN Luật 109/2025, phụ lục NĐ 117/2025 (nhóm "khác" trước 01/7/2026?) — NĐ 68
-        (Đ8, 11, 12) đã đọc bản gốc; NĐ 254 Đ6.1.d, NĐ 141 mới đọc toàn văn qua trang trung gian (025bc23f)
+    - [x] TT 91 Đ10 (Công báo số 464): không có nghiệp vụ huỷ hoá đơn đã cấp mã → giữ `false`, có test (a52acb92)
+    - [x] NĐ 254 Đ9 khoản 5: chỉ áp người bán không có phần mềm lập tự động — core tự lập, không cần quy tắc (a52acb92)
+  - [x] Đối chiếu nguyên văn (bản Công báo / văn bản hợp nhất, do AI rà 03/12): NĐ 254 Đ6.1.d, NĐ 141, tỉ lệ TNCN Luật
+        109 Đ7.3, NĐ 117 Đ5.2 — gói `vn` bản 7: `other` / `digital_content` 01/7/2025–30/6/2026 khấu trừ mức cao nhất
+        5 + 2% (trước ra 0) (a52acb92)
+  - [ ] Giảm GTGT 2% (NQ 204/2025) hết 31/12/2026: tra lại trước 01/01/2027, gia hạn thì nhập gói mới
+  - [ ] `modules/catalog/data/vn/restrictions.json` còn dẫn Luật Đầu tư 61/2020 và NĐ cũ; câu chú thích `compliance`
+        rules `vn` bản 3 còn dẫn NĐ 52/2013 (hết hiệu lực 01/7/2026); rà `excise.beer`; đọc lại bản gốc NĐ 252/2026,
+        NĐ 68/2026, NQ 204/2025
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
 - [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi
@@ -413,10 +419,15 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         trên binary + SQLite, sửa Idempotency-Key thiếu và bước `return_origins` / giao tay / mã SMS (cadba44f)
     - [ ] Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
           `return_origins` xong phải gọi `payment-link` để tạo lại thanh toán — xét đổi thành lỗi 4xx rõ ràng (đổi hợp đồng)
-  - [ ] UT-5: tool MCP đủ để agent làm việc nhiều bước: mô tả cho mọi tham số (gate kiểm), `catalog.list_price_lists`,
+  - [x] UT-5: tool MCP đủ để agent làm việc nhiều bước: mô tả cho mọi tham số (gate kiểm), `catalog.list_price_lists`,
         kiểm `tax_category`, giá trị lọc sai (`readiness`, `module`, `subject`) báo lỗi, `version` nhận cả hai dạng, thông
         báo `precondition_failed` riêng cho MCP, ẩn tool luôn lỗi với API key, cách idempotency của MCP ghi trong `mcp.md`,
         lỗi `Idempotency-Key` trùng thành lỗi tool, gom lỗi của `invoices.create_draft`, tên key trong audit
+        — xong (f42bfe87, kiểm độc lập đã sửa); tên key trong audit: sửa tài liệu (dòng audit mang `actor_api_key_id`)
+    - [ ] Fingerprint idempotency của `/mcp` băm cả `id` JSON-RPC (client đánh id mới mỗi lần thử nhận
+          `idempotency_key_reused`): chuẩn hoá `id` khi băm; lỗi đó qua MCP luôn tiếng Anh
+    - [ ] Test e2e: `tools/list` ẩn `create_api_key` với API key, idempotency trùng qua `/mcp`, `precondition_failed` MCP
+          en/vi; gate mô tả tham số kiểm cả trường lồng (`lines[]`, `prices[]`)
   - [x] UT-6: `payment_id` của checkout / `payment-link` dùng được ở API ledger; header `Idempotent-Replayed` cho checkout
         và huỷ đơn khách; `payment-link` gọi lại sau lần lỗi; cách gỡ khoản `needs_review` — thêm `ledger_payment_id`,
         header ở mọi thao tác vãng lai gửi lại, lần thử mới (`superseded`) và hoàn lượt cũ thu muộn qua đối tác, tài liệu
@@ -609,10 +620,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
-- [ ] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
+- [x] Test e2e webhook từ sandbox thật (nhiều khách, `kernel_tenants.sandbox_of`, qua outbox → dispatcher → registry):
       thân nhận được có `"sandbox": true` và chữ ký đúng, khách thật `false`, cả hai database — test hiện tại dựng ngữ
       cảnh sandbox bằng tay (kiểm độc lập mục webhook của G17 đã đọc đường thật, không thấy lỗi); thêm test qua `Sender`
       cho dòng giao cũ thiếu `sandbox` (hiện chỉ test hàm `with_sandbox_flag`)
+      — xong 03/12/2026 (ee765d8a): `crates/app/src/e2e/sandbox_webhooks.rs` (khách thật / sandbox / URL chưa cho phép) và `dong_giao_cu_thieu_sandbox_duoc_them_co_qua_sender`; không lộ lỗi
 - [x] CodeQL: soát cảnh báo còn mở trên `main` — chủ dự án cho xem ngày 02/12/2026: không còn cảnh báo CodeQL nào (167
       đã đóng); còn 3 cảnh báo của OpenSSF Scorecard, không phải lỗi code: `Maintained` (repo mới hơn 90 ngày),
       `Vulnerabilities` (ba RUSTSEC đã chấp nhận có lý do trong `deny.toml`, chỉ đi qua `webauthn_rp`),
@@ -866,16 +878,21 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Cache quyền theo phiên bản quyền của khách (P11): chỉ làm khi benchmark bước 39 cho thấy câu nạp quyền
       đáng kể
-- [ ] API key chọn bản ghi cụ thể (qua `kernel_shares` với `subject_kind = api_key`): làm cùng mục chia sẻ bản ghi
+- [x] API key chọn bản ghi cụ thể (qua `kernel_shares` với `subject_kind = api_key`): làm cùng mục chia sẻ bản ghi —
+      xong (1ef72197): `records` lúc tạo key, key chỉ-bản-ghi bị rào ở mọi đường không xét chia sẻ
 - [x] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
       trên gán role — xong (eb16746b): `acr`, `auth.step_up` = `multi_factor`, `auth.step_up_permissions`, `conditions`
-      trên membership kiểm mỗi request (kể cả API key, OAuth, SCIM, uỷ quyền); kiểm độc lập 2 vòng đã sửa, vòng 3 đang chạy
+      trên membership kiểm mỗi request (kể cả API key, OAuth, SCIM, uỷ quyền); kiểm độc lập 3 vòng, đã sửa hết (a79610cf)
   - [ ] Rủi ro còn lại của điều kiện membership: quyền vào hỗ trợ không theo điều kiện; WebSocket hub không lọc lại topic
         khi điều kiện hết thoả giữa chừng; dời khách có thể để nút có điều kiện lẫn nhau; múi giờ khung giờ nhập trên điều
         kiện, không đọc từ nút; đường không có request (job, `principal_of`, người mời, owner SCIM) coi điều kiện là thoả;
         API key có `kernel.settings.manage` đổi được `auth.step_up` (đúng đặc tả: key không step-up)
-- [ ] Chia sẻ bản ghi có hạn cho người, nhóm, nút, key (module khai quan hệ `viewer` / `editor`…), không
-      trao quyền mình không có
+- [x] Chia sẻ bản ghi có hạn cho người, nhóm, nút, key (module khai quan hệ `viewer` / `editor`…), không
+      trao quyền mình không có — xong (1ef72197): `kernel_shares`, `StartContext::shareable`, `Principal::check_on` /
+      `scope_on`, REST `/kernel/shares` + tool MCP (agent cần duyệt), `notes` là module mẫu; kiểm độc lập 2 lần đã sửa
+  - [ ] Rủi ro còn lại: sync ngoại tuyến không xét chia sẻ (đóng, không lộ); module tự lọc bằng `Principal::grants()` phải
+        tự xét `has_record_fence`; chưa đo câu con OR trên SQLite; `ShareTarget` đọc `read()` (replica trễ → 404); xoá nút
+        không dọn chia sẻ cho nút; chưa có endpoint liệt kê bản ghi của một key
 - [ ] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
       thiếu `<module>.read_personal`, đọc dữ liệu nhạy cảm có audit (Luật 91/2025) — áp cho `auth`,
       `comments`, `forms`, `newsletter`

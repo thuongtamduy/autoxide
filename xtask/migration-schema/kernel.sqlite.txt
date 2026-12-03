@@ -1052,6 +1052,23 @@
     index kernel_approval_requests_list_idx (tenant_id, id)
     index kernel_approval_requests_status_page_idx (tenant_id, status, id)
 
+## k0006_create_shares
++ table kernel_shares
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column object_kind varchar(100) NOT NULL
+    column object_id uuid_text NOT NULL
+    column subject_kind varchar(16) NOT NULL
+    column subject_id uuid_text NOT NULL
+    column relation varchar(50) NOT NULL
+    column expires_at timestamp_with_timezone_text NULL
+    column granted_by uuid_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_shares_unique (tenant_id, object_kind, object_id, subject_kind, subject_id, relation)
+    index kernel_shares_page_idx (tenant_id, object_kind, object_id, id)
+    index kernel_shares_subject_idx (tenant_id, subject_kind, subject_id, object_kind, object_id)
+
 ## k0006_approval_kind
 ~ table kernel_approval_requests
     column id uuid_text NOT NULL

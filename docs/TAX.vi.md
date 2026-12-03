@@ -7,8 +7,9 @@ của sàn, và các quy tắc (vd khi nào phải dùng hoá đơn máy tính t
 không nằm trong code. Máy chủ có sẵn gói cho Việt Nam. Module khác (bán hàng, hoá đơn, sổ cái) tính
 thuế qua `autoxide_tax::api::TaxEngine`.
 
-> Mọi thuế suất trong gói đi kèm đều ghi căn cứ pháp lý và chú thích "cần đối chiếu văn bản gốc".
-> Hãy nhờ người có chuyên môn kiểm trước khi dùng thật.
+> Mọi thuế suất và quy tắc trong gói đi kèm đều ghi căn cứ pháp lý. Gói Việt Nam bản 7 do AI rà ngày
+> 03/12/2026 trên bản Công báo và văn bản hợp nhất luật, như căn cứ của từng dòng ghi. Đây không phải tư
+> vấn pháp lý: bạn chịu trách nhiệm về thuế mình thu.
 
 ## Gói Việt Nam
 
@@ -22,8 +23,8 @@ thuế qua `autoxide_tax::api::TaxEngine`.
 | `vat.farm_produce_trade` | 5%; **không kê khai, tính nộp** khi bán cho `enterprise` từ 01/01/2026 | nông sản chưa chế biến doanh nghiệp, hợp tác xã mua vào bán ra, trừ gỗ, măng (xem dưới) |
 | `excise.beer` | thuế TTĐB 65%, rồi GTGT 10% trên giá đã có TTĐB | mẫu |
 
-**Nông sản thô bán giữa doanh nghiệp** (gói `vn` bản 6; Luật 149/2025/QH15 và NĐ 359/2025/NĐ-CP, hiệu lực
-01/01/2026; do AI rà, cần đối chiếu văn bản gốc / người có chuyên môn pháp lý). Doanh nghiệp, hợp tác xã, liên hiệp hợp
+**Nông sản thô bán giữa doanh nghiệp** (gói `vn` bản 6, căn cứ cập nhật ở bản 7; Luật 149/2025/QH15 và NĐ
+359/2025/NĐ-CP, hiệu lực 01/01/2026; do AI rà 03/12/2026 trên văn bản gốc). Doanh nghiệp, hợp tác xã, liên hiệp hợp
 tác xã nộp GTGT theo phương pháp khấu trừ mua sản phẩm trồng trọt, rừng trồng, chăn nuôi, thuỷ sản chưa chế biến (hay chỉ
 sơ chế thông thường) rồi bán cho doanh nghiệp, hợp tác xã, liên hiệp hợp tác xã khác thì không phải kê khai, tính nộp
 GTGT; bán cho người khác thì 5%. Xếp hàng đó vào `vat.farm_produce_trade` (người bán không phải doanh nghiệp, hợp tác xã
@@ -33,15 +34,15 @@ phải "không chịu thuế", không phải 0% — **chỉ khi người mua đ�
 `POST /tax/quote`, `buyer.kind` của hoá đơn, `invoice_request.kind` của đơn kèm mã số thuế 10 / 13 chữ số của doanh
 nghiệp). `business` (hộ kinh doanh, cơ quan nhà nước, người mua không rõ loại) và `consumer` vẫn 5%: thu thiếu thì người
 bán chịu, nên chỉ đánh dấu `enterprise` khi chắc chắn. Tổng theo thuế suất tách riêng các dòng này; dòng hoá đơn mang
-`vat_not_declared: true` và in `KKKNT`, bộ nối SePay gửi thuế suất `-1` (ký hiệu trên hoá đơn cần người có chuyên môn
-xác nhận). Ở `orders`, người mua tự khai không phải bằng chứng (mã 10 số còn của hộ kinh doanh, cơ quan nhà nước), nên chỉ đổi
+`vat_not_declared: true` và in `KKKNT`, bộ nối SePay gửi thuế suất `-1` (`KKKNT` là giá trị "không kê khai, tính nộp" của
+chuẩn dữ liệu hoá đơn điện tử; SePay gọi `-1` đúng như vậy). Ở `orders`, người mua tự khai không phải bằng chứng (mã 10 số còn của hộ kinh doanh, cơ quan nhà nước), nên chỉ đổi
 thuế khi cửa hàng bật cài đặt `orders.enterprise_buyers` (mặc định tắt: đơn như vậy vẫn 5% như `business`). Bật rồi thì
 cửa hàng hiện giá cho doanh nghiệp bằng `GET /api/v1/orders/carts/{id}?buyer_kind=enterprise` và đặt với
 `invoice_request: {"kind": "enterprise", "tax_code": …, "name": …}`; hoá đơn của đơn tính thuế cho cùng loại người mua,
 xin lại hoá đơn với loại khác bị từ chối. Đơn bán tại quầy tính thuế cho người tiêu dùng.
 
-Sàn có chức năng đặt hàng và thanh toán khấu trừ thay cho hộ kinh doanh (gói `vn` bản 5; do AI rà, cần đối chiếu
-văn bản gốc / người có chuyên môn pháp lý). Tới hết 30/6/2026 theo NĐ 117/2025/NĐ-CP (NĐ 68/2026/NĐ-CP Điều 11 giữ cơ
+Sàn có chức năng đặt hàng và thanh toán khấu trừ thay cho hộ kinh doanh (gói `vn` bản 5, căn cứ cập nhật ở bản 7; do AI
+rà 03/12/2026 trên bản Công báo). Tới hết 30/6/2026 theo NĐ 117/2025/NĐ-CP (NĐ 68/2026/NĐ-CP Điều 11 giữ cơ
 chế này); từ 01/7/2026 theo NĐ 252/2026/NĐ-CP Điều 43, 44 (thay NĐ 117/2025), với tỉ lệ của Luật Thuế GTGT và Luật
 Thuế TNCN 109/2025/QH15:
 
@@ -53,7 +54,9 @@ Thuế TNCN 109/2025/QH15:
 | `other` (hoạt động kinh doanh khác) | 2% | 1% | 01/7/2026 |
 | `digital_content` (nội dung số: giải trí, trò chơi, phim, ảnh, nhạc, quảng cáo số) | 5% | 5% | 01/7/2026 |
 
-Ngành không có trong bảng thì không khấu trừ gì; sàn không xác định được ngành thì luật buộc khấu trừ mức cao nhất —
+Trước 01/7/2026 NĐ 117/2025/NĐ-CP chỉ có ba nhóm đầu; giao dịch ngoài ba nhóm khấu trừ mức cao nhất (Điều 5 khoản 2
+điểm c), nên `other` và `digital_content` khấu trừ GTGT 5% + TNCN 2% tới hết 30/6/2026. Cho thuê tài sản, đại lý bảo
+hiểm, xổ số, đa cấp (TNCN 5%) chưa có trong gói: đừng khấu trừ chúng như `services`. Ngành không có trong bảng thì không khấu trừ gì; sàn không xác định được ngành thì luật buộc khấu trừ mức cao nhất —
 truyền ngành đó. Doanh nghiệp tự kê khai: không khấu trừ. Core hiện làm:
 tính số tiền (`POST /api/v1/tax/withholding`) và ghi sổ khi một lần quyết toán yêu cầu (`ledger`, bút toán
 `TaxWithheld`). Core **chưa** làm (cùng module sàn, sau 1.0): tự khấu trừ ở mỗi lần chi trả cho người bán là hộ kinh
@@ -104,11 +107,13 @@ curl -X POST https://api.example.com/api/v1/tax/quote \
 - Câu trả lời có `snapshot` (thuế suất và ID, phiên bản gói, cách làm tròn, `buyer_kind`, và các quy tắc của gói
   `rules` đã đổi thuế kèm căn cứ): lưu kèm chứng từ.
 - Quy tắc `tax_date.time_zone` của Việt Nam dẫn NĐ 123/2020/NĐ-CP tới hết 30/6/2026 và NĐ 254/2026/NĐ-CP Điều 9 (thời
-  điểm lập hoá đơn) từ 01/7/2026; múi giờ không đổi.
+  điểm lập hoá đơn) từ 01/7/2026; múi giờ không đổi. Điều 9 khoản 5 (người bán không có phần mềm tự động được lập hoá
+  đơn cho giao dịch ban đêm chậm nhất ngày làm việc tiếp theo) là hạn muộn nhất, không phải ngày khác: core tự lập hoá
+  đơn nên gói không có quy tắc cho khoản này.
 - **Huỷ hoá đơn điện tử đã gửi cơ quan thuế** bị cấm ở Việt Nam (quy tắc `einvoice.cancel_after_submission`): NĐ
   123/2020/NĐ-CP Điều 19 sửa bởi NĐ 70/2025/NĐ-CP tới hết 30/6/2026, rồi Thông tư 91/2026/TT-BTC Điều 10 theo NĐ
-  254/2026/NĐ-CP — sửa hoá đơn bằng điều chỉnh hay thay thế (hoá đơn máy tính tiền chỉ thay thế). Hoá đơn có mã chưa
-  gửi người mua còn được huỷ không: cần đối chiếu nguyên văn thông tư.
+  254/2026/NĐ-CP — sửa hoá đơn bằng điều chỉnh hay thay thế (hoá đơn máy tính tiền chỉ thay thế). Kể cả hoá đơn có
+  mã chưa gửi người mua: Điều 10 khoản 1 áp cho mọi hoá đơn đã cấp mã và không có cách huỷ.
 - **Dòng hoá đơn: chế độ giá và thuế cố định.** Chứng từ có chế độ giá mặc định (`prices_include_tax`); một dòng
   có thể tự đặt chế độ của nó (`lines[].prices_include_tax`), nên một hoá đơn trộn được cả hai. Dòng của chứng từ bán
   có thể mang thuế module bán đã tính (`lines[].fixed_tax`, vd phí giao của đơn): được giữ khi thuế tính cho dòng theo
@@ -134,11 +139,10 @@ doanh thu trên 1 tỷ đ/năm bán tại quầy dùng hoá đơn khởi tạo t
 (`TaxEngine::invoice_requirements`; NĐ 70/2025/NĐ-CP, với ngưỡng của NĐ 68/2026/NĐ-CP Điều 8 khoản 5 sửa bởi NĐ
 141/2026/NĐ-CP từ 05/3/2026 — trước ngày đó là "từ 1 tỷ"). Từ 01/7/2026 NĐ 254/2026/NĐ-CP thay NĐ 123/2020 và NĐ
 70/2025: hộ đó vẫn bắt buộc hoá đơn điện tử nhưng được chọn hoá đơn có mã của cơ quan thuế hay hoá đơn máy tính tiền
-(Điều 6 khoản 1 điểm d), nên gói không còn buộc máy tính tiền (do AI rà, cần đối chiếu văn bản gốc / người có chuyên
-môn pháp lý).
+(Điều 6 khoản 1 điểm d), nên gói không còn buộc máy tính tiền (do AI rà 03/12/2026 trên bản Công báo).
 
-Hộ kinh doanh theo NĐ 68/2026/NĐ-CP sửa bởi NĐ 141/2026/NĐ-CP (hiệu lực 01/01/2026; gói `vn` bản 5; do AI rà, cần
-đối chiếu văn bản gốc / người có chuyên môn pháp lý): doanh thu tới 1 tỷ đ/năm (gồm đúng 1 tỷ) không nộp GTGT, TNCN
+Hộ kinh doanh theo NĐ 68/2026/NĐ-CP sửa bởi NĐ 141/2026/NĐ-CP (hiệu lực 01/01/2026; gói `vn` bản 5; do AI rà
+03/12/2026 trên bản Công báo; từ Luật 09/2026/QH16 luật để Chính phủ đặt ngưỡng này): doanh thu tới 1 tỷ đ/năm (gồm đúng 1 tỷ) không nộp GTGT, TNCN
 cho cả kỳ tính thuế 2026 (quy tắc `household.tax_free_revenue`, từ 01/01/2026, tính một lần cho cả hộ; thuế đã nộp
 hay đã bị sàn khấu trừ được bù trừ, hoàn — core chưa làm phần này), và tới 1 tỷ đ không bắt buộc hoá đơn điện tử
 (quy tắc `einvoice.not_required_below`, từ 05/3/2026; giá trị là 1 tỷ + 1 đ vì quy tắc so "nhỏ hơn"). Ngưỡng 500

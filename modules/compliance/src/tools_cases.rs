@@ -45,6 +45,7 @@ pub(crate) struct CasesInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct CaseInput {
+    /// Id of the compliance case.
     case_id: Uuid,
 }
 
@@ -52,6 +53,7 @@ pub(crate) struct CaseInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct NoteInput {
+    /// Id of the compliance case.
     case_id: Uuid,
     /// 1 to 20000 characters (internal: the reporter and the reported party do not see notes).
     body: String,
@@ -61,6 +63,7 @@ pub(crate) struct NoteInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RestrictInput {
+    /// Id of the compliance case.
     case_id: Uuid,
     /// Why, kept in the log.
     reason: String,

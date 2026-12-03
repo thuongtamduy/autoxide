@@ -63,7 +63,7 @@ async fn goi_y_tra_loi_phieu_hoi_thoai_va_tra_loi_tu_dong_da_duyet() {
         write(&app, "PUT", &format!("/api/v1/support/macros/{saved}/auto-reply"), Some(approval), 200).await;
         let policy_path = format!("/api/v1/support/policies/{}", root.as_str().unwrap());
         let mut policy = get(&app, &policy_path).await["data"].clone();
-        for key in ["org_id", "inherited", "source", "updated_at", "version", "defined_at"] {
+        for key in ["org_id", "inherited", "source", "updated_at", "version", "defined_at", "timezone"] {
             policy.as_object_mut().unwrap().remove(key);
         }
         policy["guest_tickets"] = json!(true);

@@ -69,7 +69,7 @@ cho nhân viên được giao — mỗi cuộc mỗi khung một thông báo, d�
 ## Gọi điện
 
 - `PUT /voice/lines/{org_id}` đặt đường dây của nút: nhà cung cấp, hotline, giờ nhận gọi lại (mặc định 08:00–20:00 mỗi
-  ngày, UTC+7), ghi âm (tắt mặc định). Response đầu tiên có `webhook_path` cho nhà cung cấp — hãy giữ lại.
+  ngày, giờ địa phương của nút: cài đặt `organizations.timezone`, chưa đặt thì UTC), ghi âm (tắt mặc định). Response đầu tiên có `webhook_path` cho nhà cung cấp — hãy giữ lại.
 - Khách đọc `GET /me/threads/{id}/voice` trước (ẩn nút gọi khi `available` là false). `POST /me/threads/{id}/calls` gọi
   từ trình duyệt, trả token cho SDK WebRTC của nhà cung cấp. `POST /me/threads/{id}/callbacks` xin gọi lại vào số đã
   xác thực của tài khoản, trong khung nằm trong giờ nhận gọi lại và trong `AUTOXIDE_CONVERSATIONS_CALLBACK_DAYS_AHEAD`

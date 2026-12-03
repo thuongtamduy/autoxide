@@ -154,6 +154,10 @@ async fn permission_va_du_lieu_rieng_tung_nguoi() {
                 "kernel.list_custom_fields",
                 "kernel.list_approvals",
                 "kernel.decide_approval",
+                "kernel.list_share_kinds",
+                "kernel.list_shares",
+                "kernel.share_record",
+                "kernel.revoke_share",
                 "notes.list_notes",
                 "notes.get_note"
             ]

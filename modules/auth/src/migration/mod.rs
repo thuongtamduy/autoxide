@@ -47,7 +47,8 @@ pub(crate) mod m0048_oauth;
 mod m0049_scim_owners;
 mod m0050_oauth_exchange;
 mod m0051_step_up_conditions;
-mod m0052_role_activation;
+mod m0052_api_key_records;
+mod m0053_role_activation;
 pub(crate) mod u0001_seal_totp;
 
 use autoxide_kernel::migration::prelude::MigrationTrait;
@@ -151,8 +152,10 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0050_oauth_exchange::Migration),
         // Xác thực lại mạnh (acr) và điều kiện IP / khung giờ trên membership (bước 54 P5).
         Box::new(m0051_step_up_conditions::Migration),
+        // API key chỉ bản ghi đã chọn (bước 54 P4).
+        Box::new(m0052_api_key_records::Migration),
         // Nâng quyền đúng lúc, tài khoản khẩn cấp (bước 54 P6).
-        Box::new(m0052_role_activation::Migration),
+        Box::new(m0053_role_activation::Migration),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0002_trace_context",

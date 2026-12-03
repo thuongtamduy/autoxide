@@ -1,7 +1,7 @@
 //! Đọc audit log: danh sách có lọc và phân trang, và từng dòng.
 
 use autoxide_kernel::db::{Cond, Queries as _};
-use autoxide_kernel::error::Error;
+use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
 use autoxide_kernel::tenancy::TenantContext;
 use uuid::Uuid;
@@ -153,6 +153,7 @@ impl AuditService {
         filter: Filter,
         page: &PageRequest,
     ) -> Result<Page<AuditEntry>, Error> {
+        self.check_filter(&filter)?;
         let read = tenant.db().read();
         let mut select = read.find::<AuditEntry>();
         if let Some(actor) = filter.actor_user_id {
@@ -185,6 +186,37 @@ impl AuditService {
             select = select.filter(condition);
         }
         select.page(AuditEntry::ID, page).await
+    }
+
+    // Giá trị lọc lạ báo lỗi (gom một lần), không trả danh sách rỗng như thể không có gì.
+    fn check_filter(&self, filter: &Filter) -> Result<(), Error> {
+        let mut problems = Vec::new();
+        if let Some(subject) = &filter.subject {
+            let valid = subject
+                .split_once(':')
+                .is_some_and(|(kind, id)| !kind.is_empty() && !id.is_empty());
+            if !valid {
+                problems.push(FieldError::new(
+                    "subject",
+                    "format",
+                    "must look like `<kind>:<id>`, e.g. `auth.user:<id>`",
+                ));
+            }
+        }
+        // Chưa có danh mục event (test dựng tay) thì không biết module nào hợp lệ: không kiểm.
+        if let Some(module) = &filter.module
+            && self.events.iter().next().is_some()
+        {
+            let prefix = format!("{module}.");
+            if !self.events.iter().any(|event| event.name().starts_with(&prefix)) {
+                problems.push(FieldError::new(
+                    "module",
+                    "unknown",
+                    "must be a module that records changes: the part before the dot of an `action` such as `auth.user_updated`",
+                ));
+            }
+        }
+        if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
     }
 
     pub(crate) async fn get(&self, tenant: &TenantContext, id: Uuid) -> Result<AuditEntry, Error> {

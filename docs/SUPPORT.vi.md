@@ -51,9 +51,9 @@ cho đồng nghiệp có trong `mentions`. Người mua đã đăng nhập đín
 Mọi cài đặt là dữ liệu của một nút tổ chức và áp cho các nút bên dưới, trừ nút có cài đặt riêng.
 
 - **Chính sách** — `PUT /api/v1/support/policies/{org_id}`: loại phiếu, số phút tới câu trả lời đầu và tới khi xử lý xong
-  theo ưu tiên (`low`, `normal`, `high`, `urgent`, tính theo giờ làm việc), giờ làm và ngày nghỉ, độ lệch múi giờ, số
+  theo ưu tiên (`low`, `normal`, `high`, `urgent`, tính theo giờ làm việc), giờ làm và ngày nghỉ (giờ địa phương của nút, cài đặt `organizations.timezone`; chưa đặt thì UTC), số
   ngày trước khi phiếu đã xử lý tự đóng, có nhận phiếu vãng lai không, email trả lời, trả lời tự động. Mặc định: thứ Hai
-  – thứ Sáu 08:00–17:00 (UTC+7), trả lời đầu trong 8 giờ làm việc và xử lý xong trong 3 ngày làm việc cho `normal`.
+  – thứ Sáu 08:00–17:00, trả lời đầu trong 8 giờ làm việc và xử lý xong trong 3 ngày làm việc cho `normal`.
 - **Nhóm** — `POST /api/v1/support/teams`, thành viên bằng `PUT /teams/{id}/members/{user_id}` (`accepting` nhận phiếu
   mới; thành viên tự bật / tắt). Thành viên phải trả lời được phiếu của nút.
 - **Quy tắc phân công** — `POST /api/v1/support/routing-rules` (`category`, `channel` → nhóm). Phiếu mới vào nhóm của

@@ -574,6 +574,10 @@ class ApiKeyResponse(TypedDict):
     #: their first 12 characters.
     prefix: str
 
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
+
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
     rotated_from: NotRequired[str | None]
@@ -2236,12 +2240,14 @@ class CatalogCreateProduct(TypedDict):
     #: Language of `text`; becomes the default language of the product.
     locale: str
 
+    #: `true` when stock is tracked by lot (batch and expiry).
     lot_tracked: NotRequired[bool]
 
     #: The organization unit that owns the product; you need `catalog.products.write` there.
     #: Omit when you work in one unit only (or for the whole tenant).
     org_id: NotRequired[str | None]
 
+    #: `true` when each unit has its own serial number.
     serial_tracked: NotRequired[bool]
 
     #: Tax category code of the tax engine, e.g. `vat.standard` (`GET /api/v1/tax/categories`).
@@ -6718,7 +6724,7 @@ class ConversationVoiceInfo(TypedDict):
     #: Calling from the browser or app works.
     browser_calls: bool
 
-    #: When the shop calls back (local time of the shop).
+    #: When the shop calls back (local time of the unit: its setting `organizations.timezone`).
     callback_hours: list[CallbackHoursRange]
 
     #: "Call me back" works.
@@ -6729,14 +6735,13 @@ class ConversationVoiceInfo(TypedDict):
 
     recording_notice: NotRequired[str | None]
 
-    utc_offset_minutes: NotRequired[int | None]
-
 
 class ConversationVoiceLine(TypedDict):
     """The phone line of a unit."""
 
     active: bool
 
+    #: Call-back hours, in the local time of the unit (its setting `organizations.timezone`).
     callback_hours: list[CallbackHoursRange]
 
     hotline: str
@@ -6748,8 +6753,6 @@ class ConversationVoiceLine(TypedDict):
     recording_enabled: bool
 
     updated_at: str
-
-    utc_offset_minutes: int
 
     #: Path the voice provider must call (`POST`, under `/api/v1/conversations`); shown only when a
     #: new token was made — keep it, it is not shown again.
@@ -6768,6 +6771,19 @@ class CopyVariantRequest(TypedDict):
 
     #: The copy's schedule (see `ThemeVariantResponse.schedule`).
     schedule: dict[str, Any]
+
+
+class CreateApiKeyRequestRecordsItem(TypedDict):
+    """A record an API key is limited to."""
+
+    #: Id of the record.
+    id: str
+
+    #: Kind of the record, e.g. `notes.note`.
+    kind: str
+
+    #: One of the kind's relations, e.g. `viewer`.
+    relation: str
 
 
 class CreateApiKeyRequest(TypedDict):
@@ -6813,6 +6829,13 @@ class CreateApiKeyRequest(TypedDict):
 
     #: A confirmation token from `POST /api/v1/auth/me/reauth`, instead of the password.
     reauth_token: NotRequired[str | None]
+
+    #: Limit the key to these records, at most 100 (like a fine-grained token that picks
+    #: repositories): for every kind of record that can be shared (`GET /api/v1/kernel/shares/kinds`),
+    #: the key then reaches only the records listed here, with the relation given — and never more
+    #: than you reach yourself. You must be able to share each record with that relation. Omit for a key
+    #: not limited to records. The records stay with the key when it is rotated.
+    records: NotRequired[list[CreateApiKeyRequestRecordsItem]]
 
     #: A code from your authenticator app, instead of the password (two-step sign-in must be
     #: on). Wrong codes count towards the same limit as at sign-in.
@@ -7617,6 +7640,10 @@ class CreatedApiKeyResponse(TypedDict):
     #: key's random part (after the tenant part). Keys created in older versions (`axk_…`) show
     #: their first 12 characters.
     prefix: str
+
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
 
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
@@ -10598,6 +10625,13 @@ class Data_SetupView(TypedDict):
 
     #: The setup checklist.
     data: SetupView
+
+
+class Data_Share(TypedDict):
+    """Envelope of a single result."""
+
+    #: A share of a record.
+    data: Share
 
 
 class Data_SharedSectionResponse(TypedDict):
@@ -15660,6 +15694,10 @@ class ManagedApiKeyResponse(TypedDict):
     #: their first 12 characters.
     prefix: str
 
+    #: `true`: the key reaches only the records chosen when it was created (on every kind of record
+    #: that can be shared).
+    records_only: bool
+
     #: The key this one replaced (`POST /api/v1/auth/api-keys/{id}/rotate`); `null` for a key
     #: created from scratch.
     rotated_from: NotRequired[str | None]
@@ -20315,6 +20353,14 @@ Page_SettingResponse: TypeAlias = 'Page[SettingResponse]'
 
 
 # One page of a list.
+Page_Share: TypeAlias = 'Page[Share]'
+
+
+# One page of a list.
+Page_ShareKindInfo: TypeAlias = 'Page[ShareKindInfo]'
+
+
+# One page of a list.
 Page_SharedSectionResponse: TypeAlias = 'Page[SharedSectionResponse]'
 
 
@@ -20957,6 +21003,7 @@ class PlanRequest(TypedDict):
     #: 0 to 3650; default 90.
     retention_days: NotRequired[int]
 
+    #: `true` to fill a new tenant on this plan with sample data.
     sample_data: NotRequired[bool]
 
     #: New tenants may choose this plan when they sign up by themselves (an active base plan;
@@ -24178,6 +24225,17 @@ class RejectRequest(TypedDict):
     reason: str
 
 
+class RelationInfo(TypedDict):
+    """A relation a share of this kind can carry."""
+
+    #: The relation's name.
+    name: str
+
+    #: The permissions it gives on the shared record. The person receiving the share must still hold each
+    #: permission somewhere (a share widens which records a permission reaches, it never adds a permission).
+    permissions: list[str]
+
+
 class Release(TypedDict):
     """The changes of one version."""
 
@@ -25352,7 +25410,8 @@ class SetConversationVoiceLineRequest(TypedDict):
 
     active: NotRequired[bool]
 
-    #: Call-back hours (default 08:00–20:00 every day).
+    #: Call-back hours (default 08:00–20:00 every day), in the local time of the unit (its setting
+    #: `organizations.timezone`).
     callback_hours: NotRequired[list[CallbackHoursRange] | None]
 
     #: Public number of the shop; customers see it when called back.
@@ -25366,9 +25425,6 @@ class SetConversationVoiceLineRequest(TypedDict):
 
     #: Make a new webhook token (the old one stops working).
     rotate_token: NotRequired[bool]
-
-    #: Minutes from UTC of the hours (default 420, Vietnam).
-    utc_offset_minutes: NotRequired[int | None]
 
 
 class SetOrdersCartAttributionRequest(TypedDict):
@@ -25475,9 +25531,6 @@ class SetSupportPolicyRequest(TypedDict):
     #: count.
     resolve_minutes: dict[str, Any]
 
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
-
 
 class SetSupportTeamMemberRequest(TypedDict):
     """A member's setting."""
@@ -25569,6 +25622,70 @@ class SetupView(TypedDict):
 
 # How urgent a piece of work is.
 Severity: TypeAlias = 'Literal["blocking", "attention", "info"]'
+
+
+class Share(TypedDict):
+    """A share of a record."""
+
+    created_at: str
+
+    #: When the share ends; `null`: until revoked.
+    expires_at: NotRequired[str | None]
+
+    #: Who shared it.
+    granted_by: str
+
+    id: str
+
+    #: Id of the shared record.
+    object_id: str
+
+    #: Kind of the shared record, `<module>.<kind>` (e.g. `notes.note`).
+    object_kind: str
+
+    #: The relation (e.g. `viewer`, `editor`); the kind lists its relations at `GET /api/v1/kernel/shares/kinds`.
+    relation: str
+
+    #: Id of the user, role, organization unit or API key.
+    subject_id: str
+
+    #: `user`, `role`, `org` (everyone whose membership is at that unit) or `api_key`.
+    subject_kind: str
+
+
+class ShareInput(TypedDict):
+    """What to share."""
+
+    #: When the share ends (in the future); omit to keep it until revoked. Sharing again with the same subject
+    #: and relation sets the new expiry.
+    expires_at: NotRequired[str | None]
+
+    #: Id of the record.
+    object_id: str
+
+    #: Kind of the record, from `GET /api/v1/kernel/shares/kinds`.
+    object_kind: str
+
+    #: One of the kind's relations, e.g. `viewer`. It may give only permissions you hold on the record.
+    relation: str
+
+    #: Id of the user, role or organization unit.
+    subject_id: str
+
+    #: `user`, `role` or `org` (everyone whose membership is at that unit, not the units below it).
+    subject_kind: str
+
+
+class ShareKindInfo(TypedDict):
+    """A kind of record that can be shared."""
+
+    #: `<module>.<kind>`, e.g. `notes.note`.
+    kind: str
+
+    #: The permission needed on a record to list, grant and revoke its shares.
+    manage: str
+
+    relations: list[RelationInfo]
 
 
 class SharedSectionRequest(TypedDict):
@@ -27616,9 +27733,6 @@ class SupportPolicy(TypedDict):
     #: count.
     resolve_minutes: dict[str, Any]
 
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
-
 
 class SupportPolicyInForce(TypedDict):
     """The policy in force at a unit, and where it comes from."""
@@ -27660,14 +27774,15 @@ class SupportPolicyInForce(TypedDict):
     #: count.
     resolve_minutes: dict[str, Any]
 
-    #: Offset of the unit's local time from UTC, in minutes (Vietnam: 420).
-    utc_offset_minutes: int
-
     #: The unit whose own policy applies; empty: the defaults.
     defined_at: NotRequired[str | None]
 
     #: The unit asked about.
     org_id: str
+
+    #: Time zone of the unit: its setting `organizations.timezone` (UTC when unset). Working hours and `holidays`
+    #: are local to it; change it through the organization settings.
+    timezone: str
 
 
 # How urgent a ticket is.
