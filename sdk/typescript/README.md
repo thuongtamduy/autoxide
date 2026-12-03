@@ -19,7 +19,7 @@ Use the SDK of the same version as your server.
 ## Use
 
 ```ts
-import { AutoxideError, createClient } from "@autoxide/sdk";
+import { AutoxideError, createClient } from "./autoxide/src/index"; // the folder you copied; with the release package: "@autoxide/sdk"
 
 const api = createClient({ baseUrl: "https://api.example.com", token: "axk_…", language: "en" });
 
@@ -46,6 +46,19 @@ try {
 
 - A `{"data": …}` answer gives the `data`; a page (`data` + `pagination`) stays whole.
 - A `GET` with `ifNoneMatch: etag` answers `{ notModified: true }` when nothing changed.
+- The `fetch` option wraps every call. A multi-tenant server needs `Autoxide-Tenant: <slug>` on every call, public routes too; set it once there:
+
+```ts
+const api = createClient({
+  baseUrl: "https://api.example.com",
+  token: "axk_…",
+  fetch: (input, init) => {
+    const headers = new Headers(init?.headers);
+    headers.set("Autoxide-Tenant", "acme");
+    return fetch(input, { ...init, headers });
+  },
+});
+```
 - `token` may be a function, to read a fresh access token for each request.
 
 ### Headers and `ETag`: `requestWithHeaders` and `ifMatch`
