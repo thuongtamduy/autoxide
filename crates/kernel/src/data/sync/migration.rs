@@ -2,6 +2,7 @@
 
 use crate::migration::prelude::*;
 use crate::migration::schema;
+use crate::migration::{Index, Plan, Table};
 
 /// Migration that creates the `<module>_changes` table (step 69 P2). A module that declares
 /// `sync_resources` adds it to the END of its migration list:
@@ -18,51 +19,38 @@ struct ChangesMigration {
     module: &'static str,
 }
 
-impl MigrationName for ChangesMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for ChangesMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for ChangesMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         let table = super::table_name(self.module);
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(&table))
-                    // UUIDv7 sinh trong ứng dụng: cũng là con trỏ của client.
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("resource", 64))
-                    .col(schema::uuid("record_id"))
-                    // Nút và người sở hữu lúc đổi: lọc phạm vi như danh sách thường.
-                    .col(schema::uuid_null("org_id"))
-                    .col(schema::uuid_null("owner_id"))
-                    .col(schema::boolean("deleted"))
-                    .col(schema::timestamp_with_time_zone("changed_at"))
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_table(
+            Table::new(&table)
+                // UUIDv7 sinh trong ứng dụng: cũng là con trỏ của client.
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("resource", 64))
+                .column(schema::uuid("record_id"))
+                // Nút và người sở hữu lúc đổi: lọc phạm vi như danh sách thường.
+                .column(schema::uuid_null("org_id"))
+                .column(schema::uuid_null("owner_id"))
+                .column(schema::boolean("deleted"))
+                .column(schema::timestamp_with_time_zone("changed_at")),
+        );
         for (suffix, columns) in [
             // Đọc luồng: khách, loại, sau con trỏ.
             ("feed_idx", vec!["tenant_id", "resource", "id"]),
             // Worker xoá dòng quá hạn (mọi khách).
             ("changed_sweep_idx", vec!["changed_at"]),
         ] {
-            let mut index = Index::create();
-            index.name(format!("{table}_{suffix}")).table(Alias::new(&table));
-            for column in columns {
-                index.col(Alias::new(column));
-            }
-            manager.create_index(index.to_owned()).await?;
+            plan.create_index((Index::new(format!("{table}_{suffix}"))).on(&table, columns));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         let table = super::table_name(self.module);
-        manager.drop_table(Table::drop().table(Alias::new(&table)).to_owned()).await
+        plan.drop_table(&table);
     }
 }
