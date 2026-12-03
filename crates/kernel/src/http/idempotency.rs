@@ -185,8 +185,12 @@ async fn run(
         &if_match,
         &content,
     ]);
-    let lock = SignedDuration::try_from(settings.request_timeout + Duration::from_secs(30))
+    let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)
         .map_err(Error::internal)?;
+    // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng. Ghi muộn hơn có thể đè lên
+    // lần gửi lại đã nhận lại dòng (cùng `id`); bỏ cuộc trước đó thì dòng ở lại "đang chạy" như khi database hỏng.
+    let save_by =
+        tokio::time::Instant::now() + settings.request_timeout + LOCK_MARGIN - SAVE_MARGIN;
     let begin =
         settings.store.begin(&tenant, &scope, &key, &fingerprint, Timestamp::now() + lock).await?;
     let id = match begin {
@@ -222,7 +226,7 @@ async fn run(
     // hạn (`enforce_timeout` của router chính, `call_deadline` của router con). Task mang span của request (log, trace).
     let saving = tokio::spawn(tracing::Instrument::in_current_span(async move {
         let response = next.run(Request::from_parts(parts, body)).await;
-        let (response, outcome) = settle(&settings, &tenant, id, response).await;
+        let (response, outcome) = settle(&settings, &tenant, id, save_by, response).await;
         if let Err(error) = &outcome {
             tracing::error!(code = error.code(), "cannot save the idempotent result");
         }
@@ -273,13 +277,14 @@ async fn settle(
     settings: &Settings,
     tenant: &crate::tenancy::TenantContext,
     id: uuid::Uuid,
+    save_by: tokio::time::Instant,
     response: Response,
 ) -> (Response, Result<(), Error>) {
     let status = response.status();
     if response.extensions().get::<OutcomeUnknown>().is_some() {
         // Hết giờ hay panic: việc có thể đã xong. Không bỏ (chạy lại có thể làm hai lần),
         // không lưu lỗi 5xx như kết quả: lần gửi lại nhận lời giải thích.
-        let outcome = keep(settings, tenant, id, unknown_result()).await;
+        let outcome = keep(settings, tenant, id, save_by, unknown_result()).await;
         return (response, outcome);
     }
     // Lệnh chờ người duyệt (bước 51 P12): không giữ 202, để agent gửi lại cùng key khi được duyệt.
@@ -287,7 +292,7 @@ async fn settle(
     if status.is_server_error() || is_temporary(status) || pending {
         // Lỗi phía máy chủ, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
         // được với cùng key khi hết giới hạn.
-        return (response, settings.store.abandon(tenant, id).await);
+        return (response, abandon(settings, tenant, id, save_by).await);
     }
     if status.is_success() && no_store(response.headers()) {
         // Response chứa secret chỉ trả một lần (API key mới, token, mã khôi phục): không lưu
@@ -298,7 +303,7 @@ async fn settle(
              a secret that the server does not keep. Do not repeat it: look the result up \
              instead (for example list your API keys), or use a new key to do it again.",
         ));
-        let outcome = keep(settings, tenant, id, refusal).await;
+        let outcome = keep(settings, tenant, id, save_by, refusal).await;
         return (response, outcome);
     }
     let (response_parts, body) = response.into_parts();
@@ -306,7 +311,7 @@ async fn settle(
         Ok(body) => body,
         Err(error) => {
             let error = Error::internal(error);
-            let abandoned = settings.store.abandon(tenant, id).await;
+            let abandoned = abandon(settings, tenant, id, save_by).await;
             return (error.into_response(), abandoned);
         }
     };
@@ -317,16 +322,19 @@ async fn settle(
              too large to keep. Do not repeat it: look the result up instead, or use a new \
              key to do it again.",
         ));
-        keep(settings, tenant, id, refusal).await
+        keep(settings, tenant, id, save_by, refusal).await
     } else {
-        match complete(settings, tenant, id, stored(&response_parts, &body)).await {
+        match complete(settings, tenant, id, save_by, stored(&response_parts, &body)).await {
             Ok(()) => Ok(()),
-            // Lưu kết quả hỏng hẳn (database bận lâu, mất kết nối): việc đã xong, client vẫn nhận đúng response. Ghi
-            // ít nhất "không rõ kết quả" để lần gửi lại không làm lại; cả việc đó cũng hỏng thì dòng còn khoá tới
-            // `locked_until` rồi lần gửi lại chạy lại (đã ghi log).
+            // Lưu kết quả hỏng tới sát hạn khoá (database bận lâu, mất kết nối): việc đã xong, client vẫn nhận đúng
+            // response. Ghi ít nhất "không rõ kết quả" (cũng trong hạn) để lần gửi lại không làm lại; cả việc đó cũng
+            // hỏng thì dòng còn khoá tới `locked_until` rồi lần gửi lại chạy lại (đã ghi log cả hai lỗi).
             Err(error) => {
-                let unknown = keep(settings, tenant, id, unknown_result()).await;
-                unknown.and(Err(error))
+                tracing::error!(
+                    code = error.code(),
+                    "cannot save the idempotent result; keeping it as unknown"
+                );
+                keep(settings, tenant, id, save_by, unknown_result()).await
             }
         }
     };
@@ -351,40 +359,66 @@ async fn keep(
     settings: &Settings,
     tenant: &crate::tenancy::TenantContext,
     id: uuid::Uuid,
+    save_by: tokio::time::Instant,
     refusal: Response,
 ) -> Result<(), Error> {
     let (parts, body) = refusal.into_parts();
     let body = axum::body::to_bytes(body, usize::MAX).await.map_err(Error::internal)?;
-    complete(settings, tenant, id, stored(&parts, &body)).await
+    complete(settings, tenant, id, save_by, stored(&parts, &body)).await
 }
 
 /// The answer kept when the server cannot tell whether the first run took effect.
 fn unknown_result() -> Response {
     not_kept(Error::conflict(
         "idempotency_result_unknown",
-        "The first request with this `Idempotency-Key` did not finish in time, so the \
-         server cannot tell whether it took effect. Look the result up before repeating \
+        "The first request with this `Idempotency-Key` did not finish in time (or its result \
+         could not be saved), so the server cannot tell whether it took effect. Look the result up before repeating \
          it, then use a new key.",
     ))
 }
 
-/// Stores the result of run `id`, retrying a few times (0.1 s, 0.5 s, 2 s apart, well inside the row's lock):
-/// a lost save lets a resend run the write again once the lock expires.
+/// How long the row of a run stays locked after the request timeout: a run that died is taken over after that.
+const LOCK_MARGIN: Duration = Duration::from_secs(30);
+/// Writes to the row of a run stop this long before its lock expires.
+const SAVE_MARGIN: Duration = Duration::from_secs(5);
+
+/// Stores the result of run `id`, retrying with growing pauses until `save_by` (each attempt is cut there too):
+/// a lost save lets a resend run the write again once the lock expires, and a save after `save_by` could
+/// overwrite the run that took the row over.
 async fn complete(
     settings: &Settings,
     tenant: &crate::tenancy::TenantContext,
     id: uuid::Uuid,
+    save_by: tokio::time::Instant,
     response: StoredResponse,
 ) -> Result<(), Error> {
-    let mut outcome = settings.store.complete(tenant, id, response.clone()).await;
-    for millis in [100, 500, 2000] {
-        if outcome.is_ok() {
-            break;
+    let mut pause = Duration::from_millis(100);
+    loop {
+        let attempt = settings.store.complete(tenant, id, response.clone());
+        let error = match tokio::time::timeout_at(save_by, attempt).await {
+            Ok(Ok(())) => return Ok(()),
+            Ok(Err(error)) => error,
+            Err(_) => return Err(Error::internal("saving the idempotent result ran out of time")),
+        };
+        if tokio::time::Instant::now() + pause >= save_by {
+            return Err(error);
         }
-        tokio::time::sleep(Duration::from_millis(millis)).await;
-        outcome = settings.store.complete(tenant, id, response.clone()).await;
+        tracing::warn!(code = error.code(), "saving the idempotent result failed; retrying");
+        tokio::time::sleep(pause).await;
+        pause = (pause * 2).min(Duration::from_secs(2));
     }
-    outcome
+}
+
+/// Gives up run `id` (the request may be sent again with the same key), if it can before `save_by`.
+async fn abandon(
+    settings: &Settings,
+    tenant: &crate::tenancy::TenantContext,
+    id: uuid::Uuid,
+    save_by: tokio::time::Instant,
+) -> Result<(), Error> {
+    tokio::time::timeout_at(save_by, settings.store.abandon(tenant, id))
+        .await
+        .unwrap_or_else(|_| Err(Error::internal("giving up the idempotent run ran out of time")))
 }
 
 /// The stored copy of a response: status, the headers to keep, body.

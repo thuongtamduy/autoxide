@@ -195,7 +195,7 @@
   "idempotency_key_required": "Request này cần header `Idempotency-Key`: gửi một UUID ngẫu nhiên mới cho mỗi request mới, và đúng UUID đó khi gửi lại.",
   "idempotency_result_not_kept": "Request đầu tiên với `Idempotency-Key` này đã thành công, nhưng response của nó chứa secret mà máy chủ không giữ. Đừng gửi lại: hãy tra kết quả (vd xem danh sách API key), hoặc dùng key mới để làm lại.",
   "idempotency_result_too_large": "Request đầu tiên với `Idempotency-Key` này đã thành công, nhưng response của nó quá lớn để giữ lại. Đừng gửi lại: hãy tra kết quả, hoặc dùng key mới để làm lại.",
-  "idempotency_result_unknown": "Request đầu tiên với `Idempotency-Key` này không xong kịp giờ, nên máy chủ không biết nó đã có hiệu lực hay chưa. Hãy tra kết quả trước khi làm lại, rồi dùng key mới.",
+  "idempotency_result_unknown": "Request đầu tiên với `Idempotency-Key` này không xong kịp giờ (hoặc không lưu được kết quả), nên máy chủ không biết nó đã có hiệu lực hay chưa. Hãy tra kết quả trước khi làm lại, rồi dùng key mới.",
   "identity_callback_invalid": "Chữ ký callback của nhà cung cấp không hợp lệ.",
   "identity_verification_disabled": "Chưa cấu hình nhà cung cấp xác thực danh tính.",
   "background_failed": "Việc chạy nền của `{tool}` kết thúc ở trạng thái `{state}`: {reason}",
