@@ -546,9 +546,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         trong `.cargo/config.toml`, chữa cả `LIMIT ?`; ghi tài liệu cho người build binary riêng) hoặc vá sqlx + báo lỗi
         lên sqlx; test chạy lại cùng câu với tham số khác nhau. Không chạm bảo mật. Bác: guard SQL của khách (#624), đọc lại
         settings; chuỗi xác thực chỉ ~7%, middleware `from_fn` ~0,2 ms
-  - [ ] Theo sau chỉ mục trigram của `DatabaseSearch`: ô tìm của module trên bảng lớn (`support` tickets, `forms`
-        submissions, `newsletter`…) vẫn `LIKE` quét — chuyển sang `SearchIndex`; chữ phổ biến tốn thêm ~1 ms cho câu
-        lấy mẫu chọn đường (`search/text_index.rs`) — đo lại trên dữ liệu thật
+  - [x] Đo ô tìm của module (`support` tickets, `LIKE` vs `SearchIndex`): **không chuyển sang `SearchIndex`** — phá hợp
+        đồng (phạm vi "của mình" thành "đúng nút" lộ phiếu, thứ tự theo hạng, bộ lọc không phải phép bằng, chỉ mục cập nhật
+        sau commit), cỡ vài nghìn dòng quét hết chỉ 1,6–2,1 ms (`docs/BENCHMARKS.md`, 9fb7538b)
+  - [ ] Khi khách thật vượt ~50k dòng một bảng: kernel mở `TextIndex` cho cột `fold` trên chính bảng của module (trigram
+        Postgres / FTS5 SQLite), ô tìm module dùng nó — không phải `SearchIndex`
+  - [ ] SQLite 50k dòng một khách: ô tìm phiếu tốn 19–37 ms mọi câu, chữ phổ biến (37 ms) chậm hơn quét hết (19 ms) —
+        xem `EXPLAIN QUERY PLAN` của `page` + `contains_verbatim`, sửa nếu có chỗ rẻ (bài đo `bench_search.rs` có sẵn)
   - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
         nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
         từ chối (413, 404, `%00`) giờ cũng trừ vào giới hạn API key (chặt hơn trước, vô hại)
