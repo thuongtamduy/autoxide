@@ -637,11 +637,8 @@ impl MigrationTrait for AddJobFiles {
             schema::big_integer_null("file_size"),
             schema::timestamp_with_time_zone_null("file_expires_at"),
         ] {
-            let mut column = column;
             manager
-                .alter_table(
-                    Table::alter().table(Alias::new(TABLE)).add_column(&mut column).to_owned(),
-                )
+                .alter_table(Table::alter().table(Alias::new(TABLE)).add_column(column).to_owned())
                 .await?;
         }
         manager

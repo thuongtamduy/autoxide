@@ -96,6 +96,7 @@ autoxide-notes.workspace = true
 reqwest.workspace = true
 rust_decimal.workspace = true
 sea-orm.workspace = true
+hmac.workspace = true
 sha2.workspace = true
 tower.workspace = true
 

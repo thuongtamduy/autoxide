@@ -1,9 +1,30 @@
 //! Gán role cho người dùng và membership theo nút; đếm người theo role và theo nút.
 
+use super::activation::{eligible_problems, eligible_roles, own_eligible_role, self_activates};
 use super::*;
 use crate::role::conditions::{
     Conditions, holds_conditions, own_conditions, self_loosens, unit_conditions,
 };
+
+/// Một nút khi ghi lại membership của một người: role ở đó, điều kiện, role nào chỉ đủ điều kiện.
+pub(crate) struct MembershipWrite {
+    pub org_id: Uuid,
+    pub role_ids: Vec<Uuid>,
+    pub conditions: crate::role::conditions::Conditions,
+    /// Tập con của `role_ids`; role phải có luật kích hoạt.
+    pub eligible: Vec<Uuid>,
+}
+
+impl From<(Uuid, Vec<Uuid>)> for MembershipWrite {
+    fn from((org_id, role_ids): (Uuid, Vec<Uuid>)) -> Self {
+        MembershipWrite {
+            org_id,
+            role_ids,
+            conditions: crate::role::conditions::Conditions::default(),
+            eligible: Vec::new(),
+        }
+    }
+}
 
 impl RoleService {
     /// Các role của người dùng `user_id`, theo thứ tự tên.
@@ -170,6 +191,7 @@ impl RoleService {
         let admins_before = count_active_admins(&transaction).await?;
         let before = role_names(&roles_of_user(&transaction, user_id).await?);
         let conditions = unit_conditions(&transaction, user_id, root).await?;
+        let eligible = eligible_roles(&transaction, user_id, root).await?;
         transaction
             .delete::<UserRoleRow>()
             .filter(UserRoleRow::USER_ID.eq(user_id))
@@ -187,6 +209,7 @@ impl RoleService {
                     org_id: Some(root),
                     created_at: now,
                     conditions: conditions.clone(),
+                    eligible: eligible.contains(role_id),
                 })
                 .exec()
                 .await?;
@@ -324,6 +347,11 @@ impl RoleService {
                     .iter()
                     .find(|row| row.org_id == Some(*org_id))
                     .and_then(|row| Conditions::from_stored(row.conditions.as_deref())),
+                eligible_role_ids: rows
+                    .iter()
+                    .filter(|row| row.org_id == Some(*org_id) && row.eligible)
+                    .map(|row| row.role_id)
+                    .collect(),
             })
             .collect();
         let next_cursor = has_more
@@ -348,10 +376,7 @@ impl RoleService {
         user_id: Uuid,
         memberships: Vec<(Uuid, Vec<Uuid>)>,
     ) -> Result<Vec<Membership>, Error> {
-        let memberships = memberships
-            .into_iter()
-            .map(|(org, roles)| (org, roles, Conditions::default()))
-            .collect();
+        let memberships = memberships.into_iter().map(|(org, roles)| (org, roles).into()).collect();
         self.set_conditional_memberships(tenant, actor, user_id, memberships).await
     }
 
@@ -362,9 +387,9 @@ impl RoleService {
         tenant: &TenantContext,
         actor: &Principal,
         user_id: Uuid,
-        memberships: Vec<(Uuid, Vec<Uuid>, Conditions)>,
+        memberships: Vec<MembershipWrite>,
     ) -> Result<Vec<Membership>, Error> {
-        let will_hold = memberships.iter().any(|(_, roles, _)| !roles.is_empty());
+        let will_hold = memberships.iter().any(|entry| !entry.role_ids.is_empty());
         let change = async {
             let written = self.write_memberships(tenant, actor, user_id, memberships).await;
             written.map(|memberships| (memberships, true))
@@ -377,12 +402,15 @@ impl RoleService {
         tenant: &TenantContext,
         actor: &Principal,
         user_id: Uuid,
-        memberships: Vec<(Uuid, Vec<Uuid>, Conditions)>,
+        memberships: Vec<MembershipWrite>,
     ) -> Result<Vec<Membership>, Error> {
         let mut problems = Vec::new();
         let mut wanted: Vec<(Uuid, BTreeSet<Uuid>)> = Vec::new();
         let mut conditions_of: Vec<Option<String>> = Vec::new();
-        for (index, (org_id, role_ids, conditions)) in memberships.into_iter().enumerate() {
+        let mut eligible_of: Vec<BTreeSet<Uuid>> = Vec::new();
+        for (index, entry) in memberships.into_iter().enumerate() {
+            let MembershipWrite { org_id, role_ids, conditions, eligible } = entry;
+            eligible_of.push(eligible.into_iter().collect());
             match conditions.checked(&format!("memberships[{index}].conditions.")) {
                 Ok(conditions) => conditions_of.push(conditions.stored()),
                 Err(found) => {
@@ -434,6 +462,8 @@ impl RoleService {
             let field = format!("memberships[{index}].");
             problems
                 .extend(grant_problems(&transaction, tenant, actor, &field, *org_id, roles).await?);
+            let eligible = &eligible_of[index];
+            problems.extend(eligible_problems(&transaction, &field, roles, eligible).await?);
         }
         if let Err(error) = refuse_grants(problems) {
             transaction.rollback().await?;
@@ -467,11 +497,20 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(own_conditions());
         }
+        // Không ai tự biến role đủ điều kiện của mình thành role thường (bỏ qua kích hoạt, duyệt) (bước 54 P6).
+        if actor.user_id() == user_id
+            && self_activates(&held, &wanted, &eligible_of, root_of(tenant.id()).as_uuid())
+        {
+            transaction.rollback().await?;
+            return Err(own_eligible_role());
+        }
         let admins_before = count_active_admins(&transaction).await?;
         let before = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
         transaction.delete::<UserRoleRow>().filter(UserRoleRow::USER_ID.eq(user_id)).exec().await?;
         let now = now();
-        for ((org_id, roles), conditions) in wanted.iter().zip(&conditions_of) {
+        for (((org_id, roles), conditions), eligible) in
+            wanted.iter().zip(&conditions_of).zip(&eligible_of)
+        {
             for role_id in roles {
                 transaction
                     .insert(UserRoleRow {
@@ -482,6 +521,7 @@ impl RoleService {
                         org_id: Some(*org_id),
                         created_at: now,
                         conditions: conditions.clone(),
+                        eligible: eligible.contains(role_id),
                     })
                     .exec()
                     .await?;
@@ -560,113 +600,6 @@ impl RoleService {
             }
         }))
     }
-
-    /// Một trang số người giữ mỗi role (ở bất kỳ nút nào, mỗi người một lần), cùng thứ tự với danh sách role
-    /// (mới tạo trước trừ `order=asc`), kể cả role không ai giữ (0). Hai câu: trang role (keyset trên khoá
-    /// chính), rồi `COUNT(DISTINCT user_id)` theo role của trang (index (tenant_id, role_id)).
-    pub(crate) async fn role_member_counts_page(
-        &self,
-        tenant: &TenantContext,
-        page: &PageRequest,
-    ) -> Result<Page<(Uuid, usize)>, Error> {
-        let connection = tenant.db().read();
-        let roles = connection.find::<RoleRow>().page(RoleRow::ID, page).await?;
-        let counts: HashMap<Uuid, i64> = connection
-            .find::<UserRoleRow>()
-            .filter(UserRoleRow::ROLE_ID.is_in(roles.data.iter().map(|row| row.id)))
-            .select((UserRoleRow::ROLE_ID, count_distinct(UserRoleRow::USER_ID)))
-            .group_by(UserRoleRow::ROLE_ID)
-            .all()
-            .await?
-            .into_iter()
-            .collect();
-        Ok(roles.map(|row| {
-            let members = counts.get(&row.id).copied().unwrap_or_default();
-            (row.id, usize::try_from(members).unwrap_or_default())
-        }))
-    }
-
-    /// Số người giữ mỗi role của khách (ở bất kỳ nút nào), mỗi người một lần; mọi role, kể cả role
-    /// không ai giữ (0). Hai câu: các role, và các cặp (role, người) khác nhau. Chỉ cho test; API dùng
-    /// [`role_member_counts_page`](Self::role_member_counts_page).
-    #[cfg(test)]
-    pub(crate) async fn role_member_counts(
-        &self,
-        tenant: &TenantContext,
-    ) -> Result<Vec<(Uuid, usize)>, Error> {
-        use std::collections::{BTreeMap, BTreeSet};
-        let connection = tenant.db().read();
-        let roles: Vec<Uuid> = connection
-            .find::<RoleRow>()
-            .order_asc(RoleRow::ID)
-            .all()
-            .await?
-            .into_iter()
-            .map(|row| row.id)
-            .collect();
-        let pairs: Vec<(Uuid, Uuid)> = connection
-            .find::<UserRoleRow>()
-            .select((UserRoleRow::ROLE_ID, UserRoleRow::USER_ID))
-            .group_by(UserRoleRow::ROLE_ID)
-            .group_by(UserRoleRow::USER_ID)
-            .all()
-            .await?;
-        let mut holders: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
-        for (role, user) in pairs {
-            holders.entry(role).or_default().insert(user);
-        }
-        Ok(roles
-            .into_iter()
-            .map(|role| (role, holders.get(&role).map_or(0, BTreeSet::len)))
-            .collect())
-    }
-
-    /// Số người ở mỗi nút của cây: `direct` = người có membership ở chính nút, `total` = người có
-    /// membership ở nút hay ở một nút trên nó (cùng nghĩa với `inherited=true` của danh sách). Mỗi
-    /// người tính một lần dù có nhiều role. Mọi nút của cây (kể cả nút không có ai), nút gốc trước.
-    /// Hai câu: các cặp (nút, người) khác nhau, và các cặp tổ tiên – con cháu của cây.
-    pub(crate) async fn member_counts(
-        &self,
-        tenant: &TenantContext,
-    ) -> Result<Vec<MemberCount>, Error> {
-        use std::collections::{BTreeMap, BTreeSet};
-        let connection = &tenant.db().read();
-        let root = root_of(tenant.id()).as_uuid();
-        let rows: Vec<(Option<Uuid>, Uuid)> = connection
-            .find::<UserRoleRow>()
-            .select((UserRoleRow::ORG_ID, UserRoleRow::USER_ID))
-            .group_by(UserRoleRow::ORG_ID)
-            .group_by(UserRoleRow::USER_ID)
-            .all()
-            .await?;
-        let mut people: BTreeMap<Uuid, BTreeSet<Uuid>> = BTreeMap::new();
-        for (org, user) in rows {
-            people.entry(org.unwrap_or(root)).or_default().insert(user);
-        }
-        let pairs = OrgTree::pairs(connection, tenant.id()).await?;
-        // Tổ tiên (gồm chính nó) của từng nút; nút gốc luôn có, kể cả khi cây chưa được tạo.
-        let mut ancestors: BTreeMap<Uuid, Vec<Uuid>> = BTreeMap::from([(root, vec![root])]);
-        for (ancestor, descendant) in pairs {
-            let list = ancestors.entry(descendant.as_uuid()).or_default();
-            if !list.contains(&ancestor.as_uuid()) {
-                list.push(ancestor.as_uuid());
-            }
-        }
-        let mut counts: Vec<MemberCount> = ancestors
-            .iter()
-            .map(|(org, above)| {
-                let reach: BTreeSet<&Uuid> =
-                    above.iter().filter_map(|id| people.get(id)).flatten().collect();
-                MemberCount {
-                    org_id: *org,
-                    direct: people.get(org).map_or(0, BTreeSet::len),
-                    total: reach.len(),
-                }
-            })
-            .collect();
-        counts.sort_by_key(|count| (count.org_id != root, count.org_id));
-        Ok(counts)
-    }
 }
 
 /// Tên thứ tự trong con trỏ của trang membership theo nút.
@@ -735,6 +668,11 @@ pub(super) async fn memberships_of<H: Handle<Access = InTenant>>(
             org_id,
             roles,
             conditions: conditions_at(org_id),
+            eligible_role_ids: rows
+                .iter()
+                .filter(|row| row.org_id.unwrap_or(root) == org_id && row.eligible)
+                .map(|row| row.role_id)
+                .collect(),
         })
         .collect())
 }
@@ -786,6 +724,7 @@ pub(crate) async fn add_roles(
                 org_id: Some(org_id),
                 created_at: now,
                 conditions: conditions.clone(),
+                eligible: false,
             })
             .exec()
             .await?;

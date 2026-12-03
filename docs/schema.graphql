@@ -53,6 +53,122 @@ type ActionInfo {
 }
 
 """
+An eligible role to activate.
+"""
+input ActivateRequestInput {
+	"""
+	For how long, at most the role's `max_minutes`.
+	"""
+	minutes: Int!
+	"""
+	The unit of that eligible membership.
+	"""
+	org_id: ID!
+	"""
+	Why you need it now, 10 to 500 characters (kept for audit).
+	"""
+	reason: String!
+	"""
+	A role you are eligible for (see `eligible_role_ids` in `GET /api/v1/auth/me/memberships`).
+	"""
+	role_id: ID!
+}
+
+"""
+One activation of an eligible role.
+"""
+type ActivationResponse {
+	"""
+	The approval request, when the role needs approval.
+	"""
+	approval_id: ID
+	created_at: String
+	"""
+	Who approved or rejected it.
+	"""
+	decided_by: ID
+	ended_at: String
+	expires_at: String
+	id: ID
+	"""
+	How long it lasts once in effect.
+	"""
+	minutes: Int
+	"""
+	The unit of the eligible membership.
+	"""
+	org_id: ID
+	"""
+	Why it was activated.
+	"""
+	reason: String
+	role_id: ID
+	starts_at: String
+	"""
+	`pending` (waits for approval), `active`, `rejected`, `ended` (ended early), `expired` or
+	`cancelled` (ended before approval). An `active` activation past `expires_at` gives nothing.
+	"""
+	status: String
+	user_id: ID
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type ActivationResponseConnection {
+	edges: [ActivationResponseEdge!]!
+	nodes: [ActivationResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type ActivationResponseEdge {
+	node: ActivationResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
+How an eligible role is activated.
+"""
+input ActivationRuleRequestInput {
+	"""
+	The longest one activation may last, in minutes (1 to 1440).
+	"""
+	max_minutes: Int!
+	"""
+	`true`: an activation waits for another person's approval.
+	"""
+	requires_approval: Boolean
+}
+
+"""
+How an eligible role is activated.
+"""
+type ActivationRuleResponse {
+	"""
+	The longest one activation may last, in minutes.
+	"""
+	max_minutes: Int
+	"""
+	`true`: an activation waits until another person holding `auth.roles.manage` approves it
+	(`POST /api/v1/kernel/approvals/{id}/approve`).
+	"""
+	requires_approval: Boolean
+	role_id: ID
+	updated_at: String
+	updated_by: ID
+}
+
+"""
 One line of a record's activity: a note, or an event recorded about it.
 """
 type ActivityItem {
@@ -769,7 +885,7 @@ type ApplyTagResult {
 }
 
 """
-A command an AI agent asked to run, waiting for a person.
+A command an AI agent asked to run, or a request a module raised (`kind`), waiting for a person.
 """
 type ApprovalRequest {
 	api_key_id: ID
@@ -779,6 +895,10 @@ type ApprovalRequest {
 	expires_at: String
 	id: ID
 	"""
+	What a module asks approval for, e.g. `auth.role_activation`; `null`: a command an AI agent asked to run.
+	"""
+	kind: String
+	"""
 	Any of these permissions may approve it.
 	"""
 	permissions: [String]
@@ -786,6 +906,10 @@ type ApprovalRequest {
 	Why it was rejected.
 	"""
 	reason: String
+	"""
+	The module's record the request is about (e.g. the id of the role activation), with `kind`.
+	"""
+	reference: String
 	"""
 	The user whose agent key asked.
 	"""
@@ -795,7 +919,7 @@ type ApprovalRequest {
 	"""
 	status: String
 	"""
-	The command, e.g. `DELETE /api/v1/content/entries/0190…`.
+	The command, e.g. `DELETE /api/v1/content/entries/0190…`, or what a module asks.
 	"""
 	summary: String
 	"""
@@ -10801,6 +10925,39 @@ type EmailDataResponse {
 }
 
 """
+An account marked as an emergency (break-glass) account.
+"""
+type EmergencyAccountResponse {
+	created_at: String
+	created_by: ID
+	user_id: ID
+}
+
+"""
+One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).
+"""
+type EmergencyAccountResponseConnection {
+	edges: [EmergencyAccountResponseEdge!]!
+	nodes: [EmergencyAccountResponse]!
+	pageInfo: PageInfo!
+	"""
+	Items matching the filters over all pages: only on the first page with `count: true`.
+	"""
+	totalCount: Int64
+}
+
+"""
+One item of a page, with where to continue after it.
+"""
+type EmergencyAccountResponseEdge {
+	node: EmergencyAccountResponse
+	"""
+	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
+	"""
+	cursor: String
+}
+
+"""
 How many sessions were ended.
 """
 type EndedSessionsResponse {
@@ -16465,6 +16622,13 @@ The roles to give in one unit.
 input MembershipRequestInput {
 	conditions: ConditionsInput
 	"""
+	Roles of `role_ids` the user is only eligible for: they take effect only while the user
+	activates them (`POST /api/v1/auth/me/role-activations`), with a reason, for a limited time
+	and, when the role says so, after another person approves. Each must have an activation
+	rule (`PUT /api/v1/auth/roles/{id}/activation`).
+	"""
+	eligible_role_ids: [ID]
+	"""
 	The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.
 	"""
 	org_id: ID!
@@ -16479,6 +16643,10 @@ The roles a user has in one organization unit.
 """
 type MembershipResponse {
 	conditions: Conditions
+	"""
+	Roles here the user is only eligible for: in effect only while activated.
+	"""
+	eligible_role_ids: [ID]
 	"""
 	The unit; the root unit has the id of the tenant.
 	"""
@@ -17329,6 +17497,22 @@ type Mutation {
 		idempotency_key: String,		input: AcceptInvitationRequestInput!
 	): AcceptedResponse
 	"""
+	Activate a role you are eligible for.
+	
+	Signed in with a session, and a recent confirmation of who you are (step-up). The role takes
+	effect at once for `minutes`, or — when the role requires approval — once another person
+	approves the request named in `approval_id`. Emits `auth.role_activated` or
+	`auth.role_activation_requested`.
+	
+	REST: `POST /api/v1/auth/me/role-activations`.
+	"""
+	auth_activate_role(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: ActivateRequestInput!
+	): ActivationResponse
+	"""
 	Add a passkey: finish the ceremony started with `POST /api/v1/auth/me/passkeys/registration`.
 	
 	Needs a session signed in with a password. Afterwards the passkey signs in with
@@ -17834,6 +18018,24 @@ type Mutation {
 		idempotency_key: String!,		input: CodeRequestInput!
 	): MfaStatusResponse
 	"""
+	End one of your role activations early.
+	
+	Signed in. A pending one is cancelled. Ending one already over changes nothing. Emits
+	`auth.role_activation_ended`.
+	
+	REST: `DELETE /api/v1/auth/me/role-activations/{id}`.
+	"""
+	auth_end_my_role_activation(
+		"""
+		Id of the activation.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): ActivationResponse
+	"""
 	Sign out one of your sessions, e.g. a lost device.
 	
 	Signed in with a password session only. Its refresh token stops working at once;
@@ -18022,6 +18224,30 @@ type Mutation {
 		idempotency_key: String,		input: RefreshRequestInput!
 	): Boolean
 	"""
+	Mark an account as an emergency (break-glass) account.
+	
+	Requires `auth.users.manage`, holding every permission, a session and a recent confirmation of
+	who you are. The account must hold the built-in `admin` role at the root unit. Every sign-in of
+	it then emits `auth.emergency_sign_in`, for every administrator to check. Emits
+	`auth.emergency_account_set`.
+	
+	REST: `PUT /api/v1/auth/users/{id}/emergency`. Permission: `auth.users.manage`.
+	"""
+	auth_mark_emergency_account(
+		"""
+		Id of the user.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
 	Register an MCP / OAuth client (RFC 7591, deprecated).
 	
 	For clients that cannot use a client metadata document (MCP 2026-07-28 deprecates dynamic registration). Only
@@ -18146,6 +18372,28 @@ type Mutation {
 		Id of the tenant below this one.
 		"""
 		tenant_id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
+	"""
+	Stop a role from being activated.
+	
+	Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;
+	activations already in effect last until they expire. Emits `auth.role_activation_rule_set`.
+	
+	REST: `DELETE /api/v1/auth/roles/{id}/activation`. Permission: `auth.roles.manage`.
+	"""
+	auth_remove_role_activation_rule(
+		"""
+		Id of the role.
+		"""
+		id: ID!,
 		"""
 		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
 		"""
@@ -18703,6 +18951,29 @@ type Mutation {
 		approval: ID,		input: GuardrailRequestInput!
 	): GuardrailResponse
 	"""
+	Let a role be activated just in time.
+	
+	Requires `auth.roles.manage`, and you must be able to give the role. Users made eligible for it
+	(`eligible_role_ids` in `PUT /api/v1/auth/users/{id}/memberships`) hold it only while they
+	activate it. Emits `auth.role_activation_rule_set`.
+	
+	REST: `PUT /api/v1/auth/roles/{id}/activation`. Permission: `auth.roles.manage`.
+	"""
+	auth_set_role_activation_rule(
+		"""
+		Id of the role.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID,		input: ActivationRuleRequestInput!
+	): ActivationRuleResponse
+	"""
 	Set the password of an account created without one.
 	
 	Requires `auth.users.manage`. Only for an account that has no password yet: an
@@ -18808,6 +19079,27 @@ type Mutation {
 		"""
 		idempotency_key: String!,		input: StartTotpRequestInput!
 	): TotpSetupResponse
+	"""
+	Remove the emergency mark of an account.
+	
+	Same rules as marking it. Emits `auth.emergency_account_set`.
+	
+	REST: `DELETE /api/v1/auth/users/{id}/emergency`. Permission: `auth.users.manage`.
+	"""
+	auth_unmark_emergency_account(
+		"""
+		Id of the user.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,
+		"""
+		When called by an AI agent: the id of the approved request (the `Autoxide-Approval` header). Send it with the same arguments and `idempotency_key` as the first call.
+		"""
+		approval: ID
+	): Boolean
 	"""
 	Rename, disable or enable a customer account.
 	
@@ -41212,6 +41504,19 @@ type Query {
 		count: Boolean
 	): MembershipResponseConnection
 	"""
+	Get one of your role activations.
+	
+	Signed in.
+	
+	REST: `GET /api/v1/auth/me/role-activations/{id}`.
+	"""
+	auth_get_my_role_activation(
+		"""
+		Id of the activation.
+		"""
+		id: ID!
+	): ActivationResponse
+	"""
 	Get a sign-in provider of this tenant.
 	
 	Requires `auth.oidc.read`.
@@ -41237,6 +41542,19 @@ type Query {
 		"""
 		id: ID!
 	): RoleResponse
+	"""
+	See how a role is activated.
+	
+	Requires `auth.roles.read`.
+	
+	REST: `GET /api/v1/auth/roles/{id}/activation`. Permission: `auth.roles.read`.
+	"""
+	auth_get_role_activation_rule(
+		"""
+		Id of the role.
+		"""
+		id: ID!
+	): ActivationRuleResponse
 	"""
 	Tell whether a tenant lets platform staff in for support (platform).
 	
@@ -41477,6 +41795,31 @@ type Query {
 		count: Boolean
 	): DelegationResponseConnection
 	"""
+	List the emergency (break-glass) accounts.
+	
+	Requires `auth.users.read`. Oldest first unless `order=desc`.
+	
+	REST: `GET /api/v1/auth/emergency-accounts`. Permission: `auth.users.read`.
+	"""
+	auth_list_emergency_accounts(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): EmergencyAccountResponseConnection
+	"""
 	List the guardrails this tenant set for tenants below it.
 	
 	Requires `auth.guardrails.manage`. Newest first unless `order=asc`.
@@ -41626,6 +41969,31 @@ type Query {
 		"""
 		count: Boolean
 	): OAuthGrantConnection
+	"""
+	List your role activations.
+	
+	Signed in. Newest first unless `order=asc`.
+	
+	REST: `GET /api/v1/auth/me/role-activations`.
+	"""
+	auth_list_my_role_activations(
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ActivationResponseConnection
 	"""
 	List the tenants you can work in.
 	
@@ -41784,6 +42152,35 @@ type Query {
 		"""
 		count: Boolean
 	): PublicProviderResponseConnection
+	"""
+	List role activations of the tenant.
+	
+	Requires `auth.users.read`. Newest first unless `order=asc`; `user_id` narrows to one user.
+	
+	REST: `GET /api/v1/auth/role-activations`. Permission: `auth.users.read`.
+	"""
+	auth_list_role_activations(
+		"""
+		Only the activations of this user.
+		"""
+		user_id: ID,
+		"""
+		How many items to return (the REST `limit`).
+		"""
+		first: Int,
+		"""
+		Where to continue: the `endCursor` of the previous page (the REST `cursor`).
+		"""
+		after: String,
+		"""
+		`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.
+		"""
+		order: String,
+		"""
+		`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.
+		"""
+		count: Boolean
+	): ActivationResponseConnection
 	"""
 	List roles.
 	

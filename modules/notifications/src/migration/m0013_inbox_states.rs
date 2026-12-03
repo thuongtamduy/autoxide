@@ -36,7 +36,11 @@ async fn execute(manager: &SchemaManager<'_>, sql: &str) -> Result<(), DbErr> {
     Ok(())
 }
 
-async fn add(manager: &SchemaManager<'_>, table: &str, column: ColumnDef) -> Result<(), DbErr> {
+async fn add(
+    manager: &SchemaManager<'_>,
+    table: &str,
+    column: schema::Column,
+) -> Result<(), DbErr> {
     // SQLite chỉ thêm được một cột mỗi câu `ALTER TABLE`.
     manager.alter_table(Table::alter().table(Alias::new(table)).add_column(column).to_owned()).await
 }

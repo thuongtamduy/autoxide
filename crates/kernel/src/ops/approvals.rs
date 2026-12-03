@@ -42,12 +42,14 @@ use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
 
 mod migration;
+mod raise;
 mod rest;
 mod store;
 mod who;
 mod work;
 
-pub(crate) use migration::{AddApprovalRequester, CreateApprovalRequests};
+pub(crate) use migration::{AddApprovalKind, AddApprovalRequester, CreateApprovalRequests};
+pub use raise::{NewApproval, raise};
 pub(crate) use rest::{ApprovalsState, routes, tools};
 use store::*;
 #[allow(unused_imports)]
@@ -69,11 +71,29 @@ pub(crate) const APPROVAL_DECIDED: EventInfo = EventInfo::new(
     "A person approved or rejected a command an agent asked to run.",
 );
 
-#[derive(Debug, Serialize)]
-struct ApprovalDecided {
-    approval_id: Uuid,
-    status: String,
-    requested_by: Uuid,
+/// Payload of `kernel.approval_decided`. A module that raised a request ([`raise`]) subscribes to the event and acts
+/// on the requests of its own `kind`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ApprovalDecided {
+    /// The request.
+    pub approval_id: Uuid,
+    /// `approved` or `rejected`.
+    pub status: String,
+    /// Who asked.
+    pub requested_by: Uuid,
+    /// The module's kind of request; `None` for a command an AI agent asked to run.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    /// The module's record the request is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reference: Option<String>,
+    /// Who decided.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decided_by: Option<Uuid>,
+    /// Why it was rejected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 impl crate::event::Event for ApprovalDecided {

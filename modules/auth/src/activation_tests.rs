@@ -1,0 +1,452 @@
+//! Nâng quyền đúng lúc và tài khoản khẩn cấp (bước 54 P6), qua REST với module `auth` thật, trên cả SQLite và
+//! Postgres: role đủ điều kiện chỉ có hiệu lực khi kích hoạt; role cần duyệt chờ người KHÁC duyệt; hết hạn thì mất
+//! quyền; không ai tự biến role đủ điều kiện của mình thành role thường; tài khoản khẩn cấp đăng nhập thì có event.
+
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_testkit::http::StatusCode;
+use autoxide_testkit::{TestApp, TestDatabase};
+use serde_json::{Value, json};
+
+use crate::api::{Accounts, NewAccount};
+use crate::http::test_support::{PASSWORD, app, bearer, call};
+use crate::role::activation::ActivationRow;
+
+/// Chạy hết event và job đang chờ.
+async fn settle(app: &TestApp) {
+    let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+    let dispatcher = app.modules().dispatcher().unwrap();
+    for _ in 0..10 {
+        let events = dispatcher.run_once().await.unwrap();
+        if worker.run_once().await.unwrap() + events == 0 {
+            break;
+        }
+    }
+}
+
+/// Quản trị viên `root@example.com`, role `reader` (`auth.users.read`) kích hoạt được tối đa 60 phút, và `ada` đủ
+/// điều kiện cho nó ở nút gốc. Trả (bearer quản trị, bearer ada, id role).
+async fn eligible_ada(
+    app: &TestApp,
+    services: &crate::testing::Services,
+    requires_approval: bool,
+) -> (String, String, String) {
+    let tenant = &services.tenant;
+    let root = NewAccount {
+        email: "root@example.com".to_owned(),
+        name: "Root".to_owned(),
+        password: Some(PASSWORD.to_owned()),
+        admin: true,
+    };
+    Accounts::create(services.users.as_ref(), tenant, root).await.unwrap();
+    let admin = bearer(app, "root@example.com", PASSWORD).await;
+    let body = json!({"name": "reader", "permissions": ["auth.users.read"]});
+    let (status, _, role) = call(app, "POST", "/roles", Some(&admin), Some(body)).await;
+    assert_eq!(status, StatusCode::CREATED, "{role}");
+    let role_id = role["data"]["id"].as_str().unwrap().to_owned();
+    let path = format!("/roles/{role_id}/activation");
+    let body = json!({"max_minutes": 60, "requires_approval": requires_approval});
+    let (status, _, rule) = call(app, "PUT", &path, Some(&admin), Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{rule}");
+    let ada = services.users.find_by_email(tenant, "ada@example.com").await.unwrap().unwrap();
+    let memberships = json!({"memberships": [{
+        "org_id": tenant.id().as_uuid(),
+        "role_ids": [role_id],
+        "eligible_role_ids": [role_id],
+    }]});
+    let path = format!("/users/{}/memberships", ada.id);
+    let (status, _, saved) = call(app, "PUT", &path, Some(&admin), Some(memberships)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["data"][0]["eligible_role_ids"], json!([role_id]));
+    let ada = bearer(app, "ada@example.com", PASSWORD).await;
+    (admin, ada, role_id)
+}
+
+fn activation(
+    role_id: &str,
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+    minutes: i64,
+) -> Value {
+    json!({
+        "role_id": role_id,
+        "org_id": tenant.id().as_uuid(),
+        "reason": "Check who signed up this week",
+        "minutes": minutes,
+    })
+}
+
+#[tokio::test]
+async fn kich_hoat_role_du_dieu_kien_roi_ket_thuc() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (_admin, ada, role_id) = eligible_ada(&app, &services, false).await;
+        // Đủ điều kiện nhưng chưa kích hoạt: không có quyền.
+        let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        // Quá trần và lý do ngắn: một lần báo cả hai.
+        let bad = json!({"role_id": role_id, "org_id": tenant.id().as_uuid(), "reason": "now", "minutes": 61});
+        let (status, _, refused) = call(&app, "POST", "/me/role-activations", Some(&ada), Some(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["errors"].as_array().unwrap().len(), 2, "{refused}");
+
+        let (status, headers, active) =
+            call(&app, "POST", "/me/role-activations", Some(&ada), Some(activation(&role_id, &tenant, 30))).await;
+        assert_eq!(status, StatusCode::CREATED, "{active}");
+        assert_eq!(active["data"]["status"], "active");
+        assert!(headers["location"].ends_with(active["data"]["id"].as_str().unwrap()));
+        let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
+        assert_eq!(status, StatusCode::OK);
+        // Đang chạy thì không kích hoạt lần nữa.
+        let (status, _, again) =
+            call(&app, "POST", "/me/role-activations", Some(&ada), Some(activation(&role_id, &tenant, 30))).await;
+        assert_eq!((status, again["code"].as_str()), (StatusCode::CONFLICT, Some("auth.role_activation_exists")));
+
+        // Hết hạn: mất quyền ngay; job quét ghi `expired`.
+        let id: uuid::Uuid = active["data"]["id"].as_str().unwrap().parse().unwrap();
+        let write = tenant.db().begin_write().await.unwrap();
+        write
+            .update::<ActivationRow>()
+            .set(ActivationRow::EXPIRES_AT, Some(Timestamp::now() - Duration::from_mins(1)))
+            .filter(ActivationRow::ID.eq(id))
+            .exec()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let sweep = crate::role::activation::ActivationSweep {
+            roles: services.roles.clone(),
+            databases: app.registry().clone(),
+        };
+        let job = autoxide_kernel::job::JobContext::for_database(
+            app.database().clone(),
+            crate::role::activation::SWEEP,
+            Value::Null,
+            1,
+        );
+        autoxide_kernel::job::JobHandler::run(&sweep, &job).await.unwrap();
+        let path = format!("/me/role-activations/{id}");
+        let (_, _, seen) = call(&app, "GET", &path, Some(&ada), None).await;
+        assert_eq!(seen["data"]["status"], "expired", "{seen}");
+
+        // Kích hoạt lại rồi tự kết thúc sớm.
+        let (status, _, active) =
+            call(&app, "POST", "/me/role-activations", Some(&ada), Some(activation(&role_id, &tenant, 10))).await;
+        assert_eq!(status, StatusCode::CREATED, "{active}");
+        let path = format!("/me/role-activations/{}", active["data"]["id"].as_str().unwrap());
+        let (status, _, ended) = call(&app, "DELETE", &path, Some(&ada), None).await;
+        assert_eq!((status, ended["data"]["status"].as_str()), (StatusCode::OK, Some("ended")));
+        let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        let (_, _, mine) = call(&app, "GET", "/me/role-activations", Some(&ada), None).await;
+        assert_eq!(mine["data"].as_array().unwrap().len(), 2, "{mine}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn role_can_duyet_cho_nguoi_khac_duyet() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, ada, role_id) = eligible_ada(&app, &services, true).await;
+        let (status, _, pending) = call(
+            &app,
+            "POST",
+            "/me/role-activations",
+            Some(&ada),
+            Some(activation(&role_id, &tenant, 30)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{pending}");
+        assert_eq!(pending["data"]["status"], "pending");
+        let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "chờ duyệt thì chưa có quyền");
+        let approval = pending["data"]["approval_id"].as_str().unwrap().to_owned();
+        let approve = format!("/api/v1/kernel/approvals/{approval}/approve");
+        // Quản trị viên duyệt (có `auth.roles.manage`, vừa đăng nhập).
+        let answer = app.post(&approve).header("authorization", &admin).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        settle(&app).await;
+        let path = format!("/me/role-activations/{}", pending["data"]["id"].as_str().unwrap());
+        let (_, _, active) = call(&app, "GET", &path, Some(&ada), None).await;
+        assert_eq!(active["data"]["status"], "active", "{active}");
+        assert!(active["data"]["decided_by"].is_string());
+        let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
+        assert_eq!(status, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn nguoi_xin_khong_tu_duyet_va_khong_tu_bo_du_dieu_kien() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, _ada, _reader) = eligible_ada(&app, &services, true).await;
+        // Ada còn giữ (thường trực) role `manager` có `auth.roles.manage`, và đủ điều kiện cho `reader`.
+        let body = json!({"name": "manager", "permissions": ["auth.roles.manage", "auth.roles.read", "auth.users.read"]});
+        let (status, _, manager) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{manager}");
+        let path = format!("/roles/{}/activation", manager["data"]["id"].as_str().unwrap());
+        let (status, _, _) =
+            call(&app, "PUT", &path, Some(&admin), Some(json!({"max_minutes": 60, "requires_approval": true}))).await;
+        assert_eq!(status, StatusCode::OK);
+        let ada_user = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+        let unit = tenant.id().as_uuid();
+        let path = format!("/users/{}/memberships", ada_user.id);
+        let both = json!({"memberships": [{"org_id": unit, "role_ids": [manager["data"]["id"]], "eligible_role_ids": [manager["data"]["id"]]}]});
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(both)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let ada = bearer(&app, "ada@example.com", PASSWORD).await;
+        let (status, _, pending) = call(
+            &app,
+            "POST",
+            "/me/role-activations",
+            Some(&ada),
+            Some(json!({"role_id": manager["data"]["id"], "org_id": unit, "reason": "Fix a broken role", "minutes": 30})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{pending}");
+        // Người xin không tự duyệt (và không thấy nó là việc của mình để duyệt).
+        let approve = format!("/api/v1/kernel/approvals/{}/approve", pending["data"]["approval_id"].as_str().unwrap());
+        let answer = app.post(&approve).header("authorization", &ada).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::FORBIDDEN, "{}", answer.json());
+        assert_eq!(answer.json()["code"], "kernel.approval_self");
+        // Quản trị viên duyệt; khi đó ada có `auth.roles.manage` nhưng không tự biến nó thành role thường.
+        let answer = app.post(&approve).header("authorization", &admin).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        settle(&app).await;
+        let permanent = json!({"memberships": [{"org_id": unit, "role_ids": [manager["data"]["id"]]}]});
+        let (status, _, refused) = call(&app, "PUT", &path, Some(&ada), Some(permanent)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_eligible_role")),
+            "{refused}"
+        );
+        // Đường cũ `PUT /users/{id}/roles` giữ cờ đủ điều kiện của role ở nút gốc.
+        let roles = json!({"role_ids": [manager["data"]["id"]]});
+        let (status, _, _) =
+            call(&app, "PUT", &format!("/users/{}/roles", ada_user.id), Some(&admin), Some(roles)).await;
+        assert_eq!(status, StatusCode::OK);
+        let (_, _, listed) = call(&app, "GET", &path, Some(&admin), None).await;
+        assert_eq!(listed["data"][0]["eligible_role_ids"], json!([manager["data"]["id"]]), "{listed}");
+        // Role không có luật kích hoạt thì không đặt đủ điều kiện được.
+        let other = json!({"name": "plain", "permissions": ["auth.roles.read"]});
+        let (_, _, plain) = call(&app, "POST", "/roles", Some(&admin), Some(other)).await;
+        let bad = json!({"memberships": [{"org_id": unit, "role_ids": [plain["data"]["id"]], "eligible_role_ids": [plain["data"]["id"]]}]});
+        let (status, _, refused) = call(&app, "PUT", &path, Some(&admin), Some(bad)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tai_khoan_khan_cap_dang_nhap_co_event() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, _ada, _) = eligible_ada(&app, &services, false).await;
+        let ada = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+        // Ada không giữ role `admin`: không đánh dấu được.
+        let (status, _, refused) =
+            call(&app, "PUT", &format!("/users/{}/emergency", ada.id), Some(&admin), None).await;
+        assert_eq!((status, refused["code"].as_str()), (StatusCode::CONFLICT, Some("auth.emergency_needs_admin")));
+        let glass = NewAccount {
+            email: "glass@example.com".to_owned(),
+            name: "Break glass".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        let glass = Accounts::create(services.users.as_ref(), &tenant, glass).await.unwrap();
+        let path = format!("/users/{}/emergency", glass.id);
+        let (status, _, _) = call(&app, "PUT", &path, Some(&admin), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, _, listed) = call(&app, "GET", "/emergency-accounts", Some(&admin), None).await;
+        assert_eq!(listed["data"][0]["user_id"], json!(glass.id), "{listed}");
+        bearer(&app, "glass@example.com", PASSWORD).await;
+        bearer(&app, "root@example.com", PASSWORD).await;
+        let rows: Vec<(String,)> = tenant
+            .db()
+            .read()
+            .sql("SELECT name FROM auth_events WHERE tenant_id = :tenant AND name = 'auth.emergency_sign_in'")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1, "chỉ lần đăng nhập của tài khoản khẩn cấp");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người chỉ đủ điều kiện cho một role vẫn được tính là có role đó khi người khác tác động lên tài khoản của họ: người
+/// quyền thấp hơn không khoá / chiếm được tài khoản ấy rồi tự kích hoạt (leo thang). Và người đang giữ role đủ điều
+/// kiện không tự cấp role nào cho mình (biến lần kích hoạt có hạn thành vĩnh viễn).
+#[tokio::test]
+async fn role_du_dieu_kien_tinh_khi_so_bao_trum_va_khong_tu_cap() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, ada, reader) = eligible_ada(&app, &services, false).await;
+        let ada_user = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+        // Người hỗ trợ chỉ có `auth.users.manage`: không khoá được ada (ada tiềm năng có `auth.users.read`).
+        let body = json!({"name": "helpdesk", "permissions": ["auth.users.manage"]});
+        let (status, _, helpdesk) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{helpdesk}");
+        let input = crate::user::NewUser {
+            email: "help@example.com".to_owned(),
+            name: "Help".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let help = services
+            .users
+            .create(&tenant, autoxide_kernel::event::Actor::system(), input)
+            .await
+            .unwrap();
+        let roles = json!({"role_ids": [helpdesk["data"]["id"]]});
+        let (status, _, _) =
+            call(&app, "PUT", &format!("/users/{}/roles", help.id), Some(&admin), Some(roles)).await;
+        assert_eq!(status, StatusCode::OK);
+        let help = bearer(&app, "help@example.com", PASSWORD).await;
+        let path = format!("/users/{}", ada_user.id);
+        let (status, _, refused) =
+            call(&app, "PATCH", &path, Some(&help), Some(json!({"disabled": true}))).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.target_has_more_permissions")),
+            "{refused}"
+        );
+
+        // Ada đủ điều kiện cho `manager` (có `auth.roles.manage`), kích hoạt rồi thử tự cấp thêm role thường.
+        let body = json!({"name": "manager", "permissions": ["auth.roles.manage", "auth.roles.read", "auth.users.read"]});
+        let (_, _, manager) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        let rule = format!("/roles/{}/activation", manager["data"]["id"].as_str().unwrap());
+        call(&app, "PUT", &rule, Some(&admin), Some(json!({"max_minutes": 60}))).await;
+        let unit = tenant.id().as_uuid();
+        let memberships = format!("/users/{}/memberships", ada_user.id);
+        let eligible = json!({"memberships": [{"org_id": unit, "role_ids": [manager["data"]["id"], reader], "eligible_role_ids": [manager["data"]["id"], reader]}]});
+        let (status, _, saved) = call(&app, "PUT", &memberships, Some(&admin), Some(eligible)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let body = json!({"role_id": manager["data"]["id"], "org_id": unit, "reason": "Fix a broken role", "minutes": 30});
+        let (status, _, _) = call(&app, "POST", "/me/role-activations", Some(&ada), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let plain = json!({"name": "plain", "permissions": ["auth.roles.read"]});
+        let (_, _, plain) = call(&app, "POST", "/roles", Some(&admin), Some(plain)).await;
+        let roles = json!({"role_ids": [manager["data"]["id"], reader, plain["data"]["id"]]});
+        let (status, _, refused) =
+            call(&app, "PUT", &format!("/users/{}/roles", ada_user.id), Some(&ada), Some(roles)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_conditions")),
+            "{refused}"
+        );
+        // Không đổi được luật kích hoạt của role chính mình giữ.
+        let (status, _, refused) =
+            call(&app, "PUT", &rule, Some(&ada), Some(json!({"max_minutes": 1440}))).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_eligible_role")),
+            "{refused}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Người duyệt phải cấp được đúng role đó: người có `auth.roles.manage` mà thiếu permission của role duyệt thì lần
+/// kích hoạt bị từ chối (`approver_out_of_scope`), không có hiệu lực.
+#[tokio::test]
+async fn nguoi_duyet_ngoai_pham_vi_thi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, ada, role_id) = eligible_ada(&app, &services, true).await;
+        let body = json!({"name": "lead", "permissions": ["auth.roles.manage"]});
+        let (_, _, lead_role) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        let input = crate::user::NewUser {
+            email: "lead@example.com".to_owned(),
+            name: "Lead".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let lead = services
+            .users
+            .create(&tenant, autoxide_kernel::event::Actor::system(), input)
+            .await
+            .unwrap();
+        let roles = json!({"role_ids": [lead_role["data"]["id"]]});
+        let (status, _, _) =
+            call(&app, "PUT", &format!("/users/{}/roles", lead.id), Some(&admin), Some(roles))
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let lead = bearer(&app, "lead@example.com", PASSWORD).await;
+        let (status, _, pending) = call(
+            &app,
+            "POST",
+            "/me/role-activations",
+            Some(&ada),
+            Some(activation(&role_id, &tenant, 30)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{pending}");
+        let approve = format!(
+            "/api/v1/kernel/approvals/{}/approve",
+            pending["data"]["approval_id"].as_str().unwrap()
+        );
+        let answer = app.post(&approve).header("authorization", &lead).send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        settle(&app).await;
+        let path = format!("/me/role-activations/{}", pending["data"]["id"].as_str().unwrap());
+        let (_, _, seen) = call(&app, "GET", &path, Some(&ada), None).await;
+        assert_eq!(seen["data"]["status"], "rejected", "{seen}");
+        let (status, _, _) = call(&app, "GET", "/users", Some(&ada), None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    })
+    .await
+    .unwrap();
+}
+
+/// Người đang giữ role đủ điều kiện không sửa role thường trực mình giữ (thêm quyền để giữ lại sau khi hết hạn); hai
+/// lần kích hoạt cùng lúc chỉ một lần thành (khoá dòng người dùng), trên cả SQLite và Postgres.
+#[tokio::test]
+async fn khong_sua_role_minh_giu_va_kich_hoat_dong_thoi() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let (admin, ada, reader) = eligible_ada(&app, &services, false).await;
+        let ada_user = services.users.find_by_email(&tenant, "ada@example.com").await.unwrap().unwrap();
+        let unit = tenant.id().as_uuid();
+        // Ada giữ thường trực `staff` (có `auth.roles.manage`) và đủ điều kiện cho `reader`.
+        let body = json!({"name": "staff", "permissions": ["auth.roles.manage", "auth.roles.read"]});
+        let (_, _, staff) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        let memberships = format!("/users/{}/memberships", ada_user.id);
+        let both = json!({"memberships": [{"org_id": unit, "role_ids": [staff["data"]["id"], reader], "eligible_role_ids": [reader]}]});
+        let (status, _, saved) = call(&app, "PUT", &memberships, Some(&admin), Some(both)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let ada = {
+            let _ = ada;
+            bearer(&app, "ada@example.com", PASSWORD).await
+        };
+        // Hai lần kích hoạt cùng lúc: đúng một lần thành.
+        let one = call(&app, "POST", "/me/role-activations", Some(&ada), Some(activation(&reader, &tenant, 30)));
+        let two = call(&app, "POST", "/me/role-activations", Some(&ada), Some(activation(&reader, &tenant, 30)));
+        let ((first, _, _), (second, _, _)) = tokio::join!(one, two);
+        let mut statuses = [first, second];
+        statuses.sort();
+        assert_eq!(statuses, [StatusCode::CREATED, StatusCode::CONFLICT]);
+        // Đang kích hoạt `reader` (có `auth.users.read`): không thêm được nó vào `staff` để giữ mãi.
+        let path = format!("/roles/{}", staff["data"]["id"].as_str().unwrap());
+        let wider = json!({"name": "staff", "permissions": ["auth.roles.manage", "auth.roles.read", "auth.users.read"]});
+        let (status, _, refused) = call(&app, "PUT", &path, Some(&ada), Some(wider)).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("auth.own_conditions")),
+            "{refused}"
+        );
+    })
+    .await
+    .unwrap();
+}

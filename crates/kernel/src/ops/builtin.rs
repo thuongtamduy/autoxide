@@ -664,6 +664,8 @@ fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(crate::ops::approvals::AddApprovalRequester),
         // Chia sẻ bản ghi có hạn, API key chọn bản ghi (bước 54 P3, P4): cấp khách hàng, mọi database dữ liệu.
         Box::new(crate::ops::shares::CreateShares),
+        // Yêu cầu duyệt do module tạo: loại, bản ghi liên quan (bước 54).
+        Box::new(crate::ops::approvals::AddApprovalKind),
     ]
 }
 

@@ -748,17 +748,17 @@ async fn upsert<E: crate::db::Executor>(
         granted_by: Set(row.granted_by),
         created_at: Set(row.created_at),
     };
-    match Entity::insert(active).exec_without_returning(connection).await {
+    // Xét thẳng lỗi SQL: `Error::from` biến mọi lỗi database thành lỗi nội bộ (500), nên trên Postgres hai lượt chia
+    // cùng lúc (lượt sau chạm unique index) từng trả 500 thay vì `kernel.share_busy`. SQLite ghi tuần tự nên không gặp.
+    let inserted = Entity::insert(active).exec_without_returning(connection).await;
+    match inserted {
         Ok(_) => Ok((Share::from(row), true)),
-        Err(error)
-            if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) =>
-        {
-            Err(Error::conflict(
-                "kernel.share_busy",
-                "This record was being shared with the same subject at the same moment. Send the request again.",
-            ))
-        }
-        Err(error) => Err(error.into()),
+        Err(error) if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) => Err(Error::conflict(
+            "kernel.share_busy",
+            "This record was being shared with the same subject at the same moment. Send the request again.",
+        )
+        .with_source(error)),
+        Err(error) => Err(Error::from(error)),
     }
 }
 

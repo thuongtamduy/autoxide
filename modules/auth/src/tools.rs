@@ -2,6 +2,9 @@
 //! quản lý người dùng. Mỗi tool gọi đúng service mà endpoint REST tương ứng gọi, với
 //! cùng permission — tool không làm được gì hơn REST.
 
+mod memberships;
+use memberships::{ListMembershipsInput, SetMembershipsInput};
+
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
@@ -793,8 +796,11 @@ mod tests {
             // Kết quả có secret: response MCP mang `Cache-Control: no-store`.
             assert!(tools.iter().any(|tool| tool.name() == "create_api_key" && tool.is_secret()));
             let key_id: Uuid = created["id"].as_str().unwrap().parse().unwrap();
+            // Gọi bằng API key: tool ẩn hẳn (`not_for_api_keys`); gọi thẳng vẫn bị service từ chối như REST.
             let via_key = admin.clone().via_api_key(key_id);
-            let refused = call(&tools, &tenant, "create_api_key", via_key, input).await.unwrap_err();
+            let tool = tools.iter().find(|tool| tool.name() == "create_api_key").unwrap();
+            assert!(!tool.allows(&via_key));
+            let refused = tool.call(tenant.clone(), via_key, input).await.unwrap_err();
             assert_eq!(refused.code(), "auth.api_key_cannot_create_keys");
             let keys = call(&tools, &tenant, "list_api_keys", admin.clone(), json!({})).await.unwrap();
             assert!(keys["data"][0].get("key").is_none());
@@ -807,54 +813,6 @@ mod tests {
         .await
         .unwrap();
     }
-}
-
-/// The units a user should work in, with the roles there.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct SetMembershipsInput {
-    /// Id of the user.
-    user_id: Uuid,
-    /// Replaces every membership; `[]` removes all.
-    #[schema(inline)]
-    memberships: Vec<MembershipInput>,
-}
-
-/// The roles to give in one unit.
-#[derive(Debug, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct MembershipInput {
-    /// The unit; the id of the tenant is the root.
-    org_id: Uuid,
-    /// Ids of the roles in this unit.
-    role_ids: Vec<Uuid>,
-    /// When the roles here take effect (IP ranges, working hours); leave out for always.
-    #[serde(default)]
-    #[schema(inline)]
-    conditions: Option<crate::role::conditions::Conditions>,
-}
-
-/// Which memberships to list.
-#[derive(Debug, Default, Deserialize, Validate, Schema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ListMembershipsInput {
-    /// Only memberships on this unit (with `inherited`: also on the units above it).
-    org_id: Option<Uuid>,
-    /// Only memberships with this role.
-    role_id: Option<Uuid>,
-    /// Only the memberships of this user.
-    user_id: Option<Uuid>,
-    /// With `org_id`: also memberships on the units above it.
-    #[serde(default)]
-    inherited: bool,
-    /// Maximum number of items to return, 1 to 200. Defaults to 50.
-    limit: Option<u32>,
-    /// The `next_cursor` of the previous page.
-    cursor: Option<String>,
-    /// `desc` (newest first, the default) or `asc`.
-    order: Option<String>,
-    /// `true` to also get `pagination.total` (the number of matching items) on the first page.
-    count: Option<bool>,
 }
 
 /// A new invitation.
@@ -1120,8 +1078,11 @@ fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
                     let wanted = input
                         .memberships
                         .into_iter()
-                        .map(|entry| {
-                            (entry.org_id, entry.role_ids, entry.conditions.unwrap_or_default())
+                        .map(|entry| crate::role::MembershipWrite {
+                            org_id: entry.org_id,
+                            role_ids: entry.role_ids,
+                            conditions: entry.conditions.unwrap_or_default(),
+                            eligible: entry.eligible_role_ids,
                         })
                         .collect();
                     let after = state

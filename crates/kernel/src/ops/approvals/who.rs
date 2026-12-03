@@ -117,6 +117,10 @@ pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool
     if approval.permissions.is_empty() {
         return approval.requested_by == principal.user_id();
     }
+    // Yêu cầu do module tạo (nâng quyền, hai người…): người xin không bao giờ tự duyệt.
+    if approval.kind.is_some() && approval.requested_by == principal.user_id() {
+        return false;
+    }
     approval.permissions.iter().any(|permission| principal.allows(permission))
 }
 

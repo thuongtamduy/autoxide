@@ -26,6 +26,13 @@ pub use crate::ops::{
     summary, tags, texts, usages, work,
 };
 
+/// Approval requests a module raises itself (step 54): activating an eligible role, a command that needs two people.
+/// The module records one with [`approvals::raise`] in its write transaction and acts on the event
+/// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
+pub mod approvals {
+    pub use crate::ops::approvals::{ApprovalDecided, NewApproval, raise};
+}
+
 /// The experimental part of the HTTP layer: answers whose shape another standard fixes.
 pub mod http {
     pub use crate::http::reply::Reply;

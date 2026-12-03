@@ -9,6 +9,8 @@
 //! [`api::Users`] mà module này công bố lúc khởi động.
 
 mod access;
+#[cfg(test)]
+mod activation_tests;
 pub mod api;
 mod api_key;
 #[cfg(test)]
@@ -146,7 +148,7 @@ impl Module for AuthModule {
         .retention(self.retention())
         .permissions(permissions::all())
         .events(events::all())
-        .schedules([cleanup::schedule()])
+        .schedules([cleanup::schedule(), role::activation::sweep_schedule()])
         .body_limits(http::oauth::body_limits())
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(navigation())
@@ -508,6 +510,17 @@ impl AuthModule {
         // Endpoint của module (`#[endpoint]`), dưới `/api/v1/auth`. Clone trạng thái chỉ là clone vài `Arc`.
         context.routes(http::endpoints((*state).clone()))?;
         context.job(JobRegistration::new(cleanup::KIND, Arc::new(cleanup::Cleanup)))?;
+        // Nâng quyền đúng lúc (bước 54 P6): ghi `expired` cho lần kích hoạt hết hạn; nghe kết quả duyệt.
+        context.job(JobRegistration::new(
+            role::activation::SWEEP,
+            Arc::new(role::activation::ActivationSweep {
+                roles: state.roles.clone(),
+                databases: administrator.databases.clone(),
+            }),
+        ))?;
+        for subscription in role::activation::subscriptions(state.roles.clone()) {
+            context.subscribe(subscription)?;
+        }
         context
             .job(JobRegistration::new(reset::SEND_RESET, Arc::new(reset::ResetMailer(resets))))?;
         context.job(JobRegistration::new(
@@ -629,6 +642,9 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
         autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
         autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRuleRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRow>(),
+        autoxide_kernel::db::RecordInfo::of::<role::service::emergency::EmergencyRow>(),
         autoxide_kernel::db::RecordInfo::of::<delegation::DelegationRow>(),
         autoxide_kernel::db::RecordInfo::of::<invitation::InvitationRow>(),
         autoxide_kernel::db::RecordInfo::of::<guardrail::entity::GuardrailRow>(),
