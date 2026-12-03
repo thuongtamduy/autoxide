@@ -102,4 +102,4 @@ clone ở ranh giới. Chỉ dùng lifetime ở đường nóng đã đo.
 
 ## Lỗi từ các bước kiểm của repo
 
-`cargo xtask check` và `cargo xtask check-module` in `how to fix:` dưới mỗi vi phạm. Bắt đầu từ đó.
+`cargo xtask check` và `cargo autoxide check` in `how to fix:` dưới mỗi vi phạm. Bắt đầu từ đó.

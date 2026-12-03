@@ -13,7 +13,7 @@ Hướng dẫn này đi từ một thư mục trống tới một module chạy 
 
 ## 1. Workspace
 
-Một repo, hai crate: module và máy chủ. Muốn sinh sẵn cả bố cục này — một bản sao của ví dụ với tên của bạn — chạy `cargo xtask new-module --external <dir> <module> <entity>` trong một bản checkout của Autoxide (ví dụ `cargo xtask new-module --external ../acme bookmarks bookmark`), rồi đọc tiếp để biết từng phần làm gì. Thư mục mới build và qua test ngay; nó còn có `README.md` + `README.vi.md`, `AGENTS.md` ghi luật cho AI agent làm việc trong đó (`CLAUDE.md` liên kết tới nó, bản ngắn cho Cursor và Copilot ở `.cursor/rules/` và `.github/copilot-instructions.md`), và `.github/workflows/ci.yml` chạy `check.sh` trên SQLite và PostgreSQL khi bạn push. Thêm `--core-path <checkout>` để phụ thuộc vào một bản checkout Autoxide trên máy thay cho tag phát hành (để thử một thay đổi của core).
+Một repo, hai crate: module và máy chủ. Muốn sinh sẵn cả bố cục này — một bản sao của ví dụ với tên của bạn — cài lệnh `cargo autoxide` một lần (`cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, đúng bản bạn dựa vào; không cần bản checkout Autoxide) rồi chạy `cargo autoxide new <module>` (ví dụ `cargo autoxide new bookmarks`; `--entity <tên>` khi số ít không phải tên bỏ chữ `s` cuối, `--dir <thư mục>`, `--db postgres` cho `.env.example`), rồi đọc tiếp để biết từng phần làm gì. Thư mục mới build và qua test ngay; nó còn có `README.md` + `README.vi.md`, `AGENTS.md` ghi luật cho AI agent làm việc trong đó (`CLAUDE.md` liên kết tới nó, bản ngắn cho Cursor và Copilot ở `.cursor/rules/` và `.github/copilot-instructions.md`), và `.github/workflows/ci.yml` chạy `check.sh` trên SQLite và PostgreSQL khi bạn push. Thêm `--core-path <checkout>` để phụ thuộc vào một bản checkout Autoxide trên máy thay cho tag phát hành (để thử một thay đổi của core).
 
 ```text
 acme/
@@ -56,7 +56,7 @@ uuid = { version = "1", features = ["v7"] }
 Ba điều cần biết:
 
 - **Cả ba crate của core dùng cùng một tag.** Khi đó cargo build một bản kernel; hai tag khác nhau cho ra hai kernel có kiểu không khớp nhau.
-- **Thư viện bên dưới core không thuộc hợp đồng module.** `sea-orm`, `axum`, `utoipa`… lên phiên bản lớn mới thì kernel sửa, module của bạn không phải sửa: module chạm chúng qua các lớp của kernel (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — xem "Độ ổn định của hợp đồng module" trong [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md)). Chỉ các thư viện từ vựng (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) là dùng chung với core; giữ đúng phiên bản lớn của chúng. Module không khai `sea-orm`, `axum`, `utoipa` hay `validator` (`cargo xtask check-module` chặn). Core đã bật các feature nó cần (driver database, runtime async); bạn chỉ thêm thứ code của bạn dùng.
+- **Thư viện bên dưới core không thuộc hợp đồng module.** `sea-orm`, `axum`, `utoipa`… lên phiên bản lớn mới thì kernel sửa, module của bạn không phải sửa: module chạm chúng qua các lớp của kernel (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — xem "Độ ổn định của hợp đồng module" trong [`MODULE_GUIDE.vi.md`](../MODULE_GUIDE.vi.md)). Chỉ các thư viện từ vựng (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) là dùng chung với core; giữ đúng phiên bản lớn của chúng. Module không khai `sea-orm`, `axum`, `utoipa` hay `validator` (`cargo autoxide check` chặn). Core đã bật các feature nó cần (driver database, runtime async); bạn chỉ thêm thứ code của bạn dùng.
 - **Phiên bản thư viện.** Phụ thuộc bằng git không mang theo `Cargo.lock` của core: cargo chọn bản tương thích mới nhất của từng thư viện. Để bắt đầu từ đúng các phiên bản mà bản phát hành đã được kiểm, chép `Cargo.lock` của tag đó vào repo của bạn trước lần build đầu (cargo tự bỏ phần bạn không dùng). Hãy commit `Cargo.lock` của bạn.
 
 [`Cargo.toml` của ví dụ](../../examples/external-module/Cargo.toml) còn đặt các lint của core (không `unsafe`, không `unwrap` ngoài test) và một profile build giữ cho chương trình test nhỏ; hãy chép cả hai, cùng [`clippy.toml`](../../examples/external-module/clippy.toml) và [`.cargo/config.toml`](../../examples/external-module/.cargo/config.toml): file này build SQLite đi kèm với `SQLITE_ENABLE_QPSG`, thiếu nó SQLite biên dịch lại hầu hết câu SQL ở mỗi lần chạy (khoảng gấp đôi CPU mỗi request; `autoxide doctor` cảnh báo).
@@ -292,10 +292,11 @@ Các trait module hay gọi khác cũng có bản giả như vậy: `autoxide_no
 
 ## 6. Luật của core, kiểm trên crate của bạn
 
-Trong repo Autoxide, `cargo xtask check` giữ các luật của module. Với một crate ở nơi khác, chạy đúng các luật đọc mã nguồn đó từ một bản checkout của Autoxide ở tag bạn dựa vào:
+Trong repo Autoxide, `cargo xtask check` giữ các luật của module. Với một crate ở nơi khác, `cargo autoxide check` (cài như ở mục 1, đúng tag bạn dựa vào) chạy đúng các luật đọc mã nguồn đó và in cách sửa từng lỗi:
 
 ```bash
-cargo run --manifest-path /path/to/autoxide/xtask/Cargo.toml -- check-module /path/to/acme/bookmarks
+cd /path/to/acme && cargo autoxide check      # mọi crate module của repo
+cargo autoxide check bookmarks                # một crate
 ```
 
 Nó kiểm: crate chỉ mở `pub mod api` và `pub fn module`; `api` không với vào phần bên trong của crate; route đi qua `routes!`; handler và tool không chạm database; các lint an toàn không bị tắt trong `src/`; cấu hình không đọc bằng `std::env::var`; câu SQL viết tay dựng bằng `autoxide_kernel::database::statement`; mọi mã lỗi và mô tả có câu tiếng Việt; entity có `tenant_id`; truy vấn lọc theo khách; tool MCP truyền người gọi vào service ở chỗ REST giới hạn theo phạm vi.
@@ -328,4 +329,4 @@ Các crate của core chưa có trên crates.io; cho tới khi có, git tag là 
 - [ ] Giữ dữ liệu cá nhân? Cài thêm `Module::dormant`: đăng ký cùng phần xuất (`context.personal_data`) và bên nghe `USER_DELETED` (`context.on_user_deleted`), dựng không cần service, để module đang tắt vẫn xuất và xoá được dữ liệu của một người (xem `modules/notes/src/lib.rs`)
 - [ ] Cấu hình mang tiền tố riêng của bạn, khai bằng `Setting`
 - [ ] Test trên SQLite và PostgreSQL, gồm ghi đồng thời, cách ly giữa các khách và luật của bảng
-- [ ] `cargo xtask check-module` không báo vi phạm
+- [ ] `cargo autoxide check` không báo vi phạm

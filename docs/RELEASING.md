@@ -322,6 +322,26 @@ và tên action nên đối chiếu lại tài liệu crates.io lúc làm (https
 
 Sau khi đăng: sửa `docs/guides/writing-a-module.md` (+ bản `.vi.md`) và `examples/external-module/Cargo.toml` để
 hướng dẫn phụ thuộc bằng phiên bản crates.io thay cho git tag.
+
+### Lệnh `cargo autoxide` (`autoxide-cli`)
+
+`autoxide-cli` (`crates/cli`) không phụ thuộc crate nào của core, nên **đăng được riêng và trước** cả bộ — người dùng có
+`cargo install autoxide-cli` ngay cả khi core chưa lên crates.io. Hôm nay người dùng cài bằng git tag
+(`cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`), không cần làm gì thêm
+lúc phát hành: CLI và core cùng phiên bản, repo nó sinh ra phụ thuộc core bằng tag `v<phiên bản của CLI>`, khuôn nhúng
+(`crates/cli/src/template.bundle`) được `cargo xtask check` giữ khớp `examples/external-module`.
+
+Kiểm đóng gói riêng nó (nhanh, không build lại core): `cargo package -p autoxide-cli --allow-dirty` sau khi tạm đổi
+`publish = false` → `true` như `publish-check` làm (hay chạy `cargo xtask publish-check`, gồm cả nó).
+
+Khi chủ dự án bảo đăng (bước 1–2 ở trên, thêm tên `autoxide-cli` vào danh sách kiểm tên còn trống):
+
+1. Trên commit của tag phát hành: `cargo publish -p autoxide-cli --dry-run`, rồi bỏ `--dry-run` (cần `publish = true`
+   cho riêng crate này: `publish = true` trong `crates/cli/Cargo.toml` thay `publish.workspace = true`, commit).
+2. Sửa hướng dẫn cài (`README*`, `docs/GETTING-STARTED*`, `docs/guides/writing-a-module*`, `upgrading-modules*`,
+   README / AGENTS của `examples/external-module`) thành `cargo install autoxide-cli --version X.Y.Z`.
+3. Khi core cũng đã lên crates.io: thêm vào `crates/cli/src/scaffold.rs` một `CoreSource` theo phiên bản crates.io
+   (`autoxide = "=X.Y.Z"`) và làm nó mặc định của `cargo autoxide new` thay git tag.
 ## Image cho một tag đã phát hành
 
 Tag đã đẩy mà chưa có image trên ghcr.io (Release bị bỏ qua lúc repo riêng tư, hay chạy lại thì gate đỏ vì

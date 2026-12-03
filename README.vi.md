@@ -166,6 +166,17 @@ cập nhật và restore, xem [`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md).
 (SQLite) hay [B+](docs/DEPLOY.vi.md#b-một-binary-với-postgresql-từ-đầu) (PostgreSQL). Hai secret để trong `.env`,
 `autoxide migrate up` chạy trước `autoxide serve`, và `AUTOXIDE_HTTP_ADDRESS` đổi địa chỉ nghe.
 
+## Module của riêng bạn
+
+```bash
+cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
+cargo autoxide new bookmarks && cd bookmarks && ./check.sh
+```
+
+tạo repo của một module — module, máy chủ chạy nó cạnh các module chính thức, test trên SQLite và PostgreSQL, CI,
+README và luật cho AI agent — và `cargo autoxide check` kiểm nó theo luật của core. Không cần bản checkout Autoxide:
+[`docs/GETTING-STARTED.vi.md`](docs/GETTING-STARTED.vi.md#3-module-của-riêng-bạn-cargo-autoxide-new).
+
 ## Bố cục dự án
 
 | Đường dẫn        | Là gì                                                                   |
@@ -174,6 +185,7 @@ cập nhật và restore, xem [`docs/DEPLOY.vi.md`](docs/DEPLOY.vi.md).
 | `crates/app`     | Binary `autoxide`: nơi duy nhất đăng ký module.                         |
 | `crates/testkit` | Đồ dùng cho test: mỗi test một database riêng, trên SQLite hoặc PostgreSQL. |
 | `modules/<tên>` | Mỗi module một crate, sở hữu bảng của mình (`auth` tài khoản và đăng nhập, `audit`, `files`, `mail`, `webhooks`, `content`, `media`, `catalog`, `orders`… — khoảng ba mươi module; `ls modules` liệt kê hết, các mục ở trên nói từng module làm gì). |
+| `crates/cli`     | Lệnh `cargo autoxide`: tạo (`new`) và kiểm (`check`) module ở repo riêng. |
 | `xtask`          | Công cụ cho người phát triển: `cargo xtask check` kiểm ranh giới workspace. |
 | `gate.sh`        | Gate chất lượng. Một thay đổi chỉ xong khi lệnh này xanh.               |
 

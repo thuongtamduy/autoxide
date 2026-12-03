@@ -117,6 +117,7 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
 | `crates/testkit` | `autoxide-testkit` | Đồ dùng cho test; chỉ khai ở `[dev-dependencies]`          |
 | `crates/host`    | `autoxide-host`    | Phần chỉ binary dùng (log, số đo, trace); chỉ `autoxide` khai |
 | `crates/app`     | `autoxide`         | Binary; nơi duy nhất đăng ký module                        |
+| `crates/cli`     | `autoxide-cli`     | Lệnh `cargo autoxide` (`new`, `check`) cho module ở repo riêng; không phụ thuộc core, thư viện chỉ `xtask` dùng |
 | `modules/<tên>`  | `autoxide-<tên>`   | Mỗi module một crate                                       |
 | `xtask`          | `xtask`            | Công cụ cho người phát triển (`cargo xtask check`)         |
 

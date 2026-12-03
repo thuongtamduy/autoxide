@@ -78,7 +78,7 @@ mới nhất trong khoảng). Chỉ nâng khoảng sau khi bộ test qua trên p
 **Danh sách cộng đồng** không có người gác cổng ngoài các điều kiện này, để ai cũng đăng được:
 
 1. Module ở repo công khai theo giấy phép mã nguồn mở được OSI chấp nhận.
-2. `cargo xtask check-module <thư mục>` từ bản checkout Autoxide qua được với nó (các luật module của core: sở hữu bảng,
+2. `cargo autoxide check` qua được với nó (các luật module của core: sở hữu bảng,
    mã lỗi, bản dịch, tài liệu OpenAPI).
 3. Test của nó qua trên **cả SQLite và PostgreSQL**, dùng `autoxide-testkit`.
 4. Có README tiếng Anh (bản tiếng Việt càng tốt), `SECURITY.md` hay liên kết cách báo vấn đề, và `autoxide-module.toml`.

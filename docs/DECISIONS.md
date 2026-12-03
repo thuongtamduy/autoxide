@@ -29,7 +29,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### Agent và người mới
 - `.cursor/rules/autoxide.mdc` và `.github/copilot-instructions.md` trỏ `AGENTS.md`, kèm bảy luật chính.
 - `autoxide demo` = `serve` với cấu hình điền sẵn (người dùng đặt thì thắng), bí mật lưu `demo-state` (`0600`), mật khẩu quản trị in ra màn hình (chỉ demo); dữ liệu mẫu chỉ là dữ liệu tham chiếu, không bản ghi nghiệp vụ giả.
-- `cargo xtask doctor` kiểm máy người phát triển (khác `autoxide doctor` kiểm bản cài); mỗi luật của `xtask check` có dòng "cách sửa" trong `xtask/src/hints.rs`.
+- `cargo xtask doctor` kiểm máy người phát triển (khác `autoxide doctor` kiểm bản cài); mỗi luật của `xtask check` có dòng "cách sửa" trong `crates/cli/src/hints.rs`.
 - Agent không tự đổi chế độ công khai của repo; bước 50 chỉ làm khi chủ dự án nói đã công khai, trước đó quét gitleaks toàn lịch sử (chủ dự án).
 
 ## Kiến trúc module và kernel
@@ -67,15 +67,17 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - "Đã cài" = `<module>_migrations` có ít nhất một dòng (`migration::module_installed`); module nghỉ chỉ migrate / xuất / xoá / dời ở database đã cài. Vòng đời khách (xoá, xuất, dời, tách, gộp) gom bảng của module bật + nghỉ; `copy` / `backup` từ chối khi còn dữ liệu của module tắt.
 
 ### Hợp đồng công khai và cô lập thư viện
-- Module chỉ dùng thư viện bên thứ ba qua lớp kernel; kiểu thư viện không xuất hiện ở chữ ký ổn định. Gate `wrapped-libraries` chặn cả trong `check-module` cho module ngoài (chủ dự án).
+- Module chỉ dùng thư viện bên thứ ba qua lớp kernel; kiểu thư viện không xuất hiện ở chữ ký ổn định. Gate `wrapped-libraries` chặn cả trong `cargo autoxide check` cho module ngoài (chủ dự án).
 - Lớp bọc của kernel: `db` (`Record`, `Col`, `Expr`, `Cond`, handle `TenantDb`/`TenantTx`/`ControlPlane`/`AllTenants`, `Sql`); `http` (`#[endpoint]`, `routes!`, `#[derive(Schema/Params/Validate)]`, `Headers`…); `migration::{Plan, Table, Index, col, DataStep}`; `time::{Timestamp, Date, Duration, TimeZone, …}`; testkit có `StatusCode`, `Method`, bộ dựng request. Module dùng thẳng được: `serde`, `serde_json`, `uuid`, `tokio`, `tracing`, `futures-core`, `bytes`.
 - `time::Duration` có dấu, micro giây, không `serde`; `Timestamp ± Duration` kẹp biên, đầu vào người dùng dùng `checked_*`.
 - Hàm kernel tự dựng câu và nhập vào transaction của module (`Outbox::record`, `require_at`, `OrgTree`…) nhận `&impl db::Executor`; `Executor` niêm phong, chỉ handle của `db` cài (kết nối SeaORM thô không phải `Executor`; trong kernel bọc bằng `Raw` nội bộ, test dùng `db::executor_for_tests` sau feature `testing`). Kết nối thô của `Database` (`read`/`write`/`begin_write`/`begin_snapshot`, `database::statement`) ngoài kernel chỉ có khi bật `unstable`, ở ngay đường cũ chứ không dưới `unstable::…`: ngoại lệ cho quy ước ba hạng, vì đó là hàm của một kiểu ổn định (`Database`) mà binary và testkit cần cho SQL viết tay; bản dựng mặc định (hợp đồng ổn định) không có chúng.
-- `cargo xtask migrate-module` (trong `cargo-autoxide` cho module ngoài) sửa code module sang hợp đồng mới, giữ comment, chèn `// TODO(autoxide-migrate)` chỗ không chắc.
+- `cargo xtask migrate-module` (sẽ vào `cargo autoxide` cho module ngoài) sửa code module sang hợp đồng mới, giữ comment, chèn `// TODO(autoxide-migrate)` chỗ không chắc.
 - Ba hạng API kernel: ổn định (`autoxide_kernel::<mô-đun>`), thử nghiệm sau feature `unstable` ở `autoxide_kernel::unstable::…` (hợp đồng bộ nối, `blocks`, `analytics`, `report`, `automation`, `custom_fields`, `sync`, `sandbox`, `distribution`, `moves`, `domains`…), nội bộ ở `autoxide-host`. `api` của module ổn định không lộ kiểu thử nghiệm (gate `stable-signatures`, `module-api-tier`).
 - Kiểu sẽ lớn thêm gắn `#[non_exhaustive]`; `match` ngoài crate có `_` mặc định an toàn (bỏ qua + `warn`, hay từ chối). Enum quyết định cho / không cho, tiền, thuế, trạng thái chứng từ / thanh toán giữ exhaustive (ghi ở `xtask/exhaustive-allow.txt`, `match` không có `_`), vì biến thể mới phải làm vỡ biên dịch ở chỗ quyết định.
 - Module ở repo riêng ghép bằng `Autoxide::new().module(<hàm tạo>).run()`, đăng ký sau module chính thức, qua cùng bộ lọc `AUTOXIDE_MODULES`, mặc định bật (chủ dự án).
-- Công cụ cho module ngoài: `cargo xtask check-module <dir>`; khung `new-module --external` (README EN/VI, `AGENTS.md`, CI mẫu, `--core-path`); công cụ độc lập `cargo-autoxide` (`new|check|doctor`) cài bằng git tag tới khi lên crates.io.
+- Công cụ cho module ngoài là lệnh `cargo autoxide` (crate `crates/cli` = `autoxide-cli`, binary `cargo-autoxide`): `new <module> [--entity] [--dir] [--db sqlite|postgres] [--core-path]` sinh repo module (module, máy chủ `acme`, test hai database, `check.sh`, CI, README EN/VI, `AGENTS.md`), `check [<dir>]` chạy luật module của `cargo xtask check` kèm cách sửa. Tên `cargo autoxide` vì binary `autoxide` đã là máy chủ; crate không phụ thuộc crate nào của core (luật `dependency`) để `cargo install` nhanh, không cần mã nguồn core. Cài bằng git tag (`cargo install --git … --tag vX.Y.Z autoxide-cli`) tới khi lên crates.io.
+- Một nguồn khuôn: `examples/external-module` (gate build + test nó). `cargo xtask regen` gói nó cùng tên `modules/*` vào `crates/cli/src/template.bundle` (nhúng bằng `include_str!`, vì `cargo package` chỉ lấy file trong thư mục crate); `cargo xtask check` đỏ khi gói lệch (`generated-file`). Repo sinh ra phụ thuộc core bằng git tag `v<phiên bản của chính CLI>` — CLI và core phát hành cùng phiên bản nên khuôn luôn khớp core. Luật module và phần đổi tên khuôn nằm trong thư viện của `autoxide-cli`, `xtask` gọi lại (không chép); thư viện đó không hứa ổn định, chỉ binary là sản phẩm.
+- Chưa làm: `cargo autoxide doctor`, `migrate-module`, `make <loại>` (thêm thực thể / endpoint / migration) — mục G6 của lộ trình.
 - `publish = false` giữ tới khi chủ dự án bảo đăng crates.io; `cargo xtask publish-check` thử đóng gói (chủ dự án).
 
 ### Tiện ích kernel

@@ -391,11 +391,11 @@ fn code_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
 
 /// `private-paths`: `__private`, các hàm dựng ẩn của lớp HTTP (`__add`, `__new`, `__describe`, `__filters`) và `impl
 /// Endpoint for` viết tay, trong mã của mọi crate trừ kernel (nơi khai chúng) và crate macro (nơi sinh mã gọi chúng);
-/// `check-module` áp cho module ngoài repo. Không có danh sách chỗ cũ.
+/// `cargo autoxide check` áp cho module ngoài repo. Không có danh sách chỗ cũ.
 pub fn check_private_paths(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
     for package in &workspace.packages {
-        if matches!(package.role, Role::Kernel | Role::Macros | Role::Tool) {
+        if matches!(package.role, Role::Kernel | Role::Macros | Role::Tool | Role::Cli) {
             continue;
         }
         let dir = workspace.root.join(&package.dir);

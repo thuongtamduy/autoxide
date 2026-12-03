@@ -13,7 +13,7 @@ This guide goes from an empty directory to a module that runs, has tests on SQLi
 
 ## 1. The workspace
 
-One repository, two crates: the module and the server. To get this whole layout generated — a copy of the example with your names — run `cargo xtask new-module --external <dir> <module> <entity>` in a checkout of Autoxide (for example `cargo xtask new-module --external ../acme bookmarks bookmark`), then read on to see what each part does. The new folder builds and passes its tests at once; it also has a `README.md` + `README.vi.md`, an `AGENTS.md` with the rules for AI agents working in it (`CLAUDE.md` links to it, and short versions for Cursor and Copilot sit in `.cursor/rules/` and `.github/copilot-instructions.md`), and `.github/workflows/ci.yml`, which runs `check.sh` on SQLite and PostgreSQL once you push it. Add `--core-path <checkout>` to depend on a local checkout of Autoxide instead of the release tag (to try a change of the core).
+One repository, two crates: the module and the server. To get this whole layout generated — a copy of the example with your names — install the `cargo autoxide` command once (`cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli`, with the release you build on; no checkout of Autoxide needed) and run `cargo autoxide new <module>` (for example `cargo autoxide new bookmarks`; `--entity <name>` when the singular is not the name without its final `s`, `--dir <folder>`, `--db postgres` for `.env.example`), then read on to see what each part does. The new folder builds and passes its tests at once; it also has a `README.md` + `README.vi.md`, an `AGENTS.md` with the rules for AI agents working in it (`CLAUDE.md` links to it, and short versions for Cursor and Copilot sit in `.cursor/rules/` and `.github/copilot-instructions.md`), and `.github/workflows/ci.yml`, which runs `check.sh` on SQLite and PostgreSQL once you push it. Add `--core-path <checkout>` to depend on a local checkout of Autoxide instead of the release tag (to try a change of the core).
 
 ```text
 acme/
@@ -56,7 +56,7 @@ uuid = { version = "1", features = ["v7"] }
 Three things to know:
 
 - **All three core crates use the same tag.** Cargo then builds one copy of the kernel; two tags would give two kernels whose types do not match.
-- **Libraries under the core are not part of the module contract.** A new major version of `sea-orm`, `axum`, `utoipa`… changes the kernel, not your module: modules reach them through the kernel's layers (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — see "Stability of the module contract" in [`MODULE_GUIDE.md`](../MODULE_GUIDE.md)). Only the vocabulary libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) are shared with the core; keep their major versions. The module does not declare `sea-orm`, `axum`, `utoipa` or `validator` at all (`cargo xtask check-module` refuses them). The core turns on the features it needs (database drivers, the async runtime); you add only what your code uses.
+- **Libraries under the core are not part of the module contract.** A new major version of `sea-orm`, `axum`, `utoipa`… changes the kernel, not your module: modules reach them through the kernel's layers (`autoxide_kernel::db`, `autoxide_kernel::http`, `autoxide_kernel::time` — see "Stability of the module contract" in [`MODULE_GUIDE.md`](../MODULE_GUIDE.md)). Only the vocabulary libraries (`serde`, `serde_json`, `uuid`, `tokio`, `tracing`…) are shared with the core; keep their major versions. The module does not declare `sea-orm`, `axum`, `utoipa` or `validator` at all (`cargo autoxide check` refuses them). The core turns on the features it needs (database drivers, the async runtime); you add only what your code uses.
 - **Library versions.** A git dependency does not bring the core's `Cargo.lock`: cargo picks the newest compatible version of every library. To start from exactly the versions the release was tested with, copy the `Cargo.lock` of the tag into your repository before the first build (cargo trims what you do not use). Commit your `Cargo.lock`.
 
 [The example's `Cargo.toml`](../../examples/external-module/Cargo.toml) also sets the lints of the core (no `unsafe`, no `unwrap` outside tests) and a build profile that keeps test programs small; copy both, with [`clippy.toml`](../../examples/external-module/clippy.toml) and [`.cargo/config.toml`](../../examples/external-module/.cargo/config.toml): it builds the bundled SQLite with `SQLITE_ENABLE_QPSG`, without which SQLite re-compiles most statements on every run (about twice the CPU per request; `autoxide doctor` warns).
@@ -292,10 +292,11 @@ The same pattern exists for the other traits modules most often call: `autoxide_
 
 ## 6. The rules of the core, checked on your crate
 
-Inside the Autoxide repository, `cargo xtask check` enforces the module rules. For a crate anywhere else, run the same source rules from a checkout of Autoxide at the tag you build on:
+Inside the Autoxide repository, `cargo xtask check` enforces the module rules. For a crate anywhere else, `cargo autoxide check` (installed as in section 1, at the tag you build on) runs the same source rules, and prints how to fix each finding:
 
 ```bash
-cargo run --manifest-path /path/to/autoxide/xtask/Cargo.toml -- check-module /path/to/acme/bookmarks
+cd /path/to/acme && cargo autoxide check      # every module crate of the repository
+cargo autoxide check bookmarks                # one crate
 ```
 
 It checks: the crate exposes only `pub mod api` and `pub fn module`; `api` does not reach into the crate's internals; routes go through `routes!`; handlers and tools do not touch the database; safety lints are not switched off in `src/`; settings are not read with `std::env::var`; hand-written SQL is built with `autoxide_kernel::database::statement`; every error code and description has a Vietnamese text; entities have `tenant_id`; queries are filtered by tenant; MCP tools pass the caller to the service where REST limits by scope.
@@ -328,4 +329,4 @@ The core crates are not on crates.io yet; until they are, the git tag is the way
 - [ ] Holding personal data? Implement `Module::dormant` too: register the same export part (`context.personal_data`) and `USER_DELETED` handler (`context.on_user_deleted`), built without your service, so a turned-off module still exports and deletes a person's data (see `modules/notes/src/lib.rs`)
 - [ ] Settings with a prefix of your own, declared with `Setting`
 - [ ] Tests on SQLite and PostgreSQL, including concurrent writes, tenant isolation and the table rules
-- [ ] `cargo xtask check-module` reports no violations
+- [ ] `cargo autoxide check` reports no violations
