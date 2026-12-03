@@ -27805,7 +27805,10 @@ class TargetRequest(TypedDict):
 TargetState: TypeAlias = 'Literal["public", "not_public", "missing", "unknown_kind"]'
 
 
-# Who buys.
+# Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack
+# depends on it yet, so today it changes neither the rates nor the invoice type. Known gap: from
+# 2026-01-01 Vietnam does not charge VAT on raw farm products resold between enterprises (Law
+# 149/2025/QH15); the pack has no category for that case yet.
 TaxBuyerKind: TypeAlias = 'Literal["consumer", "business"]'
 
 

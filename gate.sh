@@ -57,7 +57,8 @@
 # Theo thứ tự (dừng ở bước đỏ đầu tiên). Số là nhóm; thứ tự chạy thật: các kiểm rẻ 1, 3 (ranh giới) và SDK của 4 chạy ĐẦU
 # TIÊN (fail nhanh), rồi AVIF / ví dụ module khi cần, rồi clippy, kiểm file sinh (`cargo xtask regen --check`), api-diff, 5, 6, 7, 8.
 #   1. định dạng            cargo fmt --check
-#   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust)
+#   2. lint                 cargo clippy, cảnh báo tính là lỗi (`--pr`/`--quick` bỏ khi thay đổi không chạm Rust);
+#                           thêm clippy riêng binary `-p autoxide` (không bật feature `testing` của kernel)
 #      avif                 clippy + test AVIF của `media` với `--features avif` (feature không bật mặc
 #                           định); phần riêng `--only avif`, CI chạy job riêng
 #   3. ranh giới workspace  cargo xtask check
@@ -426,6 +427,11 @@ if runs lint; then
 if [ "$RUST_CHANGED" = true ]; then
   step "lint (cargo clippy)"
   cargo clippy --workspace --all-targets --locked -- -D warnings
+  # Clippy `--workspace` luôn bật feature `testing` của kernel (testkit là thành viên workspace và khai nó), nên
+  # code của binary hay module gọi API chỉ có khi `testing` vẫn qua bước trên. Dựng riêng binary như khi phát hành
+  # (không dev-dependency, không `--all-targets`) để `testing` tắt thật.
+  step "lint (cargo clippy -p autoxide, release features: kernel \`testing\` off)"
+  cargo clippy -p autoxide --locked -- -D warnings
 else
   step "lint (cargo clippy): skipped, no Rust-relevant change since ${GATE_BASE:-origin/main} (scripts/rust-free-paths.txt)"
 fi

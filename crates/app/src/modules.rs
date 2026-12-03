@@ -414,26 +414,27 @@ mod tests {
     fn mo_ta_cua_module_khong_co_dau_cach_thua() {
         let mut bad = Vec::new();
         for module in super::all() {
-            let texts = module
-                .tenant_settings()
+            let manifest = module.manifest();
+            let texts = manifest
+                .declared_tenant_settings()
                 .iter()
                 .map(|setting| (setting.name().to_owned(), setting.description()))
                 .chain(
-                    module
-                        .org_settings()
+                    manifest
+                        .declared_org_settings()
                         .iter()
                         .map(|setting| (setting.key().to_owned(), setting.description())),
                 )
                 .chain(
-                    module
-                        .permissions()
+                    manifest
+                        .declared_permissions()
                         .iter()
                         .map(|permission| (permission.name().to_owned(), permission.description())),
                 )
                 .collect::<Vec<_>>();
             for (name, text) in texts {
                 if text.contains("  ") || text.contains('\n') {
-                    bad.push(format!("{}: {name}", module.name()));
+                    bad.push(format!("{}: {name}", module.manifest().name()));
                 }
             }
         }

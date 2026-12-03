@@ -105049,7 +105049,7 @@
         "type": "string"
       },
       "TaxBuyerKind": {
-        "description": "Who buys.",
+        "description": "Who buys: `consumer` or `business`. Recorded in the quote snapshot. No rule in the bundled `vn` pack\ndepends on it yet, so today it changes neither the rates nor the invoice type. Known gap: from\n2026-01-01 Vietnam does not charge VAT on raw farm products resold between enterprises (Law\n149/2025/QH15); the pack has no category for that case yet.",
         "enum": [
           "consumer",
           "business"
@@ -105466,7 +105466,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/TaxBuyerKind",
-                "description": "`consumer` (default) or `business`."
+                "description": "`consumer` (default) or `business`. Recorded in `snapshot`;\nit does not change the rates or the invoice type yet (raw farm products resold between\nenterprises, untaxed in Vietnam from 2026-01-01, have no category yet)."
               },
               {
                 "type": "null"

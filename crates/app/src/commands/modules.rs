@@ -101,6 +101,8 @@ fn rows(modules: &Modules, data: Option<&BTreeMap<&'static str, Vec<String>>>) -
     registry::all()
         .iter()
         .map(|module| {
+            // Module thêm từ repo khác có thể còn khai bằng hàm cũ của `Module` (tới khi hàm cũ bị gỡ, G1 bước 3):
+            // đọc qua hàm của trait, đúng cho cả hai kiểu.
             let name = module.name();
             let is_enabled = enabled.contains(&name);
             Row {
