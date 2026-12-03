@@ -1,5 +1,5 @@
 //! Khách duyệt từng lần khi nhân sự nền tảng xin vào (bước 54 P12), qua REST với module `auth` thật (khách nền tảng
-//! + khách `shop`), cả SQLite và Postgres: chế độ mặc định `per_request` chặn cấp thẳng; xin → khách duyệt → vào được;
+//! và khách `shop`), cả SQLite và Postgres: chế độ mặc định `per_request` chặn cấp thẳng; xin → khách duyệt → vào được;
 //! từ chối, huỷ, tắt hẳn; lần cấp chỉ đọc; lần cấp giữ kín theo văn bản của cơ quan có thẩm quyền; nhận lại kết quả
 //! duyệt đồng thời chỉ cấp một lần.
 
