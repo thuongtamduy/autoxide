@@ -61,9 +61,8 @@ use crate::database::Database;
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{JobContext, JobHandler, Schedule};
-use crate::migration::prelude::{
-    DbErr, MigrationName, MigrationTrait, SchemaManager, Table, schema,
-};
+use crate::migration::schema;
+use crate::migration::{Alter, Plan};
 use crate::pagination::{Page, PageRequest, fetch_page};
 
 pub(crate) use http::{routes, tools};
@@ -787,34 +786,20 @@ fn changed(row: &Model) -> DomainChanged {
 /// did not find the TXT record of a verified domain.
 pub(crate) struct AddCheckFailures;
 
-impl MigrationName for AddCheckFailures {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddCheckFailures {
+    fn name(&self) -> &'static str {
         "m0012_domain_check_failures"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddCheckFailures {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_tenant_domains")
-                    .add_column(schema::integer("check_failures").default(0))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("kernel_tenant_domains")
+                .add_column(schema::integer("check_failures").default(0)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_tenant_domains")
-                    .drop_column("check_failures")
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("kernel_tenant_domains").drop_column("check_failures"));
     }
 }
 

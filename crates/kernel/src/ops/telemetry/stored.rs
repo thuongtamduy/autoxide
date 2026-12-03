@@ -19,6 +19,7 @@ use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 use crate::migration::HelperTable;
 use crate::migration::prelude::*;
 use crate::migration::schema;
+use crate::migration::{Alter, Plan};
 
 /// Name of the column that holds the stored trace context.
 pub(crate) const COLUMN: &str = "traceparent";
@@ -162,36 +163,20 @@ impl TraceContextMigration {
     }
 }
 
-impl MigrationName for TraceContextMigration {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for TraceContextMigration {
+    fn name(&self) -> &'static str {
         self.name
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for TraceContextMigration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         for table in self.tables() {
-            manager
-                .alter_table(
-                    Table::alter()
-                        .table(Alias::new(&table))
-                        .add_column(schema::string_len_null(COLUMN, 64))
-                        .to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table(&table).add_column(schema::string_len_null(COLUMN, 64)));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in self.tables() {
-            manager
-                .alter_table(
-                    Table::alter().table(Alias::new(&table)).drop_column(COLUMN).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table(&table).drop_column(COLUMN));
         }
-        Ok(())
     }
 }

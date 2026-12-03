@@ -39,6 +39,7 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::http::ValidJson;
 use crate::i18n::{Language, Translations};
 use crate::migration::prelude::*;
+use crate::migration::{Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::{TenantContext, TenantId};
 
@@ -542,45 +543,29 @@ pub(crate) fn routes(state: TextsState) -> OpenApiRouter {
 /// Migration that creates the table `kernel_text_overrides` (tenant level, every data database).
 pub(crate) struct CreateTextOverrides;
 
-impl MigrationName for CreateTextOverrides {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateTextOverrides {
+    fn name(&self) -> &'static str {
         "m0028_create_text_overrides"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateTextOverrides {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("locale", 16))
-                    .col(schema::string_len("key", 200))
-                    .col(schema::string_len("text", 2000))
-                    .col(schema::uuid("updated_by"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("kernel_text_overrides_key")
-                    .table(Alias::new(TABLE))
-                    .col(Alias::new("tenant_id"))
-                    .col(Alias::new("locale"))
-                    .col(Alias::new("key"))
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("locale", 16))
+                .column(schema::string_len("key", 200))
+                .column(schema::string_len("text", 2000))
+                .column(schema::uuid("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        plan.create_index(
+            Index::unique("kernel_text_overrides_key").on(TABLE, ["tenant_id", "locale", "key"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(TABLE);
     }
 }
 

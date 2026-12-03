@@ -1,8 +1,8 @@
 // Loại lượt của `kernel_migration_runs`: `placements` (migrate các placement — lệnh,
 // API, lúc khởi động), `rollback`, `upgrade` (phần placement của `autoxide upgrade`); kèm phiên bản đi và đến của lượt nâng / lùi.
 
-use crate::migration::prelude::{DbErr, MigrationName, MigrationTrait, SchemaManager, Table};
 use crate::migration::schema;
+use crate::migration::{Alter, Plan};
 
 /// Kind of a placement migration run.
 pub(crate) const PLACEMENTS: &str = "placements";
@@ -18,79 +18,47 @@ pub(crate) struct AddMigrationRunKind;
 /// `AUTOXIDE_BACKUP_KEEP` says) — step 71 G3.
 pub(crate) struct AddUpgradeRecords;
 
-impl MigrationName for AddUpgradeRecords {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddUpgradeRecords {
+    fn name(&self) -> &'static str {
         "m0045_upgrade_records"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddUpgradeRecords {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_migration_runs")
-                    .add_column(schema::string_len_null("backup", 1024))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("kernel_backups")
-                    .add_column(schema::timestamp_with_time_zone_null("pinned_until"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("kernel_migration_runs")
+                .add_column(schema::string_len_null("backup", 1024)),
+        );
+        plan.alter_table(
+            Alter::table("kernel_backups")
+                .add_column(schema::timestamp_with_time_zone_null("pinned_until")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("kernel_backups").drop_column("pinned_until").to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter().table("kernel_migration_runs").drop_column("backup").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("kernel_backups").drop_column("pinned_until"));
+        plan.alter_table(Alter::table("kernel_migration_runs").drop_column("backup"));
     }
 }
 
-impl MigrationName for AddMigrationRunKind {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for AddMigrationRunKind {
+    fn name(&self) -> &'static str {
         "m0043_migration_run_kind"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for AddMigrationRunKind {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Mỗi cột một lệnh ALTER: SQLite chỉ nhận một cột mỗi lệnh.
         for column in [
             schema::string_len("kind", 16).default(PLACEMENTS).to_owned(),
             schema::string_len_null("from_version", 32),
             schema::string_len_null("to_version", 32),
         ] {
-            manager
-                .alter_table(
-                    Table::alter().table("kernel_migration_runs").add_column(column).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table("kernel_migration_runs").add_column(column));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for column in ["to_version", "from_version", "kind"] {
-            manager
-                .alter_table(
-                    Table::alter().table("kernel_migration_runs").drop_column(column).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table("kernel_migration_runs").drop_column(column));
         }
-        Ok(())
     }
 }
