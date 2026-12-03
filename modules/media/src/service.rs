@@ -719,9 +719,10 @@ impl MediaService {
         tenant: &TenantContext,
         item: &Item,
     ) -> Result<Vec<Item>, Error> {
-        // Đọc trên kết nối ghi như trước: item vừa tải lên, bản đọc có thể chưa thấy.
-        let transaction = tenant.db().begin_write().await?;
-        let rows = transaction
+        // `read_latest()`: item vừa tải lên, bản đọc có thể chưa thấy; không chiếm khoá ghi.
+        let rows = tenant
+            .db()
+            .read_latest()
             .find::<Item>()
             .filter(Item::SHA256.eq(item.sha256.clone()))
             .filter(Item::ID.ne(item.id))
@@ -730,7 +731,6 @@ impl MediaService {
             .limit(DUPLICATES_SHOWN)
             .all()
             .await?;
-        transaction.commit().await?;
         Ok(rows)
     }
 

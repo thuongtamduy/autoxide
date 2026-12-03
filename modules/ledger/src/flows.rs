@@ -458,13 +458,13 @@ impl LedgerService {
                 if !revenue.is_positive() {
                     problems.push(FieldError::new("revenue", "range", "must be greater than zero"));
                 }
-                if !["goods", "services", "production_transport", "other"]
+                if !["goods", "services", "production_transport", "other", "digital_content"]
                     .contains(&business_line.as_str())
                 {
                     problems.push(FieldError::new(
                         "business_line",
                         "invalid",
-                        "must be `goods`, `services`, `production_transport` or `other`",
+                        "must be `goods`, `services`, `production_transport`, `other` or `digital_content`",
                     ));
                 }
             }

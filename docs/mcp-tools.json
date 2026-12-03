@@ -52977,6 +52977,10 @@
                   "null"
                 ]
               },
+              "reason": {
+                "description": "Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`).",
+                "type": "string"
+              },
               "sent_at": {
                 "format": "date-time",
                 "type": [
@@ -53004,6 +53008,7 @@
               "id",
               "kind",
               "category",
+              "reason",
               "channel",
               "locale",
               "status",
@@ -53232,11 +53237,18 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List your in-app notifications, newest first.",
+      "description": "List your in-app notifications, newest first, with why you received each (`reason`). By default notifications you marked done are left out; filter by `state`, `unread`, `kind`, `category` or `reason`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which inbox page.",
         "properties": {
+          "category": {
+            "description": "`security`, `transactional` or `marketing`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "count": {
             "description": "`true` to also get `pagination.total` (the number of matching items) on the first page.",
             "type": [
@@ -53251,12 +53263,33 @@
               "null"
             ]
           },
+          "kind": {
+            "description": "Only this kind, e.g. `orders.order_shipped`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "limit": {
             "description": "Maximum number of notifications, 1 to 200. Defaults to 50.",
             "format": "int32",
             "minimum": 0,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` or `manual`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "`inbox` (default: not done), `done`, `saved` or `all`.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -53283,6 +53316,18 @@
                 "format": "date-time",
                 "type": "string"
               },
+              "done": {
+                "description": "`true`: you marked it done; it left the main inbox and is deleted 90 days later unless saved.",
+                "type": "boolean"
+              },
+              "done_at": {
+                "description": "When you marked it done.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "id": {
                 "format": "uuid",
                 "type": "string"
@@ -53304,6 +53349,14 @@
                   "null"
                 ]
               },
+              "reason": {
+                "description": "Why you received it: `security`, `activity` (something you did or asked for), `assigned`, `mentioned`,\n`subscribed`, `role` (because of your role) or `manual` (sent by hand).",
+                "type": "string"
+              },
+              "saved": {
+                "description": "`true`: you saved it; it is kept until you unsave it.",
+                "type": "boolean"
+              },
               "title": {
                 "type": "string"
               }
@@ -53312,8 +53365,11 @@
               "id",
               "kind",
               "category",
+              "reason",
               "title",
               "body",
+              "done",
+              "saved",
               "created_at"
             ],
             "type": "object"
@@ -53688,6 +53744,131 @@
       ],
       "stability": "official",
       "title": "Send notification"
+    },
+    {
+      "annotations": {
+        "destructive": false,
+        "idempotent": true,
+        "open_world": false,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Mark one of your in-app notifications done (or back to the inbox) and/or saved. Send `done`, `saved` or both.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "New state of one of your notifications.",
+        "properties": {
+          "done": {
+            "description": "`true`: done (also read; deleted 90 days later unless saved). `false`: back to the main inbox.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id of one notification of your inbox.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "saved": {
+            "description": "`true`: keep it. `false`: unsave.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "notifications.update_inbox_item",
+      "output_schema": {
+        "properties": {
+          "data": {
+            "description": "A notification in your in-app inbox.",
+            "properties": {
+              "body": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "done": {
+                "description": "`true`: you marked it done; it left the main inbox and is deleted 90 days later unless saved.",
+                "type": "boolean"
+              },
+              "done_at": {
+                "description": "When you marked it done.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "link": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "read_at": {
+                "description": "When you read it; `null`: unread.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "reason": {
+                "description": "Why you received it: `security`, `activity` (something you did or asked for), `assigned`, `mentioned`,\n`subscribed`, `role` (because of your role) or `manual` (sent by hand).",
+                "type": "string"
+              },
+              "saved": {
+                "description": "`true`: you saved it; it is kept until you unsave it.",
+                "type": "boolean"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "category",
+              "reason",
+              "title",
+              "body",
+              "done",
+              "saved",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [],
+      "stability": "official",
+      "title": "Update inbox item"
     },
     {
       "annotations": {

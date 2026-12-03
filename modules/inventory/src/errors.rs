@@ -36,6 +36,51 @@ pub(crate) fn currency_mismatch(expected: &str) -> Error {
     .with_param("currency", expected.to_owned())
 }
 
+/// Phiếu nhập theo đơn mua có giá nhập khác tiền tệ của đơn mua (P17). Mọi dòng của phiếu đã buộc cùng
+/// một tiền tệ, nên một lỗi nói đủ cho mọi dòng.
+pub(crate) fn purchase_order_currency_mismatch(
+    expected: &str,
+    given: autoxide_kernel::money::Currency,
+) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "inventory.purchase_order_currency_mismatch",
+        "The unit costs are in {given}, but the purchase order is in {currency}; give every \
+         `lines[].unit_cost` in {currency}.",
+    )
+    .with_param("currency", expected.to_owned())
+    .with_param("given", given.code())
+}
+
+/// Chứng từ ghi công nợ phải trả của nhà cung cấp (đơn mua, phiếu nhập, phiếu trả hàng) khác tiền tệ của
+/// nhà cung cấp (P17): công nợ của nhà cung cấp chỉ đọc tài khoản theo tiền của nó, nên số tiền khác tiền
+/// tệ sẽ thành một khoản nợ không ai thấy.
+pub(crate) fn supplier_currency_mismatch(
+    supplier: Uuid,
+    expected: &str,
+    given: autoxide_kernel::money::Currency,
+) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "inventory.supplier_currency_mismatch",
+        "The amounts are in {given}, but the payable of supplier `{supplier_id}` is kept in {currency}; \
+         give the amounts in {currency}.",
+    )
+    .with_param("supplier_id", supplier)
+    .with_param("currency", expected.to_owned())
+    .with_param("given", given.code())
+}
+
+/// Đổi tiền tệ của nhà cung cấp đã có chứng từ (P17): công nợ cũ sẽ nằm ở tài khoản không ai đọc nữa.
+pub(crate) fn supplier_currency_locked(currency: &str) -> Error {
+    Error::conflict(
+        "inventory.supplier_currency_locked",
+        "The supplier already has purchase orders, receipts or returns in {currency}, so its currency \
+         cannot change; create a new supplier for the other currency.",
+    )
+    .with_param("currency", currency.to_owned())
+}
+
 pub(crate) fn variant_not_found(id: Uuid) -> Error {
     Error::not_found("inventory.variant_not_found", "There is no product variant `{id}`.")
         .with_param("id", id)

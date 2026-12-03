@@ -26,7 +26,7 @@
   "field:must be `active` or `closed`": "phải là `active` hay `closed`",
   "field:must be `active` or `disabled`": "phải là `active` hoặc `disabled`",
   "field:must be `debit` or `credit`": "phải là `debit` hay `credit`",
-  "field:must be `goods`, `services`, `production_transport` or `other`": "phải là `goods`, `services`, `production_transport` hay `other`",
+  "field:must be `goods`, `services`, `production_transport`, `other` or `digital_content`": "phải là `goods`, `services`, `production_transport`, `other` hay `digital_content`",
   "field:must be `match` or `accept_received` (with `payment_id`), `ignore` or `refunded_outside`": "phải là `match` hay `accept_received` (kèm `payment_id`), `ignore` hay `refunded_outside`",
   "field:must be `match`, `accept_received`, `ignore` or `refunded_outside`": "phải là `match`, `accept_received`, `ignore` hay `refunded_outside`",
   "field:must be `partner_collection` or `seller_direct`": "phải là `partner_collection` hay `seller_direct`",

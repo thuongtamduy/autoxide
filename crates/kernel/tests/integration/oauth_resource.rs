@@ -145,10 +145,16 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
             .authorization_server(Some(Arc::new(FakeServer)));
     }
     let notes = OpenApiRouter::new().routes(routes!(write_note));
-    http::build(&config, axum::Router::new().into(), vec![("notes", notes)], extras)
-        .router
-        .into_axum()
+    let api = http::build(&config, axum::Router::new().into(), vec![("notes", notes)], extras);
+    if oauth {
+        // Để `get` ghi nhận lời gọi cho `cargo xtask coverage-api` (router thô không đi qua `TestRequest`).
+        let _ = OPENAPI.set(api.openapi.clone());
+    }
+    api.router.into_axum()
 }
+
+/// Hợp đồng của app có OAuth, để ghi độ phủ endpoint khám phá.
+static OPENAPI: std::sync::OnceLock<utoipa::openapi::OpenApi> = std::sync::OnceLock::new();
 
 struct Answer {
     status: StatusCode,
@@ -183,11 +189,15 @@ fn token_oauth_khong_phai_phien_dang_nhap() {
 }
 
 async fn get(router: axum::Router, path: &str) -> Answer {
-    send(
+    let answer = send(
         router,
         Request::get(path).header(header::HOST, "api.example.test").body(Body::empty()).unwrap(),
     )
-    .await
+    .await;
+    if let Some(openapi) = OPENAPI.get() {
+        autoxide_testkit::record_response(openapi, "GET", path, answer.status.as_u16());
+    }
+    answer
 }
 
 async fn mcp(router: axum::Router, path: &str, token: Option<&str>, message: Value) -> Answer {

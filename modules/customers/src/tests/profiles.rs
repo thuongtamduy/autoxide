@@ -42,6 +42,11 @@ async fn profile_built_from_order_events_once() {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["status"], "completed");
         assert_eq!(minor(&rows[0]["refunded"]), 100_000);
+        // Chính người mua xem lịch sử đơn của mình qua `/me/orders`.
+        let (status, mine) = call(&shop, "GET", "/me/orders", "buyer", None).await;
+        assert_eq!(status, StatusCode::OK, "{mine}");
+        assert_eq!(mine["data"].as_array().unwrap().len(), 1);
+        assert_eq!(mine["data"][0]["status"], "completed");
 
         // Đơn bị huỷ không tính vào số đơn.
         let cancelled = Order::of(BUYER, shop.tree.a, 50_000);

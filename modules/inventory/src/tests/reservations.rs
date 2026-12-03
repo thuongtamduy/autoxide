@@ -381,6 +381,9 @@ async fn chon_kho_cung_tinh_truoc_va_chia_kho_khi_cho_phep() {
         let (status, saved) =
             call(&shop, "PUT", &format!("/sources/{store}"), "boss", Some(sources)).await;
         assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, listed) = call(&shop, "GET", &format!("/sources/{store}"), "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{listed}");
+        assert_eq!(listed["data"]["sources"].as_array().unwrap().len(), 2);
         let tenant = shop.default_tenant();
         // Hồ sơ công khai của kho B (tỉnh 79), như `organizations` phát; nhận hai lần vẫn vậy.
         raw_event!(ProfileUpdated, "organizations.public_profile_updated");
@@ -401,6 +404,10 @@ async fn chon_kho_cung_tinh_truoc_va_chia_kho_khi_cho_phep() {
         let (status, _) =
             call(&shop, "PUT", &format!("/settings/{store}"), "boss", Some(body)).await;
         assert_eq!(status, StatusCode::OK);
+        let (status, current) =
+            call(&shop, "GET", &format!("/settings/{store}"), "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{current}");
+        assert_eq!(current["data"]["prefer_nearby"], true);
         let near = request(shop.tree.store, &[("1", item, 1)]).ship_to("79");
         let held = api.reserve(&tenant, &near).await.unwrap().into_inner();
         assert_eq!(held.lines[0].warehouse_org_id, shop.tree.b);

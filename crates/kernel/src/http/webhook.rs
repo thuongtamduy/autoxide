@@ -47,6 +47,11 @@ impl Webhook {
         self
     }
 
+    /// The key under `webhooks`.
+    pub(crate) fn name(&self) -> &'static str {
+        self.name
+    }
+
     /// Writes the webhook, with body type `T` and the schemas it uses, into `openapi`.
     pub(crate) fn document<T: utoipa::ToSchema>(&self, openapi: &mut OpenApi) {
         let mut schemas = vec![(T::name().into_owned(), <T as utoipa::PartialSchema>::schema())];

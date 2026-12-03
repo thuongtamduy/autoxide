@@ -90,8 +90,18 @@ này.
 
 ## Cho người dùng: hộp thư và tuỳ chọn
 
-- `GET /me/inbox` (một trang, `unread=true` để chỉ lấy tin chưa đọc), `GET /me/inbox/unread-count`,
-  `POST /me/inbox/{id}/read`, `POST /me/inbox/read-all`.
+- `GET /me/inbox` (một trang, mới nhất trước), `GET /me/inbox/unread-count`, `POST /me/inbox/{id}/read`,
+  `POST /me/inbox/read-all`. Bộ lọc: `state` (mặc định `inbox`: chưa xong; `done`, `saved`, `all`),
+  `unread=true`, `kind`, `category`, `reason`.
+- Mỗi thông báo nói **vì sao** bạn nhận (`reason`): `security`, `activity` (việc bạn làm hay yêu cầu),
+  `assigned`, `mentioned`, `subscribed` (quảng cáo bạn đã đồng ý nhận), `role` (gửi mọi quản trị viên) hay
+  `manual` (gửi tay). Module nêu bằng `Notification::reason`; không nêu thì suy từ nhóm và người nhận.
+- `PATCH /me/inbox/{id}` với `{"done": true}` đánh dấu xong (kèm đã đọc): tin rời hộp thư chính và số chưa
+  đọc, bị xoá sau 90 ngày. `{"saved": true}` giữ tin tới khi bỏ lưu, vượt mọi hạn lưu. `{"done": false}` đưa
+  tin trở lại.
+- Bộ lọc đã lưu là saved view của kernel: `POST /api/v1/me/views` với resource
+  `notifications.list_my_notifications` và các tham số lọc.
+- Mỗi loại thông báo đi kênh nào là phần tuỳ chọn bên dưới.
 - `GET /me/preferences` liệt kê mọi loại với từng kênh bật hay tắt; `PUT /me/preferences` nhận
   `{"items": [{"target": "category:marketing", "channel": "email", "enabled": false}]}`. Đích là
   `kind:<khoá>` hay `category:<nhóm>`; cài theo loại thắng cài theo nhóm. Tắt thông báo bảo mật trả
@@ -112,7 +122,8 @@ Thông báo của nền tảng chạy nền, mỗi lượt 50 khách, tới hộ
 quá hạn, và mỗi tháng một lần khi dùng tới 80% một hạn mức.
 
 Tool MCP: `notifications.list_kinds`, `notifications.send_notification`, `notifications.list_messages`,
-`notifications.list_my_inbox`, `notifications.mark_inbox_read`, `notifications.list_my_devices`,
+`notifications.list_my_inbox`, `notifications.mark_inbox_read`, `notifications.update_inbox_item`,
+`notifications.list_my_devices`,
 `notifications.get_template_schema`,
 `notifications.preview_template`, `notifications.update_template_draft`.
 
@@ -173,6 +184,8 @@ if let Some(notifier) = &notifier {
 // Trong handler event hay job:
 let notification = Notification::new(SHIPPED.key(), Recipient::User(user_id), json!({"code": code}), event.id.to_string())
     .link(format!("/orders/{id}"));
+// Tuỳ chọn: vì sao người nhận nhận tin (mặc định suy từ nhóm và người nhận).
+// let notification = notification.reason(Reason::Assigned);
 notifier.notify(tenant_id, notification).await?;
 ```
 
@@ -189,6 +202,7 @@ check` đòi đủ). Tin quảng cáo: `Category::Marketing`, có thể thêm `.
 | `AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL` | — | trang của bạn để rút đồng ý, có `{token}` |
 | `AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR` | 20 | số tin giao dịch và quảng cáo mỗi người nhận mỗi giờ |
 
-Một job hằng ngày (`notifications.purge`) áp các hạn lưu này. Hộp thư, tuỳ chọn, thiết bị và nhật ký gửi của
+Một job hằng ngày (`notifications.purge`) áp các hạn lưu này và xoá tin đã đánh dấu xong quá 90 ngày; tin đã
+lưu được giữ. Hộp thư, tuỳ chọn, thiết bị và nhật ký gửi của
 một người nằm trong bản xuất dữ liệu cá nhân của họ; tài khoản bị xoá thì chúng bị xoá (nhật ký gửi giữ dòng nhưng
 bỏ địa chỉ và giá trị).

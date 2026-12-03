@@ -16467,14 +16467,14 @@ class NewShippingCarrierAccount(TypedDict):
     #: encrypted; never returned.
     credentials: dict[str, str]
 
+    #: `production` (default) or `sandbox`: which carrier host the keys belong to.
+    environment: NotRequired[str | None]
+
     #: Your name for the account (1 to 200 characters).
     name: str
 
     #: Organization unit owning the account; defaults to where you work when that is one unit.
     org_id: NotRequired[str | None]
-
-    #: Test account of the carrier.
-    sandbox: NotRequired[bool]
 
     #: Settings that are not secret (pickup warehouse at the carrier…).
     settings: NotRequired[Any]
@@ -16787,6 +16787,12 @@ class NotificationInboxItem(TypedDict):
 
     created_at: str
 
+    #: `true`: you marked it done; it left the main inbox and is deleted 90 days later unless saved.
+    done: bool
+
+    #: When you marked it done.
+    done_at: NotRequired[str | None]
+
     id: str
 
     kind: str
@@ -16796,7 +16802,25 @@ class NotificationInboxItem(TypedDict):
     #: When you read it; `null`: unread.
     read_at: NotRequired[str | None]
 
+    #: Why you received it: `security`, `activity` (something you did or asked for), `assigned`, `mentioned`,
+    #: `subscribed`, `role` (because of your role) or `manual` (sent by hand).
+    reason: str
+
+    #: `true`: you saved it; it is kept until you unsave it.
+    saved: bool
+
     title: str
+
+
+class NotificationInboxItemUpdate(TypedDict):
+    """New state of one of your notifications (send at least one field)."""
+
+    #: `true`: done (also marks it read; it leaves the main inbox and is deleted 90 days later unless
+    #: saved). `false`: back to the main inbox.
+    done: NotRequired[bool | None]
+
+    #: `true`: keep it until you unsave it. `false`: unsave.
+    saved: NotRequired[bool | None]
 
 
 class NotificationKindInfo(TypedDict):
@@ -16870,6 +16894,9 @@ class NotificationMessage(TypedDict):
     not_before: NotRequired[str | None]
 
     provider_reference: NotRequired[str | None]
+
+    #: Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`).
+    reason: str
 
     sent_at: NotRequired[str | None]
 
@@ -25492,13 +25519,14 @@ class ShippingCarrierAccount(TypedDict):
 
     credential_fields: list[str]
 
+    #: `production` or `sandbox`.
+    environment: str
+
     id: str
 
     name: str
 
     org_id: str
-
-    sandbox: bool
 
     settings: Any
 
@@ -25517,9 +25545,10 @@ class ShippingCarrierAccountChanges(TypedDict):
 
     credentials: NotRequired[dict[str, str] | None]
 
-    name: NotRequired[str | None]
+    #: `production` or `sandbox`.
+    environment: NotRequired[str | None]
 
-    sandbox: NotRequired[bool | None]
+    name: NotRequired[str | None]
 
     settings: NotRequired[Any]
 
@@ -27934,7 +27963,7 @@ class TaxProfile(TypedDict):
 
     annual_revenue: NotRequired[Money | None]
 
-    #: `goods`, `services`, `production_transport`, `other`.
+    #: `goods`, `services`, `production_transport`, `other`, `digital_content`.
     business_lines: list[str]
 
     jurisdiction: str
@@ -27960,7 +27989,7 @@ class TaxProfileRequest(TypedDict):
 
     annual_revenue: NotRequired[Money | None]
 
-    #: `goods`, `services`, `production_transport`, `other`.
+    #: `goods`, `services`, `production_transport`, `other`, `digital_content`.
     business_lines: NotRequired[list[str]]
 
     jurisdiction: str
@@ -27983,7 +28012,7 @@ class TaxProfileResponse(TypedDict):
 
     annual_revenue: NotRequired[Money | None]
 
-    #: `goods`, `services`, `production_transport`, `other`.
+    #: `goods`, `services`, `production_transport`, `other`, `digital_content`.
     business_lines: list[str]
 
     jurisdiction: str
@@ -28125,7 +28154,7 @@ class TaxWithholdingInput(TypedDict):
 
     amount: Money
 
-    #: `goods`, `services`, `production_transport` or `other`.
+    #: `goods`, `services`, `production_transport`, `other` or `digital_content`.
     business_line: str
 
     jurisdiction: str

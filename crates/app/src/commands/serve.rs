@@ -32,6 +32,10 @@ pub fn run() -> ExitCode {
                 "this AUTOXIDE_ variable is not a setting and is ignored (run `autoxide config` for the list)"
             );
         }
+        // Biến đặt bằng tên cũ (`Setting::renamed_from`, docs/COMPATIBILITY.md): vẫn chạy, nhắc đổi tên.
+        for (old, new, warning) in settings::rename_warnings(&settings.values) {
+            tracing::warn!(variable = old, renamed_to = new, "{warning}");
+        }
         serve(settings, http::shutdown_signal()).await
     };
     match run_with_observability(&config, task) {

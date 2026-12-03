@@ -5,6 +5,7 @@ mod addresses;
 mod cod;
 mod dates;
 mod facts;
+mod migrations;
 pub(crate) mod rates;
 mod shipments;
 

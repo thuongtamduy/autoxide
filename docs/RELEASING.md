@@ -288,6 +288,11 @@ Khi ra `1.0.0`, chủ dự án thêm check **"Rust API compatibility (cargo-semv
 Workflow `Release` đăng gói sau job `publish` (trang Release đã có), chỉ khi chạy trên tag `vX.Y.Z` — tức chỉ khi phát
 hành thật. Ba job độc lập, chạy song song:
 
+**Công tắc `PUBLISH_PACKAGES`**: lần đăng gói đầu tiên là bản 1.0, nên cả ba job chỉ chạy khi biến repository
+`PUBLISH_PACKAGES` bằng `true`. Mặc định **tắt** (chưa đặt): ba job bị bỏ qua (skipped, không đỏ), các bản 0.x và rc
+phát hành bình thường nhưng không đăng gói. Bật trước khi đẩy tag 1.0: Settings → Secrets and variables → Actions →
+Variables → New repository variable `PUBLISH_PACKAGES` = `true`. Sau đó mọi tag `v*` đều đăng.
+
 | Job         | Gói                                                 | GitHub environment | Cách đăng nhập                                                    |
 | ----------- | --------------------------------------------------- | ------------------ | ----------------------------------------------------------------- |
 | `npm`       | `@autoxide/sdk` (đúng tarball đính kèm Release)     | `npm`              | Trusted Publishing; dự phòng secret `NPM_TOKEN`                   |
