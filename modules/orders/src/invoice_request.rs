@@ -31,6 +31,18 @@ impl InvoiceRequest {
         problems: &mut Vec<FieldError>,
     ) -> Option<InvoiceRequest> {
         let raw = raw?;
+        // Đúng như schema OpenAPI (`OrdersInvoiceRequest`): không nhận trường lạ.
+        if let Some(unknown) = raw.as_object().and_then(|fields| {
+            fields.keys().find(|key| {
+                !["tax_code", "name", "address", "email", "kind"].contains(&key.as_str())
+            })
+        }) {
+            problems.push(FieldError::new(
+                format!("invoice_request.{unknown}"),
+                "unknown",
+                "is not a field of `invoice_request`",
+            ));
+        }
         match serde_json::from_value::<InvoiceRequest>(raw.clone()) {
             Ok(request) => {
                 request.check("invoice_request.", problems);
@@ -61,6 +73,24 @@ impl InvoiceRequest {
     /// Kiểm thông tin xuất hoá đơn; lỗi vào `problems`, tên trường có tiền tố `prefix` (vd `invoice_request.`).
     pub(crate) fn check(&self, prefix: &str, problems: &mut Vec<FieldError>) {
         let field = |name: &str| format!("{prefix}{name}");
+        // Cùng giới hạn với người mua của `invoices` (`buyer.rs`) và schema: đơn nhận gì thì hoá đơn lập được nấy.
+        if self.name.as_ref().is_some_and(|name| !(1..=200).contains(&name.chars().count())) {
+            problems.push(FieldError::new(
+                field("name"),
+                "length",
+                "must be 1 to 200 characters long",
+            ));
+        }
+        if self.address.as_ref().is_some_and(|text| !(1..=400).contains(&text.chars().count())) {
+            problems.push(FieldError::new(
+                field("address"),
+                "length",
+                "must be 1 to 400 characters long",
+            ));
+        }
+        if let Some(email) = &self.email {
+            autoxide_kernel::email::checked(email, &field("email"), problems);
+        }
         if let Some(code) = self.tax_code.as_deref() {
             // Cùng hàm kiểm với `invoices`: mã `orders` nhận thì hoá đơn lập được.
             if !valid_tax_code(code) {
@@ -178,6 +208,17 @@ mod tests {
             ["invoice_request.kind"]
         );
         assert_eq!(problems(&request(Some("12"), None)), ["invoice_request.tax_code"]);
+        let mut bad = request(Some("0101234567"), None);
+        bad.email = Some("x".to_owned());
+        bad.name = Some("n".repeat(201));
+        assert_eq!(problems(&bad), ["invoice_request.name", "invoice_request.email"]);
+        let mut found = Vec::new();
+        let raw = serde_json::json!({"tax_code": "0101234567", "name": "A", "vat": "x"});
+        assert!(InvoiceRequest::parse(Some(&raw), &mut found).is_some());
+        assert_eq!(
+            found.iter().map(|problem| problem.field.clone()).collect::<Vec<_>>(),
+            ["invoice_request.vat"]
+        );
         // Cùng cách kiểm với `invoices`: dấu gạch chỉ ở dạng `10-3`, nên mã đơn nhận thì hoá đơn lập được.
         assert_eq!(
             problems(&request(Some("010-123-4567"), Some("enterprise"))),

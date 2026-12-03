@@ -223,14 +223,11 @@ impl OrdersService {
         let mut price_input = self.price_input(tenant, &row, owner, &lines).await?;
         price_input.payment_method = Some(input.payment_method.clone());
         // Thông tin xuất hoá đơn đưa lúc đặt quyết loại người mua tính thuế (giỏ phải xem với cùng `?buyer_kind=`).
-        // Kiểm nó TRƯỚC khi so báo giá: thông tin sai làm loại người mua khác đi, báo giá lệch — người gọi phải thấy lỗi
-        // của trường, không phải `orders.quote_changed`.
-        let mut early = Vec::new();
-        let invoice_request = InvoiceRequest::parse(input.invoice_request.as_ref(), &mut early);
-        if !early.is_empty() {
-            check_contact(&input.contact, &mut early);
-            return Err(Error::validation(early));
-        }
+        // Sai thì loại người mua khác đi, báo giá lệch: không so báo giá, báo lỗi của trường cùng mọi lỗi khác một lần —
+        // không phải `orders.quote_changed`.
+        let mut problems = Vec::new();
+        let invoice_request = InvoiceRequest::parse(input.invoice_request.as_ref(), &mut problems);
+        let request_valid = problems.is_empty();
         let asked =
             invoice_request.as_ref().map_or(BuyerKind::Consumer, InvoiceRequest::buyer_kind);
         price_input.buyer_kind =
@@ -238,20 +235,21 @@ impl OrdersService {
         let quote =
             pricing::quote(&self.sources, tenant, &price_input, self.config.quote_ttl_minutes)
                 .await?;
-        let Some((expires, expected)) = pricing::parse_token(&input.quote_token) else {
-            return Err(errors::quote_changed());
-        };
-        if expires < crate::service::now() {
-            return Err(errors::quote_expired());
+        if request_valid {
+            let Some((expires, expected)) = pricing::parse_token(&input.quote_token) else {
+                return Err(errors::quote_changed());
+            };
+            if expires < crate::service::now() {
+                return Err(errors::quote_expired());
+            }
+            // Dòng hết hàng / ngừng bán báo trước (rõ hơn "giá đổi").
+            if let Some(error) = quote.lines.iter().find_map(pricing::line_error) {
+                return Err(error);
+            }
+            if quote.fingerprint() != expected {
+                return Err(errors::quote_changed());
+            }
         }
-        // Dòng hết hàng / ngừng bán báo trước (rõ hơn "giá đổi").
-        if let Some(error) = quote.lines.iter().find_map(pricing::line_error) {
-            return Err(error);
-        }
-        if quote.fingerprint() != expected {
-            return Err(errors::quote_changed());
-        }
-        let mut problems = Vec::new();
         check_contact(&input.contact, &mut problems);
         if quote.has_preorder() && !input.accept_preorder_terms {
             problems.push(FieldError::new(
