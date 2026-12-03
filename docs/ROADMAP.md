@@ -167,11 +167,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 - [x] Ma trận test nâng cấp trong CI: từ bản trước và từ bản cũ nhất còn hỗ trợ, nhiều khách có database riêng, bản cũ và
       bản mới chạy song song sau migration mở rộng, lùi về bản trước — xong qua #689 (`cargo xtask upgrade-test --from
       previous|oldest`, job `upgrade` của `ci.yml`)
-- [ ] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
+- [x] Ghi chú nâng cấp hạng nhất: mục changelog "cần làm khi nâng cấp", báo cáo semver nêu đúng item và cách sửa, hướng dẫn
       chuyển cho người viết module mỗi bản, `Setting::renamed_from` (tên cũ vẫn đọc được, có cảnh báo) như
       `docs/COMPATIBILITY.md` đã hứa
   - [x] Mục changelog `upgrade` ("Upgrade notes", in đầu tiên) và `Setting::renamed_from`
-  - [ ] Báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module mỗi bản
+  - [x] Báo cáo semver nêu đúng item và cách sửa; hướng dẫn chuyển cho người viết module mỗi bản — dadbae46
 
 ### G4 — Chuẩn AI agent
 
@@ -269,7 +269,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
       đạt thì gate chặn endpoint / tool mới không có test
 - [ ] Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
-- [ ] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
+- [x] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
       — `load.yml`, `scripts/load-compare.py`, benchmark `divan` đã có; số gốc đã đặt (02–03/12/2026)
 - [ ] Chỉ số đo mỗi bản phát hành, ngưỡng cho 1.0: tải về tới request đầu tiên dưới 5 phút; người mới xong module đầu
@@ -370,7 +370,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
   - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
         bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
-  - [ ] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt,
+  - [x] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt, — #593
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`
   - [x] UT-9: tài liệu rate limit khớp hành vi (120/phút/key, thông báo nói key, key đã thu hồi ra 401); bỏ ID quyết định
@@ -393,8 +393,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 
 ### G15 — Việc theo sau v0.20.0 (đánh giá ngày 27/11/2026)
 
-- [ ] Hoá đơn: chế độ giá (gồm / chưa thuế) theo từng dòng, dòng phí giao thuế cố định; `update_draft` khi khoá chỉ so
-      `status`, không so `updated_at` → hai PATCH đồng thời ghi đè dòng của nhau (cần so `updated_at` hay `version`)
+- [x] Hoá đơn: chế độ giá (gồm / chưa thuế) theo từng dòng, dòng phí giao thuế cố định; `update_draft` khi khoá chỉ so
+      `status`, không so `updated_at` → hai PATCH đồng thời ghi đè dòng của nhau (cần so `updated_at` hay `version`) — xong ở #690 (khoá lạc quan, 412 theo quy ước ETag chung) và 21dc2195 + 0d312d57 (chế độ giá, thuế cố định; kiểm độc lập #733)
 - [x] `ledger`: `bookings` và `plans` gọi `Ledger::keep_late_payment` — đã có từ #690 / #698 (`bookings/src/jobs.rs`, `plans/src/billing.rs`), test hai database; chưa có test đầu-cuối với `ledger` thật (dùng `FakeLedger`)
 - [x] `ledger` sandbox (theo sau #594): lệnh giả lập thua khi gọi đồng thời vẫn trả 200 → đổi thành 409 và siết test; đọc
       kết quả cuối qua `write()`; `outcome: failed` kèm `amount` bị bỏ qua lặng lẽ (phải báo lỗi); webhook gửi từ sandbox
@@ -774,7 +774,7 @@ Menu của website (thanh danh mục, bảng xổ lớn, chân trang) là module
 của mọi module qua sổ đối tượng. Không nhầm với sổ điều hướng (P1 của bước 51), là menu của trang quản trị. Phần
 chính làm trước bước 33 theo lệnh của chủ dự án; phần theo khách, theo website làm cùng bước 33, 34.
 
-- [ ] Gỡ menu cũ của `content` khi qua 2027-05-14: bốn endpoint, trait `LegacyMenus`, bảng `content_menus` và
+- [x] Gỡ menu cũ của `content` khi qua 2027-05-14: bốn endpoint, trait `LegacyMenus`, bảng `content_menus` và
       `content_menu_items` (migration mới), mục menu trong `docs/CONTENT.md`
 
 ## 54. Phân quyền chuẩn hàng đầu (chủ dự án giao ngày 13/11/2026) — làm trước 1.0
