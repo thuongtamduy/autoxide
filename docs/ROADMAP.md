@@ -302,8 +302,8 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
       Hôm nay không đường nào chạy quá `Modules`, nhưng việc chạy muộn (vd dựng lại storefront của `catalog`) sẽ lưu
       thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
-- [ ] Trước 1.0 (chủ dự án chốt 03/12: làm lại cơ chế, không sửa lời hứa): làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
-      alias cũ vì trước 1.0 chưa cần
+- [x] Trước 1.0 (chủ dự án chốt 03/12: làm lại cơ chế, không sửa lời hứa): làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
+      alias cũ vì trước 1.0 chưa cần — xong: `Setting::renamed_from`, cảnh báo ở `serve` / `config` / `doctor`, `.env.example` (3a2c1c61)
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
       (`shipping` dùng IANA, `support` / `conversations` dùng `utc_offset_minutes`, `bookings` dùng
       `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment`
@@ -449,9 +449,10 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] Webhook trùng tên giữa HAI module khác nhau, hay `Routes::webhook` gọi hai lần cùng tên trong một module, vẫn đè
       nhau không báo khi gộp tài liệu (`crates/kernel/src/http/mod.rs` `webhooks.paths.extend`, `http/webhook.rs`
       `insert`) — kiểm độc lập G7 nêu; trong một module giữa `routes` và `endpoints` đã chặn lúc khởi động
-- [ ] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc
-- [ ] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
-      đọc thì có thể trễ; nên đọc bằng `read_latest()` khi gọi sau ghi (có từ trước; kiểm độc lập `read_latest`)
+- [x] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc (eb09551b)
+  - [ ] `files` `uploads.find` / `uploads.expired` còn `begin_write` + rollback: API upload của kernel đòi `Executor` — cho nhận handle đọc
+- [x] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
+      đọc thì có thể trễ; nên đọc bằng `read_latest()` khi gọi sau ghi (có từ trước; kiểm độc lập `read_latest`) — `detail_latest()` sau ghi (eb09551b)
 - [ ] `read_latest()` trên Postgres có bản sao đọc: mỗi câu `BEGIN` + `SET TRANSACTION READ ONLY` + câu + `COMMIT`
       (4 lượt khứ hồi); gộp thành một `BEGIN READ ONLY` nếu SeaORM/sqlx cho. Lỗ có từ trước, chung với `read()`: SQL
       viết tay không cần `:tenant` (`GlobalLatest`/`AllTenantsLatest`, `GlobalRead`) đổi được cấu hình phiên
