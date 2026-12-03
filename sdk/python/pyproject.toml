@@ -1,5 +1,6 @@
 # The Python SDK of Autoxide: generated types (`schema.py`, `operations.py`) and a hand-written client
-# (`client.py`), standard library only. Built with `uv build` or `python -m build`; not published to PyPI yet.
+# (`client.py`), standard library only. Built with `uv build` or `python -m build`; published to PyPI by
+# .github/workflows/release.yml.
 [build-system]
 requires = ["uv_build>=0.13.12,<0.14"]
 build-backend = "uv_build"
@@ -31,6 +32,7 @@ Homepage = "https://github.com/thuongtamduy/autoxide"
 Documentation = "https://github.com/thuongtamduy/autoxide/tree/main/sdk/python"
 Source = "https://github.com/thuongtamduy/autoxide/tree/main/sdk/python"
 Changelog = "https://github.com/thuongtamduy/autoxide/blob/main/CHANGELOG.md"
+Issues = "https://github.com/thuongtamduy/autoxide/issues"
 
 [tool.mypy]
 strict = true
