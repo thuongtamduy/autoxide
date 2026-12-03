@@ -494,6 +494,8 @@ impl InventoryService {
         let supplier = transaction
             .find::<supplier::Model>()
             .filter(supplier::Model::ID.eq(input.supplier_id))
+            // Khoá chia sẻ: đổi tiền tệ nhà cung cấp phải chờ chứng từ này (P17).
+            .for_share()
             .one()
             .await?
             .ok_or_else(|| supplier_not_found(input.supplier_id))?;
@@ -594,6 +596,8 @@ impl InventoryService {
         let supplier = transaction
             .find::<supplier::Model>()
             .filter(supplier::Model::ID.eq(row.supplier_id))
+            // Khoá chia sẻ: đổi tiền tệ nhà cung cấp phải chờ chứng từ này (P17).
+            .for_share()
             .one()
             .await?
             .ok_or_else(|| supplier_not_found(row.supplier_id))?;

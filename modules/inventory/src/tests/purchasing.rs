@@ -256,6 +256,22 @@ async fn chung_tu_khac_tien_cua_nha_cung_cap_bi_tu_choi() {
         .await;
         assert_eq!(status, StatusCode::OK, "{changed}");
         assert_eq!(changed["data"]["currency"], "USD", "{changed}");
+        // Chỉ có một phiếu nhập trực tiếp (không đơn mua) cũng khoá tiền tệ.
+        let direct = supplier(&shop, "S-RCV").await;
+        let receipt = json!({"org_id": a, "supplier_id": direct, "reference": "GRN-RCV",
+            "lines": [{"variant_id": tea, "quantity": 1, "unit_cost": vnd(10_000)}]});
+        let (status, made) = call(&shop, "POST", "/receipts", "boss", Some(receipt)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let (status, problem) = call(
+            &shop,
+            "PATCH",
+            &format!("/suppliers/{direct}"),
+            "boss",
+            Some(json!({"currency": "USD"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["code"], "inventory.supplier_currency_locked");
         assert_consistent(&shop).await;
     })
     .await
