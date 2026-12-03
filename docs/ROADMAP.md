@@ -360,9 +360,20 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         109 Đ7.3, NĐ 117 Đ5.2 — gói `vn` bản 7: `other` / `digital_content` 01/7/2025–30/6/2026 khấu trừ mức cao nhất
         5 + 2% (trước ra 0) (a52acb92)
   - [ ] Giảm GTGT 2% (NQ 204/2025) hết 31/12/2026: tra lại trước 01/01/2027, gia hạn thì nhập gói mới
-  - [ ] `modules/catalog/data/vn/restrictions.json` còn dẫn Luật Đầu tư 61/2020 và NĐ cũ; câu chú thích `compliance`
-        rules `vn` bản 3 còn dẫn NĐ 52/2013 (hết hiệu lực 01/7/2026); rà `excise.beer`; đọc lại bản gốc NĐ 252/2026,
-        NĐ 68/2026, NQ 204/2025
+  - [x] Căn cứ cũ (do AI rà 03/12, bản Công báo, kiểm độc lập; 17e2edbf): `restrictions.json` bản 2026-12-03 theo Luật
+        Đầu tư 143/2025 Đ6 (thêm cổ vật, bảo vật, thuốc lá điện tử, N2O từ 01/01/2027), rượu / thuốc lá theo NQ 66.18 và
+        Luật 24/2026; `compliance` rules `vn` bản 4 dẫn NĐ 248/2026, nộp hồ sơ qua Cổng DVC; gói thuế `vn` bản 8:
+        TTĐB bia 65→90% theo năm 2026–2031 (Luật 66/2025)
+  - [ ] Trước 01/3/2027: tra NQ 66.18 có kéo dài không (thuốc lá đòi lại giấy phép từ 01/3/2027; rượu sau mốc này suy từ
+        điều khoản chuyển tiếp)
+  - [ ] Luật sửa Luật PCTH thuốc lá (cấm bán trên nền tảng từ 01/7/2027) lên Công báo: nhập gói mới có số hiệu, ngoại
+        lệ hợp đồng điện tử B2B (gói hiện chọn mức chặt theo báo chí)
+  - [ ] Quy tắc `compliance` `vn` bản 5: thêm NĐ 248 Đ8 (chính sách giá, sàn báo trước 20 ngày khi đổi phí), Đ12
+        (livestream), Đ15–16 (dịch vụ), Đ22.3 (báo cáo gỡ bỏ 48 giờ), `owner.representative` cho checklist sales
+  - [ ] `load_restrictions` kiểm độ dài căn cứ (cột 300 ký tự) lúc nạp, trả lỗi rõ thay vì `internal_error` (Postgres)
+  - [ ] Gói thuế: giai đoạn 01/7–31/12/2025 thiếu dòng TTĐB bia (lỗi có từ trước)
+  - [ ] Đọc bản gốc còn thiếu: NQ 173/2024, NQ 15/2026, NQ 204/2025, NĐ 98/2020 (điều khoản xử phạt), Luật 44/2024 sửa
+        Luật Dược
   - [ ] (Sau 1.0, cùng LG-8) Nhóm cho thuê tài sản / đại lý bảo hiểm, xổ số, đa cấp, cá nhân không cư trú; ngành không
         xác định phải khấu trừ mức cao nhất (engine đang khấu trừ 0); `parse_pack` kiểm chồng ngày withholding / rules
 - [ ] LG-5 code (**sau 1.0**): cấu hình theo khách "dịch vụ hướng tới trẻ em", tự khai tuổi khi đăng ký, sổ đồng ý ghi

@@ -222,3 +222,44 @@ async fn llms_txt(State(LlmsText(text)): State<LlmsText>) -> impl IntoResponse {
         text,
     )
 }
+
+/// The kernel's two resources: `/llms.txt` and the OpenAPI document, readable by anyone logged in (the same
+/// content as the two public pages). The content is filled into the cell after building finishes.
+pub(super) fn kernel_resources(
+    openapi: &std::sync::Arc<std::sync::OnceLock<String>>,
+    llms: &std::sync::Arc<std::sync::OnceLock<String>>,
+) -> Vec<crate::mcp::McpResource> {
+    let read = |slot: &std::sync::Arc<std::sync::OnceLock<String>>| {
+        let slot = slot.clone();
+        move |_: crate::tenancy::TenantContext, _: crate::access::Principal| {
+            let text = slot.get().cloned();
+            async move {
+                text.ok_or_else(|| crate::error::Error::internal("the document is not built yet"))
+            }
+        }
+    };
+    vec![
+        crate::mcp::McpResource::new(
+            "llms.txt",
+            "llms.txt",
+            "Overview of this server for agents: where the REST and MCP contracts are, how to \
+             authenticate, the conventions, the installed modules, prompts and resources. The \
+             same text as `/llms.txt`.",
+            "text/markdown",
+            read(llms),
+        )
+        .for_any_signed_in()
+        .qualify(crate::builtin::NAME),
+        crate::mcp::McpResource::new(
+            "openapi.json",
+            "OpenAPI document",
+            "The full REST contract (OpenAPI 3.1): every endpoint, its parameters, responses, \
+             error codes and the permission it needs. The same document as \
+             `/api/v1/openapi.json`.",
+            "application/json",
+            read(openapi),
+        )
+        .for_any_signed_in()
+        .qualify(crate::builtin::NAME),
+    ]
+}
