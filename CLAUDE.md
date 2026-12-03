@@ -63,8 +63,9 @@ dung, thuế, thanh toán, sở hữu trí tuệ.
 - Tính năng tuân thủ ghi căn cứ (văn bản, điều, ngày hiệu lực) trong `docs/DECISIONS.md`.
 - Quy định hay đổi (biểu thuế, hồ sơ, thời hạn) là dữ liệu có ngày hiệu lực, không viết cứng.
 - Core không bao giờ tự giữ tiền của người mua: tiền đi qua đối tác có giấy phép.
-- Nguồn chưa thống nhất thì ghi "cần đối chiếu văn bản gốc / người có chuyên môn pháp lý", không chặn việc. Không làm tính
-  năng giúp né luật.
+- Không chờ người có chuyên môn pháp lý (chủ dự án): agent tự quyết, ghi nhãn "do AI rà <ngày>" kèm nguồn đã đọc. Phải tra
+  bản mới nhất, ưu tiên văn bản gốc (Công báo, vbpl.vn, chinhphu.vn), xem văn bản sửa đổi / thay thế; nguồn vênh nhau thì
+  chọn theo văn bản gốc có hiệu lực mới nhất và ghi lý do. Không làm tính năng giúp né luật.
 
 ## Agent tự quyết
 
