@@ -391,7 +391,7 @@ impl Shares {
         // Quyền tạm (role đang kích hoạt, membership có điều kiện IP / giờ) không tự kéo dài bằng chia sẻ cho chính
         // mình, role mình giữ hay nút của mình: hạn chia sẻ không vượt hạn kích hoạt; có điều kiện thì không chia.
         let mut expires_at = input.expires_at;
-        if principal.share_subjects().contains(&subject) {
+        if principal.is_own_subject(&subject) {
             match principal.self_share() {
                 crate::access::SelfShare::Free => {}
                 crate::access::SelfShare::Until(until) => {

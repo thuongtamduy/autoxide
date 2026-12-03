@@ -333,7 +333,19 @@ pub(super) async fn principal_from_rows(
     // quyền không — để chia sẻ bản ghi cho chính mình không kéo dài quyền tạm (`Principal::with_temporary_access`).
     let mut temporary_until: Option<autoxide_kernel::time::Timestamp> = None;
     let mut conditional = false;
+    // Mọi role và nút của các membership, có hiệu lực lúc này hay không: chia sẻ cho chúng rồi cũng tới chính mình.
+    let mut own_roles: Vec<Uuid> = Vec::new();
+    let mut own_units: Vec<Uuid> = Vec::new();
     for row in rows {
+        if let Some(role) = row.role
+            && !own_roles.contains(&role)
+        {
+            own_roles.push(role);
+        }
+        let own_unit = row.org.unwrap_or_else(|| root_of(tenant.id()).as_uuid());
+        if !own_units.contains(&own_unit) {
+            own_units.push(own_unit);
+        }
         let Some(all_permissions) = row.all_permissions else {
             continue;
         };
@@ -411,7 +423,7 @@ pub(super) async fn principal_from_rows(
         .in_tenant(tenant.id())
         .without(denied, catalog)
         .with_roles(roles)
-        .with_temporary_access(temporary_until, conditional))
+        .with_temporary_access(temporary_until, conditional, own_roles, own_units))
 }
 
 /// Role trong `ids` (của khách `tenant`) bắt buộc MFA mà người dùng `user_id` của khách đó

@@ -62,6 +62,9 @@ pub(crate) struct SupportGrantRow {
     pub withhold_notice: bool,
     /// Lượt quét đã ghi event hết hạn cho lần cấp này.
     pub expiry_recorded: bool,
+    /// Bộ permission của role lúc cấp / duyệt (JSON, `["*"]`: mọi permission): sửa role sau đó không mở rộng lần cấp.
+    /// `None`: lần cấp trước khi có cột — theo role hiện tại.
+    pub permissions: Option<String>,
 }
 
 pub(crate) type SupportGrant = SupportGrantRow;
@@ -204,8 +207,15 @@ impl SupportService {
                 "is not a staff account of the platform",
             ));
         }
-        if crate::role::role_grants(&platform, &[input.role_id]).await?.is_empty() {
-            problems.push(FieldError::new("role_id", "not_found", "no such role in this tenant"));
+        let approved =
+            requests::check_role(&platform, principal, input.role_id, &mut problems).await?;
+        // Không tự cấp cho mình: người cấp và người được vào là hai người.
+        if input.staff_user_id == principal.user_id() {
+            problems.push(FieldError::new(
+                "staff_user_id",
+                "self",
+                "must be another staff account than yours",
+            ));
         }
         let target_id = TenantId::from_uuid(input.tenant_id);
         if target_id == platform.id() {
@@ -262,6 +272,7 @@ impl SupportService {
             request_id: None,
             withhold_notice: input.withhold_notice,
             expiry_recorded: false,
+            permissions: Some(serde_json::to_string(&approved).map_err(Error::internal)?),
         };
         let transaction = platform.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
@@ -513,6 +524,30 @@ impl SupportService {
             .in_tenant(platform.id())
             .operating(target.id())
             .without(rules.denies.iter().cloned(), &self.catalog);
+        // Chỉ những gì đã cấp / duyệt; lần cấp sinh từ yêu cầu của chính nhân sự còn giao với quyền họ đang có ở khách
+        // nền tảng (bị hạ quyền sau khi xin thì mất phần đó).
+        let approved: Option<Vec<String>> =
+            grant.permissions.as_deref().and_then(|text| serde_json::from_str(text).ok());
+        let everything = approved
+            .as_ref()
+            .is_none_or(|names| names.iter().any(|name| name == requests::ALL_PERMISSIONS));
+        let entered =
+            if everything && (grant.request_id.is_none() || principal.has_all_permissions()) {
+                entered
+            } else {
+                let names: Vec<&str> = self
+                    .catalog
+                    .iter()
+                    .map(autoxide_kernel::access::Permission::name)
+                    .filter(|name| {
+                        (grant.request_id.is_none() || principal.allows(name))
+                            && approved.as_ref().is_none_or(|approved| {
+                                everything || approved.iter().any(|kept| kept == name)
+                            })
+                    })
+                    .collect();
+                entered.only(names)
+            };
         // Lần cấp `read`: chỉ permission xem; lệnh ghi bị từ chối với lý do `read_only`.
         let entered = if grant.scope == WRITE { entered } else { entered.read_only(&self.catalog) };
         // Lần cấp giữ kín: nhật ký request của khách không ghi.

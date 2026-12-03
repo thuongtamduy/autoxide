@@ -45,7 +45,8 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::string_len_null("reject_reason", 500))
                 .column(schema::uuid_null("grant_id"))
                 .column(schema::timestamp_with_time_zone("expires_at"))
-                .column(schema::timestamp_with_time_zone("created_at")),
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::text("permissions")),
         );
         plan.create_index(
             Index::new("auth_support_requests_target_idx")
@@ -72,7 +73,15 @@ impl autoxide_kernel::migration::Migration for Migration {
         );
         plan.alter_table(
             Alter::table("auth_support_grant")
-                .add_column(schema::boolean("expiry_recorded").default(false)),
+                // Dòng cũ coi như đã ghi: lượt quét đầu không bắn event hết hạn cho mọi lần cấp cũ.
+                .add_column(schema::boolean("expiry_recorded").default(true)),
+        );
+        plan.alter_table(
+            Alter::table("auth_support_grant").add_column(schema::text_null("permissions")),
+        );
+        plan.create_index(
+            Index::new("auth_support_grant_expiry_idx")
+                .on("auth_support_grant", ["expiry_recorded", "expires_at"]),
         );
         // Nhận lại event duyệt không tạo lần cấp thứ hai.
         plan.create_index(
@@ -83,6 +92,8 @@ impl autoxide_kernel::migration::Migration for Migration {
 
     fn down(&self, plan: &mut Plan) {
         plan.drop_index("auth_support_grant_request_unique", "auth_support_grant");
+        plan.drop_index("auth_support_grant_expiry_idx", "auth_support_grant");
+        plan.alter_table(Alter::table("auth_support_grant").drop_column("permissions"));
         plan.alter_table(Alter::table("auth_support_grant").drop_column("expiry_recorded"));
         plan.alter_table(Alter::table("auth_support_grant").drop_column("withhold_notice"));
         plan.alter_table(Alter::table("auth_support_grant").drop_column("request_id"));

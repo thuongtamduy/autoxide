@@ -70,6 +70,8 @@ pub(crate) struct SupportRequestRow {
     /// Hết hạn chờ duyệt.
     pub expires_at: Timestamp,
     pub created_at: Timestamp,
+    /// Bộ permission của role lúc xin (JSON, `["*"]`: mọi permission): khách duyệt đúng bộ này.
+    pub permissions: String,
 }
 
 /// Yêu cầu vào mới.
@@ -121,30 +123,7 @@ impl SupportService {
                     .with_param("max", 64),
             );
         }
-        let granted = crate::role::role_grants(&platform, &[input.role_id]).await?;
-        match granted.get(&input.role_id) {
-            None => problems.push(FieldError::new(
-                "role_id",
-                "not_found",
-                "no such role in this tenant",
-            )),
-            // Không xin quyền mình không có: role xin phải nằm trong quyền của người xin ở khách nền tảng (phân quyền
-            // trong nền tảng vẫn giữ — nhân sự cấp thấp không xin vào khách bằng role `admin`).
-            Some((all, rules)) => {
-                let covered = if *all {
-                    principal.has_all_permissions()
-                } else {
-                    rules.grants.iter().all(|(permission, _)| principal.allows(permission))
-                };
-                if !covered {
-                    problems.push(FieldError::new(
-                        "role_id",
-                        "exceeds_own",
-                        "is a role with permissions you do not have yourself",
-                    ));
-                }
-            }
-        }
+        let approved = check_role(&platform, principal, input.role_id, &mut problems).await?;
         let target_id = TenantId::from_uuid(input.tenant_id);
         if target_id == platform.id() {
             problems.push(FieldError::new(
@@ -186,6 +165,7 @@ impl SupportService {
             grant_id: None,
             expires_at: now + Duration::from_hours(PENDING_HOURS),
             created_at: now,
+            permissions: serde_json::to_string(&approved).map_err(Error::internal)?,
         };
         let transaction = platform.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
@@ -209,7 +189,9 @@ impl SupportService {
         let staff = names.get(&row.staff_user_id).cloned().unwrap_or_default();
         let role = self.role_name(&platform, row.role_id).await?;
         let summary = format!(
-            "Platform staff {staff} asks to enter this workspace with role `{role}` ({scope}, {hours} h){ticket}: {reason}",
+            "Platform staff {staff} asks to enter this workspace with role `{role}` ({scope}, {hours} h){ticket}. \
+             Permissions: {permissions}. Reason given: {reason}",
+            permissions = permission_list(&row.permissions),
             scope = if row.scope == READ { "read only" } else { "read and write" },
             hours = row.hours,
             ticket = row
@@ -449,6 +431,7 @@ impl SupportService {
             request_id: Some(row.id),
             withhold_notice: false,
             expiry_recorded: false,
+            permissions: Some(row.permissions.clone()),
         };
         transaction.insert(grant.clone()).exec().await?;
         transaction
@@ -585,6 +568,39 @@ impl SupportService {
 /// Số lần cấp tối đa mỗi lượt quét; còn thì lượt sau.
 const SWEEP_LIMIT: u64 = 500;
 
+/// Role `role_id` của khách nền tảng có và nằm trong quyền của `principal` (người xin / người cấp): không trao quyền
+/// mình không có — nhân sự cấp thấp không xin hay cấp vào khách bằng role `admin`. Trả bộ permission của role (`*`:
+/// mọi permission) để chốt vào lần cấp.
+pub(super) async fn check_role(
+    platform: &TenantContext,
+    principal: &Principal,
+    role_id: Uuid,
+    problems: &mut Vec<FieldError>,
+) -> Result<Vec<String>, Error> {
+    let granted = crate::role::role_grants(platform, &[role_id]).await?;
+    let Some((all, rules)) = granted.get(&role_id) else {
+        problems.push(FieldError::new("role_id", "not_found", "no such role in this tenant"));
+        return Ok(Vec::new());
+    };
+    let (covered, names) = if *all {
+        (principal.has_all_permissions(), vec![ALL_PERMISSIONS.to_owned()])
+    } else {
+        let names: Vec<String> = rules.grants.iter().map(|(name, _)| name.clone()).collect();
+        (names.iter().all(|name| principal.allows(name)), names)
+    };
+    if !covered {
+        problems.push(FieldError::new(
+            "role_id",
+            "exceeds_own",
+            "is a role with permissions you do not have yourself",
+        ));
+    }
+    Ok(names)
+}
+
+/// Bộ permission chốt của lần cấp: role toàn quyền.
+pub(crate) const ALL_PERMISSIONS: &str = "*";
+
 pub(super) fn check_reason(reason: &str, problems: &mut Vec<FieldError>) {
     if !(10..=500).contains(&reason.chars().count()) {
         problems.push(
@@ -607,6 +623,18 @@ pub(super) fn disabled() -> Error {
         "This tenant turned support access off; only a request of a competent authority can be \
          granted.",
     )
+}
+
+/// Danh sách permission cho tóm tắt gửi khách.
+fn permission_list(stored: &str) -> String {
+    let names: Vec<String> = serde_json::from_str(stored).unwrap_or_default();
+    if names.iter().any(|name| name == ALL_PERMISSIONS) {
+        "every permission".to_owned()
+    } else if names.is_empty() {
+        "none".to_owned()
+    } else {
+        names.join(", ")
+    }
 }
 
 fn request_subject(id: Uuid) -> Option<String> {

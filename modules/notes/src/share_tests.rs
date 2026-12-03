@@ -60,11 +60,28 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         // Quyền tạm (bước 54): role đang kích hoạt tới `ELEVATED_UNTIL`; membership có điều kiện IP / giờ.
         .principal(
             "elevated",
-            member(6, tree.a, &full)
-                .with_roles([ROLE])
-                .with_temporary_access(Some(elevated_until()), false),
+            member(6, tree.a, &full).with_roles([ROLE]).with_temporary_access(
+                Some(elevated_until()),
+                false,
+                [ROLE],
+                [tree.a.as_uuid()],
+            ),
         )
-        .principal("conditional", member(7, tree.a, &full).with_temporary_access(None, true))
+        // Đang kích hoạt role toàn quyền; membership cố định ở nút A và role `ROLE` (chờ MFA) không có hiệu lực lúc
+        // này nhưng vẫn là "của mình".
+        .principal(
+            "elevated_admin",
+            Principal::with_all_permissions(Uuid::from_u128(8)).with_temporary_access(
+                Some(elevated_until()),
+                false,
+                [ROLE],
+                [tree.a.as_uuid()],
+            ),
+        )
+        .principal(
+            "conditional",
+            member(7, tree.a, &full).with_temporary_access(None, true, [], [tree.a.as_uuid()]),
+        )
         // Không có permission nào của `notes`: chia sẻ không cho thêm quyền.
         .principal("nobody", member(4, tree.b, &[]))
         // Ghi được cả nhánh A nhưng không đọc: quản lý chia sẻ được, không chia `viewer` được.
@@ -560,6 +577,13 @@ async fn quyen_tam_khong_tu_chia_se_cho_minh_lau_hon() {
             let (status, shared) = share(&app, "elevated", &note, kind, subject, "viewer").await;
             assert_eq!(status, StatusCode::CREATED, "{shared}");
             assert_eq!(shared["data"]["expires_at"], until, "{kind}: {shared}");
+        }
+        for (kind, subject) in [("org", tree.a.as_uuid()), ("role", ROLE)] {
+            let (status, shared) =
+                share(&app, "elevated_admin", &note, kind, subject, "viewer").await;
+            // Role đã có chia sẻ (ở trên): chỉ đặt lại hạn.
+            assert!(status.is_success(), "{shared}");
+            assert_eq!(shared["data"]["expires_at"], until, "admin {kind}: {shared}");
         }
         let (status, other) =
             share(&app, "elevated", &note, "user", Uuid::from_u128(2), "viewer").await;

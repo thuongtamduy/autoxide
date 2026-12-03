@@ -190,6 +190,12 @@ pub(super) struct Sharing {
     /// membership): the caller gives no share to themselves, a role they hold or a unit of theirs.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     conditional: bool,
+    /// With temporary access: every role and unit of the caller's memberships, in force now or not (a role waiting
+    /// for MFA, another eligible role, a membership whose conditions do not hold now) — all count as "themselves".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    own_roles: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    own_units: Vec<Uuid>,
 }
 
 /// What a caller with temporary permissions may give to themselves by sharing a record.
@@ -213,15 +219,37 @@ impl Principal {
     /// Marks permissions that do not last (the authenticator sets it): `until` — the earliest end of an activated
     /// eligible role the caller holds now; `conditional` — a membership with address or hour conditions gives some of
     /// them. Sharing a record with themselves then cannot outlive them: a share to the caller, a role they hold or a
-    /// unit of theirs ends at `until`, and is refused when `conditional`.
+    /// unit of theirs ends at `until`, and is refused when `conditional`. `own_roles` / `own_units`: every role and
+    /// unit of the caller's memberships, also those not in force now (a share to them would reach the caller later).
     #[must_use]
-    pub fn with_temporary_access(mut self, until: Option<Timestamp>, conditional: bool) -> Self {
+    pub fn with_temporary_access(
+        mut self,
+        until: Option<Timestamp>,
+        conditional: bool,
+        own_roles: impl IntoIterator<Item = Uuid>,
+        own_units: impl IntoIterator<Item = Uuid>,
+    ) -> Self {
         self.sharing.temporary_until = until;
         self.sharing.conditional = conditional;
+        if until.is_some() || conditional {
+            self.sharing.own_roles = own_roles.into_iter().collect();
+            self.sharing.own_units = own_units.into_iter().collect();
+        }
         self
     }
 
     /// How far the caller may share a record with themselves ([`with_temporary_access`](Self::with_temporary_access)).
+    /// Whether a share to `subject` reaches the caller: themselves, a role or unit they hold now, or — with temporary
+    /// access — any role or unit of their memberships ([`with_temporary_access`](Self::with_temporary_access)).
+    pub(crate) fn is_own_subject(&self, subject: &ShareSubject) -> bool {
+        self.share_subjects().contains(subject)
+            || match subject {
+                ShareSubject::Role(role) => self.sharing.own_roles.contains(role),
+                ShareSubject::Org(org) => self.sharing.own_units.contains(&org.as_uuid()),
+                _ => false,
+            }
+    }
+
     pub(crate) fn self_share(&self) -> SelfShare {
         if self.sharing.conditional {
             SelfShare::Refused

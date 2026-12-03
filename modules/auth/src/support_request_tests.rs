@@ -140,6 +140,17 @@ async fn mac_dinh_xin_roi_khach_duyet_moi_vao_duoc() {
         let (_, seen) = call(&setup, "GET", "/support-access", &setup.shop_admin, None, None).await;
         assert_eq!(seen["data"][0]["request_id"], id.as_str(), "{seen}");
         assert_eq!(seen["data"][0]["scope"], "write");
+        // Nền tảng sửa role sau khi khách duyệt: lần cấp vẫn chỉ có bộ permission khách đã duyệt.
+        let body = json!({
+            "name": "support",
+            "permissions": ["auth.customers.read", "auth.roles.read"],
+        });
+        let path = format!("/roles/{}", setup.role_id);
+        let (status, edited) =
+            call(&setup, "PUT", &path, &setup.platform_admin, None, Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{edited}");
+        let (_, me) = call(&setup, "GET", "/me", &setup.platform_admin, Some("shop"), None).await;
+        assert_eq!(me["data"]["permissions"], json!(["auth.customers.read"]), "{me}");
         assert!(shop_events(&setup).await.contains(&"auth.support_access_granted".to_owned()));
     })
     .await
@@ -296,6 +307,20 @@ async fn lan_cap_chi_doc_va_giu_kin_voi_khach() {
                 .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
 
+        // Không tự cấp cho mình; không cấp role vượt quyền người cấp (ở đây: tự cấp).
+        let own = json!({
+            "tenant_id": shop,
+            "staff_user_id": me_id(&setup).await,
+            "role_id": role_id,
+            "basis": "legal_request",
+            "legal_reference": "45/YC-CA",
+            "reason": "Investigation of a reported fraud",
+            "hours": 2,
+        });
+        let (status, refused) =
+            call(&setup, "POST", "/support-grants", &setup.platform_admin, None, Some(own)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+        assert_eq!(refused["errors"][0]["field"], "staff_user_id", "{refused}");
         // Giữ kín chỉ với phạm vi `read`.
         let write = json!({
             "tenant_id": shop,
@@ -441,6 +466,12 @@ async fn luot_quet_ghi_het_han() {
     })
     .await
     .unwrap();
+}
+
+/// Id của người gọi `boss` (quản trị khách nền tảng).
+async fn me_id(setup: &Setup) -> String {
+    let (_, me) = call(setup, "GET", "/me", &setup.platform_admin, None, None).await;
+    me["data"]["id"].as_str().unwrap().to_owned()
 }
 
 fn service(setup: &Setup, services: &crate::testing::Services) -> crate::support::SupportService {

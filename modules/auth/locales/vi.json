@@ -142,6 +142,7 @@
   "text:The tenant changed how platform staff may enter its data (`before.mode` / `after.mode`: `disabled`, `per_request` or `standing`).": "Khách đổi cách nhân sự nền tảng được vào dữ liệu của mình (`before.mode` / `after.mode`: `disabled`, `per_request` hoặc `standing`).",
   "field:is a role with permissions you do not have yourself": "là role có permission mà chính bạn không có",
   "field:must be `read` when the grant is kept from the tenant (`withhold_notice`)": "phải là `read` khi lần cấp giữ kín với khách (`withhold_notice`)",
+  "field:must be another staff account than yours": "phải là tài khoản nhân sự khác tài khoản của bạn",
   "field:must be 1 to 100 characters": "phải dài 1 đến 100 ký tự",
   "field:must be 1 to 255 characters": "phải dài 1 đến 255 ký tự",
   "field:must be 1 to 64 lowercase letters, digits and `-`, starting with a letter": "phải gồm 1 đến 64 chữ thường, chữ số và `-`, bắt đầu bằng một chữ",
