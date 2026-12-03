@@ -4,6 +4,7 @@
 //! liệu tóm tắt `shop.pending` và các tool: `tag_order` (đếm số lần gọi), `place_order` (phát lại
 //! `shop.order_placed` — để thử vòng lặp), `flaky` (hỏng lần đầu), `purge` (xoá: rủi ro, chờ duyệt).
 
+mod dormant;
 mod metrics;
 mod rules;
 mod runs;

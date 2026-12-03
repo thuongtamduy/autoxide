@@ -9,6 +9,7 @@ mod buyer_keys;
 mod cancel_refunds;
 mod carts;
 mod checkout;
+mod dormant;
 mod fakes;
 mod guests;
 mod invoice_settled;

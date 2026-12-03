@@ -9,6 +9,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::time::{Duration, Timestamp};
 
+use crate::config::NotificationsConfig;
 use crate::entity::{Inbox, Message};
 use crate::service::{NotificationsService, now};
 
@@ -29,28 +30,38 @@ pub(crate) struct Purged {
 }
 
 impl NotificationsService {
-    /// Dọn theo hạn lưu trên cả database (mọi khách). `sweep` là handle quét mọi khách
-    /// (`JobContext::all_tenants`): việc nền chủ ý không lọc khách, chỉ so cột thời gian của từng dòng.
+    /// Dọn theo hạn lưu trên cả database (mọi khách); xem [`purge`].
     pub(crate) async fn purge(
         &self,
         sweep: AllTenants<'_>,
         at: Timestamp,
     ) -> Result<Purged, Error> {
+        purge(&self.config, sweep, at).await
+    }
+}
+
+/// Dọn theo hạn lưu trên cả database (mọi khách). `sweep` là handle quét mọi khách
+/// (`JobContext::all_tenants`): việc nền chủ ý không lọc khách, chỉ so cột thời gian của từng dòng. Dùng chung cho
+/// module bật (service) và tắt ([`DormantPurgeJob`]).
+async fn purge(
+    config: &NotificationsConfig,
+    sweep: AllTenants<'_>,
+    at: Timestamp,
+) -> Result<Purged, Error> {
+    {
         let transaction = sweep.begin_write().await?;
         let blanked = transaction
             .update::<Message>()
             .set(Message::ADDRESS, None)
             .set(Message::PARAMS, "{}".to_owned())
             .set(Message::LINK, None)
-            .filter(Message::CREATED_AT.lt(at - Duration::from_days(self.config.retention_days)))
+            .filter(Message::CREATED_AT.lt(at - Duration::from_days(config.retention_days)))
             .filter(Message::ADDRESS.is_not_null())
             .exec()
             .await?;
         let expired = transaction
             .delete::<Inbox>()
-            .filter(
-                Inbox::CREATED_AT.lt(at - Duration::from_days(self.config.inbox_retention_days)),
-            )
+            .filter(Inbox::CREATED_AT.lt(at - Duration::from_days(config.inbox_retention_days)))
             .filter(Inbox::SAVED.eq(false))
             .exec()
             .await?;
@@ -63,6 +74,22 @@ impl NotificationsService {
             .await?;
         transaction.commit().await?;
         Ok(Purged { blanked, expired, done })
+    }
+}
+
+/// Job dọn theo hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
+/// lúc bật, chỉ cần cấu hình — địa chỉ nhận và hộp thư quá hạn lưu không được giữ chỉ vì module tắt.
+pub(crate) struct DormantPurgeJob(pub NotificationsConfig);
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantPurgeJob {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let sweep = job.all_tenants(
+            "notifications past retention (module turned off), every tenant of the database",
+        );
+        let Purged { blanked, expired, done } = purge(&self.0, sweep, now()).await?;
+        tracing::info!(blanked, expired, done, "notifications purged (module turned off)");
+        Ok(())
     }
 }
 

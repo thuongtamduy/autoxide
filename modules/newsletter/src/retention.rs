@@ -12,17 +12,20 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Queries};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::tokens::OneTimeTokens;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::audience::subscribers::SubscriptionStatus;
+use crate::config::NewsletterConfig;
 use crate::entity::{DeliveryRow, SubscriberRow, SubscriptionRow};
 use crate::events::{self, Change};
 use crate::service::{MODULE, NewsletterService, now};
@@ -50,7 +53,64 @@ impl JobHandler for Cleanup {
     }
 }
 
+/// Job dọn theo hạn khi module đang tắt (chế độ nghỉ, bước 70 P9; `DormantContext::retention_job`): cùng việc với
+/// lúc bật, không có service — không ghi event (không ai giao event của module tắt), bộ chống spam của kernel dùng
+/// nếu có (nonce không chứa dữ liệu cá nhân).
+pub(crate) struct DormantCleanup {
+    pub config: NewsletterConfig,
+    pub databases: DatabaseRegistry,
+    pub guard: Option<Arc<SpamGuard>>,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantCleanup {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let tokens = OneTimeTokens::new(MODULE);
+        let sweep = Sweep {
+            config: &self.config,
+            tokens: &tokens,
+            guard: self.guard.as_deref(),
+            outbox: None,
+        };
+        let all = job.all_tenants("newsletter cleanup sweep (module turned off)");
+        sweep.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+    }
+}
+
+/// Thứ việc dọn theo hạn cần: của service khi module bật, của phần "nghỉ" khi tắt.
+pub(crate) struct Sweep<'a> {
+    pub config: &'a NewsletterConfig,
+    pub tokens: &'a OneTimeTokens,
+    /// Dọn nonce của bộ chống spam; thiếu thì bỏ qua.
+    pub guard: Option<&'a SpamGuard>,
+    /// Ghi event `newsletter.subscriptions_expired`; module tắt thì không.
+    pub outbox: Option<&'a Outbox>,
+}
+
 impl NewsletterService {
+    /// Bộ dọn theo hạn của module đang bật.
+    pub(crate) fn sweep(&self) -> Sweep<'_> {
+        Sweep {
+            config: &self.config,
+            tokens: &self.tokens,
+            guard: Some(&self.guard),
+            outbox: Some(&self.outbox),
+        }
+    }
+
+    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai).
+    pub(crate) async fn cleanup(
+        &self,
+        databases: &DatabaseRegistry,
+        database: &Database,
+        all: AllTenants<'_>,
+        now: Timestamp,
+    ) -> Result<Cleaned, Error> {
+        self.sweep().cleanup(databases, database, all, now).await
+    }
+}
+
+impl Sweep<'_> {
     /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai).
     pub(crate) async fn cleanup(
         &self,
@@ -96,7 +156,9 @@ impl NewsletterService {
         }
         let write = all.begin_write().await?;
         self.tokens.purge(&write, now - Span::from_hours(24)).await?;
-        self.guard.purge_nonces(&write, MODULE).await?;
+        if let Some(guard) = self.guard {
+            guard.purge_nonces(&write, MODULE).await?;
+        }
         write.commit().await?;
         Throttle::new(MODULE, 1, Duration::from_secs(3600))?
             .purge(database, now - Span::from_hours(24 * 2))
@@ -134,12 +196,14 @@ impl NewsletterService {
             .filter(!SubscriberRow::ID.in_sub(transaction.sub(DeliveryRow::SUBSCRIBER_ID)))
             .exec()
             .await?;
-        if subscriptions > 0 || subscribers > 0 {
+        if (subscriptions > 0 || subscribers > 0)
+            && let Some(outbox) = self.outbox
+        {
             let change = Change {
                 before: Some(json!({"subscriptions": subscriptions, "subscribers": subscribers})),
                 after: None,
             };
-            self.outbox
+            outbox
                 .record(
                     &transaction,
                     tenant,

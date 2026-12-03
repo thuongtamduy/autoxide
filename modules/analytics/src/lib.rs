@@ -166,7 +166,19 @@ impl Module for AnalyticsModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::DormantPrivacy))?;
-        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))
+        context.on_user_deleted(Arc::new(privacy::DormantPrivacy))?;
+        // Dọn theo hạn vẫn chạy khi module tắt, theo lịch `analytics.cleanup`, chỉ ở database có bảng của module.
+        if let Some(config) = &self.config {
+            context.retention_job(JobRegistration::new(
+                privacy::CLEANUP,
+                Arc::new(privacy::DormantCleanup(config.clone())),
+            ))?;
+        } else {
+            tracing::warn!(
+                "turned-off module `analytics` has no readable configuration: its retention clean-up does not run"
+            );
+        }
+        Ok(())
     }
 }
 

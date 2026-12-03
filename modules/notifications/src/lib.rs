@@ -60,11 +60,13 @@ const TEST_SENDS_PER_HOUR: u32 = 10;
 
 /// Module `notifications`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
-    NotificationsModule { config: NotificationsConfig::default() }
+    NotificationsModule { config: NotificationsConfig::default(), configured: false }
 }
 
 struct NotificationsModule {
     config: NotificationsConfig,
+    /// `configure` đọc được cấu hình (module tắt mà cấu hình hỏng thì không dọn theo hạn mặc định).
+    configured: bool,
 }
 
 // Hợp đồng module: `manifest` khai mọi thứ tĩnh, `start` dựng service rồi đăng ký những
@@ -98,6 +100,7 @@ impl Module for NotificationsModule {
 
     fn configure(&mut self, reader: &mut ConfigReader<'_>) -> Result<(), Invalid> {
         self.config = config::read(reader)?;
+        self.configured = true;
         Ok(())
     }
 
@@ -207,7 +210,18 @@ impl Module for NotificationsModule {
         context: &mut autoxide_kernel::module::DormantContext<'_>,
     ) -> Result<(), Error> {
         context.personal_data(Arc::new(privacy::NotificationsPersonalData))?;
-        context.on_user_deleted(Arc::new(privacy::UserDeletedListener))
+        context.on_user_deleted(Arc::new(privacy::UserDeletedListener))?;
+        // Dọn theo hạn vẫn chạy khi module tắt, theo lịch `notifications.purge`, chỉ ở database có bảng của module.
+        if !self.configured {
+            tracing::warn!(
+                "turned-off module `notifications` has no readable configuration: its retention clean-up does not run"
+            );
+            return Ok(());
+        }
+        context.retention_job(JobRegistration::new(
+            purge::PURGE,
+            Arc::new(purge::DormantPurgeJob(self.config.clone())),
+        ))
     }
 }
 
