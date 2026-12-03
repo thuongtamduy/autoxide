@@ -2033,3 +2033,26 @@ thiếu. Các bước nền đã xong: bắt đầu được ngay, song song v�
       (cờ AVIF vẫn báo lỗi khi bản build không có feature `avif`), `content`, `customers`, `analytics`, kernel
       `backup/scheduled.rs` và `event/stream.rs`; chỉ khác là nhận thêm khoảng trắng hai đầu. Không có chỗ nào nằm trong
       module của phiên khác
+
+### G2 — Không để thư viện níu chân (phần đã xong, 02/12/2026)
+
+- [x] Lớp HTTP: `#[endpoint]`, `routes!`, `Routes`, `#[derive(Schema/Params/Validate)]`, `Path`/`Query`/`State`,
+      `NoContent`, `Download`, `async_trait`
+- [x] `time::Duration` và các kiểu lịch dân sự của kernel (`TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`); đường cũ
+      `time::zone` / `from_local` / `parse_clock` / `Timestamp::in_zone` đã gỡ
+- [x] Chuyển 39 module sang lớp của kernel theo cụm (cụm 1, cụm 2, phần còn lại); `xtask/library-baseline.txt` rỗng,
+      `cargo xtask check` và `cargo autoxide check` chặn phụ thuộc trực tiếp vào thư viện đã có lớp; `read_latest()`
+- [x] `Database` thôi trả kết nối SeaORM ở hợp đồng ổn định (kết nối thô chỉ khi bật `unstable`); impl chung
+      `Executor for ConnectionTrait` gỡ, `Executor` niêm phong; `ping` / `server_version` / `close` trả `Error`
+- [x] Gate dựng binary không bật feature `testing` của kernel (`cargo clippy -p autoxide` trong `gate.sh`)
+- [x] `http::build` trả `http::AppRouter` kín; `serve` nhận nó; testkit `Client`, `McpClient`, `TestApp::router()`
+      hết lộ `axum`; gỡ đường cũ đổi `StatusCode` / `Method` với kiểu của `http`
+- [x] Một luật email cho cả repo (`email::is_valid`: `#[validate(email)]`, `auth`); chặn ký tự vô hình / giả dạng,
+      tên miền Unicode phải ở dạng chuẩn IDNA, ngoài ASCII chỉ chữ / số trước `@`
+- [x] Gỡ đường cũ của kernel không còn ai dùng (`search::starts_with`, `content_by_token`…); baseline
+      `stable-signatures` 46 → 33 dòng
+- [x] Nhịp và công cụ nâng thư viện: `cargo xtask deps` (bản lớn còn chậm, crate trùng phiên bản — mọi bản trùng
+      có thư viện của workspace thì workspace đã ghim bản mới nhất, phần còn lại chờ thư viện tầng dưới — và cảnh báo
+      RUSTSEC đang bỏ qua: ba mục qua `webauthn_rp` 0.3.0, bản mới nhất, chưa gỡ được); `--try <crate>` dựng thử bản
+      lớn trong worktree tạm và báo chỗ vỡ; nhịp ghi ở `docs/RELEASING.md`
+
