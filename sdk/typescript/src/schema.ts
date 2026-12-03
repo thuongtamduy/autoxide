@@ -13613,13 +13613,13 @@ export type Data_SummaryView = {
 
 /** Envelope of a single result. */
 export type Data_SupportAllowedResponse = {
-  /** Whether a tenant lets platform staff in for support. */
+  /** How a tenant lets platform staff in for support. */
   data: {
     /**
-     * The tenant's setting `auth.support_access`: `false` means only a `legal_request` grant can
-     * be made (a `support` one is refused with `auth.support_access_disabled`).
+     * The tenant's support access mode: `disabled` (only a `legal_request` grant), `per_request`
+     * (send a request the tenant approves) or `standing` (a `support` grant may be made directly).
      */
-    support_access: boolean;
+    mode: string;
     tenant_id: string;
   };
 };
@@ -13680,11 +13680,15 @@ export type Data_SupportGrantResponse = {
     /** Number of the authority's document, for `legal_request`. */
     legal_reference?: string | null;
     reason: string;
+    /** The request the tenant approved that made this grant; `null` when granted directly. */
+    request_id?: string | null;
     revoked_at?: string | null;
     /** `true` when the tenant revoked it. */
     revoked_by_tenant: boolean;
     /** The role of the platform tenant whose permissions they get. */
     role_id: string;
+    /** `read` (only permissions that view) or `write` (every permission of the role). */
+    scope: string;
     /**
      * Display name of that staff member, so the tenant knows who may enter; `null` when the
      * account no longer exists.
@@ -13695,6 +13699,11 @@ export type Data_SupportGrantResponse = {
     starts_at: string;
     /** The tenant the staff may enter. */
     tenant_id: string;
+    /**
+     * `legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees
+     * such a grant.
+     */
+    withhold_notice: boolean;
   };
 };
 
@@ -13748,6 +13757,22 @@ export type Data_SupportMessage = {
     media_ids: string[];
     /** Colleagues mentioned in an internal note. */
     mentions: string[];
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_SupportModeResponse = {
+  /** How platform staff may enter this tenant's data for support. */
+  data: {
+    /**
+     * `disabled` (never, except a request of a competent authority), `per_request` (default: only after a
+     * person of this tenant approves each request) or `standing` (whenever the platform grants it, for a
+     * limited time).
+     */
+    mode: string;
+    updated_at?: string | null;
+    /** Who set it last; `null` when never set (the default applies). */
+    updated_by?: string | null;
   };
 };
 
@@ -13809,6 +13834,42 @@ export type Data_SupportReport = {
     solved: number;
     /** Tickets created in the period. */
     tickets: number;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_SupportRequestResponse = {
+  /** A platform staff request to enter a tenant's data. */
+  data: {
+    /** The approval request in the tenant (`GET /api/v1/kernel/approvals/{id}` there). */
+    approval_id?: string | null;
+    created_at: string;
+    /** The person of the tenant who decided. */
+    decided_by?: string | null;
+    /** Until when it waits for a decision. */
+    expires_at: string;
+    /** The grant made when approved. */
+    grant_id?: string | null;
+    hours: number;
+    id: string;
+    reason: string;
+    /**
+     * Why it was rejected (`approver_out_of_scope`: the person who approved lacked the permission at the
+     * tenant's root; `support_access_disabled`: the tenant turned support access off meanwhile).
+     */
+    reject_reason?: string | null;
+    /** The role of the platform tenant whose permissions they would get. */
+    role_id: string;
+    /** `read` or `write`. */
+    scope: string;
+    /** The staff account that asked. */
+    staff_user_id: string;
+    /** `pending`, `approved`, `rejected`, `cancelled` or `expired`. */
+    status: string;
+    /** The tenant asked. */
+    tenant_id: string;
+    /** Number of the support ticket. */
+    ticket_reference?: string | null;
   };
 };
 
@@ -27076,11 +27137,15 @@ export type Page_SupportGrantResponse = {
     /** Number of the authority's document, for `legal_request`. */
     legal_reference?: string | null;
     reason: string;
+    /** The request the tenant approved that made this grant; `null` when granted directly. */
+    request_id?: string | null;
     revoked_at?: string | null;
     /** `true` when the tenant revoked it. */
     revoked_by_tenant: boolean;
     /** The role of the platform tenant whose permissions they get. */
     role_id: string;
+    /** `read` (only permissions that view) or `write` (every permission of the role). */
+    scope: string;
     /**
      * Display name of that staff member, so the tenant knows who may enter; `null` when the
      * account no longer exists.
@@ -27091,6 +27156,11 @@ export type Page_SupportGrantResponse = {
     starts_at: string;
     /** The tenant the staff may enter. */
     tenant_id: string;
+    /**
+     * `legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees
+     * such a grant.
+     */
+    withhold_notice: boolean;
   }[];
   pagination: Pagination;
 };
@@ -27128,6 +27198,43 @@ export type Page_SupportReplyDraft = {
     created_at: string;
     id: string;
     ticket_id: string;
+  }[];
+  pagination: Pagination;
+};
+
+/** One page of a list. */
+export type Page_SupportRequestResponse = {
+  /** The items of this page, in the requested order. */
+  data: {
+    /** The approval request in the tenant (`GET /api/v1/kernel/approvals/{id}` there). */
+    approval_id?: string | null;
+    created_at: string;
+    /** The person of the tenant who decided. */
+    decided_by?: string | null;
+    /** Until when it waits for a decision. */
+    expires_at: string;
+    /** The grant made when approved. */
+    grant_id?: string | null;
+    hours: number;
+    id: string;
+    reason: string;
+    /**
+     * Why it was rejected (`approver_out_of_scope`: the person who approved lacked the permission at the
+     * tenant's root; `support_access_disabled`: the tenant turned support access off meanwhile).
+     */
+    reject_reason?: string | null;
+    /** The role of the platform tenant whose permissions they would get. */
+    role_id: string;
+    /** `read` or `write`. */
+    scope: string;
+    /** The staff account that asked. */
+    staff_user_id: string;
+    /** `pending`, `approved`, `rejected`, `cancelled` or `expired`. */
+    status: string;
+    /** The tenant asked. */
+    tenant_id: string;
+    /** Number of the support ticket. */
+    ticket_reference?: string | null;
   }[];
   pagination: Pagination;
 };
@@ -32957,13 +33064,13 @@ export type SummaryView = {
   metrics: MetricView[];
 };
 
-/** Whether a tenant lets platform staff in for support. */
+/** How a tenant lets platform staff in for support. */
 export type SupportAllowedResponse = {
   /**
-   * The tenant's setting `auth.support_access`: `false` means only a `legal_request` grant can
-   * be made (a `support` one is refused with `auth.support_access_disabled`).
+   * The tenant's support access mode: `disabled` (only a `legal_request` grant), `per_request`
+   * (send a request the tenant approves) or `standing` (a `support` grant may be made directly).
    */
-  support_access: boolean;
+  mode: string;
   tenant_id: string;
 };
 
@@ -33019,8 +33126,9 @@ export type SupportEscalation = "consumer_complaint" | "platform";
 /** A new support access grant. */
 export type SupportGrantRequest = {
   /**
-   * `support` (the tenant must allow it with the setting `auth.support_access`) or
-   * `legal_request` (a request of a competent authority; needs `legal_reference`).
+   * `support` (only for a tenant whose support access mode is `standing`; otherwise send a request,
+   * `POST /api/v1/auth/support-requests`) or `legal_request` (a request of a competent authority;
+   * needs `legal_reference`; allowed whatever the mode).
    */
   basis: string;
   /** How long, 1 to `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS` hours. */
@@ -33031,10 +33139,17 @@ export type SupportGrantRequest = {
   reason: string;
   /** A role of the platform tenant: its permissions apply in the tenant, at its root unit. */
   role_id: string;
+  /** `read` (only permissions that view) or `write` (default: every permission of the role). */
+  scope?: string;
   /** A staff account of the platform tenant. */
   staff_user_id: string;
   /** The tenant to enter. */
   tenant_id: string;
+  /**
+   * Only for `legal_request`: the authority's document forbids telling the tenant, so the tenant does not
+   * see the grant or its events until it is disclosed (`POST /support-grants/{id}/disclose`).
+   */
+  withhold_notice?: boolean;
 };
 
 /** A time-limited access of platform staff to a tenant's data. */
@@ -33053,11 +33168,15 @@ export type SupportGrantResponse = {
   /** Number of the authority's document, for `legal_request`. */
   legal_reference?: string | null;
   reason: string;
+  /** The request the tenant approved that made this grant; `null` when granted directly. */
+  request_id?: string | null;
   revoked_at?: string | null;
   /** `true` when the tenant revoked it. */
   revoked_by_tenant: boolean;
   /** The role of the platform tenant whose permissions they get. */
   role_id: string;
+  /** `read` (only permissions that view) or `write` (every permission of the role). */
+  scope: string;
   /**
    * Display name of that staff member, so the tenant knows who may enter; `null` when the
    * account no longer exists.
@@ -33068,6 +33187,11 @@ export type SupportGrantResponse = {
   starts_at: string;
   /** The tenant the staff may enter. */
   tenant_id: string;
+  /**
+   * `legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees
+   * such a grant.
+   */
+  withhold_notice: boolean;
 };
 
 /** The ticket token of a guest (empty for signed-in customers). */
@@ -33124,6 +33248,25 @@ export type SupportMessage = {
 
 /** Who sees a message. */
 export type SupportMessageKind = "public" | "internal" | "system";
+
+/** The new support access mode. */
+export type SupportModeRequest = {
+  /** `disabled`, `per_request` or `standing`. */
+  mode: string;
+};
+
+/** How platform staff may enter this tenant's data for support. */
+export type SupportModeResponse = {
+  /**
+   * `disabled` (never, except a request of a competent authority), `per_request` (default: only after a
+   * person of this tenant approves each request) or `standing` (whenever the platform grants it, for a
+   * limited time).
+   */
+  mode: string;
+  updated_at?: string | null;
+  /** Who set it last; `null` when never set (the default applies). */
+  updated_by?: string | null;
+};
 
 /** A ticket just opened. Guests get `access_token` once: keep it to see and answer the ticket. */
 export type SupportOpenedTicket = SupportTicket & {
@@ -33209,6 +33352,55 @@ export type SupportReport = {
   solved: number;
   /** Tickets created in the period. */
   tickets: number;
+};
+
+/** A new request to enter a tenant's data. */
+export type SupportRequestInput = {
+  /** How long once approved, 1 to 4 hours. */
+  hours: number;
+  /** Why, 10 to 500 characters; the tenant sees it. */
+  reason: string;
+  /** A role of the platform tenant: its permissions apply in the tenant, at its root unit. */
+  role_id: string;
+  /** `read` (only permissions that view) or `write` (every permission of the role). */
+  scope: string;
+  /** The tenant to enter. */
+  tenant_id: string;
+  /** Number of the support ticket, at most 64 characters. */
+  ticket_reference?: string | null;
+};
+
+/** A platform staff request to enter a tenant's data. */
+export type SupportRequestResponse = {
+  /** The approval request in the tenant (`GET /api/v1/kernel/approvals/{id}` there). */
+  approval_id?: string | null;
+  created_at: string;
+  /** The person of the tenant who decided. */
+  decided_by?: string | null;
+  /** Until when it waits for a decision. */
+  expires_at: string;
+  /** The grant made when approved. */
+  grant_id?: string | null;
+  hours: number;
+  id: string;
+  reason: string;
+  /**
+   * Why it was rejected (`approver_out_of_scope`: the person who approved lacked the permission at the
+   * tenant's root; `support_access_disabled`: the tenant turned support access off meanwhile).
+   */
+  reject_reason?: string | null;
+  /** The role of the platform tenant whose permissions they would get. */
+  role_id: string;
+  /** `read` or `write`. */
+  scope: string;
+  /** The staff account that asked. */
+  staff_user_id: string;
+  /** `pending`, `approved`, `rejected`, `cancelled` or `expired`. */
+  status: string;
+  /** The tenant asked. */
+  tenant_id: string;
+  /** Number of the support ticket. */
+  ticket_reference?: string | null;
 };
 
 /** Who asked. Customers and guests see their own email or phone number masked. */
@@ -37150,6 +37342,32 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/support-access/mode": {
+    /** Show how platform staff may enter this tenant's data. */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        200: Data_SupportModeResponse;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Choose how platform staff may enter this tenant's data. */
+    put: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: SupportModeRequest;
+      responses: {
+        200: Data_SupportModeResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/support-access/{id}": {
     /** Revoke a platform staff access to this tenant. */
     delete: {
@@ -37186,6 +37404,7 @@ export interface paths {
         202: Record<string, unknown>;
         401: Problem;
         403: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;
@@ -37193,7 +37412,7 @@ export interface paths {
     };
   };
   "/api/v1/auth/support-grants/allowed": {
-    /** Tell whether a tenant lets platform staff in for support (platform). */
+    /** Tell how a tenant lets platform staff in for support (platform). */
     get: {
       parameters: { header: { "Accept-Language"?: string }; query: { tenant_id: string }; };
       responses: {
@@ -37215,6 +37434,77 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/support-grants/{id}/disclose": {
+    /** Disclose a support access grant kept from the tenant (platform). */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; query: { tenant_id: string }; };
+      responses: {
+        200: Data_SupportGrantResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/support-requests": {
+    /** List the support access requests (platform). */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; query: { tenant_id?: string; status?: string; limit?: number; cursor?: string; order?: "asc" | "desc"; count?: boolean }; };
+      responses: {
+        200: Page_SupportRequestResponse;
+        401: Problem;
+        403: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Ask a tenant to let you into its data for support (platform). */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: SupportRequestInput;
+      responses: {
+        201: Data_SupportRequestResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/support-requests/{id}": {
+    /** Show a support access request (platform). */
+    get: {
+      parameters: { header: { "Accept-Language"?: string }; path: { id: string }; };
+      responses: {
+        200: Data_SupportRequestResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/support-requests/{id}/cancel": {
+    /** Cancel your support access request while it waits (platform). */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      responses: {
+        200: Data_SupportRequestResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        409: Problem;
         429: Problem;
         default: Problem;
       };

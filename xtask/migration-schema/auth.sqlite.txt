@@ -1332,6 +1332,65 @@
     FOREIGN KEY (role_id) REFERENCES auth_role(id) ON DELETE CASCADE
     FOREIGN KEY (user_id) REFERENCES auth_user(id) ON DELETE CASCADE
 
+## m0054_support_requests
+~ table auth_support_grant
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column target_tenant_id uuid_text NOT NULL
+    column staff_user_id uuid_text NOT NULL
+    column role_id uuid_text NOT NULL
+    column basis varchar(16) NOT NULL
+    column reason varchar(500) NOT NULL
+    column legal_reference varchar(200) NULL
+    column granted_by uuid_text NULL
+    column starts_at timestamp_with_timezone_text NOT NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column first_used_at timestamp_with_timezone_text NULL
+    column revoked_at timestamp_with_timezone_text NULL
+    column revoked_by uuid_text NULL
+    column revoked_by_tenant boolean NOT NULL DEFAULT FALSE
+    column created_at timestamp_with_timezone_text NOT NULL
+    column scope varchar(8) NOT NULL DEFAULT 'write'
+    column request_id uuid_text NULL
+    column withhold_notice boolean NOT NULL DEFAULT FALSE
+    column expiry_recorded boolean NOT NULL DEFAULT TRUE
+    column permissions text NULL
+    UNIQUE index (auto) (tenant_id, id)
+    UNIQUE index auth_support_grant_request_unique (tenant_id, request_id)
+    index auth_support_grant_expiry_sweep_idx (expiry_recorded, expires_at)
+    index auth_support_grant_staff_idx (tenant_id, staff_user_id, expires_at)
+    index auth_support_grant_target_idx (tenant_id, target_tenant_id, id)
++ table auth_support_policy
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column mode varchar(16) NOT NULL
+    column updated_by uuid_text NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index auth_support_policy_tenant_unique (tenant_id)
++ table auth_support_requests
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column target_tenant_id uuid_text NOT NULL
+    column staff_user_id uuid_text NOT NULL
+    column role_id uuid_text NOT NULL
+    column scope varchar(8) NOT NULL
+    column hours integer NOT NULL
+    column reason varchar(500) NOT NULL
+    column ticket_reference varchar(64) NULL
+    column status varchar(16) NOT NULL
+    column approval_id uuid_text NULL
+    column decided_by uuid_text NULL
+    column reject_reason varchar(500) NULL
+    column grant_id uuid_text NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column permissions text NOT NULL
+    UNIQUE index (auto) (id)
+    index auth_support_requests_status_idx (tenant_id, status, id)
+    index auth_support_requests_sweep_idx (status, expires_at)
+    index auth_support_requests_target_idx (tenant_id, target_tenant_id, id)
+
 ## k0002_trace_context
 ~ table auth_events
     column tenant_id uuid_text NOT NULL

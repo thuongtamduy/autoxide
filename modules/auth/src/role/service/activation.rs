@@ -81,7 +81,7 @@ pub(crate) struct ActivationInput {
 pub(super) async fn active_pairs(
     tenant: &TenantContext,
     user_id: Uuid,
-) -> Result<std::collections::HashSet<(Uuid, Uuid)>, Error> {
+) -> Result<std::collections::HashMap<(Uuid, Uuid), Timestamp>, Error> {
     let now = Timestamp::now();
     // `read_latest`: kết thúc sớm có hiệu lực ngay ở request kế, không chờ bản sao đọc.
     Ok(tenant
@@ -95,7 +95,7 @@ pub(super) async fn active_pairs(
         .all()
         .await?
         .into_iter()
-        .map(|row| (row.role_id, row.org_id))
+        .filter_map(|row| row.expires_at.map(|end| ((row.role_id, row.org_id), end)))
         .collect())
 }
 

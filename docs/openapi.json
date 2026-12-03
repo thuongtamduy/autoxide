@@ -43034,11 +43034,13 @@
         "description": "Envelope of a single result.",
         "properties": {
           "data": {
-            "description": "Whether a tenant lets platform staff in for support.",
+            "description": "How a tenant lets platform staff in for support.",
             "properties": {
-              "support_access": {
-                "description": "The tenant's setting `auth.support_access`: `false` means only a `legal_request` grant can\nbe made (a `support` one is refused with `auth.support_access_disabled`).",
-                "type": "boolean"
+              "mode": {
+                "description": "The tenant's support access mode: `disabled` (only a `legal_request` grant), `per_request`\n(send a request the tenant approves) or `standing` (a `support` grant may be made directly).",
+                "example": "per_request",
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "tenant_id": {
                 "format": "uuid",
@@ -43047,7 +43049,7 @@
             },
             "required": [
               "tenant_id",
-              "support_access"
+              "mode"
             ],
             "type": "object"
           }
@@ -43235,6 +43237,14 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "request_id": {
+                "description": "The request the tenant approved that made this grant; `null` when granted directly.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "revoked_at": {
                 "format": "date-time",
                 "type": [
@@ -43250,6 +43260,12 @@
                 "description": "The role of the platform tenant whose permissions they get.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "scope": {
+                "description": "`read` (only permissions that view) or `write` (every permission of the role).",
+                "example": "read",
+                "type": "string",
+                "x-autoxide-untrusted": true
               },
               "staff_name": {
                 "description": "Display name of that staff member, so the tenant knows who may enter; `null` when the\naccount no longer exists.",
@@ -43273,6 +43289,10 @@
                 "description": "The tenant the staff may enter.",
                 "format": "uuid",
                 "type": "string"
+              },
+              "withhold_notice": {
+                "description": "`legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees\nsuch a grant.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -43285,7 +43305,9 @@
               "starts_at",
               "expires_at",
               "revoked_by_tenant",
-              "created_at"
+              "created_at",
+              "scope",
+              "withhold_notice"
             ],
             "type": "object"
           }
@@ -43456,6 +43478,45 @@
               "ai_assisted",
               "auto_reply",
               "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_SupportModeResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "How platform staff may enter this tenant's data for support.",
+            "properties": {
+              "mode": {
+                "description": "`disabled` (never, except a request of a competent authority), `per_request` (default: only after a\nperson of this tenant approves each request) or `standing` (whenever the platform grants it, for a\nlimited time).",
+                "example": "per_request",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "updated_by": {
+                "description": "Who set it last; `null` when never set (the default applies).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "mode"
             ],
             "type": "object"
           }
@@ -43648,6 +43709,122 @@
               "breached",
               "breach_rate_bp",
               "satisfaction_count"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_SupportRequestResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A platform staff request to enter a tenant's data.",
+            "properties": {
+              "approval_id": {
+                "description": "The approval request in the tenant (`GET /api/v1/kernel/approvals/{id}` there).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "decided_by": {
+                "description": "The person of the tenant who decided.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "expires_at": {
+                "description": "Until when it waits for a decision.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "grant_id": {
+                "description": "The grant made when approved.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hours": {
+                "example": 2,
+                "format": "int32",
+                "type": "integer"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "reject_reason": {
+                "description": "Why it was rejected (`approver_out_of_scope`: the person who approved lacked the permission at the\ntenant's root; `support_access_disabled`: the tenant turned support access off meanwhile).",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
+              "role_id": {
+                "description": "The role of the platform tenant whose permissions they would get.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "scope": {
+                "description": "`read` or `write`.",
+                "example": "read",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "staff_user_id": {
+                "description": "The staff account that asked.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "description": "`pending`, `approved`, `rejected`, `cancelled` or `expired`.",
+                "example": "pending",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "tenant_id": {
+                "description": "The tenant asked.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "ticket_reference": {
+                "description": "Number of the support ticket.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "id",
+              "tenant_id",
+              "staff_user_id",
+              "role_id",
+              "scope",
+              "hours",
+              "reason",
+              "status",
+              "expires_at",
+              "created_at"
             ],
             "type": "object"
           }
@@ -86806,6 +86983,14 @@
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "request_id": {
+                  "description": "The request the tenant approved that made this grant; `null` when granted directly.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "revoked_at": {
                   "format": "date-time",
                   "type": [
@@ -86821,6 +87006,12 @@
                   "description": "The role of the platform tenant whose permissions they get.",
                   "format": "uuid",
                   "type": "string"
+                },
+                "scope": {
+                  "description": "`read` (only permissions that view) or `write` (every permission of the role).",
+                  "example": "read",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
                 },
                 "staff_name": {
                   "description": "Display name of that staff member, so the tenant knows who may enter; `null` when the\naccount no longer exists.",
@@ -86844,6 +87035,10 @@
                   "description": "The tenant the staff may enter.",
                   "format": "uuid",
                   "type": "string"
+                },
+                "withhold_notice": {
+                  "description": "`legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees\nsuch a grant.",
+                  "type": "boolean"
                 }
               },
               "required": [
@@ -86856,7 +87051,9 @@
                 "starts_at",
                 "expires_at",
                 "revoked_by_tenant",
-                "created_at"
+                "created_at",
+                "scope",
+                "withhold_notice"
               ],
               "type": "object"
             },
@@ -86989,6 +87186,130 @@
                 "ticket_id",
                 "body",
                 "ai_assisted",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "data",
+          "pagination"
+        ],
+        "type": "object"
+      },
+      "Page_SupportRequestResponse": {
+        "description": "One page of a list.",
+        "properties": {
+          "data": {
+            "description": "The items of this page, in the requested order.",
+            "items": {
+              "description": "A platform staff request to enter a tenant's data.",
+              "properties": {
+                "approval_id": {
+                  "description": "The approval request in the tenant (`GET /api/v1/kernel/approvals/{id}` there).",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "decided_by": {
+                  "description": "The person of the tenant who decided.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "expires_at": {
+                  "description": "Until when it waits for a decision.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "grant_id": {
+                  "description": "The grant made when approved.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "hours": {
+                  "example": 2,
+                  "format": "int32",
+                  "type": "integer"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "reject_reason": {
+                  "description": "Why it was rejected (`approver_out_of_scope`: the person who approved lacked the permission at the\ntenant's root; `support_access_disabled`: the tenant turned support access off meanwhile).",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                },
+                "role_id": {
+                  "description": "The role of the platform tenant whose permissions they would get.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "scope": {
+                  "description": "`read` or `write`.",
+                  "example": "read",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "staff_user_id": {
+                  "description": "The staff account that asked.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "status": {
+                  "description": "`pending`, `approved`, `rejected`, `cancelled` or `expired`.",
+                  "example": "pending",
+                  "type": "string",
+                  "x-autoxide-untrusted": true
+                },
+                "tenant_id": {
+                  "description": "The tenant asked.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "ticket_reference": {
+                  "description": "Number of the support ticket.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
+                }
+              },
+              "required": [
+                "id",
+                "tenant_id",
+                "staff_user_id",
+                "role_id",
+                "scope",
+                "hours",
+                "reason",
+                "status",
+                "expires_at",
                 "created_at"
               ],
               "type": "object"
@@ -105186,11 +105507,13 @@
         "type": "object"
       },
       "SupportAllowedResponse": {
-        "description": "Whether a tenant lets platform staff in for support.",
+        "description": "How a tenant lets platform staff in for support.",
         "properties": {
-          "support_access": {
-            "description": "The tenant's setting `auth.support_access`: `false` means only a `legal_request` grant can\nbe made (a `support` one is refused with `auth.support_access_disabled`).",
-            "type": "boolean"
+          "mode": {
+            "description": "The tenant's support access mode: `disabled` (only a `legal_request` grant), `per_request`\n(send a request the tenant approves) or `standing` (a `support` grant may be made directly).",
+            "example": "per_request",
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "tenant_id": {
             "format": "uuid",
@@ -105199,7 +105522,7 @@
         },
         "required": [
           "tenant_id",
-          "support_access"
+          "mode"
         ],
         "type": "object"
       },
@@ -105367,7 +105690,7 @@
         "description": "A new support access grant.",
         "properties": {
           "basis": {
-            "description": "`support` (the tenant must allow it with the setting `auth.support_access`) or\n`legal_request` (a request of a competent authority; needs `legal_reference`).",
+            "description": "`support` (only for a tenant whose support access mode is `standing`; otherwise send a request,\n`POST /api/v1/auth/support-requests`) or `legal_request` (a request of a competent authority;\nneeds `legal_reference`; allowed whatever the mode).",
             "example": "support",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -105397,6 +105720,12 @@
             "format": "uuid",
             "type": "string"
           },
+          "scope": {
+            "description": "`read` (only permissions that view) or `write` (default: every permission of the role).",
+            "example": "write",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
           "staff_user_id": {
             "description": "A staff account of the platform tenant.",
             "format": "uuid",
@@ -105406,6 +105735,10 @@
             "description": "The tenant to enter.",
             "format": "uuid",
             "type": "string"
+          },
+          "withhold_notice": {
+            "description": "Only for `legal_request`: the authority's document forbids telling the tenant, so the tenant does not\nsee the grant or its events until it is disclosed (`POST /support-grants/{id}/disclose`).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -105466,6 +105799,14 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "request_id": {
+            "description": "The request the tenant approved that made this grant; `null` when granted directly.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "revoked_at": {
             "format": "date-time",
             "type": [
@@ -105481,6 +105822,12 @@
             "description": "The role of the platform tenant whose permissions they get.",
             "format": "uuid",
             "type": "string"
+          },
+          "scope": {
+            "description": "`read` (only permissions that view) or `write` (every permission of the role).",
+            "example": "read",
+            "type": "string",
+            "x-autoxide-untrusted": true
           },
           "staff_name": {
             "description": "Display name of that staff member, so the tenant knows who may enter; `null` when the\naccount no longer exists.",
@@ -105504,6 +105851,10 @@
             "description": "The tenant the staff may enter.",
             "format": "uuid",
             "type": "string"
+          },
+          "withhold_notice": {
+            "description": "`legal_request` kept from the tenant (the authority's document forbids telling it); the tenant never sees\nsuch a grant.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -105516,7 +105867,9 @@
           "starts_at",
           "expires_at",
           "revoked_by_tenant",
-          "created_at"
+          "created_at",
+          "scope",
+          "withhold_notice"
         ],
         "type": "object"
       },
@@ -105694,6 +106047,52 @@
           "system"
         ],
         "type": "string"
+      },
+      "SupportModeRequest": {
+        "additionalProperties": false,
+        "description": "The new support access mode.",
+        "properties": {
+          "mode": {
+            "description": "`disabled`, `per_request` or `standing`.",
+            "example": "per_request",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
+      "SupportModeResponse": {
+        "description": "How platform staff may enter this tenant's data for support.",
+        "properties": {
+          "mode": {
+            "description": "`disabled` (never, except a request of a competent authority), `per_request` (default: only after a\nperson of this tenant approves each request) or `standing` (whenever the platform grants it, for a\nlimited time).",
+            "example": "per_request",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_by": {
+            "description": "Who set it last; `null` when never set (the default applies).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
       },
       "SupportOpenedTicket": {
         "allOf": [
@@ -105947,6 +106346,163 @@
           "breached",
           "breach_rate_bp",
           "satisfaction_count"
+        ],
+        "type": "object"
+      },
+      "SupportRequestInput": {
+        "additionalProperties": false,
+        "description": "A new request to enter a tenant's data.",
+        "properties": {
+          "hours": {
+            "description": "How long once approved, 1 to 4 hours.",
+            "example": 2,
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Why, 10 to 500 characters; the tenant sees it.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "role_id": {
+            "description": "A role of the platform tenant: its permissions apply in the tenant, at its root unit.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "scope": {
+            "description": "`read` (only permissions that view) or `write` (every permission of the role).",
+            "example": "read",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "tenant_id": {
+            "description": "The tenant to enter.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "ticket_reference": {
+            "description": "Number of the support ticket, at most 64 characters.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "tenant_id",
+          "role_id",
+          "scope",
+          "hours",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "SupportRequestResponse": {
+        "description": "A platform staff request to enter a tenant's data.",
+        "properties": {
+          "approval_id": {
+            "description": "The approval request in the tenant (`GET /api/v1/kernel/approvals/{id}` there).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "decided_by": {
+            "description": "The person of the tenant who decided.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expires_at": {
+            "description": "Until when it waits for a decision.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "grant_id": {
+            "description": "The grant made when approved.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hours": {
+            "example": 2,
+            "format": "int32",
+            "type": "integer"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reject_reason": {
+            "description": "Why it was rejected (`approver_out_of_scope`: the person who approved lacked the permission at the\ntenant's root; `support_access_disabled`: the tenant turned support access off meanwhile).",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "role_id": {
+            "description": "The role of the platform tenant whose permissions they would get.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "scope": {
+            "description": "`read` or `write`.",
+            "example": "read",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "staff_user_id": {
+            "description": "The staff account that asked.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "description": "`pending`, `approved`, `rejected`, `cancelled` or `expired`.",
+            "example": "pending",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "tenant_id": {
+            "description": "The tenant asked.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "ticket_reference": {
+            "description": "Number of the support ticket.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "staff_user_id",
+          "role_id",
+          "scope",
+          "hours",
+          "reason",
+          "status",
+          "expires_at",
+          "created_at"
         ],
         "type": "object"
       },
@@ -129171,6 +129727,183 @@
         ]
       }
     },
+    "/api/v1/auth/support-access/mode": {
+      "get": {
+        "description": "Requires `auth.support_access.read`. `per_request` when the tenant never chose.",
+        "operationId": "auth_get_support_access_mode",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SupportModeResponse"
+                }
+              }
+            },
+            "description": "The mode."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission `auth.support_access.read`; code `permission_denied`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Show how platform staff may enter this tenant's data.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.support_access.read"
+        ]
+      },
+      "put": {
+        "description": "Requires `auth.support_access.manage` at the root unit, by a person of this tenant signed in themselves\n(not platform staff entering it), with a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`).\n`disabled` also revokes at once every running `support` grant and cancels the pending requests.",
+        "operationId": "auth_set_support_access_mode",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SupportModeResponse"
+                }
+              }
+            },
+            "description": "The mode now in force."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in, or the sign-in is too old for this (`step_up_required`); see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission at the root unit (`permission_denied`, `org_out_of_scope`), or not a person of this tenant signed in themselves (`auth.support_owner_only`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The mode is not one of the three; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Choose how platform staff may enter this tenant's data.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.support_access.manage"
+        ]
+      }
+    },
     "/api/v1/auth/support-access/{id}": {
       "delete": {
         "description": "Requires `auth.support_access.revoke`. Takes effect at their next request. Access granted\nfor a request of a competent authority cannot be revoked here.",
@@ -129519,6 +130252,16 @@
             },
             "description": "Missing permission (`permission_denied`), not called in the platform tenant (`auth.support_platform_only`), or the tenant turned support access off and the basis is not `legal_request` (`auth.support_access_disabled`)."
           },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant approves each support access (mode `per_request`) and the basis is `support`: send a request instead; code `auth.support_request_required`."
+          },
           "422": {
             "content": {
               "application/problem+json": {
@@ -129556,7 +130299,7 @@
     },
     "/api/v1/auth/support-grants/allowed": {
       "get": {
-        "description": "Requires `auth.support.grant`, in the platform tenant. Read it before granting: a tenant that\nturned the setting `auth.support_access` off accepts only `legal_request` grants.",
+        "description": "Requires `auth.support.grant`, in the platform tenant. Read it before granting: `standing` accepts a\n`support` grant, `per_request` only a request the tenant approves, `disabled` only `legal_request`.",
         "operationId": "auth_get_support_allowed",
         "parameters": [
           {
@@ -129638,7 +130381,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Tell whether a tenant lets platform staff in for support (platform).",
+        "summary": "Tell how a tenant lets platform staff in for support (platform).",
         "tags": [
           "auth"
         ],
@@ -129760,6 +130503,622 @@
         ],
         "x-permissions": [
           "auth.support.grant"
+        ]
+      }
+    },
+    "/api/v1/auth/support-grants/{id}/disclose": {
+      "post": {
+        "description": "Requires `auth.support.grant`, in the platform tenant. For a `legal_request` granted with\n`withhold_notice`, once the authority's document no longer forbids telling the tenant: the tenant then sees\nthe grant and gets its event. A grant not kept from the tenant is returned unchanged.",
+        "operationId": "auth_disclose_support_grant",
+        "parameters": [
+          {
+            "description": "Id of the grant.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The tenant the grants are for.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SupportGrantResponse"
+                }
+              }
+            },
+            "description": "The grant, now shown to the tenant."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No grant with this id for this tenant; code `auth.support_grant_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Disclose a support access grant kept from the tenant (platform).",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.support.grant"
+        ]
+      }
+    },
+    "/api/v1/auth/support-requests": {
+      "get": {
+        "description": "Requires `auth.support.request`, in the platform tenant. Newest first unless `order=asc`; paged with\n`limit` / `cursor`.",
+        "operationId": "auth_list_support_requests",
+        "parameters": [
+          {
+            "description": "Only the requests to this tenant.",
+            "in": "query",
+            "name": "tenant_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only the requests with this status: `pending`, `approved`, `rejected`, `cancelled` or `expired`.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items to return, 1 to 200. Defaults to 50.",
+            "example": 50,
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Where to continue: the `next_cursor` of the previous page. Omit for the first page. Treat the value as opaque.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`desc` (newest first, the default) or `asc` (oldest first). Keep the same order (and `sort`, where offered) while following `next_cursor`: changing it midway only changes where the next page starts.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "desc",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "example": true,
+            "in": "query",
+            "name": "count",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SupportRequestResponse"
+                }
+              }
+            },
+            "description": "One page of requests."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A filter or paging parameter is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "List the support access requests (platform).",
+        "tags": [
+          "auth"
+        ],
+        "x-autoxide-filters": [
+          {
+            "description": "Only the requests to this tenant.",
+            "kind": "uuid",
+            "name": "tenant_id",
+            "operator": "eq"
+          },
+          {
+            "description": "Only the requests with this status: `pending`, `approved`, `rejected`, `cancelled` or `expired`.",
+            "kind": "string",
+            "name": "status",
+            "operator": "eq"
+          },
+          {
+            "description": "`true` to also get `pagination.total`, the number of items matching the filters, on the first page (without `cursor`). Costs one more query; leave it out when not needed.",
+            "kind": "boolean",
+            "name": "count",
+            "operator": "eq"
+          }
+        ],
+        "x-autoxide-list": "auth.list_support_requests",
+        "x-permissions": [
+          "auth.support.request"
+        ]
+      },
+      "post": {
+        "description": "Requires `auth.support.request`, in the platform tenant. The tenant gets an approval request\n(`GET /api/v1/kernel/approvals` there); a person with `auth.support_access.approve` at its root decides\nwithin 24 hours. Once approved you get a grant for exactly the role, scope and hours asked, and enter\nwith your own credentials and the header `Autoxide-Tenant: <tenant id>`.",
+        "operationId": "auth_request_support_access",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupportRequestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SupportRequestResponse"
+                }
+              }
+            },
+            "description": "The request, waiting for the tenant.",
+            "headers": {
+              "Location": {
+                "description": "Address of the request.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission (`permission_denied`), not called in the platform tenant (`auth.support_platform_only`), or the tenant turned support access off (`auth.support_access_disabled`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such tenant; code `tenant_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid (see `errors`), or more than 4 hours (`auth.support_duration_exceeded`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Ask a tenant to let you into its data for support (platform).",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.support.request"
+        ]
+      }
+    },
+    "/api/v1/auth/support-requests/{id}": {
+      "get": {
+        "description": "Requires `auth.support.request`, in the platform tenant.",
+        "operationId": "auth_get_support_request",
+        "parameters": [
+          {
+            "description": "Id of the request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SupportRequestResponse"
+                }
+              }
+            },
+            "description": "The request."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No request with this id; code `auth.support_request_not_found`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Show a support access request (platform).",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.support.request"
+        ]
+      }
+    },
+    "/api/v1/auth/support-requests/{id}/cancel": {
+      "post": {
+        "description": "Requires `auth.support.request`, in the platform tenant; only the staff member who asked. The tenant's\napproval request stops waiting.",
+        "operationId": "auth_cancel_support_request",
+        "parameters": [
+          {
+            "description": "Id of the request.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_SupportRequestResponse"
+                }
+              }
+            },
+            "description": "The request, cancelled."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission (`permission_denied`), or not called in the platform tenant (`auth.support_platform_only`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No request of yours with this id; code `auth.support_request_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "It is no longer pending; code `auth.support_request_closed`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Cancel your support access request while it waits (platform).",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.support.request"
         ]
       }
     },

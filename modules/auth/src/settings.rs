@@ -26,18 +26,6 @@ pub(crate) const STAFF_REGISTRATION: OrgSetting = OrgSetting::new(
 .with_schema(r#"{"type":"boolean"}"#)
 .checked(boolean);
 
-/// Khách cho nhân sự nền tảng vào dữ liệu để hỗ trợ (bước 34 mục 13); tắt thì chỉ yêu cầu
-/// của cơ quan có thẩm quyền được cấp.
-pub(crate) const SUPPORT_ACCESS: OrgSetting = OrgSetting::new(
-    "auth.support_access",
-    "Whether platform staff may be granted time-limited access to this tenant's data for \
-     support. Off: only access for a request of a competent authority can be granted. Read at \
-     the root unit.",
-)
-.with_default("true")
-.with_schema(r#"{"type":"boolean"}"#)
-.checked(boolean);
-
 /// Chính sách đăng nhập theo khách (mục 10 của đợt cấu hình theo khách): chỉ siết
 /// hơn cấu hình của máy chủ, không nới.
 pub(crate) const PASSWORD_MIN_LENGTH: OrgSetting = OrgSetting::new(
@@ -72,14 +60,7 @@ pub(crate) const TOTP_ISSUER: OrgSetting = OrgSetting::new(
 .checked(totp_issuer);
 
 pub(crate) fn all() -> Vec<OrgSetting> {
-    vec![
-        CUSTOMER_REGISTRATION,
-        STAFF_REGISTRATION,
-        SUPPORT_ACCESS,
-        PASSWORD_MIN_LENGTH,
-        SESSION_DAYS,
-        TOTP_ISSUER,
-    ]
+    vec![CUSTOMER_REGISTRATION, STAFF_REGISTRATION, PASSWORD_MIN_LENGTH, SESSION_DAYS, TOTP_ISSUER]
 }
 
 fn password_length(value: &Value) -> Result<Value, String> {

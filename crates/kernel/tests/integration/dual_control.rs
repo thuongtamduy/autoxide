@@ -127,6 +127,19 @@ async fn lenh_hai_nguoi_theo_nguong_va_cap_quyen_xung_dot() {
         let scheduled =
             app.put("/api/v1/kernel/dual-control/thresholds").token("boss").json(raise).send().await.unwrap();
         assert_eq!(scheduled.status_code(), StatusCode::OK, "{}", scheduled.json());
+        // Đã hẹn siết (500 nghìn sau 1 giờ): đặt lại mức hiện tại ngay sau đó là xoá tác dụng của lần siết — cũng là nới.
+        let at = |hours: i64| {
+            (autoxide_kernel::time::Timestamp::now() + autoxide_kernel::time::Duration::from_hours(hours))
+                .to_rfc3339()
+        };
+        let tighten = json!({"command": "shop.refund", "currency": "VND", "amount_minor": 500_000, "effective_from": at(1)});
+        let tightened =
+            app.put("/api/v1/kernel/dual-control/thresholds").token("boss").json(tighten).send().await.unwrap();
+        assert_eq!(tightened.status_code(), StatusCode::OK, "{}", tightened.json());
+        let undo = json!({"command": "shop.refund", "currency": "VND", "amount_minor": 1_000_000, "effective_from": at(2)});
+        let undone =
+            app.put("/api/v1/kernel/dual-control/thresholds").token("boss").json(undo).send().await.unwrap();
+        assert_eq!(undone.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", undone.json());
 
         // Dưới ngưỡng (đang hiệu lực: 1 triệu): một người. Từ ngưỡng: chờ người thứ hai.
         assert_eq!(check(999_999, None).await.unwrap(), SecondPerson::NotNeeded);
