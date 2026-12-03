@@ -126,7 +126,8 @@ pub(crate) struct CarrierAccountRow {
     pub credentials_sealed: String,
     pub webhook_token_hash: String,
     pub settings: String,
-    pub sandbox: bool,
+    /// `production` or `sandbox`.
+    pub environment: String,
     pub active: bool,
     pub check_status: String,
     pub checked_at: Option<Timestamp>,

@@ -310,7 +310,11 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       alias cũ vì trước 1.0 chưa cần — xong: `Setting::renamed_from`, cảnh báo ở `serve` / `config` / `doctor`, `.env.example` (3a2c1c61)
 - [ ] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
       (`shipping` dùng IANA, `support` / `conversations` dùng `utc_offset_minutes`, `bookings` dùng
-      `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment`
+      `organizations.timezone`); cờ `sandbox: bool` của tài khoản GHN theo quy ước `environment` — GHN `environment` và
+      chốt `Find::page*` cho code mới đã xong (1c3652ad, chờ kiểm độc lập migration `m0007_carrier_environment`); múi giờ
+      đang làm
+- [ ] Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
+      exports,migration_runs,admin/*}, search/database): chuyển các bảng control-plane sang `Record` (cùng đợt G1)
 
 ### G11 — Ứng dụng tham chiếu
 

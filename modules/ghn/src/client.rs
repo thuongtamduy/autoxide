@@ -97,7 +97,7 @@ impl Client {
     }
 
     fn base(&self, account: &GhnAccount) -> &str {
-        if account.sandbox { &self.config.sandbox_api_url } else { &self.config.api_url }
+        account.environment.pick(&self.config.api_url, &self.config.sandbox_api_url)
     }
 
     fn url(
