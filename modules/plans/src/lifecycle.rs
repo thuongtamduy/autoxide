@@ -28,6 +28,7 @@ use crate::service::{
 };
 
 mod proration;
+mod renewals;
 mod self_service;
 
 pub(crate) use self_service::currency_mismatch;
@@ -84,75 +85,6 @@ async fn overdue(
         .filter(billing_period::Model::DUE_AT.lte(at))
         .exists()
         .await
-}
-
-/// Kỳ gia hạn chưa huỷ bắt đầu ở `current_period_end` của `sub` (lập sẵn trước hạn, hay lập lại sau khi
-/// đổi gói). So mốc theo giây trong Rust: không so bằng timestamp trong SQL (SQLite lưu chuỗi).
-async fn next_renewal<H: Handle<Access = EveryTenant>>(
-    connection: &H,
-    sub: &subscription::Model,
-) -> Result<Option<billing_period::Model>, Error> {
-    let start = sub.current_period_end;
-    let rows = connection
-        .find::<billing_period::Model>()
-        .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
-        .filter(billing_period::Model::SUBSCRIPTION_ID.eq(sub.id))
-        .filter(billing_period::Model::KIND.eq("renewal".to_owned()))
-        .filter(billing_period::Model::STATUS.ne("void".to_owned()))
-        .filter(billing_period::Model::PERIOD_START.gte(start - Duration::from_secs(1)))
-        .all()
-        .await?;
-    Ok(rows.into_iter().find(|row| row.period_start.as_unix_seconds() == start.as_unix_seconds()))
-}
-
-/// Thuê bao `sub` (bản đọc) đã tới `renewal_lead_days` trước hết kỳ, kỳ kế có giá, mà chưa có kỳ gia hạn đúng giá
-/// (hay đã trả): `run_renewals` cần khoá và xét lại.
-async fn renewal_needed<H: Handle<Access = EveryTenant>>(
-    read: &H,
-    sub: &subscription::Model,
-    at: Timestamp,
-) -> Result<bool, Error> {
-    let plan_id = sub.scheduled_plan_id.unwrap_or(sub.plan_id);
-    let price_id =
-        if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id };
-    let Some(plan) = read.find::<plan::Model>().filter(plan::Model::ID.eq(plan_id)).one().await?
-    else {
-        return Ok(false);
-    };
-    if sub.current_period_end - Duration::from_hours(24 * (i64::from(plan.renewal_lead_days))) > at
-    {
-        return Ok(false);
-    }
-    let Some(chosen) = price_of(read, price_id).await?.filter(|row| row.amount_minor > 0) else {
-        return Ok(false);
-    };
-    let found = next_renewal(read, sub).await?;
-    Ok(!found.is_some_and(|found| {
-        found.status != "open" || renewal_matches(&found, plan_id, Some(&chosen))
-    }))
-}
-
-/// Kỳ gia hạn kế đã trả theo giá cũ: không đổi giá áp cho kỳ đó được.
-fn renewal_already_paid(start: Timestamp) -> Error {
-    Error::conflict(
-        "plans.renewal_already_paid",
-        "The next period, from {start}, is already paid at the current price: change the plan once it has started.",
-    )
-    .with_param("start", start.to_string())
-}
-
-/// Kỳ gia hạn `found` đúng gói và giá áp cho kỳ kế (giá 0 / không giá: không kỳ nào đúng).
-fn renewal_matches(
-    found: &billing_period::Model,
-    plan_id: Uuid,
-    price: Option<&price::Model>,
-) -> bool {
-    price.is_some_and(|price| {
-        price.amount_minor > 0
-            && found.plan_id == plan_id
-            && found.price_id == Some(price.id)
-            && found.amount_minor == price.amount_minor
-    })
 }
 
 /// Dòng duy nhất một câu `UPDATE … RETURNING` trên kỳ `id` đang khoá trả về.
@@ -367,7 +299,10 @@ impl PlansService {
         let mut end = period_end(start, chosen.as_ref())?;
         let charged = chosen.as_ref().is_some_and(|row| row.amount_minor > 0);
         let paid = if charged {
-            let found = self.ensure_renewal(connection, &sub, plan_id, chosen.as_ref()).await?;
+            // Kỳ lệch giá bị huỷ ở đây (hiếm: `change` / `assign` đã lập lại): lượt thu chờ của nó không bị huỷ,
+            // tiền về thì đường hoàn `period_voided` trả lại.
+            let (found, _) =
+                self.ensure_renewal(connection, &sub, plan_id, chosen.as_ref()).await?;
             match found {
                 // Kỳ đã trả: dùng đúng khoảng đã mua (đã trả theo giá khác — dữ liệu cũ — thì không được thêm).
                 Some(row) if row.status == "paid" => {
@@ -396,139 +331,6 @@ impl PlansService {
             }
         })
         .await
-    }
-
-    /// Giá áp cho kỳ kế của `sub` vừa đổi sang (`plan_id`, `price`) mà kỳ gia hạn kế đã lập sẵn theo giá khác: kỳ
-    /// còn mở thì huỷ (hoá đơn của nó do job huỷ / điều chỉnh giảm) và lập lại theo giá mới, trong cùng transaction;
-    /// đã trả thì từ chối (`plans.renewal_already_paid`). Chưa có kỳ thì thôi: `run_renewals` / `renew` lập sau, theo
-    /// giá mới. Trả id kỳ đã huỷ: bên gọi huỷ lượt thu còn chờ của nó sau commit. Bên gọi giữ khoá dòng thuê bao.
-    pub(crate) async fn rebill_renewal(
-        &self,
-        transaction: &AllTenantsTx,
-        sub: &subscription::Model,
-        plan_id: Uuid,
-        price: Option<&price::Model>,
-    ) -> Result<Option<Uuid>, Error> {
-        let Some(found) = next_renewal(transaction, sub).await? else {
-            return Ok(None);
-        };
-        if renewal_matches(&found, plan_id, price) {
-            return Ok(None);
-        }
-        if found.status != "open" {
-            return Err(renewal_already_paid(sub.current_period_end));
-        }
-        self.void_renewal(transaction, sub, &found).await?;
-        self.open_renewal(transaction, sub, plan_id, price, true).await?;
-        Ok(Some(found.id))
-    }
-
-    /// Kỳ gia hạn kế của `sub` theo (`plan_id`, `price`), bên gọi giữ khoá dòng thuê bao: có kỳ đúng giá thì trả
-    /// nó; kỳ còn mở mà khác giá thì huỷ và lập lại; chưa có thì lập (giá 0 / không giá: không lập). Trả kỳ đã có
-    /// (để `renew` biết đã trả chưa); `None` khi vừa lập mới hay không cần kỳ.
-    async fn ensure_renewal(
-        &self,
-        transaction: &AllTenantsTx,
-        sub: &subscription::Model,
-        plan_id: Uuid,
-        price: Option<&price::Model>,
-    ) -> Result<Option<billing_period::Model>, Error> {
-        match next_renewal(transaction, sub).await? {
-            Some(found) if found.status != "open" || renewal_matches(&found, plan_id, price) => {
-                Ok(Some(found))
-            }
-            Some(found) => {
-                self.void_renewal(transaction, sub, &found).await?;
-                self.open_renewal(transaction, sub, plan_id, price, true).await?;
-                Ok(None)
-            }
-            None => {
-                // Mã gốc đã thuộc một kỳ đã huỷ: kỳ lập lại mang mã riêng.
-                let base = period_reference(sub.id, sub.current_period_end, "renewal");
-                let taken = transaction
-                    .find::<billing_period::Model>()
-                    .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
-                    .filter(billing_period::Model::REFERENCE.eq(base))
-                    .exists()
-                    .await?;
-                self.open_renewal(transaction, sub, plan_id, price, taken).await?;
-                Ok(None)
-            }
-        }
-    }
-
-    /// Lập kỳ gia hạn kế của `sub` theo `price` (giá 0 / không giá: không lập).
-    async fn open_renewal(
-        &self,
-        transaction: &AllTenantsTx,
-        sub: &subscription::Model,
-        plan_id: Uuid,
-        price: Option<&price::Model>,
-        reissued: bool,
-    ) -> Result<(), Error> {
-        let Some(price) = price.filter(|row| row.amount_minor > 0) else {
-            return Ok(());
-        };
-        let start = sub.current_period_end;
-        let period = NewPeriod {
-            kind: "renewal",
-            plan_id,
-            price_id: Some(price.id),
-            amount: price.amount_minor,
-            currency: &price.amount_currency,
-            start,
-            end: period_end(start, Some(price))?,
-            due: start,
-            reissued,
-        };
-        self.insert_period(transaction, sub, period).await
-    }
-
-    /// Huỷ kỳ gia hạn `found` còn mở của `sub` (như `void_period`, trong transaction của bên gọi).
-    async fn void_renewal(
-        &self,
-        transaction: &AllTenantsTx,
-        sub: &subscription::Model,
-        found: &billing_period::Model,
-    ) -> Result<(), Error> {
-        let start = sub.current_period_end;
-        if found.invoice_id.is_some() && self.invoices.is_none() {
-            return Err(crate::billing::invoicing_unavailable());
-        }
-        // Có điều kiện `open`: lần thu tiền đến cùng lúc đã trả kỳ thì không huỷ kỳ đã trả.
-        let voided = transaction
-            .update::<billing_period::Model>()
-            .set(billing_period::Model::STATUS, "void".to_owned())
-            .set(billing_period::Model::UPDATED_AT, now())
-            .filter(billing_period::Model::ID.eq(found.id))
-            .filter(billing_period::Model::TENANT_ID.eq(sub.tenant_id))
-            .filter(billing_period::Model::STATUS.eq("open".to_owned()))
-            .returning()
-            .await?
-            .into_iter()
-            .next()
-            .ok_or_else(|| renewal_already_paid(start))?;
-        let tenant = sub.tenant_id.as_uuid();
-        let event = events::BillingPeriodVoided(
-            json!({ "tenant_id": tenant, "reference": voided.reference }),
-        );
-        self.record_event(transaction, Actor::system(), tenant, &event).await?;
-        if voided.invoice_id.is_some() {
-            self.enqueue_void_invoice(transaction, voided.id).await?;
-        }
-        Ok(())
-    }
-
-    /// Huỷ lượt thu còn chờ của kỳ `id` vừa huỷ (sau commit, không trong transaction): tiền vẫn về sau đó là tiền
-    /// về muộn — `ledger` mở mục `late_payment` và `plans` hoàn khoản không được tính. Lỗi chỉ ghi log.
-    pub(crate) async fn cancel_period_payments(&self, id: Uuid) {
-        if let Some(ledger) = &self.ledger
-            && let Err(error) = ledger
-                .cancel_payments(&self.operator(), "plans", &id.to_string(), "period_voided")
-                .await
-        {
-            tracing::warn!(billing_period_id = %id, code = error.code(), "pending payments of a voided period not cancelled");
-        }
     }
 
     /// Thêm kỳ thanh toán (không trùng: unique `(tenant_id, reference)`).
@@ -657,71 +459,6 @@ impl PlansService {
         let platform = self.databases.default_tenant();
         let subject = Some(format!("plans.subscription:{tenant}"));
         self.outbox.record(connection, &platform, actor, subject, event).await
-    }
-
-    /// Lập kỳ thanh toán sắp tới cho thuê bao có giá > 0 trong `renewal_lead_days` trước khi hết
-    /// kỳ (không trùng). Trả số kỳ đã lập.
-    pub(crate) async fn run_renewals(&self, at: Timestamp) -> Result<usize, Error> {
-        let every = self.every("open renewal periods of every tenant");
-        let read = every.read();
-        let due = read
-            .find::<subscription::Model>()
-            .filter(subscription::Model::STATUS.is_in(["trialing", "active"].map(str::to_owned)))
-            .filter(subscription::Model::CANCEL_AT_PERIOD_END.eq(false))
-            .filter(subscription::Model::CURRENT_PERIOD_END.gt(at))
-            .order_asc(subscription::Model::CURRENT_PERIOD_END)
-            .limit(BATCH * 10)
-            .all()
-            .await?;
-        let mut opened = 0;
-        for candidate in due {
-            // Lọc trước trên bản đọc (chưa tới `renewal_lead_days`, hay đã có kỳ đúng giá): không mở transaction ghi
-            // cho thuê bao không cần gì — trên SQLite mỗi transaction ghi chặn mọi lệnh ghi khác.
-            if !renewal_needed(&read, &candidate, at).await? {
-                continue;
-            }
-            let transaction = every.begin_write().await?;
-            let tenant = TenantId::from_uuid(candidate.tenant_id.as_uuid());
-            let Some(sub) = lock_subscription(&transaction, tenant).await? else {
-                continue;
-            };
-            if !["trialing", "active"].contains(&sub.status.as_str())
-                || sub.cancel_at_period_end
-                || sub.current_period_end <= at
-            {
-                continue;
-            }
-            let plan_id = sub.scheduled_plan_id.unwrap_or(sub.plan_id);
-            let price_id =
-                if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id };
-            let Some(plan) =
-                transaction.find::<plan::Model>().filter(plan::Model::ID.eq(plan_id)).one().await?
-            else {
-                continue;
-            };
-            if sub.current_period_end
-                - Duration::from_hours(24 * (i64::from(plan.renewal_lead_days)))
-                > at
-            {
-                continue;
-            }
-            let Some(chosen) =
-                price_of(&transaction, price_id).await?.filter(|row| row.amount_minor > 0)
-            else {
-                continue;
-            };
-            if next_renewal(&transaction, &sub).await?.is_some_and(|found| {
-                found.status != "open" || renewal_matches(&found, plan_id, Some(&chosen))
-            }) {
-                transaction.rollback().await?;
-                continue;
-            }
-            // Kỳ, job lập hoá đơn và event trong một transaction ghi ngắn.
-            self.ensure_renewal(&transaction, &sub, plan_id, Some(&chosen)).await?;
-            transaction.commit().await?;
-            opened += 1;
-        }
-        Ok(opened)
     }
 
     /// Gửi mail nhắc cho kỳ `open`: trước hạn theo `reminder_days`, khi quá hạn, và mỗi 3 ngày
@@ -872,6 +609,7 @@ impl PlansService {
         }
         let tenant = TenantId::from_uuid(period.tenant_id.as_uuid());
         let window = (period.period_start, period.period_end);
+        let mut voided_renewal = None;
         let paid = saved_period(
             transaction
                 .update::<billing_period::Model>()
@@ -904,19 +642,36 @@ impl PlansService {
             } else {
                 (at, period_end(at, price.as_ref())?)
             };
-            // Trả kỳ tỉ lệ khi kỳ đang chạy đã hết mà kỳ kế có giá: còn nợ gia hạn — giữ nguyên trạng thái và hạn ân
-            // hạn (không cho ân hạn lại từ đầu) và bảo đảm có kỳ `renewal` để trả (`past_due` không tự gia hạn).
+            // Trả kỳ tỉ lệ khi kỳ đang chạy đã hết mà kỳ kế có giá: kỳ `renewal` đã trả thì về `active` với mốc cũ
+            // (bước vòng đời kế gia hạn bằng kỳ đã trả); chưa trả thì còn nợ gia hạn — giữ nguyên trạng thái và hạn ân
+            // hạn (không ân hạn lại từ đầu), áp gói / giá kỳ kế như `renew` khi chưa trả, và bảo đảm có kỳ `renewal`
+            // để trả (`past_due` không tự gia hạn).
             let next_plan = sub.scheduled_plan_id.unwrap_or(sub.plan_id);
-            let next_price = price_of(
-                &transaction,
-                if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id },
-            )
-            .await?;
-            let renewal_owed = paid.kind == "proration"
+            let next_price_id =
+                if sub.scheduled_plan_id.is_some() { sub.scheduled_price_id } else { sub.price_id };
+            let next_price = price_of(&transaction, next_price_id).await?;
+            let mut renewal_owed = false;
+            if paid.kind == "proration"
                 && sub.current_period_end <= at
-                && next_price.as_ref().is_some_and(|row| row.amount_minor > 0);
-            if renewal_owed {
-                self.ensure_renewal(&transaction, &sub, next_plan, next_price.as_ref()).await?;
+                && next_price.as_ref().is_some_and(|row| row.amount_minor > 0)
+            {
+                let (found, voided) =
+                    self.ensure_renewal(&transaction, &sub, next_plan, next_price.as_ref()).await?;
+                voided_renewal = voided;
+                renewal_owed = !found.is_some_and(|row| row.status == "paid");
+                if renewal_owed {
+                    transaction
+                        .update::<subscription::Model>()
+                        .set(subscription::Model::PLAN_ID, next_plan)
+                        .set(subscription::Model::PRICE_ID, next_price_id)
+                        .set(subscription::Model::SCHEDULED_PLAN_ID, None)
+                        .set(subscription::Model::SCHEDULED_PRICE_ID, None)
+                        .set(subscription::Model::UPDATED_AT, at)
+                        .filter(subscription::Model::ID.eq(sub.id))
+                        .filter(subscription::Model::TENANT_ID.eq(sub.tenant_id))
+                        .exec()
+                        .await?;
+                }
             }
             // Còn kỳ đầu / kỳ tỉ lệ khác chưa trả tới hạn thì vẫn quá hạn.
             let still_due = renewal_owed || overdue(&transaction, sub.id, at).await?;
@@ -932,6 +687,9 @@ impl PlansService {
         }
         transaction.commit().await?;
         self.cache.forget(tenant);
+        if let Some(period) = voided_renewal {
+            self.cancel_period_payments(period).await;
+        }
         Ok(paid)
     }
 

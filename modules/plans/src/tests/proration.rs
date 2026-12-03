@@ -313,6 +313,19 @@ async fn doi_goi_dong_thoi_voi_lap_ky_gia_han() {
         let (_, changed) =
             tokio::join!(tick(&app), ok(&app, Method::POST, path, "owner", Some(body)));
         assert_eq!(changed["data"]["price_id"], json!(yearly.1));
+        // Không bao giờ có kỳ gia hạn chưa huỷ theo giá cũ.
+        let stale = renewals(&app)
+            .await
+            .into_iter()
+            .any(|p| p["status"] != "void" && p["amount"]["amount"] != "2400000");
+        assert!(!stale);
+        // Trả kỳ bù (thuê bao quá hạn vì nó thì job không lập kỳ gia hạn), rồi chạy job.
+        let all = periods(&app).await;
+        if let Some(proration) =
+            all.iter().find(|p| p["kind"] == "proration" && p["status"] == "open")
+        {
+            pay(&app, proration["id"].as_str().unwrap(), "P").await;
+        }
         tick(&app).await;
         let live: Vec<_> = renewals(&app)
             .await
@@ -321,6 +334,90 @@ async fn doi_goi_dong_thoi_voi_lap_ky_gia_han() {
             .map(|p| p["amount"]["amount"].as_str().unwrap().to_owned())
             .collect();
         assert_eq!(live, ["2400000"]);
+    })
+    .await
+    .unwrap();
+}
+
+async fn periods(app: &autoxide_testkit::TestApp) -> Vec<Value> {
+    let periods = ok(app, Method::GET, "/plans/billing-periods?order=asc", "owner", None).await;
+    periods["data"].as_array().unwrap().clone()
+}
+
+async fn pay(app: &autoxide_testkit::TestApp, id: &str, reference: &str) {
+    let body = json!({"provider_reference": reference});
+    let path = format!("/plans/billing-periods/{id}/mark-paid");
+    ok(app, Method::POST, &path, "ops", Some(body)).await;
+}
+
+/// Trả kỳ gia hạn trước rồi mới trả kỳ bù khi kỳ đang chạy đã hết: không kẹt `past_due` — gia hạn bằng kỳ đã trả.
+#[tokio::test]
+async fn tra_gia_han_truoc_roi_tra_ky_bu_thi_gia_han() {
+    TestDatabase::run(async |test| {
+        let app = app(test, &Arc::new(Outbox::default())).await;
+        let pro = plan_every(&app, "pro", 100_000, "month", "VND").await;
+        let max = plan_every(&app, "max", 300_000, "month", "VND").await;
+        assign(&app, &pro, false).await;
+        let soon = autoxide_kernel::time::Timestamp::now()
+            + autoxide_kernel::time::Duration::from_hours(72);
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{soon:?}'")).await;
+        tick(&app).await;
+        change(&app, &max).await;
+        tick(&app).await;
+        let all = periods(&app).await;
+        let open = |kind: &str| {
+            all.iter().find(|p| p["kind"] == kind && p["status"] == "open").unwrap().clone()
+        };
+        let (renewal, proration) = (open("renewal"), open("proration"));
+        pay(&app, renewal["id"].as_str().unwrap(), "R").await;
+        // Kỳ đang chạy hết (giả thời gian): dời cả mốc thuê bao và đầu kỳ gia hạn đã trả.
+        let past = autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_hours(1);
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{past:?}'")).await;
+        sql(&app, &format!("UPDATE plans_billing_period SET period_start = '{past:?}' WHERE kind = 'renewal' AND status = 'paid'")).await;
+        pay(&app, proration["id"].as_str().unwrap(), "P").await;
+        tick(&app).await;
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(sub["data"]["status"], "active", "{sub}");
+        assert_eq!(sub["data"]["price_id"], json!(max.1));
+        assert_eq!(
+            sub["data"]["current_period_end"].as_str().map(|end| &end[..10]),
+            renewal["period_end"].as_str().map(|end| &end[..10]),
+            "{sub} {renewal}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+/// Hẹn hạ gói, kỳ bù quá hạn, kỳ đang chạy hết: trả kỳ bù rồi trả kỳ gia hạn (giá gói hẹn) thì dùng gói hẹn.
+#[tokio::test]
+async fn ha_goi_hen_ap_khi_tra_gia_han_sau_ky_bu() {
+    TestDatabase::run(async |test| {
+        let app = app(test, &Arc::new(Outbox::default())).await;
+        let pro = plan_every(&app, "pro", 100_000, "month", "VND").await;
+        let max = plan_every(&app, "max", 300_000, "month", "VND").await;
+        assign(&app, &pro, false).await;
+        change(&app, &max).await;
+        change(&app, &pro).await;
+        tick(&app).await;
+        let past = autoxide_kernel::time::Timestamp::now()
+            - autoxide_kernel::time::Duration::from_hours(1);
+        sql(&app, &format!("UPDATE plans_subscription SET current_period_end = '{past:?}'")).await;
+        let all = periods(&app).await;
+        let proration = all.iter().find(|p| p["kind"] == "proration").unwrap();
+        pay(&app, proration["id"].as_str().unwrap(), "P").await;
+        let all = periods(&app).await;
+        let renewal = all.iter().find(|p| p["kind"] == "renewal" && p["status"] == "open").unwrap();
+        assert_eq!(renewal["amount"]["amount"], "100000");
+        pay(&app, renewal["id"].as_str().unwrap(), "R").await;
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(
+            (sub["data"]["status"].as_str(), sub["data"]["plan_id"].clone()),
+            (Some("active"), json!(pro.0)),
+            "{sub}"
+        );
+        assert_eq!(sub["data"]["scheduled_plan_id"], Value::Null);
     })
     .await
     .unwrap();
