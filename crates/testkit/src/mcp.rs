@@ -70,7 +70,7 @@ impl fmt::Display for McpClientError {
 impl std::error::Error for McpClientError {}
 
 fn broken(status: StatusCode, body: impl Into<String>) -> McpClientError {
-    McpClientError { status: status.into(), error: None, body: body.into() }
+    McpClientError { status: crate::http::StatusCode::of(status), error: None, body: body.into() }
 }
 
 /// MCP client attached to `path` (`/mcp`, `/mcp/<module>`) of a router.
@@ -209,7 +209,7 @@ impl McpClient {
             serde_json::from_str(&text).map_err(|_| broken(status, format!("not JSON: {text}")))?;
         if let Some(error) = message.get("error") {
             return Err(McpClientError {
-                status: status.into(),
+                status: crate::http::StatusCode::of(status),
                 error: Some(error.clone()),
                 body: text,
             });

@@ -16,7 +16,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
-use axum::http::Method;
+use autoxide_testkit::http::Method;
 
 use super::access::{Probe, probe, send};
 
@@ -76,7 +76,7 @@ async fn x_permissions_khop_cho_service_kiem() {
             let me = app.get("/api/v1/auth/me").token(&token).send().await.unwrap().json();
             let user = me["data"]["id"].as_str().unwrap().to_owned();
             let assigned = app
-                .request(axum::http::Method::PUT, &format!("/api/v1/auth/users/{user}/roles"))
+                .request(autoxide_testkit::http::Method::PUT, &format!("/api/v1/auth/users/{user}/roles"))
                 .token(&admin)
                 .json(json!({"role_ids": [role]}))
                 .send()

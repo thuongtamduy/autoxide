@@ -16,8 +16,8 @@ use autoxide_kernel::unstable::blocks::{
     BlockCategory, BlockData, BlockRef, BlockRequest, BlockType, Blocks,
 };
 use autoxide_kernel::unstable::tenancy::Site;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 const GRID_SCHEMA: &str = r#"{

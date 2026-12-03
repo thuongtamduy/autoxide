@@ -14,8 +14,8 @@ use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use serde_json::json;
 
 const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");

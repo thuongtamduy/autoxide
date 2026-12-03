@@ -4,8 +4,8 @@
 
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::{Method, StatusCode};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Query};
 use serde_json::{Value, json};

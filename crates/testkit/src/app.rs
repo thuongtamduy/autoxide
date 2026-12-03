@@ -874,7 +874,7 @@ impl TestRequest<'_> {
             .map_err(|e| fail("response does not match docs/openapi.json", e))?;
         }
         Ok(TestResponse {
-            status: crate::http::StatusCode::from(status),
+            status: crate::http::StatusCode::of(status),
             headers,
             body: body.to_vec(),
         })
@@ -890,7 +890,7 @@ impl TestRequest<'_> {
             .body(self.body.unwrap_or_else(Body::empty))
             .map_err(|e| fail("request", e))?;
         let Ok(response) = self.app.router.clone().oneshot(request).await;
-        let status = crate::http::StatusCode::from(response.status());
+        let status = crate::http::StatusCode::of(response.status());
         Ok(TestStream { status, body: response.into_body().into_data_stream() })
     }
 }

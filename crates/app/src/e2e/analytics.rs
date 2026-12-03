@@ -5,8 +5,8 @@
 
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentLedger, ConsentSubject};
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::StatusCode;
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;

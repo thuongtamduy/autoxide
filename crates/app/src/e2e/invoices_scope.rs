@@ -5,8 +5,8 @@
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
-use axum::http::Method;
 use serde_json::{Value, json};
 
 use super::invoices::{Setup, setup_with};
@@ -18,7 +18,7 @@ async fn as_user(
     uri: &str,
     body: Option<Value>,
 ) -> Value {
-    let method = Method::from_bytes(method.as_bytes()).unwrap();
+    let method = Method::from_name(&method).unwrap();
     let mut request = app.request(method, &format!("/api/v1/invoices{uri}")).token(token);
     if let Some(body) = body {
         request = request.json(body);

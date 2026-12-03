@@ -88,7 +88,7 @@ async fn if_match(
     body: Option<Value>,
     expected: u16,
 ) -> Value {
-    let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+    let method = autoxide_testkit::http::Method::from_name(&method).unwrap();
     let mut request = app.request(method.clone(), path).token(ADMIN).header("if-match", "*");
     if let Some(body) = body {
         request = request.json(body);

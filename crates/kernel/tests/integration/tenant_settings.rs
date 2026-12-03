@@ -19,10 +19,11 @@ use autoxide_kernel::tenancy::{
     CONNECTION_GROUP, MAIN_PLACEMENT, TenantContext, TenantHint, TenantId, TenantSetting,
     TenantSettings, TenantStatus,
 };
+use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Request, header};
 use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
@@ -121,7 +122,7 @@ async fn call(
     body: Option<Value>,
 ) -> (StatusCode, Value) {
     let mut request = Request::builder()
-        .method(method)
+        .method(method.as_str())
         .uri(path)
         .header(header::AUTHORIZATION, format!("Bearer {token}"));
     if body.is_some() {
@@ -129,7 +130,7 @@ async fn call(
     }
     let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
     let response = app.clone().oneshot(request.body(body).unwrap()).await.unwrap();
-    let status = response.status();
+    let status = StatusCode::from_u16(response.status().as_u16()).unwrap();
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
 }

@@ -510,7 +510,12 @@ async fn split_then_merge_roundtrip_restores_original_data() {
         let done = service.run(started.id, "test").await.unwrap();
         assert_eq!(done.state, "done", "{done:?}");
         let allowed = from_shared().await;
-        assert_eq!(allowed.status_code(), axum::http::StatusCode::OK, "{}", allowed.json());
+        assert_eq!(
+            allowed.status_code(),
+            autoxide_testkit::http::StatusCode::OK,
+            "{}",
+            allowed.json()
+        );
         assert_eq!(allowed.header("access-control-allow-origin"), "https://shared.test");
         assert_eq!(dump(&main, a.id()).await, before);
         let select = Query::select()

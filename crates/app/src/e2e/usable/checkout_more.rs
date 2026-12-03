@@ -125,7 +125,7 @@ async fn don_the_ma_giam_gia_link_thanh_toan_va_tra_lai_suat_giu() {
         let cart = expect(&app, "POST", "/api/v1/orders/carts", ANONYMOUS, Some(json!({})), 201).await;
         let (cart, token) = (id(&cart), cart["data"]["cart_token"].as_str().unwrap().to_owned());
         let guest = |method: &str, path: &str, body: Value| {
-            let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+            let method = autoxide_testkit::http::Method::from_name(&method).unwrap();
             app.request(method, path).header("cart-token", &token).json(body)
         };
         let path = format!("/api/v1/orders/carts/{cart}");
@@ -264,7 +264,7 @@ async fn khach_vang_lai_tra_don_bang_ma_sms_roi_xem_va_tai_hoa_don() {
         let cart = expect(&app, "POST", "/api/v1/orders/carts", ANONYMOUS, Some(json!({})), 201).await;
         let (cart, token) = (id(&cart), cart["data"]["cart_token"].as_str().unwrap().to_owned());
         let guest = |method: &str, path: &str, body: Value| {
-            let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+            let method = autoxide_testkit::http::Method::from_name(&method).unwrap();
             app.request(method, path).header("cart-token", &token).json(body)
         };
         let path = format!("/api/v1/orders/carts/{cart}");
@@ -353,7 +353,7 @@ async fn card_checkout(
     let cart_token = cart["data"]["cart_token"].as_str().map(str::to_owned);
     let cart = id(&cart);
     let send = |method: &str, path: &str, body: Value| {
-        let method = axum::http::Method::from_bytes(method.as_bytes()).unwrap();
+        let method = autoxide_testkit::http::Method::from_name(&method).unwrap();
         let request = app.request(method, path).json(body);
         match (buyer, &cart_token) {
             (Some(token), _) => request.token(token),
