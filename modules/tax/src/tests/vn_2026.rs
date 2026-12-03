@@ -49,7 +49,10 @@ async fn khau_tru_thay_doi_can_cu_ngay_01_07_2026() {
         // Nhóm mới từ NĐ 252/2026 (tỉ lệ của luật thuế). Trước 01/7/2026 NĐ 117/2025 chỉ có ba nhóm: giao dịch
         // ngoài ba nhóm khấu trừ mức cao nhất, GTGT 5% + TNCN 2% (Điều 5 khoản 2 điểm c; kiểm độc lập 03/12/2026).
         for line in ["other", "digital_content"] {
-            assert_eq!(withheld(&app, "2025-07-01", line, 1_000_000).await.0, parts(20_000, 50_000));
+            assert_eq!(
+                withheld(&app, "2025-07-01", line, 1_000_000).await.0,
+                parts(20_000, 50_000)
+            );
             let (before, basis) = withheld(&app, "2026-06-30", line, 1_000_000).await;
             assert_eq!(before, parts(20_000, 50_000), "{line}");
             assert!(basis.contains("point c"), "{basis}");
