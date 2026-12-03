@@ -158,7 +158,7 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
         let dir = std::env::temp_dir().join(format!("autoxide-tenancy-{}", Uuid::now_v7()));
         std::fs::create_dir_all(&dir).unwrap();
         let config = TenancyConfig::with_mode(TenancyMode::Multi).with_max_open_databases(2);
-        let registry = DatabaseRegistry::new(database.clone(), base, config);
+        let registry = autoxide_kernel::host::tenancy::registry(database.clone(), base, config);
 
         let places = [
             placement(&database, "p1", &dir).await,
@@ -197,13 +197,13 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
             .execute_unprepared("CREATE TABLE only_c (x INTEGER)")
             .await
             .unwrap();
-        assert!(registry.open_databases() <= 2);
+        assert!(autoxide_kernel::host::tenancy::open_databases(&registry) <= 2);
         let tenant_a = registry.tenant(a).await.unwrap();
         assert!(
             tenant_a.database().read().execute_unprepared("SELECT x FROM only_c").await.is_err(),
             "placements do not share a database"
         );
-        assert!(registry.open_databases() <= 2);
+        assert!(autoxide_kernel::host::tenancy::open_databases(&registry) <= 2);
         // Sửa khách rồi `invalidate`: đọc lại trạng thái mới ngay.
         database
             .write()
@@ -360,7 +360,7 @@ mod request {
                 ("admin-a", Principal::with_all_permissions(Uuid::now_v7()).in_tenant(a)),
             ]);
             let config = TenancyConfig::with_mode(TenancyMode::Multi);
-            let app = app(DatabaseRegistry::new(database, base, config), tokens);
+            let app = app(autoxide_kernel::host::tenancy::registry(database, base, config), tokens);
             let tenant_of = async |headers: &[(&str, &str)]| {
                 let (status, body) = call(&app, headers).await;
                 (

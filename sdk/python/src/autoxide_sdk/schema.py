@@ -6147,6 +6147,35 @@ class ComplianceWebsiteStatusRequest(TypedDict):
     status: str
 
 
+# Working hours in a time zone: the days and the time of day the roles take effect.
+ConditionsHours1 = TypedDict(
+    'ConditionsHours1',
+    {
+        #: Days of the week, `1` = Monday … `7` = Sunday (ISO 8601).
+        'days': 'list[int]',
+        #: Start, `HH:MM`, inclusive.
+        'from': 'str',
+        #: IANA time zone the hours are in.
+        'time_zone': 'str',
+        #: End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+        #: not supported).
+        'to': 'str',
+    },
+)
+
+
+class Conditions(TypedDict):
+    """When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+    Banned permissions of the roles (`effect = deny`) always apply.
+    """
+
+    #: Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address.
+    allowed_ips: NotRequired[list[str]]
+
+    #: Only during these working hours.
+    hours: NotRequired[ConditionsHours1 | None]
+
+
 class ConfirmBody(TypedDict):
     """The token of a confirmation link."""
 
@@ -12426,6 +12455,63 @@ class GiftCardCodeRequest(TypedDict):
     code: str
 
 
+class GraphqlError(TypedDict):
+    """One error of a GraphQL response."""
+
+    #: `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
+    #: the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
+    extensions: NotRequired[dict[str, Any] | None]
+
+    #: Where in the query (line, column).
+    locations: NotRequired[list[GraphqlLocation]]
+
+    #: What went wrong and what to change, in the language of `Accept-Language` for REST errors.
+    message: str
+
+    #: Which field failed: names and list indexes from the root.
+    path: NotRequired[list[GraphqlPathSegment]]
+
+
+class GraphqlLocation(TypedDict):
+    """A position in a GraphQL document."""
+
+    column: int
+
+    line: int
+
+
+# One step of an error path: a field name (or alias), or an index in a list.
+GraphqlPathSegment: TypeAlias = 'str | int'
+
+
+class GraphqlRequest(TypedDict):
+    """A GraphQL request (GraphQL over HTTP, `application/json`)."""
+
+    #: Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored.
+    extensions: NotRequired[dict[str, Any] | None]
+
+    #: Which operation of `query` to run, when it holds several.
+    operationName: NotRequired[str | None]
+
+    #: The query or mutation document.
+    query: str
+
+    #: Values of the variables the operation declares.
+    variables: NotRequired[dict[str, Any] | None]
+
+
+class GraphqlResponse(TypedDict):
+    """A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
+    failed.
+    """
+
+    #: The selected fields; a field that failed is `null`. Absent when the request failed before running.
+    data: NotRequired[Any]
+
+    #: What failed.
+    errors: NotRequired[list[GraphqlError]]
+
+
 class GroupMemberResponse(TypedDict):
     """A unit in a group."""
 
@@ -15683,6 +15769,8 @@ class MemberCountResponse(TypedDict):
 class MembershipRequest(TypedDict):
     """The roles to give in one unit."""
 
+    conditions: NotRequired[Conditions | None]
+
     #: The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root.
     org_id: str
 
@@ -15692,6 +15780,8 @@ class MembershipRequest(TypedDict):
 
 class MembershipResponse(TypedDict):
     """The roles a user has in one organization unit."""
+
+    conditions: NotRequired[Conditions | None]
 
     #: The unit; the root unit has the id of the tenant.
     org_id: str

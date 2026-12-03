@@ -314,7 +314,7 @@ async fn my_tenants(
         access_id: None,
     }];
     if principal.realm() == autoxide_kernel::access::Realm::Staff {
-        for delegation in state.delegations.usable(&home, principal.user_id(), None).await? {
+        for delegation in state.delegations.usable(&home, principal.user_id(), None, None).await? {
             if data.iter().any(|known| known.id == delegation.child_tenant_id) {
                 continue;
             }

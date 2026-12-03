@@ -43,6 +43,7 @@ use std::sync::Arc;
 
 use crate::statements::StatementLog;
 
+use crate::host_bridge::{self, NewPlacement};
 use crate::http::Method;
 use crate::mcp::{CallToolRequestParams, McpClient};
 use autoxide_kernel::access::{Authenticator, Grant, Principal};
@@ -53,8 +54,8 @@ use autoxide_kernel::http::{self, Extras};
 use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::module::{Module, Modules, Selection, StartContext};
 use autoxide_kernel::tenancy::{
-    DatabaseRegistry, NewPlacement, NewTenant, OrgId, PlacementKind, TenancyConfig, TenancyMode,
-    TenantAdmin, TenantContext,
+    DatabaseRegistry, NewTenant, OrgId, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
+    TenantContext,
 };
 use autoxide_kernel::unstable::tenancy::TenantDomains;
 use axum::Router;
@@ -232,6 +233,35 @@ impl TestApp {
             .ok_or_else(|| fail("skip_relocation_wait", "the kernel has no relocation service"))?;
         relocations.skip_settle();
         Ok(())
+    }
+
+    /// Records the country placement `name` stores its data in (`None`: not known), as `autoxide placement
+    /// country` does. Refused with `tenant_residency_violation` when a tenant on the placement must keep its data
+    /// in another country.
+    pub async fn set_placement_country(
+        &self,
+        name: &str,
+        country: Option<&str>,
+    ) -> Result<(), Error> {
+        self.placements()?.set_country(name, country).await
+    }
+
+    /// Gives placement `name` its own file storage (`None`: back to the shared storage), as `autoxide placement
+    /// storage` does. Refused with `tenant_placement_storage_in_use` when tenants are on the placement, unless
+    /// `force` (the new storage already holds their files).
+    pub async fn set_placement_storage(
+        &self,
+        name: &str,
+        location: Option<autoxide_kernel::storage::StorageLocation>,
+        force: bool,
+    ) -> Result<(), Error> {
+        self.placements()?.set_storage(name, location, force).await.map(|_| ())
+    }
+
+    // Quản lý placement là hạng nội bộ của kernel (chỉ binary dùng): module chỉ chạm nó qua hai hàm trên.
+    fn placements(&self) -> Result<host_bridge::Placements, Error> {
+        host_bridge::placements(&self.modules, &self.registry)
+            .map_err(|error| Error::internal(error.to_string()))
     }
 
     /// The app's fake DNS resolver: a custom domain is verified by the TXT record set here
@@ -588,14 +618,15 @@ impl<'a> TestAppBuilder<'a> {
         // cả khoá gốc).
         let mut tenancy: TenancyConfig = config.tenancy.clone();
         tenancy.mode = if self.multi { TenancyMode::Multi } else { TenancyMode::Single };
-        let registry = DatabaseRegistry::new(database.clone(), config.database.clone(), tenancy);
+        let registry = host_bridge::registry(database.clone(), config.database.clone(), tenancy);
         let dns = FakeDns::default();
         modules.use_dns(Arc::new(dns.clone()));
         modules.start_in(&registry).map_err(|e| fail("start", e))?;
 
         let mut users = self.users;
         if !self.tenants.is_empty() || !self.placements.is_empty() {
-            let placements = modules.placements(&registry).map_err(|e| fail("placements", e))?;
+            let placements =
+                host_bridge::placements(&modules, &registry).map_err(|e| fail("placements", e))?;
             let dedicated = self.tenants.iter().filter(|(_, dedicated, _)| *dedicated);
             let names = dedicated.map(|(slug, ..)| slug).chain(&self.placements);
             for name in names {
@@ -674,6 +705,7 @@ impl<'a> TestAppBuilder<'a> {
             )
             .entitlements(modules.entitlements())
             .sync(modules.sync_resources())
+            .graphql(modules.graphql())
             .translations(modules.translations().clone());
         if let Some(registry) = modules.tenancy() {
             extras = extras.tenancy(registry);

@@ -818,6 +818,10 @@ pub(crate) struct MembershipInput {
     org_id: Uuid,
     /// Ids of the roles in this unit.
     role_ids: Vec<Uuid>,
+    /// When the roles here take effect (IP ranges, working hours); leave out for always.
+    #[serde(default)]
+    #[schema(inline)]
+    conditions: Option<crate::role::conditions::Conditions>,
 }
 
 /// Which memberships to list.
@@ -1106,11 +1110,13 @@ fn memberships(state: &Arc<HttpState>) -> Vec<Tool> {
                     let wanted = input
                         .memberships
                         .into_iter()
-                        .map(|entry| (entry.org_id, entry.role_ids))
+                        .map(|entry| {
+                            (entry.org_id, entry.role_ids, entry.conditions.unwrap_or_default())
+                        })
                         .collect();
                     let after = state
                         .roles
-                        .set_memberships(&tenant, &principal, input.user_id, wanted)
+                        .set_conditional_memberships(&tenant, &principal, input.user_id, wanted)
                         .await?;
                     // Cùng danh sách `MembershipResponse` như REST `PUT /users/{id}/memberships`.
                     let after =

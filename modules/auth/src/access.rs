@@ -22,6 +22,7 @@ use autoxide_kernel::tenancy::{
 
 use crate::api_key::{self, ApiKeyService};
 use crate::role::RoleService;
+use crate::role::conditions::RequestFacts;
 use crate::session::{SessionService, bearer_token};
 
 /// Việc chỉ làm được trong phiên đăng nhập, không bằng API key: key bị lộ không được dùng để chiếm
@@ -57,25 +58,27 @@ pub(crate) struct RequestAuthenticator {
 
 #[autoxide_kernel::async_trait]
 impl Authenticator for RequestAuthenticator {
-    // `_hint` (tên miền, header) không dùng để định tuyến: khách lấy từ credential; kernel tự so
-    // nó với khách của credential sau bước này.
+    // `hint` (tên miền, header) không dùng để định tuyến: khách lấy từ credential; kernel tự so
+    // nó với khách của credential sau bước này. Chỉ lấy địa chỉ của request từ nó.
     async fn authenticate(
         &self,
         authorization: Option<&str>,
-        _hint: &TenantHint,
+        hint: &TenantHint,
     ) -> Result<Principal, Error> {
         let token = bearer_token(authorization)?;
+        // Địa chỉ và giờ của request: điều kiện trên membership (bước 54 P5).
+        let facts = RequestFacts::new(hint.client());
         // Access token OAuth của client MCP: phân luồng theo tiền tố, không bao giờ lẫn với
         // API key hay access token của phiên.
         if token.starts_with(crate::oauth::ACCESS_PREFIX) {
             return match &self.oauth {
-                Some(oauth) => oauth.authenticate(token, &self.step_up).await,
+                Some(oauth) => oauth.authenticate(token, &self.step_up, &facts).await,
                 None => Err(crate::token::invalid_token()),
             };
         }
         if let Some(tenant) = api_key::tenant_of(token)? {
             let tenant = self.tenant(tenant, api_key::invalid_api_key).await?;
-            let principal = self.api_keys.authenticate(&tenant, token).await?;
+            let principal = self.api_keys.authenticate(&tenant, token, &facts).await?;
             return self.guardrails.apply(principal).await;
         }
         // Chữ ký kiểm bằng khoá của khách ghi trong token TRƯỚC khi tra khách: `tid` giả không
@@ -88,13 +91,13 @@ impl Authenticator for RequestAuthenticator {
         let (user, principal, live) = match verified.session {
             Some(session) => self
                 .roles
-                .session_principal(&tenant, user_id, session)
+                .session_principal(&tenant, user_id, session, &facts)
                 .await?
                 .ok_or_else(crate::token::invalid_token)?,
             None => {
                 let (user, principal) = self
                     .roles
-                    .user_principal(&tenant, user_id)
+                    .user_principal_at(&tenant, user_id, &facts)
                     .await?
                     .ok_or_else(crate::token::invalid_token)?;
                 (user, principal, true)
@@ -112,7 +115,10 @@ impl Authenticator for RequestAuthenticator {
         if user.realm == autoxide_kernel::access::Realm::Customer {
             return Ok(Principal::customer(user.id).in_tenant(tenant.id()));
         }
-        let principal = self.step_up.apply(&tenant, principal, verified.authenticated_at).await?;
+        let principal = self
+            .step_up
+            .apply(&tenant, principal, verified.authenticated_at, verified.multi_factor)
+            .await?;
         self.guardrails.apply(principal).await
     }
 
@@ -120,15 +126,26 @@ impl Authenticator for RequestAuthenticator {
         &self,
         principal: &Principal,
         target: &TenantContext,
+        hint: &TenantHint,
     ) -> Result<Option<Principal>, Error> {
+        let facts = RequestFacts::new(hint.client());
         // Người từ khách khác vào cũng bị rào của khách được vào.
-        let entered = match self.delegations.enter(principal, target).await? {
+        let entered = match self.delegations.enter(principal, target, &facts).await? {
             Some(entered) => Some(entered),
             None => self.support.enter(principal, target).await?,
         };
-        // Đòi hỏi xác nhận lại của phiên đi theo người vào khách khác.
+        // Lần xác thực của phiên đi theo người vào khách khác; chính sách step-up là bản CHẶT HƠN của khách nhà và
+        // khách được vào — không bên nào hạ được mức bảo vệ bên kia đặt.
         let entered = match (entered, principal.step_up()) {
-            (Some(entered), Some(step_up)) => Some(entered.with_step_up(step_up)),
+            (Some(entered), Some(home)) => {
+                let entered = self
+                    .step_up
+                    .apply(target, entered, home.authenticated_at, home.multi_factor)
+                    .await?;
+                let policy =
+                    entered.step_up().map_or_else(|| home.clone(), |there| there.strictest(&home));
+                Some(entered.with_step_up(policy))
+            }
             (entered, _) => entered,
         };
         match entered {

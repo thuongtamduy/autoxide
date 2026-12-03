@@ -112,6 +112,8 @@ pub(crate) struct Membership {
     pub user_id: Uuid,
     pub org_id: Uuid,
     pub roles: Vec<Role>,
+    /// Điều kiện theo ngữ cảnh của các role ở nút này (bước 54 P5); `None`: không điều kiện.
+    pub conditions: Option<crate::role::conditions::Conditions>,
 }
 
 pub(crate) struct RoleService {

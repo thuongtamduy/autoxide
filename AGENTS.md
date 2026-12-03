@@ -31,7 +31,7 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
    CI of the `develop` → `main` pull request run them on PostgreSQL; nothing
    reaches `main` before CI is green.
 2. **Layers.** A handler only reads input, calls a service and returns an envelope; logic lives in the service
-   layer. REST and MCP tools call the same service.
+   layer. REST, MCP tools and GraphQL (which runs the REST handlers) call the same service.
 3. **Modules own their tables.** No reading, writing or joining another module's tables, no foreign key across
    modules (keep the id only). Call another module through the trait it publishes in `api`.
 4. **Permissions, not role names.** `principal.require(&NOTES_WRITE)?`. Tables of a tenant carry `tenant_id` and

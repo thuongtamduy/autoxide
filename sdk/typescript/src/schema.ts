@@ -4664,6 +4664,29 @@ export type ComplianceWebsiteStatusRequest = {
   status: string;
 };
 
+/**
+ * When the roles of a membership take effect. Every condition given must hold; leave a field out for no limit.
+ * Banned permissions of the roles (`effect = deny`) always apply.
+ */
+export type Conditions = {
+  /** Only requests from these IP addresses or CIDR ranges (at most 50). Empty or absent: any address. */
+  allowed_ips?: string[];
+  /** Only during these working hours. */
+  hours?: {
+    /** Days of the week, `1` = Monday … `7` = Sunday (ISO 8601). */
+    days: number[];
+    /** Start, `HH:MM`, inclusive. */
+    from: string;
+    /** IANA time zone the hours are in. */
+    time_zone: string;
+    /**
+     * End, `HH:MM`, exclusive; `24:00` is the end of the day. Must be after `from` (a shift past midnight is
+     * not supported).
+     */
+    to: string;
+  } | null;
+};
+
 /** The token of a confirmation link. */
 export type ConfirmBody = {
   /**
@@ -14571,6 +14594,7 @@ export type Data_Vec_LedgerExchangeRate = {
 /** Envelope of a single result. */
 export type Data_Vec_MembershipResponse = {
   data: {
+    conditions?: Conditions | null;
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -15723,6 +15747,55 @@ export type GiftCard = {
 export type GiftCardCodeRequest = {
   /** The 16-character code; spaces and dashes are ignored. Sent in the body, never in the URL. */
   code: string;
+};
+
+/** One error of a GraphQL response. */
+export type GraphqlError = {
+  /**
+   * `code`: the stable code (the REST `code` for a field error); `status`: the REST status; other members of
+   * the REST problem (`errors`, `current`…), `retry_after`, or `approval` for a command waiting for approval.
+   */
+  extensions?: Record<string, unknown> | null;
+  /** Where in the query (line, column). */
+  locations?: GraphqlLocation[];
+  /** What went wrong and what to change, in the language of `Accept-Language` for REST errors. */
+  message: string;
+  /** Which field failed: names and list indexes from the root. */
+  path?: GraphqlPathSegment[];
+};
+
+/** A position in a GraphQL document. */
+export type GraphqlLocation = {
+  column: number;
+  line: number;
+};
+
+/** One step of an error path: a field name (or alias), or an index in a list. */
+export type GraphqlPathSegment = string | number;
+
+/** A GraphQL request (GraphQL over HTTP, `application/json`). */
+export type GraphqlRequest = {
+  /** Protocol extensions some clients send (e.g. persisted query hashes); accepted and ignored. */
+  extensions?: Record<string, unknown> | null;
+  /** Which operation of `query` to run, when it holds several. */
+  operationName?: string | null;
+  /** The query or mutation document. */
+  query: string;
+  /** Values of the variables the operation declares. */
+  variables?: {
+    [key: string]: unknown;
+  } | null;
+};
+
+/**
+ * A GraphQL response: `data` with what could be read, `errors` for each field (or the whole request) that
+ * failed.
+ */
+export type GraphqlResponse = {
+  /** The selected fields; a field that failed is `null`. Absent when the request failed before running. */
+  data?: unknown;
+  /** What failed. */
+  errors?: GraphqlError[];
 };
 
 /** A unit in a group. */
@@ -18067,6 +18140,7 @@ export type MemberCountResponse = {
 
 /** The roles to give in one unit. */
 export type MembershipRequest = {
+  conditions?: Conditions | null;
   /** The unit (see `GET /api/v1/organizations/units`); the id of the tenant is the root. */
   org_id: string;
   /** Ids of the roles in this unit. */
@@ -18075,6 +18149,7 @@ export type MembershipRequest = {
 
 /** The roles a user has in one organization unit. */
 export type MembershipResponse = {
+  conditions?: Conditions | null;
   /** The unit; the root unit has the id of the tenant. */
   org_id: string;
   /**
@@ -24130,6 +24205,7 @@ export type Page_MemberCountResponse = {
 export type Page_MembershipResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    conditions?: Conditions | null;
     /** The unit; the root unit has the id of the tenant. */
     org_id: string;
     /**
@@ -44192,6 +44268,25 @@ export interface paths {
         403: Problem;
         404: Problem;
         409: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/graphql": {
+    /** Run a GraphQL query or mutation. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      requestBody: GraphqlRequest;
+      responses: {
+        200: GraphqlResponse;
+        400: Problem;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        413: Problem;
+        415: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

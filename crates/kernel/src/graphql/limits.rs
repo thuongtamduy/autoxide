@@ -1,0 +1,266 @@
+// Giới hạn mà `async-graphql` không tự có (số field gốc), và gắn `extensions.code` ổn định cho lỗi của chính
+// GraphQL (cú pháp, kiểm hợp lệ, quá sâu, quá phức tạp) để client xử lý theo mã như lỗi REST.
+
+use std::collections::{HashMap, HashSet};
+
+use async_graphql::parser::types::{ExecutableDocument, Selection, SelectionSet};
+use async_graphql::{ErrorExtensionValues, ServerError};
+
+// Số field gốc của operation sẽ chạy (fragment ở tầng gốc được mở ra; alias tính riêng từng cái). `None` khi
+// không xác định được operation (để bước thực thi báo lỗi chuẩn).
+pub(crate) fn root_fields(
+    document: &ExecutableDocument,
+    operation_name: Option<&str>,
+) -> Option<usize> {
+    let operation = match operation_name {
+        Some(name) => document
+            .operations
+            .iter()
+            .find(|(found, _)| found.is_some_and(|found| found.as_str() == name)),
+        None => {
+            let mut all = document.operations.iter();
+            let first = all.next();
+            if all.next().is_some() { None } else { first }
+        }
+    }?;
+    let mut visited = HashSet::new();
+    Some(count(document, &operation.1.node.selection_set.node, &mut visited))
+}
+
+fn count<'a>(
+    document: &'a ExecutableDocument,
+    set: &'a SelectionSet,
+    visited: &mut HashSet<&'a str>,
+) -> usize {
+    set.items
+        .iter()
+        .map(|selection| match &selection.node {
+            Selection::Field(_) => 1,
+            Selection::InlineFragment(fragment) => {
+                count(document, &fragment.node.selection_set.node, visited)
+            }
+            Selection::FragmentSpread(spread) => {
+                let name = spread.node.fragment_name.node.as_str();
+                // Fragment tự gọi lại chính nó là lỗi kiểm hợp lệ; ở đây chỉ cần không lặp mãi.
+                if !visited.insert(name) {
+                    return 0;
+                }
+                document.fragments.get(name).map_or(0, |fragment| {
+                    count(document, &fragment.node.selection_set.node, visited)
+                })
+            }
+        })
+        .sum()
+}
+
+// Độ lồng lớn nhất của `{`, `[`, `(` trong chữ của query, bỏ qua chuỗi và comment `#` ĐÚNG như parser đọc chúng.
+// Chạy TRƯỚC khi parse: parser của `async-graphql` đệ quy theo độ lồng của giá trị (list / object viết trong đối số)
+// không giới hạn — vài nghìn tầng làm tràn stack, cả tiến trình chết (kiểm độc lập G7). Chỗ nào không chắc thì đếm
+// THỪA (từ chối nhầm vô hại), không bao giờ đếm thiếu:
+// - `"""` chỉ là chuỗi khối khi có `"""` đóng phía sau; không có thì parser (PEG, thử lần lượt) đọc nó thành `""`
+//   rồi dấu `"` thứ ba mở một chuỗi thường;
+// - chuỗi thường dừng ở `"` hay ở xuống dòng (chuỗi thường không được chứa xuống dòng; parser báo lỗi ở đó).
+pub(crate) fn nesting(query: &str) -> usize {
+    let bytes = query.as_bytes();
+    let (mut depth, mut deepest, mut index) = (0usize, 0usize, 0usize);
+    while index < bytes.len() {
+        match bytes[index] {
+            b'#' => {
+                while index < bytes.len() && bytes[index] != b'\n' && bytes[index] != b'\r' {
+                    index += 1;
+                }
+            }
+            b'"' if bytes[index..].starts_with(b"\"\"\"") => match block_end(bytes, index + 3) {
+                // Trỏ vào dấu `"` cuối của `"""` đóng; vòng ngoài bước qua nó.
+                Some(end) => index = end + 2,
+                // Không đóng: `""` rỗng; dấu `"` thứ ba xử lý ở lượt sau như chuỗi thường.
+                None => index += 1,
+            },
+            b'"' => {
+                index += 1;
+                while index < bytes.len() && !matches!(bytes[index], b'"' | b'\n' | b'\r') {
+                    index += if bytes[index] == b'\\' { 2 } else { 1 };
+                }
+                // Dừng ở xuống dòng: để vòng ngoài đọc tiếp từ đó (đếm thừa nếu sai, không thiếu).
+                if index < bytes.len() && bytes[index] != b'"' {
+                    continue;
+                }
+            }
+            b'{' | b'[' | b'(' => {
+                depth += 1;
+                deepest = deepest.max(depth);
+            }
+            b'}' | b']' | b')' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        index += 1;
+    }
+    deepest
+}
+
+// Vị trí bắt đầu của `"""` đóng chuỗi khối mở trước `from` (`\"""` là ba dấu nháy viết thoát), hay `None`.
+fn block_end(bytes: &[u8], from: usize) -> Option<usize> {
+    let mut index = from;
+    while index < bytes.len() {
+        if bytes[index..].starts_with(b"\\\"\"\"") {
+            index += 4;
+        } else if bytes[index..].starts_with(b"\"\"\"") {
+            return Some(index);
+        } else {
+            index += 1;
+        }
+    }
+    None
+}
+
+// Số field sau khi mở mọi fragment (mỗi lần xuất hiện tính một), cộng bão hoà tới `cap`. Fragment được nhớ kích
+// thước (memo) nên tốn thời gian tuyến tính theo độ dài query: "fragment bomb" (`F0 { ...F1 ...F1 }`,
+// `F1 { ...F2 ...F2 }`…) nổ lũy thừa trong bước kiểm hợp lệ của `async-graphql`, nên phải chặn trước bước đó.
+pub(crate) fn expanded_size(document: &ExecutableDocument, cap: usize) -> usize {
+    let mut memo: HashMap<&str, usize> = HashMap::new();
+    let mut busy: HashSet<&str> = HashSet::new();
+    let mut total = 0usize;
+    for (_, operation) in document.operations.iter() {
+        total = total.saturating_add(size(
+            document,
+            &operation.node.selection_set.node,
+            cap,
+            &mut memo,
+            &mut busy,
+        ));
+        if total > cap {
+            return total;
+        }
+    }
+    total
+}
+
+fn size<'a>(
+    document: &'a ExecutableDocument,
+    set: &'a SelectionSet,
+    cap: usize,
+    memo: &mut HashMap<&'a str, usize>,
+    busy: &mut HashSet<&'a str>,
+) -> usize {
+    let mut total = 0usize;
+    for selection in &set.items {
+        let part = match &selection.node {
+            Selection::Field(field) => 1usize.saturating_add(size(
+                document,
+                &field.node.selection_set.node,
+                cap,
+                memo,
+                busy,
+            )),
+            Selection::InlineFragment(fragment) => {
+                size(document, &fragment.node.selection_set.node, cap, memo, busy)
+            }
+            Selection::FragmentSpread(spread) => {
+                let name = spread.node.fragment_name.node.as_str();
+                match memo.get(name) {
+                    Some(known) => *known,
+                    // Fragment đang mở (vòng lặp — lỗi kiểm hợp lệ sẽ báo): không đếm thêm.
+                    None if !busy.insert(name) => 0,
+                    None => {
+                        let found = document.fragments.get(name).map_or(0, |fragment| {
+                            size(document, &fragment.node.selection_set.node, cap, memo, busy)
+                        });
+                        busy.remove(name);
+                        memo.insert(name, found);
+                        found
+                    }
+                }
+            }
+        };
+        total = total.saturating_add(part);
+        if total > cap {
+            return total;
+        }
+    }
+    total
+}
+
+// Lỗi của chính GraphQL (không phải lỗi REST của một field) nhận `extensions.code`; lỗi đã có mã giữ nguyên.
+pub(crate) fn classify_errors(errors: &mut [ServerError]) {
+    for error in errors {
+        let has_code =
+            error.extensions.as_ref().is_some_and(|extensions| extensions.get("code").is_some());
+        if has_code {
+            continue;
+        }
+        let code = if error.message.contains("nested too deep") {
+            "graphql_too_deep"
+        } else if error.message.contains("too complex") {
+            "graphql_too_complex"
+        } else if error.path.is_empty() {
+            "graphql_invalid_query"
+        } else {
+            "internal_error"
+        };
+        if code == "internal_error" {
+            // Câu của thư viện có thể nêu tên kiểu Rust bên trong: chỉ ghi log, trả câu chung.
+            tracing::warn!(error = %error.message, "GraphQL field failed inside the library");
+            error.message = "The server could not answer this field.".to_owned();
+        }
+        let mut extensions = error.extensions.take().unwrap_or_else(ErrorExtensionValues::default);
+        extensions.set("code", code);
+        error.extensions = Some(extensions);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fields(query: &str, name: Option<&str>) -> Option<usize> {
+        let document = async_graphql::parser::parse_query(query).unwrap();
+        root_fields(&document, name)
+    }
+
+    #[test]
+    fn do_long_bo_qua_chuoi_va_comment() {
+        assert_eq!(nesting("{ a { b } }"), 2);
+        assert_eq!(nesting("{ a(x: [[1]]) }"), 4);
+        assert_eq!(nesting("{ a(x: \"[[[[{{\\\"\") }"), 2);
+        assert_eq!(nesting("# {{{{{\n{ a }"), 1);
+        assert_eq!(nesting("{ a(x: \"\"\"[[[ \\\"\"\" [[[\"\"\") }"), 2);
+        let deep = format!("{{ a(x: {}1{}) }}", "[".repeat(5000), "]".repeat(5000));
+        assert_eq!(nesting(&deep), 5002);
+        // `"""` không đóng: parser đọc `""` rồi một chuỗi thường; ngoặc sau đó vẫn phải đếm (kiểm độc lập G7).
+        let unclosed =
+            format!("{{ a(x: [\"\"\" \" {}1{} ]) }}", "[".repeat(3000), "]".repeat(3000));
+        assert!(nesting(&unclosed) >= 3000);
+        // Chuỗi thường bị xuống dòng cắt: ngoặc dòng sau vẫn đếm.
+        assert_eq!(nesting("{ a(x: \"abc\n[[[1]]]) }"), 5);
+    }
+
+    #[test]
+    fn fragment_bomb_tinh_tuyen_tinh() {
+        let mut query = String::from("query { ...F0 }");
+        for index in 0..60 {
+            query.push_str(&format!(
+                " fragment F{index} on Query {{ ...F{} ...F{} a }}",
+                index + 1,
+                index + 1
+            ));
+        }
+        query.push_str(" fragment F60 on Query { a }");
+        let document = async_graphql::parser::parse_query(&query).unwrap();
+        assert!(expanded_size(&document, 1000) > 1000);
+        let small = async_graphql::parser::parse_query(
+            "query { ...F a { b } } fragment F on Query { c d }",
+        )
+        .unwrap();
+        assert_eq!(expanded_size(&small, 1000), 4);
+    }
+
+    #[test]
+    fn dem_field_goc_ke_ca_alias_va_fragment() {
+        assert_eq!(fields("{ a b c: a }", None), Some(3));
+        assert_eq!(fields("query { ...F x } fragment F on Query { a b }", None), Some(3));
+        assert_eq!(fields("{ ... on Query { a b } }", None), Some(2));
+        assert_eq!(fields("query A { a } query B { a b }", Some("B")), Some(2));
+        assert_eq!(fields("query A { a } query B { a b }", None), None);
+        assert_eq!(fields("query { ...F } fragment F on Query { ...F a }", None), Some(1));
+    }
+}

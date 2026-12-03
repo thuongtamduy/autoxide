@@ -88,6 +88,8 @@ pub(crate) struct KernelModule {
     jobs: Option<crate::job::JobQueue>,
     /// Event stream settings (step 40 P5); filled at `configure`.
     stream_config: crate::event::stream::StreamConfig,
+    /// `AUTOXIDE_GRAPHQL_*` (step 71 G7); filled at `configure`, published at `start` for the HTTP layer.
+    graphql: crate::graphql::GraphqlConfig,
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
     /// `AUTOXIDE_SEARCH_BACKEND` (step 40 P7); filled at `configure`.
@@ -146,6 +148,7 @@ impl KernelModule {
             source_timeout: crate::ops::work::SOURCE_TIMEOUT,
             jobs: None,
             stream_config: Default::default(),
+            graphql: Default::default(),
             stream: None,
             search_backend: crate::search::DATABASE_BACKEND.to_owned(),
             search: None,
@@ -326,6 +329,7 @@ impl Module for KernelModule {
             crate::config::parse_in_range(raw, 1u64, 10_000)
         });
         let stream_config = crate::event::stream::StreamConfig::read(reader);
+        let graphql = crate::graphql::read_settings(reader);
         let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
         let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
         let search_backend = reader.get_with(&crate::search::SEARCH_BACKEND, |raw| {
@@ -363,6 +367,7 @@ impl Module for KernelModule {
         self.job_file_days = job_file_days?;
         self.source_timeout = source_timeout?;
         self.stream_config = stream_config?;
+        self.graphql = graphql?;
         self.search_backend = search_backend?;
         self.relocations.set(relocation_drain?);
         self.sandboxes.set(sandbox?);
@@ -385,6 +390,7 @@ impl Module for KernelModule {
         let hub = crate::event::StreamHub::new(self.stream_config.clone(), context.events());
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
+        context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
         // Chỉ mục tìm kiếm thay được (bước 40 P7): module khai loại tài liệu, bộ máy theo cấu hình.
         let search = crate::search::SearchIndex::new(&self.search_backend);
         self.search = Some(search.clone());

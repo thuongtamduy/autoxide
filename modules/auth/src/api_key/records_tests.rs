@@ -101,6 +101,7 @@ async fn key_chi_ban_ghi_da_chon() {
             [("probe.item".to_owned(), CHOSEN, "viewer".to_owned())]
         );
 
+        let facts = crate::role::conditions::RequestFacts::new(None);
         // Service của test dựng riêng, nối với dịch vụ chia sẻ của app (key rào cần nó; thiếu thì từ chối key).
         let api_keys = crate::api_key::ApiKeyService::new(
             services.roles.clone(),
@@ -109,10 +110,10 @@ async fn key_chi_ban_ghi_da_chon() {
             services.mfa.clone(),
             services.passkeys.clone(),
         );
-        let refused = api_keys.authenticate(&tenant, &secret).await.unwrap_err();
+        let refused = api_keys.authenticate(&tenant, &secret, &facts).await.unwrap_err();
         assert_eq!(refused.code(), "internal_error", "no share service: the key is refused, never unfenced");
         let api_keys = api_keys.with_shares(shares.clone());
-        let key = api_keys.authenticate(&tenant, &secret).await.unwrap();
+        let key = api_keys.authenticate(&tenant, &secret, &facts).await.unwrap();
         assert!(key.has_record_fence());
         let read = tenant.db().read();
         let decide = async |permission: &Permission, id: Uuid| {
@@ -149,7 +150,7 @@ async fn key_chi_ban_ghi_da_chon() {
         assert_eq!(status, StatusCode::CREATED, "{created}");
         assert_eq!(created["data"]["records_only"], false);
         let plain = api_keys
-            .authenticate(&tenant, created["data"]["key"].as_str().unwrap())
+            .authenticate(&tenant, created["data"]["key"].as_str().unwrap(), &facts)
             .await
             .unwrap();
         assert!(!plain.has_record_fence());

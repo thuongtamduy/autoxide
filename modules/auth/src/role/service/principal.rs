@@ -1,6 +1,7 @@
 //! Permission của một người dùng: hợp các role, theo nút; điều kiện "đã có yếu tố thứ hai".
 
 use super::*;
+use crate::role::conditions::{Conditions, RequestFacts};
 
 impl RoleService {
     /// Bên gọi là người dùng `user_id`: permission của họ là hợp các permission của
@@ -27,17 +28,18 @@ impl RoleService {
                 RolePermissionRow::PERMISSION.left_joined(),
                 RolePermissionRow::SCOPE.left_joined(),
                 RolePermissionRow::EFFECT.left_joined(),
+                UserRoleRow::CONDITIONS,
                 UserRoleRow::ROLE_ID,
             ))
             .all()
             .await?;
         let rows: Vec<GrantRow> = rows
             .into_iter()
-            .map(|(all, mfa, org, permission, scope, effect, role)| {
-                (Some(all), Some(mfa), org, permission, scope, effect, Some(role))
+            .map(|(all, mfa, org, permission, scope, effect, conditions, role)| {
+                (Some(all), Some(mfa), org, permission, scope, effect, conditions, Some(role))
             })
             .collect();
-        principal_from_rows(tenant, user_id, &rows, &self.catalog).await
+        principal_from_rows(tenant, user_id, &rows, &self.catalog, None).await
     }
 
     /// Người dùng `user_id` cùng quyền của họ trong MỘT câu — đường nóng của mọi request đã đăng
@@ -49,7 +51,19 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<(User, Principal)>, Error> {
-        let found = self.user_principal_in(tenant, user_id, None).await?;
+        let found = self.user_principal_in(tenant, user_id, None, None).await?;
+        Ok(found.map(|(user, principal, _)| (user, principal)))
+    }
+
+    /// Như [`Self::user_principal`], cho request có địa chỉ và thời điểm `facts`: membership có điều kiện (dải
+    /// IP, khung giờ, bước 54 P5) không thoả thì role ở đó không có hiệu lực.
+    pub(crate) async fn user_principal_at(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        facts: &RequestFacts,
+    ) -> Result<Option<(User, Principal)>, Error> {
+        let found = self.user_principal_in(tenant, user_id, None, Some(facts)).await?;
         Ok(found.map(|(user, principal, _)| (user, principal)))
     }
 
@@ -61,8 +75,9 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
         session: Uuid,
+        facts: &RequestFacts,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
-        self.user_principal_in(tenant, user_id, Some(session)).await
+        self.user_principal_in(tenant, user_id, Some(session), Some(facts)).await
     }
 
     async fn user_principal_in(
@@ -70,6 +85,7 @@ impl RoleService {
         tenant: &TenantContext,
         user_id: Uuid,
         session: Option<Uuid>,
+        facts: Option<&RequestFacts>,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
         use crate::session::entity::RefreshTokenRow;
         use autoxide_kernel::db::Expr;
@@ -108,6 +124,7 @@ impl RoleService {
                 RolePermissionRow::PERMISSION.left_joined(),
                 RolePermissionRow::SCOPE.left_joined(),
                 RolePermissionRow::EFFECT.left_joined(),
+                UserRoleRow::CONDITIONS.left_joined(),
                 live_flag,
                 UserRoleRow::ROLE_ID.left_joined(),
             ))
@@ -117,14 +134,14 @@ impl RoleService {
             return Ok(None);
         };
         let user = User::from(first.clone());
-        let live = rows.first().is_some_and(|(_, extra)| extra.6.is_some());
+        let live = rows.first().is_some_and(|(_, extra)| extra.7.is_some());
         let rows: Vec<GrantRow> = rows
             .into_iter()
-            .map(|(_, (all, mfa, org, permission, scope, effect, _, role))| {
-                (all, mfa, org, permission, scope, effect, role)
+            .map(|(_, (all, mfa, org, permission, scope, effect, conditions, _, role))| {
+                (all, mfa, org, permission, scope, effect, conditions, role)
             })
             .collect();
-        let principal = principal_from_rows(tenant, user_id, &rows, &self.catalog).await?;
+        let principal = principal_from_rows(tenant, user_id, &rows, &self.catalog, facts).await?;
         Ok(Some((user, principal, live)))
     }
 
@@ -222,11 +239,13 @@ pub(crate) async fn role_grants(
 
 /// Một dòng (role, permission) của một người dùng, như câu đọc quyền trả: `all_permissions`, `requires_mfa` của role
 /// (`None` khi người dùng không có role nào), nút giữ role, rồi permission, độ sâu và `effect` (`None` khi role
-/// không có permission nào), rồi ID role (`None` khi người dùng không có role nào).
+/// không có permission nào), rồi điều kiện của membership (bước 54 P5, `None`: không điều kiện), rồi ID role (`None`
+/// khi người dùng không có role nào).
 pub(super) type GrantRow = (
     Option<bool>,
     Option<bool>,
     Option<Uuid>,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -238,11 +257,15 @@ pub(super) type GrantRow = (
 /// được bỏ qua. Permission bị một role cấm (`effect = deny`) bị bỏ khỏi kết quả, kể cả khi role
 /// khác cấp hay người dùng có role toàn quyền (bước 54) — kể cả role cấm đang chờ MFA: cấm luôn
 /// có hiệu lực.
+///
+/// `facts`: địa chỉ và thời điểm của request đang xác thực — membership có điều kiện không thoả thì permission
+/// CẤP của nó bị bỏ (permission cấm vẫn áp). `None` (ngoài request): điều kiện coi như thoả.
 pub(super) async fn principal_from_rows(
     tenant: &TenantContext,
     user_id: Uuid,
     rows: &[GrantRow],
     catalog: &PermissionCatalog,
+    facts: Option<&RequestFacts>,
 ) -> Result<Principal, Error> {
     // Role bắt buộc MFA: chỉ khi có role như vậy mới tra MFA của tài khoản — đường
     // nóng của mọi người khác giữ một câu.
@@ -257,15 +280,21 @@ pub(super) async fn principal_from_rows(
     let mut grants = Vec::with_capacity(rows.len());
     let mut denied = Vec::new();
     let mut everything = false;
-    // Role của người dùng, cho chia sẻ bản ghi theo role (bước 54); role đòi MFA mà chưa bật MFA thì không tính,
-    // như permission của nó.
+    // Role của người dùng, cho chia sẻ bản ghi theo role (bước 54): chỉ membership đang có hiệu lực — role đòi MFA mà
+    // chưa bật MFA, hay điều kiện IP / khung giờ không thoả, thì không tính, như permission của nó.
     let mut roles: Vec<Uuid> = Vec::new();
-    for (all_permissions, requires_mfa, org_id, permission, scope, effect, role) in rows {
+    for (all_permissions, requires_mfa, org_id, permission, scope, effect, conditions, role) in rows
+    {
         let Some(all_permissions) = *all_permissions else {
             continue;
         };
+        let conditions_hold = match (facts, Conditions::from_stored(conditions.as_deref())) {
+            (Some(facts), Some(conditions)) => conditions.hold(facts),
+            _ => true,
+        };
         if let Some(role) = role
             && !(*requires_mfa == Some(true) && has_mfa == Some(false))
+            && conditions_hold
             && !roles.contains(role)
         {
             roles.push(*role);
@@ -276,6 +305,12 @@ pub(super) async fn principal_from_rows(
             continue;
         }
         if *requires_mfa == Some(true) && has_mfa == Some(false) {
+            continue;
+        }
+        if let (Some(facts), Some(conditions)) =
+            (facts, Conditions::from_stored(conditions.as_deref()))
+            && !conditions.hold(facts)
+        {
             continue;
         }
         // Role `admin` chỉ gán được ở nút gốc (`set_memberships` chặn chỗ khác).

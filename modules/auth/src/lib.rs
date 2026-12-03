@@ -645,7 +645,12 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
 }
 
 fn tenant_settings() -> Vec<autoxide_kernel::tenancy::TenantSetting> {
-    let mut settings = vec![api_key::REQUIRE_APPROVAL, step_up::STEP_UP, passkey::TENANT_RP_ID];
+    let mut settings = vec![
+        api_key::REQUIRE_APPROVAL,
+        step_up::STEP_UP,
+        step_up::STEP_UP_PERMISSIONS,
+        passkey::TENANT_RP_ID,
+    ];
     settings.extend(links::ALL);
     settings
 }

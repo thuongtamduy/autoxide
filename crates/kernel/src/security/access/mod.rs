@@ -44,7 +44,7 @@ pub use decision::Decision;
 pub use oauth::{AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows};
 pub use posting::{PostingVerification, PostingVerifier};
 pub use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
-pub use step_up::StepUp;
+pub use step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
 
 use crate::error::Error;
 use crate::module::is_identifier;

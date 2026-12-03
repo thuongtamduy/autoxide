@@ -61,6 +61,10 @@ struct Claims {
     /// Phiên (họ refresh token) cấp token này: `POST /me/reauth` làm mới đúng phiên đó.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sid: Option<Uuid>,
+    /// Mức của lần xác thực đó (`mfa`: có yếu tố thứ hai hay passkey; `pwd`), như `acr` của OpenID Connect
+    /// và RFC 9470. Token cũ không có: đọc là `pwd`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    acr: Option<String>,
 }
 
 /// Nội dung đã kiểm của một access token.
@@ -72,6 +76,8 @@ pub(crate) struct Verified {
     pub session: Option<Uuid>,
     /// Lần xác thực gần nhất của phiên; `None` với token cũ.
     pub authenticated_at: Option<Timestamp>,
+    /// Lần đó có yếu tố thứ hai hay passkey (`acr` = `mfa`).
+    pub multi_factor: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -114,14 +120,13 @@ impl AccessTokens {
     }
 
     /// Cấp token cho người dùng `user` của khách `tenant`, tính từ `now`, thuộc phiên `session`
-    /// xác thực lần gần nhất lúc `authenticated_at`.
+    /// (kèm lần xác thực gần nhất và mức của nó).
     pub(crate) fn issue(
         &self,
         tenant: TenantId,
         user: Uuid,
         now: Timestamp,
-        session: Uuid,
-        authenticated_at: Timestamp,
+        session: crate::session::Stamp,
     ) -> Result<String, Error> {
         let iat = now.as_unix_seconds();
         let ttl = i64::try_from(self.ttl.as_secs()).map_err(Error::internal)?;
@@ -131,8 +136,9 @@ impl AccessTokens {
             tid: Some(tenant.as_uuid()),
             iat,
             exp: iat + ttl,
-            auth_time: Some(authenticated_at.as_unix_seconds()),
-            sid: Some(session),
+            auth_time: Some(session.authenticated_at.as_unix_seconds()),
+            sid: Some(session.id),
+            acr: Some(crate::session::acr(session.multi_factor).to_owned()),
         };
         let payload = URL_SAFE_NO_PAD.encode(serde_json::to_vec(&claims).map_err(Error::internal)?);
         let signing_input = format!("{HEADER}.{payload}");
@@ -187,6 +193,7 @@ impl AccessTokens {
             user: claims.sub,
             session: claims.sid,
             authenticated_at: claims.auth_time.and_then(Timestamp::from_unix_seconds),
+            multi_factor: claims.acr.as_deref() == Some(autoxide_kernel::access::ACR_MULTI_FACTOR),
         })
     }
 }
@@ -270,6 +277,14 @@ mod tests {
         Timestamp::from_unix_seconds(1_800_000_000).unwrap()
     }
 
+    fn stamp() -> crate::session::Stamp {
+        crate::session::Stamp { id: Uuid::nil(), authenticated_at: now(), multi_factor: false }
+    }
+
+    pub(super) fn stamp_at(id: Uuid, at: Timestamp) -> crate::session::Stamp {
+        crate::session::Stamp { id, authenticated_at: at, multi_factor: false }
+    }
+
     #[test]
     fn header_da_ma_hoa_dung() {
         assert_eq!(
@@ -290,7 +305,7 @@ mod tests {
     #[test]
     fn cap_roi_kiem_lai_duoc() {
         let user = Uuid::now_v7();
-        let token = tokens().issue(DEFAULT_TENANT, user, now(), Uuid::nil(), now()).unwrap();
+        let token = tokens().issue(DEFAULT_TENANT, user, now(), stamp()).unwrap();
 
         assert_eq!(token.split('.').count(), 3);
         assert_eq!(
@@ -308,13 +323,13 @@ mod tests {
     fn khoa_theo_khach_va_token_cu() {
         let other = TenantId::from_uuid(Uuid::now_v7());
         let user = Uuid::now_v7();
-        let token = tokens().issue(other, user, now(), Uuid::nil(), now()).unwrap();
+        let token = tokens().issue(other, user, now(), stamp()).unwrap();
         assert_eq!(
             tokens().verify(&token, now()).map(|v| (v.tenant, v.user)).unwrap(),
             (other, user)
         );
         // Khoá của khách khác khác khoá cấu hình: cùng nội dung, khác chữ ký.
-        let in_default = tokens().issue(DEFAULT_TENANT, user, now(), Uuid::nil(), now()).unwrap();
+        let in_default = tokens().issue(DEFAULT_TENANT, user, now(), stamp()).unwrap();
         assert_ne!(token.rsplit_once('.').unwrap().1, in_default.rsplit_once('.').unwrap().1);
 
         // `tid` đổi sang khách mặc định (hay khách khác), chữ ký giữ nguyên.
@@ -341,8 +356,7 @@ mod tests {
 
     #[test]
     fn het_han_thi_bao_rieng() {
-        let token =
-            tokens().issue(DEFAULT_TENANT, Uuid::now_v7(), now(), Uuid::nil(), now()).unwrap();
+        let token = tokens().issue(DEFAULT_TENANT, Uuid::now_v7(), now(), stamp()).unwrap();
 
         let still_valid = tokens().verify(&token, now() + TimeSpan::from_secs(899));
         let expired = tokens().verify(&token, now() + TimeSpan::from_secs(900));
@@ -366,7 +380,7 @@ mod tests {
         let other = TenantId::from_uuid(Uuid::now_v7());
         let rotated = keyed(NEW).with_previous(vec![OLD.to_vec()]);
         for tenant in [DEFAULT_TENANT, other] {
-            let old = keyed(OLD).issue(tenant, user, now(), Uuid::nil(), now()).unwrap();
+            let old = keyed(OLD).issue(tenant, user, now(), stamp()).unwrap();
             assert_eq!(
                 rotated.verify(&old, now()).map(|v| (v.tenant, v.user)).unwrap(),
                 (tenant, user)
@@ -383,8 +397,7 @@ mod tests {
             DEFAULT_TENANT,
             Uuid::now_v7(),
             now(),
-            Uuid::nil(),
-            now(),
+            stamp(),
         );
         assert_eq!(
             rotated.verify(&stranger.unwrap(), now()).unwrap_err().code(),
@@ -395,16 +408,14 @@ mod tests {
     #[test]
     fn token_moi_ky_bang_khoa_moi() {
         let rotated = keyed(NEW).with_previous(vec![OLD.to_vec()]);
-        let token =
-            rotated.issue(DEFAULT_TENANT, Uuid::now_v7(), now(), Uuid::nil(), now()).unwrap();
+        let token = rotated.issue(DEFAULT_TENANT, Uuid::now_v7(), now(), stamp()).unwrap();
         assert!(keyed(NEW).verify(&token, now()).is_ok());
         assert!(keyed(OLD).verify(&token, now()).is_err());
     }
 
     #[test]
     fn sai_khoa_sua_noi_dung_hay_hong_deu_bi_tu_choi() {
-        let token =
-            tokens().issue(DEFAULT_TENANT, Uuid::now_v7(), now(), Uuid::nil(), now()).unwrap();
+        let token = tokens().issue(DEFAULT_TENANT, Uuid::now_v7(), now(), stamp()).unwrap();
         let other_key = AccessTokens::new(
             b"another-key-another-key-another!!".to_vec(),
             Duration::from_secs(900),
@@ -421,7 +432,7 @@ mod tests {
         let unsigned = format!("{none_header}.{payload}.");
 
         for bad in [
-            other_key.issue(DEFAULT_TENANT, Uuid::now_v7(), now(), Uuid::nil(), now()).unwrap(),
+            other_key.issue(DEFAULT_TENANT, Uuid::now_v7(), now(), stamp()).unwrap(),
             forged,
             unsigned,
             format!("{token}.extra"),
@@ -478,7 +489,7 @@ mod properties {
         ) {
             let tokens = AccessTokens::new(key, Duration::from_secs(900));
             let (user, session) = (Uuid::from_u128(user), Uuid::from_u128(session));
-            let token = tokens.issue(tenant, user, at(now), session, at(now)).unwrap();
+            let token = tokens.issue(tenant, user, at(now), super::tests::stamp_at(session, at(now))).unwrap();
             let verified = tokens.verify(&token, at(now + 899)).unwrap();
             prop_assert_eq!((verified.tenant, verified.user, verified.session), (tenant, user, Some(session)));
             // Hết hạn đúng lúc `exp`.
@@ -496,7 +507,7 @@ mod properties {
         ) {
             let tokens = AccessTokens::new(key.clone(), Duration::from_secs(900));
             let now = at(1_800_000_000);
-            let token = tokens.issue(tenant, Uuid::nil(), now, Uuid::nil(), now).unwrap();
+            let token = tokens.issue(tenant, Uuid::nil(), now, super::tests::stamp_at(Uuid::nil(), now)).unwrap();
             if other != key {
                 prop_assert!(AccessTokens::new(other, Duration::from_secs(900)).verify(&token, now).is_err());
             }
@@ -522,7 +533,7 @@ mod properties {
         ) {
             let now = at(1_800_000_000);
             let token = AccessTokens::new(old.clone(), Duration::from_secs(900))
-                .issue(tenant, Uuid::nil(), now, Uuid::nil(), now)
+                .issue(tenant, Uuid::nil(), now, super::tests::stamp_at(Uuid::nil(), now))
                 .unwrap();
             let rotated = AccessTokens::new(new, Duration::from_secs(900)).with_previous(vec![old]);
             prop_assert_eq!(rotated.verify(&token, now).unwrap().tenant, tenant);

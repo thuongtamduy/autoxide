@@ -7,7 +7,7 @@ pub(crate) struct Migration;
 
 impl MigrationName for Migration {
     fn name(&self) -> &str {
-        "m0051_api_key_records"
+        "m0052_api_key_records"
     }
 }
 
