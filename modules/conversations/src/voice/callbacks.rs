@@ -104,7 +104,7 @@ impl ConversationsService {
             ));
         }
         let at = now();
-        let zone = self.parts.settings.timezone(tenant, OrgId::from_uuid(line.org_id)).await?;
+        let zone = self.parts.settings.timezone(tenant, OrgId::from_uuid(line.org_id)).await;
         let days = i64::from(self.config.callback_days_ahead);
         let in_hours = new.window_start < new.window_end
             && new.window_start >= at - Duration::from_mins(5)
