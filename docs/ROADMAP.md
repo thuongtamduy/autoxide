@@ -160,7 +160,8 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             chuyển sang handle của `db` rồi gỡ hàm đó
 - [ ] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026): `matchit` 0.9 (cùng `axum`), `mrml` 7,
       `rust_xlsxwriter` 0.105, `p256` 0.14 (chờ `webauthn_rp`), `metrics` 0.25 + `metrics-exporter-prometheus` 0.19,
-      `tokio-tungstenite` 0.30 — mỗi cái thử bằng `cargo xtask deps --try <crate>` rồi nâng trên một nhánh
+      `tokio-tungstenite` 0.30 (`--try`: workspace biên dịch được ngay, còn chạy test) — mỗi cái thử bằng
+      `cargo xtask deps --try <crate>` rồi nâng trên một nhánh
 - Rủi ro nhỏ (kiểm độc lập G2 email): tên miền / phần trước `@` có chữ trông giống Latin (Cyrillic `е`) vẫn hợp lệ;
   dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`email::normalize` chưa đưa về một dạng);
   phần trước `@` còn nhận điểm mã chưa gán và dấu giống dấu chấm hợp lệ trong chữ khác (U+0660, U+00B7)
