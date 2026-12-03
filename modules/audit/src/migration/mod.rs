@@ -41,6 +41,17 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0007_actor_kind_index::Migration),
         // Chuỗi băm có khoá `audit-v2` (bước 71 G16).
         Box::new(m0008_keyed_chain::Migration),
+        // Job ký checkpoint neo chuỗi ra ngoài (bước 71 G16), theo khách từ đầu.
+        autoxide_kernel::job::jobs_migration("m0009_create_jobs", "audit"),
+        autoxide_kernel::tenancy::migration::adopt(
+            "m0010_tenancy_jobs",
+            vec![autoxide_kernel::job::tenant_table("audit")],
+        ),
+        autoxide_kernel::telemetry::trace_context_migration(
+            "k0001_trace_context",
+            "audit",
+            &[autoxide_kernel::migration::HelperTable::Jobs],
+        ),
     ]
 }
 

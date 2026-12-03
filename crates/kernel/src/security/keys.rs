@@ -19,6 +19,7 @@
 //! before field encryption is stable.
 
 mod aead;
+mod anchor;
 mod errors;
 mod local;
 mod probe;
@@ -26,6 +27,7 @@ mod provider;
 pub(crate) mod schema;
 mod store;
 
+pub use anchor::{AuditAnchor, Checkpoint};
 pub use local::LocalKeyProvider;
 pub(crate) use probe::KeysProbe;
 pub use provider::{KeyCheck, KeyProvider, WrapKey};

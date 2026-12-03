@@ -1,0 +1,218 @@
+//! Test của `anchor.rs`: checkpoint ngoài database bắt được kiểu sửa mà chuỗi có khoá không tự bắt được.
+
+use std::sync::Arc;
+
+use autoxide_kernel::database::Database;
+use autoxide_kernel::db::TenantKey;
+use autoxide_kernel::doctor::{Probe, Status};
+use autoxide_kernel::event::EventHandler;
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
+use autoxide_testkit::{TestDatabase, all_tenants};
+use serde_json::json;
+
+use super::*;
+use crate::chain::tests::{database, keys, probe_with, recorder};
+use crate::entity::ChainHead;
+
+/// Thư mục tạm cho checkpoint, xoá khi hết test.
+struct Scratch(PathBuf);
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn scratch() -> (Scratch, Arc<DirectoryAnchor>) {
+    let dir = std::env::temp_dir().join(format!("autoxide-anchors-{}", uuid::Uuid::now_v7()));
+    (Scratch(dir.clone()), Arc::new(DirectoryAnchor { dir }))
+}
+
+async fn record(database: &Database, count: usize) {
+    let recorder = recorder(database);
+    let registry = DatabaseRegistry::single(database.clone());
+    for index in 0..count {
+        let event = autoxide_kernel::event::Delivered::new(
+            registry.default_tenant(),
+            "auth",
+            "auth.user_updated".to_owned(),
+            json!({"after": {"name": format!("n{index}")}}),
+        );
+        recorder.handle(&event).await.unwrap();
+    }
+}
+
+async fn head(database: &Database) -> ChainHead {
+    all_tenants(database)
+        .read()
+        .find::<ChainHead>()
+        .filter(ChainHead::TENANT_ID.eq(TenantKey::new(DEFAULT_TENANT)))
+        .one()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
+async fn take_checkpoint(database: &Database, anchor: &DirectoryAnchor) -> Result<bool, Error> {
+    let tenant = TenantKey::new(DEFAULT_TENANT);
+    checkpoint(anchor, &keys(database).on(database), &all_tenants(database).read(), tenant).await
+}
+
+async fn sql(database: &Database, statement: &str) {
+    let tx = all_tenants(database).begin_write().await.unwrap();
+    tx.sql(statement).execute().await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Đặt lại một đầu chuỗi đã ký CŨ rồi xoá các dòng sau nó: chuỗi có khoá vẫn "nguyên vẹn", checkpoint thì không khớp.
+#[tokio::test]
+async fn checkpoint_bat_duoc_dat_lai_dau_chuoi_cu_va_xoa_duoi() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let (_scratch, anchor) = scratch();
+        let doctor = probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone()));
+        record(&database, 3).await;
+        let old = head(&database).await;
+        assert!(take_checkpoint(&database, &anchor).await.unwrap());
+        assert!(
+            !take_checkpoint(&database, &anchor).await.unwrap(),
+            "không có dòng mới: không ký lại"
+        );
+        record(&database, 2).await;
+        assert!(take_checkpoint(&database, &anchor).await.unwrap());
+        let saved = anchor.checkpoints(DEFAULT_TENANT).await.unwrap();
+        assert_eq!(saved.iter().map(|checkpoint| checkpoint.sequence).collect::<Vec<_>>(), [3, 5]);
+        assert_eq!(doctor.probe().await.status, Status::Ok);
+
+        // Kẻ ghi được database: xoá dòng 4, 5 và đặt lại đầu chuỗi đã ký lúc dòng 3.
+        sql(&database, "DELETE FROM audit_entry WHERE sequence > 3").await;
+        sql(
+            &database,
+            &format!(
+                "UPDATE audit_chain SET sequence = 3, hash = '{}', mac = '{}'",
+                old.hash,
+                old.mac.clone().unwrap()
+            ),
+        )
+        .await;
+        let finding = doctor.probe().await;
+        assert_eq!(finding.status, Status::Failed, "{finding:?}");
+        assert!(finding.message.contains("checkpoint #5"), "{}", finding.message);
+        // Ghi tiếp hợp lệ lên chuỗi đã bị cắt: job không ký checkpoint mới ("rửa") mà báo lỗi; doctor vẫn đỏ.
+        record(&database, 3).await;
+        let refused = take_checkpoint(&database, &anchor).await.unwrap_err();
+        assert!(refused.to_string().contains("checkpoint #5"), "{refused}");
+        assert_eq!(anchor.checkpoints(DEFAULT_TENANT).await.unwrap().len(), 2);
+        assert_eq!(doctor.probe().await.status, Status::Failed);
+        let task = crate::chain::VerifyAnchors { probe: doctor };
+        let error =
+            autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap_err();
+        assert!(error.to_string().contains("checkpoint"), "{error}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Checkpoint bị sửa trong nơi lưu, hay ký bằng khoá khác: bị báo.
+#[tokio::test]
+async fn checkpoint_sua_hay_khoa_la_bi_bao() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let (_scratch, anchor) = scratch();
+        let doctor = probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone()));
+        record(&database, 2).await;
+        assert!(take_checkpoint(&database, &anchor).await.unwrap());
+        let task = crate::chain::VerifyAnchors {
+            probe: probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone())),
+        };
+        let done = autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap();
+        assert!(done.contains("1 checkpoint(s)"), "{done}");
+
+        let file =
+            anchor.dir.join(DEFAULT_TENANT.as_uuid().to_string()).join(format!("{:020}.json", 2));
+        let text = std::fs::read_to_string(&file).unwrap();
+        let mut forged: Checkpoint = serde_json::from_str(&text).unwrap();
+        forged.chain_hash = "0".repeat(64);
+        std::fs::write(&file, serde_json::to_vec(&forged).unwrap()).unwrap();
+        let finding = doctor.probe().await;
+        assert_eq!(finding.status, Status::Failed);
+        assert!(finding.message.contains("does not verify"), "{}", finding.message);
+        // Nơi lưu không nhận checkpoint khác cho cùng số thứ tự.
+        let original: Checkpoint = serde_json::from_str(&text).unwrap();
+        assert!(anchor.publish(&original).await.is_err());
+        // Không file tạm nào sót lại.
+        let leftovers = std::fs::read_dir(file.parent().unwrap())
+            .unwrap()
+            .filter(|entry| entry.as_ref().unwrap().file_name().to_string_lossy().ends_with(".tmp"))
+            .count();
+        assert_eq!(leftovers, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Xoá trọn chuỗi của một khách còn checkpoint ở nơi lưu: task báo.
+#[tokio::test]
+async fn khach_con_checkpoint_ma_mat_chuoi_bi_bao() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let (_scratch, anchor) = scratch();
+        record(&database, 2).await;
+        assert!(take_checkpoint(&database, &anchor).await.unwrap());
+        sql(&database, "DELETE FROM audit_entry").await;
+        sql(&database, "DELETE FROM audit_chain").await;
+        let task = crate::chain::VerifyAnchors {
+            probe: probe_with(DatabaseRegistry::single(database.clone()), Some(anchor)),
+        };
+        let error =
+            autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap_err();
+        assert!(error.to_string().contains("no audit chain"), "{error}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Không có nơi lưu: job không làm gì, doctor không đòi checkpoint, task nói rõ.
+#[tokio::test]
+async fn khong_co_noi_luu_thi_tat() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 1).await;
+        let doctor = probe_with(DatabaseRegistry::single(database.clone()), None);
+        assert_eq!(doctor.probe().await.status, Status::Ok);
+        let task = crate::chain::VerifyAnchors { probe: doctor };
+        let done = autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap();
+        assert!(done.contains("No checkpoint store"), "{done}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job ký bị chặn (lịch nằm trong chính database): dòng đầu tiên chưa có checkpoint đã quá tuổi thì doctor đỏ — cả khi
+/// khách chưa từng có checkpoint; dòng còn mới thì không báo (job chạy mỗi 15 phút).
+#[tokio::test]
+async fn dong_chua_neo_qua_lau_thi_doctor_bao() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let (_scratch, anchor) = scratch();
+        let fresh = probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone()));
+        let mut strict =
+            probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone()));
+        strict.late = autoxide_kernel::time::Duration::from_secs(0);
+        record(&database, 2).await;
+        assert_eq!(fresh.probe().await.status, Status::Ok, "dòng còn mới");
+        let finding = strict.probe().await;
+        assert_eq!(finding.status, Status::Failed, "chưa từng có checkpoint: {finding:?}");
+        assert!(finding.message.contains("entry #1"), "{}", finding.message);
+        assert!(take_checkpoint(&database, &anchor).await.unwrap());
+        assert_eq!(strict.probe().await.status, Status::Ok, "đã neo hết");
+        record(&database, 1).await;
+        let finding = strict.probe().await;
+        assert_eq!(finding.status, Status::Failed, "{finding:?}");
+        assert!(finding.message.contains("entry #3"), "{}", finding.message);
+        assert!(take_checkpoint(&database, &anchor).await.unwrap());
+        assert_eq!(strict.probe().await.status, Status::Ok);
+    })
+    .await
+    .unwrap();
+}

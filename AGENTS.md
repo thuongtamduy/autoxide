@@ -55,6 +55,9 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
     legal basis in `docs/DECISIONS.md`. Unsure: say "needs checking against the source text or a lawyer".
 12. **A red gate is fixed in the code**, never by loosening a lint or skipping a test. When `cargo xtask check`
     reports a violation it prints a `how to fix:` line.
+13. **Keep the kernel clean.** When you change how something is done, remove the old way in the same change: no
+    two parallel paths, no dead code, no temporary bridges. What cannot go yet is listed in an `xtask/` baseline
+    (which may only shrink) with a roadmap item.
 
 ## Before you push
 
@@ -68,5 +71,5 @@ cargo run -p autoxide -- demo           # a running server with an admin passwor
 ## Writing your own module
 
 Start from [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) and `cargo xtask new-module`. A module outside this
-repository: [`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md); `cargo xtask check-module <dir>`
-checks it with the same rules as above.
+repository: [`docs/guides/writing-a-module.md`](docs/guides/writing-a-module.md) — `cargo autoxide new <module>` creates
+it and `cargo autoxide check` checks it with the same rules as above (`crates/cli`, installed with `cargo install`).

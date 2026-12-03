@@ -6,6 +6,7 @@
 //! một dòng. Thêm module mới không phải sửa audit. Các dòng nối thành chuỗi băm;
 //! `autoxide doctor` báo dòng đầu tiên bị sửa.
 
+mod anchor;
 pub mod api;
 mod chain;
 mod entity;
@@ -33,12 +34,14 @@ use crate::service::AuditService;
 
 /// Module `audit`, để binary đăng ký trong `crates/app/src/modules.rs`.
 pub fn module() -> impl Module {
-    AuditModule { keys: relocation::KeySlot::default() }
+    AuditModule { keys: relocation::KeySlot::default(), anchor_dir: None }
 }
 
 struct AuditModule {
     /// Khoá chuỗi của mọi khách: điền ở `start`, chính sách tách / gộp (khai trong manifest) dùng sau đó.
     keys: relocation::KeySlot,
+    /// `AUTOXIDE_AUDIT_ANCHOR_DIR`: thư mục checkpoint (bước 71 G16); điền ở `configure`.
+    anchor_dir: Option<std::path::PathBuf>,
 }
 
 // Hợp đồng module: khai tĩnh trong `manifest`, đăng ký thứ cần service trong `start`.
@@ -55,6 +58,8 @@ impl Module for AuditModule {
         .records([RecordInfo::of::<entity::AuditEntry>(), RecordInfo::of::<entity::ChainHead>()])
         // Tách / gộp khách (bước 38): ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
+        // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (bước 71 G16; không có nơi lưu thì job không làm gì).
+        .schedules([anchor::schedule()])
         .permissions([http::AUDIT_READ])
         .translation("vi", include_str!("../locales/vi.json"))
         .navigation(
@@ -75,6 +80,14 @@ impl Module for AuditModule {
         )])
     }
 
+    fn configure(
+        &mut self,
+        reader: &mut autoxide_kernel::config::ConfigReader<'_>,
+    ) -> Result<(), autoxide_kernel::config::Invalid> {
+        self.anchor_dir = anchor::read_dir(reader)?;
+        Ok(())
+    }
+
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let service = Arc::new(
             AuditService::new(context.kernel()?)
@@ -89,12 +102,45 @@ impl Module for AuditModule {
         self.keys.fill(keys.clone());
         let databases: DatabaseRegistry = context.kernel()?;
         let control: ControlPlane = context.kernel()?;
+        // Nơi lưu checkpoint: của module bộ nối (đăng ký sau) nếu có, không thì thư mục đã cấu hình.
+        let anchors = anchor::Anchors {
+            connector: context.later::<dyn autoxide_kernel::unstable::security::AuditAnchor>(),
+            directory: self.anchor_dir.clone().map(|dir| Arc::new(anchor::DirectoryAnchor { dir })),
+        };
+        context.job(autoxide_kernel::job::JobRegistration::new(
+            anchor::ANCHOR_JOB,
+            Arc::new(anchor::AnchorJob {
+                anchors: anchors.clone(),
+                keys: keys.clone(),
+                databases: databases.clone(),
+            }),
+        ))?;
+        context.task(autoxide_kernel::task::Task::new(
+            "verify_anchors",
+            "Check every tenant's audit chain against every checkpoint kept outside the database. \
+             Changes nothing.",
+            Arc::new(chain::VerifyAnchors {
+                probe: chain::ChainProbe {
+                    databases: databases.clone(),
+                    control: context.kernel()?,
+                    keys: keys.clone(),
+                    anchors: anchors.clone(),
+                    late: anchor::LATE,
+                },
+            }),
+        ))?;
         context.check(
             autoxide_kernel::doctor::Check::new(
                 "chain",
                 "No audit log entry was changed, removed or inserted after it was written \
                  (hash chain).",
-                Arc::new(chain::ChainProbe { databases, control, keys: keys.clone() }),
+                Arc::new(chain::ChainProbe {
+                    databases: databases.clone(),
+                    control,
+                    keys: keys.clone(),
+                    anchors: anchors.clone(),
+                    late: anchor::LATE,
+                }),
             )
             // Đọc cả audit log: lâu hơn bước kiểm thường.
             .with_timeout(chain::VERIFY_TIMEOUT),

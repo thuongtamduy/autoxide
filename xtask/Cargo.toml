@@ -13,6 +13,8 @@ categories.workspace = true
 publish = false
 
 [dependencies]
+# Luật của `check` và khuôn sinh module, dùng chung với binary `cargo-autoxide`.
+autoxide-cli.workspace = true
 jiff.workspace = true
 serde.workspace = true
 serde_json.workspace = true

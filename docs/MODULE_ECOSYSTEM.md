@@ -82,7 +82,7 @@ the lowest and the newest version in the range). Raise the range only after the 
 The **community list** has no gatekeeper beyond these checks, so that anyone can publish:
 
 1. The module is in a public repository under an OSI-approved open-source license.
-2. `cargo xtask check-module <dir>` from an Autoxide checkout passes on it (the module rules of the core: ownership of
+2. `cargo autoxide check` passes on it (the module rules of the core: ownership of
    tables, error codes, translations, OpenAPI documentation).
 3. Its tests pass on **both SQLite and PostgreSQL**, using `autoxide-testkit`.
 4. It has a README in English (a Vietnamese one is welcome), a `SECURITY.md` or a link to how to report problems, and

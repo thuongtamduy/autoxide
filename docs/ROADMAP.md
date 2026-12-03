@@ -158,7 +158,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] `time::Duration` (thay `jiff::SignedDuration`) và các kiểu lịch dân sự của kernel, làm cùng cụm module đầu tiên
             cần chúng (`Duration`, `TimeZone`, `TimeOfDay`, `Weekday`, `DateTime`; đường cũ
             `SignedDuration`/`zone`/`from_local`/`parse_clock` còn tới khi module cuối chuyển)
-- [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `check-module` chặn phụ thuộc trực tiếp vào
+- [ ] Chuyển 39 module sang lớp của kernel theo cụm; `cargo xtask check` và `cargo autoxide check` chặn phụ thuộc trực tiếp vào
       thư viện đã có lớp
       - [x] Kernel: đọc bản vừa commit mà không mở transaction ghi — `read_latest()` (`db::Latest`); `webhooks`,
             `catalog` đã chuyển
@@ -290,8 +290,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G6 — Mọi trình độ dùng được (người mới, người code bằng AI)
 
-- [ ] Công cụ dòng lệnh độc lập (`autoxide new`, `autoxide check`, cài bằng `cargo install`): tạo và kiểm module không cần
-      tải mã nguồn core
+- [x] Công cụ dòng lệnh độc lập — xong: `cargo autoxide new` / `check` (`crates/cli`), chi tiết ở `docs/roadmap/done.md`
+- [ ] `cargo autoxide make <loại>` kiểu `artisan make:` (thêm thực thể / endpoint / migration vào module có sẵn),
+      `cargo autoxide doctor` (máy người viết module), `migrate-module` (sửa module sang hợp đồng mới); đăng
+      `autoxide-cli` lên crates.io (chủ dự án, `docs/RELEASING.md`)
 
 ### G7 — Chuẩn giao thức còn thiếu
 
@@ -411,7 +413,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
     - [ ] Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
   - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
-        bản dựng sẵn hay cache, một cách gọi `check-module`; đo lại cho G9 trên máy rảnh
+        bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
   - [ ] UT-8: thông báo và log cho người vận hành: `--steps 0`, log backup / restore chỉ tóm tắt, `migrate up` tóm tắt,
         log drain không để mức ERROR, `tenant_id` lặp, lỗi kết nối database nêu nguyên nhân gốc, WARN SMTP chỉ ở lệnh dùng
         tới, `autoxide backup create` sửa thành `backup <thư mục>`, chữ "required" của `AUTOXIDE_AUTH_TOKEN_SECRET`
@@ -471,7 +473,19 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         `kernel_tenant_keys`, `kernel_data_keys`, `autoxide keys init | status | rotate-kek`, doctor `kernel.keys`, xoá
         khách huỷ tenant key)
   - [x] Chuỗi audit có khoá `audit-v2` (HMAC theo khách, đầu chuỗi có chữ ký, data upgrade ký đầu chuỗi có sẵn)
-  - [ ] Neo chuỗi audit ra ngoài: `AuditAnchor`, khoá ký Ed25519, job `audit.anchor`, `autoxide audit verify --anchors`
+  - [x] Neo chuỗi audit ra ngoài: `AuditAnchor` + `Checkpoint` (kernel, `unstable::security`), khoá ký Ed25519 (loại
+        `sign`), job `audit.anchor` mỗi 15 phút, nơi lưu thư mục `AUTOXIDE_AUDIT_ANCHOR_DIR`, doctor so checkpoint mới
+        nhất, task `audit.verify_anchors` so mọi checkpoint (thay lệnh `autoxide audit verify --anchors` của thiết kế)
+  - [ ] Rủi ro nhỏ của phần neo (kiểm độc lập 03/12): khôi phục database hợp lệ từ backup cũ hơn checkpoint mới nhất thì
+        doctor đỏ và job không ký tiếp — chưa có lệnh để người vận hành xác nhận lần khôi phục; khoá công khai nằm trong
+        checkpoint nên bên ngoài chưa ghim được khoá để tự kiểm; xoá khách hợp lệ dựa vào bia mộ trong sổ khách (chưa có
+        tombstone ký ở nơi lưu); doctor đọc nơi lưu checkpoint khi snapshot đang mở (pool đọc 1 kết nối thì có thể báo nhầm bản
+        sao cũ sau khi dời khách); nơi lưu thư mục cần ổ hỗ trợ `hard_link` (s3fs / một số ổ SMB thì publish lỗi, chỉ thấy
+        trong log và doctor báo trễ) và `latest()` đọc mọi file của khách mỗi lượt (~35 nghìn file / năm)
+  - [ ] Neo: lịch `audit.anchor` nằm trong chính database — kẻ ghi database chặn job (chèn trước dòng lịch) nhiều ngày,
+        rồi cắt chuỗi về đúng checkpoint cuối trước khi bỏ chặn: không để lại dấu (doctor chỉ đỏ nếu chạy trong lúc bị
+        chặn). Sửa: nhịp tim ký ở nơi lưu (mỗi lượt job, kể cả không có dòng mới) để `verify_anchors` thấy khoảng trống
+        thời gian, hay hẹn giờ trong tiến trình thay hàng đợi trong database
   - [ ] Mã hoá theo trường: codec `enc:v1`, `Sensitive<T, C>` / `BlindIndex<T>` trong lớp `db` (`Col<R, T, K>`),
         `kernel_field_states`, job `kernel.fields.rekey`, `keys finalize`, `reveal` có kiểm quyền + audit (cần bước egress
         §14.1); rồi `compliance` (KYC) và `ledger` (số tài khoản chi trả). Chạm `crates/kernel/src/data/db/` và hai module
