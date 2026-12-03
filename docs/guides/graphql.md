@@ -49,7 +49,7 @@ A field that fails is `null` and has one entry in `errors`. `extensions.code` is
 }
 ```
 
-Errors of the request itself have their own codes: `graphql_invalid_query` (syntax, unknown field, wrong argument type), `graphql_too_deep`, `graphql_too_complex`, `graphql_too_many_fields`. When an AI agent calls a command that needs a person's approval, the field fails with `approval_required` and `extensions.approval`; once approved, send the same mutation with the same arguments, the same `idempotency_key` and `approval`.
+Errors of the request itself have their own codes: `graphql_invalid_query` (syntax, unknown field, wrong argument type), `graphql_too_deep`, `graphql_too_complex`, `graphql_too_many_fields`, `graphql_too_many_calls`, `graphql_response_too_large`, and `request_timeout` for a field that could not start in time (nothing was done; send it again). Credentials that do not hold (expired, revoked, another tenant's) are refused before any field runs, with the same status and `code` as REST (`401`, `403`), so your client can refresh its token and retry. When an AI agent calls a command that needs a person's approval, the field fails with `approval_required` and `extensions.approval`; once approved, send the same mutation with the same arguments, the same `idempotency_key` and `approval`.
 
 ## Limits
 
@@ -60,7 +60,7 @@ Errors of the request itself have their own codes: `graphql_invalid_query` (synt
 | Complexity (fields in total) | 1000 | `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` |
 | Body | 64 KiB | `AUTOXIDE_GRAPHQL_MAX_BODY_BYTES` |
 
-Each top-level field (and each batch of a relation) is one REST request: the rate limits per address, per API key and per tenant count it like one. Batched requests (a JSON array) are refused; select several fields in one query instead. There are no subscriptions: use [real-time events](realtime-events.md). `AUTOXIDE_GRAPHQL=false` turns the endpoint off (404 `graphql_disabled`); `AUTOXIDE_GRAPHQL_INTROSPECTION=false` hides the schema from clients, though it says nothing the public OpenAPI document does not.
+Each top-level field (and each batch of a relation) is one REST request: the rate limits per address, per API key and per tenant count it like one, and a request carrying credentials counts once more for checking them. One request makes at most 50 REST calls, 4 at a time, and builds at most 32 MiB of values; fragments count as many times as they are used. The body limit also never goes above the server's `AUTOXIDE_HTTP_BODY_LIMIT_BYTES`. Batched requests (a JSON array) are refused; select several fields in one query instead. There are no subscriptions: use [real-time events](realtime-events.md). `AUTOXIDE_GRAPHQL=false` turns the endpoint off (404 `graphql_disabled`); `AUTOXIDE_GRAPHQL_INTROSPECTION=false` hides the schema from clients, though it says nothing the public OpenAPI document does not.
 
 ## Relations (for module authors)
 

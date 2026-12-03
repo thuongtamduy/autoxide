@@ -49,7 +49,7 @@ Field lỗi thành `null` và có một mục trong `errors`. `extensions.code` 
 }
 ```
 
-Lỗi của chính request có mã riêng: `graphql_invalid_query` (sai cú pháp, field lạ, sai kiểu đối số), `graphql_too_deep`, `graphql_too_complex`, `graphql_too_many_fields`. Khi AI agent gọi lệnh cần người duyệt, field lỗi `approval_required` kèm `extensions.approval`; được duyệt rồi thì gửi lại đúng mutation đó, cùng đối số, cùng `idempotency_key`, thêm `approval`.
+Lỗi của chính request có mã riêng: `graphql_invalid_query` (sai cú pháp, field lạ, sai kiểu đối số), `graphql_too_deep`, `graphql_too_complex`, `graphql_too_many_fields`, `graphql_too_many_calls`, `graphql_response_too_large`, và `request_timeout` cho field không kịp bắt đầu (chưa làm gì; gửi lại). Thông tin đăng nhập không còn hiệu lực (hết hạn, bị thu hồi, của khách khác) bị từ chối trước khi chạy field nào, cùng status và `code` như REST (`401`, `403`), để client làm mới token rồi gửi lại. Khi AI agent gọi lệnh cần người duyệt, field lỗi `approval_required` kèm `extensions.approval`; được duyệt rồi thì gửi lại đúng mutation đó, cùng đối số, cùng `idempotency_key`, thêm `approval`.
 
 ## Giới hạn
 
@@ -60,7 +60,7 @@ Lỗi của chính request có mã riêng: `graphql_invalid_query` (sai cú phá
 | Độ phức tạp (tổng số field) | 1000 | `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` |
 | Thân request | 64 KiB | `AUTOXIDE_GRAPHQL_MAX_BODY_BYTES` |
 
-Mỗi field gốc (và mỗi lô của một quan hệ) là một request REST: giới hạn tốc độ theo địa chỉ, theo API key và theo khách đều đếm nó như một request. Request gộp lô (mảng JSON) bị từ chối; hãy chọn nhiều field trong một query. Không có subscription: dùng [event theo thời gian thực](realtime-events.vi.md). `AUTOXIDE_GRAPHQL=false` tắt endpoint (404 `graphql_disabled`); `AUTOXIDE_GRAPHQL_INTROSPECTION=false` giấu schema khỏi client, dù schema không nói gì mà tài liệu OpenAPI công khai chưa nói.
+Mỗi field gốc (và mỗi lô của một quan hệ) là một request REST: giới hạn tốc độ theo địa chỉ, theo API key và theo khách đều đếm nó như một request, và request có thông tin đăng nhập được đếm thêm một lượt khi kiểm thông tin đó. Một request gọi REST nhiều nhất 50 lần, 4 lời gọi cùng lúc, và dựng nhiều nhất 32 MiB giá trị; fragment được đếm bao nhiêu lần dùng là bấy nhiêu lần. Giới hạn thân request cũng không bao giờ vượt `AUTOXIDE_HTTP_BODY_LIMIT_BYTES` của máy chủ. Request gộp lô (mảng JSON) bị từ chối; hãy chọn nhiều field trong một query. Không có subscription: dùng [event theo thời gian thực](realtime-events.vi.md). `AUTOXIDE_GRAPHQL=false` tắt endpoint (404 `graphql_disabled`); `AUTOXIDE_GRAPHQL_INTROSPECTION=false` giấu schema khỏi client, dù schema không nói gì mà tài liệu OpenAPI công khai chưa nói.
 
 ## Quan hệ (cho người viết module)
 

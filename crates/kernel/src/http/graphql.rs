@@ -8,10 +8,12 @@
 //! batching (a JSON array), number of root fields, depth and complexity (`AUTOXIDE_GRAPHQL_*`).
 
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, header};
+use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -72,12 +74,69 @@ pub(super) fn build(
     }
 }
 
+// Router con chạy field: route của module, bọc các lớp một request REST gặp bên trong máy chủ — như lô ghi đồng bộ
+// (thân, panic, chuẩn hoá lỗi, ngôn ngữ, idempotency), thêm chặn NUL trong URL, hạn chót của field NẰM TRONG lớp
+// idempotency (hết giờ giữa chừng thì lưu "không rõ kết quả" như REST, gọi lại không làm hai lần), giới hạn theo
+// địa chỉ và log. Xác thực, sổ database đi theo extension do `Caller` chép.
+pub(super) fn sub_router(
+    routes: Vec<(&'static str, OpenApiRouter)>,
+    body_limits: Arc<super::body_limit::BodyLimits>,
+    translations: Arc<crate::i18n::Translations>,
+    idempotency: Option<Arc<super::idempotency::Settings>>,
+    limiter: Option<Arc<super::rate_limit::RateLimiter>>,
+    request_log: Option<crate::ops::request_log::RequestLog>,
+) -> Router {
+    let mut router = Router::new();
+    for (name, routes) in routes {
+        router = router.nest(&format!("{}/{name}", super::API_PREFIX), Router::from(routes));
+    }
+    router
+        .layer(axum::extract::DefaultBodyLimit::disable())
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::body_limit::limit(body_limits.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(super::refuse_nul_in_url))
+        .layer(middleware::from_fn(field_deadline))
+        .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
+        .layer(middleware::map_response(super::problem::normalize))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::language::localize(translations.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::idempotency::idempotency(idempotency.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::rate_limit::limit(limiter.clone(), request, next)
+        }))
+        .layer(middleware::from_fn(move |request: Request, next: Next| {
+            super::log::log_requests(request_log.clone(), request, next)
+        }))
+}
+
+// Cắt field ở hạn chót của request GraphQL (`FieldDeadline`), như `enforce_timeout` của REST: 503 và đánh dấu kết
+// quả không rõ cho lớp idempotency.
+async fn field_deadline(request: Request, next: Next) -> Response {
+    let Some(crate::graphql::FieldDeadline(deadline)) = request.extensions().get().copied() else {
+        return next.run(request).await;
+    };
+    let limit = deadline.saturating_duration_since(tokio::time::Instant::now());
+    match tokio::time::timeout_at(deadline, next.run(request)).await {
+        Ok(response) => response,
+        Err(_) => {
+            let mut response = super::timed_out(limit).into_response();
+            response.extensions_mut().insert(super::idempotency::OutcomeUnknown);
+            response
+        }
+    }
+}
+
 /// Path of the GraphQL endpoint.
 pub const GRAPHQL_PATH: &str = "/api/v1/graphql";
 
 /// State of the endpoint; the schema and the sub-router are filled in at the end of `http::build`.
 pub(super) struct GraphqlState {
     pub(super) config: GraphqlConfig,
+    pub(super) request_timeout: Duration,
     pub(super) schema: OnceLock<async_graphql::dynamic::Schema>,
     pub(super) router: OnceLock<Router>,
 }
@@ -169,7 +228,10 @@ pub(crate) struct GraphqlLocation {
     request_body = GraphqlRequest,
     responses(
         (status = 200, description = "The result: `data` and, when something failed, `errors` (each with `extensions.code`).", body = GraphqlResponse),
-        (status = 400, description = "The body is not JSON (`invalid_json`), not a GraphQL request (`invalid_body`), or a batch (`graphql_batch_unsupported`: send one request at a time).", body = Problem),
+        (status = 400, description = "The body is not JSON (`invalid_json`) or is a batch (`graphql_batch_unsupported`: send one request at a time).", body = Problem),
+        (status = 401, description = "The credentials sent do not hold (expired, revoked…); the same codes as REST: refresh them and send again.", body = Problem),
+        (status = 403, description = "The credentials may not be used here (another tenant's: `tenant_mismatch`, an address the API key does not allow…); the same codes as REST.", body = Problem),
+        (status = 422, description = "The body is not a GraphQL request (`invalid_body`: unknown member, wrong type).", body = Problem),
         (status = 404, description = "GraphQL is turned off on this server; code `graphql_disabled`.", body = Problem),
         (status = 413, description = "The body is larger than the limit; code `payload_too_large`.", body = Problem),
         (status = 415, description = "The body is not `application/json`; code `unsupported_media_type`.", body = Problem),
@@ -200,7 +262,11 @@ async fn graphql(
             "The content type is not supported. Send JSON with `content-type: application/json`.",
         ));
     }
-    let (parts, body) = request.into_parts();
+    // Hạn chót của mọi field: từ lúc handler bắt đầu, chừa một khoảng (2 giây, hay 1/4 timeout khi timeout ngắn) để lớp
+    // idempotency kịp ghi "không rõ kết quả" và trả lời trước timeout của cả request.
+    let margin = Duration::from_secs(2).min(state.request_timeout / 4);
+    let deadline = tokio::time::Instant::now() + state.request_timeout.saturating_sub(margin);
+    let (mut parts, body) = request.into_parts();
     let limit = state.config.max_body_bytes;
     let bytes = axum::body::to_bytes(body, limit).await.map_err(|error| {
         if super::is_too_large(&error) {
@@ -220,7 +286,7 @@ async fn graphql(
     let input: GraphqlRequest = serde_json::from_slice(&bytes).map_err(|error| {
         if error.is_data() {
             Error::new(
-                ErrorKind::BadRequest,
+                ErrorKind::Validation,
                 "invalid_body",
                 "The request body is invalid: {detail}",
             )
@@ -237,6 +303,11 @@ async fn graphql(
     let (Some(schema), Some(router)) = (state.schema.get(), state.router.get()) else {
         return Err(Error::internal("the GraphQL schema is not built"));
     };
+    // Trước khi parse: parser đệ quy theo độ lồng không giới hạn (tràn stack = cả tiến trình chết).
+    let nesting_cap = state.config.max_depth.saturating_mul(2).saturating_add(16).max(64);
+    if crate::graphql::nesting(&input.query) > nesting_cap {
+        return Ok(refused("The query nests brackets too deeply.", "graphql_too_deep"));
+    }
     let mut request = async_graphql::Request::new(input.query);
     if let Some(name) = &input.operation_name {
         request = request.operation_name(name.clone());
@@ -245,23 +316,40 @@ async fn graphql(
         request = request
             .variables(async_graphql::Variables::from_json(serde_json::Value::Object(variables)));
     }
-    if let Ok(document) = request.parsed_query()
-        && root_fields(document, input.operation_name.as_deref())
+    if let Ok(document) = request.parsed_query() {
+        if root_fields(document, input.operation_name.as_deref())
             .is_some_and(|count| count > state.config.max_root_fields)
-    {
-        let error = GraphqlError {
-            message: format!(
-                "The query selects more than {} top-level fields; split it into several requests.",
-                state.config.max_root_fields
-            ),
-            locations: Vec::new(),
-            path: Vec::new(),
-            extensions: Some(serde_json::json!({"code": "graphql_too_many_fields"})),
-        };
-        return Ok(reply(GraphqlResponse { data: None, errors: vec![error] }));
+        {
+            return Ok(refused(
+                &format!(
+                    "The query selects more than {} top-level fields; split it into several requests.",
+                    state.config.max_root_fields
+                ),
+                "graphql_too_many_fields",
+            ));
+        }
+        // Trước bước kiểm hợp lệ của `async-graphql`, vốn mở từng fragment và nổ lũy thừa với "fragment bomb".
+        if crate::graphql::expanded_size(document, state.config.max_complexity)
+            > state.config.max_complexity
+        {
+            return Ok(refused("Query is too complex.", "graphql_too_complex"));
+        }
     }
-    let caller =
-        Arc::new(Caller::new(router.clone(), &parts.headers, parts.extensions, parts.version));
+    // Credential gửi kèm mà hỏng (hết hạn, bị thu hồi): trả 401 / 403 như REST ngay, để client làm mới token rồi gửi
+    // lại, thay vì mỗi field một lỗi trong response 200. Kết quả xác thực không đi theo các field (`Caller::new`).
+    if parts.headers.contains_key(header::AUTHORIZATION)
+        && let Some(authenticator) =
+            parts.extensions.get::<Arc<dyn crate::access::Authenticator>>().cloned()
+    {
+        crate::tenancy::request::authenticate(&authenticator, &mut parts).await?;
+    }
+    let caller = Arc::new(Caller::new(
+        router.clone(),
+        &parts.headers,
+        &parts.extensions,
+        parts.version,
+        deadline,
+    ));
     let mut response = schema.execute(request.data(caller)).await;
     classify_errors(&mut response.errors);
     let errors: Vec<GraphqlError> = response
@@ -290,6 +378,19 @@ async fn graphql(
     let data =
         response.data.into_json().ok().filter(|data| !(data.is_null() && !errors.is_empty()));
     Ok(reply(GraphqlResponse { data, errors }))
+}
+
+// Request bị từ chối trước khi chạy: một lỗi GraphQL có `code`, không có `data`.
+fn refused(message: &str, code: &str) -> Response {
+    reply(GraphqlResponse {
+        data: None,
+        errors: vec![GraphqlError {
+            message: message.to_owned(),
+            locations: Vec::new(),
+            path: Vec::new(),
+            extensions: Some(serde_json::json!({ "code": code })),
+        }],
+    })
 }
 
 // 200 `application/json`, không lưu cache (kết quả theo người gọi).

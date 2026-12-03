@@ -114,6 +114,33 @@ async fn list_posts(
     page_of(found, |post| post.id.clone(), &page)
 }
 
+/// A large text.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+struct Blob {
+    text: String,
+}
+
+/// Số lần endpoint chậm bắt đầu chạy (đo việc gửi lại sau khi hết giờ không chạy hai lần).
+static SLOW_RUNS: AtomicUsize = AtomicUsize::new(0);
+
+/// Read a large text.
+#[autoxide_kernel::http::endpoint(get, path = "/blob", permission = "probe.read",
+    responses((status = 200, description = "Text.", body = autoxide_kernel::response::Data<Blob>)))]
+async fn read_blob(principal: Principal) -> Result<autoxide_kernel::response::Data<Blob>, Error> {
+    principal.require(&PROBE_READ)?;
+    Ok(autoxide_kernel::response::Data { data: Blob { text: "x".repeat(3_900_000) } })
+}
+
+/// Do something slow.
+#[autoxide_kernel::http::endpoint(post, path = "/slow", permission = "probe.read",
+    responses((status = 200, description = "Done.", body = autoxide_kernel::response::Data<bool>)))]
+async fn run_slow(principal: Principal) -> Result<autoxide_kernel::response::Data<bool>, Error> {
+    principal.require(&PROBE_READ)?;
+    SLOW_RUNS.fetch_add(1, Ordering::SeqCst);
+    tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    Ok(autoxide_kernel::response::Data { data: true })
+}
+
 struct Probe;
 
 impl Module for Probe {
@@ -125,7 +152,7 @@ impl Module for Probe {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(autoxide_kernel::routes![list_people, list_posts])?;
+        context.routes(autoxide_kernel::routes![list_people, list_posts, read_blob, run_slow])?;
         Ok(())
     }
 }
@@ -266,9 +293,9 @@ async fn field_chay_dung_quyen_va_khach_nhu_rest() {
             .await
             .unwrap();
         assert!(rest.status_code().as_u16() >= 400, "{}", rest.text());
-        let crossing = crossing.json();
-        assert_eq!(crossing["data"]["kernel_list_tags"], Value::Null, "{crossing}");
-        assert_eq!(first_code(&crossing), rest.json()["code"].as_str().unwrap(), "{crossing}");
+        // Credential của khách khác bị chặn ngay ở endpoint, cùng status và `code` như REST.
+        assert_eq!(crossing.status_code(), rest.status_code(), "{}", crossing.text());
+        assert_eq!(crossing.json()["code"], rest.json()["code"], "{}", crossing.text());
 
         // Sửa bản ghi của khách khác bằng id của nó: không thấy, như REST.
         let rename =
@@ -338,7 +365,10 @@ async fn moi_field_goc_dem_nhu_mot_request_rest() {
             .iter()
             .filter(|error| error["extensions"]["code"] == "rate_limited")
             .count();
-        assert_eq!(limited, 1, "hai field đầu dùng hết burst, field thứ ba bị chặn: {answer}");
+        // Burst 2: request GraphQL mang credential được xác thực (đếm một lượt), field `a` dùng lượt thứ hai, `b`
+        // và `c` bị chặn — mỗi field đếm như một request REST.
+        assert_eq!(limited, 2, "{answer}");
+        assert_eq!(answer["data"]["a"]["nodes"], json!([]), "{answer}");
         assert!(answer["errors"][0]["extensions"]["retry_after"].is_number(), "{answer}");
     })
     .await
@@ -547,6 +577,141 @@ async fn agent_goi_lenh_can_duyet_qua_graphql_nhu_rest() {
         assert_eq!(done["data"]["kernel_delete_tag"], true, "{done}");
         let after = app.get("/api/v1/kernel/tags").token("boss").send().await.unwrap().json();
         assert_eq!(after["data"], json!([]), "{after}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("ann", 1, &[])
+            .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+            .build()
+            .await
+            .unwrap();
+
+        // Giá trị lồng vài nghìn tầng: từ chối trước khi parse (parser đệ quy, tràn stack thì cả tiến trình chết).
+        let deep = format!("{{ kernel_list_tags(order: {}1{}) {{ nodes {{ id }} }} }}", "[".repeat(5000), "]".repeat(5000));
+        let answer = graphql(&app, "ann", &deep, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
+
+        // "Fragment bomb": kích thước sau khi mở fragment nhân đôi mỗi tầng; từ chối trước bước kiểm hợp lệ.
+        let mut bomb = String::from("query { ...F0 }");
+        for index in 0..40 {
+            bomb.push_str(&format!(" fragment F{index} on Query {{ ...F{} ...F{} }}", index + 1, index + 1));
+        }
+        bomb.push_str(" fragment F40 on Query { kernel_list_tags { nodes { id } } }");
+        let started = std::time::Instant::now();
+        let answer = graphql(&app, "ann", &bomb, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_complex", "{answer}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(5));
+
+        // Ký tự NUL trong đối số: lỗi `invalid_character` như REST, trên cả hai database (Postgres không nhận NUL).
+        let nul = graphql(
+            &app,
+            "ann",
+            "query($kind: String!) { kernel_list_record_notes(kind: $kind, id: \"x\") { nodes { id } } }",
+            json!({"kind": "a\u{0}b"}),
+        )
+        .await;
+        assert_eq!(first_code(&nul), "invalid_character", "{nul}");
+
+        // Credential hỏng: 401 như REST ngay ở endpoint, client làm mới token được.
+        let stale = app
+            .post("/api/v1/graphql")
+            .without_idempotency_key()
+            .token("no-such-token")
+            .json(json!({"query": "{ kernel_list_tags { nodes { id } } }"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(stale.status_code(), StatusCode::UNAUTHORIZED, "{}", stale.text());
+
+        // Header `Idempotency-Key` trên chính request GraphQL bị bỏ qua: gửi lại cùng key vẫn chạy lại, không 409.
+        for _ in 0..2 {
+            let response = app
+                .post("/api/v1/graphql")
+                .token("ann")
+                .header("idempotency-key", "same-key")
+                .json(json!({"query": "{ kernel_list_tags { nodes { id } } }"}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status_code(), StatusCode::OK, "{}", response.text());
+            assert!(response.json().get("errors").is_none(), "{}", response.text());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tran_loi_goi_va_ngan_sach_dau_ra() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_GRAPHQL_MAX_ROOT_FIELDS", "50")
+            .user("ann", 1, &["probe.read"])
+            .module(Probe)
+            .build()
+            .await
+            .unwrap();
+        // 50 field gốc (50 lời gọi) cộng lô quan hệ của chúng (gom chung một lô): 51 lời gọi REST > 50.
+        let many: String = (0..50)
+            .map(|index| format!("p{index}: probe_list_posts {{ nodes {{ author {{ name }} }} }} "))
+            .collect();
+        let answer = graphql(&app, "ann", &format!("{{ {many} }}"), json!({})).await;
+        let refused = answer["errors"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{answer}"))
+            .iter()
+            .filter(|error| error["extensions"]["code"] == "graphql_too_many_calls")
+            .count();
+        assert!(refused > 0, "{answer}");
+
+        // Một lời gọi REST 3,9 MB, chọn lại cùng field chữ 9 lần: vượt ngân sách 32 MiB.
+        let aliases: String = (0..9).map(|index| format!("t{index}: text ")).collect();
+        let answer =
+            graphql(&app, "ann", &format!("{{ probe_read_blob {{ {aliases} }} }}"), json!({}))
+                .await;
+        let codes: Vec<&str> = answer["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|error| error["extensions"]["code"].as_str())
+            .collect();
+        assert!(codes.contains(&"graphql_response_too_large"), "{codes:?}");
+        // Ít alias: trong ngân sách.
+        let fine = graphql(&app, "ann", "{ probe_read_blob { a: text b: text } }", json!({})).await;
+        assert!(fine.get("errors").is_none());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn het_gio_giua_chung_luu_ket_qua_khong_ro_nhu_rest() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS", "4")
+            .user("ann", 1, &["probe.read"])
+            .provide::<dyn IdempotencyStore>(Arc::new(MemoryStore::default()))
+            .module(Probe)
+            .build()
+            .await
+            .unwrap();
+        let slow = "mutation($key: String) { probe_run_slow(idempotency_key: $key) }";
+        let key = Uuid::now_v7().to_string();
+        let before = SLOW_RUNS.load(Ordering::SeqCst);
+        let first = graphql(&app, "ann", slow, json!({"key": key})).await;
+        assert_eq!(first["data"]["probe_run_slow"], Value::Null, "{first}");
+        assert_eq!(first_code(&first), "request_timeout", "{first}");
+        // Gửi lại cùng key: lớp idempotency trả kết quả "không rõ" đã lưu, lệnh không chạy lần hai.
+        let again = graphql(&app, "ann", slow, json!({"key": key})).await;
+        assert_eq!(again["data"]["probe_run_slow"], Value::Null, "{again}");
+        assert_eq!(first_code(&again), "idempotency_result_unknown", "{again}");
+        assert_eq!(SLOW_RUNS.load(Ordering::SeqCst) - before, 1, "{again}");
     })
     .await
     .unwrap();

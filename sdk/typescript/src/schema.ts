@@ -44102,9 +44102,12 @@ export interface paths {
       responses: {
         200: GraphqlResponse;
         400: Problem;
+        401: Problem;
+        403: Problem;
         404: Problem;
         413: Problem;
         415: Problem;
+        422: Problem;
         429: Problem;
         default: Problem;
       };

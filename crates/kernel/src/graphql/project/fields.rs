@@ -10,7 +10,7 @@ use serde_json::Value as Json;
 
 use super::super::execute::{self, Operation, Place, ResultKind};
 use super::super::relation::Relation;
-use super::super::shape::{Shape, borrowed};
+use super::super::shape::{PER_VALUE, Shape, borrowed, copied_bytes, json_bytes};
 use super::{INT64, PAGE_INFO, Projector};
 
 impl Projector<'_> {
@@ -29,7 +29,10 @@ impl Projector<'_> {
             .description("One item of a page, with where to continue after it.")
             .field(Field::new("node", item.type_ref(false), move |ctx| {
                 let edge = ctx.parent_value.downcast_ref::<execute::EdgeValue>();
-                FieldFuture::Value(edge.and_then(|edge| borrowed(&edge.node, &node)))
+                FieldFuture::Value(
+                    edge.filter(|edge| within_budget(&ctx, copied_bytes(&edge.node, &node)))
+                        .and_then(|edge| borrowed(&edge.node, &node)),
+                )
             }))
             .field(
                 Field::new("cursor", TypeRef::named(TypeRef::STRING), |ctx| {
@@ -55,6 +58,10 @@ impl Projector<'_> {
             .field(Field::new("nodes", TypeRef::NonNull(Box::new(TypeRef::List(Box::new(item.type_ref(false))))), move |ctx| {
                 let page = ctx.parent_value.downcast_ref::<execute::PageValue>();
                 let nodes = nodes.clone();
+                let page = page.filter(|page| {
+                    let bytes = page.edges.iter().map(|edge| copied_bytes(&edge.node, &nodes)).fold(0, usize::saturating_add);
+                    within_budget(&ctx, bytes)
+                });
                 FieldFuture::Value(page.map(|page| {
                     FieldValue::list(
                         page.edges.iter().map(|edge| borrowed(&edge.node, &nodes).unwrap_or(FieldValue::NULL)),
@@ -92,7 +99,9 @@ impl Projector<'_> {
                         let caller = ctx.data::<Arc<execute::Caller>>()?;
                         let body =
                             execute::call(caller, &operation, ctx.args.as_index_map()).await?;
-                        Ok(execute::field_value(body, &operation.result))
+                        // Giá trị lá / `JSON` của field gốc bị chép như mọi field: tính vào ngân sách đầu ra.
+                        caller.charge(execute::result_bytes(&body, &operation.result))?;
+                        execute::field_value(body, &operation.result)
                     };
                     Ok(null_on_error(&ctx, run.await))
                 })
@@ -161,6 +170,10 @@ impl Projector<'_> {
                     let parent = ctx.parent_value.try_downcast_ref::<Json>()?;
                     let caller = ctx.data::<Arc<execute::Caller>>()?;
                     let found = execute::related(caller, &target, &relation, parent).await?;
+                    // Bản ghi liên quan được chép cho từng cha (và từng alias): tính vào ngân sách đầu ra.
+                    caller.charge(
+                        found.iter().map(json_bytes).fold(PER_VALUE, usize::saturating_add),
+                    )?;
                     Ok(execute::related_value(found, &item, relation.many))
                 };
                 Ok(null_on_error(&ctx, run.await))
@@ -228,6 +241,24 @@ pub(super) fn property_field(property: &str, shape: Shape) -> Field {
     let key = property.to_owned();
     Field::new(property, shape.type_ref(false), move |ctx| {
         let value = ctx.parent_value.downcast_ref::<Json>().and_then(|parent| parent.get(&key));
+        let bytes = value.map_or(PER_VALUE, |value| copied_bytes(value, &shape));
+        let value = value.filter(|_| within_budget(&ctx, bytes));
         FieldFuture::Value(value.and_then(|value| borrowed(value, &shape)))
     })
+}
+
+// Trừ `bytes` vào ngân sách đầu ra của request (`Caller::charge`); vượt thì field thành `null` kèm lỗi
+// `graphql_response_too_large`.
+fn within_budget(ctx: &async_graphql::dynamic::ResolverContext<'_>, bytes: usize) -> bool {
+    if bytes == 0 {
+        return true;
+    }
+    let charged = ctx.data::<Arc<execute::Caller>>().and_then(|caller| caller.charge(bytes));
+    match charged {
+        Ok(()) => true,
+        Err(error) => {
+            ctx.add_error(ctx.set_error_path(error.into_server_error(ctx.item.pos)));
+            false
+        }
+    }
 }

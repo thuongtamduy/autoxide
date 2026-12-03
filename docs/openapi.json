@@ -194252,7 +194252,27 @@
                 }
               }
             },
-            "description": "The body is not JSON (`invalid_json`), not a GraphQL request (`invalid_body`), or a batch (`graphql_batch_unsupported`: send one request at a time)."
+            "description": "The body is not JSON (`invalid_json`) or is a batch (`graphql_batch_unsupported`: send one request at a time)."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The credentials sent do not hold (expired, revoked…); the same codes as REST: refresh them and send again."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The credentials may not be used here (another tenant's: `tenant_mismatch`, an address the API key does not allow…); the same codes as REST."
           },
           "404": {
             "content": {
@@ -194283,6 +194303,16 @@
               }
             },
             "description": "The body is not `application/json`; code `unsupported_media_type`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The body is not a GraphQL request (`invalid_body`: unknown member, wrong type)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

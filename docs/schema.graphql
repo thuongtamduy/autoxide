@@ -28306,6 +28306,23 @@ type Mutation {
 		idempotency_key: String,		input: NotificationUnsubscribeRequestInput!
 	): Boolean
 	"""
+	Mark one of your notifications done or saved.
+	
+	Any signed-in user, for their own notifications. Sending the same state again changes nothing.
+	
+	REST: `PATCH /api/v1/notifications/me/inbox/{id}`.
+	"""
+	notifications_update_my_notification(
+		"""
+		Id of the notification.
+		"""
+		id: ID!,
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String,		input: NotificationInboxItemUpdateInput!
+	): NotificationInboxItem
+	"""
 	Approve the cash difference of a shift.
 	
 	Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.
@@ -33017,6 +33034,14 @@ type NotificationInboxItem {
 	body: String
 	category: String
 	created_at: String
+	"""
+	`true`: you marked it done; it left the main inbox and is deleted 90 days later unless saved.
+	"""
+	done: Boolean
+	"""
+	When you marked it done.
+	"""
+	done_at: String
 	id: ID
 	kind: String
 	link: String
@@ -33024,6 +33049,15 @@ type NotificationInboxItem {
 	When you read it; `null`: unread.
 	"""
 	read_at: String
+	"""
+	Why you received it: `security`, `activity` (something you did or asked for), `assigned`, `mentioned`,
+	`subscribed`, `role` (because of your role) or `manual` (sent by hand).
+	"""
+	reason: String
+	"""
+	`true`: you saved it; it is kept until you unsave it.
+	"""
+	saved: Boolean
 	title: String
 }
 
@@ -33049,6 +33083,21 @@ type NotificationInboxItemEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+New state of one of your notifications (send at least one field).
+"""
+input NotificationInboxItemUpdateInput {
+	"""
+	`true`: done (also marks it read; it leaves the main inbox and is deleted 90 days later unless
+	saved). `false`: back to the main inbox.
+	"""
+	done: Boolean
+	"""
+	`true`: keep it until you unsave it. `false`: unsave.
+	"""
+	saved: Boolean
 }
 
 """
@@ -33172,6 +33221,10 @@ type NotificationMessage {
 	"""
 	not_before: String
 	provider_reference: String
+	"""
+	Why the recipient gets it (`security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role`, `manual`).
+	"""
+	reason: String
 	sent_at: String
 	"""
 	Why it was skipped or canceled (see `NotificationSkipReason`); empty otherwise.
@@ -50631,7 +50684,7 @@ type Query {
 	"""
 	Count your unread notifications.
 	
-	Any signed-in user. Cheap enough to poll for a badge.
+	Any signed-in user. Cheap enough to poll for a badge. Notifications marked done are not counted.
 	
 	REST: `GET /api/v1/notifications/me/inbox/unread-count`.
 	"""
@@ -50756,15 +50809,32 @@ type Query {
 	"""
 	List your in-app notifications.
 	
-	Any signed-in user; newest first.
+	Any signed-in user; newest first. Without `state`, notifications you marked done are left out. Save a
+	filter with `POST /api/v1/me/views` (resource `notifications.list_my_notifications`).
 	
 	REST: `GET /api/v1/notifications/me/inbox`.
 	"""
 	notifications_list_my_notifications(
 		"""
+		`inbox` (default: not done), `done`, `saved` or `all`.
+		"""
+		state: String,
+		"""
 		`true`: only unread notifications.
 		"""
 		unread: Boolean,
+		"""
+		Only this kind, e.g. `orders.order_shipped`.
+		"""
+		kind: String,
+		"""
+		Only this category: `security`, `transactional` or `marketing`.
+		"""
+		category: String,
+		"""
+		Only this reason: `security`, `activity`, `assigned`, `mentioned`, `subscribed`, `role` or `manual`.
+		"""
+		reason: String,
 		"""
 		How many items to return (the REST `limit`).
 		"""
@@ -60005,7 +60075,7 @@ input TaxProfileRequestInput {
 	address: AddressInputInput
 	annual_revenue: MoneyInput
 	"""
-	`goods`, `services`, `production_transport`, `other`.
+	`goods`, `services`, `production_transport`, `other`, `digital_content`.
 	"""
 	business_lines: [String]
 	jurisdiction: String!
@@ -60184,7 +60254,7 @@ Tax a platform withholds.
 input TaxWithholdingInputInput {
 	amount: MoneyInput!
 	"""
-	`goods`, `services`, `production_transport` or `other`.
+	`goods`, `services`, `production_transport`, `other` or `digital_content`.
 	"""
 	business_line: String!
 	jurisdiction: String!

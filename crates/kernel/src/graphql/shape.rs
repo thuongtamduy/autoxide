@@ -46,6 +46,41 @@ pub(super) fn borrowed<'a>(value: &'a Json, shape: &Shape) -> Option<FieldValue<
     }
 }
 
+// Số byte `borrowed` chép ra cho `value` (gần đúng): object và danh sách object chỉ được mượn (0); giá trị lá và
+// scalar `JSON` bị chép thành `async_graphql::Value`.
+// Chi phí tối thiểu của một giá trị field dựng ra (kể cả `null`).
+// Đo bằng `size_of`: một `async_graphql::Value` chiếm 72 byte, một mục của object (`IndexMap`) khoảng 96 byte;
+// thư viện còn chép giá trị thêm khi dựng response, nên đây là cận dưới.
+pub(super) const PER_VALUE: usize = 72;
+const PER_ENTRY: usize = 96;
+
+pub(super) fn copied_bytes(value: &Json, shape: &Shape) -> usize {
+    match (value, shape) {
+        // Object được mượn, nhưng mỗi giá trị field dựng ra vẫn tốn: tính một chi phí cố định cho mỗi object và mỗi
+        // phần tử danh sách, để alias lặp một danh sách dài (kể cả chỉ chọn `__typename`) cũng bị tính.
+        (_, Shape::Object(_)) => PER_VALUE,
+        (Json::Array(items), Shape::List(item)) => items
+            .iter()
+            .map(|value| copied_bytes(value, item))
+            .fold(PER_VALUE, usize::saturating_add),
+        _ => json_bytes(value),
+    }
+}
+
+pub(super) fn json_bytes(value: &Json) -> usize {
+    match value {
+        Json::String(text) => text.len().saturating_add(PER_VALUE),
+        Json::Array(items) => items.iter().map(json_bytes).fold(PER_VALUE, usize::saturating_add),
+        Json::Object(map) => map
+            .iter()
+            .map(|(key, value)| {
+                key.len().saturating_add(PER_ENTRY).saturating_add(json_bytes(value))
+            })
+            .fold(PER_VALUE, usize::saturating_add),
+        _ => PER_VALUE,
+    }
+}
+
 // Giá trị field từ JSON sở hữu (kết quả của một lời gọi REST).
 pub(super) fn owned(value: Json, shape: &Shape) -> Option<FieldValue<'static>> {
     match (value, shape) {

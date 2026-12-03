@@ -32,14 +32,15 @@ pub(crate) const MAX_COMPLEXITY: Setting = Setting::new(
 
 pub(crate) const MAX_ROOT_FIELDS: Setting = Setting::new(
     "AUTOXIDE_GRAPHQL_MAX_ROOT_FIELDS",
-    "Most top-level fields in one GraphQL query (1 to 100). Each one runs one REST request and is \
+    "Most top-level fields in one GraphQL query (1 to 50). Each one runs one REST request and is \
      counted by the rate limits like one.",
 )
 .with_default("20");
 
 pub(crate) const MAX_BODY_BYTES: Setting = Setting::new(
     "AUTOXIDE_GRAPHQL_MAX_BODY_BYTES",
-    "Largest GraphQL request body in bytes (1024 to 10485760); larger ones get 413.",
+    "Largest GraphQL request body in bytes (1024 to 1048576, and never more than AUTOXIDE_HTTP_BODY_LIMIT_BYTES \
+     allows); larger ones get 413.",
 )
 .with_default("65536");
 
@@ -73,8 +74,8 @@ pub(crate) fn read_settings(reader: &mut ConfigReader<'_>) -> Result<GraphqlConf
     let introspection = reader.get_with(&INTROSPECTION, parse_bool);
     let depth = reader.get_with(&MAX_DEPTH, |raw| parse_in_range(raw, 1usize, 50));
     let complexity = reader.get_with(&MAX_COMPLEXITY, |raw| parse_in_range(raw, 1usize, 100_000));
-    let root = reader.get_with(&MAX_ROOT_FIELDS, |raw| parse_in_range(raw, 1usize, 100));
-    let body = reader.get_with(&MAX_BODY_BYTES, |raw| parse_in_range(raw, 1024usize, 10 << 20));
+    let root = reader.get_with(&MAX_ROOT_FIELDS, |raw| parse_in_range(raw, 1usize, 50));
+    let body = reader.get_with(&MAX_BODY_BYTES, |raw| parse_in_range(raw, 1024usize, 1 << 20));
     Ok(GraphqlConfig {
         enabled: enabled?,
         introspection: introspection?,

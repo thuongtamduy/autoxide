@@ -5,12 +5,13 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use async_graphql::dynamic::FieldValue;
 use async_graphql::{ErrorExtensions, Name, Value};
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{MatchedPath, OriginalUri, Request};
+use axum::extract::Request;
 use axum::http::{Extensions, HeaderMap, HeaderName, HeaderValue, Method, Version, header};
 use serde_json::Value as Json;
 use tower::ServiceExt;
@@ -24,6 +25,12 @@ const MAX_RESULT_BYTES: usize = 4 * 1024 * 1024;
 pub(super) const BATCH: usize = 100;
 // Quan hệ `many` theo `next_cursor` tối đa chừng này trang cho một lô.
 const MAX_RELATION_PAGES: usize = 10;
+// Mỗi request GraphQL gọi REST nhiều nhất chừng này lần (field gốc + lô quan hệ + trang của lô), chạy đồng thời
+// nhiều nhất `MAX_CONCURRENT_CALLS` (không vét pool kết nối database), và tạo ra nhiều nhất `MAX_OUTPUT_BYTES` byte
+// giá trị lá.
+const MAX_CALLS: usize = 50;
+const MAX_CONCURRENT_CALLS: usize = 4;
+const MAX_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
 
 // Header của request GraphQL KHÔNG chép sang request nội bộ: thân, điều kiện, khoá và duyệt là của từng field;
 // nén để đọc thẳng JSON.
@@ -108,16 +115,29 @@ pub(crate) struct Caller {
     extensions: Extensions,
     version: Version,
     batches: std::sync::Mutex<HashMap<String, Arc<Batch>>>,
+    // Hạn chót của cả request GraphQL (theo timeout của request): field bắt đầu sau đó không chạy; field đang chạy bị
+    // cắt bên trong lớp idempotency (`FieldDeadline`) để kết quả "không rõ" được ghi lại như REST.
+    deadline: tokio::time::Instant,
+    calls: AtomicUsize,
+    permits: tokio::sync::Semaphore,
+    output: AtomicUsize,
 }
 
+/// Deadline of one internal REST call, read by the GraphQL sub-router's timeout layer.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FieldDeadline(pub(crate) tokio::time::Instant);
+
 impl Caller {
-    // Từ phần đầu của request GraphQL. Kết quả xác thực đã lưu trong request (nếu lớp nào đã xác thực) bị bỏ: mỗi
-    // field xác thực lại như một request REST, nên giới hạn theo API key đếm từng field.
+    // Từ phần đầu của request GraphQL. Extension chép theo DANH SÁCH TRẮNG: chỉ thứ các lớp ngoài gắn mà handler REST
+    // cần (sổ database, bộ xác thực, địa chỉ client, host, quyết định origin, resource OAuth, ô sandbox). Kết quả xác
+    // thực đã lưu, khách đã giải, đường dẫn đã khớp… không đi theo: mỗi field xác thực và giải khách lại như một
+    // request REST (giới hạn theo API key đếm từng field).
     pub(crate) fn new(
         router: Router,
         headers: &HeaderMap,
-        mut extensions: Extensions,
+        extensions: &Extensions,
         version: Version,
+        deadline: tokio::time::Instant,
     ) -> Self {
         let mut own = HeaderMap::new();
         for (name, value) in headers {
@@ -129,18 +149,45 @@ impl Caller {
             }
         }
         own.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
-        // Đường dẫn đã khớp và URI gốc là của `/api/v1/graphql`; route REST tự đặt lại bản của nó.
-        extensions.remove::<MatchedPath>();
-        extensions.remove::<OriginalUri>();
-        extensions.remove::<crate::tenancy::request::Authenticated>();
-        extensions.remove::<crate::tenancy::request::AuthenticationFailed>();
+        let mut kept = Extensions::new();
+        copy::<crate::tenancy::DatabaseRegistry>(extensions, &mut kept);
+        copy::<Arc<dyn crate::access::Authenticator>>(extensions, &mut kept);
+        copy::<crate::http::ClientIp>(extensions, &mut kept);
+        copy::<crate::http::ForwardedHost>(extensions, &mut kept);
+        copy::<crate::http::OriginGrant>(extensions, &mut kept);
+        copy::<crate::http::OAuthResources>(extensions, &mut kept);
+        copy::<crate::tenancy::sandbox::headers::SandboxSlot>(extensions, &mut kept);
+        copy::<axum::extract::ConnectInfo<std::net::SocketAddr>>(extensions, &mut kept);
         Caller {
             router,
             headers: own,
-            extensions,
+            extensions: kept,
             version,
             batches: std::sync::Mutex::new(HashMap::new()),
+            deadline,
+            calls: AtomicUsize::new(0),
+            permits: tokio::sync::Semaphore::new(MAX_CONCURRENT_CALLS),
+            output: AtomicUsize::new(0),
         }
+    }
+
+    // Trừ `bytes` vào ngân sách byte đầu ra của request: alias lặp một field chữ dài trên trang 200 phần tử nhân bản
+    // giá trị nhiều lần mà độ phức tạp không thấy (mỗi field tính 1).
+    pub(super) fn charge(&self, bytes: usize) -> Result<(), async_graphql::Error> {
+        let used = self.output.fetch_add(bytes, Ordering::Relaxed).saturating_add(bytes);
+        if used > MAX_OUTPUT_BYTES {
+            return Err(coded(
+                "The answer is too large; select fewer fields or ask for smaller pages.",
+                "graphql_response_too_large",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn copy<T: Clone + Send + Sync + 'static>(from: &Extensions, to: &mut Extensions) {
+    if let Some(value) = from.get::<T>() {
+        to.insert(value.clone());
     }
 }
 
@@ -150,7 +197,23 @@ pub(super) async fn call(
     operation: &Operation,
     args: &async_graphql::indexmap::IndexMap<Name, Value>,
 ) -> Result<Json, async_graphql::Error> {
-    let request = rest_request(caller, operation, args)?;
+    if caller.calls.fetch_add(1, Ordering::Relaxed) >= MAX_CALLS {
+        return Err(coded(
+            "This query makes too many REST calls (top-level fields and relation batches); split it into \
+             several requests.",
+            "graphql_too_many_calls",
+        ));
+    }
+    let mut request = rest_request(caller, operation, args)?;
+    let _permit = caller.permits.acquire().await.map_err(|_| internal("permits closed"))?;
+    if tokio::time::Instant::now() >= caller.deadline {
+        // Hết giờ trước khi bắt đầu: chưa chạy gì, gọi lại an toàn.
+        return Err(coded(
+            "The request ran out of time before this field started; nothing was done. Send it again.",
+            "request_timeout",
+        ));
+    }
+    request.extensions_mut().insert(FieldDeadline(caller.deadline));
     let response = caller
         .router
         .clone()
@@ -170,7 +233,12 @@ pub(super) async fn call(
     let json: Json = if bytes.is_empty() {
         Json::Null
     } else {
-        serde_json::from_slice(&bytes).map_err(|_| internal("the REST answer is not JSON"))?
+        match serde_json::from_slice(&bytes) {
+            Ok(json) => json,
+            // Lỗi không phải JSON (hiếm): giữ đúng status REST.
+            Err(_) if !status.is_success() => Json::Null,
+            Err(_) => return Err(internal("the REST answer is not JSON")),
+        }
     };
     if pending {
         // Agent gọi lệnh cần duyệt: chưa làm gì; kèm yêu cầu duyệt để người gọi gửi lại với `approval`.
@@ -211,10 +279,14 @@ fn rest_request(
         };
         match arg.place {
             Place::Path => {
-                path = path.replace(&format!("{{{}}}", arg.wire), &encode_segment(&text(value)));
+                let text = checked_text(value)?;
+                if text.is_empty() {
+                    return Err(invalid_argument(&arg.name, "must not be empty"));
+                }
+                path = path.replace(&format!("{{{}}}", arg.wire), &encode_segment(&text));
             }
             Place::Query => {
-                query.append_pair(&arg.wire, &text(value));
+                query.append_pair(&arg.wire, &checked_text(value)?);
                 has_query = true;
             }
             Place::Header => {
@@ -253,30 +325,44 @@ fn rest_request(
 }
 
 // Giá trị field từ thân REST theo kiểu kết quả.
-pub(super) fn field_value(body: Json, result: &ResultKind) -> Option<FieldValue<'static>> {
+// Số byte giá trị mà field gốc dựng ra từ `body` (trang: các phần tử được tính khi chọn `nodes` / `edges`).
+pub(super) fn result_bytes(body: &Json, result: &ResultKind) -> usize {
     match result {
-        ResultKind::Empty => Some(FieldValue::value(true)),
-        ResultKind::Whole(shape) => shape::owned(body, shape),
+        ResultKind::Empty | ResultKind::Page(_) => shape::PER_VALUE,
+        ResultKind::Whole(kind) => shape::copied_bytes(body, kind),
+        ResultKind::Data(kind) => {
+            body.get("data").map_or(shape::PER_VALUE, |data| shape::copied_bytes(data, kind))
+        }
+    }
+}
+
+// Thân không đúng envelope OpenAPI khai là lỗi, không phải `null` / trang rỗng im lặng.
+pub(super) fn field_value(
+    body: Json,
+    result: &ResultKind,
+) -> Result<Option<FieldValue<'static>>, async_graphql::Error> {
+    match result {
+        ResultKind::Empty => Ok(Some(FieldValue::value(true))),
+        ResultKind::Whole(shape) => Ok(shape::owned(body, shape)),
         ResultKind::Data(shape) => match body {
-            Json::Object(mut map) => shape::owned(map.remove("data").unwrap_or(Json::Null), shape),
-            _ => None,
+            Json::Object(mut map) if map.contains_key("data") => {
+                Ok(shape::owned(map.remove("data").unwrap_or(Json::Null), shape))
+            }
+            _ => Err(internal("the REST answer has no `data`")),
         },
-        ResultKind::Page(_) => Some(FieldValue::owned_any(page_value(body))),
+        ResultKind::Page(_) => page_value(body)
+            .map(|page| Some(FieldValue::owned_any(page)))
+            .ok_or_else(|| internal("the REST answer is not a page")),
     }
 }
 
 // Thân `Page<T>` thành trang: con trỏ trang sau gắn vào phần tử cuối.
-fn page_value(body: Json) -> PageValue {
-    let Json::Object(mut map) = body else {
-        return PageValue { edges: Vec::new(), next_cursor: None, total: None };
-    };
-    let pagination = map.remove("pagination").unwrap_or(Json::Null);
+fn page_value(body: Json) -> Option<PageValue> {
+    let Json::Object(mut map) = body else { return None };
+    let pagination = map.remove("pagination")?;
     let next_cursor = pagination.get("next_cursor").and_then(Json::as_str).map(str::to_owned);
     let total = pagination.get("total").and_then(Json::as_i64);
-    let items = match map.remove("data") {
-        Some(Json::Array(items)) => items,
-        _ => Vec::new(),
-    };
+    let Some(Json::Array(items)) = map.remove("data") else { return None };
     let last = items.len().saturating_sub(1);
     let edges = items
         .into_iter()
@@ -286,7 +372,7 @@ fn page_value(body: Json) -> PageValue {
             cursor: if index == last { next_cursor.clone() } else { None },
         })
         .collect();
-    PageValue { edges, next_cursor, total }
+    Some(PageValue { edges, next_cursor, total })
 }
 
 // Lỗi Problem của REST thành lỗi GraphQL: `message` là `detail` (đã dịch theo `Accept-Language`),
@@ -343,6 +429,19 @@ fn internal(message: &str) -> async_graphql::Error {
     )
 }
 
+// Như `text`, từ chối ký tự NUL như REST (lớp `refuse_nul_in_url`): tới database thì Postgres lỗi còn SQLite không.
+fn checked_text(value: &Value) -> Result<String, async_graphql::Error> {
+    let text = text(value);
+    if text.contains('\0') {
+        return Err(coded(&crate::http::nul_refused().message(), "invalid_character"));
+    }
+    Ok(text)
+}
+
+fn coded(message: &str, code: &'static str) -> async_graphql::Error {
+    async_graphql::Error::new(message).extend_with(|_, extensions| extensions.set("code", code))
+}
+
 // Giá trị một đối số dạng chữ cho path / query / header.
 fn text(value: &Value) -> String {
     match value {
@@ -381,7 +480,13 @@ pub(super) async fn related(
     relation: &Relation,
     parent: &Json,
 ) -> Result<Vec<Json>, async_graphql::Error> {
-    let Some(key) = parent.get(relation.key).filter(|key| !key.is_null()).map(scalar_text) else {
+    // Id có dấu phẩy không gửi được trong danh sách cách nhau bằng dấu phẩy: coi như không có bản ghi liên quan.
+    let Some(key) = parent
+        .get(relation.key)
+        .filter(|key| !key.is_null())
+        .map(scalar_text)
+        .filter(|key| !key.is_empty() && !key.contains(','))
+    else {
         return Ok(Vec::new());
     };
     let slot = format!("{}.{}", relation.on, relation.field);
@@ -448,25 +553,32 @@ async fn load(
 ) -> Result<Vec<Json>, async_graphql::Error> {
     let mut items = Vec::new();
     let mut cursor: Option<String> = None;
-    let parameter = target
-        .args
-        .iter()
-        .find(|arg| arg.place == Place::Query && arg.wire == relation.parameter)
-        .map(|arg| arg.name.clone())
-        .unwrap_or_default();
+    let name_of = |wire: &str| {
+        target
+            .args
+            .iter()
+            .find(|arg| arg.place == Place::Query && arg.wire == wire)
+            .map(|arg| arg.name.clone())
+    };
+    let parameter = name_of(relation.parameter).unwrap_or_default();
+    // `first` / `after` của trang (tên có thể đã đổi nếu operation có tham số trùng tên).
+    let (first, after) = (name_of("limit"), name_of("cursor"));
     for _ in 0..MAX_RELATION_PAGES {
         let mut args = async_graphql::indexmap::IndexMap::new();
         args.insert(Name::new(&parameter), Value::from(keys.join(",")));
-        if matches!(target.result, ResultKind::Page(_)) {
-            args.insert(Name::new("first"), Value::from(200));
-            if let Some(cursor) = &cursor {
-                args.insert(Name::new("after"), Value::from(cursor.clone()));
-            }
+        if let Some(first) = &first {
+            args.insert(Name::new(first), Value::from(200));
+        }
+        if let (Some(after), Some(cursor)) = (&after, &cursor) {
+            args.insert(Name::new(after), Value::from(cursor.clone()));
         }
         let body = call(caller, target, &args).await?;
-        let Json::Object(mut map) = body else { break };
-        if let Some(Json::Array(page)) = map.remove("data") {
-            items.extend(page);
+        let Json::Object(mut map) = body else {
+            return Err(internal("the REST answer of a relation is not an object"));
+        };
+        match map.remove("data") {
+            Some(Json::Array(page)) => items.extend(page),
+            _ => return Err(internal("the REST answer of a relation has no list")),
         }
         cursor = map
             .get("pagination")
@@ -523,7 +635,8 @@ mod tests {
         let page = page_value(serde_json::json!({
             "data": [{"id": 1}, {"id": 2}],
             "pagination": {"limit": 2, "next_cursor": "abc", "total": 5}
-        }));
+        }))
+        .unwrap();
         assert_eq!(page.edges.len(), 2);
         assert_eq!(page.edges[0].cursor, None);
         assert_eq!(page.edges[1].cursor.as_deref(), Some("abc"));

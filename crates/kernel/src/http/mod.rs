@@ -158,6 +158,7 @@ pub(crate) use mcp::{
     call_tool as call_mcp_tool, module_allowed as mcp_module_allowed,
     tool_allowed as mcp_tool_allowed,
 };
+pub(crate) use oauth::Resources as OAuthResources;
 pub(crate) use oauth::admit_audience;
 pub use oauth::{AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH};
 pub(crate) use openapi::untranslated_text;
@@ -448,6 +449,7 @@ pub fn build(
     let graphql_setup = std::mem::take(&mut extras.graphql);
     let graphql_state = Arc::new(graphql::GraphqlState {
         config: graphql_setup.config.clone(),
+        request_timeout: config.request_timeout,
         schema: std::sync::OnceLock::new(),
         router: std::sync::OnceLock::new(),
     });
@@ -666,19 +668,14 @@ pub fn build(
         idempotency.clone(),
     ));
     let limiter = rate_limit::RateLimiter::new(config.rate_limit).map(Arc::new);
-    // Router con của GraphQL: route của module với các lớp của lô đồng bộ, thêm giới hạn theo địa chỉ và log — mỗi
-    // field là một request REST đầy đủ (đếm, ghi log như REST).
-    let graphql_limiter = limiter.clone();
-    let graphql_log = request_log.clone();
-    let _ = graphql_state.router.set(
-        sync_router(graphql_routes, body_limits.clone(), translations.clone(), idempotency.clone())
-            .layer(middleware::from_fn(move |request: Request, next: Next| {
-                rate_limit::limit(graphql_limiter.clone(), request, next)
-            }))
-            .layer(middleware::from_fn(move |request: Request, next: Next| {
-                log::log_requests(graphql_log.clone(), request, next)
-            })),
-    );
+    let _ = graphql_state.router.set(graphql::sub_router(
+        graphql_routes,
+        body_limits.clone(),
+        translations.clone(),
+        idempotency.clone(),
+        limiter.clone(),
+        request_log.clone(),
+    ));
     // SECURITY.md hứa: các cấu hình mở rộng tay này đều có cảnh báo lúc khởi động (rà soát bảo mật
     // 2026-11 thấy chỉ có cảnh báo cho header IP).
     if limiter.is_none() {

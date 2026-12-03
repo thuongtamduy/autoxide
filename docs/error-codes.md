@@ -67,7 +67,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="identity_verification_disabled"></a>`identity_verification_disabled` | [503](#status-503) | No identity verification provider is set up on this server. | Chưa cấu hình nhà cung cấp xác thực danh tính. |
 | <a id="input_declined"></a>`input_declined` | [400](#status-400) | The user did not give the input `{tool}` asked for, so it did not run. | Người dùng không cung cấp thông tin `{tool}` hỏi, nên tool không chạy. |
 | <a id="internal_error"></a>`internal_error` | [500](#status-500) | — | Đã có lỗi nội bộ. Hãy thử lại sau; nếu vẫn lỗi, hãy báo kèm request id. |
-| <a id="invalid_body"></a>`invalid_body` | [400](#status-400), [422](#status-422) | The request body is invalid: {detail} | Thân request không hợp lệ (thiếu trường, sai kiểu hoặc trường lạ): {detail} |
+| <a id="invalid_body"></a>`invalid_body` | [422](#status-422) | The request body is invalid: {detail} | Thân request không hợp lệ (thiếu trường, sai kiểu hoặc trường lạ): {detail} |
 | <a id="invalid_character"></a>`invalid_character` | [400](#status-400) | The request contains the NUL character (`\u0000` in JSON, `%00` in a URL), which no text field accepts. Remove it and send again. | Request có ký tự NUL (`\u0000` trong JSON, `%00` trong URL), mà không trường chữ nào nhận. Hãy bỏ nó rồi gửi lại. |
 | <a id="invalid_json"></a>`invalid_json` | [400](#status-400) | The request body is not valid JSON: {detail} | Thân request không phải JSON hợp lệ: {detail} |
 | <a id="invalid_request"></a>`invalid_request` | [422](#status-422) | — | Request có giá trị không hợp lệ. |
