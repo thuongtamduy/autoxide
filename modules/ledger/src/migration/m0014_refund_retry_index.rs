@@ -1,39 +1,23 @@
 //! Index cho lịch `ledger.retry_refunds`: quét lượt hoàn `pending` theo `updated_at`, như
 //! `ledger_payouts_status_sweep_idx` của lịch `ledger.check_payouts`. Chỉ thêm index: không phá bản đang chạy.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0014_refund_retry_index"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_index(
-                Index::create()
-                    .name("ledger_refunds_status_sweep_idx")
-                    .table(Alias::new("ledger_refunds"))
-                    .col(Alias::new("status"))
-                    .col(Alias::new("updated_at"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_index(
+            Index::new("ledger_refunds_status_sweep_idx")
+                .on("ledger_refunds", ["status", "updated_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_index(
-                Index::drop()
-                    .name("ledger_refunds_status_sweep_idx")
-                    .table(Alias::new("ledger_refunds"))
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("ledger_refunds_status_sweep_idx", "ledger_refunds");
     }
 }
