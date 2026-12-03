@@ -1013,7 +1013,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Tìm code bằng `grep` / `rg` theo tên; không dùng CodeGraph.
 
 ### Hợp đồng và tương thích từ 1.0
-- `docs/COMPATIBILITY.md`: không phá vỡ `/api/v1` — endpoint mới + deprecation sunset ≥ 6 tháng; mã lỗi không đổi / không dùng lại; biến cấu hình đổi tên giữ tên cũ ≥ 1 minor và 6 tháng (cơ chế đọc tên cũ kèm cảnh báo làm lại trước 1.0, chủ dự án); migration đã phát hành không sửa; Rust API phá vỡ chỉ ở major, `#[deprecated]` trước ≥ 1 minor; event / webhook / tool chỉ thêm trường (chủ dự án).
+- `docs/COMPATIBILITY.md`: không phá vỡ `/api/v1` — endpoint mới + deprecation sunset ≥ 6 tháng; mã lỗi không đổi / không dùng lại; biến cấu hình đổi tên giữ tên cũ ≥ 1 minor và 6 tháng (chủ dự án) bằng `Setting::renamed_from(&["CŨ", …])` (tên mới nhất trước): tên mới thắng, chỉ có tên cũ thì dùng giá trị đó; cảnh báo không in giá trị ở log `serve`, `autoxide config`, `doctor` (`renamed_settings`), giá trị khác nhau khi đặt cả hai thì báo riêng; `.env.example` ghi "Formerly"; tên cũ không bị coi là biến lạ và không được gợi ý; migration đã phát hành không sửa; Rust API phá vỡ chỉ ở major, `#[deprecated]` trước ≥ 1 minor; event / webhook / tool chỉ thêm trường (chủ dự án).
 - Hỗ trợ dài hạn: minor mới nhất nhận mọi bản sửa; minor trước nhận vá bảo mật 3 tháng; minor cuối của major trước 6 tháng; vá ngược qua nhánh `release/X.Y`. Trước 1.0 chỉ minor mới nhất. Mục tiêu, không SLA.
 
 ### Môi trường phát triển

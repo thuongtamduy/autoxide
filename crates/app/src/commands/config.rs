@@ -61,6 +61,9 @@ fn render_values(values: &[SettingValue]) -> String {
             value.display_value(),
             value.setting.description
         ));
+        if let Some(warning) = value.rename_warning() {
+            output.push_str(&format!("    warning: {warning}\n"));
+        }
     }
     output
 }
@@ -89,6 +92,23 @@ mod tests {
         let rendered = render_values(&values(&[("DATABASE_URL", "postgres://app:s3cr3t@db/app")]));
         assert!(rendered.contains("\nDATABASE_URL = (set, hidden)  [set]\n"), "{rendered}");
         assert!(!rendered.contains("s3cr3t"), "{rendered}");
+    }
+
+    #[test]
+    fn bien_dat_bang_ten_cu_co_dong_canh_bao() {
+        const RENAMED: autoxide_kernel::config::Setting =
+            autoxide_kernel::config::Setting::new("AUTOXIDE_NEW_NAME", "A renamed setting.")
+                .with_default("1")
+                .renamed_from(&["AUTOXIDE_OLD_NAME"]);
+        let source = ConfigSource::from_pairs([("AUTOXIDE_OLD_NAME", "7")]);
+        let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
+        let _: u32 = reader.get(&RENAMED).unwrap();
+        let rendered = render_values(reader.values());
+        assert!(
+            rendered
+                .contains("    warning: AUTOXIDE_OLD_NAME is the old name of AUTOXIDE_NEW_NAME"),
+            "{rendered}"
+        );
     }
 
     #[test]
