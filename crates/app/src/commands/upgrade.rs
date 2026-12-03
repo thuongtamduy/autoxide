@@ -445,7 +445,7 @@ async fn locked(
     }
     // Pool mở để đọc trạng thái từng placement không dùng tới trong lúc sao lưu (bản sao lưu dựng chương trình riêng,
     // pool riêng): đóng trước, để lệnh không giữ hai bộ kết nối tới mọi placement cùng lúc. Lúc migrate mở lại.
-    autoxide_host::tenancy::close_placements(&context.registry).await;
+    autoxide_host::tenancy::close_placements(context.registry).await;
 
     if mode == Some(BackupMode::Now) {
         let directory =
