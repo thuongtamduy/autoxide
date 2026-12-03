@@ -32,16 +32,15 @@ impl InvoiceRequest {
     ) -> Option<InvoiceRequest> {
         let raw = raw?;
         // Đúng như schema OpenAPI (`OrdersInvoiceRequest`): không nhận trường lạ.
-        if let Some(unknown) = raw.as_object().and_then(|fields| {
-            fields.keys().find(|key| {
-                !["tax_code", "name", "address", "email", "kind"].contains(&key.as_str())
-            })
-        }) {
-            problems.push(FieldError::new(
-                format!("invoice_request.{unknown}"),
-                "unknown",
-                "is not a field of `invoice_request`",
-            ));
+        let known = ["tax_code", "name", "address", "email", "kind"];
+        for unknown in raw.as_object().into_iter().flat_map(|fields| fields.keys()) {
+            if !known.contains(&unknown.as_str()) {
+                problems.push(FieldError::new(
+                    format!("invoice_request.{unknown}"),
+                    "unknown",
+                    "is not a field of `invoice_request`",
+                ));
+            }
         }
         match serde_json::from_value::<InvoiceRequest>(raw.clone()) {
             Ok(request) => {
@@ -89,7 +88,7 @@ impl InvoiceRequest {
             ));
         }
         if let Some(email) = &self.email {
-            autoxide_kernel::email::checked(email, &field("email"), problems);
+            check_email(email, &field("email"), problems);
         }
         if let Some(code) = self.tax_code.as_deref() {
             // Cùng hàm kiểm với `invoices`: mã `orders` nhận thì hoá đơn lập được.
@@ -121,6 +120,17 @@ impl InvoiceRequest {
     }
 }
 
+/// Email người mua sẽ ghi lên hoá đơn: cùng luật với `invoices` (`email::checked`) và với schema `format: email`
+/// (không nhận khoảng trắng hai đầu) — đơn nhận email nào thì hoá đơn lập được với email đó. Dùng cho cả
+/// `invoice_request.email` và `contact.email` (`buyer_of` lấy email liên hệ khi thiếu).
+pub(crate) fn check_email(email: &str, field: &str, problems: &mut Vec<FieldError>) {
+    if email.trim() != email {
+        problems.push(autoxide_kernel::email::invalid(field));
+    } else {
+        autoxide_kernel::email::checked(email, field, problems);
+    }
+}
+
 /// Người mua trên hoá đơn: có mã số thuế thì tổ chức — `enterprise` chỉ khi đơn đã được tính thuế cho doanh nghiệp
 /// (`priced_for_enterprise`), để hoá đơn tính thuế đúng như đơn; còn lại `business` — không thì người tiêu dùng.
 pub(crate) fn buyer_of(row: &order::Model, priced_for_enterprise: bool) -> Buyer {
@@ -144,7 +154,8 @@ pub(crate) fn buyer_of(row: &order::Model, priced_for_enterprise: bool) -> Buyer
             buyer
         }
         _ => {
-            let mut buyer = Buyer::consumer(contact.as_ref().map(|contact| contact.name.clone()));
+            let mut buyer =
+                Buyer::consumer(contact.as_ref().map(|contact| contact.name.trim().to_owned()));
             if let Some(email) = contact.and_then(|contact| contact.email) {
                 buyer = buyer.email(email);
             }

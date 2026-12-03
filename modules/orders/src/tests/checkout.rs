@@ -284,6 +284,55 @@ async fn promotion_hold_failure_releases_stock_hold_and_numbers_have_no_gaps() {
     .unwrap();
 }
 
+/// Thông tin xuất hoá đơn sai: không so báo giá (token sai cũng vậy), mọi lỗi trường — của `invoice_request` và của
+/// `contact` — báo trong một lần 422; không lượt đặt, không giữ hàng. Thông tin đúng mà token sai vẫn là 409.
+#[tokio::test]
+async fn thong_tin_xuat_hoa_don_sai_gom_loi_mot_lan() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let shirt = shop.catalog.add(shop.tree.a, 100_000);
+        shop.inventory.stock(shop.tree.a, shirt, 5);
+        let buyer = Call::as_user(&shop, "buyer1");
+        let (cart, _, _) = ready_cart(&buyer, shop.tree.a, shirt, 1).await;
+        let mut request = body(&cart, "1.bad", "cod");
+        request["contact"]["email"] = json!("a@");
+        request["invoice_request"] =
+            json!({"tax_code": "12", "name": "Công ty Ví Dụ", "vat": "x", "email": " b@example.vn"});
+        let (status, error) = checkout(&buyer, Some("k1"), request).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        let mut fields: Vec<String> = error["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|problem| problem["field"].as_str().unwrap().to_owned())
+            .collect();
+        fields.sort();
+        assert_eq!(
+            fields,
+            [
+                "contact.email",
+                "invoice_request.email",
+                "invoice_request.tax_code",
+                "invoice_request.vat"
+            ],
+            "{error}"
+        );
+        assert_eq!(orders_count(&shop).await, 0);
+        let attempts = shop.default_tenant().db().read().find::<Checkout>().count().await.unwrap();
+        assert_eq!(attempts, 0);
+        assert_eq!(shop.inventory.available(shop.tree.a, shirt), 5);
+        // Thông tin đúng, token sai: vẫn so báo giá → 409.
+        let mut request = body(&cart, "1.bad", "cod");
+        request["invoice_request"] = json!({"tax_code": "0101234567", "name": "Công ty Ví Dụ"});
+        let (status, error) = checkout(&buyer, Some("k2"), request).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "orders.quote_changed");
+        assert_eq!(orders_count(&shop).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn quote_changed_between_quote_and_checkout() {
     TestDatabase::run(async |test| {
