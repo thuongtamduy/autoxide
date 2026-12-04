@@ -373,6 +373,17 @@ pub trait PaymentGateway: Send + Sync {
         provider_ref: &str,
     ) -> Result<GatewayPaymentStatus, Error>;
 
+    /// Cancels a collection nobody should pay any more (the ledger marked the payment failed or expired, and a new
+    /// attempt replaces it), so the buyer can no longer pay the old link or QR code at the partner. Calling it for
+    /// a collection the partner already closed (cancelled, expired) must succeed: the ledger calls it once per
+    /// replaced attempt and a retry must not fail. A partner without a cancel command keeps the default, which
+    /// answers [`not_supported`]: the ledger then does nothing more, and money that still arrives is handled as a
+    /// late payment (the source module refunds it).
+    async fn cancel_payment(&self, tenant: TenantId, provider_ref: &str) -> Result<(), Error> {
+        let _ = (tenant, provider_ref);
+        Err(not_supported(self.provider()))
+    }
+
     /// Verifies the signature over the **raw body** (constant-time comparison) and the replay-protection time
     /// window, and only then reads the content. Failure → [`signature_invalid`]. `async` so the connector can
     /// read the secret of tenant `tenant` (per-tenant config store) — never verify with another tenant's

@@ -66,6 +66,12 @@ impl OrdersService {
         if self.guest_replayed(tenant, row.id, ACTION, reference, &print).await? {
             return self.pending_payments(tenant, row.id).await.map(Submitted::Replayed);
         }
+        // Địa chỉ sai bị từ chối TRƯỚC khi tính hạn mức giờ: lần gửi sai không làm hết lượt mở lại của lần đúng.
+        if crate::payments::Method::parse(&row.payment_method) == crate::payments::Method::Gateway
+            && let Some(url) = return_url.as_deref()
+        {
+            self.check_return_url(tenant, url).await?;
+        }
         let hour = std::time::Duration::from_secs(3600);
         let limit = Throttle::new("orders", RETRY_PER_HOUR, hour)?;
         if let Outcome::Limited { retry_after } =

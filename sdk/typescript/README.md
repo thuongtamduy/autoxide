@@ -7,11 +7,19 @@ Vietnamese: [`README.vi.md`](README.vi.md).
 
 ## Getting it
 
-The SDK is not on the npm registry. Either:
+From version 1.0 the SDK is on the npm registry as `@autoxide/sdk`:
+
+```sh
+npm install @autoxide/sdk
+```
+
+Use the version of the package that matches your server (`npm install @autoxide/sdk@1.0.0` for a 1.0.0 server).
+Before 1.0 there is no package on npm. Either:
 
 - copy the `sdk/typescript/src` folder into your project, or
 - install the package attached to each release, e.g.
-  `npm install https://github.com/<owner>/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`.
+  `npm install https://github.com/<owner>/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`
+  (the same file that is published to npm from 1.0).
 
 It is TypeScript source (`.ts`), for projects that compile TypeScript (Vite, Next.js, `tsc`, Bun, Deno).
 Use the SDK of the same version as your server.

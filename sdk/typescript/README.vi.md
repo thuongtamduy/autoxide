@@ -7,11 +7,19 @@ Tiếng Anh: [`README.md`](README.md).
 
 ## Lấy SDK
 
-SDK không đăng trên npm registry. Chọn một trong hai:
+Từ bản 1.0, SDK có trên npm registry với tên `@autoxide/sdk`:
+
+```sh
+npm install @autoxide/sdk
+```
+
+Dùng bản của gói khớp với máy chủ (`npm install @autoxide/sdk@1.0.0` cho máy chủ 1.0.0). Trước 1.0 chưa có gói trên
+npm. Chọn một trong hai:
 
 - chép thư mục `sdk/typescript/src` vào dự án của bạn, hoặc
 - cài gói đính kèm mỗi bản phát hành, vd
-  `npm install https://github.com/<owner>/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`.
+  `npm install https://github.com/<owner>/autoxide/releases/download/vX.Y.Z/autoxide-sdk-X.Y.Z.tgz`
+  (đúng file được đăng lên npm từ 1.0).
 
 Đây là mã nguồn TypeScript (`.ts`), cho dự án có biên dịch TypeScript (Vite, Next.js, `tsc`, Bun, Deno).
 Dùng SDK cùng phiên bản với máy chủ.

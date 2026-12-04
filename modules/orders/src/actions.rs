@@ -284,6 +284,14 @@ impl OrdersService {
         return_url: Option<String>,
     ) -> Result<Vec<payment::Model>, Error> {
         let id = row.id;
+        // `return_url` gửi kèm thì luôn được kiểm, TRƯỚC mọi lệnh ghi (cả nhánh phần còn lại của đơn trả trước, và cả
+        // khi lượt thu đang sống không dùng tới nó): cùng luật với lúc đặt hàng, địa chỉ sai không để lại lần thử
+        // mới nào và không làm mất link cũ. Chỉ bộ nối cổng dùng `return_url` (chuyển khoản và COD bỏ qua nó).
+        if Method::parse(&row.payment_method) == Method::Gateway
+            && let Some(url) = return_url.as_deref()
+        {
+            self.check_return_url(tenant, url).await?;
+        }
         let plan = self.advance_plan(&tenant.db().read(), id).await?;
         if plan.is_some_and(|plan| plan.status == crate::advance::BALANCE_REQUESTED) {
             return Ok(vec![self.reopen_balance(tenant, id, return_url).await?]);

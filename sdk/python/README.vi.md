@@ -8,7 +8,14 @@ Tiếng Anh: [`README.md`](README.md).
 
 ## Lấy SDK
 
-Python 3.11 trở lên. SDK chưa có trên PyPI. Chọn một trong hai:
+Python 3.11 trở lên. Từ bản 1.0, SDK có trên PyPI với tên `autoxide-sdk`:
+
+```sh
+pip install autoxide-sdk        # hoặc: uv add autoxide-sdk
+```
+
+Ghim đúng phiên bản của máy chủ (`pip install "autoxide-sdk==1.0.0"` cho máy chủ 1.0.0). Trước 1.0 chưa có gói trên
+PyPI. Chọn một trong hai:
 
 - chép thư mục `sdk/python/src/autoxide_sdk` vào dự án, hoặc
 - cài từ repo ở tag ứng với phiên bản máy chủ:
@@ -112,4 +119,4 @@ PYTHONPATH=src python3 -m unittest discover -s tests   # hành vi của client, 
 ```
 
 Đóng gói: `pyproject.toml` (build backend `uv_build`, không có dependency lúc chạy). CI dựng wheel và gói mã
-nguồn bằng `uv build` để chắc chúng còn dựng được; chưa thiết lập phát hành lên PyPI.
+nguồn bằng `uv build` để chắc chúng còn dựng được; workflow phát hành đăng cả hai lên PyPI từ bản 1.0.
