@@ -114,10 +114,8 @@ async fn catalog_rong_coi_moi_permission_la_theo_pham_vi() {
         OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
         write.commit().await.unwrap();
         let user = Uuid::now_v7();
-        let limit = Principal::with_grants(
-            user,
-            [(EXPORT.name().to_owned(), Grant::new(a, Scope::Unit))],
-        );
+        let limit =
+            Principal::with_grants(user, [(EXPORT.name().to_owned(), Grant::new(a, Scope::Unit))]);
         let now = Principal::with_grants(
             user,
             [(EXPORT.name().to_owned(), Grant::new(root, Scope::Tenant))],

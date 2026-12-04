@@ -40,6 +40,8 @@ impl Job for SendReport {
 #[derive(Default)]
 struct Recorder {
     runs: Mutex<Vec<JobContext>>,
+    /// Mỗi lần móc `gave_up` chạy: (job, lỗi hàng đợi đã ghi).
+    gave_up: Mutex<Vec<(Uuid, String)>>,
     fail: AtomicBool,
 }
 
@@ -56,6 +58,10 @@ impl JobHandler for Recorder {
             return Err(Error::internal("the mail server is down"));
         }
         Ok(())
+    }
+
+    async fn gave_up(&self, job: &JobContext, error: &str) {
+        self.gave_up.lock().unwrap().push((job.id, error.to_owned()));
     }
 }
 
@@ -316,9 +322,18 @@ async fn loi_thi_thu_lai_roi_vao_dead_letter_queue_va_chay_lai_duoc() {
             assert_eq!(worker.run_once().await.unwrap(), 1, "attempt {attempt}");
             // Lần sau được hẹn theo backoff: chưa tới giờ thì không chạy.
             assert_eq!(worker.run_once().await.unwrap(), 0);
+            // Móc `gave_up` chỉ chạy ở lần thử cuối, không phải mỗi lần lỗi.
+            assert_eq!(recorder.gave_up.lock().unwrap().len(), usize::from(attempt == 3));
             time_passes(&database).await;
         }
         assert_eq!(worker.run_once().await.unwrap(), 0);
+        // Đúng một lần, kèm lỗi hàng đợi đã ghi; chạy tiếp các vòng sau không chạy lại móc.
+        {
+            let hooks = recorder.gave_up.lock().unwrap();
+            assert_eq!(hooks.len(), 1);
+            assert_eq!(hooks[0].0, id);
+            assert!(hooks[0].1.contains("the mail server is down"), "{}", hooks[0].1);
+        }
 
         let failed = worker.list("reports", JobStatus::Failed, 10).await.unwrap();
         assert_eq!(failed.len(), 1);
@@ -333,9 +348,34 @@ async fn loi_thi_thu_lai_roi_vao_dead_letter_queue_va_chay_lai_duoc() {
         worker.retry("reports", id).await.unwrap();
         assert_eq!(worker.run_once().await.unwrap(), 1);
         assert!(worker.list("reports", JobStatus::Failed, 10).await.unwrap().is_empty());
+        assert_eq!(recorder.gave_up.lock().unwrap().len(), 1, "a retry that succeeds ends nothing");
         let missing = worker.retry("reports", id).await.unwrap_err();
         assert_eq!(missing.code(), "job_not_found");
         assert_eq!(worker.retry("nope", id).await.unwrap_err().code(), "job_module_not_found");
+    })
+    .await
+    .unwrap();
+}
+
+/// Job chạy thành công (kể cả sau vài lần lỗi): móc `gave_up` không bao giờ chạy.
+#[tokio::test]
+async fn gave_up_khong_chay_khi_job_thanh_cong() {
+    TestDatabase::run(async |test| {
+        let (database, modules, recorder) = setup(test, Vec::new()).await;
+        let worker = modules.worker(4).unwrap();
+        enqueue(&database, "ada", EnqueueOptions::default().max_attempts(3)).await.unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        assert!(recorder.gave_up.lock().unwrap().is_empty());
+
+        // Lỗi một lần rồi thành công ở lần thử sau: vẫn không có `gave_up`.
+        recorder.fail.store(true, Ordering::SeqCst);
+        enqueue(&database, "bob", EnqueueOptions::default().max_attempts(3)).await.unwrap();
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        recorder.fail.store(false, Ordering::SeqCst);
+        time_passes(&database).await;
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        assert!(worker.list("reports", JobStatus::Failed, 10).await.unwrap().is_empty());
+        assert!(recorder.gave_up.lock().unwrap().is_empty());
     })
     .await
     .unwrap();
