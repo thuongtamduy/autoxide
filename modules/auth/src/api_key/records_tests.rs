@@ -106,7 +106,7 @@ async fn key_chi_ban_ghi_da_chon() {
         let api_keys = crate::api_key::ApiKeyService::new(
             services.roles.clone(),
             services.sessions.clone(),
-            autoxide_kernel::event::Outbox::standalone("auth"),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             services.mfa.clone(),
             services.passkeys.clone(),
         );

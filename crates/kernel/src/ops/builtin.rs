@@ -228,6 +228,8 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::tenancy::sandbox::mailbox::MessageRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::migration_runs::RunRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::domains::DomainRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::exports::ExportRow>(),
+            crate::db::RecordInfo::of::<crate::access::share::ShareRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::admin::TenantRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::admin::PlacementRow>(),
             crate::db::RecordInfo::of::<crate::search::database::DocRow>(),

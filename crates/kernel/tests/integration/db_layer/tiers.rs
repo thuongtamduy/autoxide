@@ -1,4 +1,4 @@
-//! `Find::page_tiers` (tìm kiếm xếp hạng theo tầng, thay `fetch_page_tiers` đã gỡ): chiều giảm dần giữ thứ tự tầng và
+//! `Find::page_tiers` (tìm kiếm xếp hạng theo tầng): chiều giảm dần giữ thứ tự tầng và
 //! đảo thứ tự id trong tầng; con trỏ của danh sách khác bị từ chối (422 trên `cursor`); dòng của khách khác không lộ —
 //! cả SQLite và Postgres.
 

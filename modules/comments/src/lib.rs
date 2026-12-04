@@ -401,7 +401,7 @@ pub(crate) mod testing {
             settings.unwrap_or_else(|| Arc::new(autoxide_testkit::FakeTenantSettings::default()));
         let parts = Parts {
             databases: registry.unwrap_or_else(|| DatabaseRegistry::single(database.clone())),
-            outbox: Outbox::standalone("comments"),
+            outbox: Outbox::standalone("comments", crate::events::all()),
             guard,
             secret,
             mailer: mailer.clone(),

@@ -242,13 +242,25 @@ impl TenantAdmin {
                 .to_owned();
             transaction.execute(&delete).await?;
         }
-        tx.update::<TenantRow>()
+        // Bia mộ chỉ khi khách vẫn `suspended`: ai đó mở lại khách trong lúc xoá file / huỷ khoá thì không ghi đè thành
+        // `deleted` (khách mở lại phải thấy rõ dữ liệu đã mất qua lỗi này); khoá lại rồi gọi xoá lần nữa để làm nốt.
+        let tombstoned = tx
+            .update::<TenantRow>()
             .set(TenantRow::STATUS, TenantStatus::Deleted.as_str().to_owned())
             .set(TenantRow::READ_ONLY, true)
             .set(TenantRow::UPDATED_AT, now())
             .filter(TenantRow::ID.eq(row.id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Suspended.as_str().to_owned()))
             .exec()
             .await?;
+        if tombstoned == 0 {
+            tracing::warn!(
+                tenant_id = %tenant_id,
+                "tenant left `suspended` while it was being erased; its data is deleted: suspend it and erase it \
+                 again to finish"
+            );
+            return Err(tenant_not_suspended());
+        }
         let event = TenantDeleted {
             tenant_id: tenant_id.as_uuid(),
             slug: &slug,

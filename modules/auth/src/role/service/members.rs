@@ -229,6 +229,8 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(last_admin());
         }
+        // Membership đủ điều kiện bị gỡ: lần kích hoạt dựa trên nó kết thúc luôn.
+        self.end_unbacked(&transaction, tenant, actor, None, Some(user_id), false).await?;
         let after = roles_of_user(&transaction, user_id).await?;
         let event = events::UserRolesChanged(Change::updated(before, role_names(&after)));
         self.outbox
@@ -563,6 +565,9 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(last_admin());
         }
+        // Membership đủ điều kiện bị gỡ: lần kích hoạt dựa trên nó kết thúc luôn.
+        self.end_unbacked(&transaction, tenant, Actor::from(actor), None, Some(user_id), false)
+            .await?;
         let after = memberships_of(&transaction, tenant, user_id).await?;
         let event = events::MembershipsChanged(Change::updated(before, memberships_json(&after)));
         self.outbox

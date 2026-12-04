@@ -26,6 +26,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use sea_orm::ConnectionTrait;
+use sea_orm::sea_query::ExprTrait as _;
 use sea_orm::sea_query::{Alias, Expr, OnConflict, Query as SqlQuery};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -42,7 +43,6 @@ use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::{TenantContext, TenantId};
-use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_text_overrides";
 /// A tenant's text is at most this many characters long.

@@ -396,3 +396,63 @@ async fn buoc_cu_hon_cua_module_bi_chan_cung_khong_do_duoc() {
 async fn has_table(database: &Database, table: &str) -> bool {
     !schema_snapshot_where(database, |name| name == table).await.unwrap().tables.is_empty()
 }
+
+/// Như `LooseIndex`, nhưng `down` tạo lại unique index bằng một bước dữ liệu (SQL viết tay): bước đó hỏng vì dữ liệu
+/// trùng, và mã lỗi của database (vi phạm unique) phải còn thấy được để chạy thử gọi đúng tên "không đo được".
+struct LooseIndexByStep;
+
+impl autoxide_kernel::migration::Migration for LooseIndexByStep {
+    fn name(&self) -> &'static str {
+        "m0002_loose"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.drop_index("seal_t_v_unique", "seal_t");
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.data(RecreateIndex);
+    }
+}
+
+struct RecreateIndex;
+
+#[async_trait::async_trait]
+impl autoxide_kernel::migration::DataStep for RecreateIndex {
+    async fn run(
+        &self,
+        db: &autoxide_kernel::db::MigrationDb<'_>,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        use autoxide_kernel::db::Queries as _;
+        db.sql("CREATE UNIQUE INDEX seal_t_v_unique ON seal_t (v)").execute().await?;
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn buoc_du_lieu_hong_vi_du_lieu_van_duoc_chay_thu_ghi_la_khong_do_duoc() {
+    TestDatabase::run(async |test| {
+        let db = connect(test).await;
+        let migrator = Migrator::new(vec![
+            ModuleMigrations::new("seal", vec![Box::new(SealTable), Box::new(LooseIndexByStep)])
+                .with_upgrades(vec![Box::new(Blur)]),
+        ])
+        .unwrap();
+        migrator.up(&db).await.unwrap();
+        run(&db, "INSERT INTO seal_t (id, v) VALUES ('00000000-0000-7000-8000-000000000001', 'a')")
+            .await;
+        run(&db, "INSERT INTO seal_t (id, v) VALUES ('00000000-0000-7000-8000-000000000002', 'b')")
+            .await;
+        run(&db, "UPDATE seal_t SET v = 'same'").await;
+        let keep = |module: &str, name: &str| module == "seal" && name == "m0001_create_seal";
+
+        // Chạy thử không chạy data upgrade nên dữ liệu vẫn trùng: bước dữ liệu hỏng vì ràng buộc, không phải vì
+        // schema — kế hoạch vẫn lập được, bước đó ghi là "không đo được".
+        let plan = rollback_plan(&migrator, &db, &keep, DryRunLimits::default()).await.unwrap();
+        let unmeasured: Vec<&str> = plan.unmeasured.iter().map(|step| step.name.as_str()).collect();
+        assert_eq!(unmeasured, ["m0002_loose"]);
+        db.close().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

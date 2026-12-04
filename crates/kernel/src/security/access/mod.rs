@@ -890,7 +890,7 @@ impl Principal {
 
     /// `Ok` if it has `permission` (at any depth); otherwise a 403 `permission_denied` error naming
     /// it. Node-scoped data is checked further with [`require_at`](Self::require_at) or
-    /// [`scope_condition`](Self::scope_condition).
+    /// [`scope`](Self::scope).
     pub fn require(&self, permission: &Permission) -> Result<(), Error> {
         if self.has(permission) {
             return self.fresh_for(permission);

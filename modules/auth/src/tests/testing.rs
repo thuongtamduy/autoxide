@@ -66,7 +66,7 @@ pub async fn services(test: &TestDatabase) -> Services {
     let database = database(test).await;
     // Một khách (khách mặc định) trên database của test: token mang khách tra qua sổ này.
     let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone());
-    let outbox = autoxide_kernel::event::Outbox::standalone("auth");
+    let outbox = autoxide_kernel::event::Outbox::standalone("auth", crate::events::all());
     let users =
         Arc::new(crate::user::UserService::new(crate::password::Passwords::new(), outbox.clone()));
     let tokens = crate::token::AccessTokens::new(
@@ -116,7 +116,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         sessions: sessions.clone(),
         mailer: mails.clone(),
         translations: translations.clone(),
-        outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         jobs: autoxide_kernel::job::JobQueue::new("auth"),
         links: Default::default(),
         url: None,
@@ -131,7 +131,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         crate::passkey::PasskeyService::new(
             users.clone(),
             sessions.clone(),
-            autoxide_kernel::event::Outbox::standalone("auth"),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             Some(&passkey_config),
         )
         .unwrap(),
@@ -148,7 +148,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         users: users.clone(),
         mailer: mails.clone(),
         translations: translations.clone(),
-        outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         links: Default::default(),
         url: None,
         databases: registry.clone(),
@@ -170,7 +170,7 @@ pub async fn services(test: &TestDatabase) -> Services {
     let phone = Arc::new(crate::phone::PhoneSignIn::new(
         sessions.clone(),
         autoxide_kernel::secret::SecretKey::new(database.clone(), None),
-        autoxide_kernel::event::Outbox::standalone("auth"),
+        autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         None,
         autoxide_kernel::module::Later::ready(None),
     ));

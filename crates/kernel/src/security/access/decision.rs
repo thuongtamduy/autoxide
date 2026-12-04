@@ -1,13 +1,12 @@
 //! Permission decision on a record: ONE description of the rule for both uses (step 54 item 1).
 //!
-//! A list is filtered with an SQL condition ([`Principal::scope_condition`]); one record is checked with
+//! A list is filtered with an SQL condition ([`Principal::scope`]); one record is checked with
 //! [`Principal::check`] / [`Principal::require_at`]. These two paths used to write the rule twice, so they
 //! could disagree: a list showed a record that then returned 403 when opened, or the reverse. Now both read
 //! the same [`Reach`] (the part that `permission` allows, derived once from the caller's grants), and the
 //! `access_check` test (randomly generated trees, grants and records) proves both paths give the same result
 //! on SQLite and Postgres.
 
-use sea_orm::ColumnTrait;
 use sea_orm::sea_query::{Condition, Expr, ExprTrait as _};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
@@ -97,13 +96,8 @@ impl Reach {
         self.everywhere
     }
 
-    /// SQL condition: the record has its node in column `org` and its owner in column `owner` (if any).
-    pub(super) fn condition<C: ColumnTrait>(&self, org: C, owner: Option<C>) -> Condition {
-        let column = |c: C| Expr::col((c.entity_name(), c));
-        self.condition_on(column(org), owner.map(column))
-    }
-
-    /// [`condition`](Self::condition) on columns given as expressions (shared with the `db` layer).
+    /// SQL condition: the record has its node in the column `org` and its owner in `owner` (if any); the columns
+    /// are given as expressions (shared with the `db` layer).
     pub(super) fn condition_on(&self, org: Expr, owner: Option<Expr>) -> Condition {
         let mut condition = Condition::all();
         if !self.everywhere {
@@ -188,7 +182,7 @@ impl Principal {
 
     /// The single decision function for one record: whether the caller may use `permission` on `target`.
     /// [`require_at`](Self::require_at) turns the result into an error; lists use
-    /// [`scope_condition`](Self::scope_condition), generated from the same rule.
+    /// [`scope`](Self::scope), generated from the same rule.
     pub async fn check<D: crate::db::Executor>(
         &self,
         db: &D,
@@ -205,15 +199,15 @@ impl Principal {
         Ok(if reach.covers(db, target).await? { Decision::Allow } else { Decision::OutOfScope })
     }
 
-    /// SeaORM condition that restricts a list to the part `permission` allows: column `org` is the record's
-    /// node, `owner` is the owner column (if any; without it `own` is read as `unit`).
-    /// `Condition::all()` (no restriction) when depth `tenant` is held and there is no fence; the error
-    /// `permission_denied` when there is no grant. Use it together with `.scoped(&tenant)`.
-    pub fn scope_condition<C: ColumnTrait>(
+    /// The SQL condition that restricts a list to the part `permission` allows, on columns given as
+    /// expressions (for the kernel's own statements that do not go through a `Record`, like the sync log).
+    /// `Condition::all()` (no restriction) when depth `tenant` is held and there is no fence; `Condition::any()`
+    /// (no row) when a fence rules the permission out; the error `permission_denied` when there is no grant.
+    pub(crate) fn scope_condition_on(
         &self,
         permission: &Permission,
-        org: C,
-        owner: Option<C>,
+        org: Expr,
+        owner: Option<Expr>,
     ) -> Result<Condition, Error> {
         let reach = self.reach(permission).ok_or_else(|| self.refuse(permission))?;
         self.fresh_for(permission)?;
@@ -221,11 +215,11 @@ impl Principal {
             // Nhóm "một trong" rỗng: không dòng nào khớp.
             return Ok(Condition::any());
         }
-        Ok(reach.condition(org, owner))
+        Ok(reach.condition_on(org, owner))
     }
 
-    /// [`scope_condition`](Self::scope_condition) for the `db` layer: the rows of `R` that `permission` lets
-    /// the caller see, by node column `org` and (optionally) owner column `owner`.
+    /// The rows of `R` that `permission` lets the caller see (a list filter; [`check`](Self::check) gives the same
+    /// answer for one record), by node column `org` and (optionally) owner column `owner`.
     pub fn scope<R, T, U>(
         &self,
         permission: &Permission,

@@ -22,7 +22,7 @@ fn invitations(services: &Services) -> Invitations {
         jobs: autoxide_kernel::job::JobQueue::new("auth"),
         mailer: services.mails.clone(),
         translations: autoxide_kernel::i18n::Translations::default(),
-        outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         databases: autoxide_kernel::tenancy::DatabaseRegistry::single(services.database.clone()),
         url: None,
         days: 7,

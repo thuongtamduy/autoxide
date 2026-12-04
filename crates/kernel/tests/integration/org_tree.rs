@@ -12,33 +12,38 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, nearest, root_of};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey, register_tenant_tables_for_tests};
+use autoxide_kernel::tenancy::{
+    DEFAULT_TENANT, MAIN_PLACEMENT, OrgId, OrgTree, TenantContext, TenantStatus, nearest, root_of,
+};
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::entity::prelude::*;
-use sea_orm::sea_query::{ColumnDef, Table};
-use sea_orm::{ActiveValue::Set, QueryOrder};
+use uuid::Uuid;
 
 const MAX_DEPTH: u8 = 8;
 const READ: Permission = Permission::new("demo.read", "Read records.").scoped();
 const SETTINGS: Permission = Permission::new("demo.settings", "Change settings of the tenant.");
 
-mod record {
-    use sea_orm::entity::prelude::*;
+// Bảng tên `kernel_…` vì crate đang biên dịch là `autoxide-kernel` (derive kiểm tiền tố).
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_org_record", scope = tenant)]
+struct Demo {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    org_id: Uuid,
+    owner_id: Uuid,
+    name: String,
+}
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "demo_record")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub org_id: Uuid,
-        pub owner_id: Uuid,
-        pub name: String,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
+fn default_tenant(database: &Database) -> TenantContext {
+    TenantContext::new(
+        DEFAULT_TENANT,
+        "default".to_owned(),
+        "Default".to_owned(),
+        TenantStatus::Active,
+        MAIN_PLACEMENT,
+        database.clone(),
+    )
 }
 
 /// Cây mẫu: gốc → A, B (anh em) → A1 dưới A.
@@ -96,29 +101,29 @@ async fn tree(test: &TestDatabase) -> (TestApp, Tree) {
 }
 
 async fn create_records(database: &Database) {
-    let backend = database.write().get_database_backend();
-    let table = Table::create()
-        .table("demo_record")
-        .col(ColumnDef::new("id").uuid().not_null().primary_key())
-        .col(ColumnDef::new("tenant_id").uuid().not_null())
-        .col(ColumnDef::new("org_id").uuid().not_null())
-        .col(ColumnDef::new("owner_id").uuid().not_null())
-        .col(ColumnDef::new("name").string().not_null())
-        .to_owned();
-    database.write().execute_raw(backend.build(&table)).await.unwrap();
-}
-
-async fn insert_record<C: ConnectionTrait>(connection: &C, org: OrgId, owner: Uuid, name: &str) {
-    record::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(DEFAULT_TENANT.as_uuid()),
-        org_id: Set(org.as_uuid()),
-        owner_id: Set(owner),
-        name: Set(name.to_owned()),
-    }
-    .insert(connection)
+    register_tenant_tables_for_tests(&["kernel_t_org_record"]);
+    let all = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
+    all.sql(
+        "CREATE TABLE kernel_t_org_record (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, \
+         org_id uuid NOT NULL, owner_id uuid NOT NULL, name varchar(100) NOT NULL)",
+    )
+    .execute()
     .await
     .unwrap();
+    all.commit().await.unwrap();
+}
+
+async fn insert_record(database: &Database, org: OrgId, owner: Uuid, name: &str) {
+    let row = Demo {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(DEFAULT_TENANT),
+        org_id: org.as_uuid(),
+        owner_id: owner,
+        name: name.to_owned(),
+    };
+    let write = default_tenant(database).db().begin_write().await.unwrap();
+    write.insert(row).exec().await.unwrap();
+    write.commit().await.unwrap();
 }
 
 /// Như `insert_record`, trong transaction ghi của handle mọi khách (cùng transaction với hàm kernel kiểm quyền).
@@ -130,7 +135,7 @@ async fn insert_record_in(
 ) {
     transaction
         .sql(
-            "INSERT INTO demo_record (id, tenant_id, org_id, owner_id, name) \
+            "INSERT INTO kernel_t_org_record (id, tenant_id, org_id, owner_id, name) \
              VALUES (:id, :tenant_id, :org_id, :owner_id, :name)",
         )
         .bind("id", Uuid::now_v7())
@@ -148,14 +153,14 @@ async fn visible(
     principal: &Principal,
     permission: &Permission,
 ) -> BTreeSet<String> {
-    let condition = principal
-        .scope_condition(permission, record::Column::OrgId, Some(record::Column::OwnerId))
-        .unwrap();
-    record::Entity::find()
-        .filter(record::Column::TenantId.eq(DEFAULT_TENANT.as_uuid()))
+    let condition = principal.scope(permission, Demo::ORG_ID, Some(Demo::OWNER_ID)).unwrap();
+    default_tenant(database)
+        .db()
+        .read()
+        .find::<Demo>()
         .filter(condition)
-        .order_by_asc(record::Column::Name)
-        .all(database.read())
+        .order_asc(Demo::NAME)
+        .all()
         .await
         .unwrap()
         .into_iter()
@@ -190,7 +195,7 @@ async fn do_sau_quyet_dinh_dieu_kien_loc() {
         let (_app, tree) = tree(test).await;
         create_records(&tree.database).await;
         let (ann, bob, cat) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let write = tree.database.write();
+        let write = &tree.database;
         insert_record(write, tree.root, ann, "root-ann").await;
         insert_record(write, tree.a, bob, "a-bob").await;
         insert_record(write, tree.a1, ann, "a1-ann").await;
@@ -232,7 +237,9 @@ async fn do_sau_quyet_dinh_dieu_kien_loc() {
 
         // Không có grant: lỗi, không phải danh sách rỗng.
         let none = Principal::new(ann, []);
-        let error = none.scope_condition(&READ, record::Column::OrgId, None).unwrap_err();
+        let error = none
+            .scope(&READ, Demo::ORG_ID, None::<autoxide_kernel::db::Col<Demo, Uuid>>)
+            .unwrap_err();
         assert_eq!(error.code(), "permission_denied");
 
         // Kiểm một bản ghi: cùng nghĩa.
@@ -278,7 +285,7 @@ async fn hang_rao_api_key_cat_quyen() {
         create_records(&tree.database).await;
         let ann = Uuid::now_v7();
         for (org, name) in [(tree.root, "root"), (tree.a, "a"), (tree.a1, "a1"), (tree.b, "b")] {
-            insert_record(tree.database.write(), org, ann, name).await;
+            insert_record(&tree.database, org, ann, name).await;
         }
         let key = Principal::with_all_permissions(ann).with_fence(tree.a);
         assert_eq!(key.fence(), Some(tree.a));
@@ -314,8 +321,23 @@ async fn permission_khong_scoped_co_hieu_luc_toan_khach() {
         assert_eq!(principal.grants(&SETTINGS), vec![Grant::new(tree.root, Scope::Tenant)]);
         let read = autoxide_testkit::all_tenants(&tree.database).read();
         assert!(principal.require_at(&read, &SETTINGS, OrgTarget::new(tree.b, None)).await.is_ok());
-        let condition = principal.scope_condition(&SETTINGS, record::Column::OrgId, None).unwrap();
-        assert!(condition.is_empty(), "không giới hạn");
+        // Permission không scoped: danh sách không bị giới hạn theo nút (mọi bản ghi của khách hiện ra).
+        create_records(&tree.database).await;
+        for (org, name) in [(tree.root, "root"), (tree.a, "a"), (tree.b, "b")] {
+            insert_record(&tree.database, org, ann, name).await;
+        }
+        let condition = principal
+            .scope(&SETTINGS, Demo::ORG_ID, None::<autoxide_kernel::db::Col<Demo, Uuid>>)
+            .unwrap();
+        let rows = default_tenant(&tree.database)
+            .db()
+            .read()
+            .find::<Demo>()
+            .filter(condition)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 3, "không giới hạn");
         // Permission scoped thì giữ đúng nút.
         let scoped = member(ann, &READ, tree.a1, Scope::Unit);
         assert_eq!(scoped.grants(&READ), vec![Grant::new(tree.a1, Scope::Unit)]);

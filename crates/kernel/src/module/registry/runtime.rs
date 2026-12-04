@@ -583,7 +583,9 @@ impl Modules {
 
     /// The turned-off modules installed on `database` (its migration history records a migration of the module),
     /// in registration order: a copy, a backup or a restore of `database` takes their tables along (dormant mode),
-    /// so their data is never left behind. A database that never ran a module has none of its data.
+    /// so their data is never left behind. A database that never ran a module has none of its data. A turned-off
+    /// module whose tables hold rows although its history records no migration is an error naming the tables: the
+    /// copy would leave them behind without a word.
     pub async fn dormant_installed(
         &self,
         database: &crate::database::Database,
@@ -593,6 +595,18 @@ impl Modules {
             let history = format!("{}_migrations", module.name());
             if crate::migration::module_installed(database.read(), &history).await? {
                 installed.push(module.name());
+                continue;
+            }
+            let left =
+                crate::module::selection::tables_with_rows(database.read(), module.name()).await?;
+            if !left.is_empty() {
+                return Err(crate::error::Error::internal(format!(
+                    "the turned-off module `{}` has rows in {} but `{history}` records no migration: a copy or \
+                     a backup would leave them behind. Restore `{history}` (or turn the module on and migrate) \
+                     before copying",
+                    module.name(),
+                    left.join(", ")
+                )));
             }
         }
         Ok(installed)

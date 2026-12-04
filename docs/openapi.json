@@ -127000,7 +127000,7 @@
     },
     "/api/v1/auth/roles/{id}/activation": {
       "delete": {
-        "description": "Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;\nactivations already in effect last until they expire. Emits `auth.role_activation_rule_set`.",
+        "description": "Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;\nactivations waiting for approval or in effect end now (`auth.role_activation_ended`). Emits\n`auth.role_activation_rule_set`.",
         "operationId": "auth_remove_role_activation_rule",
         "parameters": [
           {

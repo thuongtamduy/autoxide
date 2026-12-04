@@ -67,6 +67,20 @@ pub(crate) const PLATFORM_SECURITY_NOTICE: NotificationKind = NotificationKind::
     ),
 );
 
+/// Tài khoản khẩn cấp (break-glass, module `auth`) vừa đăng nhập: báo mọi quản trị viên của khách (bảo mật, không tắt
+/// được) để kiểm vì sao nó được dùng.
+pub(crate) const EMERGENCY_SIGN_IN: NotificationKind = NotificationKind::new(
+    Category::Security,
+    &[Channel::InApp, Channel::Email],
+    NotificationTemplate::new(
+        "notifications.emergency_sign_in",
+        "An emergency account signed in",
+        "The emergency (break-glass) account {account} signed in ({method}). Check why it was used; if nobody \
+         expected it, lock the account and change its credentials.",
+        "Emergency account signed in",
+    ),
+);
+
 #[derive(Default)]
 pub(crate) struct Kinds(RwLock<BTreeMap<&'static str, NotificationKind>>);
 

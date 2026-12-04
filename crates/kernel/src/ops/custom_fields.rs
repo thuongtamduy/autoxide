@@ -40,7 +40,7 @@ use crate::http::ValidJson;
 use crate::migration::schema;
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
-use sea_orm::sea_query::*;
+use sea_orm::sea_query::ExprTrait as _;
 
 mod index_migration;
 pub use index_migration::index_migration;

@@ -112,6 +112,7 @@ impl Module for NotificationsModule {
         kinds.declare(registry::JOB_FINISHED)?;
         kinds.declare(registry::MENTIONED)?;
         kinds.declare(registry::OPT_OUT_CONFIRMED)?;
+        kinds.declare(registry::EMERGENCY_SIGN_IN)?;
         let throttle = Throttle::new(
             "notifications",
             self.config.per_recipient_per_hour,
@@ -196,6 +197,13 @@ impl Module for NotificationsModule {
             let listener = Arc::new(kernel_events::KernelListener(service.clone()));
             context.subscribe(Subscription::new(kernel_events::JOB_FINISHED, listener.clone()))?;
             context.subscribe(Subscription::new(kernel_events::NOTE_ADDED, listener))?;
+        }
+        // Tài khoản khẩn cấp đăng nhập (module `auth`, bước 54): báo mọi quản trị viên của khách.
+        if context.events().contains(kernel_events::EMERGENCY_SIGN_IN) {
+            context.subscribe(Subscription::new(
+                kernel_events::EMERGENCY_SIGN_IN,
+                Arc::new(kernel_events::EmergencySignInListener(service.clone())),
+            ))?;
         }
         // Tài khoản bị xoá (module `auth`): xoá dữ liệu của người đó.
         if context.events().contains(autoxide_kernel::privacy::USER_DELETED) {
