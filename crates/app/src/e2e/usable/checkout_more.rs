@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::kit::{
-    ADMIN, ANONYMOUS, app_with, call_tool, drain, expect, get, id, import_reference_data,
+    ADMIN, ANONYMOUS, app_with, call, call_tool, drain, expect, get, id, import_reference_data,
     promotion_window,
 };
 
@@ -362,7 +362,9 @@ async fn card_checkout_status(
     key: &str,
 ) -> (u16, Value) {
     let who = buyer.unwrap_or(ANONYMOUS);
-    let cart = expect(app, "POST", "/api/v1/orders/carts", who, Some(json!({})), 201).await;
+    // Người mua đã đăng nhập còn giỏ đang mở (lần checkout trước bị từ chối, giỏ vẫn mở): tạo giỏ trả giỏ đó (200).
+    let (status, cart) = call(app, "POST", "/api/v1/orders/carts", who, Some(json!({}))).await;
+    assert!(matches!(status.as_u16(), 200 | 201), "{status}: {cart}");
     let cart_token = cart["data"]["cart_token"].as_str().map(str::to_owned);
     let cart = id(&cart);
     let send = |method: &str, path: &str, body: Value| {

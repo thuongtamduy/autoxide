@@ -83,11 +83,8 @@ async fn idempotency_key_trung_qua_mcp() {
         let en = failure(&en);
         assert_eq!(en["code"], "idempotency_key_reused", "{en}");
         assert!(en["message"].as_str().unwrap().contains("different request"), "{en}");
-        let vi_client = client(
-            &app,
-            ADMIN,
-            &[("idempotency-key", "draft-1"), ("accept-language", "vi")],
-        );
+        let vi_client =
+            client(&app, ADMIN, &[("idempotency-key", "draft-1"), ("accept-language", "vi")]);
         let vi = failure(&call(&vi_client, "content.create_draft", other).await);
         assert_eq!(vi["code"], "idempotency_key_reused", "{vi}");
         assert!(vi["message"].as_str().unwrap().contains("request khác"), "{vi}");
