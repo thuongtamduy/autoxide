@@ -603,7 +603,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       (chủ dự án thêm secret). Đã xong: người duyệt phải phủ phạm vi của agent, `approve` gắn duyệt, `mcp-approval`
       đối chiếu tool ↔ endpoint, 5 tool trả kiểu có schema, chống prompt injection, `Problem.type` URI,
       `Idempotency-Key` bắt buộc, khung eval agent
-  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập G4): gửi lại lệnh đã duyệt không so phạm vi hiện tại của agent với bản chụp
+  - [ ] (một phần, 04/12 a2c1c234: `bounded_by` theo requester xong; còn grant `own`, phủ phạm vi) Rủi ro nhỏ chưa sửa (kiểm độc lập G4): gửi lại lệnh đã duyệt không so phạm vi hiện tại của agent với bản chụp
         lúc xin (chủ key được nới quyền trong 24 giờ thì lệnh "mọi thứ tôi thấy" chạy rộng hơn lúc duyệt — cần
         `bounded_by` theo `requester` khi gửi lại); grant `own` so theo đơn vị, không theo chủ bản ghi; phủ phạm vi chưa
         nhận `subtree` ở gốc khách = cả khách, hay hợp nhiều grant hẹp phủ một grant rộng (từ chối thừa, phía an toàn);
@@ -801,18 +801,18 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
     - [x] Rà các module khác có hạn lưu: thêm `retention_job` cho analytics, comments, newsletter, notifications, media,
           customers, orders, mail, webhooks, automations, compliance; module tắt mà cấu hình hỏng thì bỏ qua kèm cảnh
           báo, không dọn theo hạn mặc định; kiểm độc lập (f625bbff)
-      - [ ] Còn: media tắt — xoá file lỗi sau khi xoá dòng thì file mồ côi nằm lại (`media.clean_orphans` không chạy khi
+      - [x] (04/12, 3cafc9b0) Còn: media tắt — xoá file lỗi sau khi xoá dòng thì file mồ côi nằm lại (`media.clean_orphans` không chạy khi
             tắt); compliance tắt chưa dọn bằng chứng đồng ý cookie (hạn theo kho quy tắc vùng); audit / invoices / ledger
             chưa có `dormant` (xuất / xoá dữ liệu cá nhân khi tắt)
     - [x] Rút hàng đợi khi tách / gộp chỉ đếm kind dọn theo hạn của module tắt; job / event còn lại của khách nguồn vào
           dead-letter, kế hoạch cảnh báo `relocation_dormant_queue` (2432d2b3)
-    - [ ] Rủi ro thấp (P9b): bảng module tắt có dòng mà không có lịch sử migration bị copy / backup bỏ qua im lặng;
+    - [x] (04/12, 7d4281ff) Rủi ro thấp (P9b): bảng module tắt có dòng mà không có lịch sử migration bị copy / backup bỏ qua im lặng;
           restore database chính lỗi giữa chừng không gỡ đích; tách đưa mọi việc tồn của module tắt vào dead-letter kể
           cả phần ở lại (gộp có thể chuyển theo khách); thiếu test nhánh outbox của module tắt; điều kiện `expired`
           OR / IS NULL có thể không dùng index
     - [x] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt — bảng `kernel_dormant_seeds` ghi
           từng khách, job `kernel.seed_dormant` gieo đúng một lần khi module bật lại; kiểm độc lập 2 lượt (46f9fde2)
-      - [ ] Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
+      - [ ] (một phần, 04/12 2ad5d9b5: lượt gieo có hạn; còn đưa vào job cấp khách) Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
             trạng thái khách để đỡ tải SQLite; máy cấu hình lệch xoá nhầm dòng; xoá khách không dọn dòng; module bật
             lần đầu không gieo cho khách có từ trước; đường gieo khách đích khi tách chưa có test riêng
     - [x] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (2432d2b3; cả backup theo lịch, kho
@@ -831,7 +831,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
     - [x] Test chiều ngược cho tách / gộp, test lệch phiên bản migration của module tắt giữa hai database
     - [x] Test dry run dời khách không tạo bảng ở đích (2e044e10; kèm sửa `relocate::set_state` gán `error` hai lần làm
           Postgres không ghi được `failed`)
-    - [ ] Rủi ro thấp (P9): kho riêng của placement chưa dùng cho dọn CSV khi tắt; bia mộ xoá khách chưa cập nhật có điều
+    - [x] (04/12, a8037396 + 7b640545) Rủi ro thấp (P9): kho riêng của placement chưa dùng cho dọn CSV khi tắt; bia mộ xoá khách chưa cập nhật có điều
           kiện `status = suspended`; chưa test hook của module đang bật qua luồng xoá của kernel; `fetch_recording`
           đang chạy có thể ghi file sau khi xoá khách
   - [x] Mẫu câu OTP khách tự sửa cho khớp template đã đăng ký với nhà mạng (đang viết cứng ở `compliance`, `orders`,
@@ -880,7 +880,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
   - [x] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
         Xong (32598bc6): `EventInfo::about_unit()` / `about_tenant()`, Outbox từ chối event theo đơn vị thiếu `org_id`,
         test chặn event chưa phân loại; mọi module đã thêm `org_id`; kiểm độc lập 2 lượt đã sửa
-    - [ ] Test của module dựng `Outbox::standalone` không kiểm `org_id` (chỉ qua `TestApp` / `StartContext`)
+    - [x] (04/12, 5d80d1b6) Test của module dựng `Outbox::standalone` không kiểm `org_id` (chỉ qua `TestApp` / `StartContext`)
   - [x] L-11: `return_url` của xác minh danh tính (`compliance`, `POST /api/v1/compliance/kyc`) chưa qua danh sách
         địa chỉ hợp lệ như thanh toán (P-5) — phát hiện khi sửa P-5, để cho lượt rà soát luồng xác minh danh tính.
         Xong: kiểm chung ở kernel (`tenancy::check_return_url`), cấu hình `compliance.kyc.return_origins`
@@ -1075,7 +1075,7 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         của khách quyết yêu cầu duyệt do module tạo) (4bb9cc1e)
   - [ ] Rủi ro thấp (2b): agent gọi lệnh vừa `x-approval: agent` vừa hai người sẽ kẹt (chung header
         `Autoxide-Approval`); cảnh báo `conflicts` không trừ `denies`; `reason` chỉ tiếng Anh
-  - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
+  - [ ] (một phần, 04/12 245c6d47, a8399b8c, 24241407: báo admin, gỡ membership / luật / xoá role kết thúc kích hoạt, huỷ rút yêu cầu duyệt xong; còn người duyệt qua guardrail, SCIM) Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
         luật không kết thúc lần kích hoạt đang chạy; 
         huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
         người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
