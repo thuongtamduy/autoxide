@@ -302,6 +302,15 @@ impl PaymentGateway for GuardedPayments {
         self.inner.webhook_ack()
     }
 
+    // Lệnh huỷ phải tới đối tác thật: không chuyển tiếp thì mặc định của hợp đồng ("không hỗ trợ") nuốt nó. Sandbox
+    // không có lượt thu thật ở đối tác nên không có gì để huỷ.
+    async fn cancel_payment(&self, tenant: TenantId, provider_ref: &str) -> Result<(), Error> {
+        if self.guard.sandbox(tenant).await?.is_none() {
+            return self.inner.cancel_payment(tenant, provider_ref).await;
+        }
+        Ok(())
+    }
+
     async fn statement(
         &self,
         tenant: TenantId,

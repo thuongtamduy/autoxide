@@ -3,7 +3,7 @@
 //! Off unless the environment variable [`TEST_API_COVERAGE`] names a directory: then every
 //! [`TestRequest::send`](crate::TestRequest::send) that gets a non-error answer (status below 400) appends
 //! `http <METHOD> <path template>` and every successful [`McpClient::call_tool`](crate::mcp::McpClient::call_tool)
-//! appends `tool <name>` to `<directory>/<process id>.txt`. `cargo xtask coverage-api` sets the variable,
+//! appends `tool <name>` to `<directory>/<process id>-<start time>-<address>.txt`. `cargo xtask coverage-api` sets the variable,
 //! runs the tests and compares the files with `docs/openapi.json` and `docs/mcp-tools.json`.
 //!
 //! Tests that call a router without [`TestRequest`](crate::TestRequest) — the binary's real runtime, a stream,
@@ -28,6 +28,19 @@ struct Recorder {
     seen: Mutex<HashSet<String>>,
 }
 
+// Tên file phải duy nhất giữa MỌI máy chạy test, không chỉ trong một máy: CI chia test ra nhiều shard, mỗi
+// shard là một máy tải file lên artifact, rồi job gộp ghi các artifact vào cùng một thư mục. Mỗi test của
+// nextest là một process riêng và số process (pid) ở máy mới khởi động rất hay trùng nhau giữa các shard,
+// nên tên chỉ có pid làm file của shard này đè file của shard kia và mất dòng đã ghi. Thêm thời điểm bắt đầu
+// (nano giây) và địa chỉ một biến cục bộ (ASLR đổi giữa các lần chạy) để tên không trùng.
+fn unique_file_name() -> String {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    let marker = 0_u8;
+    format!("{}-{nanos}-{:x}.txt", std::process::id(), std::ptr::addr_of!(marker) as usize)
+}
+
 fn recorder() -> Option<&'static Recorder> {
     static RECORDER: OnceLock<Option<Recorder>> = OnceLock::new();
     RECORDER
@@ -37,7 +50,7 @@ fn recorder() -> Option<&'static Recorder> {
             let directory = PathBuf::from(directory);
             std::fs::create_dir_all(&directory).ok()?;
             Some(Recorder {
-                file: directory.join(format!("{}.txt", std::process::id())),
+                file: directory.join(unique_file_name()),
                 seen: Mutex::new(HashSet::new()),
             })
         })

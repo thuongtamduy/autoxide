@@ -32,22 +32,22 @@ use std::time::{Duration, Instant};
 use crate::http::Validate;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use zeroize::Zeroizing;
 
-use super::{DatabaseRegistry, ScopeExt, TenantContext, TenantId, TenantScoped, TenantStatus};
+use super::{DatabaseRegistry, TenantContext, TenantId, TenantStatus};
 use crate::access::{Permission, Principal, Risk};
+use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::migration::schema;
 use crate::migration::{Plan, Table};
 use crate::response::{Data, Problem};
 use crate::secret::SecretKey;
+use uuid::Uuid;
 
 /// Reads / writes the per-tenant configuration of the caller's own tenant.
 pub const SETTINGS_MANAGE: Permission = Permission::new(
@@ -240,7 +240,7 @@ impl TenantSetting {
     }
 
     /// The stored row of this setting in `rows`, if the tenant has set it.
-    fn row_in<'a>(&self, rows: &'a [entity::Model]) -> Option<&'a entity::Model> {
+    fn row_in<'a>(&self, rows: &'a [SettingRow]) -> Option<&'a SettingRow> {
         rows.iter().find(|row| row.name == self.name)
     }
 
@@ -316,36 +316,17 @@ pub trait TenantSettings: Send + Sync {
     ) -> Result<Option<SettingValue>, Error>;
 }
 
-mod entity {
-    //! The `kernel_tenant_settings` table.
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_tenant_settings")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub name: String,
-        /// Plain text for ordinary settings, `sealed:…` for secrets.
-        pub value: String,
-        pub secret: bool,
-        pub updated_by: Option<Uuid>,
-        pub updated_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-use entity::{Column, Entity};
-
-impl TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
+/// A row of the table `kernel_tenant_settings` (primary key: tenant and name).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_tenant_settings", scope = tenant)]
+pub(crate) struct SettingRow {
+    pub tenant_id: TenantKey,
+    pub name: String,
+    /// Plain text for ordinary settings, `sealed:…` for secrets.
+    pub value: String,
+    pub secret: bool,
+    pub updated_by: Option<Uuid>,
+    pub updated_at: Timestamp,
 }
 
 // Một cấu hình đã khai và trạng thái của nó ở khách hiện tại.
@@ -397,7 +378,7 @@ impl Event for SettingChanged {
 }
 
 /// The stored settings of one tenant (secret values still encrypted), kept in the cache.
-type Stored = Arc<Vec<entity::Model>>;
+type Stored = Arc<Vec<SettingRow>>;
 
 /// When the cache holds more tenants than this, expired entries are dropped when a new entry is added.
 const CACHE_PRUNE_AT: usize = 10_000;
@@ -424,7 +405,7 @@ pub(crate) struct SettingsService {
 pub(crate) const PURPOSE: &str = "kernel.tenant_setting";
 
 /// State of `setting` at a tenant, from the stored row `row` (if the tenant has set it).
-fn state(setting: &TenantSetting, row: Option<&entity::Model>) -> SettingState {
+fn state(setting: &TenantSetting, row: Option<&SettingRow>) -> SettingState {
     SettingState {
         name: setting.name.to_owned(),
         description: setting.description.to_owned(),
@@ -469,8 +450,7 @@ impl SettingsService {
             return Ok(rows);
         }
         let generation = self.generation(tenant.id());
-        let rows: Stored =
-            Arc::new(Entity::find().scoped(tenant).all(tenant.database().read()).await?);
+        let rows: Stored = Arc::new(tenant.db().read().find::<SettingRow>().all().await?);
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
         if cache.len() >= CACHE_PRUNE_AT {
             let ttl = self.ttl;
@@ -529,7 +509,7 @@ impl SettingsService {
         group: Option<&str>,
     ) -> Result<Vec<SettingState>, Error> {
         // Trang quản trị đọc thẳng database: thấy ngay giá trị vừa đặt ở máy chủ khác.
-        let rows = Entity::find().scoped(tenant).all(tenant.database().read()).await?;
+        let rows = tenant.db().read().find::<SettingRow>().all().await?;
         let mut states: Vec<SettingState> = self
             .catalog
             .all()
@@ -619,38 +599,32 @@ impl SettingsService {
             value.to_owned()
         };
         let now = Timestamp::now();
-        let row = entity::ActiveModel {
-            tenant_id: Set(tenant.id().as_uuid()),
-            name: Set(name.to_owned()),
-            value: Set(stored),
-            secret: Set(setting.secret),
-            updated_by: Set(Some(principal.user_id())),
-            updated_at: Set(now),
+        let row = SettingRow {
+            tenant_id: TenantKey::new(tenant.id()),
+            name: name.to_owned(),
+            value: stored,
+            secret: setting.secret,
+            updated_by: Some(principal.user_id()),
+            updated_at: now,
         };
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.check_tenant_change(&transaction, tenant, &setting, Some(value)).await?;
-        Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([Column::TenantId, Column::Name])
-                    .update_columns([
-                        Column::Value,
-                        Column::Secret,
-                        Column::UpdatedBy,
-                        Column::UpdatedAt,
-                    ])
-                    .to_owned(),
+        transaction
+            .insert(row)
+            .on_conflict_update(
+                [SettingRow::TENANT_ID.key(), SettingRow::NAME.key()],
+                [
+                    SettingRow::VALUE.updated(),
+                    SettingRow::SECRET.updated(),
+                    SettingRow::UPDATED_BY.updated(),
+                    SettingRow::UPDATED_AT.updated(),
+                ],
             )
-            .exec_without_returning(&transaction)
+            .exec()
             .await?;
         let event = SettingChanged { name: name.to_owned(), set: true };
         self.outbox
-            .record(
-                &crate::db::Raw::of(&transaction),
-                tenant,
-                Actor::from(principal),
-                Some(subject(name)),
-                &event,
-            )
+            .record(&transaction, tenant, Actor::from(principal), Some(subject(name)), &event)
             .await?;
         transaction.commit().await?;
         self.forget(tenant.id());
@@ -693,23 +667,17 @@ impl SettingsService {
         let setting = self.catalog.find(name)?;
         connection_step_up(&setting, principal)?;
         let name = setting.name;
-        let transaction = tenant.database().begin_write().await?;
+        let transaction = tenant.db().begin_write().await?;
         self.check_tenant_change(&transaction, tenant, &setting, None).await?;
-        let deleted = Entity::delete_many()
-            .filter(Column::Name.eq(name))
-            .scoped(tenant)
-            .exec(&transaction)
+        let deleted = transaction
+            .delete::<SettingRow>()
+            .filter(SettingRow::NAME.eq(name.to_owned()))
+            .exec()
             .await?;
-        if deleted.rows_affected > 0 {
+        if deleted > 0 {
             let event = SettingChanged { name: name.to_owned(), set: false };
             self.outbox
-                .record(
-                    &crate::db::Raw::of(&transaction),
-                    tenant,
-                    Actor::from(principal),
-                    Some(subject(name)),
-                    &event,
-                )
+                .record(&transaction, tenant, Actor::from(principal), Some(subject(name)), &event)
                 .await?;
         }
         transaction.commit().await?;

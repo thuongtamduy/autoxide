@@ -142,6 +142,16 @@ impl OrdersService {
             .await?;
         transaction.commit().await?;
         tracing::info!(order_id = %order_id, attempt, "payment attempt replaced after the previous one ended");
+        // Lượt thu cũ đã hết (`failed` / `expired` ở `ledger`) nhưng link ở đối tác có thể còn mở: bảo đối tác đóng,
+        // ngoài transaction. Lỗi thì chỉ log — lần thử mới vẫn mở; tiền về qua link cũ sau đó là tiền về muộn,
+        // đi đường hoàn của `refund_superseded`.
+        if let Err(error) = ledger.cancel_at_partner(tenant, ledger_payment).await {
+            tracing::warn!(
+                order_id = %order_id,
+                code = error.code(),
+                "the previous collection could not be cancelled at the payment partner"
+            );
+        }
         Ok(())
     }
 

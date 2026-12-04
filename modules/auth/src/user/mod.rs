@@ -5,12 +5,12 @@ pub(crate) use entity::realm_of;
 mod service;
 
 pub(crate) use service::NewUser;
-pub(crate) use service::revoke_durable_grants_in;
 pub(crate) use service::{AccountFacts, UserStatus};
 pub(crate) use service::{
     PasswordWrite, UserChanges, UserService, check_email_field, email_taken, invalid_credentials,
     search_text, user_disabled, user_not_found,
 };
+pub(crate) use service::{lock_row_in, revoke_durable_grants_in};
 
 #[cfg(test)]
 pub(crate) mod entity_for_tests {

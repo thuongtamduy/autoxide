@@ -8,11 +8,10 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{block, message, report};
-use crate::events::{self, Change};
+use crate::events::{self, Changed};
 use crate::permissions::MANAGE;
 use crate::service::{ConversationsService, Viewer, finish, now, target};
 use crate::threads::actor_of;
@@ -74,13 +73,10 @@ impl ConversationsService {
                 .await?
         };
         if changed > 0 {
-            let event = events::CustomerBlocked(Change {
-                before: None,
-                after: Some(
-                    json!({"org_id": thread.org_id, "user_id": customer, "blocked": blocked}),
-                ),
-                audience: Vec::new(),
-            });
+            let event = events::CustomerBlocked(Changed::created(
+                events::BlockSnapshot { org_id: thread.org_id, user_id: customer, blocked },
+                Vec::new(),
+            ));
             let subject = events::thread_subject(id);
             self.parts
                 .outbox
@@ -144,11 +140,7 @@ impl ConversationsService {
         };
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
-        let event = events::ReportCreated(Change {
-            before: None,
-            after: Some(report_snapshot(&row)),
-            audience: Vec::new(),
-        });
+        let event = events::ReportCreated(Changed::created(report_snapshot(&row), Vec::new()));
         let subject = events::thread_subject(id);
         self.parts.outbox.record(&transaction, tenant, actor_of(viewer), subject, &event).await?;
         transaction.commit().await?;
@@ -214,11 +206,11 @@ impl ConversationsService {
         after.status = "resolved".to_owned();
         after.resolved_by = Some(principal.user_id());
         after.resolved_at = Some(moment);
-        let event = events::ReportResolved(Change {
-            before: Some(report_snapshot(&before)),
-            after: Some(report_snapshot(&after)),
-            audience: Vec::new(),
-        });
+        let event = events::ReportResolved(Changed::updated(
+            report_snapshot(&before),
+            report_snapshot(&after),
+            Vec::new(),
+        ));
         let subject = events::thread_subject(before.thread_id);
         self.parts
             .outbox
@@ -229,13 +221,13 @@ impl ConversationsService {
     }
 }
 
-fn report_snapshot(row: &Report) -> serde_json::Value {
-    json!({
-        "id": row.id,
-        "org_id": row.org_id,
-        "thread_id": row.thread_id,
-        "message_id": row.message_id,
-        "reporter_kind": row.reporter_kind,
-        "status": row.status,
-    })
+fn report_snapshot(row: &Report) -> events::ReportSnapshot {
+    events::ReportSnapshot {
+        id: row.id,
+        org_id: row.org_id,
+        thread_id: row.thread_id,
+        message_id: row.message_id,
+        reporter_kind: row.reporter_kind.clone(),
+        status: row.status.clone(),
+    }
 }

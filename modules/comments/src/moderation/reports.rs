@@ -25,12 +25,13 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::{comment, report};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::COMMENTS_READ;
 use crate::retention::GUEST_REPORTER;
 use crate::service::{
     CommentsService, MODULE, Status, comment_not_found, now, shift_counts, summary,
 };
+use autoxide_kernel::event::Change;
 
 const HOUR: Duration = Duration::from_secs(3600);
 
@@ -172,7 +173,7 @@ impl CommentsService {
                 .await?;
             let before =
                 comment::Model { status: Status::Published.as_str().to_owned(), ..after.clone() };
-            let change = Change { before: Some(summary(&before)), after: Some(summary(&after)) };
+            let change = Change::updated(summary(&before), summary(&after));
             let actor = principal.map_or_else(Actor::public, Actor::from);
             self.outbox
                 .record(

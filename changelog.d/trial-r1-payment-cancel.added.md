@@ -1,0 +1,1 @@
+- `PaymentGateway::cancel_payment` (default: `payment.not_supported`) and `Ledger::cancel_at_partner`: when an order opens a new payment attempt after the previous collection failed or expired, the ledger asks the partner to close the old collection (a failure is only logged). `FakePaymentGateway::cancelled` and `FakeLedger::cancelled_at_partner` record the calls.

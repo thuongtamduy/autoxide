@@ -293,3 +293,19 @@ fn dia_chi_api_chi_nhan_https_hoac_localhost() {
     let refused = crate::account::base_url("http://payment.momo.vn").unwrap_err();
     assert!(refused.contains("https://"), "{refused}");
 }
+
+/// MoMo không có lệnh huỷ một lượt thu chưa trả: bộ nối giữ mặc định của hợp đồng (`payment.not_supported`) và không
+/// gọi MoMo; `ledger` coi đó là "không có gì để huỷ" (tiền về muộn đi đường hoàn).
+#[tokio::test]
+async fn momo_khong_co_lenh_huy_luot_thu() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test).await;
+        configure(&setup.app, "one", ONE).await;
+        let tenant = setup.app.tenant("one").await.unwrap();
+        let refused = gateway(&setup).cancel_payment(tenant.id(), "order-1").await.unwrap_err();
+        assert_eq!(refused.code(), "payment.not_supported");
+        assert!(setup.momo.take_requests().is_empty());
+    })
+    .await
+    .unwrap();
+}

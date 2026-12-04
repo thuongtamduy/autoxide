@@ -181,6 +181,8 @@ async fn luot_thu_hong_thi_mo_lai_ra_lan_thu_moi_va_luot_cu_thu_muon_duoc_hoan()
         assert_eq!(replayed.as_deref(), Some("true"));
         assert_eq!(again, opened);
         assert_eq!(shop.ledger.payments().len(), 2);
+        // Mở lần thử mới bảo đối tác đóng lượt thu cũ, đúng một lần (gửi lại cùng khoá không gọi lại).
+        assert_eq!(shop.ledger.cancelled_at_partner(), vec![old.id]);
 
         // Thu lượt mới: đơn xác nhận.
         paid(shop, &new).await;

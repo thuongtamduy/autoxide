@@ -10,16 +10,16 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{InboundQuestion, ReplyDecision, Requester};
 use crate::entity::auto_reply;
-use crate::events::{self, Change};
+use crate::events;
 use crate::extras::{SavedReply, saved_reply_not_found};
 use crate::permissions::AUTO_REPLY_MANAGE;
 use crate::service::{SupportService, Ticket, Viewer, finish, now};
 use crate::status::Status;
+use autoxide_kernel::event::Change;
 
 pub(crate) type AutoReply = auto_reply::Model;
 
@@ -94,7 +94,11 @@ impl SupportService {
             tenant,
             principal,
             after.org_id,
-            json!({"saved_reply": id, "auto_reply": enabled}),
+            events::SettingsDetails {
+                saved_reply: Some(id),
+                auto_reply: Some(enabled),
+                ..Default::default()
+            },
         )
         .await?;
         transaction.commit().await?;
@@ -195,13 +199,13 @@ impl SupportService {
                     .await?
                     .pop();
                 if let Some(disabled) = disabled {
-                    let event = events::AutoReplyDisabled(Change {
-                        before: None,
-                        after: Some(json!({
-                            "macro_id": macro_id, "org_id": disabled.org_id,
-                            "reason": "reported_wrong",
-                        })),
-                    });
+                    let event = events::AutoReplyDisabled(Change::created(
+                        events::AutoReplyDisabledSnapshot {
+                            macro_id,
+                            org_id: disabled.org_id,
+                            reason: "reported_wrong".to_owned(),
+                        },
+                    ));
                     self.parts
                         .outbox
                         .record(&transaction, tenant, Actor::system(), None, &event)

@@ -5,7 +5,8 @@
 //! - kết quả có kiểu: `data` của kết quả không phải JSON tự do (`{}`, sinh ra khi tool trả `serde_json::json!`) —
 //!   agent và client đọc `outputSchema` để biết nhận được gì. Tool cũ chưa sửa ghi ở [`ALLOW_FILE`], chỉ giảm;
 //! - mô tả cho mọi tham số: mỗi thuộc tính của `input_schema` có `description` không rỗng (agent chỉ đọc schema để biết
-//!   điền gì; trường thiếu `///` trên kiểu đầu vào là thiếu mô tả).
+//!   điền gì; trường thiếu `///` trên kiểu đầu vào là thiếu mô tả) — kể cả trường lồng (`lines[].variant_id`,
+//!   `prices[].variant_id`). Chỗ chưa sửa kịp ghi ở [`ALLOW_FILE`] dạng `<tool> <đường dẫn> # lý do`, chỉ giảm.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -54,19 +55,17 @@ fn check_manifest(manifest: &Value, allowed: &BTreeSet<String>) -> Report {
                 problem(format!("the tool has no `{hint}` hint"));
             }
         }
-        let properties = tool
-            .pointer("/input_schema/properties")
-            .and_then(Value::as_object)
-            .into_iter()
-            .flatten();
-        for (parameter, schema) in properties {
-            let described = schema
-                .get("description")
-                .and_then(Value::as_str)
-                .is_some_and(|text| !text.trim().is_empty());
-            if !described {
+        if let Some(input) = tool.get("input_schema") {
+            let mut missing = Vec::new();
+            undescribed(input, input, "", &mut Vec::new(), &mut missing);
+            for path in missing {
+                let entry = format!("{name} {path}");
+                if allowed.contains(&entry) {
+                    used.insert(entry);
+                    continue;
+                }
                 problem(format!(
-                    "the parameter `{parameter}` has no description; add a `///` line on the field of the \
+                    "the parameter `{path}` has no description; add a `///` line on the field of the \
                      input type"
                 ));
             }
@@ -89,11 +88,62 @@ fn check_manifest(manifest: &Value, allowed: &BTreeSet<String>) -> Report {
     }
     let warnings = allowed
         .difference(&used)
-        .map(|tool| {
-            format!("warning: {ALLOW_FILE}: `{tool}` now has a typed result; remove the line")
-        })
+        .map(|tool| format!("warning: {ALLOW_FILE}: `{tool}` is now in order; remove the line"))
         .collect();
     Report { violations, warnings }
+}
+
+/// Follows `$ref` (`#/...` inside `root`) to the schema it names; a schema without one is returned as it is.
+fn resolved<'a>(root: &'a Value, schema: &'a Value) -> &'a Value {
+    match schema.get("$ref").and_then(Value::as_str).and_then(|path| path.strip_prefix('#')) {
+        Some(pointer) => root.pointer(pointer).unwrap_or(schema),
+        None => schema,
+    }
+}
+
+/// Paths (`lines[].variant_id`, `text.meta_title`) of the properties of `schema` that have no description, at any
+/// depth: an agent fills nested fields (`lines[]`, `prices[]`) by reading the schema as well. `seen`: the `$ref`
+/// being followed, so a type that contains itself ends.
+fn undescribed(
+    root: &Value,
+    schema: &Value,
+    path: &str,
+    seen: &mut Vec<String>,
+    missing: &mut Vec<String>,
+) {
+    let target = resolved(root, schema);
+    if let Some(reference) = schema.get("$ref").and_then(Value::as_str) {
+        if seen.iter().any(|known| known == reference) {
+            return;
+        }
+        seen.push(reference.to_owned());
+    }
+    for key in ["anyOf", "oneOf", "allOf"] {
+        for branch in target.get(key).and_then(Value::as_array).into_iter().flatten() {
+            undescribed(root, branch, path, seen, missing);
+        }
+    }
+    if let Some(items) = target.get("items") {
+        undescribed(root, items, &format!("{path}[]"), seen, missing);
+    }
+    for (field, child) in target.get("properties").and_then(Value::as_object).into_iter().flatten()
+    {
+        let full = if path.is_empty() { field.clone() } else { format!("{path}.{field}") };
+        // Mô tả đặt trên ô, hay trên kiểu mà ô trỏ tới (`$ref`).
+        let described = [child, resolved(root, child)].iter().any(|candidate| {
+            candidate
+                .get("description")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty())
+        });
+        if !described {
+            missing.push(full.clone());
+        }
+        undescribed(root, child, &full, seen, missing);
+    }
+    if schema.get("$ref").is_some() {
+        seen.pop();
+    }
 }
 
 /// A schema that accepts any value: no keyword other than `description` / `default` / `title`.
@@ -103,7 +153,8 @@ fn is_free_form(schema: &Value) -> bool {
     })
 }
 
-/// Mỗi dòng: `<tool> # lý do`; lý do bắt buộc.
+/// Mỗi dòng: `<tool> # lý do` (kết quả tự do) hay `<tool> <đường dẫn tham số> # lý do` (tham số lồng chưa có mô
+/// tả); lý do bắt buộc.
 fn parse_allow(text: &str) -> Result<BTreeSet<String>, String> {
     let mut entries = BTreeSet::new();
     for (index, line) in text.lines().enumerate() {
@@ -111,14 +162,17 @@ fn parse_allow(text: &str) -> Result<BTreeSet<String>, String> {
         if content.is_empty() {
             continue;
         }
-        if content.split_whitespace().count() != 1 {
-            return Err(format!("{ALLOW_FILE}:{}: expected `<tool> # reason`", index + 1));
+        if !(1..=2).contains(&content.split_whitespace().count()) {
+            return Err(format!(
+                "{ALLOW_FILE}:{}: expected `<tool> # reason` or `<tool> <parameter path> # reason`",
+                index + 1
+            ));
         }
         let reason = line.split_once('#').map_or("", |(_, reason)| reason.trim());
         if reason.is_empty() {
             return Err(format!("{ALLOW_FILE}:{}: give the reason after `#`", index + 1));
         }
-        entries.insert(content.to_owned());
+        entries.insert(content.split_whitespace().collect::<Vec<_>>().join(" "));
     }
     Ok(entries)
 }
@@ -158,6 +212,43 @@ mod tests {
     }
 
     #[test]
+    fn tham_so_long_thieu_mo_ta_bi_chan() {
+        let mut nested = tool(json!({"type": "string"}));
+        nested["input_schema"]["properties"]["lines"] = json!({
+            "description": "Lines.",
+            "type": "array",
+            "items": {"type": "object", "properties": {
+                "sku": {"description": "Sku.", "type": "string"},
+                "quantity": {"type": "integer"},
+            }},
+        });
+        let report = rules(vec![nested.clone()], &[]);
+        assert_eq!(report.violations.len(), 1);
+        assert!(report.violations[0].message.contains("`lines[].quantity`"));
+        // Có trong danh sách chấp nhận thì qua; dòng thừa thì cảnh báo.
+        assert!(
+            rules(vec![nested.clone()], &["notes.delete lines[].quantity"]).violations.is_empty()
+        );
+        assert_eq!(rules(vec![nested], &["notes.delete lines[].sku"]).warnings.len(), 1);
+    }
+
+    #[test]
+    fn tham_so_long_qua_ref_va_tu_tham_chieu() {
+        let mut nested = tool(json!({"type": "string"}));
+        nested["input_schema"]["$defs"] = json!({
+            "Node": {"type": "object", "properties": {
+                "name": {"type": "string"},
+                "child": {"$ref": "#/$defs/Node", "description": "Child."},
+            }},
+        });
+        nested["input_schema"]["properties"]["tree"] =
+            json!({"$ref": "#/$defs/Node", "description": "Tree."});
+        let report = rules(vec![nested], &[]);
+        assert_eq!(report.violations.len(), 1, "{}", report.violations.len());
+        assert!(report.violations[0].message.contains("`tree.name`"));
+    }
+
+    #[test]
     fn ket_qua_tu_do_bi_chan_tru_khi_co_trong_danh_sach() {
         assert_eq!(rules(vec![tool(json!({}))], &[]).violations.len(), 1);
         assert!(rules(vec![tool(json!({}))], &["notes.delete"]).violations.is_empty());
@@ -178,7 +269,9 @@ mod tests {
     #[test]
     fn dong_danh_sach_phai_co_ly_do() {
         assert!(parse_allow("notes.delete # old").is_ok());
+        assert!(parse_allow("notes.delete lines[].sku # old").is_ok());
+        assert!(parse_allow("notes.delete lines[].sku").is_err());
         assert!(parse_allow("notes.delete").is_err());
-        assert!(parse_allow("a b # x").is_err());
+        assert!(parse_allow("a b c # x").is_err());
     }
 }

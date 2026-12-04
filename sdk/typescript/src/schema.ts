@@ -1740,7 +1740,9 @@ export type CatalogCreateProduct = {
      * minimal Markdown. HTML is not interpreted.
      */
     description?: string;
+    /** Page description for search engines (SEO). Optional. */
     meta_description?: string | null;
+    /** Page title for search engines (SEO). Optional. */
     meta_title?: string | null;
     /** 1 to 200 characters. */
     name: string;
@@ -1761,15 +1763,18 @@ export type CatalogCreateProduct = {
      * right check digit. Unique in the tenant (`catalog.barcode_taken`).
      */
     barcode?: string | null;
+    /** Package height in millimetres (used to quote shipping). */
     height_mm?: number | null;
     /** Main image of the variant (public media). */
     image_media_id?: string | null;
+    /** Package length in millimetres (used to quote shipping). */
     length_mm?: number | null;
     /**
      * Net content, with `net_unit` (e.g. 500 and `g`): public pages show the price per base unit
      * (per kg, l, m or piece). Give both or neither.
      */
     net_quantity?: number | null;
+    /** Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither. */
     net_unit?: "g" | "kg" | "ml" | "l" | "m" | "piece" | null;
     /** One value id of each option of the product; empty when the product has no options. */
     option_value_ids?: string[];
@@ -1795,6 +1800,7 @@ export type CatalogCreateProduct = {
     sku: string;
     /** Shipping weight in grams (physical products and bundles). */
     weight_grams?: number | null;
+    /** Package width in millimetres (used to quote shipping). */
     width_mm?: number | null;
   };
   /** Warranty in months, 1 to 600; omitted: no warranty. */
@@ -2575,7 +2581,9 @@ export type CatalogTextInput = {
    * minimal Markdown. HTML is not interpreted.
    */
   description?: string;
+  /** Page description for search engines (SEO). Optional. */
   meta_description?: string | null;
+  /** Page title for search engines (SEO). Optional. */
   meta_title?: string | null;
   /** 1 to 200 characters. */
   name: string;
@@ -2708,26 +2716,41 @@ export type CatalogUpdateProduct = {
 
 /** Changes to a variant. Omitted fields stay as they are; `null` clears an optional value. */
 export type CatalogUpdateVariant = {
+  /** Whether the variant can be sold. */
   active?: boolean | null;
+  /** New barcode; `null` removes it. */
   barcode?: string | null;
+  /** Package height in millimetres; `null` removes it. */
   height_mm?: number | null;
+  /** Main image of the variant (public media); `null` removes it. */
   image_media_id?: string | null;
+  /** Package length in millimetres; `null` removes it. */
   length_mm?: number | null;
   /** Net content, with `net_unit`; `null` on both removes it. */
   net_quantity?: number | null;
+  /** Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`; `null` on both removes it. */
   net_unit?: "g" | "kg" | "ml" | "l" | "m" | "piece" | null;
+  /** Option values that define the variant (replaces the current ones). */
   option_value_ids?: string[] | null;
   /** Display order among the product's variants. */
   position?: number | null;
+  /** Expected availability date of a pre-order, after today; `null` removes it. */
   preorder_available_on?: string | null;
+  /** Pre-orders stop being taken at this time; `null` removes it. */
   preorder_ends_at?: string | null;
+  /** Total pre-order units, above 0; `null` removes the limit. */
   preorder_limit?: number | null;
+  /** Public pre-order note per language, e.g. `{"en": "Ships from 15 December"}`; replaces the current notes. */
   preorder_messages?: {
     [key: string]: string;
   } | null;
+  /** `in_stock` or `preorder`; digital products and services are always `in_stock`. */
   sale_mode?: "in_stock" | "backorder" | "preorder" | null;
+  /** New SKU, unique in the shop. */
   sku?: string | null;
+  /** Shipping weight in grams; `null` removes it. */
   weight_grams?: number | null;
+  /** Package width in millimetres; `null` removes it. */
   width_mm?: number | null;
 };
 
@@ -2802,15 +2825,18 @@ export type CatalogVariantInput = {
    * right check digit. Unique in the tenant (`catalog.barcode_taken`).
    */
   barcode?: string | null;
+  /** Package height in millimetres (used to quote shipping). */
   height_mm?: number | null;
   /** Main image of the variant (public media). */
   image_media_id?: string | null;
+  /** Package length in millimetres (used to quote shipping). */
   length_mm?: number | null;
   /**
    * Net content, with `net_unit` (e.g. 500 and `g`): public pages show the price per base unit
    * (per kg, l, m or piece). Give both or neither.
    */
   net_quantity?: number | null;
+  /** Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither. */
   net_unit?: "g" | "kg" | "ml" | "l" | "m" | "piece" | null;
   /** One value id of each option of the product; empty when the product has no options. */
   option_value_ids?: string[];
@@ -2836,6 +2862,7 @@ export type CatalogVariantInput = {
   sku: string;
   /** Shipping weight in grams (physical products and bundles). */
   weight_grams?: number | null;
+  /** Package width in millimetres (used to quote shipping). */
   width_mm?: number | null;
 };
 
@@ -3604,6 +3631,8 @@ export type ComplianceConsent = {
   state: string;
   /** The email or phone number (`null` for a user, or after erasure). */
   subject_value?: string | null;
+  /** The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure). */
+  user_id?: string | null;
   withdrawn_at?: string | null;
 };
 
@@ -7771,6 +7800,8 @@ export type Data_ComplianceConsent = {
     state: string;
     /** The email or phone number (`null` for a user, or after erasure). */
     subject_value?: string | null;
+    /** The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure). */
+    user_id?: string | null;
     withdrawn_at?: string | null;
   };
 };
@@ -20153,8 +20184,9 @@ export type OrdersCheckoutRequest = {
   quote_token: string;
   /**
    * Where the payment partner sends the buyer back: an `https://` address on one of the shop's
-   * verified domains, or on an origin listed in `ledger.payments.return_origins`; any other address
-   * leaves the payment unstarted with `payment_actions[].error.code` `orders.return_url_not_allowed`.
+   * verified domains, or on an origin listed in `ledger.payments.return_origins`. Any other address is
+   * refused before anything is ordered: 422 `orders.return_url_not_allowed` (list its origin in
+   * `ledger.payments.return_origins`) or `orders.return_url_invalid` (not an http(s) URL).
    */
   return_url?: string | null;
   /**
@@ -20693,6 +20725,7 @@ export type OrdersPublicPayment = {
 export type OrdersReceivedLineRequest = {
   /** `restock` (sellable again) or `damaged`. */
   condition: string;
+  /** Id of the order line. */
   line_id: string;
   /** Units received (0 when missing). */
   quantity: number;
@@ -22417,6 +22450,8 @@ export type Page_ComplianceConsent = {
     state: string;
     /** The email or phone number (`null` for a user, or after erasure). */
     subject_value?: string | null;
+    /** The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure). */
+    user_id?: string | null;
     withdrawn_at?: string | null;
   }[];
   pagination: Pagination;
@@ -32330,15 +32365,21 @@ export type ShippingQuoteRequest = {
     province_code: string;
   } | null;
   items: {
+    /** Height of one item in millimetres. */
     height_mm?: number | null;
+    /** Length of one item in millimetres. */
     length_mm?: number | null;
+    /** Units of this item in the cart. */
     quantity: number;
     /** `false` for digital goods and services: not weighed, not shipped. */
     requires_shipping?: boolean;
+    /** SKU of the variant; optional. */
     sku?: string;
+    /** Id of the product variant. */
     variant_id: string;
     /** Weight of one item, grams. */
     weight_grams?: number | null;
+    /** Width of one item in millimetres. */
     width_mm?: number | null;
   }[];
   /** Language of method names (default `en`). */

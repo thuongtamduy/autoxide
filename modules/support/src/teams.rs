@@ -13,14 +13,14 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{routing_rule, team, team_member};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{SETTINGS_MANAGE, TICKETS_REPLY};
 use crate::service::{SupportService, Ticket, finish, now, org_exists, required_text};
 use crate::status::Channel;
+use autoxide_kernel::event::Change;
 
 pub(crate) type Team = team::Model;
 pub(crate) type Member = team_member::Model;
@@ -271,7 +271,11 @@ impl SupportService {
             tenant,
             principal,
             row.org_id,
-            json!({"team": row.id, "name": row.name}),
+            events::SettingsDetails {
+                team: Some(row.id),
+                name: Some(row.name.clone()),
+                ..Default::default()
+            },
         )
         .await?;
         transaction.commit().await?;
@@ -308,7 +312,7 @@ impl SupportService {
             tenant,
             principal,
             row.org_id,
-            json!({"team": id, "deleted": true}),
+            events::SettingsDetails { team: Some(id), deleted: Some(true), ..Default::default() },
         )
         .await?;
         transaction.commit().await?;
@@ -369,7 +373,12 @@ impl SupportService {
             tenant,
             principal,
             team.org_id,
-            json!({"team": team_id, "member": user, "accepting": accepting}),
+            events::SettingsDetails {
+                team: Some(team_id),
+                member: Some(user),
+                accepting: Some(accepting),
+                ..Default::default()
+            },
         )
         .await?;
         transaction.commit().await?;
@@ -399,7 +408,11 @@ impl SupportService {
             tenant,
             principal,
             team.org_id,
-            json!({"team": team_id, "removed": user}),
+            events::SettingsDetails {
+                team: Some(team_id),
+                removed: Some(user),
+                ..Default::default()
+            },
         )
         .await?;
         transaction.commit().await?;
@@ -477,7 +490,11 @@ impl SupportService {
             tenant,
             principal,
             row.org_id,
-            json!({"rule": row.id, "team": row.team_id}),
+            events::SettingsDetails {
+                rule: Some(row.id),
+                team: Some(row.team_id),
+                ..Default::default()
+            },
         )
         .await?;
         transaction.commit().await?;
@@ -506,7 +523,7 @@ impl SupportService {
             tenant,
             principal,
             row.org_id,
-            json!({"rule": id, "deleted": true}),
+            events::SettingsDetails { rule: Some(id), deleted: Some(true), ..Default::default() },
         )
         .await?;
         transaction.commit().await?;
@@ -521,16 +538,10 @@ impl SupportService {
         tenant: &TenantContext,
         principal: &Principal,
         org_id: Uuid,
-        after: serde_json::Value,
+        details: events::SettingsDetails,
     ) -> Result<(), Error> {
-        // Mọi chỗ gọi truyền object; giá trị khác (không xảy ra) thì gói vào `value` thay vì panic.
-        let mut fields = match after {
-            serde_json::Value::Object(fields) => fields,
-            other => serde_json::Map::from_iter([("value".to_owned(), other)]),
-        };
-        fields.insert("org_id".to_owned(), json!(org_id));
-        let after = serde_json::Value::Object(fields);
-        let event = events::SettingsChanged(Change { before: None, after: Some(after) });
+        let event =
+            events::SettingsChanged(Change::created(events::SettingsSnapshot { org_id, details }));
         self.parts.outbox.record(connection, tenant, Actor::from(principal), None, &event).await
     }
 }

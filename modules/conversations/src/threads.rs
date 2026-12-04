@@ -13,7 +13,7 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use uuid::Uuid;
 
 use crate::entity::{message, read, thread};
-use crate::events::{self, Change};
+use crate::events::{self, Changed};
 use crate::messages::NewMessage;
 use crate::permissions::{MANAGE, READ, REPLY};
 use crate::service::{
@@ -149,11 +149,8 @@ impl ConversationsService {
                 Error::internal("the first message of a new conversation is a duplicate")
             })?;
         let actor = Actor::user(customer);
-        let opened = events::ThreadOpened(Change {
-            before: None,
-            after: Some(snapshot(&inserted)),
-            audience: audience(&inserted),
-        });
+        let opened =
+            events::ThreadOpened(Changed::created(snapshot(&inserted), audience(&inserted)));
         let outbox = &self.parts.outbox;
         outbox.record(&transaction, tenant, actor, events::thread_subject(id), &opened).await?;
         self.after_message(&transaction, tenant, actor, &inserted, &first).await?;
@@ -325,11 +322,8 @@ impl ConversationsService {
             .ok_or_else(|| not_found(id))?;
         let mut people = audience(&after);
         people.extend(before.assignee_user_id);
-        let event = events::ThreadAssigned(Change {
-            before: Some(snapshot(&before)),
-            after: Some(snapshot(&after)),
-            audience: people,
-        });
+        let event =
+            events::ThreadAssigned(Changed::updated(snapshot(&before), snapshot(&after), people));
         let subject = events::thread_subject(id);
         self.parts
             .outbox
@@ -396,11 +390,11 @@ impl ConversationsService {
             return self.reload(tenant, id).await;
         };
         let actor = actor_of(viewer);
-        let event = events::ThreadClosed(Change {
-            before: Some(snapshot(&before)),
-            after: Some(snapshot(&after)),
-            audience: audience(&after),
-        });
+        let event = events::ThreadClosed(Changed::updated(
+            snapshot(&before),
+            snapshot(&after),
+            audience(&after),
+        ));
         self.parts
             .outbox
             .record(&transaction, tenant, actor, events::thread_subject(id), &event)
@@ -493,11 +487,11 @@ impl ConversationsService {
             .await?
             .ok_or_else(|| not_found(id))?;
         if after != before {
-            let event = events::ThreadUpdated(Change {
-                before: Some(snapshot(&before)),
-                after: Some(snapshot(&after)),
-                audience: audience(&after),
-            });
+            let event = events::ThreadUpdated(Changed::updated(
+                snapshot(&before),
+                snapshot(&after),
+                audience(&after),
+            ));
             let subject = events::thread_subject(id);
             self.parts
                 .outbox

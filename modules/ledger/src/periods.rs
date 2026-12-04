@@ -17,7 +17,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::Side;
@@ -373,11 +372,13 @@ impl LedgerService {
                 .filter(Book::ID.eq(book.id))
                 .exec()
                 .await?;
-            let event = events::PeriodClosed(json!({
-                "period_id": saved.id, "book_id": book.id, "org_id": book.org_id,
-                "starts_on": saved.starts_on.format("%Y-%m-%d").to_string(),
-                "ends_on": saved.ends_on.format("%Y-%m-%d").to_string(),
-            }));
+            let event = events::PeriodClosed {
+                period_id: saved.id,
+                book_id: book.id,
+                org_id: book.org_id,
+                starts_on: saved.starts_on.format("%Y-%m-%d").to_string(),
+                ends_on: saved.ends_on.format("%Y-%m-%d").to_string(),
+            };
             outbox
                 .record(
                     &transaction,

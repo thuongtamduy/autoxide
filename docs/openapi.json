@@ -5178,6 +5178,7 @@
                 "x-autoxide-untrusted": true
               },
               "meta_description": {
+                "description": "Page description for search engines (SEO). Optional.",
                 "type": [
                   "string",
                   "null"
@@ -5185,6 +5186,7 @@
                 "x-autoxide-untrusted": true
               },
               "meta_title": {
+                "description": "Page title for search engines (SEO). Optional.",
                 "type": [
                   "string",
                   "null"
@@ -5236,6 +5238,7 @@
                 "x-autoxide-untrusted": true
               },
               "height_mm": {
+                "description": "Package height in millimetres (used to quote shipping).",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -5251,6 +5254,7 @@
                 ]
               },
               "length_mm": {
+                "description": "Package length in millimetres (used to quote shipping).",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -5266,6 +5270,7 @@
                 ]
               },
               "net_unit": {
+                "description": "Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither.",
                 "oneOf": [
                   {
                     "description": "Unit of a variant's net content.",
@@ -5359,6 +5364,7 @@
                 ]
               },
               "width_mm": {
+                "description": "Package width in millimetres (used to quote shipping).",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -7893,6 +7899,7 @@
             "x-autoxide-untrusted": true
           },
           "meta_description": {
+            "description": "Page description for search engines (SEO). Optional.",
             "type": [
               "string",
               "null"
@@ -7900,6 +7907,7 @@
             "x-autoxide-untrusted": true
           },
           "meta_title": {
+            "description": "Page title for search engines (SEO). Optional.",
             "type": [
               "string",
               "null"
@@ -8324,12 +8332,14 @@
         "description": "Changes to a variant. Omitted fields stay as they are; `null` clears an optional value.",
         "properties": {
           "active": {
+            "description": "Whether the variant can be sold.",
             "type": [
               "boolean",
               "null"
             ]
           },
           "barcode": {
+            "description": "New barcode; `null` removes it.",
             "type": [
               "string",
               "null"
@@ -8337,6 +8347,7 @@
             "x-autoxide-untrusted": true
           },
           "height_mm": {
+            "description": "Package height in millimetres; `null` removes it.",
             "format": "int64",
             "type": [
               "integer",
@@ -8344,6 +8355,7 @@
             ]
           },
           "image_media_id": {
+            "description": "Main image of the variant (public media); `null` removes it.",
             "format": "uuid",
             "type": [
               "string",
@@ -8351,6 +8363,7 @@
             ]
           },
           "length_mm": {
+            "description": "Package length in millimetres; `null` removes it.",
             "format": "int64",
             "type": [
               "integer",
@@ -8366,6 +8379,7 @@
             ]
           },
           "net_unit": {
+            "description": "Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`; `null` on both removes it.",
             "oneOf": [
               {
                 "description": "Unit of a variant's net content.",
@@ -8385,6 +8399,7 @@
             ]
           },
           "option_value_ids": {
+            "description": "Option values that define the variant (replaces the current ones).",
             "items": {
               "format": "uuid",
               "type": "string"
@@ -8403,6 +8418,7 @@
             ]
           },
           "preorder_available_on": {
+            "description": "Expected availability date of a pre-order, after today; `null` removes it.",
             "format": "date",
             "type": [
               "string",
@@ -8410,6 +8426,7 @@
             ]
           },
           "preorder_ends_at": {
+            "description": "Pre-orders stop being taken at this time; `null` removes it.",
             "format": "date-time",
             "type": [
               "string",
@@ -8417,6 +8434,7 @@
             ]
           },
           "preorder_limit": {
+            "description": "Total pre-order units, above 0; `null` removes the limit.",
             "format": "int64",
             "type": [
               "integer",
@@ -8428,6 +8446,7 @@
               "type": "string",
               "x-autoxide-untrusted": true
             },
+            "description": "Public pre-order note per language, e.g. `{\"en\": \"Ships from 15 December\"}`; replaces the current notes.",
             "propertyNames": {
               "type": "string"
             },
@@ -8437,6 +8456,7 @@
             ]
           },
           "sale_mode": {
+            "description": "`in_stock` or `preorder`; digital products and services are always `in_stock`.",
             "oneOf": [
               {
                 "description": "How a variant sells: `in_stock` (only while in stock), `backorder` (also when out of stock),\n`preorder` (before it arrives, see `preorder_available_on`).",
@@ -8453,6 +8473,7 @@
             ]
           },
           "sku": {
+            "description": "New SKU, unique in the shop.",
             "type": [
               "string",
               "null"
@@ -8460,6 +8481,7 @@
             "x-autoxide-untrusted": true
           },
           "weight_grams": {
+            "description": "Shipping weight in grams; `null` removes it.",
             "format": "int64",
             "type": [
               "integer",
@@ -8467,6 +8489,7 @@
             ]
           },
           "width_mm": {
+            "description": "Package width in millimetres; `null` removes it.",
             "format": "int64",
             "type": [
               "integer",
@@ -8743,6 +8766,7 @@
             "x-autoxide-untrusted": true
           },
           "height_mm": {
+            "description": "Package height in millimetres (used to quote shipping).",
             "format": "int64",
             "type": [
               "integer",
@@ -8758,6 +8782,7 @@
             ]
           },
           "length_mm": {
+            "description": "Package length in millimetres (used to quote shipping).",
             "format": "int64",
             "type": [
               "integer",
@@ -8773,6 +8798,7 @@
             ]
           },
           "net_unit": {
+            "description": "Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither.",
             "oneOf": [
               {
                 "description": "Unit of a variant's net content.",
@@ -8866,6 +8892,7 @@
             ]
           },
           "width_mm": {
+            "description": "Package width in millimetres (used to quote shipping).",
             "format": "int64",
             "type": [
               "integer",
@@ -10976,6 +11003,14 @@
               "null"
             ],
             "x-autoxide-untrusted": true
+          },
+          "user_id": {
+            "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "withdrawn_at": {
             "format": "date-time",
@@ -24142,6 +24177,14 @@
                   "null"
                 ],
                 "x-autoxide-untrusted": true
+              },
+              "user_id": {
+                "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "withdrawn_at": {
                 "format": "date-time",
@@ -62962,7 +63005,7 @@
             "x-autoxide-untrusted": true
           },
           "return_url": {
-            "description": "Where the payment partner sends the buyer back: an `https://` address on one of the shop's\nverified domains, or on an origin listed in `ledger.payments.return_origins`; any other address\nleaves the payment unstarted with `payment_actions[].error.code` `orders.return_url_not_allowed`.",
+            "description": "Where the payment partner sends the buyer back: an `https://` address on one of the shop's\nverified domains, or on an origin listed in `ledger.payments.return_origins`. Any other address is\nrefused before anything is ordered: 422 `orders.return_url_not_allowed` (list its origin in\n`ledger.payments.return_origins`) or `orders.return_url_invalid` (not an http(s) URL).",
             "type": [
               "string",
               "null"
@@ -64674,6 +64717,7 @@
             "x-autoxide-untrusted": true
           },
           "line_id": {
+            "description": "Id of the order line.",
             "format": "uuid",
             "type": "string"
           },
@@ -70581,6 +70625,14 @@
                     "null"
                   ],
                   "x-autoxide-untrusted": true
+                },
+                "user_id": {
+                  "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "withdrawn_at": {
                   "format": "date-time",
@@ -103117,6 +103169,7 @@
               "description": "One line of the cart, with the figures of the variant (from the catalog).",
               "properties": {
                 "height_mm": {
+                  "description": "Height of one item in millimetres.",
                   "format": "int64",
                   "type": [
                     "integer",
@@ -103124,6 +103177,7 @@
                   ]
                 },
                 "length_mm": {
+                  "description": "Length of one item in millimetres.",
                   "format": "int64",
                   "type": [
                     "integer",
@@ -103131,6 +103185,7 @@
                   ]
                 },
                 "quantity": {
+                  "description": "Units of this item in the cart.",
                   "format": "int64",
                   "type": "integer"
                 },
@@ -103139,10 +103194,12 @@
                   "type": "boolean"
                 },
                 "sku": {
+                  "description": "SKU of the variant; optional.",
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
                 "variant_id": {
+                  "description": "Id of the product variant.",
                   "format": "uuid",
                   "type": "string"
                 },
@@ -103155,6 +103212,7 @@
                   ]
                 },
                 "width_mm": {
+                  "description": "Width of one item in millimetres.",
                   "format": "int64",
                   "type": [
                     "integer",
@@ -117361,7 +117419,7 @@
     },
     "/api/v1/auth/email-change/report": {
       "post": {
-        "description": "Needs no sign-in: the token comes from the mail sent to the old address after the\naccount's email changed. The account is then locked against whoever changed it: signed\nout everywhere, its password removed (sign-in with a password stops working), its API\nkeys, passkeys, two-step sign-in and pending tokens removed. When no other account took\nthe old address meanwhile, the email goes back to it and a mail to choose a new password\nis sent there (in the language of `Accept-Language`); otherwise ask an administrator.\nNeeds no tenant header: the token names its tenant.",
+        "description": "Needs no sign-in: the token comes from the mail sent to the old address after the\naccount's email changed. The account is then locked against whoever changed it: signed\nout everywhere, its password removed (sign-in with a password stops working), its API\nkeys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so does a\npasskey older than the change that is the only second step of a role requiring two-step\nsign-in: the password-reset mail alone does not get past them. If one is not yours, ask an\nadministrator (TOTP) or sign in with your own passkey and remove it. When no other account took\nthe old address meanwhile, the email goes back to it and a mail to choose a new password\nis sent there (in the language of `Accept-Language`); otherwise ask an administrator.\nNeeds no tenant header: the token names its tenant.",
         "operationId": "auth_report_email_change",
         "parameters": [
           {
@@ -118967,7 +119025,7 @@
                 }
               }
             },
-            "description": "The account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`)."
+            "description": "The account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and it has a passkey)."
           },
           "404": {
             "content": {
@@ -246373,7 +246431,7 @@
                 }
               }
             },
-            "description": "Empty cart (`orders.cart_empty`), delivery missing (`orders.delivery_required`), payment method not usable (`orders.payment_method_unavailable`), a product not on sale (`orders.variant_unavailable`), a tender not accepted (`orders.tender_unavailable`), the store's pre-order advance terms are in another currency than the order (`orders.advance_currency_mismatch`), the key reused for another cart (`orders.idempotency_key_reused`), or invalid values (see `errors`)."
+            "description": "Empty cart (`orders.cart_empty`), delivery missing (`orders.delivery_required`), payment method not usable (`orders.payment_method_unavailable`), `return_url` not one of the shop's addresses (`orders.return_url_not_allowed`) or not an http(s) URL (`orders.return_url_invalid`), a product not on sale (`orders.variant_unavailable`), a tender not accepted (`orders.tender_unavailable`), the store's pre-order advance terms are in another currency than the order (`orders.advance_currency_mismatch`), the key reused for another cart (`orders.idempotency_key_reused`), or invalid values (see `errors`)."
           },
           "428": {
             "content": {

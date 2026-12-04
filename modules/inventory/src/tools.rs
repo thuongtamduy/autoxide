@@ -85,11 +85,13 @@ pub(crate) struct AdjustStockInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryAdjustStockLine)]
 pub(crate) struct AdjustStockLine {
+    /// Id of the product variant.
     pub variant_id: Uuid,
     /// Units to add (positive) or remove (negative); not 0.
     pub quantity: i64,
     /// Code from the reason list `inventory.adjustment`, e.g. `damaged`.
     pub reason_code: String,
+    /// Free-text note, up to 500 characters.
     pub note: Option<String>,
     /// Unit cost of added units, integer minor units as a string, e.g. `"150000"`.
     pub unit_cost_amount: Option<String>,
@@ -348,15 +350,19 @@ pub(crate) struct CreateReceiptInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryToolReceiptLine)]
 pub(crate) struct ToolReceiptLine {
+    /// Id of the product variant.
     pub variant_id: Uuid,
+    /// 1 to 1 000 000.
     pub quantity: i64,
     /// Unit cost in minor units as a string, e.g. `"150000"`.
     pub unit_cost_amount: String,
     /// e.g. `VND`.
     pub unit_cost_currency: String,
+    /// Required when the variant tracks lots.
     pub lot_code: Option<String>,
     /// `YYYY-MM-DD`.
     pub expires_on: Option<Date>,
+    /// Exactly `quantity` serial numbers when the variant tracks serials.
     #[serde(default)]
     pub serials: Vec<String>,
 }
@@ -366,6 +372,7 @@ pub(crate) struct ToolReceiptLine {
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryToolQuantityLine)]
 pub(crate) struct ToolQuantityLine {
+    /// Id of the product variant.
     pub variant_id: Uuid,
     /// 1 to 1 000 000.
     pub quantity: i64,
@@ -394,6 +401,7 @@ pub(crate) struct CreateTransferInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = InventoryToolTransferLine)]
 pub(crate) struct ToolTransferLine {
+    /// Id of the product variant.
     pub variant_id: Uuid,
     /// 1 to 1 000 000.
     pub quantity: i64,

@@ -260,9 +260,12 @@ kiểm cho trường hợp của bạn trước khi dựa vào.**
   `AUTOXIDE_NEWSLETTER_ADVERTISING_MAX_PER_DAY` (mặc định `3`) và
   `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`. Điều 19 đòi tên, số điện thoại, địa chỉ thư điện tử, địa chỉ
   địa lý và trang web của người gửi, đặt liền trước phần từ chối: ghi đủ cả vào biến địa chỉ. Điều 20 đòi
-  cho từ chối qua trang web, bằng thư điện tử và qua điện thoại, và gửi một thư xác nhận, một lần, không
-  chứa quảng cáo, ngay sau khi người nhận từ chối (lúc nhận yêu cầu, lúc ngừng gửi) — module chưa gửi thư
-  xác nhận này. Bản tin biên tập có tính là quảng cáo hay không là do bạn quyết. Ngày 04/12/2026, nghị định
+  cho từ chối qua trang web, bằng thư điện tử và qua điện thoại (link huỷ và trang lựa chọn lo phần trang web
+  và thư; từ chối qua điện thoại là quy trình của bạn: nghe máy rồi rút đồng ý qua `compliance`), và gửi một
+  thư xác nhận, một lần, không chứa quảng cáo, ngay sau khi người nhận từ chối (lúc nhận yêu cầu, lúc ngừng
+  gửi) — thư này do `notifications` gửi (xem `docs/NOTIFICATIONS.vi.md`): mọi cách huỷ đăng ký (link, trang
+  lựa chọn, sổ đồng ý) đều rút đồng ý ở `compliance`, và event đó làm `notifications` gửi một thư, kể cả khi
+  người đó rời nhiều danh sách cùng lúc. Không có module `compliance` thì không có sổ và không có thư xác nhận. Bản tin biên tập có tính là quảng cáo hay không là do bạn quyết. Ngày 04/12/2026, nghị định
   thay thế 91/2020 vẫn là dự thảo (dự kiến hiệu lực 01/01/2027); các điều trên do AI đọc trong bản ký của
   91/2020 ngày đó.
 - **Việt Nam, Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025:** đồng ý phải tự

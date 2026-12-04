@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::{comment, profile, report};
-use crate::events::{self, Change};
+use crate::events;
 use crate::posting::authoring::{Deletion, soft_delete};
 use crate::service::{CommentsService, Status};
 use crate::text;
@@ -180,9 +180,13 @@ async fn forget_user(
     if !ids.is_empty()
         && let Some(outbox) = outbox
     {
-        let change = Change {
-            before: Some(json!({"comment_ids": ids, "count": ids.len(), "reason": "user_deleted"})),
-            after: None,
+        let change = events::ErasedSnapshot {
+            before: events::ErasedComments {
+                count: ids.len(),
+                comment_ids: ids.clone(),
+                subscriptions: None,
+                reason: Some("user_deleted".to_owned()),
+            },
         };
         outbox
             .record(&transaction, tenant, Actor::system(), None, &events::CommentsErased(change))

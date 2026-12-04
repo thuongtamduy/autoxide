@@ -46,6 +46,9 @@ pub(super) struct Caller {
     /// with this `insufficient_scope` challenge, so the client can ask the user for more (MCP authorization,
     /// "Runtime Insufficient Scope Errors").
     pub(super) scope_challenge: std::sync::Mutex<Option<String>>,
+    /// The idempotency layer found the call's `Idempotency-Key` already used for another request: answer a tool
+    /// error instead of running the tool.
+    pub(super) reused_key: Option<std::sync::Arc<crate::error::Error>>,
 }
 
 /// Serves one HTTP request to `/mcp` or `/mcp/<module>` (already past the authentication layer).
@@ -138,6 +141,10 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
         elicitation,
         secret: AtomicBool::new(false),
         scope_challenge: std::sync::Mutex::new(None),
+        reused_key: parts
+            .extensions
+            .get::<super::ReusedKey>()
+            .map(|reused| std::sync::Arc::clone(&reused.0)),
     };
 
     let outcome = server.dispatch(&method, params, &caller).await;

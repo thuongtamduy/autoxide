@@ -104,6 +104,8 @@ struct State {
     kept: Vec<Uuid>,
     /// `(source_module, source_id, reason)` of each `cancel_payments` call, in order.
     cancelled: Vec<(String, String, String)>,
+    /// The payment of each `cancel_at_partner` call, in order.
+    cancelled_at_partner: Vec<Uuid>,
     /// `(payment, reason)` of each `report_unclaimed` call, in order.
     reported: Vec<(Uuid, String)>,
     /// The `return_url` the caller sent for each payment through the gateway, in order.
@@ -259,6 +261,11 @@ impl FakeLedger {
     /// `pending` of that source were marked `failed`.
     pub fn cancelled(&self) -> Vec<(String, String, String)> {
         lock(&self.state).cancelled.clone()
+    }
+
+    /// The payment of each [`Ledger::cancel_at_partner`] call, in order.
+    pub fn cancelled_at_partner(&self) -> Vec<Uuid> {
+        lock(&self.state).cancelled_at_partner.clone()
     }
 
     /// `(payment, reason)` of each [`Ledger::report_unclaimed`] call, in order.

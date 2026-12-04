@@ -26,7 +26,7 @@ use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantSettings, parsed_setting};
 use autoxide_kernel::tokens::OneTimeTokens;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+
 use uuid::Uuid;
 
 use crate::config::{self, CommentsConfig, Rules};
@@ -186,17 +186,17 @@ pub(crate) fn comment_not_found(id: Uuid) -> Error {
 }
 
 /// Tóm tắt bình luận cho event: không chữ, không tên, không email.
-pub(crate) fn summary(row: &comment::Model) -> Value {
-    json!({
-        "id": row.id,
-        "target_type": row.target_type,
-        "target_id": row.target_id,
-        "root_id": row.root_id,
-        "parent_id": row.parent_id,
-        "reply_to_id": row.reply_to_id,
-        "author_kind": row.author_kind,
-        "status": row.status,
-    })
+pub(crate) fn summary(row: &comment::Model) -> crate::events::CommentSummary {
+    crate::events::CommentSummary {
+        id: row.id,
+        target_type: row.target_type.clone(),
+        target_id: row.target_id.clone(),
+        root_id: row.root_id,
+        parent_id: row.parent_id,
+        reply_to_id: row.reply_to_id,
+        author_kind: row.author_kind.clone(),
+        status: row.status.clone(),
+    }
 }
 
 /// Dòng `comments_targets` của đích, tạo nếu chưa có (`ON CONFLICT DO NOTHING`: hai request
