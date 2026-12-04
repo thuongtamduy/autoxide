@@ -125,38 +125,11 @@ pub(crate) async fn setup(test: &TestDatabase, legal: bool) -> Setup {
     // Nhân sự không có `promotions.use`: không dùng được ví voucher.
     builder = builder.user("clerk", 99, &[]);
     let app = builder.module(crate::module()).build().await.unwrap();
-    let write = app.database().begin_write().await.unwrap();
-    let root =
-        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-            .await
-            .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        tree.chain,
-        root,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        tree.a,
-        tree.chain,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        tree.b,
-        tree.chain,
-        8,
-    )
-    .await
-    .unwrap();
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.chain, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, tree.chain, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, tree.chain, 8).await.unwrap();
     write.commit().await.unwrap();
     if legal {
         load_legal(&app).await;
@@ -286,14 +259,16 @@ pub(crate) async fn expire_now(setup: &Setup, order: Uuid) -> bool {
         .await
         .unwrap();
     write.commit().await.unwrap();
+    let write_tx = autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
     autoxide_kernel::job::JobQueue::new("promotions")
         .enqueue_database(
-            &autoxide_kernel::db::executor_for_tests(setup.app.database().write()),
+            &write_tx,
             &ExpireHoldsNow {},
             autoxide_kernel::job::EnqueueOptions::default(),
         )
         .await
         .unwrap();
+    write_tx.commit().await.unwrap();
     drain(&setup.app).await;
     let row = tenant
         .db()

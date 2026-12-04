@@ -732,7 +732,7 @@ async fn job_xong_va_nhac_ten_thanh_tin_trong_ung_dung() {
             .default_tenant();
         let outbox = autoxide_kernel::event::Outbox::standalone("kernel");
         let alice = Uuid::from_u128(2);
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let actor = autoxide_kernel::event::Actor::system();
         let job = JobFinished {
             job_id: Uuid::now_v7(),
@@ -741,32 +741,14 @@ async fn job_xong_va_nhac_ten_thanh_tin_trong_ung_dung() {
             status: "succeeded",
             requested_by: alice,
         };
-        outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
-                &tenant,
-                actor,
-                None,
-                &job,
-            )
-            .await
-            .unwrap();
+        outbox.record(&transaction, &tenant, actor, None, &job).await.unwrap();
         let note = NoteAdded {
             kind: "content.entry",
             record_id: "e1",
             note_id: Uuid::now_v7(),
             mentions: vec![alice],
         };
-        outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
-                &tenant,
-                actor,
-                None,
-                &note,
-            )
-            .await
-            .unwrap();
+        outbox.record(&transaction, &tenant, actor, None, &note).await.unwrap();
         transaction.commit().await.unwrap();
         let dispatcher = fx.app.modules().dispatcher().unwrap();
         while dispatcher.run_once().await.unwrap() > 0 {}

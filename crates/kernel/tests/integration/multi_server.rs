@@ -237,25 +237,14 @@ async fn boot(url: String, world: Arc<World>) -> (Server, usize) {
 /// Ghi chép thứ `index`: event và job trong cùng một transaction.
 async fn create_note(server: &Server, index: usize) {
     let tenant = TenantContext::default_on(server.database.clone());
-    let transaction = server.database.begin_write().await.unwrap();
+    let transaction = autoxide_testkit::all_tenants(&server.database).begin_write().await.unwrap();
     server
         .outbox
-        .record(
-            &autoxide_kernel::db::executor_for_tests(&transaction),
-            &tenant,
-            Actor::system(),
-            None,
-            &NoteCreated { index },
-        )
+        .record(&transaction, &tenant, Actor::system(), None, &NoteCreated { index })
         .await
         .unwrap();
     JobQueue::new("notes")
-        .enqueue(
-            &autoxide_kernel::db::executor_for_tests(&transaction),
-            &tenant,
-            &IndexNote { index },
-            EnqueueOptions::default(),
-        )
+        .enqueue(&transaction, &tenant, &IndexNote { index }, EnqueueOptions::default())
         .await
         .unwrap();
     transaction.commit().await.unwrap();

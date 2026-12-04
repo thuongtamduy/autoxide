@@ -44,32 +44,11 @@ async fn loc_theo_nhanh_va_tu_choi_handle_khach_khac() {
             OrgId::from_uuid(Uuid::now_v7()),
             OrgId::from_uuid(Uuid::now_v7()),
         );
-        let write = database.begin_write().await.unwrap();
-        let root =
-            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-                .await
-                .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            a,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            b,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
-        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, a1, a, 8)
-            .await
-            .unwrap();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a1, a, 8).await.unwrap();
         write.commit().await.unwrap();
         let tenant = app.default_tenant();
         let tx = tenant.db().begin_write().await.unwrap();

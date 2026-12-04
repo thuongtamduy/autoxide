@@ -27,7 +27,6 @@ use std::time::{Duration as StdDuration, Instant};
 
 use crate::http::Validate;
 use axum::extract::{Query, State};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use utoipa::{IntoParams, ToSchema};
@@ -37,13 +36,14 @@ use uuid::Uuid;
 
 use crate::access::{ActorKind, Permission, Principal};
 use crate::config::RequestLogReads;
+use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::mcp::Tool;
 use crate::migration::prelude::*;
 use crate::migration::{Index, Plan, Table};
-use crate::pagination::{Page, PageQuery, PageRequest, fetch_page};
+use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::Problem;
-use crate::tenancy::{DatabaseRegistry, ScopeExt, TenantContext, TenantId, TenantScoped};
+use crate::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 
 /// Reading the technical desk: the request log, events by record.
 pub const DEVTOOLS_READ: Permission = Permission::new(
@@ -66,44 +66,27 @@ const PRUNE_EVERY: StdDuration = StdDuration::from_secs(3600);
 /// Method of the row that records an MCP command.
 pub(crate) const MCP_METHOD: &str = "MCP";
 
-mod entity {
-    //! Table `kernel_request_log`.
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_request_log")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub at: Timestamp,
-        pub expires_at: Timestamp,
-        pub actor_kind: String,
-        pub user_id: Option<Uuid>,
-        pub api_key_id: Option<Uuid>,
-        pub method: String,
-        pub path: String,
-        pub status: i32,
-        pub code: Option<String>,
-        pub duration_ms: i64,
-        pub idempotency_key: Option<String>,
-        pub approval_id: Option<Uuid>,
-        pub request_id: Option<String>,
-        pub trace_id: Option<String>,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-use entity::{Column, Entity};
-
-impl TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
+/// A row of the table `kernel_request_log`.
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_request_log", scope = tenant)]
+pub(crate) struct LogRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub at: Timestamp,
+    pub expires_at: Timestamp,
+    pub actor_kind: String,
+    pub user_id: Option<Uuid>,
+    pub api_key_id: Option<Uuid>,
+    pub method: String,
+    pub path: String,
+    pub status: i32,
+    pub code: Option<String>,
+    pub duration_ms: i64,
+    pub idempotency_key: Option<String>,
+    pub approval_id: Option<Uuid>,
+    pub request_id: Option<String>,
+    pub trace_id: Option<String>,
 }
 
 // --- Ghi ------------------------------------------------------------------------------------
@@ -340,37 +323,41 @@ async fn write(
     entries: Vec<Entry>,
     keep: SignedDuration,
 ) -> Result<(), Error> {
-    let rows = entries.into_iter().map(|entry| entity::ActiveModel {
-        id: sea_orm::Set(Uuid::now_v7()),
-        tenant_id: sea_orm::Set(tenant.id().as_uuid()),
-        at: sea_orm::Set(entry.at),
-        expires_at: sea_orm::Set(entry.at + keep),
-        actor_kind: sea_orm::Set(entry.actor_kind.as_str().to_owned()),
-        user_id: sea_orm::Set(Some(entry.user_id)),
-        api_key_id: sea_orm::Set(entry.api_key_id),
-        method: sea_orm::Set(entry.method),
-        path: sea_orm::Set(entry.path.chars().take(300).collect()),
-        status: sea_orm::Set(i32::from(entry.status)),
-        code: sea_orm::Set(entry.code.map(|code| code.chars().take(200).collect())),
-        duration_ms: sea_orm::Set(
-            <i64 as TryFrom<u128>>::try_from(entry.duration.as_millis()).unwrap_or(i64::MAX),
-        ),
-        idempotency_key: sea_orm::Set(entry.idempotency_key),
-        approval_id: sea_orm::Set(entry.approval_id),
-        request_id: sea_orm::Set(entry.request_id),
-        trace_id: sea_orm::Set(entry.trace_id),
+    let rows = entries.into_iter().map(|entry| LogRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant.id()),
+        at: entry.at,
+        expires_at: entry.at + keep,
+        actor_kind: entry.actor_kind.as_str().to_owned(),
+        user_id: Some(entry.user_id),
+        api_key_id: entry.api_key_id,
+        method: entry.method,
+        path: entry.path.chars().take(300).collect(),
+        status: i32::from(entry.status),
+        code: entry.code.map(|code| code.chars().take(200).collect()),
+        duration_ms: <i64 as TryFrom<u128>>::try_from(entry.duration.as_millis())
+            .unwrap_or(i64::MAX),
+        idempotency_key: entry.idempotency_key,
+        approval_id: entry.approval_id,
+        request_id: entry.request_id,
+        trace_id: entry.trace_id,
     });
-    Entity::insert_many(rows).exec_without_returning(tenant.database().write()).await?;
-    Ok(())
+    let write = tenant.db().begin_write().await?;
+    write.insert_many(rows).exec().await?;
+    write.commit().await
 }
 
 /// Deletes expired rows of the database of `tenant` (every tenant on that database).
 pub(crate) async fn prune(tenant: &TenantContext, now: Timestamp) -> Result<u64, Error> {
-    let deleted = Entity::delete_many()
-        .filter(Column::ExpiresAt.lt(now))
-        .exec(tenant.database().write())
-        .await?;
-    Ok(deleted.rows_affected)
+    let every = crate::db::AllTenants::counted(
+        tenant.database(),
+        "kernel",
+        "request log retention: expired rows of every tenant on this database",
+    );
+    let write = every.begin_write().await?;
+    let deleted = write.delete::<LogRow>().filter(LogRow::EXPIRES_AT.lt(now)).exec().await?;
+    write.commit().await?;
+    Ok(deleted)
 }
 
 // --- Đọc ------------------------------------------------------------------------------------
@@ -407,8 +394,8 @@ pub(crate) struct LoggedRequest {
     pub trace_id: Option<String>,
 }
 
-impl From<entity::Model> for LoggedRequest {
-    fn from(row: entity::Model) -> Self {
+impl From<LogRow> for LoggedRequest {
+    fn from(row: LogRow) -> Self {
         LoggedRequest {
             id: row.id,
             at: row.at,
@@ -457,7 +444,8 @@ pub(crate) async fn list(
     filter: &RequestFilter,
     page: &PageRequest,
 ) -> Result<Page<LoggedRequest>, Error> {
-    let mut select = Entity::find().scoped(tenant);
+    let read = tenant.db().read();
+    let mut select = read.find::<LogRow>();
     if let Some(kinds) = filter.actor_kind.as_deref().filter(|kinds| !kinds.is_empty()) {
         let mut parsed = Vec::new();
         for raw in kinds.split(',') {
@@ -472,16 +460,16 @@ pub(crate) async fn list(
                 }
             }
         }
-        select = select.filter(Column::ActorKind.is_in(parsed));
+        select = select.filter(LogRow::ACTOR_KIND.is_in(parsed.into_iter().map(str::to_owned)));
     }
     if let Some(key) = filter.api_key_id {
-        select = select.filter(Column::ApiKeyId.eq(key));
+        select = select.filter(LogRow::API_KEY_ID.eq(Some(key)));
     }
     if let Some(path) = &filter.path {
-        select = select.filter(Column::Path.eq(path.as_str()));
+        select = select.filter(LogRow::PATH.eq(path.clone()));
     }
     if let Some(status) = filter.status {
-        select = select.filter(Column::Status.eq(i32::from(status)));
+        select = select.filter(LogRow::STATUS.eq(i32::from(status)));
     }
     if let Some(class) = filter.status_class.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
         let hundreds = match class {
@@ -497,15 +485,16 @@ pub(crate) async fn list(
                 )]));
             }
         };
-        select = select.filter(Column::Status.between(hundreds, hundreds + 99));
+        select =
+            select.filter(LogRow::STATUS.gte(hundreds)).filter(LogRow::STATUS.lte(hundreds + 99));
     }
     if let Some(from) = filter.from {
-        select = select.filter(Column::At.gte(from));
+        select = select.filter(LogRow::AT.gte(from));
     }
     if let Some(to) = filter.to {
-        select = select.filter(Column::At.lt(to));
+        select = select.filter(LogRow::AT.lt(to));
     }
-    let rows = fetch_page(select, Column::Id, |row| row.id, page, tenant.database().read()).await?;
+    let rows = select.page(LogRow::ID, page).await?;
     Ok(rows.map(LoggedRequest::from))
 }
 
@@ -658,7 +647,6 @@ mod tests {
     use crate::database::Database;
     use crate::migration::{Migrator, ModuleMigrations};
     use autoxide_testkit::TestDatabase;
-    use sea_orm::PaginatorTrait;
 
     fn entry(tenant: &TenantContext) -> Entry {
         Entry {
@@ -704,8 +692,7 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(prune(&tenant, Timestamp::now()).await.unwrap(), 1);
-            let left =
-                Entity::find().scoped(&tenant).count(tenant.database().read()).await.unwrap();
+            let left = tenant.db().read().find::<LogRow>().count().await.unwrap();
             assert_eq!(left, 1);
         })
         .await

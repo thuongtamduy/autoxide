@@ -151,7 +151,9 @@ async fn router(test: &TestDatabase, settings: &[(&str, &str)]) -> axum::Router 
         .prompts(modules.prompts().unwrap())
         .modules(modules.descriptions())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
+    http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras)
+        .router
+        .into_axum()
 }
 
 /// Router của app và đường dẫn MCP. Client của testkit gửi request thẳng vào router, không cần mở

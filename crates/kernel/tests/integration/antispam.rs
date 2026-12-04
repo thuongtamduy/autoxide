@@ -216,17 +216,9 @@ async fn nonce_la_idempotency_cho_nguoi_la() {
             .check(&tenant, &submission(&visitor, Some(&token)), &Limits::default())
             .await
             .unwrap();
-        let transaction = database.begin_write().await.unwrap();
+        let transaction = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
         assert_eq!(
-            first
-                .claim(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
-                    &tenant,
-                    "demo",
-                    Some("record-1")
-                )
-                .await
-                .unwrap(),
+            first.claim(&transaction, &tenant, "demo", Some("record-1")).await.unwrap(),
             Claim::New
         );
         transaction.commit().await.unwrap();
@@ -234,15 +226,9 @@ async fn nonce_la_idempotency_cho_nguoi_la() {
             .check(&tenant, &submission(&visitor, Some(&token)), &Limits::default())
             .await
             .unwrap();
-        let replay = again
-            .claim(
-                &autoxide_kernel::db::executor_for_tests(database.write()),
-                &tenant,
-                "demo",
-                Some("record-2"),
-            )
-            .await
-            .unwrap();
+        let write_tx = tenant.db().begin_write().await.unwrap();
+        let replay = again.claim(&write_tx, &tenant, "demo", Some("record-2")).await.unwrap();
+        write_tx.commit().await.unwrap();
         assert_eq!(replay, Claim::Replay { result: Some("record-1".to_owned()) });
 
         let token = guard.issue(&tenant, "demo:contact").await.unwrap().token;
@@ -260,14 +246,10 @@ async fn nonce_la_idempotency_cho_nguoi_la() {
                         .check(&tenant, &submission(&visitor, Some(&token)), &Limits::default())
                         .await
                         .unwrap();
-                    let transaction = database.begin_write().await.unwrap();
+                    let transaction =
+                        autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
                     let claim = checked
-                        .claim(
-                            &autoxide_kernel::db::executor_for_tests(&transaction),
-                            &tenant,
-                            "demo",
-                            Some(&format!("r{index}")),
-                        )
+                        .claim(&transaction, &tenant, "demo", Some(&format!("r{index}")))
                         .await
                         .unwrap();
                     transaction.commit().await.unwrap();
@@ -282,14 +264,9 @@ async fn nonce_la_idempotency_cho_nguoi_la() {
             }
         }
         assert_eq!(new, 1);
-        assert_eq!(
-            guard
-                .purge_nonces(&autoxide_kernel::db::executor_for_tests(database.write()), "demo")
-                .await
-                .unwrap(),
-            0,
-            "nothing expired yet"
-        );
+        let write_tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        assert_eq!(guard.purge_nonces(&write_tx, "demo").await.unwrap(), 0, "nothing expired yet");
+        write_tx.commit().await.unwrap();
     })
     .await
     .unwrap();
@@ -311,32 +288,18 @@ async fn gui_lai_token_da_dung_khong_dem_gioi_han() {
         sent.email = Some("victim@example.com");
         let first = guard.check(&tenant, &sent, &limits).await.unwrap();
         assert_eq!(first.verdict, Verdict::Accept);
-        let transaction = database.begin_write().await.unwrap();
+        let transaction = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
         assert_eq!(
-            first
-                .claim(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
-                    &tenant,
-                    "demo",
-                    Some("r1")
-                )
-                .await
-                .unwrap(),
+            first.claim(&transaction, &tenant, "demo", Some("r1")).await.unwrap(),
             Claim::New
         );
         transaction.commit().await.unwrap();
         for _ in 0..5 {
             let again = guard.check(&tenant, &sent, &limits).await.unwrap();
             assert_eq!(again.verdict, Verdict::Accept);
-            let replay = again
-                .claim(
-                    &autoxide_kernel::db::executor_for_tests(database.write()),
-                    &tenant,
-                    "demo",
-                    None,
-                )
-                .await
-                .unwrap();
+            let write_tx = tenant.db().begin_write().await.unwrap();
+            let replay = again.claim(&write_tx, &tenant, "demo", None).await.unwrap();
+            write_tx.commit().await.unwrap();
             assert_eq!(replay, Claim::Replay { result: Some("r1".to_owned()) });
         }
         // Chỉ lần đầu được đếm: người thật vẫn gửi được một lần nữa.
@@ -363,7 +326,7 @@ async fn endpoint_lay_token() {
         let http = reader.finish(config).unwrap().0;
         let api = autoxide_kernel::http::build(
             &http,
-            utoipa_axum::router::OpenApiRouter::new(),
+            autoxide_kernel::http::Routes::new(),
             modules.routes(),
             autoxide_kernel::http::Extras::default().tenancy(modules.tenancy().unwrap()),
         );

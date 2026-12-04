@@ -282,30 +282,17 @@ async fn worker_chia_luot_cong_bang() {
         let b = tenant(&setup, "b", None).await;
         let queue = JobQueue::new("reports");
         // Khách A dồn 1000 job; khách B một job, đưa vào sau cùng.
-        let transaction = setup.control.begin_write().await.unwrap();
+        let transaction =
+            autoxide_testkit::all_tenants(&setup.control).begin_write().await.unwrap();
         for index in 0..1000 {
             let job = Send { to: format!("a-{index}") };
-            queue
-                .enqueue(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
-                    &a,
-                    &job,
-                    EnqueueOptions::default(),
-                )
-                .await
-                .unwrap();
+            queue.enqueue(&transaction, &a, &job, EnqueueOptions::default()).await.unwrap();
         }
         transaction.commit().await.unwrap();
         let job = Send { to: "b".to_owned() };
-        queue
-            .enqueue(
-                &autoxide_kernel::db::executor_for_tests(setup.control.write()),
-                &b,
-                &job,
-                EnqueueOptions::default(),
-            )
-            .await
-            .unwrap();
+        let write_tx = autoxide_testkit::all_tenants(&setup.control).begin_write().await.unwrap();
+        queue.enqueue(&write_tx, &b, &job, EnqueueOptions::default()).await.unwrap();
+        write_tx.commit().await.unwrap();
 
         let worker = setup.modules.worker(4).unwrap();
         // 4 job của `reports` và job lịch `kernel.verify_domains` (chế độ `multi`, database chính).
@@ -329,34 +316,12 @@ async fn job_trung_unique_key_khac_khach_deu_chay() {
         let b = tenant(&setup, "b", None).await;
         let queue = JobQueue::new("reports");
         let unique = || EnqueueOptions::default().unique_key("daily");
-        let write = setup.control.write();
+        let write = autoxide_testkit::all_tenants(&setup.control).begin_write().await.unwrap();
         let job = |to: &str| Send { to: to.to_owned() };
-        assert!(
-            queue
-                .enqueue(&autoxide_kernel::db::executor_for_tests(write), &a, &job("a"), unique())
-                .await
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            queue
-                .enqueue(&autoxide_kernel::db::executor_for_tests(write), &b, &job("b"), unique())
-                .await
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            queue
-                .enqueue(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &a,
-                    &job("again"),
-                    unique()
-                )
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert!(queue.enqueue(&write, &a, &job("a"), unique()).await.unwrap().is_some());
+        assert!(queue.enqueue(&write, &b, &job("b"), unique()).await.unwrap().is_some());
+        assert!(queue.enqueue(&write, &a, &job("again"), unique()).await.unwrap().is_none());
+        write.commit().await.unwrap();
 
         let worker = setup.modules.worker(4).unwrap();
         assert_eq!(worker.run_once().await.unwrap(), 2 + KERNEL_JOBS);
@@ -410,33 +375,17 @@ async fn dispatcher_giao_event_tren_moi_database() {
         let far = tenant(&setup, "far", Some("p1")).await;
         assert_eq!(database_name(far.database()).await, "p1");
         for (tenant, title) in [(&platform, "on main"), (&far, "on p1")] {
-            let transaction = tenant.database().begin_write().await.unwrap();
+            let transaction = tenant.db().begin_write().await.unwrap();
             let event = Made { title: title.to_owned() };
-            setup
-                .outbox
-                .record(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
-                    tenant,
-                    Actor::system(),
-                    None,
-                    &event,
-                )
-                .await
-                .unwrap();
+            setup.outbox.record(&transaction, tenant, Actor::system(), None, &event).await.unwrap();
             transaction.commit().await.unwrap();
         }
         // Job của khách trên placement riêng chạy trên database của placement đó.
         let job = Send { to: "far".to_owned() };
         let queue = JobQueue::new("reports");
-        queue
-            .enqueue(
-                &autoxide_kernel::db::executor_for_tests(far.database().write()),
-                &far,
-                &job,
-                EnqueueOptions::default(),
-            )
-            .await
-            .unwrap();
+        let write_tx = far.db().begin_write().await.unwrap();
+        queue.enqueue(&write_tx, &far, &job, EnqueueOptions::default()).await.unwrap();
+        write_tx.commit().await.unwrap();
 
         let dispatcher = setup.modules.dispatcher().unwrap();
         assert_eq!(dispatcher.run_once().await.unwrap(), 2);

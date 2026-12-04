@@ -47,8 +47,12 @@ fn app(seconds: &str) -> Router {
         .route("/media", axum::routing::get(media))
         .route("/preview", axum::routing::get(preview))
         .route("/plain", axum::routing::get(plain).post(plain));
-    let Api { router, .. } =
-        http::build(&config, OpenApiRouter::new(), vec![("x", routes)], http::Extras::default());
+    let Api { router, .. } = http::build(
+        &config,
+        autoxide_kernel::http::Routes::new(),
+        vec![("x", routes.into())],
+        http::Extras::default(),
+    );
     router.into_axum()
 }
 

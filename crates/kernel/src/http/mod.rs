@@ -76,6 +76,7 @@ mod rate_limit_store;
 mod raw_body;
 pub(crate) mod reply;
 mod request_id;
+mod schema;
 mod security_headers;
 mod server;
 pub(crate) mod stream;
@@ -95,7 +96,6 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Router};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::request_id::{PropagateRequestIdLayer, SetRequestIdLayer};
-use utoipa::openapi::OpenApi;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_scalar::{Scalar, Servable};
 
@@ -164,11 +164,12 @@ pub(crate) use oauth::Resources as OAuthResources;
 pub(crate) use oauth::admit_audience;
 pub use oauth::{AUTHORIZATION_SERVER_PATH, PROTECTED_RESOURCE_PATH};
 pub(crate) use openapi::untranslated_text;
-pub use openapi::{BEARER_AUTH, DOCS_PATH, OPENAPI_PATH, lint};
+pub use openapi::{BEARER_AUTH, DOCS_PATH, OPENAPI_PATH, OpenApiDocument, lint};
 pub use output::{Download, NoContent, NoStore, PublicCache, Queued, Redirect, Replayed};
 pub use problem::StandardErrorBody;
 pub use raw_body::RawBody;
 pub use request_id::REQUEST_ID_HEADER;
+pub use schema::Schema;
 pub use security_headers::{API_CSP, DOCS_CSP};
 pub use server::{Shutdown, serve, serve_with_limit, shutdown_signal};
 pub use upload::{StreamedDownload, Upload, UploadFailure};
@@ -210,7 +211,7 @@ impl AppRouter {
 #[non_exhaustive]
 pub struct Api {
     pub router: AppRouter,
-    pub openapi: OpenApi,
+    pub openapi: OpenApiDocument,
     /// Schema names declared in two places (modules or the kernel) with different content. When merging the
     /// documentation, utoipa keeps one copy and silently drops the other - one side's endpoint would be
     /// described wrongly. Empty means pass; the `autoxide openapi` command (and the test keeping
@@ -224,12 +225,18 @@ pub struct Api {
     graphql_problems: Vec<String>,
 }
 
+/// Assembles the whole HTTP application: `root` (routes outside `/api/v1`, such as [`health_routes`]) and the routes
+/// of each module (`Modules::routes`), with every layer and the kernel's own endpoints.
 pub fn build(
     config: &HttpConfig,
-    root: OpenApiRouter,
-    modules: Vec<(&'static str, OpenApiRouter)>,
+    root: Routes,
+    modules: Vec<(&'static str, Routes)>,
     mut extras: Extras,
 ) -> Api {
+    // Bên trong dùng thẳng router của thư viện sinh OpenAPI; chữ ký chỉ nhắc `Routes` của kernel.
+    let root = root.into_router();
+    let modules: Vec<(&'static str, OpenApiRouter)> =
+        modules.into_iter().map(|(name, routes)| (name, routes.into_router())).collect();
     // `/llms.txt` và hai resource của kernel (bước 40 P2): dựng một lần từ khai báo của module.
     let mut resources = std::mem::take(&mut extras.resources);
     let openapi_slot: Arc<std::sync::OnceLock<String>> = Arc::default();
@@ -546,7 +553,7 @@ pub fn build(
         );
     }
     let client_address = Arc::new(client::ClientAddress::new(
-        config.client_ip_header.clone(),
+        config.client_ip_header.as_deref(),
         config.trusted_proxy_count,
         config.trusted_proxies.clone(),
     ));
@@ -620,13 +627,13 @@ pub fn build(
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             security_headers::add(security.clone(), request, next)
         }))
-        .layer(PropagateRequestIdLayer::new(REQUEST_ID_HEADER))
-        .layer(SetRequestIdLayer::new(REQUEST_ID_HEADER, request_id::MakeUuidV7))
+        .layer(PropagateRequestIdLayer::new(request_id::REQUEST_ID))
+        .layer(SetRequestIdLayer::new(request_id::REQUEST_ID, request_id::MakeUuidV7))
         .layer(middleware::from_fn(request_id::drop_untrusted));
 
     Api {
         router: AppRouter(router),
-        openapi,
+        openapi: OpenApiDocument(openapi),
         schema_conflicts,
         detached,
         graphql: graphql_state,

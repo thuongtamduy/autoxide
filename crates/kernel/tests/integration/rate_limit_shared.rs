@@ -67,7 +67,9 @@ fn server(database: &Database, store: &str) -> axum::Router {
     let extras = http::Extras::default()
         .authenticator(Some(Arc::new(Keys)))
         .tenancy(DatabaseRegistry::single(database.clone()));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
+    http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras)
+        .router
+        .into_axum()
 }
 
 /// Một request có xác thực (lớp xác thực của `/mcp` đếm như REST); `true` khi không bị 429.

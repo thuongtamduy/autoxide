@@ -263,37 +263,11 @@ pub(crate) async fn shop_with(test: &TestDatabase, settings: &[(&str, &str)]) ->
         .build()
         .await
         .unwrap();
-    let write = app.database().begin_write().await.unwrap();
-    OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-        .await
-        .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        chain,
-        root,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        tree.a,
-        chain,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        tree.b,
-        chain,
-        8,
-    )
-    .await
-    .unwrap();
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, chain, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, chain, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, chain, 8).await.unwrap();
     write.commit().await.unwrap();
     Shop {
         app,
@@ -318,17 +292,9 @@ impl Shop {
     async fn emit<E: Event>(&self, outbox: &Arc<Mutex<Option<Outbox>>>, event: &E) {
         let outbox = outbox.lock().unwrap().clone().unwrap();
         let tenant = self.default_tenant();
-        let transaction = self.database().begin_write().await.unwrap();
-        outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
-                &tenant,
-                Actor::system(),
-                None,
-                event,
-            )
-            .await
-            .unwrap();
+        let transaction =
+            autoxide_testkit::all_tenants(self.database()).begin_write().await.unwrap();
+        outbox.record(&transaction, &tenant, Actor::system(), None, event).await.unwrap();
         transaction.commit().await.unwrap();
     }
 
@@ -375,56 +341,27 @@ impl Shop {
     pub(crate) async fn run_job(&self, kind: &'static str) {
         let queue = autoxide_kernel::job::JobQueue::new("customers");
         let options = autoxide_kernel::job::EnqueueOptions::default;
-        let write = self.database().write();
+        let write = autoxide_testkit::all_tenants(self.database()).begin_write().await.unwrap();
         match kind {
             crate::jobs::EXPIRE_POINTS => {
-                queue
-                    .enqueue_database(
-                        &autoxide_kernel::db::executor_for_tests(write),
-                        &ExpirePointsNow {},
-                        options(),
-                    )
-                    .await
+                queue.enqueue_database(&write, &ExpirePointsNow {}, options()).await
             }
             crate::jobs::RELEASE_EXPIRED_HOLDS => {
-                queue
-                    .enqueue_database(
-                        &autoxide_kernel::db::executor_for_tests(write),
-                        &ReleaseHoldsNow {},
-                        options(),
-                    )
-                    .await
+                queue.enqueue_database(&write, &ReleaseHoldsNow {}, options()).await
             }
             crate::jobs::BIRTHDAY_VOUCHERS => {
-                queue
-                    .enqueue_database(
-                        &autoxide_kernel::db::executor_for_tests(write),
-                        &BirthdayNow {},
-                        options(),
-                    )
-                    .await
+                queue.enqueue_database(&write, &BirthdayNow {}, options()).await
             }
             crate::jobs::EVALUATE_TIERS => {
-                queue
-                    .enqueue_database(
-                        &autoxide_kernel::db::executor_for_tests(write),
-                        &TiersNow {},
-                        options(),
-                    )
-                    .await
+                queue.enqueue_database(&write, &TiersNow {}, options()).await
             }
             crate::jobs::SEND_WISHLIST_ALERTS => {
-                queue
-                    .enqueue_database(
-                        &autoxide_kernel::db::executor_for_tests(write),
-                        &WishlistAlertsNow {},
-                        options(),
-                    )
-                    .await
+                queue.enqueue_database(&write, &WishlistAlertsNow {}, options()).await
             }
             other => panic!("no test job for `{other}`"),
         }
         .unwrap();
+        write.commit().await.unwrap();
         drain(self).await;
     }
 

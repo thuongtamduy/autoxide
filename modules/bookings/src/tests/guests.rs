@@ -90,14 +90,12 @@ impl Job for RemindNow {
 }
 
 async fn remind_now(app: &TestApp) {
+    let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     JobQueue::new("bookings")
-        .enqueue_database(
-            &autoxide_kernel::db::executor_for_tests(app.database().write()),
-            &RemindNow {},
-            EnqueueOptions::default(),
-        )
+        .enqueue_database(&write_tx, &RemindNow {}, EnqueueOptions::default())
         .await
         .unwrap();
+    write_tx.commit().await.unwrap();
     drain(app).await;
 }
 

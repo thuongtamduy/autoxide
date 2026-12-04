@@ -4,5 +4,6 @@
   return the kernel's `Error`. A raw SeaORM connection is no longer an `autoxide_kernel::db::Executor`:
   kernel functions that join a transaction (`Outbox::record`, `Principal::require_at`, `OrgTree`, job
   enqueueing…) take a handle of `db` (`tenant.db().begin_write()`, `tenant.db().read()`…), and
-  `Executor` is sealed. Tests that mix hand-written SQL with such a function wrap the raw connection
-  with `autoxide_kernel::db::executor_for_tests` (test kit only).
+  `Executor` is sealed. Tests that mix hand-written SQL with such a function use the test kit's handle
+  across every tenant (`autoxide_testkit::all_tenants(&database).begin_write()`), whose `sql(…)` runs the
+  hand-written statements on the same transaction.

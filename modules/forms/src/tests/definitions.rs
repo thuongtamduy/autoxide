@@ -246,29 +246,10 @@ async fn form_theo_nut_va_nhanh() {
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
         let org = || OrgId::from_uuid(Uuid::now_v7());
         let (a, b) = (org(), org());
-        let write = database.begin_write().await.unwrap();
-        let root =
-            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-                .await
-                .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            a,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            b,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
         write.commit().await.unwrap();
         let shop_b = Principal::with_grants(
             Uuid::now_v7(),

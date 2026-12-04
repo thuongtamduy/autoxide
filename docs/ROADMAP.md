@@ -141,18 +141,22 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         - [ ] Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
-      - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
+      - [x] utoipa ở lớp HTTP / MCP (04/12/2026, cd0591fa; `http::OpenApiDocument`, trait `http::Schema`): `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
             kiểu tài liệu OpenAPI của kernel
-      - [ ] Kiểu của `http` / `axum`: `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
+      - [x] Kiểu của `http` / `axum` (04/12/2026, cd0591fa; `http::Headers`, header là `&str`): `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
             `body_limit.rs`, `deprecation.rs`, `request_id.rs`, `ops/telemetry.rs`; testkit `provider.rs` (`HeaderMap`,
             `Method`, `HeaderName`) — cần `http::Headers` / `Method` của kernel dùng ở chữ ký
-      - [ ] SeaORM còn lại: `tenancy/scope.rs` (`TenantScoped`), `security/access/decision.rs` (`scope_condition`),
-            `job/claim.rs`; testkit `lib.rs` (`connect`, `backend`), `bench_seed.rs`, `ownership.rs`, `schema.rs`
-      - [ ] `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
+      - [ ] Theo sau lớp HTTP: `cargo test -p autoxide-host` chạy riêng không biên dịch (test dùng `AppRouter::into_axum`
+            cần feature `unstable` của kernel — thêm dev-dep); `crates/testkit/src/app.rs` 1027 dòng chưa tách
+      - [x] SeaORM còn lại (04/12/2026, fd423227): `TenantScoped` thành `pub(crate)`, `job::Claim` / testkit nhận
+            `Database` của kernel; baseline bớt 7 dòng
+        - [ ] Còn: `security/access/decision.rs` (`scope_condition`, vùng bước 54); `TenantScoped` còn dùng nội bộ ở
+              shares, settings, sandbox/copy, search — gỡ khi các bảng đó chuyển sang `Record`
+      - [x] (04/12/2026, fd423227; luật `time-legacy` gỡ hẳn) `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
             còn dùng; `xtask/time-legacy-baseline.txt`)
-      - [ ] Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
+      - [x] (04/12/2026, 30cdc0e0; ~342 chỗ / 96 file) Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
             chuyển sang handle của `db` rồi gỡ hàm đó
 - [ ] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026): `matchit` 0.9 (cùng `axum`), `mrml` 7,
       `rust_xlsxwriter` 0.105, `p256` 0.14 (chờ `webauthn_rp`), `metrics` 0.25 + `metrics-exporter-prometheus` 0.19,
@@ -343,6 +347,14 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       đích: độ lệch cố định trong quy tắc pháp lý (`compliance` rules `vn`), `customers` / `notifications` (DECISIONS)
 - [ ] Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
       exports,migration_runs,admin/*}, search/database): chuyển các bảng control-plane sang `Record` (cùng đợt G1)
+  - [x] 7/12 chỗ (04/12/2026, 41d2aa4f, kiểm độc lập): user_flags, pins, request_log, sandbox_messages, migration_runs,
+        saved_views, phía sandbox của kernel_tenants; `fetch_page*` thành `pub(crate)`
+  - [ ] Còn: `admin/list.rs`, `admin/placement_list.rs` (chuyển cả sổ khách `kernel_tenants` / `kernel_placements`, 14
+        file), `domains.rs` (854 dòng, tách trước), `search/database.rs` (cần lối lọc chỉ mục trigram và
+        `OrgTree::subtree_condition` cho `Record`), `exports.rs`, `ops/shares.rs`
+  - [ ] `request_log::prune` mở handle cho từng khách mỗi giờ (số đo `kernel_all_tenant_queries` tăng theo số khách);
+        test `trace_context::module_chua_co_cot_traceparent_van_chay` đỏ khi chạy chung bộ lọc với
+        placements / tenancy_jobs / upgrade (chạy riêng xanh; nghi trạng thái tracing toàn cục)
 
 ### G11 — Ứng dụng tham chiếu
 

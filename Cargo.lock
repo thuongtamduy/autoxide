@@ -765,8 +765,6 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
- "utoipa",
- "utoipa-axum",
 ]
 
 [[package]]
@@ -1208,8 +1206,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower",
- "utoipa",
- "utoipa-axum",
  "uuid",
 ]
 

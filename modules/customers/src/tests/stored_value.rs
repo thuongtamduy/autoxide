@@ -85,7 +85,7 @@ async fn stored_value_disabled_by_default() {
 async fn gift_card_has_no_cash_out_path() {
     TestDatabase::run(async |test| {
         let shop = shop_with(test, &[ON]).await;
-        let paths: Vec<String> = shop.openapi().paths.paths.keys().cloned().collect();
+        let paths: Vec<String> = shop.openapi().paths().map(str::to_owned).collect();
         let stored: Vec<&String> = paths
             .iter()
             .filter(|path| path.contains("gift-card") || path.contains("store-credit"))

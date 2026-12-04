@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
-use axum::http::{Extensions, HeaderMap, HeaderName, header};
+use axum::http::{Extensions, HeaderMap, header};
 use uuid::Uuid;
 
 use super::{
@@ -32,7 +32,7 @@ use crate::access::{Authenticator, Principal};
 use crate::error::Error;
 
 /// Header that selects the tenant: `Autoxide-Tenant: <slug | id>`.
-pub const TENANT_HEADER: HeaderName = HeaderName::from_static("autoxide-tenant");
+pub const TENANT_HEADER: &str = "autoxide-tenant";
 
 /// Permission for platform staff to enter another tenant with the header (declared in the `kernel` module).
 pub(crate) const OPERATE: &str = "kernel.tenants.operate";
@@ -76,11 +76,10 @@ impl TenantHint {
     }
 
     /// A hint from the request's `Host` and `Autoxide-Tenant` headers.
-    pub fn from_headers(headers: &HeaderMap) -> Self {
-        let text = |name: &HeaderName| {
-            headers.get(name).and_then(|value| value.to_str().ok()).map(str::to_owned)
-        };
-        TenantHint::new(text(&header::HOST), text(&TENANT_HEADER))
+    fn from_headers(headers: &HeaderMap) -> Self {
+        let text =
+            |name: &str| headers.get(name).and_then(|value| value.to_str().ok()).map(str::to_owned);
+        TenantHint::new(text(header::HOST.as_str()), text(TENANT_HEADER))
     }
 
     /// The request's hint: the domain a trusted proxy forwards (`X-Forwarded-Host`, layer
@@ -89,7 +88,7 @@ impl TenantHint {
         let client = extensions.get::<crate::http::ClientIp>().and_then(|ip| ip.0);
         let hint = match extensions.get::<crate::http::ForwardedHost>() {
             Some(forwarded) => {
-                let tenant = headers.get(&TENANT_HEADER).and_then(|value| value.to_str().ok());
+                let tenant = headers.get(TENANT_HEADER).and_then(|value| value.to_str().ok());
                 TenantHint::new(Some(forwarded.0.clone()), tenant.map(str::to_owned))
             }
             None => TenantHint::from_headers(headers),

@@ -208,7 +208,7 @@ impl<S: Send + Sync> FromRequestParts<S> for IfMatch {
 /// the "weak" comparison of RFC 9110 (ignores the `W/` prefix), accepting a list of several values and `*`.
 /// The `ETag` of a compressed body (`"…-gzip"`, `"…-br"`) matches its uncompressed version too: both are the same
 /// content. A match means the client already has exactly this version: return 304.
-pub fn if_none_match(headers: &axum::http::HeaderMap, etag: &str) -> bool {
+pub(crate) fn if_none_match(headers: &axum::http::HeaderMap, etag: &str) -> bool {
     // Đường nóng (lớp 304 chạy trên mọi GET): đọc thẳng header map, không chép sang `Headers`.
     matches_any(
         headers.get_all(header::IF_NONE_MATCH).iter().filter_map(|value| value.to_str().ok()),

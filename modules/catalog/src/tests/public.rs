@@ -421,10 +421,12 @@ async fn gia_tam_thoi_het_han_storefront_ve_gia_cu() {
         let left = std::time::Duration::try_from(ends - Timestamp::now()).unwrap_or_default();
         tokio::time::sleep(left + std::time::Duration::from_millis(500)).await;
         let queue = autoxide_kernel::job::JobQueue::new("catalog");
+        let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         queue
-            .enqueue_database(&autoxide_kernel::db::executor_for_tests(app.database().write()), &Tick, Default::default())
+            .enqueue_database(&write_tx, &Tick, Default::default())
             .await
             .unwrap();
+        write_tx.commit().await.unwrap();
         drain(&app).await;
         let (_, listed, _) = public(&app, &uri, None).await;
         assert_eq!(listed["data"][0]["price_from"], vnd(200_000), "{listed}");

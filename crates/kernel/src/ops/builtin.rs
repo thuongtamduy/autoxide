@@ -218,6 +218,16 @@ impl Module for KernelModule {
         )
         .migrations(migrations)
         .relocation(crate::tenancy::relocate::kernel_relocation())
+        // Bảng của kernel đã chuyển sang lớp `db`: kiểm với schema thật lúc khởi động như record của module.
+        .records([
+            crate::db::RecordInfo::of::<crate::ops::user_flags::FlagRow>(),
+            crate::db::RecordInfo::of::<crate::ops::pins::PinRow>(),
+            crate::db::RecordInfo::of::<crate::ops::views::ViewRow>(),
+            crate::db::RecordInfo::of::<crate::ops::request_log::LogRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::sandbox::entity::SandboxRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::sandbox::mailbox::MessageRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::migration_runs::RunRow>(),
+        ])
         .control_plane_tables(
             // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.
             [

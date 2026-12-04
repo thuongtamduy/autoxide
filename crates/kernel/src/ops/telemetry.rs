@@ -20,7 +20,7 @@ pub(crate) use stored::{
 
 /// The caller's trace context, read from the request's header (`traceparent`). When trace export is off or the
 /// request does not carry that header, the result is an empty context.
-pub fn remote_context(headers: &HeaderMap) -> Context {
+pub(crate) fn remote_context(headers: &HeaderMap) -> Context {
     opentelemetry::global::get_text_map_propagator(|propagator| {
         propagator.extract(&HeaderCarrier(headers))
     })
@@ -49,7 +49,7 @@ pub fn propagate(request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
 }
 
 /// Writes the current span's trace context into `headers` (see [`propagate`]).
-pub fn inject(headers: &mut HeaderMap) {
+pub(crate) fn inject(headers: &mut HeaderMap) {
     let context = tracing::Span::current().context();
     opentelemetry::global::get_text_map_propagator(|propagator| {
         propagator.inject_context(&context, &mut HeaderWriter(headers));

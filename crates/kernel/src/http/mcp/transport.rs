@@ -130,7 +130,7 @@ pub(super) async fn handle(server: McpServer, request: Request) -> Response {
         principal,
         language: Language::negotiate(accept_language),
         request_id: crate::ops::request_log::header_text(
-            parts.headers.get(&super::super::request_id::REQUEST_ID_HEADER),
+            parts.headers.get(super::super::request_id::REQUEST_ID_HEADER),
             128,
         ),
         modern,

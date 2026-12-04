@@ -258,14 +258,12 @@ impl Job for Deadlines {
 }
 
 async fn enqueue_deadlines(app: &TestApp) {
+    let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     JobQueue::new("compliance")
-        .enqueue_database(
-            &autoxide_kernel::db::executor_for_tests(app.database().write()),
-            &Deadlines,
-            EnqueueOptions::default(),
-        )
+        .enqueue_database(&write_tx, &Deadlines, EnqueueOptions::default())
         .await
         .unwrap();
+    write_tx.commit().await.unwrap();
 }
 
 #[tokio::test]

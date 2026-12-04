@@ -9,7 +9,6 @@
 //!   database fails does not break the business operation.
 //! - People in the sandbox read it with `GET /api/v1/kernel/sandbox/messages` (`kernel.sandboxes.read`).
 use crate::time::Timestamp;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -17,46 +16,32 @@ use uuid::Uuid;
 
 use super::SANDBOXES_READ;
 use crate::access::Principal;
+use crate::db::{Queries as _, TenantKey};
 use crate::error::Error;
 use crate::migration::prelude::*;
 use crate::migration::{Index, Plan, Table};
-use crate::pagination::{Page, PageRequest, fetch_page};
-use crate::tenancy::{ScopeExt, TenantContext, TenantScoped};
+use crate::pagination::{Page, PageRequest};
+use crate::tenancy::TenantContext;
 
 const TABLE: &str = "kernel_sandbox_messages";
 /// Maximum length of text written to the mailbox (subject, recipient): truncated instead of erroring.
 const SHORT_MAX: usize = 320;
 
-pub(crate) mod entity {
-    //! The `kernel_sandbox_messages` table.
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_sandbox_messages")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub channel: String,
-        pub provider: String,
-        pub reason: String,
-        pub recipient: Option<String>,
-        pub subject: Option<String>,
-        /// JSON: details of the call (amount, content...).
-        pub body: String,
-        pub created_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-impl TenantScoped for entity::Entity {
-    fn tenant_column() -> Self::Column {
-        entity::Column::TenantId
-    }
+/// A row of the table `kernel_sandbox_messages`.
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_sandbox_messages", scope = tenant)]
+pub(crate) struct MessageRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub channel: String,
+    pub provider: String,
+    pub reason: String,
+    pub recipient: Option<String>,
+    pub subject: Option<String>,
+    /// JSON: details of the call (amount, content...).
+    pub body: String,
+    pub created_at: Timestamp,
 }
 
 /// Channel of a held-back item.
@@ -159,19 +144,20 @@ fn short(text: Option<String>) -> Option<String> {
 /// Writes a held-back item into the fake mailbox of sandbox `tenant`. Call it outside a transaction.
 pub async fn hold_back(tenant: &TenantContext, message: HeldMessage) -> Result<(), Error> {
     let id = Uuid::now_v7();
-    entity::ActiveModel {
-        id: Set(id),
-        tenant_id: Set(tenant.id().as_uuid()),
-        channel: Set(message.channel.as_str().to_owned()),
-        provider: Set(message.provider.chars().take(64).collect()),
-        reason: Set(message.reason.as_str().to_owned()),
-        recipient: Set(short(message.recipient)),
-        subject: Set(short(message.subject)),
-        body: Set(message.body.to_string()),
-        created_at: Set(Timestamp::now()),
-    }
-    .insert(tenant.database().write())
-    .await?;
+    let row = MessageRow {
+        id,
+        tenant_id: TenantKey::new(tenant.id()),
+        channel: message.channel.as_str().to_owned(),
+        provider: message.provider.chars().take(64).collect(),
+        reason: message.reason.as_str().to_owned(),
+        recipient: short(message.recipient),
+        subject: short(message.subject),
+        body: message.body.to_string(),
+        created_at: Timestamp::now(),
+    };
+    let write = tenant.db().begin_write().await?;
+    write.insert(row).exec().await?;
+    write.commit().await?;
     tracing::info!(
         message_id = %id,
         channel = message.channel.as_str(),
@@ -209,7 +195,7 @@ pub struct SandboxMessage {
     pub created_at: Timestamp,
 }
 
-fn describe(row: entity::Model) -> SandboxMessage {
+fn describe(row: MessageRow) -> SandboxMessage {
     SandboxMessage {
         id: row.id,
         channel: row.channel,
@@ -241,12 +227,12 @@ pub(crate) async fn list(
     if !tenant.is_sandbox() {
         return Err(sandbox_only());
     }
-    let mut select = entity::Entity::find().scoped(tenant);
+    let read = tenant.db().read();
+    let mut find = read.find::<MessageRow>();
     if let Some(channel) = channel {
-        select = select.filter(entity::Column::Channel.eq(channel));
+        find = find.filter(MessageRow::CHANNEL.eq(channel.to_owned()));
     }
-    let page = fetch_page(select, entity::Column::Id, |row| row.id, page, tenant.database().read())
-        .await?;
+    let page = find.page(MessageRow::ID, page).await?;
     Ok(page.map(describe))
 }
 

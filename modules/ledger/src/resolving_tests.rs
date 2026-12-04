@@ -63,14 +63,16 @@ impl autoxide_kernel::job::Job for FinishResolvingNow {
 }
 
 async fn run_finish_job(app: &autoxide_testkit::TestApp) {
+    let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     autoxide_kernel::job::JobQueue::new("ledger")
         .enqueue_database(
-            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            &write_tx,
             &FinishResolvingNow {},
             autoxide_kernel::job::EnqueueOptions::default(),
         )
         .await
         .unwrap();
+    write_tx.commit().await.unwrap();
     drain(app).await;
 }
 

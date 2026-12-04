@@ -31,7 +31,9 @@ use super::API_PREFIX;
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Deprecation {
-    pub method: Method,
+    // Method của thư viện HTTP: chỉ trong kernel; module chọn method bằng `get` / `post` / `put` / `patch` /
+    // `delete`.
+    pub(crate) method: Method,
     /// Path within the module, as when declaring the route (`/`, `/{id}`).
     pub path: &'static str,
     /// Date the deprecation started, `YYYY-MM-DD` (UTC).
@@ -40,16 +42,13 @@ pub struct Deprecation {
     pub sunset: Option<&'static str>,
     /// The replacement endpoint, if any (a path or URL). For a tool: the short name of the replacement tool.
     pub successor: Option<&'static str>,
-    /// Short name of the deprecated MCP tool (declared with [`Deprecation::tool`]); when set, `method`
+    /// Short name of the deprecated MCP tool (declared with [`Deprecation::tool`]); when set, the method
     /// and `path` are unused.
     pub tool: Option<&'static str>,
 }
 
 impl Deprecation {
-    /// `method path` deprecated since date `since`. Old path: use [`get`](Self::get), [`post`](Self::post),
-    /// [`put`](Self::put), [`patch`](Self::patch) or [`delete`](Self::delete), which do not name the `http`
-    /// crate's `Method`.
-    pub fn new(method: Method, path: &'static str, since: &'static str) -> Self {
+    fn new(method: Method, path: &'static str, since: &'static str) -> Self {
         Deprecation { method, path, since, sunset: None, successor: None, tool: None }
     }
 
