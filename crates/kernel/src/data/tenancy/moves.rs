@@ -505,21 +505,23 @@ impl JobHandler for MoveTenantRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: MoveTenant =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        let moved = match self.0.run(payload.move_id, &format!("job-{}", job.id)).await {
-            Ok(moved) => moved,
-            Err(error) => {
-                // Lượt thử cuối của job: đánh dấu bỏ cuộc, để người theo dõi (task MCP, REST) thấy lượt dời đã
-                // dừng hẳn thay vì `working` mãi. Lượt dời vẫn nằm ở trạng thái hiện tại, chạy lại thì tiếp tục.
-                // Bên khác đang giữ lease (CLI, job khác) là lượt dời vẫn chạy: không phải bỏ cuộc.
-                if job.attempt >= crate::job::DEFAULT_MAX_ATTEMPTS
-                    && error.code() != "tenant_move_running"
-                {
-                    self.0.give_up(payload.move_id).await;
-                }
-                return Err(error);
-            }
-        };
+        let moved = self.0.run(payload.move_id, &runner(job)).await?;
         tracing::info!(move_id = %moved.id, state = %moved.state, "tenant move job finished");
         Ok(())
     }
+
+    /// The job ran out of retries (its last attempt failed, or the worker stopped during it): marks the move as given
+    /// up, so whoever follows it (MCP task, REST) sees it has stopped instead of `working` forever. The move stays in
+    /// its current state; running it again continues. A move whose lease another party holds (CLI, another job) is
+    /// still running: not given up.
+    async fn gave_up(&self, job: &JobContext, _error: &str) {
+        if let Ok(payload) = serde_json::from_value::<MoveTenant>(job.payload.clone()) {
+            self.0.give_up(payload.move_id, &runner(job)).await;
+        }
+    }
+}
+
+/// Who runs the move for job `job` (the move's lease holder).
+fn runner(job: &JobContext) -> String {
+    format!("job-{}", job.id)
 }

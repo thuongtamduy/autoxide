@@ -20,6 +20,7 @@
 pub mod backlog;
 pub(crate) mod backlog_api;
 mod claim;
+mod execute;
 mod migration;
 pub(crate) mod queue;
 pub mod runs;
@@ -143,10 +144,23 @@ impl JobContext {
     }
 }
 
-/// The runner of one job kind. Returning an error makes the job run again later (backoff).
+/// The runner of one job kind. Returning an error makes the job run again later (backoff); an error with code
+/// `tenant_moving` (the tenant the job works on is being moved to another placement) puts the job back for later
+/// without counting the run.
 #[async_trait::async_trait]
 pub trait JobHandler: Send + Sync {
     async fn run(&self, job: &JobContext) -> Result<(), Error>;
+
+    /// Called when a job of this kind fails for good and goes to the dead-letter queue: its last attempt
+    /// returned an error, timed out or panicked, or the worker stopped during it (found by the hourly cleanup).
+    /// The place to mark the work the job stands for as failed, so nobody waits for it forever. `error` is what
+    /// the queue recorded. It runs at most once, and not at all if the process stops right before it: keep a
+    /// slower way to end work left behind (e.g. a cleanup schedule). The job has already failed, so this cannot
+    /// fail: log errors. It has a minute. A job re-run from the dead-letter
+    /// queue (`autoxide jobs retry`) runs [`run`](Self::run) again. Does nothing by default.
+    async fn gave_up(&self, job: &JobContext, error: &str) {
+        let _ = (job, error);
+    }
 }
 
 /// The runner for job kind `kind` (`<module>.<action>`).

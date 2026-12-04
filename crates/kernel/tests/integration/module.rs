@@ -144,7 +144,7 @@ impl Module for LateReader {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let later = context.later::<dyn UserDirectory>();
         // Trong `start` chưa điền: đọc lúc phục vụ.
-        assert!(later.get().is_none());
+        assert!(later.get().unwrap().is_none());
         *self.0.lock().unwrap() = Some(later);
         Ok(())
     }
@@ -159,13 +159,13 @@ async fn later_lay_trait_cua_module_dang_ky_sau() {
             Modules::new(vec![Box::new(LateReader(held.clone())), Box::new(Users)]).unwrap();
         modules.start(&db).unwrap();
         let later = held.lock().unwrap().clone().unwrap();
-        assert_eq!(later.get().unwrap().display_name(3), "user-3");
+        assert_eq!(later.get().unwrap().unwrap().display_name(3), "user-3");
 
         // Không module nào công bố: tay cầm trả `None`, khởi động vẫn được.
         let alone = Arc::new(Mutex::new(None));
         let mut modules = Modules::new(vec![Box::new(LateReader(alone.clone()))]).unwrap();
         modules.start(&db).unwrap();
-        assert!(alone.lock().unwrap().clone().unwrap().get().is_none());
+        assert!(alone.lock().unwrap().clone().unwrap().get().unwrap().is_none());
     })
     .await
     .unwrap();

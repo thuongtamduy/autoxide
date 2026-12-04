@@ -1109,3 +1109,23 @@
     column claimed_by uuid NULL
     column claimed_until timestamp with time zone NULL
     UNIQUE index (auto) (module, tenant_id)
+
+## k0009_tenant_export_unfinished
+~ table kernel_tenant_exports
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column status character varying(16) NOT NULL
+    column reason character varying(32) NOT NULL
+    column requested_by uuid NULL
+    column tables text NOT NULL
+    column size bigint NULL
+    column error text NULL
+    column link_hash character varying(64) NULL
+    column link_expires_at timestamp with time zone NULL
+    column expires_at timestamp with time zone NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_tenant_exports_unfinished_unique (tenant_id)
+    index kernel_tenant_exports_expiry_idx (status, expires_at)
+    index kernel_tenant_exports_tenant_idx (tenant_id, id)

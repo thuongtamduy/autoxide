@@ -581,7 +581,7 @@ impl ChainProbe {
             Uuid,
             (autoxide_kernel::tenancy::PlacementId, TenantStatus),
         > = std::collections::HashMap::new();
-        if self.anchors.get().is_some() {
+        if self.anchors.get()?.is_some() {
             // tenant-scope: liệt kê khách có chuỗi trên database này để tra sổ khách trước khi kiểm.
             let chained: Vec<(TenantKey,)> = self
                 .control
@@ -609,7 +609,7 @@ impl ChainProbe {
         let tenants: Vec<(TenantKey,)> =
             snapshot.find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
         let mut checked = Checked::default();
-        let anchor = self.anchors.get();
+        let anchor = self.anchors.get()?;
         for (tenant,) in tenants {
             let keys = keys_of(&self.keys.on(database), tenant).await?;
             match verify(&snapshot, tenant, &keys).await? {
@@ -788,7 +788,7 @@ pub(crate) struct VerifyAnchors {
 #[autoxide_kernel::async_trait]
 impl autoxide_kernel::task::TaskRun for VerifyAnchors {
     async fn run(&self, _: &autoxide_kernel::task::TaskArgs) -> Result<String, Error> {
-        let Some(anchor) = self.probe.anchors.get() else {
+        let Some(anchor) = self.probe.anchors.get()? else {
             return Ok(
                 "No checkpoint store is configured (AUTOXIDE_AUDIT_ANCHOR_DIR or a connector \
                        module); nothing to compare."

@@ -178,7 +178,7 @@ fn update(request: &ClaimRequest<'_>, candidates: SelectStatement) -> UpdateStat
 }
 
 /// The columns a claim returns; `traceparent` only when table `table` has it.
-fn returned_columns(table: &str) -> Vec<Alias> {
+pub(super) fn returned_columns(table: &str) -> Vec<Alias> {
     let mut columns =
         ["tenant_id", "id", "kind", "payload", "attempts", "max_attempts"].map(Alias::new).to_vec();
     if crate::telemetry::carries_trace(table) {
@@ -187,7 +187,7 @@ fn returned_columns(table: &str) -> Vec<Alias> {
     columns
 }
 
-async fn run(
+pub(super) async fn run(
     connection: &DatabaseConnection,
     statement: UpdateStatement,
 ) -> Result<Vec<ClaimedJob>, Error> {
