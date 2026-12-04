@@ -608,7 +608,8 @@ impl Worker {
         Ok(())
     }
 
-    /// Deletes jobs finished more than [`KEEP_COMPLETED`](super::execute::KEEP_COMPLETED) ago, once an hour, on every database.
+    /// Deletes jobs finished more than [`KEEP_COMPLETED`](super::execute::KEEP_COMPLETED) ago and old limiter rows
+    /// ([`purge_all`](crate::throttle::purge_all)), once an hour, on every database.
     async fn cleanup(&self, databases: &[Placement]) -> Result<(), Error> {
         {
             let mut last = self.last_cleanup.lock().map_err(|_| Error::internal("cleanup lock"))?;
@@ -629,6 +630,13 @@ impl Worker {
             }
             for log in &self.sync {
                 log.purge(database).await?;
+            }
+            // Mọi bảng `<module>_throttle` (mọi module, kể cả module tắt): module không phải tự nhớ dọn. Lỗi chỉ ghi
+            // log: bộ đếm cũ còn lại không chặn việc dọn job.
+            match crate::throttle::purge_all(database).await {
+                Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old limiter rows purged"),
+                Ok(_) => {}
+                Err(error) => tracing::warn!(error = %error, "purging limiter tables failed"),
             }
         }
         Ok(())

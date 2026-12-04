@@ -12,7 +12,7 @@
 //!   (`AUTOXIDE_SECRET_KEY`) for the tenant: emails, IPs or phone numbers are not stored verbatim, and a copy of the
 //!   table without the server key cannot be reversed by trying every IPv4 address or phone number. A context built by
 //!   hand (tests, tools — not from the database registry) falls back to plain SHA-256.
-//! - Windows are at most one day ([`MAX_WINDOW`]): the kernel's hourly job `kernel.purge_throttles` deletes, in
+//! - Windows are at most one day ([`MAX_WINDOW`]): the job worker's hourly clean-up deletes, in
 //!   every `<module>_throttle` table of every database, the rows whose window started more than 25 hours ago and
 //!   that are not blocked — no module has to remember to purge. A module may still call [`Throttle::purge`] in its
 //!   own clean-up to keep rows for a shorter time.
@@ -49,9 +49,6 @@ pub const MAX_WINDOW: Duration = Duration::from_secs(24 * 3600);
 
 /// Rows are kept this long after their window started (when not blocked): longer than [`MAX_WINDOW`].
 const KEEP_AFTER_WINDOW: Duration = Duration::from_secs(25 * 3600);
-
-/// Name of the kernel's job (and schedule) that purges every limiter table.
-pub(crate) const PURGE_THROTTLES: &str = "kernel.purge_throttles";
 
 /// Purpose of the key that keys stored limiter keys (derived from the root key, per tenant).
 const KEY_PURPOSE: &str = "autoxide/throttle/v1";
@@ -383,39 +380,23 @@ async fn stored_key(tenant: &TenantContext, key: &str) -> Result<String, Error> 
     Ok(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
 }
 
-/// The schedule of [`PurgeThrottles`]: every hour, on every database.
-pub(crate) fn purge_schedule() -> crate::job::Schedule {
-    crate::job::Schedule::new(PURGE_THROTTLES, PURGE_THROTTLES, Duration::from_secs(3600))
-}
-
 /// Purges every limiter table (`<module>_throttle`, found in the database's catalog — every module that uses
-/// [`Throttle`], enabled or turned off) of the database the job sweeps: rows whose window started more than 25 hours
-/// ago and that are not blocked.
-pub(crate) struct PurgeThrottles;
-
-#[async_trait::async_trait]
-impl crate::job::JobHandler for PurgeThrottles {
-    async fn run(&self, job: &crate::job::JobContext) -> Result<(), Error> {
-        let before =
-            now() - SignedDuration::try_from(KEEP_AFTER_WINDOW).map_err(Error::internal)?;
-        let mut deleted = 0;
-        for table in throttle_tables(&job.database).await? {
-            let throttle = Throttle {
-                table,
-                limit: 1,
-                window: SignedDuration::ZERO,
-                lock: SignedDuration::ZERO,
-            };
-            deleted += throttle.purge(&job.database, before).await?;
-        }
-        tracing::info!(deleted, "old limiter rows purged");
-        Ok(())
+/// [`Throttle`], enabled or turned off) of `database`: rows whose window started more than 25 hours ago and that are
+/// not blocked. The job worker calls it in its hourly clean-up of every database. Returns the number of rows deleted.
+pub(crate) async fn purge_all(database: &Database) -> Result<u64, Error> {
+    let before = now() - SignedDuration::try_from(KEEP_AFTER_WINDOW).map_err(Error::internal)?;
+    let mut deleted = 0;
+    for table in throttle_tables(database).await? {
+        let throttle =
+            Throttle { table, limit: 1, window: SignedDuration::ZERO, lock: SignedDuration::ZERO };
+        deleted += throttle.purge(database, before).await?;
     }
+    Ok(deleted)
 }
 
 /// The limiter tables of `database`: names ending in `_throttle`, made only of lowercase letters, digits and `_`
 /// (module names). Reads only the catalog (`information_schema` / `sqlite_master`).
-pub(crate) async fn throttle_tables(database: &Database) -> Result<Vec<String>, Error> {
+async fn throttle_tables(database: &Database) -> Result<Vec<String>, Error> {
     use sea_orm::DbBackend;
     let read = database.read();
     let mut query = Query::select();

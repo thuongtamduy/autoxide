@@ -146,8 +146,11 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         .unwrap(),
         &catalog,
     );
-    let fanout =
-        Fanout { jobs: JobQueue::new("webhooks"), owners, outbox: Outbox::standalone("webhooks", crate::events::all()) };
+    let fanout = Fanout {
+        jobs: JobQueue::new("webhooks"),
+        owners,
+        outbox: Outbox::standalone("webhooks", crate::events::all()),
+    };
     let client = Sender::client(std::time::Duration::from_secs(5), allow_http).unwrap();
     let settings = Arc::new(autoxide_testkit::FakeTenantSettings::default());
     let sender =

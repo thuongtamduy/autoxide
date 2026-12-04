@@ -354,11 +354,6 @@ impl KernelModule {
             );
         }
         jobs.extend(self.sandboxes.jobs());
-        // Dọn mọi bảng `<module>_throttle` (mọi module, kể cả module tắt): module không phải tự nhớ.
-        jobs.push(crate::job::JobRegistration::new(
-            crate::throttle::PURGE_THROTTLES,
-            Arc::new(crate::throttle::PurgeThrottles),
-        ));
         (jobs, exports_at)
     }
 
@@ -449,7 +444,6 @@ impl KernelModule {
             schedules.push(crate::tenancy::dormant_seeds::schedule());
         }
         schedules.extend(self.sandboxes.schedules(multi));
-        schedules.push(crate::throttle::purge_schedule());
         schedules
     }
 }
