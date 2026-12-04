@@ -552,7 +552,8 @@ mod tests {
             target: "content.entry:7".into(),
             case_kind: "other".into(),
         });
-        let kernel = autoxide_kernel::unstable::moderation::Restriction::new(id, "content.entry:7", "other");
+        let kernel =
+            autoxide_kernel::unstable::moderation::Restriction::new(id, "content.entry:7", "other");
         assert_eq!(serde_json::to_value(&notice).unwrap(), serde_json::to_value(&kernel).unwrap());
 
         // Website: `page_kind` vắng thì không có khoá, có thì có.

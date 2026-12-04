@@ -73,17 +73,20 @@ pub const DOMAINS_MANAGE: Permission = Permission::new(
     "Add the tenant's own domains, verify them with a DNS record and remove them.",
 );
 
-pub(crate) const DOMAIN_ADDED: EventInfo = EventInfo::of::<DomainAdded>("A domain was added to the tenant and waits for its DNS record.",
-);
-pub(crate) const DOMAIN_VERIFIED: EventInfo = EventInfo::of::<DomainVerified>("A domain of the tenant was verified; requests to it now reach the tenant.",
+pub(crate) const DOMAIN_ADDED: EventInfo =
+    EventInfo::of::<DomainAdded>("A domain was added to the tenant and waits for its DNS record.");
+pub(crate) const DOMAIN_VERIFIED: EventInfo = EventInfo::of::<DomainVerified>(
+    "A domain of the tenant was verified; requests to it now reach the tenant.",
 );
 pub(crate) const DOMAIN_REVOKED: EventInfo =
     EventInfo::of::<DomainRevoked>("A domain was removed from the tenant.");
-pub(crate) const DOMAIN_FAILED: EventInfo = EventInfo::of::<DomainFailed>("A domain of the tenant became `failed`: not verified within 7 days, or its DNS record was \
+pub(crate) const DOMAIN_FAILED: EventInfo = EventInfo::of::<DomainFailed>(
+    "A domain of the tenant became `failed`: not verified within 7 days, or its DNS record was \
      missing at 3 daily checks in a row; requests to it no longer reach the tenant.",
 );
 
-pub(crate) const DOMAIN_UPDATED: EventInfo = EventInfo::of::<DomainUpdated>("A domain of the tenant was attached to another node of the tenant's organization tree, or \
+pub(crate) const DOMAIN_UPDATED: EventInfo = EventInfo::of::<DomainUpdated>(
+    "A domain of the tenant was attached to another node of the tenant's organization tree, or \
      detached from it.",
 );
 

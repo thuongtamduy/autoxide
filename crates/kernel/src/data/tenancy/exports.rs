@@ -58,9 +58,11 @@ pub const EXPORT_RETENTION_DAYS: Setting = Setting::new(
 
 /// Event written into the exported tenant ITSELF (the tenant's audit shows who exported and through which
 /// path, including a platform staff member's support access grant).
-pub(crate) const TENANT_EXPORT_REQUESTED: EventInfo = EventInfo::of::<ExportRequested<'static>>("An export of all the data of the tenant was requested (`export_id`, `reason`).",
+pub(crate) const TENANT_EXPORT_REQUESTED: EventInfo = EventInfo::of::<ExportRequested<'static>>(
+    "An export of all the data of the tenant was requested (`export_id`, `reason`).",
 );
-pub(crate) const TENANT_EXPORT_ACCESSED: EventInfo = EventInfo::of::<ExportAccessed>("A data export of the tenant was downloaded or got a download link (`export_id`, `via`: \
+pub(crate) const TENANT_EXPORT_ACCESSED: EventInfo = EventInfo::of::<ExportAccessed>(
+    "A data export of the tenant was downloaded or got a download link (`export_id`, `via`: \
      `download`, `link_created` or `link`).",
 );
 
@@ -75,7 +77,8 @@ impl Event for ExportRequested<'_> {
     const NAME: &'static str = "kernel.tenant_export_requested";
 }
 
-pub(crate) const TENANT_EXPORT_CANCELLED: EventInfo = EventInfo::of::<ExportCancelled>("A data export of the tenant was cancelled before it was ready (`export_id`).",
+pub(crate) const TENANT_EXPORT_CANCELLED: EventInfo = EventInfo::of::<ExportCancelled>(
+    "A data export of the tenant was cancelled before it was ready (`export_id`).",
 );
 
 /// Payload of `kernel.tenant_export_cancelled`.

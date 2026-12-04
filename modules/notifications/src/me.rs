@@ -158,7 +158,8 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
-        let event = events::PreferencesUpdated { user_id: principal.user_id(), changes: changes.len() };
+        let event =
+            events::PreferencesUpdated { user_id: principal.user_id(), changes: changes.len() };
         self.outbox
             .record(
                 &transaction,

@@ -125,9 +125,10 @@ impl EventInfo {
     }
 
     /// The event whose payload is the type `E`: named `E::NAME`, with the JSON Schema of `E` as its payload contract
-    /// (`docs/events.json`; `cargo xtask api-diff` compares it between releases). [`Outbox::record`] refuses to record
-    /// this event with a payload of another type, so the declared shape and the recorded one cannot drift apart. A
-    /// snapshot of a changed record is usually [`Change<T>`]. Events of official modules must be declared this way.
+    /// (`docs/events.json`; `cargo xtask api-diff` compares it between releases). The module's outbox (from
+    /// `StartContext`) refuses to record this event with a payload of another type, so the declared shape and the
+    /// recorded one cannot drift apart. A snapshot of a changed record is usually [`Change<T>`]. Events of official
+    /// modules must be declared this way.
     ///
     /// ```
     /// use autoxide_kernel::event::{Change, Event, EventInfo};
@@ -153,7 +154,8 @@ impl EventInfo {
     /// assert!(NOTE_CREATED.payload_schema().is_some());
     /// ```
     pub const fn of<E: Event + crate::http::Schema>(description: &'static str) -> Self {
-        let payload = PayloadType { schema: payload_schema::<E>, type_name: std::any::type_name::<E> };
+        let payload =
+            PayloadType { schema: payload_schema::<E>, type_name: std::any::type_name::<E> };
         EventInfo { payload: Some(payload), ..Self::new(E::NAME, description) }
     }
 
@@ -732,7 +734,8 @@ mod tests {
         const NAME: &'static str = "notes.note_created";
     }
 
-    const NOTE_CREATED: EventInfo = EventInfo::of::<NoteCreated>("A note was created.").about_unit();
+    const NOTE_CREATED: EventInfo =
+        EventInfo::of::<NoteCreated>("A note was created.").about_unit();
 
     #[test]
     fn event_khai_kieu_payload_co_schema() {
@@ -745,7 +748,8 @@ mod tests {
         assert_eq!(change["properties"]["after"]["properties"]["org_id"]["format"], "uuid");
         assert_eq!(EventInfo::new("notes.x", "X.").payload_schema(), None);
         // Cùng JSON như ảnh chụp viết tay `{"after": {...}}` trước đây.
-        let created = NoteCreated(Change::created(NoteSnapshot { title: "Hi".into(), org_id: None }));
+        let created =
+            NoteCreated(Change::created(NoteSnapshot { title: "Hi".into(), org_id: None }));
         assert_eq!(
             serde_json::to_value(&created).unwrap(),
             serde_json::json!({"after": {"title": "Hi", "org_id": null}})

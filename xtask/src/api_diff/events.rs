@@ -114,12 +114,9 @@ fn payload(at: &str, old_event: &Value, new_event: &Value, report: &mut Report) 
     let mut compare =
         Comparison { old_doc: &old, new_doc: &new, report: &mut incoming, visited: HashSet::new() };
     compare.schema(&format!("{at} payload $"), &old, &new, Direction::Request, 0);
-    found.findings.extend(
-        incoming
-            .findings
-            .into_iter()
-            .filter(|finding| finding.level == Level::Breaking && finding.rule == "request.property_required"),
-    );
+    found.findings.extend(incoming.findings.into_iter().filter(|finding| {
+        finding.level == Level::Breaking && finding.rule == "request.property_required"
+    }));
     for finding in found.findings {
         let rule = match (finding.level, finding.rule) {
             (Level::Breaking, "response.property_removed") => "event.payload_property_removed",
@@ -235,7 +232,8 @@ mod tests {
 
     #[test]
     fn payload_cua_event_thu_nghiem_chi_canh_bao() {
-        let mut old = with_payload("notes.a", note(json!({"title": {"type": "string"}}), json!([])));
+        let mut old =
+            with_payload("notes.a", note(json!({"title": {"type": "string"}}), json!([])));
         old["stability"] = json!("experimental");
         let new = with_payload("notes.a", note(json!({}), json!([])));
         let report = diff_events(&catalog(vec![old]), &catalog(vec![new]));

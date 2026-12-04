@@ -202,8 +202,7 @@ impl WebhookService {
         };
         transaction.insert(row.clone()).exec().await?;
         let endpoint = Endpoint::from_row(row)?;
-        let event =
-            events::EndpointCreated(Change::created(snapshot(&endpoint)));
+        let event = events::EndpointCreated(Change::created(snapshot(&endpoint)));
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(endpoint.id), &event)
             .await?;
@@ -394,8 +393,7 @@ impl WebhookService {
             return Err(endpoint_not_found(id));
         }
         let before = Endpoint::from_row(row)?;
-        let event =
-            events::EndpointDeleted(Change::deleted(snapshot(&before)));
+        let event = events::EndpointDeleted(Change::deleted(snapshot(&before)));
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(id), &event)
             .await?;

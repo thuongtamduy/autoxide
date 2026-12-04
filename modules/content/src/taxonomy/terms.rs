@@ -20,7 +20,7 @@ use crate::entity::entry_term::EntryTermRow;
 use crate::entity::term::TermRow;
 use crate::entity::term_translation::TermTranslationRow;
 
-use crate::events::{self, EntryLinks, EntryLinksChange, TermName, TermSnapshot};
+use crate::events::{self, AuthorLinks, EntryLinksChange, TermLinks, TermName, TermSnapshot};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::publishing::Published;
 use crate::service::{ContentService, check_length, invalid, now};
@@ -534,19 +534,21 @@ impl ContentService {
         let LinkChange { field, before, after } = link;
         let path =
             crate::publishing::paths::paths(transaction, &[entry.id]).await?.remove(&entry.id);
-        let links = |ids: Vec<Uuid>| {
-            let (term_ids, author_ids) = match field {
-                LinkField::Terms => (Some(ids), None),
-                LinkField::Authors => (None, Some(ids)),
-            };
-            EntryLinks { org_id: entry.org_id, term_ids, author_ids }
-        };
-        let change = EntryLinksChange {
-            before: links(before),
-            after: links(after),
-            published: path
-                .as_deref()
-                .map(|path| crate::publishing::published_payload(entry, Some(path), &[])),
+        let published = path
+            .as_deref()
+            .map(|path| crate::publishing::published_payload(entry, Some(path), &[]));
+        let org_id = entry.org_id;
+        let event = match field {
+            LinkField::Terms => events::EntryUpdated::Terms(Box::new(EntryLinksChange {
+                before: TermLinks { org_id, term_ids: before },
+                after: TermLinks { org_id, term_ids: after },
+                published,
+            })),
+            LinkField::Authors => events::EntryUpdated::Authors(Box::new(EntryLinksChange {
+                before: AuthorLinks { org_id, author_ids: before },
+                after: AuthorLinks { org_id, author_ids: after },
+                published,
+            })),
         };
         self.outbox
             .record(
@@ -554,7 +556,7 @@ impl ContentService {
                 tenant,
                 Actor::from(principal),
                 events::entry_subject(entry.id),
-                &events::EntryUpdated::Links(Box::new(change)),
+                &event,
             )
             .await?;
         Ok(())

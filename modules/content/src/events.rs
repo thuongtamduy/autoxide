@@ -182,26 +182,32 @@ pub(crate) struct EntryChange {
     pub published: Option<PublishedChange>,
 }
 
-/// The categories and tags, or the authors, of an entry.
+// Hai kiểu riêng (trường bắt buộc khác nhau) để các nhánh `oneOf` của `EntryUpdated` không khớp chồng nhau.
+/// The categories and tags of an entry.
 #[derive(Debug, Serialize, Schema)]
-pub(crate) struct EntryLinks {
+pub(crate) struct TermLinks {
     /// The organization unit that owns the entry; `null`: the whole tenant.
     pub org_id: Option<Uuid>,
-    /// The categories and tags, in order (when they changed).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub term_ids: Option<Vec<Uuid>>,
-    /// The authors, in order (when they changed).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub author_ids: Option<Vec<Uuid>>,
+    /// The categories and tags, in order.
+    pub term_ids: Vec<Uuid>,
+}
+
+/// The authors of an entry.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct AuthorLinks {
+    /// The organization unit that owns the entry; `null`: the whole tenant.
+    pub org_id: Option<Uuid>,
+    /// The authors, in order.
+    pub author_ids: Vec<Uuid>,
 }
 
 /// The categories and tags, or the authors, of an entry changed.
 #[derive(Debug, Serialize, Schema)]
-pub(crate) struct EntryLinksChange {
+pub(crate) struct EntryLinksChange<L> {
     /// The links before.
-    pub before: EntryLinks,
+    pub before: L,
     /// The links after.
-    pub after: EntryLinks,
+    pub after: L,
     /// Present when the entry is published: what a website must refresh.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub published: Option<PublishedChange>,
@@ -213,8 +219,10 @@ pub(crate) struct EntryLinksChange {
 pub(crate) enum EntryUpdated {
     /// The draft changed.
     Draft(Box<Change<EntrySnapshot>>),
-    /// Its categories and tags, or its authors, changed.
-    Links(Box<EntryLinksChange>),
+    /// Its categories and tags changed.
+    Terms(Box<EntryLinksChange<TermLinks>>),
+    /// Its authors changed.
+    Authors(Box<EntryLinksChange<AuthorLinks>>),
 }
 
 /// An AI translation request, as events tell it.
@@ -427,15 +435,31 @@ pub(crate) struct BannerSnapshot {
     pub ends_at: Option<Timestamp>,
 }
 
-/// A banner's status, when it was archived because the promotion it links to ended.
+/// A banner's status before it was archived.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct BannerStatus {
     /// The organization unit that owns it.
     pub org_id: Uuid,
     pub status: String,
-    /// Only in `after`: `link_target_ended`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<&'static str>,
+}
+
+/// A banner's status after it was archived, and why.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BannerArchivedStatus {
+    /// The organization unit that owns it.
+    pub org_id: Uuid,
+    /// `archived`.
+    pub status: String,
+    /// `link_target_ended`.
+    pub reason: &'static str,
+}
+
+// Kiểu riêng, `before` / `after` / `reason` bắt buộc: không khớp chồng nhánh `Banner` trong `oneOf`.
+/// A banner was archived because the promotion it links to ended.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BannerArchived {
+    pub before: BannerStatus,
+    pub after: BannerArchivedStatus,
 }
 
 /// The new order of the banners of a placement.
@@ -463,7 +487,7 @@ pub(crate) enum BannerChanged {
     /// A banner was created, changed or deleted.
     Banner(Change<BannerSnapshot>),
     /// A banner was archived because the promotion it links to ended.
-    Archived(Change<BannerStatus>),
+    Archived(BannerArchived),
     /// The banners of a placement were reordered.
     Reordered(BannersReordered),
 }
@@ -708,9 +732,9 @@ mod tests {
         );
 
         // Đổi danh mục / thẻ của bài: hình dạng riêng của `content.entry_updated`.
-        let links = EntryUpdated::Links(Box::new(EntryLinksChange {
-            before: EntryLinks { org_id: None, term_ids: Some(vec![]), author_ids: None },
-            after: EntryLinks { org_id: None, term_ids: Some(vec![child]), author_ids: None },
+        let links = EntryUpdated::Terms(Box::new(EntryLinksChange {
+            before: TermLinks { org_id: None, term_ids: vec![] },
+            after: TermLinks { org_id: None, term_ids: vec![child] },
             published: None,
         }));
         assert_eq!(
@@ -755,14 +779,14 @@ mod tests {
             json!({"after": {"org_id": unit, "tokens": {"color.primary": "#000"}}})
         );
 
-        let archived = BannerChanged::Archived(Change::updated(
-            BannerStatus { org_id: unit, status: "active".into(), reason: None },
-            BannerStatus {
+        let archived = BannerChanged::Archived(BannerArchived {
+            before: BannerStatus { org_id: unit, status: "active".into() },
+            after: BannerArchivedStatus {
                 org_id: unit,
                 status: "archived".into(),
-                reason: Some("link_target_ended"),
+                reason: "link_target_ended",
             },
-        ));
+        });
         assert_eq!(
             serde_json::to_value(&archived).unwrap(),
             json!({

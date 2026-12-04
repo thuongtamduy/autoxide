@@ -26,7 +26,9 @@ use uuid::Uuid;
 use crate::api::{OrgDirectory, Unit, UnitStatus};
 use crate::config::OrganizationsConfig;
 use crate::entity::{Unit as UnitRecord, UnitType};
-use crate::events::{self, UnitPlacement, UnitSnapshot, UnitStatusAfter, UnitStatusBefore, UnitTypeSnapshot};
+use crate::events::{
+    self, UnitPlacement, UnitSnapshot, UnitStatusAfter, UnitStatusBefore, UnitTypeSnapshot,
+};
 use crate::permissions::{TYPES_MANAGE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 
 /// Loại của nút gốc; dành riêng, không tạo hay xoá được.
@@ -589,13 +591,7 @@ impl OrgService {
             },
         };
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                events::unit_subject(id),
-                &change,
-            )
+            .record(&transaction, tenant, Actor::from(principal), events::unit_subject(id), &change)
             .await?;
         transaction.commit().await?;
         tracing::info!(unit_id = %id, status = target.as_str(), "organization unit status changed");
@@ -694,8 +690,7 @@ impl OrgService {
         }
         let after =
             update.returning().await?.into_iter().next().ok_or_else(|| type_not_found(code))?;
-        let change =
-            Change::updated(type_snapshot(&before), type_snapshot(&after));
+        let change = Change::updated(type_snapshot(&before), type_snapshot(&after));
         self.outbox
             .record(
                 &transaction,

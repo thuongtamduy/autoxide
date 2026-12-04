@@ -71,7 +71,8 @@ pub fn mask_text(_text: &str) -> String {
 }
 
 /// Event: someone read sensitive personal data unmasked.
-pub(crate) const SENSITIVE_DATA_READ: EventInfo = EventInfo::of::<SensitiveDataRead<'static>>("Someone read sensitive personal data (which records, which fields).",
+pub(crate) const SENSITIVE_DATA_READ: EventInfo = EventInfo::of::<SensitiveDataRead<'static>>(
+    "Someone read sensitive personal data (which records, which fields).",
 );
 
 /// Payload of `kernel.sensitive_data_read`: which records of which module, and which fields (names only).

@@ -260,7 +260,6 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     found
 }
 
-/// Tham số thứ `position` (từ 0) của mọi lời gọi `needle…)` trong `text`.
 /// `text` với mọi `<tiền tố>…>(` (vd `EventInfo::of::<Kiểu<'static>>(`) thay bằng `<tiền tố bỏ ::<>(`, giữ số dòng
 /// (xuống dòng trong phần kiểu dồn lên trước).
 fn without_turbofish(text: &str, prefix: &str) -> String {
@@ -297,6 +296,7 @@ fn without_turbofish(text: &str, prefix: &str) -> String {
     out
 }
 
+/// Tham số thứ `position` (từ 0) của mọi lời gọi `needle…)` trong `text`.
 fn call_arguments(text: &str, needle: &str, position: usize) -> Vec<(usize, FieldMessage)> {
     let source = without_tests_and_comments(text);
     let mut found = Vec::new();

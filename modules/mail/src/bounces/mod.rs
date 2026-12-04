@@ -77,12 +77,14 @@ pub(crate) const BOUNCES_MANAGE: Permission = Permission::new(
 .with_risk(Risk::SensitiveData);
 
 /// Event: một địa chỉ vừa bị chặn. Chỉ mang ID dòng (địa chỉ tra qua API có permission).
-pub(crate) const ADDRESS_SUPPRESSED: EventInfo = EventInfo::of::<Suppressed>("A mail address bounced too many times and is now suppressed for this tenant; `bounce_id` is \
+pub(crate) const ADDRESS_SUPPRESSED: EventInfo = EventInfo::of::<Suppressed>(
+    "A mail address bounced too many times and is now suppressed for this tenant; `bounce_id` is \
      the record (`GET /api/v1/mail/bounces/{id}`).",
 );
 
 /// Event: quản trị gỡ chặn một địa chỉ.
-pub(crate) const SUPPRESSION_RELEASED: EventInfo = EventInfo::of::<Released>("A suppressed mail address was taken off the suppression list; `bounce_id` is the record.",
+pub(crate) const SUPPRESSION_RELEASED: EventInfo = EventInfo::of::<Released>(
+    "A suppressed mail address was taken off the suppression list; `bounce_id` is the record.",
 );
 
 /// Payload of `mail.address_suppressed`.

@@ -404,13 +404,7 @@ impl OrgService {
                 after: MembersDelta { id, added: inserted, removed: 0 },
             };
             self.outbox
-                .record(
-                    &transaction,
-                    tenant,
-                    Actor::from(principal),
-                    subject(id),
-                    &change,
-                )
+                .record(&transaction, tenant, Actor::from(principal), subject(id), &change)
                 .await?;
         }
         transaction.commit().await?;
@@ -440,13 +434,7 @@ impl OrgService {
                 after: MembersDelta { id, added: 0, removed },
             };
             self.outbox
-                .record(
-                    &transaction,
-                    tenant,
-                    Actor::from(principal),
-                    subject(id),
-                    &change,
-                )
+                .record(&transaction, tenant, Actor::from(principal), subject(id), &change)
                 .await?;
         }
         transaction.commit().await?;

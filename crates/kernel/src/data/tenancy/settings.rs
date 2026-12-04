@@ -122,7 +122,8 @@ fn business_model(raw: &str) -> Result<(), FieldError> {
 }
 
 /// Event: a tenant setting was just set or removed. Carries only the name, never the value.
-pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>("A setting of the tenant was set or removed; carries only its name.",
+pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>(
+    "A setting of the tenant was set or removed; carries only its name.",
 );
 
 /// Maximum length of one value.

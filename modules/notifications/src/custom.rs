@@ -470,13 +470,7 @@ impl NotificationsService {
             draft: true,
         };
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                reference(&kind),
-                &payload,
-            )
+            .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         let saved = transaction
             .find::<TemplateDraft>()
@@ -569,13 +563,7 @@ impl NotificationsService {
             version: version.version,
         });
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                reference(&kind),
-                &payload,
-            )
+            .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         transaction.commit().await?;
         Ok(version)
@@ -608,13 +596,7 @@ impl NotificationsService {
             version,
         });
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                reference(&kind),
-                &payload,
-            )
+            .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         transaction.commit().await?;
         Ok(found)
@@ -645,13 +627,7 @@ impl NotificationsService {
             locale: locale.to_owned(),
         });
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                reference(&kind),
-                &payload,
-            )
+            .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         transaction.commit().await?;
         Ok(())

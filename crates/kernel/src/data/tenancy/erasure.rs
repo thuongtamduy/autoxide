@@ -42,7 +42,8 @@ pub const TENANTS_DELETE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
-pub(crate) const TENANT_DELETED: EventInfo = EventInfo::of::<TenantDeleted<'static>>("A tenant and its data were deleted for good (`tenant_id`, `slug`, `reason`, `rows`, `files`, \
+pub(crate) const TENANT_DELETED: EventInfo = EventInfo::of::<TenantDeleted<'static>>(
+    "A tenant and its data were deleted for good (`tenant_id`, `slug`, `reason`, `rows`, `files`, \
      `retained_tables`).",
 );
 

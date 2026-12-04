@@ -97,14 +97,18 @@ pub const SANDBOXES_LIMIT: Limit = Limit::count(
     "Sandboxes (test copies) a tenant can keep at the same time; 1 when the plan does not say.",
 );
 
-pub(crate) const SANDBOX_CREATED: EventInfo = EventInfo::of::<service::SandboxCreatedEvent>("A sandbox of the tenant is ready (`sandbox_id`, `expires_at`, `role_id`).",
+pub(crate) const SANDBOX_CREATED: EventInfo = EventInfo::of::<service::SandboxCreatedEvent>(
+    "A sandbox of the tenant is ready (`sandbox_id`, `expires_at`, `role_id`).",
 );
-pub(crate) const SANDBOX_EXTENDED: EventInfo = EventInfo::of::<service::SandboxExtended>("A sandbox of the tenant got a new expiry date (`sandbox_id`, `expires_at`).",
+pub(crate) const SANDBOX_EXTENDED: EventInfo = EventInfo::of::<service::SandboxExtended>(
+    "A sandbox of the tenant got a new expiry date (`sandbox_id`, `expires_at`).",
 );
-pub(crate) const SANDBOX_DELETED: EventInfo = EventInfo::of::<service::SandboxDeleted>("A sandbox of the tenant was deleted, by hand or because it expired (`sandbox_id`).",
+pub(crate) const SANDBOX_DELETED: EventInfo = EventInfo::of::<service::SandboxDeleted>(
+    "A sandbox of the tenant was deleted, by hand or because it expired (`sandbox_id`).",
 );
 
-pub(crate) const SANDBOX_PROMOTED: EventInfo = EventInfo::of::<promote::SandboxPromoted>("Records tried in a sandbox were promoted to the tenant as drafts (`sandbox_id` and how many \
+pub(crate) const SANDBOX_PROMOTED: EventInfo = EventInfo::of::<promote::SandboxPromoted>(
+    "Records tried in a sandbox were promoted to the tenant as drafts (`sandbox_id` and how many \
      were `created_draft`, `updated_draft`, `unchanged`, `conflict`).",
 );
 

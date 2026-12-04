@@ -10,33 +10,34 @@ use uuid::Uuid;
 
 pub(crate) const UNIT_CREATED: EventInfo =
     EventInfo::of::<UnitCreated>("An organization unit was created.").about_unit();
-pub(crate) const UNIT_UPDATED: EventInfo = EventInfo::of::<UnitUpdated>("An organization unit was renamed or its code changed.",
+pub(crate) const UNIT_UPDATED: EventInfo =
+    EventInfo::of::<UnitUpdated>("An organization unit was renamed or its code changed.")
+        .about_unit();
+pub(crate) const UNIT_MOVED: EventInfo = EventInfo::of::<UnitMoved>(
+    "An organization unit, with everything below it, moved under another parent.",
 )
 .about_unit();
-pub(crate) const UNIT_MOVED: EventInfo = EventInfo::of::<UnitMoved>("An organization unit, with everything below it, moved under another parent.",
+pub(crate) const UNIT_STATUS_CHANGED: EventInfo = EventInfo::of::<UnitStatusChanged>(
+    "An organization unit was approved, suspended, archived or reactivated.",
 )
 .about_unit();
-pub(crate) const UNIT_STATUS_CHANGED: EventInfo = EventInfo::of::<UnitStatusChanged>("An organization unit was approved, suspended, archived or reactivated.",
-)
-.about_unit();
-pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>("A unit set or cleared a setting; units below that do not set it themselves follow.",
+pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>(
+    "A unit set or cleared a setting; units below that do not set it themselves follow.",
 )
 .about_unit();
 pub(crate) const PUBLIC_PROFILE_UPDATED: EventInfo = EventInfo::of::<PublicProfileUpdated>("The public profile of a unit changed (shown on websites: name, address, opening hours, pickup).",
 ).about_unit();
-pub(crate) const UNIT_TYPE_CHANGED: EventInfo = EventInfo::of::<UnitTypeChanged>("A unit type was created, renamed or deleted.",
-)
-.about_tenant();
+pub(crate) const UNIT_TYPE_CHANGED: EventInfo =
+    EventInfo::of::<UnitTypeChanged>("A unit type was created, renamed or deleted.").about_tenant();
 pub(crate) const GROUP_CREATED: EventInfo =
-    EventInfo::of::<GroupCreated>("A unit group for reports was created.")
+    EventInfo::of::<GroupCreated>("A unit group for reports was created.").about_tenant();
+pub(crate) const GROUP_UPDATED: EventInfo =
+    EventInfo::of::<GroupUpdated>("A unit group was renamed or its description changed.")
         .about_tenant();
-pub(crate) const GROUP_UPDATED: EventInfo = EventInfo::of::<GroupUpdated>("A unit group was renamed or its description changed.",
-)
-.about_tenant();
 pub(crate) const GROUP_DELETED: EventInfo =
-    EventInfo::of::<GroupDeleted>("A unit group was deleted (report facts stay).")
-        .about_tenant();
-pub(crate) const GROUP_MEMBERS_CHANGED: EventInfo = EventInfo::of::<GroupMembersChanged>("Units were added to or removed from a unit group (`added`, `removed`).",
+    EventInfo::of::<GroupDeleted>("A unit group was deleted (report facts stay).").about_tenant();
+pub(crate) const GROUP_MEMBERS_CHANGED: EventInfo = EventInfo::of::<GroupMembersChanged>(
+    "Units were added to or removed from a unit group (`added`, `removed`).",
 )
 .about_tenant();
 

@@ -13,7 +13,8 @@ const LOOSEN_DELAY_HOURS: i64 = 24;
 
 /// Event: a tenant set a threshold of a dual-control command (audit; raising one takes effect a day later at the
 /// earliest, so others can see it coming).
-pub(crate) const THRESHOLD_SET: EventInfo = EventInfo::of::<ThresholdSet>("A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, \
+pub(crate) const THRESHOLD_SET: EventInfo = EventInfo::of::<ThresholdSet>(
+    "A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, \
      `effective_from`).",
 );
 

@@ -122,7 +122,10 @@ mod tests {
             None,
             Some(EndpointChange::Secret(SecretReplaced { secret_replaced: true })),
         ));
-        assert_eq!(serde_json::to_value(&secret).unwrap(), json!({"after": {"secret_replaced": true}}));
+        assert_eq!(
+            serde_json::to_value(&secret).unwrap(),
+            json!({"after": {"secret_replaced": true}})
+        );
         let id = Uuid::now_v7();
         let redelivered = DeliveryRedelivered(Change::updated(
             DeliverySnapshot { delivery_id: id, status: "failed".into(), event_name: None },

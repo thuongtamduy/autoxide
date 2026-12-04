@@ -38,8 +38,8 @@ pub(crate) use http::{routes, tools};
 use entity::{Column, Entity};
 
 /// Event: a record was shared (or an existing share got a new expiry).
-pub(crate) const SHARE_GRANTED: EventInfo = EventInfo::of::<Granted>("A record was shared with a person, role, unit or API key.",
-);
+pub(crate) const SHARE_GRANTED: EventInfo =
+    EventInfo::of::<Granted>("A record was shared with a person, role, unit or API key.");
 /// Event: a share was revoked.
 pub(crate) const SHARE_REVOKED: EventInfo =
     EventInfo::of::<Revoked>("A share of a record was revoked.");

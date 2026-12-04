@@ -22,8 +22,8 @@ const CATALOG: &str = "docs/events.json";
 pub fn check(root: &Path) -> Result<Vec<Violation>, String> {
     let text = fs::read_to_string(root.join(CATALOG))
         .map_err(|error| format!("cannot read {CATALOG}: {error}"))?;
-    let catalog: Value = serde_json::from_str(&text)
-        .map_err(|error| format!("{CATALOG} is not JSON: {error}"))?;
+    let catalog: Value =
+        serde_json::from_str(&text).map_err(|error| format!("{CATALOG} is not JSON: {error}"))?;
     Ok(violations(&catalog))
 }
 

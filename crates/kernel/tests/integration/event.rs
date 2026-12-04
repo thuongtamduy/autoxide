@@ -571,9 +571,13 @@ async fn event_khai_kieu_payload_chi_ghi_dung_kieu() {
         let write_tx = tenant.db().begin_write().await.unwrap();
         let error = setup
             .outbox
-            .record(&write_tx, &tenant, Actor::system(), None, &NoteCreatedOtherShape {
-                heading: "x".into(),
-            })
+            .record(
+                &write_tx,
+                &tenant,
+                Actor::system(),
+                None,
+                &NoteCreatedOtherShape { heading: "x".into() },
+            )
             .await
             .unwrap_err();
         assert_eq!(error.code(), "internal_error");

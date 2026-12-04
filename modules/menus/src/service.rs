@@ -196,8 +196,7 @@ impl MenuService {
             if is_unique_violation(&error) { menu_exists(&key, &locale) } else { error }
         })?;
         let rows = insert_items(&transaction, saved.id, flat).await?;
-        let event =
-            events::MenuCreated(Change::created(snapshot(&saved, rows.len())));
+        let event = events::MenuCreated(Change::created(snapshot(&saved, rows.len())));
         self.outbox
             .record(&transaction, tenant, actor, events::menu_subject(saved.id), &event)
             .await?;
