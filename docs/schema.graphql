@@ -8609,7 +8609,7 @@ Two permissions one person should not hold together.
 type ConflictResponse {
 	first: String
 	"""
-	Why one person should not hold both.
+	Why one person should not hold both, in the language of `Accept-Language`.
 	"""
 	reason: String
 	second: String

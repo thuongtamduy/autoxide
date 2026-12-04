@@ -2858,7 +2858,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -3142,7 +3142,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -3344,7 +3344,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -4716,7 +4716,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -5207,7 +5207,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -5945,7 +5945,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -6187,7 +6187,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
