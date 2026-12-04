@@ -34,6 +34,32 @@ pub(crate) struct AuditEntry {
     pub chain_key_id: Option<Uuid>,
 }
 
+/// Các cột của `audit_entry` mà chuỗi băm dùng (mọi cột trừ `org_id`), cố định theo schema sau `m0008_keyed_chain`.
+/// Kiểm chuỗi và data upgrade `u0001_sign_chain_heads` đọc qua Record này: upgrade chạy (cả `down`) ở đúng schema đó,
+/// nên Record đầy đủ ([`AuditEntry`]) có cột thêm về sau sẽ hỏng. Không thêm cột vào đây.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_entry", scope = tenant)]
+pub(crate) struct ChainedEntry {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub module: String,
+    pub action: String,
+    pub actor_user_id: Option<Uuid>,
+    pub actor_api_key_id: Option<Uuid>,
+    pub actor_kind: Option<String>,
+    pub subject: Option<String>,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub details: Option<String>,
+    pub occurred_at: Timestamp,
+    pub recorded_at: Timestamp,
+    pub sequence: Option<i64>,
+    pub payload_hash: Option<String>,
+    pub chain_hash: Option<String>,
+    pub chain_key_id: Option<Uuid>,
+}
+
 /// Bảng `audit_chain`: mỗi khách một dòng (`name` = [`HEAD`](crate::chain::HEAD)) giữ số thứ tự và mã băm của dòng
 /// cuối trong chuỗi của khách. Khoá chính là (`tenant_id`, `name`).
 #[derive(Record, Clone, Debug, PartialEq, Eq)]

@@ -57,7 +57,11 @@ impl Module for AuditModule {
         .always_enabled()
         .migrations(migration::all)
         .upgrades(migration::upgrades)
-        .records([RecordInfo::of::<entity::AuditEntry>(), RecordInfo::of::<entity::ChainHead>()])
+        .records([
+            RecordInfo::of::<entity::AuditEntry>(),
+            RecordInfo::of::<entity::ChainedEntry>(),
+            RecordInfo::of::<entity::ChainHead>(),
+        ])
         // Tách / gộp khách (bước 38): ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (bước 71 G16; không có nơi lưu thì job không làm gì).
