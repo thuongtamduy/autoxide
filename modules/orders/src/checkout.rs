@@ -363,7 +363,7 @@ impl OrdersService {
         }
         // `return_url` sai hay không thuộc cửa hàng: từ chối ngay (4xx) — trước khi ghi lượt đặt, giữ chỗ và
         // tạo đơn, để người gọi sửa rồi gửi lại cùng khoá mà không để lại đơn kẹt không có lượt thu.
-        if method != Method::Cod
+        if method == Method::Gateway
             && let Some(url) = input.return_url.as_deref()
         {
             self.check_return_url(tenant, url).await?;
