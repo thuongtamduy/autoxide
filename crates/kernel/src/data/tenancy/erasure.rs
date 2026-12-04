@@ -20,7 +20,7 @@
 
 use crate::time::Timestamp;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-use sea_orm::{ActiveModelTrait, ConnectionTrait, EntityTrait, IntoActiveModel, Set};
+use sea_orm::{ConnectionTrait, EntityTrait};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use utoipa::ToSchema;
@@ -239,11 +239,24 @@ impl TenantAdmin {
                 .to_owned();
             transaction.execute(&delete).await?;
         }
-        let mut tombstone = row.into_active_model();
-        tombstone.status = Set(TenantStatus::Deleted.as_str().to_owned());
-        tombstone.read_only = Set(true);
-        tombstone.updated_at = Set(now());
-        tombstone.update(&transaction).await?;
+        // Bia mộ chỉ khi khách vẫn `suspended`: ai đó mở lại khách trong lúc xoá file / huỷ khoá thì không ghi đè thành
+        // `deleted` (khách mở lại phải thấy rõ dữ liệu đã mất qua lỗi này); khoá lại rồi gọi xoá lần nữa để làm nốt.
+        let tombstone = Query::update()
+            .table(Alias::new("kernel_tenants"))
+            .value(Alias::new("status"), TenantStatus::Deleted.as_str())
+            .value(Alias::new("read_only"), true)
+            .value(Alias::new("updated_at"), now())
+            .and_where(Expr::col(Alias::new("id")).eq(row.id))
+            .and_where(Expr::col(Alias::new("status")).eq(TenantStatus::Suspended.as_str()))
+            .to_owned();
+        if transaction.execute(&tombstone).await?.rows_affected() == 0 {
+            tracing::warn!(
+                tenant_id = %tenant_id,
+                "tenant left `suspended` while it was being erased; its data is deleted: suspend it and erase it \
+                 again to finish"
+            );
+            return Err(tenant_not_suspended());
+        }
         let event = TenantDeleted {
             tenant_id: tenant_id.as_uuid(),
             slug: &slug,
