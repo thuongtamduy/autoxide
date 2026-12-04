@@ -25,10 +25,6 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, header};
 use axum::response::{IntoResponse, Response};
-use sea_orm::entity::prelude::*;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -36,6 +32,8 @@ use utoipa_axum::routes;
 
 use super::{DatabaseRegistry, TenantContext, TenantId, errors};
 use crate::access::{Permission, Principal, Risk};
+use crate::db::{Queries as _, TenantKey};
+use uuid::Uuid;
 use crate::config::Setting;
 use crate::error::Error;
 use crate::event::{Actor, Event, EventInfo, Outbox};
@@ -118,40 +116,36 @@ pub const DATA_EXPORT: Permission = Permission::new(
 )
 .with_risk(Risk::SensitiveData);
 
-mod entity {
-    //! The `kernel_tenant_exports` table (control plane).
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_tenant_exports")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        /// `pending`, `running`, `ready`, `failed`, `expired`.
-        pub status: String,
-        /// `manual` or `subscription_canceled`.
-        pub reason: String,
-        pub requested_by: Option<Uuid>,
-        /// JSON `[{"table": …, "rows": …}]`.
-        pub tables: String,
-        pub size: Option<i64>,
-        pub error: Option<String>,
-        /// Hash of the token in the currently valid download link.
-        pub link_hash: Option<String>,
-        pub link_expires_at: Option<Timestamp>,
-        pub expires_at: Option<Timestamp>,
-        pub created_at: Timestamp,
-        pub updated_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
+/// A row of `kernel_tenant_exports` (control plane). The table carries `tenant_id`, so it is read and written
+/// through the handle of the row's tenant (`ControlPlane::tenant`), or of every tenant (`all_tenants`) where the
+/// tenant is not known yet (the job, the link token, the cleanup).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_tenant_exports", scope = tenant)]
+pub(crate) struct ExportRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    /// `pending`, `running`, `ready`, `failed`, `expired`, `cancelled`.
+    pub status: String,
+    /// `manual` or `subscription_canceled`.
+    pub reason: String,
+    pub requested_by: Option<Uuid>,
+    /// JSON `[{"table": …, "rows": …}]`.
+    pub tables: String,
+    pub size: Option<i64>,
+    pub error: Option<String>,
+    /// Hash of the token in the currently valid download link.
+    pub link_hash: Option<String>,
+    pub link_expires_at: Option<Timestamp>,
+    pub expires_at: Option<Timestamp>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
-use entity::{Column, Entity, Model};
+/// The states of an export that has not finished.
+fn unfinished_states() -> [String; 2] {
+    ["pending".to_owned(), "running".to_owned()]
+}
 
 /// An export of all the data of a tenant.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ToSchema)]
@@ -177,11 +171,11 @@ pub struct TenantExport {
     pub updated_at: Timestamp,
 }
 
-impl From<Model> for TenantExport {
-    fn from(row: Model) -> Self {
+impl From<ExportRow> for TenantExport {
+    fn from(row: ExportRow) -> Self {
         TenantExport {
             id: row.id,
-            tenant_id: row.tenant_id,
+            tenant_id: row.tenant_id.as_uuid(),
             status: row.status,
             reason: row.reason,
             requested_by: row.requested_by,
@@ -271,6 +265,11 @@ impl TenantExports {
         self.registry.control()
     }
 
+    /// The kernel's handle on the control database.
+    fn plane(&self) -> crate::db::ControlPlane {
+        super::admin::plane(self.control())
+    }
+
     /// Requests an export of tenant `tenant`'s data (`reason`: `manual`, `subscription_canceled`). If a run is
     /// already unfinished it returns that run and queues no more. `kernel.tenant_export_requested` is recorded
     /// exactly once per run: the run (control database) and the event (the tenant's database) are separate
@@ -293,18 +292,19 @@ impl TenantExports {
             if let Some(busy) = self.unfinished(tenant).await? {
                 return Ok(busy.into());
             }
-            let transaction = self.control().begin_write().await?;
-            match self.insert(&transaction, actor, tenant, reason).await {
-                Ok(row) => break (transaction, row),
-                Err(error) if tries < 3 && is_unique_violation(&error) => {
+            let transaction = self.plane().tenant(tenant).begin_write().await?;
+            let row = new_row(actor, tenant, reason);
+            match transaction.insert(row.clone()).exec().await {
+                Ok(_) => break (transaction, row),
+                Err(error) if tries < 3 && crate::db::is_unique_violation(&error) => {
                     transaction.rollback().await?;
                 }
-                Err(error) => return Err(error.into()),
+                Err(error) => return Err(error),
             }
         };
         self.jobs
             .enqueue_database(
-                &crate::db::Raw::of(&transaction),
+                &transaction,
                 &ExportTenant { export_id: row.id, requested_by: Some(actor.into()) },
                 EnqueueOptions { max_attempts: Some(EXPORT_ATTEMPTS), ..EnqueueOptions::default() },
             )
@@ -320,40 +320,14 @@ impl TenantExports {
 
     /// The unfinished (`pending` / `running`) export of tenant `tenant`, read on the write connection (a request just
     /// made may not be on the read replica yet).
-    async fn unfinished(&self, tenant: TenantId) -> Result<Option<Model>, Error> {
-        Ok(Entity::find()
-            .filter(Column::TenantId.eq(tenant.as_uuid()))
-            .filter(Column::Status.is_in(["pending", "running"]))
-            .one(self.control().write())
-            .await?)
-    }
-
-    /// Inserts a new `pending` export of tenant `tenant` in `transaction`.
-    async fn insert(
-        &self,
-        transaction: &sea_orm::DatabaseTransaction,
-        actor: Actor,
-        tenant: TenantId,
-        reason: &str,
-    ) -> Result<Model, sea_orm::DbErr> {
-        let at = now();
-        entity::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.as_uuid()),
-            status: Set("pending".to_owned()),
-            reason: Set(reason.to_owned()),
-            requested_by: Set(actor.user_id),
-            tables: Set("[]".to_owned()),
-            size: Set(None),
-            error: Set(None),
-            link_hash: Set(None),
-            link_expires_at: Set(None),
-            expires_at: Set(None),
-            created_at: Set(at),
-            updated_at: Set(at),
-        }
-        .insert(transaction)
-        .await
+    async fn unfinished(&self, tenant: TenantId) -> Result<Option<ExportRow>, Error> {
+        self.plane()
+            .tenant(tenant)
+            .read_latest()
+            .find::<ExportRow>()
+            .filter(ExportRow::STATUS.is_in(unfinished_states()))
+            .one()
+            .await
     }
 
     /// Records `kernel.tenant_export_requested` for export `row` exactly once (fixed event id, as
@@ -362,7 +336,7 @@ impl TenantExports {
         &self,
         tenant: TenantId,
         actor: Actor,
-        row: &Model,
+        row: &ExportRow,
     ) -> Result<(), Error> {
         let event = ExportRequested { export_id: row.id, reason: &row.reason };
         let id = event_id(<ExportRequested<'_> as Event>::NAME, row.id, row.created_at);
@@ -417,20 +391,22 @@ impl TenantExports {
         self.tenant_not_moving(tenant).await?;
         // Đổi trạng thái có điều kiện: job vừa xong (`ready`) giữa lúc đọc và lúc ghi thì không đè lên.
         // `expires_at`: sau một giờ (đủ để lượt đang chạy thấy bị huỷ và dừng), bước dọn xoá file còn sót.
-        let changed = Entity::update_many()
-            .col_expr(Column::Status, Expr::value("cancelled"))
-            .col_expr(Column::ExpiresAt, Expr::value(Some(now() + SignedDuration::from_hours(1))))
-            .col_expr(Column::UpdatedAt, Expr::value(now()))
-            .filter(Column::Id.eq(id))
-            .filter(Column::TenantId.eq(tenant.as_uuid()))
-            .filter(Column::Status.is_in(["pending", "running"]))
-            .exec(self.control().write())
+        let write = self.plane().tenant(tenant).begin_write().await?;
+        let changed = write
+            .update::<ExportRow>()
+            .set(ExportRow::STATUS, "cancelled".to_owned())
+            .set(ExportRow::EXPIRES_AT, Some(now() + SignedDuration::from_hours(1)))
+            .set(ExportRow::UPDATED_AT, now())
+            .filter(ExportRow::ID.eq(id))
+            .filter(ExportRow::STATUS.is_in(unfinished_states()))
+            .exec()
             .await?;
+        write.commit().await?;
         let row = self.find_on(tenant, id, true).await?;
-        if changed.rows_affected == 0 && row.status != "cancelled" {
+        if changed == 0 && row.status != "cancelled" {
             return Err(export_not_cancellable(&row.status));
         }
-        if changed.rows_affected > 0 {
+        if changed > 0 {
             tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export cancelled");
         }
         self.record_cancelled(tenant, actor, &row).await?;
@@ -447,7 +423,7 @@ impl TenantExports {
         &self,
         tenant: TenantId,
         actor: Actor,
-        row: &Model,
+        row: &ExportRow,
     ) -> Result<(), Error> {
         if row.updated_at < now() - SignedDuration::from_hours(24) {
             return Ok(());
@@ -486,28 +462,33 @@ impl TenantExports {
         Ok(self.find(tenant, id).await?.into())
     }
 
-    async fn find(&self, tenant: TenantId, id: Uuid) -> Result<Model, Error> {
+    async fn find(&self, tenant: TenantId, id: Uuid) -> Result<ExportRow, Error> {
         self.find_on(tenant, id, false).await
     }
 
     /// Like [`find`](Self::find), on the write connection when `fresh` (to read what was just written).
-    async fn find_on(&self, tenant: TenantId, id: Uuid, fresh: bool) -> Result<Model, Error> {
-        let select = Entity::find_by_id(id).filter(Column::TenantId.eq(tenant.as_uuid()));
+    async fn find_on(&self, tenant: TenantId, id: Uuid, fresh: bool) -> Result<ExportRow, Error> {
+        // `fresh`: đọc bản vừa commit (ngay sau khi ghi, bản sao chỉ đọc có thể chưa thấy).
+        let handle = self.plane();
+        let handle = handle.tenant(tenant);
         let row = if fresh {
-            select.one(self.control().write()).await?
+            handle.read_latest().find::<ExportRow>().filter(ExportRow::ID.eq(id)).one().await?
         } else {
-            select.one(self.control().read()).await?
+            handle.read().find::<ExportRow>().filter(ExportRow::ID.eq(id)).one().await?
         };
         row.ok_or_else(|| export_not_found(id))
     }
 
     /// The exports of tenant `tenant`, newest first (at most 50).
     pub async fn list(&self, tenant: TenantId) -> Result<Vec<TenantExport>, Error> {
-        let rows = Entity::find()
-            .filter(Column::TenantId.eq(tenant.as_uuid()))
-            .order_by_desc(Column::Id)
+        let rows = self
+            .plane()
+            .tenant(tenant)
+            .read()
+            .find::<ExportRow>()
+            .order_desc(ExportRow::ID)
             .limit(50)
-            .all(self.control().read())
+            .all()
             .await?;
         Ok(rows.into_iter().map(Into::into).collect())
     }
@@ -519,15 +500,13 @@ impl TenantExports {
         tenant: TenantId,
         page: &crate::pagination::PageRequest,
     ) -> Result<crate::pagination::Page<TenantExport>, Error> {
-        let select = Entity::find().filter(Column::TenantId.eq(tenant.as_uuid()));
-        let rows = crate::pagination::fetch_page(
-            select,
-            Column::Id,
-            |row| row.id,
-            page,
-            self.control().read(),
-        )
-        .await?;
+        let rows = self
+            .plane()
+            .tenant(tenant)
+            .read()
+            .find::<ExportRow>()
+            .page(ExportRow::ID, page)
+            .await?;
         Ok(rows.map(Into::into))
     }
 
@@ -541,16 +520,31 @@ impl TenantExports {
         Ok(TenantStorage::new(shared, tenant))
     }
 
+    /// Sets the fields of export `id` of tenant `tenant` that `change` names, and `updated_at`.
     async fn set(
         &self,
+        tenant: TenantId,
         id: Uuid,
-        edit: impl FnOnce(&mut entity::ActiveModel),
+        change: Change,
     ) -> Result<(), Error> {
-        let mut active = entity::ActiveModel { id: Set(id), ..Default::default() };
-        edit(&mut active);
-        active.updated_at = Set(now());
-        active.update(self.control().write()).await?;
-        Ok(())
+        let write = self.plane().tenant(tenant).begin_write().await?;
+        let mut update =
+            write.update::<ExportRow>().set(ExportRow::UPDATED_AT, now()).filter(ExportRow::ID.eq(id));
+        match change {
+            Change::Link { hash, expires_at } => {
+                update = update
+                    .set(ExportRow::LINK_HASH, Some(hash))
+                    .set(ExportRow::LINK_EXPIRES_AT, Some(expires_at));
+            }
+            Change::ForgetFile => update = update.set(ExportRow::EXPIRES_AT, None),
+            Change::Expire => {
+                update = update
+                    .set(ExportRow::STATUS, "expired".to_owned())
+                    .set(ExportRow::LINK_HASH, None);
+            }
+        }
+        update.exec().await?;
+        write.commit().await
     }
 
     /// A download link that needs no sign-in for export `id` (24 hours, replaces the old link); `actor` is
@@ -570,11 +564,7 @@ impl TenantExports {
         let raw = crate::secret::random_token(32)?;
         let expires_at = now() + SignedDuration::from_hours(LINK_HOURS);
         let hash = crate::secret::sha256(&raw);
-        self.set(id, |active| {
-            active.link_hash = Set(Some(hash));
-            active.link_expires_at = Set(Some(expires_at));
-        })
-        .await?;
+        self.set(tenant, id, Change::Link { hash, expires_at }).await?;
         self.record(tenant, actor, id, &ExportAccessed { export_id: id, via: "link_created" })
             .await?;
         Ok(TenantExportLink {
@@ -608,25 +598,34 @@ impl TenantExports {
         let missing = || export_link_invalid();
         let (id, raw) = token.split_once('.').ok_or_else(missing)?;
         let id = Uuid::parse_str(id).map_err(|_| missing())?;
-        let row = Entity::find_by_id(id).one(self.control().read()).await?.ok_or_else(missing)?;
+        // Chưa biết khách của link (mã nằm trong token): tra theo id trên mọi khách, rồi so khách với origin.
+        let row = self
+            .plane()
+            .all_tenants("export download link: the tenant is found from the export")
+            .read()
+            .find::<ExportRow>()
+            .filter(ExportRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(missing)?;
         let valid = row.link_hash.as_deref() == Some(crate::secret::sha256(raw).as_str())
             && row.link_expires_at.is_some_and(|until| until > now())
-            && origin.is_none_or(|owner| owner.as_uuid() == row.tenant_id);
+            && origin.is_none_or(|owner| owner.as_uuid() == row.tenant_id.as_uuid());
         if !valid {
             return Err(missing());
         }
         let response = self.stream(&row).await?;
         // Link không mang người dùng: bên tạo link đã ghi ở `link_created`.
         let event = ExportAccessed { export_id: row.id, via: "link" };
-        self.record(TenantId::from_uuid(row.tenant_id), Actor::system(), row.id, &event).await?;
+        self.record(TenantId::from_uuid(row.tenant_id.as_uuid()), Actor::system(), row.id, &event).await?;
         Ok(response)
     }
 
-    async fn stream(&self, row: &Model) -> Result<Response, Error> {
+    async fn stream(&self, row: &ExportRow) -> Result<Response, Error> {
         if row.status != "ready" {
             return Err(export_not_ready(&row.status));
         }
-        let tenant = self.registry.tenant(TenantId::from_uuid(row.tenant_id)).await?;
+        let tenant = self.registry.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
         let stored = self
             .store(&tenant)?
             .get(&key(row.id))
@@ -649,60 +648,93 @@ impl TenantExports {
     /// still unfinished [`STALE_AFTER`] after they were asked for: their job ended without marking them (the worker
     /// stopped right before `gave_up` ran), and an unfinished run blocks every new request of the tenant.
     pub(crate) async fn clean(&self, at: Timestamp) -> Result<usize, Error> {
+        // Quét mọi khách: việc dọn theo thời gian, không theo một khách.
+        let plane = self.plane();
+        let sweep = plane.all_tenants("clean up the exports of every tenant");
         // Lượt chưa xong quá lâu: job đã hết (lượt chạy sớm nhất cũng đã thất bại sau `REQUESTED_EVENT_WINDOW`).
-        Entity::update_many()
-            .col_expr(Column::Status, Expr::value("failed"))
-            .col_expr(
-                Column::Error,
-                Expr::value(Some("the export job stopped without finishing; request a new export")),
+        let write = sweep.begin_write().await?;
+        write
+            .update::<ExportRow>()
+            .set(ExportRow::STATUS, "failed".to_owned())
+            .set(
+                ExportRow::ERROR,
+                Some("the export job stopped without finishing; request a new export".to_owned()),
             )
-            .col_expr(Column::UpdatedAt, Expr::value(at))
-            .filter(Column::Status.is_in(["pending", "running"]))
-            .filter(Column::CreatedAt.lt(at - STALE_AFTER))
-            .exec(self.control().write())
+            .set(ExportRow::UPDATED_AT, at)
+            .filter(ExportRow::STATUS.is_in(unfinished_states()))
+            .filter(ExportRow::CREATED_AT.lt(at - STALE_AFTER))
+            .exec()
             .await?;
+        write.commit().await?;
         // Lượt đã huỷ: xoá file có thể còn sót (worker dừng giữa chừng, xoá lỗi), một lần.
-        let cancelled = Entity::find()
-            .filter(Column::Status.eq("cancelled"))
-            .filter(Column::ExpiresAt.lte(at))
+        let cancelled = sweep
+            .read()
+            .find::<ExportRow>()
+            .filter(ExportRow::STATUS.eq("cancelled".to_owned()))
+            .filter(ExportRow::EXPIRES_AT.lte(Some(at)))
             .limit(200)
-            .all(self.control().read())
+            .all()
             .await?;
         for row in &cancelled {
-            if let Ok(tenant) = self.registry.tenant(TenantId::from_uuid(row.tenant_id)).await
-                && let Err(error) = self.store(&tenant)?.delete(&key(row.id)).await
+            let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
+            if let Ok(context) = self.registry.tenant(tenant).await
+                && let Err(error) = self.store(&context)?.delete(&key(row.id)).await
             {
                 tracing::warn!(export_id = %row.id, error = %error, "cannot delete a cancelled export");
                 continue;
             }
-            self.set(row.id, |active| active.expires_at = Set(None)).await?;
+            self.set(tenant, row.id, Change::ForgetFile).await?;
         }
-        let due = Entity::find()
-            .filter(Column::Status.eq("ready"))
-            .filter(Column::ExpiresAt.lte(at))
+        let due = sweep
+            .read()
+            .find::<ExportRow>()
+            .filter(ExportRow::STATUS.eq("ready".to_owned()))
+            .filter(ExportRow::EXPIRES_AT.lte(Some(at)))
             .limit(200)
-            .all(self.control().read())
+            .all()
             .await?;
         for row in &due {
-            if let Ok(tenant) = self.registry.tenant(TenantId::from_uuid(row.tenant_id)).await
-                && let Err(error) = self.store(&tenant)?.delete(&key(row.id)).await
+            let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
+            if let Ok(context) = self.registry.tenant(tenant).await
+                && let Err(error) = self.store(&context)?.delete(&key(row.id)).await
             {
                 tracing::warn!(export_id = %row.id, error = %error, "cannot delete an expired export");
                 continue;
             }
-            self.set(row.id, |active| {
-                active.status = Set("expired".to_owned());
-                active.link_hash = Set(None);
-            })
-            .await?;
+            self.set(tenant, row.id, Change::Expire).await?;
         }
         Ok(due.len())
     }
 }
 
-// Lỗi vi phạm unique index (cả SQLite và Postgres, qua `sql_err` của SeaORM).
-fn is_unique_violation(error: &sea_orm::DbErr) -> bool {
-    matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_)))
+/// What [`TenantExports::set`] changes on an export row.
+enum Change {
+    /// A new download link.
+    Link { hash: String, expires_at: Timestamp },
+    /// The file is gone (a cancelled export's leftovers cleaned): nothing to clean again.
+    ForgetFile,
+    /// The retention ended and the file was deleted.
+    Expire,
+}
+
+/// A new `pending` export of tenant `tenant`.
+fn new_row(actor: Actor, tenant: TenantId, reason: &str) -> ExportRow {
+    let at = now();
+    ExportRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(tenant),
+        status: "pending".to_owned(),
+        reason: reason.to_owned(),
+        requested_by: actor.user_id,
+        tables: "[]".to_owned(),
+        size: None,
+        error: None,
+        link_hash: None,
+        link_expires_at: None,
+        expires_at: None,
+        created_at: at,
+        updated_at: at,
+    }
 }
 
 fn key(id: Uuid) -> String {

@@ -3,6 +3,14 @@
 
 use super::*;
 
+/// How a running export ends in [`TenantExports::finish_running`].
+enum Ending {
+    /// The file is written.
+    Ready { tables: String, size: i64, expires: Timestamp },
+    /// The run failed but its job may retry: only the error is recorded.
+    Error(String),
+}
+
 // Event giao xong bị xoá sau 7 ngày (`KEEP_DELIVERED` của bộ phát): id cố định chỉ chặn được bản trùng trong
 // khoảng đó, nên job chỉ ghi bù trong 6 ngày sau lúc xin; lâu hơn thì lượt thất bại thay vì xuất mà thiếu event.
 const REQUESTED_EVENT_WINDOW: SignedDuration = SignedDuration::from_hours(24 * 6);
@@ -49,25 +57,44 @@ impl Job for ExportTenant {
 impl TenantExports {
     /// Whether export `id` was cancelled (read errors count as "not cancelled": the next check retries).
     async fn was_cancelled(&self, id: Uuid) -> bool {
-        matches!(
-            Entity::find_by_id(id).one(self.control().write()).await,
-            Ok(Some(row)) if row.status == "cancelled"
-        )
+        matches!(self.find_any(id).await, Ok(Some(row)) if row.status == "cancelled")
     }
 
-    /// Ends running export `id` with `edit`, unless it was cancelled meanwhile (`false`).
-    async fn finish_running(
-        &self,
-        id: Uuid,
-        edit: impl FnOnce(sea_orm::UpdateMany<Entity>) -> sea_orm::UpdateMany<Entity>,
-    ) -> Result<bool, Error> {
-        let changed = edit(Entity::update_many())
-            .col_expr(Column::UpdatedAt, Expr::value(now()))
-            .filter(Column::Id.eq(id))
-            .filter(Column::Status.eq("running"))
-            .exec(self.control().write())
+    /// Export `id` whatever its tenant (the job knows only the export), on the latest committed data.
+    async fn find_any(&self, id: Uuid) -> Result<Option<ExportRow>, Error> {
+        self.plane()
+            .all_tenants("export job: the tenant is found from the export")
+            .read_latest()
+            .find::<ExportRow>()
+            .filter(ExportRow::ID.eq(id))
+            .one()
+            .await
+    }
+
+    /// Ends running export `id` with `end`, unless it was cancelled meanwhile (`false`).
+    async fn finish_running(&self, id: Uuid, end: Ending) -> Result<bool, Error> {
+        let write = self
+            .plane()
+            .all_tenants("export job: the tenant is found from the export")
+            .begin_write()
             .await?;
-        Ok(changed.rows_affected > 0)
+        let update = write
+            .update::<ExportRow>()
+            .set(ExportRow::UPDATED_AT, now())
+            .filter(ExportRow::ID.eq(id))
+            .filter(ExportRow::STATUS.eq("running".to_owned()));
+        let update = match end {
+            Ending::Ready { tables, size, expires } => update
+                .set(ExportRow::STATUS, "ready".to_owned())
+                .set(ExportRow::TABLES, tables)
+                .set(ExportRow::SIZE, Some(size))
+                .set(ExportRow::EXPIRES_AT, Some(expires))
+                .set(ExportRow::ERROR, None),
+            Ending::Error(message) => update.set(ExportRow::ERROR, Some(message)),
+        };
+        let changed = update.exec().await?;
+        write.commit().await?;
+        Ok(changed > 0)
     }
 
     /// Deletes the (partial) file of a cancelled export; a failure is only logged.
@@ -88,10 +115,10 @@ impl TenantExports {
     /// `running` with its `error` and lets the job retry; when the job gives up, [`give_up`](Self::give_up) marks it
     /// `failed`. While the tenant is being moved it does not start (`tenant_moving`: the queue puts the job back).
     async fn run(&self, id: Uuid, requester: Option<Actor>) -> Result<(), Error> {
-        let Some(row) = Entity::find_by_id(id).one(self.control().write()).await? else {
+        let Some(row) = self.find_any(id).await? else {
             return Ok(());
         };
-        let tenant = TenantId::from_uuid(row.tenant_id);
+        let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
         if ["pending", "running"].contains(&row.status.as_str()) {
             // Khách đang dời: ghi event hay đọc dữ liệu bây giờ là ở nguồn cũ — chờ dời xong.
             self.tenant_not_moving(tenant).await?;
@@ -110,14 +137,17 @@ impl TenantExports {
         if !["pending", "running"].contains(&row.status.as_str()) {
             return Ok(());
         }
-        let started = Entity::update_many()
-            .col_expr(Column::Status, Expr::value("running"))
-            .col_expr(Column::UpdatedAt, Expr::value(now()))
-            .filter(Column::Id.eq(id))
-            .filter(Column::Status.is_in(["pending", "running"]))
-            .exec(self.control().write())
+        let write = self.plane().tenant(tenant).begin_write().await?;
+        let started = write
+            .update::<ExportRow>()
+            .set(ExportRow::STATUS, "running".to_owned())
+            .set(ExportRow::UPDATED_AT, now())
+            .filter(ExportRow::ID.eq(id))
+            .filter(ExportRow::STATUS.is_in(unfinished_states()))
+            .exec()
             .await?;
-        if started.rows_affected == 0 {
+        write.commit().await?;
+        if started == 0 {
             // Bị huỷ giữa lúc đọc và lúc bắt đầu.
             return Ok(());
         }
@@ -143,16 +173,7 @@ impl TenantExports {
             Ok((tables, size)) => {
                 let expires = now() + self.retention;
                 let tables = serde_json::to_string(&tables).map_err(Error::internal)?;
-                let ready = self
-                    .finish_running(id, |update| {
-                        update
-                            .col_expr(Column::Status, Expr::value("ready"))
-                            .col_expr(Column::Tables, Expr::value(tables))
-                            .col_expr(Column::Size, Expr::value(Some(size)))
-                            .col_expr(Column::ExpiresAt, Expr::value(Some(expires)))
-                            .col_expr(Column::Error, Expr::value(Option::<String>::None))
-                    })
-                    .await?;
+                let ready = self.finish_running(id, Ending::Ready { tables, size, expires }).await?;
                 if !ready {
                     // Không còn `running`: bị huỷ thì xoá file; còn lại là một lần chạy khác của cùng job đã
                     // kết thúc lượt này (file của nó là file thật, không được xoá).
@@ -168,11 +189,7 @@ impl TenantExports {
                 let message: String = error.to_string().chars().take(2000).collect();
                 // Giữ `running` (lần chạy lại tiếp tục được), chỉ ghi lỗi để người xem thấy; job hết lượt thử thì
                 // `give_up` đặt `failed` — kể cả khi worker chết giữa lượt cuối.
-                let still_running = self
-                    .finish_running(id, |update| {
-                        update.col_expr(Column::Error, Expr::value(Some(message)))
-                    })
-                    .await?;
+                let still_running = self.finish_running(id, Ending::Error(message)).await?;
                 // Đã bị huỷ: không phải lỗi, không chạy lại.
                 if still_running { Err(error) } else { Ok(()) }
             }
@@ -187,7 +204,7 @@ impl TenantExports {
         &self,
         tenant: TenantId,
         requester: Actor,
-        row: &Model,
+        row: &ExportRow,
     ) -> Result<bool, Error> {
         if !["pending", "running"].contains(&row.status.as_str()) {
             return Ok(true);
@@ -237,18 +254,24 @@ impl TenantExports {
 
     /// Sets `error` of unfinished export `id`, and `failed` when `last`.
     async fn fail_unfinished(&self, id: Uuid, message: String, last: bool) -> Result<(), Error> {
-        let mut update = Entity::update_many()
-            .col_expr(Column::Error, Expr::value(Some(message)))
-            .col_expr(Column::UpdatedAt, Expr::value(now()));
+        let write = self
+            .plane()
+            .all_tenants("export job: the tenant is found from the export")
+            .begin_write()
+            .await?;
+        let mut update = write
+            .update::<ExportRow>()
+            .set(ExportRow::ERROR, Some(message))
+            .set(ExportRow::UPDATED_AT, now());
         if last {
-            update = update.col_expr(Column::Status, Expr::value("failed"));
+            update = update.set(ExportRow::STATUS, "failed".to_owned());
         }
         update
-            .filter(Column::Id.eq(id))
-            .filter(Column::Status.is_in(["pending", "running"]))
-            .exec(self.control().write())
+            .filter(ExportRow::ID.eq(id))
+            .filter(ExportRow::STATUS.is_in(unfinished_states()))
+            .exec()
             .await?;
-        Ok(())
+        write.commit().await
     }
 
     /// Writes the JSON Lines file of tenant `tenant`; returns the row count per table and the file size.

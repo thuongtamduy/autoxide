@@ -17,7 +17,7 @@
 //!   [`Principal::scope_on`] for a list (an indexed subquery on `kernel_shares`, the same on SQLite and Postgres).
 
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, SelectStatement};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter};
+use sea_orm::ConnectionTrait as _;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -488,43 +488,34 @@ async fn is_shared(
     if subjects.is_empty() {
         return Ok(false);
     }
-    let count = entity::Entity::find()
-        .filter(entity::Column::TenantId.eq(tenant.as_uuid()))
-        .filter(entity::Column::ObjectId.eq(id))
-        .filter(live_share(kind, relations, subjects, Timestamp::now()))
-        .count(db)
-        .await?;
+    // `COUNT(*)` viết thẳng: `db` là `Via` của handle khách nên chốt chặn lúc chạy kiểm câu có lọc `tenant_id`.
+    let statement = Query::select()
+        .expr(Expr::cust("COUNT(*)"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col((Alias::new(TABLE), Alias::new("tenant_id"))).eq(tenant.as_uuid()))
+        .and_where(Expr::col((Alias::new(TABLE), Alias::new("object_id"))).eq(id))
+        .cond_where(live_share(kind, relations, subjects, Timestamp::now()))
+        .to_owned();
+    let count: i64 = match db.query_one(&statement).await? {
+        Some(row) => row.try_get_by_index(0)?,
+        None => 0,
+    };
     Ok(count > 0)
 }
 
-pub(crate) mod entity {
-    //! Table `kernel_shares`.
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_shares")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub object_kind: String,
-        pub object_id: Uuid,
-        pub subject_kind: String,
-        pub subject_id: Uuid,
-        pub relation: String,
-        pub expires_at: Option<Timestamp>,
-        pub granted_by: Uuid,
-        pub created_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-impl crate::tenancy::TenantScoped for entity::Entity {
-    fn tenant_column() -> Self::Column {
-        entity::Column::TenantId
-    }
+/// A row of the table `kernel_shares` (tenant level, in every data database).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_shares", scope = tenant)]
+pub(crate) struct ShareRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: crate::db::TenantKey,
+    pub object_kind: String,
+    pub object_id: Uuid,
+    pub subject_kind: String,
+    pub subject_id: Uuid,
+    pub relation: String,
+    pub expires_at: Option<Timestamp>,
+    pub granted_by: Uuid,
+    pub created_at: Timestamp,
 }
