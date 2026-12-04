@@ -126,7 +126,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 Đã xong (xem `docs/roadmap/done.md`, mục "G2"): lớp HTTP và `db` của kernel, 39 module chuyển xong, `Executor` niêm
 phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 
-- [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
+- [x] (04/12/2026, a823c465; baseline trống, kiểm độc lập đạt) Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
       - [x] Migration `schema.rs` (03/12/2026, a4cd272e): bộ dựng cột trả `schema::Column` của kernel, schema sinh ra
             không đổi (ảnh chụp hai database giữ nguyên)
@@ -141,7 +141,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         - [x] (04/12/2026, 0b45b1f8, kiểm độc lập đạt; ảnh chụp schema không đổi hai database) Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
-        - [ ] Theo sau: `plan.rs` gói lỗi `DataStep` thành `DbErr::Custom` (mất mã lỗi database — chạy thử rollback sẽ
+        - [x] (a823c465) Theo sau: `plan.rs` gói lỗi `DataStep` thành `DbErr::Custom` (mất mã lỗi database — chạy thử rollback sẽ
               từ chối thay vì "không đo được"); tài liệu `DataStep` ghi `db.sql` coi mọi `:tên` là tham số kể cả trong
               chuỗi có nháy và `:tenant` là tên giữ riêng; kernel còn `use sea_orm::sea_query::*` glob; `migration-safety`
               từng bị mù với migration `Plan` (đã sửa) — rà cảnh báo mới ở migration chưa phát hành
@@ -156,12 +156,15 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             cần feature `unstable` của kernel — thêm dev-dep); `crates/testkit/src/app.rs` 1027 dòng chưa tách
       - [x] SeaORM còn lại (04/12/2026, fd423227): `TenantScoped` thành `pub(crate)`, `job::Claim` / testkit nhận
             `Database` của kernel; baseline bớt 7 dòng
-        - [ ] Còn: `security/access/decision.rs` (`scope_condition`, vùng bước 54); `TenantScoped` còn dùng nội bộ ở
+        - [x] (a823c465: `scope_condition` gỡ, `Principal::scope`; shares / exports sang `Record`) Còn: `security/access/decision.rs` (`scope_condition`, vùng bước 54); `TenantScoped` còn dùng nội bộ ở
               shares, settings, sandbox/copy, search — gỡ khi các bảng đó chuyển sang `Record`
       - [x] (04/12/2026, fd423227; luật `time-legacy` gỡ hẳn) `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
             còn dùng; `xtask/time-legacy-baseline.txt`)
       - [x] (04/12/2026, 30cdc0e0; ~342 chỗ / 96 file) Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
             chuyển sang handle của `db` rồi gỡ hàm đó
+- [ ] Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
+      ghép) và `sandbox/copy.rs` — chuyển sang `Record` rồi gỡ; xoá `FindQuery::scope_condition` không ai gọi
+      (`ops/find.rs`); gate `mcp-principal` (`crates/cli/src/mcp_principal.rs`) nhận thêm `.scope(`
 - [x] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026) — xong phần nâng được: `mrml` 7, `rust_xlsxwriter` 0.105,
       `metrics` 0.25 + `metrics-exporter-prometheus` 0.19 (f238dd7c)
   - [ ] **(Không chặn 1.0, chờ thượng nguồn)** `matchit` 0.9 và `tokio-tungstenite` 0.30 chờ `axum` bản mới (giữ một bản
@@ -354,7 +357,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       chốt `Find::page*` cho code mới đã xong (1c3652ad, kiểm độc lập migration + test backfill 4f78f1a4); múi giờ: một
       cách = IANA từ `organizations.timezone` của nút, `support` / `conversations` đã chuyển (47102896). Ngoại lệ có chủ
       đích: độ lệch cố định trong quy tắc pháp lý (`compliance` rules `vn`), `customers` / `notifications` (DECISIONS)
-- [ ] Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
+- [x] (04/12/2026, a823c465; `pagination/sea.rs` gỡ) Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
       exports,migration_runs,admin/*}, search/database): chuyển các bảng control-plane sang `Record` (cùng đợt G1)
   - [x] 7/12 chỗ (04/12/2026, 41d2aa4f, kiểm độc lập): user_flags, pins, request_log, sandbox_messages, migration_runs,
         saved_views, phía sandbox của kernel_tenants; `fetch_page*` thành `pub(crate)`
