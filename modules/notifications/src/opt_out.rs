@@ -7,6 +7,9 @@
 //! - Gửi qua `notify` (job + nhật ký của module), không trong transaction của sổ. Khoá chống trùng theo (người nhận,
 //!   khung 10 phút của lúc rút): event giao lại không gửi trùng, và rút nhiều danh sách cùng lúc (huỷ mọi danh sách
 //!   của bản tin) cũng chỉ một tin.
+//! - Khung 10 phút là khung CỐ ĐỊNH (rủi ro đã biết): hai lần rút cách nhau vài giây nhưng nằm hai bên ranh giới khung
+//!   có thể ra hai tin; rút, đồng ý lại rồi rút lại trong cùng khung chỉ nhận một tin. Chấp nhận vì ưu tiên không
+//!   bao giờ để người nhận bị dồn tin; muốn chặt hơn thì khoá theo `consent_id`.
 //! - Ngừng gửi có hiệu lực ngay tại lúc rút: lúc gửi mỗi tin quảng cáo đều hỏi lại sổ (`deliver`).
 
 use autoxide_kernel::error::{Error, ErrorKind};
@@ -31,11 +34,14 @@ impl NotificationsService {
         tenant: &TenantContext,
         consent_id: Uuid,
         purpose: &str,
+        was_granted: bool,
     ) -> Result<(), Error> {
         let Some(ledger) = &self.consents else {
             return Ok(());
         };
-        if purpose != "marketing" {
+        // Chỉ xác nhận khi người nhận thật sự đang đồng ý: huỷ đăng ký do quản trị viên hay rút một đồng ý chưa từng cấp
+        // thì không có "yêu cầu của bạn" để xác nhận.
+        if purpose != "marketing" || !was_granted {
             return Ok(());
         }
         let Some(consent) = ledger.get(tenant.id(), consent_id).await? else {
