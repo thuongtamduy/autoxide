@@ -22,6 +22,9 @@ use uuid::Uuid;
 
 use crate::error::Error;
 
+mod tokens;
+use tokens::{Token, tokens};
+
 // Sổ bảng cấp khách của tiến trình: bảng của mọi record `scope = tenant` mà module khai (`Manifest::records`, ghi khi
 // dựng `Modules`), cộng mọi bảng có cột `tenant_id` trong schema thật trừ bảng control-plane (ghi ở
 // `Modules::check_records`, sau migration); chỉ thêm. Đọc ở mỗi câu của handle theo khách — khoá đọc rẻ.
@@ -140,154 +143,6 @@ pub(crate) fn check_control_plane(
             Err(super::record::outside_control_plane(&table))
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Token {
-    // Tên (bảng, cột, từ khoá), chữ thường; tên trong ngoặc kép giữ nguyên chữ.
-    Name(String),
-    Dot,
-    Equals,
-    // Chỉ số (từ 0) của giá trị được gắn.
-    Placeholder(usize),
-    Open,
-    Close,
-    Comma,
-    Other,
-}
-
-// Tách câu thành token, bỏ chuỗi '…' và comment. `?` là tham số trên SQLite, `$n` trên Postgres (cả hai do
-// sea-query / `db.sql` sinh). Không phải bộ phân tích SQL: chỉ đủ để thấy tên bảng và `tenant_id = <tham số>`.
-fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
-    let characters: Vec<char> = sql.chars().collect();
-    let mut tokens = Vec::new();
-    let mut question_marks = 0;
-    let mut index = 0;
-    while index < characters.len() {
-        let character = characters[index];
-        let next = characters.get(index + 1).copied();
-        match character {
-            '\'' => {
-                // Chuỗi: `''` bên trong là một dấu nháy.
-                index += 1;
-                while index < characters.len() {
-                    if characters[index] == '\'' {
-                        if characters.get(index + 1) == Some(&'\'') {
-                            index += 2;
-                            continue;
-                        }
-                        break;
-                    }
-                    index += 1;
-                }
-                index += 1;
-                tokens.push(Token::Other);
-            }
-            '-' if next == Some('-') => {
-                while index < characters.len() && characters[index] != '\n' {
-                    index += 1;
-                }
-            }
-            '/' if next == Some('*') => {
-                index += 2;
-                while index + 1 < characters.len()
-                    && !(characters[index] == '*' && characters[index + 1] == '/')
-                {
-                    index += 1;
-                }
-                index += 2;
-            }
-            '"' => {
-                let mut name = String::new();
-                index += 1;
-                while index < characters.len() {
-                    if characters[index] == '"' {
-                        if characters.get(index + 1) == Some(&'"') {
-                            name.push('"');
-                            index += 2;
-                            continue;
-                        }
-                        break;
-                    }
-                    name.push(characters[index]);
-                    index += 1;
-                }
-                index += 1;
-                // Chữ thường cả tên trong ngoặc kép: SQLite so tên bảng không phân biệt hoa thường, nên
-                // `"KERNEL_T_LINE"` vẫn là bảng `kernel_t_line`.
-                tokens.push(Token::Name(name.to_lowercase()));
-            }
-            ':' if next == Some(':') => {
-                // Ép kiểu của Postgres (`$1::uuid`): không đổi giá trị, bỏ cả tên kiểu.
-                index += 2;
-                while characters.get(index).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_')
-                {
-                    index += 1;
-                }
-            }
-            '.' => {
-                tokens.push(Token::Dot);
-                index += 1;
-            }
-            '=' => {
-                tokens.push(Token::Equals);
-                index += 1;
-            }
-            '?' if backend != DbBackend::Postgres => {
-                tokens.push(Token::Placeholder(question_marks));
-                question_marks += 1;
-                index += 1;
-            }
-            '$' if backend == DbBackend::Postgres && next.is_some_and(|c| c.is_ascii_digit()) => {
-                index += 1;
-                let mut number = 0_usize;
-                while let Some(digit) = characters.get(index).and_then(|c| c.to_digit(10)) {
-                    number = number.saturating_mul(10).saturating_add(digit as usize);
-                    index += 1;
-                }
-                tokens.push(Token::Placeholder(number.saturating_sub(1)));
-            }
-            c if c.is_ascii_alphabetic() || c == '_' => {
-                let mut name = String::new();
-                while let Some(&c) = characters.get(index) {
-                    if c.is_ascii_alphanumeric() || c == '_' {
-                        name.push(c.to_ascii_lowercase());
-                        index += 1;
-                    } else {
-                        break;
-                    }
-                }
-                tokens.push(Token::Name(name));
-            }
-            c if c.is_whitespace() => index += 1,
-            '(' => {
-                tokens.push(Token::Open);
-                index += 1;
-            }
-            ')' => {
-                tokens.push(Token::Close);
-                index += 1;
-            }
-            ',' => {
-                tokens.push(Token::Comma);
-                index += 1;
-            }
-            _ => {
-                // Số và dấu khác: một token (`<>`, `>=`… không phải `=` đứng riêng, nên `a >= b` không thành lọc).
-                let starts_number = character.is_ascii_digit();
-                index += 1;
-                if starts_number {
-                    while characters.get(index).is_some_and(char::is_ascii_alphanumeric) {
-                        index += 1;
-                    }
-                }
-                if !matches!(tokens.last(), Some(Token::Other)) || starts_number {
-                    tokens.push(Token::Other);
-                }
-            }
-        }
-    }
-    tokens
 }
 
 // Từ không bao giờ là alias của bảng (từ khoá có thể đứng ngay sau tên bảng).

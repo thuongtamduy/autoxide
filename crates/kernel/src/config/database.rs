@@ -19,7 +19,10 @@ pub const DATABASE_URL: Setting = Setting::new(
 
 pub const DATABASE_READ_URL: Setting = Setting::new(
     "DATABASE_READ_URL",
-    "PostgreSQL only: a read replica to send read queries to. When unset, reads use DATABASE_URL.",
+    "PostgreSQL only: a read replica to send read queries to. When unset, reads use DATABASE_URL. \
+     When set, reads that must see the latest commit use a separate read-only pool on DATABASE_URL \
+     (at most the smaller of AUTOXIDE_DATABASE_READ_CONNECTIONS and \
+     AUTOXIDE_DATABASE_WRITE_CONNECTIONS connections).",
 )
 .with_example("postgres://user:password@replica:5432/database")
 .secret();

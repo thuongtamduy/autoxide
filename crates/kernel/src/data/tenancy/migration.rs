@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use sea_orm::{ConnectionTrait, DbBackend, QueryResult, Statement};
+use sea_orm::{ConnectionTrait, DbBackend, QueryResult};
 
 use super::DEFAULT_TENANT;
 use crate::db::{MigrationDb, Via};
@@ -495,7 +495,7 @@ async fn rows<C: ConnectionTrait>(
     backend: DbBackend,
     sql: String,
 ) -> Result<Vec<QueryResult>, DbErr> {
-    connection.query_all_raw(Statement::from_string(backend, sql)).await
+    connection.query_all_raw(crate::database::statement(backend, sql, [])).await
 }
 
 async fn execute<C: ConnectionTrait>(
@@ -503,7 +503,7 @@ async fn execute<C: ConnectionTrait>(
     backend: DbBackend,
     sql: String,
 ) -> Result<(), DbErr> {
-    connection.execute_raw(Statement::from_string(backend, sql)).await.map(|_| ())
+    connection.execute_raw(crate::database::statement(backend, sql, [])).await.map(|_| ())
 }
 
 async fn count<C: ConnectionTrait>(
