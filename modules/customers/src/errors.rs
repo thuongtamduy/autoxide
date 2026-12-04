@@ -16,6 +16,15 @@ pub(crate) fn phone_taken(existing: Uuid) -> Error {
     .with_param("id", existing)
 }
 
+/// Số đã có hồ sơ ở nút người gọi không đọc được: báo trùng mà không nêu hồ sơ đó (id, tên…).
+pub(crate) fn phone_taken_elsewhere() -> Error {
+    Error::conflict(
+        "customers.phone_taken_elsewhere",
+        "This phone number already has a customer profile in an organization unit you cannot read; ask someone \
+         who manages that unit to open it.",
+    )
+}
+
 pub(crate) fn group_not_found() -> Error {
     Error::not_found("customers.group_not_found", "No customer group with this id.")
 }

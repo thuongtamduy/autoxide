@@ -60,7 +60,8 @@ impl AuditService {
 
     /// Hoạt động gần đây (bước 51 P5): chỉ event có câu hoạt động mà người gọi có permission để
     /// thấy, mới nhất trước, câu đã dịch theo `language` và điền tên người làm, trường của dữ liệu.
-    /// Một trang keyset theo id (index `audit_entry_action_idx`: tenant, action, id).
+    /// Chỉ dòng về bản ghi người gọi đọc được: nút của dòng trong phạm vi permission đọc. Một trang keyset theo id
+    /// (index `audit_entry_action_idx`: tenant, action, id; `audit_entry_org_idx`: tenant, org, id).
     pub(crate) async fn recent_activity(
         &self,
         tenant: &TenantContext,
@@ -68,13 +69,28 @@ impl AuditService {
         page: &PageRequest,
         language: autoxide_kernel::i18n::Language,
     ) -> Result<Page<ActivityLine>, Error> {
+        // Câu theo tên event, và tên event theo permission đọc: mỗi permission một điều kiện phạm vi.
         let mut sentences = std::collections::HashMap::new();
+        let mut by_reader: std::collections::BTreeMap<
+            autoxide_kernel::access::Permission,
+            Vec<String>,
+        > = std::collections::BTreeMap::new();
         for event in self.events.iter() {
             if let Some((sentence, reader)) = event.activity_line()
                 && principal.require(&reader).is_ok()
             {
                 sentences.insert(event.name(), sentence);
+                by_reader.entry(reader).or_default().push(event.name().to_owned());
             }
+        }
+        // Dòng hiện ra khi người gọi đọc được bản ghi gốc theo đúng quy tắc phạm vi của permission đọc (cùng
+        // `Principal::scope` module dùng cho danh sách của nó): nút của bản ghi (`org_id`) trong phạm vi, hay ở độ sâu
+        // `own` thì người làm là chính người gọi. Lọc trong câu truy vấn nên trang và cursor vẫn đúng.
+        let mut visible = Cond::any();
+        for (reader, actions) in by_reader {
+            let scope =
+                principal.scope(&reader, AuditEntry::ORG_ID, Some(AuditEntry::ACTOR_USER_ID))?;
+            visible = visible.with(Cond::all().with(AuditEntry::ACTION.is_in(actions)).with(scope));
         }
         if sentences.is_empty() {
             // Không event nào người gọi được thấy: trang rỗng, khỏi hỏi database.
@@ -82,12 +98,11 @@ impl AuditService {
             let pagination = Pagination::new(page.limit(), None).with_total(total);
             return Ok(Page { data: Vec::new(), pagination });
         }
-        let actions: Vec<String> = sentences.keys().map(|action| (*action).to_owned()).collect();
         let rows = tenant
             .db()
             .read()
             .find::<AuditEntry>()
-            .filter(AuditEntry::ACTION.is_in(actions))
+            .filter(visible)
             .page(AuditEntry::ID, page)
             .await?;
         let ids: Vec<uuid::Uuid> = rows.data.iter().filter_map(|row| row.actor_user_id).collect();

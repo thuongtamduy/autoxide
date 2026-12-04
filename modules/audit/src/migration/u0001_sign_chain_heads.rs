@@ -13,7 +13,7 @@ use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::security::KeyKind;
 
 use crate::chain::{self, Verdict};
-use crate::entity::{AuditEntry, ChainHead};
+use crate::entity::{ChainHead, ChainedEntry};
 
 pub(crate) struct SignChainHeads;
 
@@ -161,31 +161,31 @@ async fn downgrade(
     signer: &autoxide_kernel::unstable::security::DataKey,
 ) -> Result<(), Error> {
     let before = transaction
-        .find::<AuditEntry>()
-        .filter(AuditEntry::TENANT_ID.eq(tenant))
-        .filter(AuditEntry::SEQUENCE.eq(Some(from - 1)))
+        .find::<ChainedEntry>()
+        .filter(ChainedEntry::TENANT_ID.eq(tenant))
+        .filter(ChainedEntry::SEQUENCE.eq(Some(from - 1)))
         .one()
         .await?;
     let mut previous = before.and_then(|row| row.chain_hash).unwrap_or_default();
     let mut last = from - 1;
     let rows = transaction
-        .find::<AuditEntry>()
-        .filter(AuditEntry::TENANT_ID.eq(tenant))
-        .filter(AuditEntry::SEQUENCE.gte(Some(from)))
-        .order_asc(AuditEntry::SEQUENCE)
+        .find::<ChainedEntry>()
+        .filter(ChainedEntry::TENANT_ID.eq(tenant))
+        .filter(ChainedEntry::SEQUENCE.gte(Some(from)))
+        .order_asc(ChainedEntry::SEQUENCE)
         .all()
         .await?;
     for row in rows {
         let (Some(sequence), Some(payload)) = (row.sequence, row.payload_hash.as_deref()) else {
             continue;
         };
-        let hash = chain::chain_hash(&previous, &chain::Link::of(&row, sequence, payload));
+        let hash = chain::chain_hash(&previous, &chain::Link::of_chained(&row, sequence, payload));
         transaction
-            .update::<AuditEntry>()
-            .set(AuditEntry::CHAIN_HASH, Some(hash.clone()))
-            .set(AuditEntry::CHAIN_KEY_ID, None)
-            .filter(AuditEntry::TENANT_ID.eq(tenant))
-            .filter(AuditEntry::ID.eq(row.id))
+            .update::<ChainedEntry>()
+            .set(ChainedEntry::CHAIN_HASH, Some(hash.clone()))
+            .set(ChainedEntry::CHAIN_KEY_ID, None)
+            .filter(ChainedEntry::TENANT_ID.eq(tenant))
+            .filter(ChainedEntry::ID.eq(row.id))
             .exec()
             .await?;
         previous = hash;

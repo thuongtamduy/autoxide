@@ -18,6 +18,9 @@ pub(crate) struct AuditEntry {
     pub actor_api_key_id: Option<Uuid>,
     pub actor_kind: Option<String>,
     pub subject: Option<String>,
+    /// Nút tổ chức của bản ghi event nói tới (`org_id` của payload; không có: nút gốc của khách). "Hoạt động gần đây"
+    /// lọc theo cột này bằng quy tắc phạm vi của permission đọc. Trống thì chỉ người có quyền toàn khách thấy dòng.
+    pub org_id: Option<Uuid>,
     pub before: Option<String>,
     pub after: Option<String>,
     pub details: Option<String>,
@@ -28,6 +31,33 @@ pub(crate) struct AuditEntry {
     pub payload_hash: Option<String>,
     pub chain_hash: Option<String>,
     /// Khoá chuỗi đã ký dòng (`audit-v2`, bước 71 G16); trống ở dòng `v1`.
+    pub chain_key_id: Option<Uuid>,
+}
+
+/// Các cột của `audit_entry` mà chuỗi băm dùng (mọi cột trừ `org_id`), cố định theo schema sau `m0008_keyed_chain`.
+/// Kiểm chuỗi và data upgrade `u0001_sign_chain_heads` đọc qua Record này: upgrade chạy (cả `down`) ở đúng schema đó,
+/// nên Record đầy đủ ([`AuditEntry`]) có cột thêm về sau sẽ hỏng. Không thêm cột vào đây; chỉ đọc và cập nhật cột
+/// chuỗi, không insert qua nó (dòng mới thiếu `org_id`).
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "audit_entry", scope = tenant)]
+pub(crate) struct ChainedEntry {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub module: String,
+    pub action: String,
+    pub actor_user_id: Option<Uuid>,
+    pub actor_api_key_id: Option<Uuid>,
+    pub actor_kind: Option<String>,
+    pub subject: Option<String>,
+    pub before: Option<String>,
+    pub after: Option<String>,
+    pub details: Option<String>,
+    pub occurred_at: Timestamp,
+    pub recorded_at: Timestamp,
+    pub sequence: Option<i64>,
+    pub payload_hash: Option<String>,
+    pub chain_hash: Option<String>,
     pub chain_key_id: Option<Uuid>,
 }
 

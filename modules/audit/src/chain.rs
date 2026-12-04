@@ -46,7 +46,7 @@ use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn, KeyKind
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-use crate::entity::{AuditEntry, ChainHead};
+use crate::entity::{AuditEntry, ChainHead, ChainedEntry};
 
 /// Khoá chính của dòng duy nhất trong `audit_chain`.
 pub(crate) const HEAD: &str = "entries";
@@ -83,21 +83,32 @@ pub(crate) struct Link<'a> {
     pub payload_hash: &'a str,
 }
 
+// Hai Record của cùng bảng có cùng tên trường: một khuôn cho cả hai, khỏi chép tay.
+macro_rules! link_of {
+    ($row:expr, $sequence:expr, $payload_hash:expr) => {
+        Link {
+            sequence: $sequence,
+            id: $row.id,
+            module: &$row.module,
+            action: &$row.action,
+            actor_user_id: $row.actor_user_id,
+            actor_api_key_id: $row.actor_api_key_id,
+            actor_kind: $row.actor_kind.as_deref(),
+            subject: $row.subject.as_deref(),
+            occurred_at: $row.occurred_at,
+            recorded_at: $row.recorded_at,
+            payload_hash: $payload_hash,
+        }
+    };
+}
+
 impl<'a> Link<'a> {
     pub(crate) fn of(row: &'a AuditEntry, sequence: i64, payload_hash: &'a str) -> Self {
-        Link {
-            sequence,
-            id: row.id,
-            module: &row.module,
-            action: &row.action,
-            actor_user_id: row.actor_user_id,
-            actor_api_key_id: row.actor_api_key_id,
-            actor_kind: row.actor_kind.as_deref(),
-            subject: row.subject.as_deref(),
-            occurred_at: row.occurred_at,
-            recorded_at: row.recorded_at,
-            payload_hash,
-        }
+        link_of!(row, sequence, payload_hash)
+    }
+
+    pub(crate) fn of_chained(row: &'a ChainedEntry, sequence: i64, payload_hash: &'a str) -> Self {
+        link_of!(row, sequence, payload_hash)
     }
 }
 
@@ -435,11 +446,11 @@ where
     let v2_from = head.v2_from.unwrap_or(i64::MAX);
     // Subject đã có event xoá tài khoản: dòng về chúng được phép đã bỏ dữ liệu.
     let forgotten: HashSet<String> = handle
-        .find::<AuditEntry>()
-        .filter(AuditEntry::TENANT_ID.eq(tenant))
-        .filter(AuditEntry::ACTION.eq(USER_DELETED.to_owned()))
-        .filter(AuditEntry::SUBJECT.is_not_null())
-        .select((AuditEntry::SUBJECT,))
+        .find::<ChainedEntry>()
+        .filter(ChainedEntry::TENANT_ID.eq(tenant))
+        .filter(ChainedEntry::ACTION.eq(USER_DELETED.to_owned()))
+        .filter(ChainedEntry::SUBJECT.is_not_null())
+        .select((ChainedEntry::SUBJECT,))
         .all()
         .await?
         .into_iter()
@@ -450,10 +461,10 @@ where
     let mut expected: i64 = 1;
     loop {
         let rows = handle
-            .find::<AuditEntry>()
-            .filter(AuditEntry::TENANT_ID.eq(tenant))
-            .filter(AuditEntry::SEQUENCE.gte(Some(expected)))
-            .order_asc(AuditEntry::SEQUENCE)
+            .find::<ChainedEntry>()
+            .filter(ChainedEntry::TENANT_ID.eq(tenant))
+            .filter(ChainedEntry::SEQUENCE.gte(Some(expected)))
+            .order_asc(ChainedEntry::SEQUENCE)
             .limit(BATCH)
             .all()
             .await?;
@@ -483,7 +494,7 @@ where
             } else if payload_hash(data.0, data.1, data.2) != stored_payload {
                 return Ok(broken("its data was changed"));
             }
-            let link = Link::of(row, sequence, stored_payload);
+            let link = Link::of_chained(row, sequence, stored_payload);
             let hash = if sequence >= v2_from {
                 let Some(key) = row.chain_key_id.and_then(|id| keys.get(&id)) else {
                     return Ok(broken("the entry is not signed with a known audit chain key"));
@@ -505,9 +516,9 @@ where
         }
     }
     let unchained = handle
-        .find::<AuditEntry>()
-        .filter(AuditEntry::TENANT_ID.eq(tenant))
-        .filter(AuditEntry::SEQUENCE.is_null())
+        .find::<ChainedEntry>()
+        .filter(ChainedEntry::TENANT_ID.eq(tenant))
+        .filter(ChainedEntry::SEQUENCE.is_null())
         .limit(1)
         .one()
         .await?;
