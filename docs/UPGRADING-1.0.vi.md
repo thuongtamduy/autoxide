@@ -345,37 +345,97 @@ SeaORM.
 
 ## Migration (migrations)
 
-**Đổi gì.** Migration viết theo `autoxide_kernel::migration::Migration`: `up` và `down` ghi các bước vào một `Plan`
-(`create_table`, `alter_table`, `create_index`, `drop_table`, `sql`, `sql_for(backend, …)`, `data(DataStep)`), và
-kernel chạy chúng trong transaction của migration trên cả hai database. Hàm dựng cột (`migration::schema::uuid("id")`,
-`string_len("title", 200)`…) nhận tên cột là chuỗi và trả kiểu cột của kernel. Migration đã phát hành giữ nguyên
-`name`: kernel ghi migration theo tên, nên viết lại một migration theo kiểu mới không làm nó chạy lại.
+**Đổi gì.** Migration chỉ còn viết theo `autoxide_kernel::migration::Migration`: `up` và `down` ghi các bước vào một
+`Plan` (`create_table`, `alter_table`, `create_index`, `drop_table`, `sql`, `sql_for(backend, …)`, `data(DataStep)`),
+và kernel chạy chúng trong transaction của migration trên cả hai database. `MigrationTrait`, `MigrationName` và
+`SchemaManager` bị gỡ, và `migration::prelude` không còn xuất lại `sea_query`, `sea_orm` hay `async_trait`: nó chỉ có
+kiểu migration của kernel (`Plan`, `Table`, `Alter`, `Index`, `ForeignKey`…) và hàm dựng cột `schema::…`, nhận tên
+cột là chuỗi. Danh sách migration là `Vec<Box<dyn Migration>>`. Database đang chạy không bị ảnh hưởng: bảng lịch sử
+`<module>_migrations` giữ nguyên, và migration đã phát hành giữ `name` cũ, nên viết lại theo kiểu mới không làm nó
+chạy lại.
 
 ```rust
 // 0.21
+pub(crate) struct Migration;
+
+impl MigrationName for Migration {
+    fn name(&self) -> &str {
+        "m0001_create_bookmark"
+    }
+}
+
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.create_table(Table::create().table("bookmarks_bookmark")…to_owned()).await
+        manager
+            .create_table(
+                Table::create()
+                    .table("bookmarks_bookmark")
+                    .col(schema::pk_uuid("id"))
+                    .col(schema::uuid("tenant_id"))
+                    .col(schema::string_len("url", 2000))
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create().name("bookmarks_bookmark_owner_idx").table("bookmarks_bookmark")
+                    .col("tenant_id").col("owner_id").col("id").to_owned(),
+            )
+            .await
     }
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> { … }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.drop_table(Table::drop().table("bookmarks_bookmark").to_owned()).await
+    }
 }
 
 // 1.0
-impl autoxide_kernel::migration::Migration for CreateBookmark {
-    fn name(&self) -> &'static str { "m0001_create_bookmark" }
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(Table::new("bookmarks_bookmark").column(schema::uuid("id").primary_key())…);
-        plan.create_index(Index::new("bookmarks_bookmark_owner_idx").on("bookmarks_bookmark", ["tenant_id", "owner_id", "id"]));
+use autoxide_kernel::migration::prelude::*;
+
+pub(crate) struct Migration;
+
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0001_create_bookmark" // tên cũ: kernel ghi migration theo tên
     }
-    fn down(&self, plan: &mut Plan) { plan.drop_table("bookmarks_bookmark"); }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("bookmarks_bookmark")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("url", 2000)),
+        );
+        plan.create_index(
+            Index::new("bookmarks_bookmark_owner_idx")
+                .on("bookmarks_bookmark", ["tenant_id", "owner_id", "id"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("bookmarks_bookmark");
+    }
+}
+
+// migration/mod.rs
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
+    let mut migrations: Vec<Box<dyn Migration>> = vec![Box::new(m0001_create_bookmark::Migration)];
+    migrations.extend(helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]));
+    migrations
 }
 ```
 
-Migration viết bằng `MigrationTrait` / `SchemaManager` vẫn biên dịch ở bản sau 0.21 (công cụ liệt kê là
-`[upgrade:migrations]`); 1.0 gỡ chúng. Các bước cho migration của module ở
-[`MODULE_GUIDE.vi.md`](MODULE_GUIDE.vi.md). Bảng phụ (outbox, hàng đợi job) vẫn do kernel cấp:
-`migration::helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs])`.
+**Bạn thấy:** `cannot find trait `MigrationTrait` in this scope`, `cannot find type `SchemaManager``,
+`cannot find trait `MigrationName``.
+
+**Sửa.** Công cụ đổi kiểu danh sách (`dyn MigrationTrait` → `dyn Migration`) và liệt kê từng migration phải viết
+lại. Làm tay, từng migration: giữ tên, đổi mỗi `manager.<bước>(…).await?` thành `plan.<bước>(…)` tương ứng
+(`Table::create().table(t)` → `Table::new(t)`, `.col(…)` → `.column(…)`, `Index::create().name(n).table(t).col(…)` →
+`Index::new(n).on(t, [...])`, index duy nhất `Index::unique(n)`, `Table::alter()` → `Alter::table(t)`), SQL viết tay
+bằng `plan.sql(…)` (cả hai database) hay `plan.sql_for(backend, …)`, đổi dữ liệu thành một `DataStep` với
+`plan.data(…)`. Rồi kiểm schema giống trước trên cả hai database (`autoxide_testkit::schema_snapshot`). Các bước ở
+[`MODULE_GUIDE.vi.md`](MODULE_GUIDE.vi.md).
 
 ## Event (events)
 

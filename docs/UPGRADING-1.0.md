@@ -354,38 +354,97 @@ list needs an index on (filter, sort, `id`).
 
 ## Migrations
 
-**What changed.** Migrations are written as `autoxide_kernel::migration::Migration`: `up` and `down` record steps in
-a `Plan` (`create_table`, `alter_table`, `create_index`, `drop_table`, `sql`, `sql_for(backend, …)`,
-`data(DataStep)`), and the kernel runs them in the migration's transaction on both databases. The column builders
-(`migration::schema::uuid("id")`, `string_len("title", 200)`…) take the column name as a string and return the
-kernel's own column type. A migration that was released keeps its `name`: the kernel records migrations by name,
-so rewriting one in the new style does not run it again.
+**What changed.** Migrations are written only as `autoxide_kernel::migration::Migration`: `up` and `down` record
+steps in a `Plan` (`create_table`, `alter_table`, `create_index`, `drop_table`, `sql`, `sql_for(backend, …)`,
+`data(DataStep)`), and the kernel runs them in the migration's transaction on both databases. `MigrationTrait`,
+`MigrationName` and `SchemaManager` are gone, and `migration::prelude` no longer re-exports `sea_query`, `sea_orm` or
+`async_trait`: it holds the kernel's migration types (`Plan`, `Table`, `Alter`, `Index`, `ForeignKey`…) and the
+column builders `schema::…`, which take the column name as a string. A migration list is a
+`Vec<Box<dyn Migration>>`. Your database keeps working: the history table `<module>_migrations` is unchanged, and
+a released migration keeps its `name`, so rewriting it in the new style does not run it again.
 
 ```rust
 // 0.21
+pub(crate) struct Migration;
+
+impl MigrationName for Migration {
+    fn name(&self) -> &str {
+        "m0001_create_bookmark"
+    }
+}
+
 #[async_trait::async_trait]
 impl MigrationTrait for Migration {
     async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.create_table(Table::create().table("bookmarks_bookmark")…to_owned()).await
+        manager
+            .create_table(
+                Table::create()
+                    .table("bookmarks_bookmark")
+                    .col(schema::pk_uuid("id"))
+                    .col(schema::uuid("tenant_id"))
+                    .col(schema::string_len("url", 2000))
+                    .to_owned(),
+            )
+            .await?;
+        manager
+            .create_index(
+                Index::create().name("bookmarks_bookmark_owner_idx").table("bookmarks_bookmark")
+                    .col("tenant_id").col("owner_id").col("id").to_owned(),
+            )
+            .await
     }
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> { … }
+
+    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+        manager.drop_table(Table::drop().table("bookmarks_bookmark").to_owned()).await
+    }
 }
 
 // 1.0
-impl autoxide_kernel::migration::Migration for CreateBookmark {
-    fn name(&self) -> &'static str { "m0001_create_bookmark" }
-    fn up(&self, plan: &mut Plan) {
-        plan.create_table(Table::new("bookmarks_bookmark").column(schema::uuid("id").primary_key())…);
-        plan.create_index(Index::new("bookmarks_bookmark_owner_idx").on("bookmarks_bookmark", ["tenant_id", "owner_id", "id"]));
+use autoxide_kernel::migration::prelude::*;
+
+pub(crate) struct Migration;
+
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0001_create_bookmark" // the name it had: the kernel records migrations by name
     }
-    fn down(&self, plan: &mut Plan) { plan.drop_table("bookmarks_bookmark"); }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("bookmarks_bookmark")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("url", 2000)),
+        );
+        plan.create_index(
+            Index::new("bookmarks_bookmark_owner_idx")
+                .on("bookmarks_bookmark", ["tenant_id", "owner_id", "id"]),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("bookmarks_bookmark");
+    }
+}
+
+// migration/mod.rs
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
+    let mut migrations: Vec<Box<dyn Migration>> = vec![Box::new(m0001_create_bookmark::Migration)];
+    migrations.extend(helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]));
+    migrations
 }
 ```
 
-Migrations written with `MigrationTrait` / `SchemaManager` still compile in the release after 0.21 (the tool lists
-them as `[upgrade:migrations]`); 1.0 removes them. The steps for your module's own migrations are in
-[`MODULE_GUIDE.md`](MODULE_GUIDE.md#2-tables-migrations-and-entities). The helper tables (outbox, job queue) keep
-coming from the kernel: `migration::helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs])`.
+**What you see:** `cannot find trait `MigrationTrait` in this scope`, `cannot find type `SchemaManager``,
+`cannot find trait `MigrationName``.
+
+**Fix.** The tool changes the list type (`dyn MigrationTrait` → `dyn Migration`) and lists every migration to
+rewrite. By hand, per migration: keep the name, turn each `manager.<step>(…).await?` into the matching `plan.<step>(…)`
+(`Table::create().table(t)` → `Table::new(t)`, `.col(…)` → `.column(…)`, `Index::create().name(n).table(t).col(…)` →
+`Index::new(n).on(t, [...])`, a unique index `Index::unique(n)`, `Table::alter()` → `Alter::table(t)`), hand-written
+SQL with `plan.sql(…)` (both databases) or `plan.sql_for(backend, …)`, and a data change as a `DataStep` with
+`plan.data(…)`. Then check the schema is the same as before on both databases (`autoxide_testkit::schema_snapshot`).
+The steps are in [`MODULE_GUIDE.md`](MODULE_GUIDE.md#2-tables-migrations-and-entities).
 
 ## Events
 

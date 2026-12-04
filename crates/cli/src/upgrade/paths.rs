@@ -87,6 +87,11 @@ const FIXED: &[(&[&str], &[&str])] = &[
     (&["autoxide_kernel", "time", "SignedDuration"], &["autoxide_kernel", "time", "Duration"]),
     (&["autoxide_kernel", "sms", "PhoneNumber"], &["autoxide_kernel", "phone", "PhoneNumber"]),
     (&["autoxide_kernel", "bench_seed"], &["autoxide_testkit", "bench_seed"]),
+    // Danh sách migration (`Vec<Box<dyn MigrationTrait>>`); thân từng migration vẫn phải viết lại theo `Plan`.
+    (
+        &["autoxide_kernel", "migration", "prelude", "MigrationTrait"],
+        &["autoxide_kernel", "migration", "Migration"],
+    ),
 ];
 
 /// Một luật đổi tiền tố.

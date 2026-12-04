@@ -66,8 +66,10 @@ const PATTERNS: &[(&str, bool, &str, &str)] = &[
         "MigrationTrait",
         true,
         "migrations",
-        "migrations written with `MigrationTrait` / `SchemaManager` move to `migration::{Migration, Plan}`",
+        "`MigrationTrait` / `SchemaManager` are gone: write the migration as `migration::Migration` (`up` / `down` \
+         record steps in a `Plan`), keeping its name",
     ),
+    ("SchemaManager", true, "migrations", "`SchemaManager` is gone: record the steps in a `Plan`"),
     (
         "utoipa::path",
         false,
