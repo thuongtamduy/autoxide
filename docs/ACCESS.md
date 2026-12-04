@@ -114,6 +114,13 @@ authentication: sign-in or `POST /api/v1/auth/me/reauth` (`method`: `password`, 
 `step_up_required` with `WWW-Authenticate: Bearer error="insufficient_user_authentication", …, max_age=<s>`
 (RFC 9470); retry with the access token `reauth` returns.
 
+Risk `sensitive_data` alone does **not** ask: most such permissions are for *seeing* personal data, which people
+do all day and OAuth clients (which never have a recent authentication) must still be able to do. Actions that
+hand access to someone else ask explicitly in the service, for REST and MCP alike: approving an API key
+(`auth.api_keys.approve`), deciding a module-raised approval (support access, role activation, two-person
+commands), changing the support access mode, opening a view-as session. To protect exports or reads too, add
+their permissions to `auth.step_up_permissions`.
+
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root):
 `auth.step_up` = `true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false`;
 `auth.step_up_permissions` = extra permission names to protect. **API keys are not asked** — sensitive work by
@@ -248,7 +255,8 @@ pub(crate) const NOTES_WRITE: Permission =
 4. **MCP tool**: `.requires(NOTES_READ)`, plus `.read_only()` for reads. Tools call the same service.
 
 **Risk**: `Permission::with_risk(Risk::…)` (`read`, `write`, `destructive`, `sensitive_data`, `money`); the
-default comes from the name (`….read` → `read`, otherwise `write`). `destructive` and `money` trigger step-up.
+default comes from the name (`….read` → `read`, otherwise `write`). `destructive` and `money` trigger step-up;
+for a `sensitive_data` action that hands out access, call `principal.require_fresh(&PERMISSION)?` in the service.
 
 **Field classes**: `#[schema(extensions(("x-data-class" = json!("personal"))))]` on a field; mask it in the
 service when the caller lacks `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`, `mask_phone`,
@@ -297,4 +305,4 @@ up a code).
 
 Known limits worth knowing: a conditional membership's IP/hour check does not apply to jobs; removing a
 membership does not end a running role activation; deleting a unit does not remove shares to it; step-up is
-not asked for risk `sensitive_data` by itself (a few permissions ask it explicitly).
+not asked for risk `sensitive_data` by itself (actions that hand out access ask it explicitly; see Step-up).

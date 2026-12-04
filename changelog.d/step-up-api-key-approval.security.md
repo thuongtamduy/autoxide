@@ -1,0 +1,1 @@
+- Approving an API key (`POST /api/v1/auth/all-api-keys/{id}/approve`) now needs a recent sign-in: a session older than `AUTOXIDE_AUTH_STEP_UP_MINUTES` gets 401 `step_up_required`; confirm with `POST /api/v1/auth/me/reauth` and retry. Seeing the keys that wait for approval does not ask.

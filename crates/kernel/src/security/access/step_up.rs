@@ -1,10 +1,16 @@
 //! Re-confirming identity for sensitive actions (step 54 P5, "sudo mode" like GitHub; RFC 9470).
 //!
-//! A permission with `risk` of `destructive` or `money` (high-risk WRITE actions)
+//! A permission with `risk` of `destructive` or `money` (high-risk WRITE actions), or one the tenant marked,
 //! can be used only when the session's most recent authentication (sign-in, or `POST /api/v1/auth/me/reauth`)
 //! is still within the window. The authenticator (module `auth`) attaches that time and the window to the
 //! `Principal` with [`Principal::with_step_up`]; a caller without it (API key, job, test, another
 //! authenticator) is not asked.
+//!
+//! `risk = sensitive_data` alone does not ask: most such permissions are for SEEING personal data (user lists,
+//! form answers), which a person does all day and an OAuth client (which never has a recent authentication)
+//! must still be able to do. The actions under such a permission that hand access to someone else (approving
+//! an API key, a support access request, changing the support access mode, viewing as a user) ask explicitly
+//! with [`Principal::require_fresh`].
 
 use std::sync::Arc;
 
