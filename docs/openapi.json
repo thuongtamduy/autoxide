@@ -120966,7 +120966,7 @@
     },
     "/api/v1/auth/me/mfa/totp/confirm": {
       "post": {
-        "description": "From now on, signing in asks for a code. The response holds ten one-time\nrecovery codes, shown only this once. Needs a password session.",
+        "description": "From now on, signing in asks for a code. The response holds ten one-time\nrecovery codes, shown only this once. Needs a password session. Every other\nsession of the account ends (their refresh tokens stop working) and the MCP\nclients it approved lose access, as with `DELETE /api/v1/auth/me/sessions`;\nthe session making this call stays signed in.",
         "operationId": "auth_confirm_totp",
         "parameters": [
           {
@@ -125774,7 +125774,7 @@
     },
     "/api/v1/auth/phone/codes": {
       "post": {
-        "description": "Public, for buyers. The answer is the same whether the number already has an account or not. The\nnumber must be a mobile number the shop accepts. Codes per number, per address and per hour are\nlimited.",
+        "description": "Public, for buyers. The answer is the same whether the number already has an account or not. The\nnumber must be a mobile number the shop accepts. Codes per number, per address and per hour are\nlimited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together\nwith the other endpoints that text a code.",
         "operationId": "auth_send_phone_sign_in_code",
         "parameters": [
           {
@@ -138593,7 +138593,7 @@
     },
     "/api/v1/bookings/public/phone-codes": {
       "post": {
-        "description": "Guests book and cancel with a code sent to their phone number. A code works once, for 10\nminutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at\nmost 20 (all numbers together).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Guests book and cancel with a code sent to their phone number. A code works once, for 10\nminutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at\nmost 20 (all numbers together). Codes for one network (an IPv6 /48 or an IPv4 /24) and for the\nwhole shop are also limited per hour, together with the other endpoints that text a code.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "bookings_send_booking_phone_code",
         "parameters": [
           {

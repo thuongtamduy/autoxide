@@ -76,6 +76,7 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 
 /// The limits of [`SmsCodeBudget`] (`AUTOXIDE_SMS_CODES_*`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct SmsCodeLimits {
     /// Codes per hour to requests from one network (IPv6 /48, IPv4 /24).
     pub per_network_per_hour: u32,

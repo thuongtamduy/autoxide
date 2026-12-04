@@ -706,7 +706,10 @@ class Operations:
         """`POST /api/v1/auth/me/mfa/totp/confirm`: Confirm two-step sign-in with the first code from the app.
 
         From now on, signing in asks for a code. The response holds ten one-time
-        recovery codes, shown only this once. Needs a password session.
+        recovery codes, shown only this once. Needs a password session. Every other
+        session of the account ends (their refresh tokens stop working) and the MCP
+        clients it approved lose access, as with `DELETE /api/v1/auth/me/sessions`;
+        the session making this call stays signed in.
         """
         return cast(
             'RecoveryCodesResponse',
@@ -2975,7 +2978,8 @@ class Operations:
 
         Public, for buyers. The answer is the same whether the number already has an account or not. The
         number must be a mobile number the shop accepts. Codes per number, per address and per hour are
-        limited.
+        limited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together
+        with the other endpoints that text a code.
         """
         return cast(
             'PhoneCodeResponse',
@@ -4048,7 +4052,8 @@ class Operations:
 
         Guests book and cancel with a code sent to their phone number. A code works once, for 10
         minutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at
-        most 20 (all numbers together).
+        most 20 (all numbers together). Codes for one network (an IPv6 /48 or an IPv4 /24) and for the
+        whole shop are also limited per hour, together with the other endpoints that text a code.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
