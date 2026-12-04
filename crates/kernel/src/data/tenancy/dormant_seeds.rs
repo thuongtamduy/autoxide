@@ -241,7 +241,10 @@ async fn hand_over(
         .map(|row| TenantStatus::parse(&row.status));
     match status {
         None | Some(Some(TenantStatus::Deleted | TenantStatus::Merged)) => {
-            row::Entity::delete_many().filter(key(module, tenant)).exec(registry.control().write()).await?;
+            row::Entity::delete_many()
+                .filter(key(module, tenant))
+                .exec(registry.control().write())
+                .await?;
             Ok(Step::Dropped)
         }
         Some(Some(TenantStatus::Active)) => {
