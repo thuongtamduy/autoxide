@@ -226,6 +226,8 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::ops::request_log::LogRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::sandbox::entity::SandboxRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::sandbox::mailbox::MessageRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::sandbox::LinkRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::settings::SettingRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::migration_runs::RunRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::domains::DomainRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::exports::ExportRow>(),
