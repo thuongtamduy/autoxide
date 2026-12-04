@@ -140,18 +140,10 @@ async fn shop(test: &TestDatabase) -> Shop {
 
 async fn emit<E: autoxide_kernel::event::Event>(shop: &Shop, event: &E) {
     let outbox = shop.outbox.lock().unwrap().clone().unwrap();
-    let transaction = shop.app.database().begin_write().await.unwrap();
+    let transaction =
+        autoxide_testkit::all_tenants(shop.app.database()).begin_write().await.unwrap();
     let tenant = shop.app.default_tenant();
-    outbox
-        .record(
-            &autoxide_kernel::db::executor_for_tests(&transaction),
-            &tenant,
-            Actor::system(),
-            None,
-            event,
-        )
-        .await
-        .unwrap();
+    outbox.record(&transaction, &tenant, Actor::system(), None, event).await.unwrap();
     transaction.commit().await.unwrap();
 }
 

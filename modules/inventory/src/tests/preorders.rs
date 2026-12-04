@@ -122,14 +122,16 @@ async fn hang_ve_chia_theo_thu_tu_dat() {
 async fn shop_allocate_again(app: &TestApp, org: OrgId, variant: Uuid) {
     let found = level(app, org, variant).await;
     let level_id: Uuid = found["id"].as_str().unwrap().parse().unwrap();
+    let write_tx = app.default_tenant().db().begin_write().await.unwrap();
     JobQueue::new("inventory")
         .enqueue(
-            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            &write_tx,
             &app.default_tenant(),
             &AllocatePreorders { level_id },
             EnqueueOptions::default(),
         )
         .await
         .unwrap();
+    write_tx.commit().await.unwrap();
     drain(app).await;
 }

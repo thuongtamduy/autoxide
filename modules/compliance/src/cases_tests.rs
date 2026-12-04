@@ -344,14 +344,13 @@ async fn nhac_qua_han_dung_moc_khong_trung() {
         let id = opened["data"]["id"].as_str().unwrap().to_owned();
         set_time(&app, &id, case::Model::ACK_DUE_AT, "2020-01-01T00:00:00Z").await;
         for _ in 0..2 {
+            let write_tx =
+                autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
             JobQueue::new("compliance")
-                .enqueue_database(
-                    &autoxide_kernel::db::executor_for_tests(app.database().write()),
-                    &CaseDeadlines,
-                    EnqueueOptions::default(),
-                )
+                .enqueue_database(&write_tx, &CaseDeadlines, EnqueueOptions::default())
                 .await
                 .unwrap();
+            write_tx.commit().await.unwrap();
             run_jobs(&app).await;
         }
         let overdue = events(app.database(), "compliance.case_overdue").await;
@@ -360,14 +359,13 @@ async fn nhac_qua_han_dung_moc_khong_trung() {
         // Qua hạn quyết định: nhắc thêm đúng một lần.
         set_time(&app, &id, case::Model::DECIDE_BY, "2020-01-02T00:00:00Z").await;
         for _ in 0..2 {
+            let write_tx =
+                autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
             JobQueue::new("compliance")
-                .enqueue_database(
-                    &autoxide_kernel::db::executor_for_tests(app.database().write()),
-                    &CaseDeadlines,
-                    EnqueueOptions::default(),
-                )
+                .enqueue_database(&write_tx, &CaseDeadlines, EnqueueOptions::default())
                 .await
                 .unwrap();
+            write_tx.commit().await.unwrap();
             run_jobs(&app).await;
         }
         let overdue = events(app.database(), "compliance.case_overdue").await;

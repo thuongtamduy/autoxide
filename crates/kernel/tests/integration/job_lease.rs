@@ -80,15 +80,12 @@ async fn setup(test: &TestDatabase) -> (Database, Modules, Arc<Sleeper>) {
     modules.migrator().unwrap().up(&database).await.unwrap();
     modules.start(&database).unwrap();
     let tenant = TenantContext::default_on(database.clone());
+    let write_tx = tenant.db().begin_write().await.unwrap();
     JobQueue::new("slow")
-        .enqueue(
-            &autoxide_kernel::db::executor_for_tests(database.write()),
-            &tenant,
-            &Slow,
-            EnqueueOptions::default(),
-        )
+        .enqueue(&write_tx, &tenant, &Slow, EnqueueOptions::default())
         .await
         .unwrap();
+    write_tx.commit().await.unwrap();
     (database, modules, sleeper)
 }
 

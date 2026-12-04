@@ -160,10 +160,12 @@ async fn coc_qua_ledger_huy_muon_hoan_theo_chinh_sach() {
         let body = json!({"service_id": free, "starts_at": soon, "customer": {"name": "Binh", "email": "binh@example.com"}});
         ok(&app, "POST", "/bookings/bookings", body, StatusCode::CREATED).await;
         for _ in 0..2 {
+            let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
             autoxide_kernel::job::JobQueue::new("bookings")
-                .enqueue_database(&autoxide_kernel::db::executor_for_tests(app.database().write()), &RemindNow {}, autoxide_kernel::job::EnqueueOptions::default())
+                .enqueue_database(&write, &RemindNow {}, autoxide_kernel::job::EnqueueOptions::default())
                 .await
                 .unwrap();
+            write.commit().await.unwrap();
             drain(&app).await;
         }
         let write = app.database().read();

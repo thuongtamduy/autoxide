@@ -30,11 +30,11 @@ async fn theme_ke_thua_theo_nut_va_kiem_token() {
             .build()
             .await
             .unwrap();
-        let write = app.database().begin_write().await.unwrap();
-        let root = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT).await.unwrap();
-        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, chain, root, 8).await.unwrap();
-        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, shop, chain, 8).await.unwrap();
-        OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, other, root, 8).await.unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, chain, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, shop, chain, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, other, root, 8).await.unwrap();
         write.commit().await.unwrap();
         let uri = |org: OrgId| format!("/themes/{}", org.as_uuid());
 

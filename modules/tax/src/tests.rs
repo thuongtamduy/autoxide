@@ -41,38 +41,11 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         .build()
         .await
         .unwrap();
-    let write = app.database().begin_write().await.unwrap();
-    let root =
-        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-            .await
-            .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        north,
-        root,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        store,
-        north,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        south,
-        root,
-        8,
-    )
-    .await
-    .unwrap();
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, north, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, store, north, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, south, root, 8).await.unwrap();
     write.commit().await.unwrap();
     let pack: Value = serde_json::from_str(crate::pack::BUNDLED_VN).unwrap();
     let (status, body) = call(&app, "POST", "/packs", "ops", Some(json!({"pack": pack}))).await;

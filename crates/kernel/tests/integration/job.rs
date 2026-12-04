@@ -104,15 +104,13 @@ async fn setup(
 async fn enqueue(database: &Database, to: &str, options: EnqueueOptions) -> Option<Uuid> {
     let queue = JobQueue::new("reports");
     let tenant = TenantContext::default_on(database.clone());
-    queue
-        .enqueue(
-            &autoxide_kernel::db::executor_for_tests(database.write()),
-            &tenant,
-            &SendReport { to: to.to_owned() },
-            options,
-        )
+    let write_tx = tenant.db().begin_write().await.unwrap();
+    let id = queue
+        .enqueue(&write_tx, &tenant, &SendReport { to: to.to_owned() }, options)
         .await
-        .unwrap()
+        .unwrap();
+    write_tx.commit().await.unwrap();
+    id
 }
 
 /// Cho thời gian trôi qua: mọi job hẹn giờ tới hạn ngay.
@@ -132,11 +130,11 @@ async fn job_trong_transaction_bi_huy_thi_khong_ton_tai() {
         let (database, modules, recorder) = setup(test, Vec::new()).await;
         let queue = JobQueue::new("reports");
 
-        let transaction = database.begin_write().await.unwrap();
+        let transaction = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
         let draft = SendReport { to: "draft".to_owned() };
         queue
             .enqueue(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &transaction,
                 &TenantContext::default_on(database.clone()),
                 &draft,
                 EnqueueOptions::default(),
@@ -198,12 +196,12 @@ async fn trung_khoa_giua_transaction_khong_hong_transaction() {
         let unique = |key: &str| EnqueueOptions::default().unique_key(key);
         enqueue(&database, "first", unique("a")).await;
 
-        let transaction = database.begin_write().await.unwrap();
+        let transaction = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
         let again = SendReport { to: "again".to_owned() };
         assert!(
             queue
                 .enqueue(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &transaction,
                     &TenantContext::default_on(database.clone()),
                     &again,
                     unique("a")
@@ -216,7 +214,7 @@ async fn trung_khoa_giua_transaction_khong_hong_transaction() {
         assert!(
             queue
                 .enqueue(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &transaction,
                     &TenantContext::default_on(database.clone()),
                     &next,
                     unique("b")

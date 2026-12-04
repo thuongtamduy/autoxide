@@ -152,8 +152,8 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             `job/claim.rs`; testkit `lib.rs` (`connect`, `backend`), `bench_seed.rs`, `ownership.rs`, `schema.rs`
       - [ ] `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
             còn dùng; `xtask/time-legacy-baseline.txt`)
-      - [ ] Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
-            chuyển sang handle của `db` rồi gỡ hàm đó
+      - [x] Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~340 chỗ ở kernel / module) —
+            chuyển sang handle của `db` (`tenant.db()` hay `autoxide_testkit::all_tenants`), đã gỡ hàm đó (04/12/2026)
 - [ ] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026): `matchit` 0.9 (cùng `axum`), `mrml` 7,
       `rust_xlsxwriter` 0.105, `p256` 0.14 (chờ `webauthn_rp`), `metrics` 0.25 + `metrics-exporter-prometheus` 0.19,
       `tokio-tungstenite` 0.30 (`--try`: workspace biên dịch được ngay, còn chạy test) — mỗi cái thử bằng

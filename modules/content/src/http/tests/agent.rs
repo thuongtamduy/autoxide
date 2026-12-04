@@ -357,29 +357,10 @@ async fn viec_va_tim_khong_lo_sang_nhanh_anh_em() {
             .build()
             .await
             .unwrap();
-        let write = app.database().begin_write().await.unwrap();
-        let root =
-            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-                .await
-                .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            a,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            b,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
         write.commit().await.unwrap();
 
         let created = send(
