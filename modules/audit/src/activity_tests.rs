@@ -13,11 +13,14 @@ use uuid::Uuid;
 
 use crate::entity::AuditEntry;
 
+// `#[cfg(test)]` trên từng mục: chuỗi của module giả không cần bản dịch (`xtask check` bỏ qua mục test).
+#[cfg(test)]
 const NOTES_READ: Permission = Permission::new("branch.read", "Read notes.").scoped();
 
 /// Module giả: event về ghi chú của một nút (`org_id` trong `after`).
 struct Branch;
 
+#[cfg(test)]
 impl autoxide_kernel::module::Module for Branch {
     fn manifest(&self) -> Manifest {
         Manifest::new("branch", "").permissions([NOTES_READ]).events([EventInfo::new(

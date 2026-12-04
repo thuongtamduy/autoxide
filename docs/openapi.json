@@ -189890,7 +189890,7 @@
                 }
               }
             },
-            "description": "The phone number already has a profile; code `customers.phone_taken` with its `id`."
+            "description": "The phone number already has a profile: code `customers.phone_taken` with its `id` when you can read it, otherwise `customers.phone_taken_elsewhere` (the profile is in a unit you cannot read; nothing about it is shown)."
           },
           "422": {
             "content": {
