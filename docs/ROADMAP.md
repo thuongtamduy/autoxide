@@ -162,9 +162,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             còn dùng; `xtask/time-legacy-baseline.txt`)
       - [x] (04/12/2026, 30cdc0e0; ~342 chỗ / 96 file) Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
             chuyển sang handle của `db` rồi gỡ hàm đó
-- [ ] Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
+- [x] (04/12, 199b41cc + 71b7cb45: gỡ hẳn `TenantScoped` / `ScopeExt`, gate `mcp-principal` nhận thêm `.scope(`, `scope_on(`, `require_on(`…; `record_promotion` một lệnh upsert) Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
       ghép) và `sandbox/copy.rs` — chuyển sang `Record` rồi gỡ; xoá `FindQuery::scope_condition` không ai gọi
       (`ops/find.rs`); gate `mcp-principal` (`crates/cli/src/mcp_principal.rs`) nhận thêm `.scope(`
+- [ ] (Không chặn 1.0) File xuất dữ liệu khách mồ côi: worker mất lease vẫn ghi nốt file sau khi lượt đã `failed` và file đã xoá;
+      lượt dọn không quét lại lượt failed cũ — thêm dọn theo quét thư mục kho so với bảng exports (kiểm độc lập 04/12)
 - [x] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026) — xong phần nâng được: `mrml` 7, `rust_xlsxwriter` 0.105,
       `metrics` 0.25 + `metrics-exporter-prometheus` 0.19 (f238dd7c)
   - [ ] **(Không chặn 1.0, chờ thượng nguồn)** `matchit` 0.9 và `tokio-tungstenite` 0.30 chờ `axum` bản mới (giữ một bản
