@@ -8,6 +8,8 @@ use super::handle::{Access as _, Handle};
 use super::value::{DbValue, FromRow, Row};
 use crate::error::Error;
 
+mod session;
+
 /// Hand-written SQL built from a handle: `handle.sql("SELECT … WHERE tenant_id = :tenant AND day >= :from")
 /// .bind("from", day).all::<(String, i64)>()`.
 ///
@@ -22,10 +24,12 @@ use crate::error::Error;
 /// equivalent forms it does not read, such as `tenant_id IN (:tenant)`, `tenant_id IS NOT DISTINCT FROM :tenant`,
 /// or a filter only inside a `WITH … INSERT` it cannot match to the table.
 ///
-/// A statement that changes the connection's session or controls the transaction itself is refused on every
-/// handle: `SET` / `RESET`, `BEGIN` / `COMMIT` / `ROLLBACK` / `SAVEPOINT`, `DO`, `CALL`, SQLite `PRAGMA` / `ATTACH`,
-/// and `set_config(…)` or session-level advisory locks (`pg_advisory_lock`, `pg_try_advisory_lock`,
-/// `pg_advisory_unlock`). Connections go back to a shared pool; lock by name with `Tx::lock_key`.
+/// One statement per call. As a secondary check that catches a module author's mistake early (not a security
+/// boundary: the SQL text is written by module code, never taken from a caller), a statement that changes the
+/// pooled connection's session or controls the transaction itself is refused: `SET` / `RESET`, `BEGIN` / `COMMIT`
+/// / `ROLLBACK` / `SAVEPOINT`, `DO`, `CALL`, `DECLARE`, `CREATE TEMP`, SQLite `PRAGMA` / `ATTACH`, and functions
+/// such as `set_config(…)`, session-level advisory locks (`pg_advisory_lock`…) or those that run SQL held in a
+/// string (`query_to_xml`, `dblink`…). Lock by name with `Tx::lock_key`.
 pub struct Sql<'h, H> {
     handle: &'h H,
     text: String,
@@ -74,149 +78,11 @@ impl<'h, H: Handle> Sql<'h, H> {
     }
 
     fn render(&self, backend: DbBackend) -> Result<sea_orm::Statement, Error> {
-        refuse_session_changes(&self.text)?;
+        session::refuse_session_changes(&self.text, backend)?;
         let (sql, values) =
             render_text(&self.text, self.handle.access().tenant(), &self.binds, backend)?;
         Ok(crate::database::statement(backend, sql, values))
     }
-}
-
-// Câu mở đầu bằng các từ này đổi trạng thái của PHIÊN (kết nối của pool, dùng lại cho người khác) hay tự điều khiển
-// transaction: `SET default_transaction_read_only = off` gỡ lớp chỉ đọc, `BEGIN` / `COMMIT` phá transaction của handle,
-// `DO` / `CALL` chạy được cả hai bên trong; SQLite: `PRAGMA query_only = 0` gỡ lớp chỉ đọc của pool đọc, `ATTACH` gắn
-// thêm file vào kết nối. SQL viết tay chỉ để đọc / ghi dữ liệu nên không cần chúng.
-const SESSION_KEYWORDS: [&str; 21] = [
-    "pragma",
-    "attach",
-    "detach",
-    "set",
-    "reset",
-    "begin",
-    "start",
-    "commit",
-    "end",
-    "rollback",
-    "abort",
-    "savepoint",
-    "release",
-    "discard",
-    "listen",
-    "unlisten",
-    "prepare",
-    "deallocate",
-    "load",
-    "do",
-    "call",
-];
-
-// Hàm đổi phiên ở bất kỳ đâu trong câu: `set_config(…, false)` như `SET`; advisory lock cấp phiên (`pg_advisory_lock`,
-// `pg_try_advisory_lock`, cả bản `_shared`) giữ khoá trên kết nối sau khi câu xong, và `pg_advisory_unlock*` nhả khoá
-// cấp phiên của người khác. Bản cấp transaction (`pg_advisory_xact_lock`) không chứa các chuỗi này nên vẫn dùng được.
-const SESSION_FUNCTIONS: [&str; 4] =
-    ["set_config", "pg_advisory_lock", "pg_try_advisory_lock", "pg_advisory_unlock"];
-
-// Chốt của `db.sql`: từ chối câu đổi trạng thái phiên hay tự điều khiển transaction (xem hai hằng trên). Đọc văn bản
-// sau khi bỏ chú thích và chuỗi trong nháy, xét đầu mỗi câu (tách theo `;`).
-fn refuse_session_changes(text: &str) -> Result<(), Error> {
-    let code = strip_comments_and_literals(text).to_ascii_lowercase();
-    let refused = |what: &str| {
-        Error::internal(format!(
-            "hand-written SQL may not change the session or control the transaction (`{what}`); \
-             use the handle's own transaction and `lock_key` instead"
-        ))
-    };
-    for statement in code.split(';') {
-        let first = statement
-            .trim_start_matches(|c: char| c.is_whitespace() || c == '(')
-            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .next()
-            .unwrap_or_default();
-        if SESSION_KEYWORDS.contains(&first) {
-            return Err(refused(first));
-        }
-    }
-    match SESSION_FUNCTIONS.iter().find(|function| code.contains(*function)) {
-        Some(function) => Err(refused(function)),
-        None => Ok(()),
-    }
-}
-
-// Thay chú thích (`--…`, `/*…*/`) và nội dung trong nháy (`'…'`, `"…"`, `$tag$…$tag$` của Postgres) bằng dấu cách:
-// từ khoá trong chuỗi hay chú thích không bị tính, từ khoá ẩn trong chú thích cũng không lọt.
-fn strip_comments_and_literals(text: &str) -> String {
-    let characters: Vec<char> = text.chars().collect();
-    let mut out = String::with_capacity(text.len());
-    let mut index = 0;
-    while index < characters.len() {
-        let character = characters[index];
-        let next = characters.get(index + 1).copied();
-        if character == '-' && next == Some('-') {
-            while index < characters.len() && characters[index] != '\n' {
-                index += 1;
-            }
-            out.push(' ');
-        } else if character == '/' && next == Some('*') {
-            index += 2;
-            while index < characters.len()
-                && !(characters[index] == '*' && characters.get(index + 1) == Some(&'/'))
-            {
-                index += 1;
-            }
-            index += 2;
-            out.push(' ');
-        } else if character == '\'' {
-            // `''` trong chuỗi là nháy thoát: vòng ngoài gặp lại nháy mở và bỏ tiếp phần sau — cùng kết quả.
-            index += 1;
-            while index < characters.len() && characters[index] != '\'' {
-                index += 1;
-            }
-            index += 1;
-            out.push(' ');
-        } else if character == '"' {
-            // Tên trong nháy kép (`"pg_advisory_lock"(1)` vẫn gọi được hàm): giữ nguyên để xét, chỉ không đọc `--`,
-            // `'` bên trong như chú thích hay chuỗi.
-            out.push(character);
-            index += 1;
-            while index < characters.len() && characters[index] != '"' {
-                out.push(characters[index]);
-                index += 1;
-            }
-            if index < characters.len() {
-                out.push('"');
-                index += 1;
-            }
-        } else if character == '$'
-            && let Some(tag) = dollar_tag(&characters[index..])
-        {
-            let close: Vec<char> = tag.chars().collect();
-            index += close.len();
-            while index < characters.len() && !characters[index..].starts_with(&close) {
-                index += 1;
-            }
-            index += close.len();
-            out.push(' ');
-        } else {
-            out.push(character);
-            index += 1;
-        }
-    }
-    out
-}
-
-// `$tag$` (hay `$$`) ở đầu `rest`, nếu có. `$1` (tham số đã đổi) không phải: thẻ không mở đầu bằng chữ số.
-fn dollar_tag(rest: &[char]) -> Option<String> {
-    let mut tag = String::from("$");
-    for (position, &c) in rest.iter().enumerate().skip(1) {
-        if c == '$' {
-            tag.push('$');
-            return Some(tag);
-        }
-        if !(c.is_ascii_alphabetic() || c == '_' || (position > 1 && c.is_ascii_digit())) {
-            return None;
-        }
-        tag.push(c);
-    }
-    None
 }
 
 // Đổi `:tên` thành `$1…` (Postgres) hay `?` (SQLite) theo thứ tự xuất hiện. `::` (ép kiểu của Postgres)
@@ -296,46 +162,6 @@ mod tests {
         assert_eq!(values.len(), 3);
         let (sql, _) = render_text(text, tenant, &binds, DbBackend::Sqlite).unwrap();
         assert_eq!(sql, "SELECT a::text FROM t WHERE tenant_id = ? AND n >= ? AND m = ?");
-    }
-
-    #[test]
-    fn chan_cau_doi_phien_va_dieu_khien_transaction() {
-        let refused = [
-            "SET default_transaction_read_only = off",
-            "  set local statement_timeout = 0",
-            "SELECT 1; SET search_path = public",
-            "/* x */ RESET ALL",
-            "BEGIN",
-            "commit",
-            "START TRANSACTION READ WRITE",
-            "DO $$ BEGIN PERFORM 1; END $$",
-            "CALL p()",
-            "PRAGMA query_only = 0",
-            "ATTACH DATABASE 'x.db' AS x",
-            "SELECT set_config('default_transaction_read_only', 'off', false)",
-            "SELECT pg_advisory_lock(1)",
-            "SELECT PG_TRY_ADVISORY_LOCK_SHARED(:k)",
-            "SELECT pg_catalog.pg_advisory_unlock_all()",
-            "SELECT \"pg_advisory_lock\"(1)",
-            "(SET x = 1)",
-        ];
-        for text in refused {
-            assert!(refuse_session_changes(text).is_err(), "{text}");
-        }
-        let allowed = [
-            "SELECT 1 FROM t WHERE tenant_id = :tenant",
-            "UPDATE t SET a = 1 WHERE tenant_id = :tenant",
-            "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = excluded.a",
-            "SELECT pg_advisory_xact_lock(1)",
-            "SELECT pg_try_advisory_xact_lock(1)",
-            "SELECT 'SET x = 1; pg_advisory_lock(1)' -- set_config\n",
-            "WITH x AS (SELECT 1) SELECT * FROM x",
-            "SELECT $1::text, \"settings\" FROM t",
-            "SELECT $q$ set_config $q$",
-        ];
-        for text in allowed {
-            assert!(refuse_session_changes(text).is_ok(), "{text}");
-        }
     }
 
     #[test]

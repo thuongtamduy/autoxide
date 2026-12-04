@@ -169,6 +169,18 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
             .await
             .unwrap();
         assert_eq!(seen, vec![(at,)]);
+        let json = serde_json::json!({"a": [1, "b"]});
+        let mixed: Vec<(Option<String>, bool, serde_json::Value)> =
+            all_tenants_for_tests(&database)
+                .read_latest()
+                .sql("SELECT :none, :flag, :json")
+                .bind("none", Option::<String>::None)
+                .bind("flag", true)
+                .bind("json", json.clone())
+                .all()
+                .await
+                .unwrap();
+        assert_eq!(mixed, vec![(None, true, json)]);
         // Có trần thời gian cũng chạy được, và đúng khách.
         let rows: Vec<(Uuid,)> = a
             .db()
@@ -202,14 +214,21 @@ async fn refuses_writes(database: &Database, a: &TenantContext, id: Uuid) {
         "SET default_transaction_read_only = off",
         "SELECT set_config('default_transaction_read_only', 'off', false)",
         "SELECT pg_advisory_lock(1)",
-        "PRAGMA query_only = 0",
+        "SELECT query_to_xml('SELECT pg_advisory_lock(4242)', true, false, '')",
+        "PRAGMA foreign_keys = OFF",
+        "SELECT 1; PRAGMA foreign_keys = OFF",
     ] {
-        let refused = all_tenants_for_tests(database).read_latest().sql(text).all::<(i64,)>().await;
-        assert!(refused.is_err(), "{text}");
-        assert!(
-            all_tenants_for_tests(database).read().sql(text).execute().await.is_err(),
-            "{text}"
-        );
+        let latest = all_tenants_for_tests(database).read_latest().sql(text).all::<(i64,)>().await;
+        let read = all_tenants_for_tests(database).read().sql(text).execute().await;
+        for refused in [latest.map(|_| ()), read.map(|_| ())] {
+            // Lỗi của chốt (không phải lỗi của database: SQLite vốn không có `set_config`, Postgres không có `PRAGMA`).
+            let message = refused.unwrap_err().to_string();
+            assert!(
+                message.contains("may not change the session")
+                    || message.contains("one statement per call"),
+                "{text}: {message}"
+            );
+        }
     }
     // Kết nối vẫn dùng lại được sau các câu bị từ chối.
     assert!(latest_attempts(a, id).await.is_some());

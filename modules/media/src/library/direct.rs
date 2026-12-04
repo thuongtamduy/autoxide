@@ -235,10 +235,14 @@ impl MediaService {
 
     /// Item đã tạo bởi lần xác nhận trước.
     async fn existing(&self, tenant: &TenantContext, id: Uuid) -> Result<Confirmed, Error> {
-        // Đọc trên kết nối ghi như trước: vừa ghi xong, bản đọc (read replica) có thể chưa thấy.
-        let transaction = tenant.db().begin_write().await?;
-        let item = transaction.find::<item::Model>().filter(item::Model::ID.eq(id)).one().await?;
-        transaction.commit().await?;
+        // `read_latest()`: vừa ghi xong, bản đọc (read replica) có thể chưa thấy; không cần mở transaction ghi.
+        let item = tenant
+            .db()
+            .read_latest()
+            .find::<item::Model>()
+            .filter(item::Model::ID.eq(id))
+            .one()
+            .await?;
         let item = item.ok_or_else(|| item_not_found(id))?;
         let duplicates = self.duplicates(tenant, &item).await?;
         Ok(Confirmed { uploaded: Uploaded { item, duplicates }, created: false })
@@ -253,7 +257,8 @@ impl MediaService {
         now: Timestamp,
     ) -> Result<u64, Error> {
         let mut removed = 0;
-        let expired = self.uploads.expired(&all.read(), now - PURGE_AFTER, PURGE_BATCH).await?;
+        let expired =
+            self.uploads.expired(&all.read_latest(), now - PURGE_AFTER, PURGE_BATCH).await?;
         for upload in expired {
             let Ok(tenant) = databases.tenant(upload.tenant_id).await else {
                 continue;

@@ -125,9 +125,15 @@ sea-orm = { version = "2.0", default-features = false, features = [
   "with-json",
   "with-uuid",
 ] }
-# Cầu giá trị sea-query → sqlx mà SeaORM dùng bên trong (cùng bản, feature gộp theo SeaORM): kernel chạy thẳng trên
-# sqlx một câu đọc của `read_latest()` trong `BEGIN READ ONLY` (SeaORM gửi thêm `SET TRANSACTION` riêng).
-sea-query-sqlx = { version = "0.9", default-features = false, features = ["sqlx-postgres"] }
+# Cầu giá trị sea-query → sqlx mà SeaORM dùng bên trong (cùng bản): kernel chạy thẳng trên sqlx các câu đọc một
+# câu — `read_latest()` trong `BEGIN READ ONLY` (SeaORM gửi thêm `SET TRANSACTION` riêng), đọc có trần thời gian.
+# Feature khai đủ kiểu giá trị kernel gắn (uuid, JSON), không dựa vào feature SeaORM bật hộ.
+sea-query-sqlx = { version = "0.9", default-features = false, features = [
+  "sqlx-postgres",
+  "sqlx-sqlite",
+  "with-json",
+  "with-uuid",
+] }
 # `jiff_0_2`: `utoipa` nhận kiểu theo TÊN lúc biên dịch (`Timestamp` → `date-time`, `Date` → `date`), không kéo crate
 # `jiff` 0.2 nào — để kiểu của `autoxide_kernel::time` cho cùng OpenAPI như `chrono`.
 utoipa = { version = "6.0", features = ["axum_extras", "jiff_0_2", "uuid"] }

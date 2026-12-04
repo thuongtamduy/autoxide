@@ -113,6 +113,12 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Đọc "phải thấy dữ liệu vừa commit" trong kernel đi qua `Database::fresh_connection`: pool ghi khi có replica (replica có thể trễ), pool đọc khi không.
 - Kết nối trong pool chỉ được thử (ping) trước khi dùng khi đã rảnh từ 30 giây (`test_before_acquire_if_idle_for`), không ở mọi lần lấy — vì ping mỗi lần thêm một vòng hỏi-đáp cho mỗi câu (đo: list 50 dòng trên Postgres +23% request/s).
 - Module đọc "bản vừa commit" bằng `read_latest()` (`db::Latest`), không bằng `begin_write()` rồi rollback: cùng kết nối `fresh_connection`, không transaction ghi (SQLite không lấy kết nối ghi duy nhất — đo: dưới tải ghi, `begin_write` + rollback p50 ~6,6 ms, `read_latest` ~0,15 ms). Cấm ghi ba lớp: không có `insert`/`update`/`delete`, không là `Executor`; `Connection::execute` từ chối; database từ chối (kết nối đọc chỉ đọc, và trên pool ghi của Postgres có replica mỗi câu bọc transaction `READ ONLY`). Mỗi câu một lượt đọc, không snapshot giữa các câu.
+- Câu đọc MỘT câu cần transaction chỉ đọc riêng (`read_latest()` trên pool ghi của Postgres có replica, đọc có trần
+  thời gian `Sql::within`) chạy thẳng trên sqlx qua `db/direct.rs`: mở bằng một `BEGIN READ ONLY`, gắn giá trị bằng
+  `sea-query-sqlx` `SqlxValues` (kiểm trước `u64` quá `i64`, vì cầu đó `unwrap`). Vì SeaORM 2 mở transaction chỉ đọc
+  bằng `BEGIN` rồi `SET TRANSACTION READ ONLY` (thêm một lượt khứ hồi). Transaction đọc NHIỀU câu (`Snapshot`, snapshot
+  của việc dời khách) vẫn là `DatabaseTransaction` của SeaORM qua `begin_with_config`, vì mọi bộ dựng câu của handle
+  chạy trên nó; gộp hai đường này là đổi lớp `db` sang sqlx, không làm trước 1.0.
 - Xung đột tạm thời (Postgres `40001`/`40P01`, SQLite `BUSY`/`LOCKED`) chạy lại bằng `write_with_retry` (tối đa 5 lần, 10–80 ms + jitter; closure tự `begin_write` / `commit`); lỗi khác, kể cả vi phạm unique, trả ngay.
 
 ### Lớp dữ liệu `autoxide_kernel::db`
@@ -120,7 +126,10 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Handle quyết khách: `tenant.db()` tự lọc record `tenant`; `database.db()` không nhận record `tenant` (lỗi biên dịch); quét mọi khách bằng `all_tenants("lý do")`. `Db` / `AllTenants` chỉ lấy từ `StartContext`. Vi phạm unique đọc bằng `error.conflict()`.
 - `insert_many` chia lô 10 000 giá trị gắn mỗi câu (dưới trần tham số của cả hai database); từ hai câu trở lên bọc `SAVEPOINT` để lỗi thì không còn dòng nào; không chạy hai `exec` song song trên cùng `Tx`.
 - Đọc có trần thời gian: `within(limit)` (cả `Sql::within`); database tự dừng câu (Postgres `statement_timeout` + `pg_cancel_backend` khi future bị drop; SQLite progress handler) → `503 db.query_timeout`. Thời gian chờ pool tính vào trần; `within` trên transaction ghi là lỗi.
-- SQL viết tay: `db.sql(…)` + `#[derive(FromRow)]`; trên `TenantDb` bắt buộc tham số `:tenant`. Gate `raw-statement` chặn `Statement::from_sql_and_values`.
+- SQL viết tay: `db.sql(…)` + `#[derive(FromRow)]`; trên `TenantDb` bắt buộc tham số `:tenant`. Gate `raw-statement` chặn `Statement::from_sql_and_values`. Mỗi lần gọi một câu; chốt phụ (`db/sql/session.rs`) từ chối câu đổi trạng thái phiên
+  hay tự điều khiển transaction (`SET`, `BEGIN`, `DO`, `CALL`, `DECLARE`, `CREATE TEMP`, `PRAGMA`, `set_config`,
+  advisory lock cấp phiên, hàm chạy SQL trong chuỗi như `query_to_xml`, `dblink`) — chỉ để bắt sớm lỗi người viết
+  module, không phải ranh giới bảo mật (văn bản SQL do code module viết); khoá theo tên dùng `Tx::lock_key`.
 
 ### Thời gian
 - Mọi thời gian dùng `autoxide_kernel::time::{Timestamp, Date}` (bọc `jiff` 1.0, múi giờ IANA nhúng trong binary); module không khai `jiff` / `chrono`. SQLite lưu chuỗi RFC 3339 đuôi `+00:00`, Postgres `timestamptz`; JSON là RFC 3339 đuôi `Z`.
