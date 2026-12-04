@@ -295,7 +295,7 @@ fn scope_of(
         match grant.scope {
             Scope::Tenant => scope.subtrees.push(crate::tenancy::root_of(principal.tenant_id())),
             Scope::Subtree => scope.subtrees.push(grant.org),
-            // Tài liệu không có người sở hữu: "của mình" hiểu như "đúng nút" (như `scope_condition`).
+            // Tài liệu không có người sở hữu: "của mình" hiểu như "đúng nút" (như `Principal::scope`).
             Scope::Unit | Scope::Own => scope.units.push(grant.org),
         }
     }

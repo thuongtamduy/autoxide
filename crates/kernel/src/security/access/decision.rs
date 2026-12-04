@@ -1,6 +1,6 @@
 //! Permission decision on a record: ONE description of the rule for both uses (step 54 item 1).
 //!
-//! A list is filtered with an SQL condition ([`Principal::scope_condition`]); one record is checked with
+//! A list is filtered with an SQL condition ([`Principal::scope`]); one record is checked with
 //! [`Principal::check`] / [`Principal::require_at`]. These two paths used to write the rule twice, so they
 //! could disagree: a list showed a record that then returned 403 when opened, or the reverse. Now both read
 //! the same [`Reach`] (the part that `permission` allows, derived once from the caller's grants), and the
@@ -182,7 +182,7 @@ impl Principal {
 
     /// The single decision function for one record: whether the caller may use `permission` on `target`.
     /// [`require_at`](Self::require_at) turns the result into an error; lists use
-    /// [`scope_condition`](Self::scope_condition), generated from the same rule.
+    /// [`scope`](Self::scope), generated from the same rule.
     pub async fn check<D: crate::db::Executor>(
         &self,
         db: &D,
