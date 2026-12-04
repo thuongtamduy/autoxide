@@ -558,8 +558,24 @@ impl Invitations {
         let Accepting { raw, new_account, user_id } = account;
         let id = invitation.id;
         let transaction = tenant.db().begin_write().await?;
-        // Chỉ một request thắng (16 request cùng token: một thành công): token tiêu trong CÙNG transaction với
-        // tài khoản mới và role — hỏng bước nào thì không bước nào được ghi.
+        // Chốt lời mời TRƯỚC, chỉ khi nó còn `pending`: quản trị vừa thu hồi (`revoke` đổi có điều kiện cùng dòng)
+        // trong lúc người được mời đang nhận thì bên nhận thấy lời mời đã đóng và không nhận role — không ghi đè
+        // `revoked` thành `accepted`. Dòng lời mời rồi mới tới token: cùng thứ tự khoá với `revoke` / `resend`, không
+        // deadlock trên Postgres. Request cùng lời mời chạy đồng thời chờ ở đây; chỉ một thắng.
+        let accepted = transaction
+            .update::<InvitationRow>()
+            .set(InvitationRow::STATUS, "accepted".to_owned())
+            .set(InvitationRow::ACCEPTED_USER_ID, Some(user_id))
+            .set(InvitationRow::UPDATED_AT, now())
+            .filter(InvitationRow::ID.eq(id))
+            .filter(InvitationRow::STATUS.eq("pending".to_owned()))
+            .exec()
+            .await?;
+        if accepted == 0 {
+            transaction.rollback().await?;
+            return Err(invalid().with_reason("closed"));
+        }
+        // Token tiêu trong CÙNG transaction với tài khoản mới và role — hỏng bước nào thì không bước nào được ghi.
         if tokens().consume(&transaction, &tenant, PURPOSE, raw).await?.is_none() {
             transaction.rollback().await?;
             let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
@@ -576,22 +592,6 @@ impl Invitations {
             self.users
                 .apply_verified_email(&transaction, user_id, &invitation.email, now())
                 .await?;
-        }
-        // Chốt lời mời trước khi gán role, chỉ khi nó còn `pending`: quản trị vừa thu hồi
-        // (`revoke` đổi có điều kiện cùng dòng) trong lúc người được mời đang nhận thì bên nhận thấy
-        // lời mời đã đóng và không nhận role — không ghi đè `revoked` thành `accepted`.
-        let accepted = transaction
-            .update::<InvitationRow>()
-            .set(InvitationRow::STATUS, "accepted".to_owned())
-            .set(InvitationRow::ACCEPTED_USER_ID, Some(user_id))
-            .set(InvitationRow::UPDATED_AT, now())
-            .filter(InvitationRow::ID.eq(id))
-            .filter(InvitationRow::STATUS.eq("pending".to_owned()))
-            .exec()
-            .await?;
-        if accepted == 0 {
-            transaction.rollback().await?;
-            return Err(invalid().with_reason("closed"));
         }
         crate::role::add_roles(&transaction, &tenant, user_id, invitation.org_id, roles).await?;
         let event = events::InvitationAccepted {

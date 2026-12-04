@@ -725,12 +725,16 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Xác thực số điện thoại gửi SMS đồng bộ ngoài transaction, không qua job (mã không nằm trong hàng đợi).
 - Mọi chỗ gửi mã SMS một lần tiêu chung một ngân sách của kernel (`throttle::SmsCodeBudget`, bảng `kernel_throttle`,
   module lấy qua `context.require`), gọi SAU hạn mức riêng của module (theo số, theo client) để lượt bị chặn ở đó không
-  tốn: theo mạng (`throttle::network_key`: IPv6 /48, IPv4 /24) `AUTOXIDE_SMS_CODES_PER_NETWORK_PER_HOUR` = 60, và trần
-  cả khách `AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR` = 500 / `_PER_DAY` = 5000. Lý do: sau proxy tin cậy, hạn mức theo
-  client (một IPv4, một /64) bị vượt bằng cách xoay các /64 của một /48; trần khách chặn chi phí dội SMS bất kể bao nhiêu
-  địa chỉ. Đánh đổi chấp nhận: chạm trần khách thì cả khách tạm không gửi được mã tới hết cửa sổ (cảnh báo log +
-  `kernel_sms_code_budget_reached_total`); khách thật cần nhiều hơn thì người vận hành nâng trần. Một /24 IPv4 có thể là
-  NAT chung của nhà mạng: hạn mức theo mạng rộng gấp ba hạn mức theo client nên không chặt hơn nó với một địa chỉ.
+  tốn: theo mạng (`throttle::network_key`: IPv6 /48, IPv4 /24, mọi mục đích cộng chung)
+  `AUTOXIDE_SMS_CODES_PER_NETWORK_PER_HOUR` = 60, và trần mỗi khách theo mục đích (`SmsCodeUse`: đăng nhập, xác minh
+  số, khách vãng lai) `AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR` = 500 / `_PER_DAY` = 5000. Lý do: sau proxy tin cậy,
+  hạn mức theo client (một IPv4, một /64) bị vượt bằng cách xoay các /64 của một /48; trần khách chặn chi phí dội SMS
+  bất kể bao nhiêu địa chỉ. Chống dùng trần để chặn người thật: trần tách theo mục đích (dội mã đặt lịch không chặn
+  đăng nhập), và mã đăng nhập xin từ client quen của số (đã đăng nhập đúng bằng số đó) không tiêu ngân sách. Đánh đổi
+  còn lại, chấp nhận: chạm trần thì mục đích đó của khách tạm không gửi mã cho client lạ trong trọn một cửa sổ tính từ
+  lúc vượt (1 giờ; trần ngày: 24 giờ) — cảnh báo log + `kernel_sms_code_budget_reached_total`; trần là cấu hình chung
+  của máy chủ (chưa theo từng khách), khách thật cần nhiều hơn thì người vận hành nâng. Một /24 IPv4 có thể là NAT chung
+  của nhà mạng: hạn mức theo mạng rộng gấp ba hạn mức theo client nên không chặt hơn nó với một địa chỉ.
   Mã xem đơn vãng lai của `orders` chưa đi qua ngân sách (đợt sửa này không chạm `orders`; còn phải nối).
 
 ### address, analytics, ghi âm

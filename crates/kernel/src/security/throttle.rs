@@ -46,7 +46,7 @@ use crate::tenancy::TenantContext;
 
 mod sms_codes;
 
-pub use sms_codes::{SmsCodeBudget, SmsCodeLimits};
+pub use sms_codes::{SmsCodeBudget, SmsCodeLimits, SmsCodeUse};
 
 /// The longest counting window a [`Throttle`] accepts.
 pub const MAX_WINDOW: Duration = Duration::from_secs(24 * 3600);

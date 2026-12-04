@@ -212,7 +212,8 @@ impl MfaService {
     /// Xác nhận việc bật TOTP bằng một mã từ ứng dụng: chứng tỏ người dùng đã lưu
     /// secret đúng. Từ đây đăng nhập cần mã. Trả về bộ recovery code (chỉ lần này).
     ///
-    /// Mọi phiên khác của người dùng kết thúc (refresh token thu hồi, cùng transaction): phiên mở bằng mật khẩu
+    /// Mọi phiên khác của người dùng kết thúc (refresh token và client MCP đã duyệt thu hồi, cùng transaction, như
+    /// "đăng xuất mọi thiết bị khác"): phiên mở bằng mật khẩu
     /// trước đó — có thể là của kẻ đã biết mật khẩu — không làm mới mãi được sau khi chủ tài khoản bật lớp thứ hai.
     /// `keep`: phiên đang bật (họ refresh token), giữ lại.
     pub(crate) async fn confirm_totp(
@@ -252,8 +253,16 @@ impl MfaService {
         let codes =
             recovery::replace(&transaction, TenantKey::new(tenant.id()), user_id, now).await?;
         // Dòng người dùng đã khoá ở trên (cùng thứ tự với refresh): kết thúc các phiên khác.
-        let revoked =
-            crate::session::SessionService::revoke_user_except(&transaction, user_id, keep).await?;
+        let actor = Actor::user(user_id);
+        let revoked = crate::session::SessionService::revoke_sessions_in(
+            &transaction,
+            tenant,
+            &self.outbox,
+            actor,
+            user_id,
+            keep,
+        )
+        .await?;
         let event = events::MfaEnabled { after: events::MfaMethod { method: "totp".to_owned() } };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;

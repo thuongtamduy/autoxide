@@ -94,7 +94,7 @@ async fn mot_khoi_24_ipv4_la_mot_mang() {
 }
 
 #[tokio::test]
-async fn tran_ma_sms_cua_ca_khach_moi_gio() {
+async fn tran_ma_sms_cua_ca_khach_moi_gio_theo_muc_dich() {
     TestDatabase::run(async |test| {
         let sms = Arc::new(FakeSmsSender::new());
         let settings = [("AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR", "5")];
@@ -102,14 +102,49 @@ async fn tran_ma_sms_cua_ca_khach_moi_gio() {
         // Mỗi lượt một /48 khác: hạn mức theo client và theo mạng không chạm tới, trần của khách thì có.
         for number in 0..5 {
             let (status, body) =
-                ask(&app, number % 2 == 0, &format!("2001:db8:{:x}::1", number + 1), number).await;
+                ask(&app, true, &format!("2001:db8:{:x}::1", number + 1), number).await;
             assert!(sent(status), "{status} {body}");
         }
-        let (status, problem) = ask(&app, false, "2001:db8:aa::1", 5).await;
+        let (status, problem) = ask(&app, true, "2001:db8:aa::1", 5).await;
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{problem}");
-        let (status, problem) = ask(&app, true, "2001:db8:ab::1", 6).await;
+        // Trần tính riêng theo mục đích: dội mã đặt lịch không chặn mã đăng nhập.
+        let (status, body) = ask(&app, false, "2001:db8:ab::1", 6).await;
+        assert!(sent(status), "{status} {body}");
+        assert_eq!(sms.sent.lock().unwrap().len(), 6);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn client_quen_van_nhan_ma_khi_tran_da_day() {
+    TestDatabase::run(async |test| {
+        let sms = Arc::new(FakeSmsSender::new());
+        let settings = [("AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR", "2")];
+        let app = app(test, sms.clone(), &settings).await;
+        // Chủ số đăng nhập một lần bằng mã từ mạng của mình: từ đây là client quen của số đó.
+        let home = "2001:db8:1::1";
+        let (status, sent_code) = ask(&app, false, home, 7).await;
+        assert!(sent(status), "{status} {sent_code}");
+        let text = sms.last_text("+84912300007").unwrap();
+        let code = text.split(|c: char| !c.is_ascii_digit()).find(|part| part.len() == 6).unwrap();
+        let body = json!({"challenge_id": sent_code["data"]["challenge_id"], "code": code});
+        let answer = app
+            .post("/api/v1/auth/phone/login")
+            .header("x-forwarded-for", home)
+            .json(body)
+            .send()
+            .await
+            .unwrap();
+        assert!(answer.status_code().is_success(), "{}", answer.text());
+        // Người lạ dùng hết trần mã đăng nhập của khách.
+        let (status, body) = ask(&app, false, "2001:db8:2::1", 8).await;
+        assert!(sent(status), "{status} {body}");
+        let (status, problem) = ask(&app, false, "2001:db8:3::1", 9).await;
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{problem}");
-        assert_eq!(sms.sent.lock().unwrap().len(), 5);
+        // Chủ số vẫn xin được mã.
+        let (status, body) = ask(&app, false, home, 7).await;
+        assert!(sent(status), "{status} {body}");
     })
     .await
     .unwrap();
@@ -126,7 +161,7 @@ async fn xin_ma_dong_thoi_khong_vuot_tran_cua_khach() {
                 let app = app.clone();
                 tokio::spawn(async move {
                     let client = format!("2001:db8:{:x}::1", number + 1);
-                    ask(&app, number % 2 == 0, &client, number).await
+                    ask(&app, false, &client, number).await
                 })
             })
             .collect();

@@ -156,8 +156,9 @@ async fn start_totp(
 ///
 /// From now on, signing in asks for a code. The response holds ten one-time
 /// recovery codes, shown only this once. Needs a password session. Every other
-/// session of the account ends (their refresh tokens stop working); the session
-/// making this call stays signed in.
+/// session of the account ends (their refresh tokens stop working) and the MCP
+/// clients it approved lose access, as with `DELETE /api/v1/auth/me/sessions`;
+/// the session making this call stays signed in.
 #[endpoint(
     post,
     path = "/me/mfa/totp/confirm",

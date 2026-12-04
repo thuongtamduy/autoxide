@@ -343,7 +343,8 @@ impl ComplianceService {
             }
         }
         // Ngân sách chung (mạng rộng hơn, trần cả khách) tiêu SAU hạn mức riêng: lượt bị chặn ở trên không tốn.
-        if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip).await? {
+        let used = autoxide_kernel::throttle::SmsCodeUse::PhoneVerification;
+        if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip, used).await? {
             return Err(otp_throttled(retry_after));
         }
 

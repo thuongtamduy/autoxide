@@ -6,9 +6,15 @@
 //! - per network ([`network_key`](super::network_key): IPv6 /48, IPv4 /24) per hour — behind a proxy that passes
 //!   the client address, a sender rotating through the /64 blocks of one /48 gets past every per-client limit
 //!   (each module counts per IPv4 address or per IPv6 /64), but not this one;
-//! - per tenant per hour and per day — a ceiling on what one tenant's SMS account can be made to spend, whatever
-//!   the number of addresses used. Reaching it stops codes for the whole tenant until the window ends: the cost of
-//!   an SMS flood is capped, and the operator raises the ceiling for a tenant that really sends more.
+//! - per tenant per hour and per day, counted separately for each [`SmsCodeUse`] — a ceiling on what one tenant's
+//!   SMS account can be made to spend, whatever the number of addresses used. Reaching it stops codes of that use
+//!   for the tenant for one full window from that moment (one hour, or 24 hours for the daily ceiling); the other
+//!   uses still send, so a flood of guest booking codes does not stop sign-in. The ceilings are server-wide
+//!   settings: an operator whose tenants really send more raises them.
+//!
+//! A module skips the budget for a request it already trusts more than any stranger (a client that signed in with
+//! that very number before): such a request cannot be part of a flood to random numbers, and must keep working
+//! while a flood holds the ceiling.
 //!
 //! A module gets the budget at start with `context.require::<autoxide_kernel::throttle::SmsCodeBudget>()`.
 
@@ -44,6 +50,28 @@ pub(crate) const PER_TENANT_PER_DAY: Setting = Setting::new(
 .with_default("5000");
 
 const HOUR: Duration = Duration::from_secs(3600);
+
+/// What a one-time code is for: each use has its own tenant ceiling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SmsCodeUse {
+    /// Signing in with a code.
+    SignIn,
+    /// A signed-in user verifying their phone number.
+    PhoneVerification,
+    /// A guest without an account confirming their number (a booking, an order lookup).
+    Guest,
+}
+
+impl SmsCodeUse {
+    fn as_str(self) -> &'static str {
+        match self {
+            SmsCodeUse::SignIn => "sign_in",
+            SmsCodeUse::PhoneVerification => "phone_verification",
+            SmsCodeUse::Guest => "guest",
+        }
+    }
+}
 const DAY: Duration = Duration::from_secs(24 * 3600);
 
 /// The limits of [`SmsCodeBudget`] (`AUTOXIDE_SMS_CODES_*`).
@@ -102,7 +130,8 @@ impl SmsCodeBudget {
         })
     }
 
-    /// Spends one code for a request of tenant `tenant` from `client` (`None` when the address is not known):
+    /// Spends one code of use `used` for a request of tenant `tenant` from `client` (`None` when the address is not
+    /// known):
     /// [`Outcome::Limited`] means do not send. Call it right before creating and sending the code, after the
     /// module's own limits (per number, per client) have passed, so a request those refuse costs nothing here.
     /// Each limit counts first and then checks, so codes requested at once never get past a limit.
@@ -110,6 +139,7 @@ impl SmsCodeBudget {
         &self,
         tenant: &TenantContext,
         client: Option<IpAddr>,
+        used: SmsCodeUse,
     ) -> Result<Outcome, Error> {
         if let Some(ip) = client {
             let outcome =
@@ -119,16 +149,21 @@ impl SmsCodeBudget {
                 return Ok(outcome);
             }
         }
-        for (throttle, key, scope) in [
+        let purpose = used.as_str();
+        for (throttle, kind, scope) in [
             (&self.tenant_hour, "sms-codes-tenant-hour", "hour"),
             (&self.tenant_day, "sms-codes-tenant-day", "day"),
         ] {
-            let outcome = throttle.hit(tenant, key).await?;
+            let outcome = throttle.hit(tenant, &format!("{kind}:{purpose}")).await?;
             if !outcome.is_allowed() {
                 // Trần cả khách: người vận hành cần biết (có thể là dội SMS, hay khách thật cần trần cao hơn).
-                tracing::warn!(tenant = %tenant.id(), scope, "sms code budget of the tenant reached");
-                metrics::counter!("kernel_sms_code_budget_reached_total", "scope" => scope)
-                    .increment(1);
+                tracing::warn!(tenant = %tenant.id(), scope, purpose, "sms code budget of the tenant reached");
+                metrics::counter!(
+                    "kernel_sms_code_budget_reached_total",
+                    "scope" => scope,
+                    "purpose" => purpose
+                )
+                .increment(1);
                 return Ok(outcome);
             }
         }

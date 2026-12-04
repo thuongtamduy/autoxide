@@ -139,7 +139,12 @@ impl ComplianceService {
             }
         }
         // Ngân sách chung (mạng rộng hơn, trần cả khách) tiêu SAU hạn mức riêng: lượt bị chặn ở trên không tốn.
-        if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip).await? {
+        // Client quen (đã đăng nhập đúng bằng số này) không tiêu: nó không thể là một phần của lượt dội SMS tới số
+        // ngẫu nhiên, và phải đăng nhập được cả khi lượt dội đang giữ trần của khách.
+        let used = autoxide_kernel::throttle::SmsCodeUse::SignIn;
+        if !known
+            && let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip, used).await?
+        {
             return Err(otp_throttled(retry_after));
         }
         let code = random_code()?;
