@@ -47630,6 +47630,73 @@
         ],
         "type": "object"
       },
+      "Data_ViewAsConsentResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "A customer's consent code.",
+            "properties": {
+              "code": {
+                "description": "Give it to support; it works once, for 30 minutes.",
+                "example": "042917",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "Data_ViewAsResponse": {
+        "description": "Envelope of a single result.",
+        "properties": {
+          "data": {
+            "description": "An open view-as session.",
+            "properties": {
+              "expires_at": {
+                "description": "At most 30 minutes after opening.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "session_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "target": {
+                "$ref": "#/components/schemas/ViewAsTarget"
+              },
+              "token": {
+                "description": "Send it as `Authorization: Bearer <token>` to see what the user sees. Every change is refused\n(`read_only_access`); it cannot be refreshed.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "token",
+              "session_id",
+              "expires_at",
+              "target"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
       "Data_VoucherReward": {
         "description": "Envelope of a single result.",
         "properties": {
@@ -111485,6 +111552,104 @@
         ],
         "type": "object"
       },
+      "ViewAsConsentResponse": {
+        "description": "A customer's consent code.",
+        "properties": {
+          "code": {
+            "description": "Give it to support; it works once, for 30 minutes.",
+            "example": "042917",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "ViewAsRequest": {
+        "additionalProperties": false,
+        "description": "Whom to view as.",
+        "properties": {
+          "consent_code": {
+            "description": "For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).",
+            "example": "042917",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "target_user_id": {
+            "description": "The user to view as, in this workspace.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "target_user_id"
+        ],
+        "type": "object"
+      },
+      "ViewAsResponse": {
+        "description": "An open view-as session.",
+        "properties": {
+          "expires_at": {
+            "description": "At most 30 minutes after opening.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "target": {
+            "$ref": "#/components/schemas/ViewAsTarget"
+          },
+          "token": {
+            "description": "Send it as `Authorization: Bearer <token>` to see what the user sees. Every change is refused\n(`read_only_access`); it cannot be refreshed.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "token",
+          "session_id",
+          "expires_at",
+          "target"
+        ],
+        "type": "object"
+      },
+      "ViewAsTarget": {
+        "description": "The viewed user.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "realm": {
+            "description": "`staff` or `customer`.",
+            "example": "staff",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "id",
+          "realm",
+          "name"
+        ],
+        "type": "object"
+      },
       "ViewChanges": {
         "additionalProperties": false,
         "description": "Changes to a saved view; omitted fields stay as they are.",
@@ -122693,6 +122858,173 @@
         "x-permissions": []
       }
     },
+    "/api/v1/auth/me/view-as-consent": {
+      "delete": {
+        "description": "The unused code stops working and any session viewing your account ends at once.",
+        "operationId": "auth_revoke_view_as_consent",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not a customer account; code `auth.view_as_consent_customer_only`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Withdraw your consent (customers).",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      },
+      "post": {
+        "description": "Makes a 6-digit code that works once, for 30 minutes; give it to the support person. A new code replaces the\nold one.",
+        "operationId": "auth_issue_view_as_consent",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ViewAsConsentResponse"
+                }
+              }
+            },
+            "description": "The code.",
+            "headers": {
+              "Location": {
+                "description": "Address of the consent.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not a customer account; code `auth.view_as_consent_customer_only`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Allow support to view your account, read-only (customers).",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": []
+      }
+    },
     "/api/v1/auth/memberships": {
       "get": {
         "description": "Requires `auth.users.read`. Filter by unit, role or user; with `org_id` and `inherited=true`,\nmemberships on the units above also count (marked `inherited`). Newest first unless\n`order=asc`.",
@@ -133494,6 +133826,173 @@
         "x-permissions": [
           "auth.users.manage"
         ]
+      }
+    },
+    "/api/v1/auth/view-as": {
+      "post": {
+        "description": "Requires `auth.view_as` and a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`). Staff: you\nmust hold every permission they hold, as widely; nobody views as an owner (role `admin` at the root unit).\nCustomers: only with the code they made. Platform staff: only under a running `support` grant. The returned\ntoken shows what the user sees for at most 30 minutes; every change with it is refused. Both of you appear in\nthe audit log.",
+        "operationId": "auth_open_view_as",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ViewAsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ViewAsResponse"
+                }
+              }
+            },
+            "description": "The session is open.",
+            "headers": {
+              "Location": {
+                "description": "Address of the current session.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in, or the sign-in is too old for this (`step_up_required`); see `GET /api/v1/auth/me` for the codes."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Missing permission (`permission_denied`); yourself (`auth.view_as_self`); an owner (`auth.view_as_owner`); someone with permissions you lack (`auth.target_has_more_permissions`); a customer without a code (`auth.view_as_consent_required`) or with a wrong one (`auth.view_as_consent_invalid`); a grant for a request of a competent authority (`auth.view_as_legal_request`); from an API key, a read-only grant, a delegation or another view-as session (`auth.session_required`, `auth.view_as_not_allowed`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such active user in this workspace; code `auth.user_not_found`."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; see `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "View the workspace as another user, read-only.",
+        "tags": [
+          "auth"
+        ],
+        "x-permissions": [
+          "auth.view_as"
+        ]
+      }
+    },
+    "/api/v1/auth/view-as/current": {
+      "delete": {
+        "description": "Call it with the view-as token itself (`Authorization: Bearer <token>`); the only change such a token may make.\nEnds at once.",
+        "operationId": "auth_end_view_as",
+        "parameters": [
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The session has ended."
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No view-as token, or it is invalid (`auth.invalid_token`)."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "summary": "End the view-as session of this token.",
+        "tags": [
+          "auth"
+        ],
+        "x-public": true
       }
     },
     "/api/v1/automations/catalog": {

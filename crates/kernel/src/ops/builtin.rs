@@ -673,6 +673,8 @@ pub(crate) fn migrations() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(crate::ops::approvals::CreateDualControlThresholds),
         // Module tắt lúc tạo khách: gieo dữ liệu khởi đầu khi bật lại (bước 70 P9, mặt điều khiển).
         Box::new(crate::tenancy::dormant_seeds::CreateDormantSeeds),
+        // Mỗi khách nhiều nhất một lượt xuất chưa xong: hai lần xin cùng lúc trên Postgres thành một lượt (G16).
+        Box::new(crate::tenancy::exports::AddTenantExportUnfinished),
     ]
 }
 

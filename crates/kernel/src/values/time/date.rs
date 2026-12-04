@@ -50,14 +50,9 @@ impl Date {
         super::Timestamp::now().date_utc()
     }
 
-    /// Old path: use [`Date::day_of_week`]. Day of the week as a `jiff` value.
-    pub fn weekday(self) -> jiff::civil::Weekday {
-        self.0.weekday()
-    }
-
     /// Day of the week.
     pub fn day_of_week(self) -> super::Weekday {
-        super::Weekday::from(self.0.weekday())
+        super::Weekday::from_jiff(self.0.weekday())
     }
 
     /// This date at time of day `time` (a local wall-clock time; place it in a zone with

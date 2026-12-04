@@ -64,11 +64,7 @@ async fn ghi_o_phia_ghi_thi_phia_doc_thay() {
         insert_note(db.write(), 1).await.unwrap();
 
         assert_eq!(count_notes(db.read()).await, 1);
-        let expected = match database.backend() {
-            DbBackend::Postgres => DatabaseBackend::Postgres,
-            _ => DatabaseBackend::Sqlite,
-        };
-        assert_eq!(db.backend(), expected);
+        assert_eq!(db.backend(), database.backend());
         db.ping().await.unwrap();
         db.close().await.unwrap();
     })

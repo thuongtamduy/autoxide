@@ -54,6 +54,8 @@ pub(crate) struct RequestAuthenticator {
     pub guardrails: Arc<crate::guardrail::GuardrailService>,
     /// Xác nhận lại cho việc nhạy cảm (bước 54 P5): chỉ phiên đăng nhập.
     pub step_up: crate::step_up::StepUpPolicy,
+    /// Token "xem như" (bước 54 P13).
+    pub view_as: Arc<crate::view_as::ViewAsService>,
 }
 
 #[autoxide_kernel::async_trait]
@@ -86,6 +88,11 @@ impl Authenticator for RequestAuthenticator {
         let verified = self.sessions.verify_access(token)?;
         let (tenant, user_id) = (verified.tenant, verified.user);
         let tenant = self.tenant(tenant, crate::token::invalid_token).await?;
+        // Token "xem như": quyền của người bị xem, chỉ đọc, mang người xem — không bao giờ đi đường phiên thường.
+        if let Some(claim) = verified.view_as {
+            let principal = self.view_as.authenticate(&tenant, user_id, claim, &facts).await?;
+            return self.guardrails.apply(principal).await;
+        }
         // Dòng người dùng, quyền và phiên còn sống đọc trong một câu. Token cũ không mang phiên (`sid`) thì chỉ kiểm
         // người dùng, như trước.
         let (user, principal, live) = match verified.session {
@@ -128,6 +135,10 @@ impl Authenticator for RequestAuthenticator {
         target: &TenantContext,
         hint: &TenantHint,
     ) -> Result<Option<Principal>, Error> {
+        // Phiên "xem như" chỉ ở đúng khách của nó: không đi tiếp sang khách khác bằng quyền của người bị xem.
+        if principal.viewer().is_some() {
+            return Ok(None);
+        }
         let facts = RequestFacts::new(hint.client());
         // Người từ khách khác vào cũng bị rào của khách được vào.
         let entered = match self.delegations.enter(principal, target, &facts).await? {

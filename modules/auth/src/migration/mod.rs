@@ -50,6 +50,7 @@ mod m0051_step_up_conditions;
 mod m0052_api_key_records;
 mod m0053_role_activation;
 mod m0054_support_requests;
+mod m0055_view_as;
 pub(crate) mod u0001_seal_totp;
 
 use autoxide_kernel::migration::prelude::MigrationTrait;
@@ -159,6 +160,8 @@ pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
         Box::new(m0053_role_activation::Migration),
         // Khách duyệt từng lần khi nhân sự nền tảng xin vào (bước 54 P12).
         Box::new(m0054_support_requests::Migration),
+        // Xem như người dùng, chỉ đọc (bước 54 P13).
+        Box::new(m0055_view_as::Migration),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.
         autoxide_kernel::telemetry::trace_context_migration(
             "k0002_trace_context",

@@ -22,7 +22,7 @@ use autoxide_testkit::TestDatabase;
 
 // Kịch bản chỉ chạy từ bản phát hành ngay trước (ma trận nâng cấp của CI).
 mod matrix;
-use sea_orm::DbBackend;
+use autoxide_kernel::config::DatabaseBackend;
 use serde_json::{Value, json};
 
 const IMAGE_VARIABLE: &str = "TEST_UPGRADE_IMAGE";
@@ -461,8 +461,8 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         // chương trình — container (`/var/lib/autoxide/data`) và máy (`<thư mục>/data`) cùng
         // thấy nó. Postgres: database trống của test.
         let database_url = match test.backend() {
-            DbBackend::Sqlite => "sqlite://data/autoxide.sqlite".to_owned(),
-            _ => test.url().to_owned(),
+            DatabaseBackend::Sqlite => "sqlite://data/autoxide.sqlite".to_owned(),
+            DatabaseBackend::Postgres => test.url().to_owned(),
         };
         let port = free_port();
         let environment = environment(&database_url, port);
@@ -543,8 +543,8 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         let backup = current(directory.path(), &new_like_old, &["backup", "data/before-upgrade"]);
         assert!(backup.status.success(), "new `backup` before migrating: {}", text(&backup));
         let restored_url = match test.backend() {
-            DbBackend::Sqlite => "sqlite://data/restored.sqlite?mode=rwc".to_owned(),
-            _ => test.extra_database().await.unwrap(),
+            DatabaseBackend::Sqlite => "sqlite://data/restored.sqlite?mode=rwc".to_owned(),
+            DatabaseBackend::Postgres => test.extra_database().await.unwrap(),
         };
         let mut restore_environment: Vec<(String, String)> = old_environment
             .iter()

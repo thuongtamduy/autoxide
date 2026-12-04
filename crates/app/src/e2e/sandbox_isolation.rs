@@ -4,7 +4,6 @@
 //! database riêng, trên cả SQLite và Postgres.
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -141,7 +140,7 @@ async fn isolation(dedicated: bool) {
         let gateways = app.modules().contributions::<dyn PaymentGateway>();
         assert_eq!(gateways.len(), 1);
         let amount = Money::from_columns(250_000, "VND").unwrap();
-        let expires = Timestamp::now() + SignedDuration::from_mins(15);
+        let expires = Timestamp::now() + autoxide_kernel::time::Duration::from_mins(15);
         let intent =
             PaymentIntent::new(uuid::Uuid::now_v7(), amount, "card", "Sandbox order", expires);
         let payment = gateways[0].create_payment(sandbox.id(), &intent).await.unwrap();

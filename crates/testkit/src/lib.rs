@@ -12,7 +12,7 @@
 //! async fn ten_bai_test() {
 //!     TestDatabase::run(async |database| {
 //!         let connection = database.connect().await.unwrap();
-//!     // ... use `connection` ...
+//!         // ... use `connection` (the kernel's `Database`) ...
 //!     })
 //!     .await
 //!     .unwrap();
@@ -130,7 +130,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::SystemTime;
 
-use sea_orm::{ConnectOptions, Database, DatabaseConnection, DbBackend, DbErr};
+use autoxide_kernel::config::DatabaseBackend;
+use sea_orm::{DbBackend, DbErr};
 
 /// Name of the environment variable that selects the database for tests.
 ///
@@ -198,7 +199,7 @@ impl<'a> Target<'a> {
 #[derive(Debug)]
 pub struct TestDatabase {
     url: String,
-    backend: DbBackend,
+    backend: DatabaseBackend,
     cleanup: Cleanup,
     /// Extra databases of the same test ([`TestDatabase::extra_database`]), cleaned up together.
     extras: std::sync::Mutex<Vec<Cleanup>>,
@@ -261,7 +262,7 @@ impl TestDatabase {
                 let (directory, url) = sqlite::create_directory(&std::env::temp_dir())?;
                 Ok(TestDatabase {
                     url,
-                    backend: DbBackend::Sqlite,
+                    backend: DatabaseBackend::Sqlite,
                     cleanup: Cleanup::SqliteDirectory(directory),
                     extras: std::sync::Mutex::default(),
                 })
@@ -279,7 +280,7 @@ impl TestDatabase {
                 })?;
                 Ok(TestDatabase {
                     url,
-                    backend: DbBackend::Postgres,
+                    backend: DatabaseBackend::Postgres,
                     cleanup: Cleanup::PostgresDatabase { admin_url: admin_url.to_owned(), name },
                     extras: std::sync::Mutex::default(),
                 })
@@ -316,7 +317,7 @@ impl TestDatabase {
     }
 
     /// Whether this database is SQLite or Postgres.
-    pub fn backend(&self) -> DbBackend {
+    pub fn backend(&self) -> DatabaseBackend {
         self.backend
     }
 
@@ -333,13 +334,22 @@ impl TestDatabase {
         Ok(url)
     }
 
-    /// Opens a connection pool to this database.
-    pub async fn connect(&self) -> Result<DatabaseConnection, TestDatabaseError> {
-        let mut options = ConnectOptions::new(self.url.clone());
-        // Nhiều test chạy song song, mỗi test một pool: giữ pool nhỏ để không
-        // chạm giới hạn kết nối của Postgres.
-        options.max_connections(4).sqlx_logging(false);
-        Ok(Database::connect(options).await?)
+    /// Opens the kernel's `Database` on this database (write and read pools, the settings an application uses).
+    pub async fn connect(&self) -> Result<autoxide_kernel::database::Database, TestDatabaseError> {
+        use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+        // Nhiều test chạy song song, mỗi test một pool: giữ pool đọc nhỏ để không chạm giới hạn kết nối của
+        // Postgres.
+        let source = ConfigSource::from_pairs([
+            ("DATABASE_URL", self.url.as_str()),
+            ("AUTOXIDE_DATABASE_READ_CONNECTIONS", "3"),
+        ]);
+        let mut reader = ConfigReader::new(&source);
+        let config = DatabaseConfig::read(&mut reader);
+        let (config, _) =
+            reader.finish(config).map_err(|error| TestDatabaseError(error.to_string()))?;
+        autoxide_kernel::database::Database::connect(&config)
+            .await
+            .map_err(|error| TestDatabaseError(error.to_string()))
     }
 }
 
@@ -435,7 +445,7 @@ mod tests {
 
         remove_stale(target, &parent, now).await.unwrap();
 
-        assert!(Database::connect(stale_url).await.is_err());
+        assert!(sea_orm::Database::connect(stale_url).await.is_err());
         assert!(fresh.exists());
         let connection = live.connect().await.unwrap();
         connection.ping().await.unwrap();

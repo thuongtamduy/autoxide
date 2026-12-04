@@ -4,6 +4,7 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::time::Duration;
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -58,7 +59,7 @@ async fn goi_y_tra_loi_phieu_hoi_thoai_va_tra_loi_tu_dong_da_duyet() {
         // Câu trả lời mẫu được duyệt để trả tự động; chính sách bật phiếu vãng lai và trả tự động.
         let saved = json!({"name": "Giờ mở cửa", "org_id": root, "bodies": {"vi": "Shop mở cửa 8:00 - 21:00 mỗi ngày."}});
         let saved = id(&expect(&app, "POST", "/api/v1/support/macros", ADMIN, Some(saved), 201).await);
-        let review_on = (autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 60)).date_utc();
+        let review_on = (autoxide_kernel::time::Timestamp::now() + Duration::from_hours(24 * 60)).date_utc();
         let approval = json!({"enabled": true, "questions": {"vi": ["Mấy giờ shop mở cửa?"]}, "review_due_on": review_on.to_string()});
         write(&app, "PUT", &format!("/api/v1/support/macros/{saved}/auto-reply"), Some(approval), 200).await;
         let policy_path = format!("/api/v1/support/policies/{}", root.as_str().unwrap());

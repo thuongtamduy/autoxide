@@ -363,7 +363,7 @@ impl CatalogService {
         at: Timestamp,
         prices: &[crate::api::PriceSnapshot],
     ) -> Result<Option<HashMap<Uuid, crate::api::SalePrice>>, Error> {
-        let Some(source) = self.sale_prices.get() else { return Ok(None) };
+        let Some(source) = self.sale_prices.get()? else { return Ok(None) };
         let mut found = HashMap::new();
         for chunk in prices.chunks(crate::api::MAX_IDS) {
             let listed: Vec<(Uuid, autoxide_kernel::money::Money)> =

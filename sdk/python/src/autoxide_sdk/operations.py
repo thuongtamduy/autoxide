@@ -1132,6 +1132,19 @@ class Operations:
             self._call('delete', '/api/v1/auth/users/{id}/sessions', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}),
         )
 
+    def auth_end_view_as(
+        self,
+    ) -> None:
+        """`DELETE /api/v1/auth/view-as/current`: End the view-as session of this token.
+
+        Call it with the view-as token itself (`Authorization: Bearer <token>`); the only change such a token may make.
+        Ends at once.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/auth/view-as/current'),
+        )
+
     def auth_export_personal_data(
         self,
     ) -> PersonalDataResponse:
@@ -1402,6 +1415,21 @@ class Operations:
         return cast(
             'SupportGrantResponse | dict[str, Any]',
             self._call('post', '/api/v1/auth/support-grants', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
+    def auth_issue_view_as_consent(
+        self,
+        *,
+        idempotency_key: str | None = None,
+    ) -> ViewAsConsentResponse:
+        """`POST /api/v1/auth/me/view-as-consent`: Allow support to view your account, read-only (customers).
+
+        Makes a 6-digit code that works once, for 30 minutes; give it to the support person. A new code replaces the
+        old one.
+        """
+        return cast(
+            'ViewAsConsentResponse',
+            self._call('post', '/api/v1/auth/me/view-as-consent', headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_list_all_api_keys(
@@ -2102,6 +2130,25 @@ class Operations:
             self._call('post', '/api/v1/auth/oauth/token', body=body, content_type='application/x-www-form-urlencoded'),
         )
 
+    def auth_open_view_as(
+        self,
+        *,
+        body: ViewAsRequest,
+        idempotency_key: str | None = None,
+    ) -> ViewAsResponse:
+        """`POST /api/v1/auth/view-as`: View the workspace as another user, read-only.
+
+        Requires `auth.view_as` and a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`). Staff: you
+        must hold every permission they hold, as widely; nobody views as an owner (role `admin` at the root unit).
+        Customers: only with the code they made. Platform staff: only under a running `support` grant. The returned
+        token shows what the user sees for at most 30 minutes; every change with it is refused. Both of you appear in
+        the audit log.
+        """
+        return cast(
+            'ViewAsResponse',
+            self._call('post', '/api/v1/auth/view-as', headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def auth_passkey_login(
         self,
         *,
@@ -2641,6 +2688,20 @@ class Operations:
         return cast(
             'SupportGrantResponse',
             self._call('delete', '/api/v1/auth/support-grants/{id}', path_params={'id': id}, query={'tenant_id': tenant_id}, headers={'Idempotency-Key': idempotency_key}),
+        )
+
+    def auth_revoke_view_as_consent(
+        self,
+        *,
+        idempotency_key: str | None = None,
+    ) -> None:
+        """`DELETE /api/v1/auth/me/view-as-consent`: Withdraw your consent (customers).
+
+        The unused code stops working and any session viewing your account ends at once.
+        """
+        return cast(
+            'None',
+            self._call('delete', '/api/v1/auth/me/view-as-consent', headers={'Idempotency-Key': idempotency_key}),
         )
 
     def auth_rotate_api_key(

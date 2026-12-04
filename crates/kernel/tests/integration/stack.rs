@@ -151,7 +151,8 @@ fn now_in_database_precision() -> Timestamp {
 #[tokio::test]
 async fn migration_va_entity_cho_cung_ket_qua_tren_database_dang_chon() {
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
         migration::Migrator::up(&db, None).await.unwrap();
 
         let created_at = now_in_database_precision();
@@ -259,7 +260,8 @@ async fn body_bytes(response: axum::response::Response) -> Vec<u8> {
 #[tokio::test]
 async fn http_validate_va_openapi_chay_cung_nhau() {
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
         migration::Migrator::up(&db, None).await.unwrap();
         let (router, openapi) = app(db);
 

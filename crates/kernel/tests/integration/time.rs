@@ -114,7 +114,8 @@ async fn stored_text(db: &DatabaseConnection, id: Uuid) -> String {
 #[tokio::test]
 async fn di_mot_vong_khong_lech_va_null() {
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
         create_table(&db).await;
 
         let now = Timestamp::now();
@@ -155,7 +156,8 @@ async fn di_mot_vong_khong_lech_va_null() {
 #[tokio::test]
 async fn dong_chrono_va_dong_moi_doc_cheo_va_luu_giong_nhau() {
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
         create_table(&db).await;
 
         // Mỗi giá trị có độ chính xác micro giây (điều Postgres giữ được) với số chữ số lẻ khác nhau.
@@ -184,7 +186,8 @@ async fn dong_chrono_va_dong_moi_doc_cheo_va_luu_giong_nhau() {
 #[tokio::test]
 async fn sap_xep_va_loc_dung_khi_tron_dong_cu_dong_moi() {
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
         create_table(&db).await;
 
         // Cố ý chọn những giá trị mà chuỗi cắt số 0 (`.12Z`, `.125Z`) sẽ sắp sai.
@@ -250,7 +253,8 @@ async fn sap_xep_va_loc_dung_khi_tron_dong_cu_dong_moi() {
 #[tokio::test]
 async fn doc_gia_tri_database_tu_ghi() {
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
         create_table(&db).await;
         let id = insert(&db, ts("2000-01-01T00:00:00Z"), None, day("2000-01-01")).await;
 
@@ -288,7 +292,8 @@ async fn doc_gia_tri_database_tu_ghi() {
 async fn cau_viet_tay_ghi_va_loc_duoc_cot_thoi_gian() {
     use autoxide_kernel::database::statement;
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
         create_table(&db).await;
         let backend = db.get_database_backend();
         let id = Uuid::now_v7();

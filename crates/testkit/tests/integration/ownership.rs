@@ -6,9 +6,10 @@
 // Trong `src/` thì KHÔNG được khai dòng này (`cargo xtask check` chặn).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::database::Database;
 use autoxide_testkit::{TestDatabase, schema_ownership_violations};
+use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{ColumnDef, ForeignKey, Table, TableCreateStatement};
-use sea_orm::{ConnectionTrait, DatabaseConnection};
 
 /// Bảng chỉ có khoá chính `id`.
 fn table(name: &'static str) -> TableCreateStatement {
@@ -26,9 +27,9 @@ fn child_table(name: &'static str, parent: &'static str) -> TableCreateStatement
         .to_owned()
 }
 
-async fn create(connection: &DatabaseConnection, tables: &[TableCreateStatement]) {
+async fn create(database: &Database, tables: &[TableCreateStatement]) {
     for table in tables {
-        connection.execute(table).await.unwrap();
+        database.write().execute(table).await.unwrap();
     }
 }
 

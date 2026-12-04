@@ -27,7 +27,7 @@ pub(super) async fn connect(url: &str) -> Database {
 /// Bảng còn lại sau khi gỡ hết: chỉ bảng lịch sử `<module>_migrations` (bộ chạy migration không xoá
 /// bảng lịch sử của chính nó).
 async fn tables_after_full_down(database: &Database) -> Vec<String> {
-    let snapshot = schema_snapshot(database.write()).await.unwrap();
+    let snapshot = schema_snapshot(database).await.unwrap();
     snapshot
         .table_names()
         .into_iter()
@@ -54,11 +54,11 @@ async fn moi_module_up_down_up_tren_database_trong() {
         let database = connect(test.url()).await;
 
         migrator.up(&database).await.unwrap();
-        let first = schema_snapshot(database.write()).await.unwrap();
+        let first = schema_snapshot(&database).await.unwrap();
         down_all(&migrator, &database, &names).await;
         assert_eq!(tables_after_full_down(&database).await, Vec::<String>::new());
         migrator.up(&database).await.unwrap();
-        let second = schema_snapshot(database.write()).await.unwrap();
+        let second = schema_snapshot(&database).await.unwrap();
         assert_eq!(first, second, "the schema after down → up differs from the first up");
         database.close().await.unwrap();
     })

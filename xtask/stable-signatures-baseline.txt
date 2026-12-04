@@ -6,13 +6,6 @@
 # hay được đặt sau `#[cfg(feature = "unstable")]`. Không thêm dòng cho code mới.
 # Định dạng như xtask/security-baseline.txt: `<luật> <số chỗ tối đa> <file>  # ghi chú`.
 stable-signatures 28 crates/kernel/src/data/migration/manager.rs # sea_orm, sea_query
-stable-signatures 2 crates/kernel/src/data/tenancy/scope.rs # sea_orm
-stable-signatures 2 crates/kernel/src/job/claim.rs # sea_orm
 stable-signatures 2 crates/kernel/src/security/access/decision.rs # sea_orm, sea_query
-stable-signatures 1 crates/kernel/src/values/time/date.rs # jiff
-stable-signatures 2 crates/testkit/src/bench_seed.rs # sea_orm
-stable-signatures 2 crates/testkit/src/lib.rs # sea_orm
-stable-signatures 1 crates/testkit/src/ownership.rs # sea_orm
-stable-signatures 1 crates/testkit/src/schema.rs # sea_orm
 stable-signatures-unstable 2 crates/kernel/src/module.rs # unstable
 stable-signatures-unstable 1 crates/kernel/src/module/dormant.rs # unstable
