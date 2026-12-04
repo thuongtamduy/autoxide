@@ -11,6 +11,7 @@ mod service;
 
 pub(crate) use approval::REQUIRE_APPROVAL;
 pub(crate) use rotate::Rotation;
+pub(crate) use rules::exists;
 pub(crate) use service::{
     ApiKey, ApiKeyService, CreatedApiKey, KeyKind, NewApiKey, Reauth, invalid_api_key,
     revoke_all_in, tenant_of,

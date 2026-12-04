@@ -241,3 +241,23 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index webhooks_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index webhooks_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0009_endpoint_scope
+~ table webhooks_endpoint
+    column tenant_id uuid_text NOT NULL
+    column id uuid_text NOT NULL
+    column url varchar(2048) NOT NULL
+    column description varchar(200) NOT NULL
+    column secret varchar(100) NOT NULL
+    column events text NOT NULL
+    column disabled_at timestamp_with_timezone_text NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    column org_id uuid_text NULL
+    column owner_id uuid_text NULL
+    column owner_credential uuid_text NULL
+    column owner_limit text NULL
+    column paused_reason varchar NULL
+    UNIQUE index (auto) (id)
+    index webhooks_endpoint_org_idx (tenant_id, org_id, id)
+    index webhooks_endpoint_tenant_list_idx (tenant_id, id)

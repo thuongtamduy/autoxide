@@ -53,6 +53,7 @@ impl Module for Probe {
 async fn app(test: &TestDatabase) -> TestApp {
     TestApp::builder(test)
         .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.platform.test")
+        .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
         .tenant("a")
         .tenant("b")
         .user_in("a", "admin-a", 1, &[MANAGE])

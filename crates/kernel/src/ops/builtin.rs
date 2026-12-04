@@ -337,6 +337,15 @@ impl Module for KernelModule {
                  encrypted with it, and a key kept in the database does not protect a backup. \
                  Generate one with `openssl rand -base64 48` and back it up apart from the database",
             ),
+            // Production (cùng cách nhận biết như HSTS mặc định: URL công khai `https://`): khoá gốc nằm trong database
+            // thì đi theo mọi bản sao lưu — ai có bản sao lưu mở được mọi secret đã mã hoá.
+            Ok(None) if production(reader) => reader.reject(
+                &crate::secret::SECRET_KEY,
+                "is required in production (AUTOXIDE_HTTP_PUBLIC_URL starts with `https://`): \
+                 without it the root key is kept in the database, so every backup holds the key to \
+                 the secrets stored encrypted. Generate one with `openssl rand -base64 48`, set the \
+                 same value on every server and keep a copy apart from the database and its backups",
+            ),
             other => other,
         };
         let previous = crate::secret::read_previous(reader);
@@ -736,6 +745,12 @@ fn request_timeout(reader: &ConfigReader<'_>) -> Option<u64> {
         .iter()
         .find(|value| value.setting.name == "AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS")
         .and_then(|value| value.display_value().trim().parse().ok())
+}
+
+/// The server runs in production: its public URL (`AUTOXIDE_HTTP_PUBLIC_URL`) is `https://` — the same test that turns
+/// HSTS on by default. A development machine has no public URL or an `http://` one.
+fn production(reader: &ConfigReader<'_>) -> bool {
+    reader.configured(&crate::public_url::PUBLIC_URL).is_some_and(crate::public_url::is_https)
 }
 
 /// The kernel settings (read before modules) set `AUTOXIDE_TENANCY_MODE=multi`.

@@ -246,6 +246,49 @@ async fn luat_tao_bang_api_key_mang_quyen_cua_key() {
     .unwrap();
 }
 
+/// Key / grant bị thu hồi mà event thu hồi chưa tới (hay vào dead letter): lần chạy kiểm lại credential, không chạy
+/// hành động, tạm dừng luật với lý do `credential_revoked`; luật của người đăng nhập vẫn chạy.
+#[tokio::test]
+async fn credential_thu_hoi_khong_can_event_van_dung_luat() {
+    TestDatabase::run(async |test| {
+        let harness = Harness::new(test).await;
+        let actions =
+            json!([{"tool": "shop.tag_order", "arguments": {"order_id": "1", "tag": "x"}}]);
+        let mut rules = Vec::new();
+        for credential in [Uuid::now_v7(), Uuid::now_v7()] {
+            let by_key = harness
+                .owner
+                .clone()
+                .only(["automations.read", "automations.manage", "shop.write", "shop.read"])
+                .via_api_key(credential);
+            let rule =
+                harness.rule_by(&by_key, on_order(), json!(null), actions.clone()).await.unwrap();
+            rules.push((credential, rule));
+        }
+        let own = harness.rule(on_order(), json!(null), actions).await;
+        // Thu hồi key đầu, không phát event.
+        let (revoked, by_revoked) = &rules[0];
+        harness.people.revoke(*revoked);
+        assert!(
+            harness.service.rule_principal(&harness.tenant, by_revoked).await.unwrap().is_none(),
+            "nothing reads data with a revoked credential (metrics, dry runs)"
+        );
+        harness.shop.place(&harness.tenant, 100).await;
+        harness.settle().await;
+        let run = harness.runs(by_revoked.id).await.remove(0);
+        assert_eq!(run.status, "failed");
+        assert_eq!(run.error_code.as_deref(), Some("automations.credential_revoked"));
+        let paused = harness.reload(by_revoked.id).await;
+        assert_eq!(paused.status, crate::service::rules::PAUSED);
+        assert_eq!(paused.status_reason.as_deref(), Some("credential_revoked"));
+        assert_eq!(harness.runs(rules[1].1.id).await.remove(0).status, "succeeded");
+        assert_eq!(harness.runs(own.id).await.remove(0).status, "succeeded");
+        assert_eq!(harness.reload(own.id).await.status, ACTIVE);
+    })
+    .await
+    .unwrap();
+}
+
 /// Luật tạo qua client OAuth: lưu ID grant để tạm dừng khi grant bị thu hồi, chạy đúng loại
 /// credential (grant, loại `agent` — không thành API key), và event của lần chạy vẫn mang đường vào `automation` (chốt
 /// chống lặp giữ nguyên).

@@ -153,13 +153,15 @@ async fn hsts_chi_khi_cau_hinh() {
 async fn hsts_bat_mac_dinh_o_production() {
     TestDatabase::run(async |test| {
         let https = ("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com");
-        let production = app(test, &[https]).await;
+        // Production: khoá gốc bắt buộc.
+        let key = ("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123");
+        let production = app(test, &[https, key]).await;
         let live = production.get("/health/live").send().await.unwrap();
         assert_eq!(live.header(header::STRICT_TRANSPORT_SECURITY), "max-age=31536000");
         let missing = production.get("/api/v1/nothing-here").send().await.unwrap();
         assert_eq!(missing.header(header::STRICT_TRANSPORT_SECURITY), "max-age=31536000");
 
-        let off = app(test, &[https, ("AUTOXIDE_HTTP_HSTS_SECONDS", "0")]).await;
+        let off = app(test, &[https, key, ("AUTOXIDE_HTTP_HSTS_SECONDS", "0")]).await;
         let live = off.get("/health/live").send().await.unwrap();
         assert!(!live.has_header(header::STRICT_TRANSPORT_SECURITY));
 
