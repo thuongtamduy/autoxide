@@ -490,7 +490,10 @@ async fn ngoai_khung_gio_thi_hoan_qua_24_gio_thi_bo() {
         );
         fx.notifier.notify(DEFAULT_TENANT, promo("late-2")).await.unwrap();
         run_jobs(&fx.app).await;
-        assert_eq!(fx.sms.last_text("+84912345678").as_deref(), Some("[QC] Sale 10%"));
+        // NĐ 91/2020 Điều 16: nhãn đứng đầu, hướng dẫn từ chối (link huỷ nhận) đứng cuối.
+        let text = fx.sms.last_text("+84912345678").unwrap();
+        assert!(text.starts_with("[QC] Sale 10% Opt out: https://shop.example/unsubscribe?token="), "{text}");
+        assert!(text.chars().count() <= 480, "{text}");
     })
     .await
     .unwrap();

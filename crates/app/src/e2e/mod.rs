@@ -35,6 +35,7 @@ pub(crate) mod module_selection;
 pub(crate) mod moit;
 pub(crate) mod momo;
 pub(crate) mod notifications;
+pub(crate) mod opt_out;
 pub(crate) mod orders;
 pub(crate) mod plans;
 pub(crate) mod posting_verification;

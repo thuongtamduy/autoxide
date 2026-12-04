@@ -56,12 +56,29 @@ Kênh bị bỏ qua có trong kết quả (`skipped`) và trong nhật ký gửi
   bằng `POST /api/v1/compliance/rules`.
 - Nghị định 91/2020/NĐ-CP còn đòi những việc Autoxide **chưa** làm (hãy đưa vào mẫu tin và quy trình của
   bạn): tối đa 3 SMS và 3 email quảng cáo tới một người nhận trong 24 giờ trừ khi đã thoả thuận khác (Điều 13
-  khoản 5; quy tắc ghi con số, ở đây chưa có gì chặn — `newsletter` tự chặn phần của nó); hướng dẫn từ chối ở
-  cuối mọi SMS quảng cáo, bằng tin nhắn và bằng gọi điện (Điều 16); và một tin xác nhận, gửi một lần, không
-  chứa quảng cáo, ngay sau khi người nhận từ chối, nêu lúc nhận yêu cầu từ chối và lúc ngừng gửi (Điều 16
-  khoản 3–4, Điều 20 khoản 3–4). Ngày 04/12/2026, nghị định thay 91/2020 còn là dự thảo (dự kiến hiệu lực
-  01/01/2027); khi ban hành sẽ có bản quy tắc mới.
-- Mỗi email quảng cáo mang header `List-Unsubscribe` và chân thư có link tới trang
+  khoản 5; quy tắc ghi con số, ở đây chưa có gì chặn — `newsletter` tự chặn phần của nó), và từ chối **qua gọi
+  điện thoại** (Điều 16 khoản 2, Điều 20 khoản 2: người nhận phải từ chối được cả bằng cách gọi cho bạn). Ngày
+  04/12/2026, nghị định thay 91/2020 còn là dự thảo (dự kiến hiệu lực 01/01/2027); khi ban hành sẽ có bản quy
+  tắc mới.
+- **Hướng dẫn từ chối ở cuối mọi SMS quảng cáo** (Điều 16 khoản 1). Tin gửi đi có dạng
+  `[QC] <nội dung> <dòng từ chối>`; nội dung bị rút ngắn (thêm `…`) trước khi nhãn hay dòng từ chối bị cắt, và cả
+  tin không vượt 480 ký tự. Dòng từ chối là cài đặt theo khách `notifications.sms.opt_out_text` (tối đa 160 ký
+  tự, vd `Tu choi: soan TC gui 8099` — cú pháp và đầu số mà nhà cung cấp SMS của bạn chuyển về cho bạn; Autoxide
+  không tự nhận tin nhắn trả lời: cú pháp nhắn tin cần một module hay quy trình của bạn ghi rút đồng ý bằng
+  `ConsentLedger::withdraw` — chưa có thì giữ dòng từ chối là link huỷ nhận hay số điện thoại bạn có người nghe). Cài đặt để trống thì SMS kết bằng `Opt out: <link>` (cùng trang từ chối với chân thư email,
+  `notifications.link.unsubscribe`). Thiếu cả hai thì SMS không được gửi (`failed` / `opt_out_missing`).
+- **Tin xác nhận khi từ chối** (Điều 16 khoản 3–4, Điều 20 khoản 3–4). Khi một đồng ý mục đích `marketing` bị
+  rút ở `compliance` (event `compliance.consent_withdrawn`) — qua link huỷ trong email hay SMS, huỷ đăng ký
+  `newsletter`, API, hay trang cài đặt của chính người đó — `notifications` gửi **một** tin cùng kênh (email tới
+  địa chỉ hay tài khoản, SMS tới số điện thoại), loại `notifications.marketing_opt_out_confirmed`: không quảng
+  cáo, không nhãn, không link huỷ, nêu lúc nhận yêu cầu và lúc ngừng gửi (giờ Việt Nam theo quy tắc
+  `notifications.send_windows`; việc ngừng gửi có hiệu lực ngay vì mọi tin quảng cáo đều hỏi lại sổ ngay trước
+  khi gửi). Tin vẫn được gửi dù người đó đã tắt tin giao dịch, và khách không thay được nội dung bằng mẫu riêng.
+  Event giao lại, hay một người rút nhiều lần trong 10 phút (vd mọi danh sách bản tin), chỉ nhận một tin; đồng ý
+  cho mục đích khác, hay kênh đẩy / trong ứng dụng, không sinh tin. Tin dùng ngôn ngữ của người có tài khoản,
+  còn lại là tiếng Anh. Không có sổ đồng ý (không có module `compliance`) thì không có gì để xác nhận.
+- Mỗi email quảng cáo mang header `List-Unsubscribe` và chân thư (nêu rõ người nhận có quyền từ chối mọi quảng
+  cáo của bạn, Điều 20 khoản 1) có link tới trang
   `AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL` (có `{token}`) của website. Trang đó gửi token tới
   `POST /api/v1/notifications/public/unsubscribe` (không cần đăng nhập): đồng ý bị rút, tin quảng cáo đang
   chờ bị huỷ. Không đặt biến này thì email quảng cáo không được gửi (`failed` /

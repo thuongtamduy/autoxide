@@ -61,11 +61,32 @@ Skipped channels are listed in the result (`skipped`) and in the send log with a
 - Decree 91/2020/ND-CP also asks, and Autoxide does **not** do yet (write it into your templates and
   processes): at most 3 advertising SMS and 3 advertising emails to one recipient in 24 hours unless agreed
   otherwise (Article 13 clause 5; the rule records the numbers, nothing enforces them here — `newsletter`
-  enforces its own); refusal instructions at the end of every advertising SMS, by SMS and by phone (Article
-  16); and a one-time confirmation without advertising, right after a refusal, stating when the refusal was
-  received and when sending stopped (Article 16 clauses 3–4, Article 20 clauses 3–4). A decree replacing
-  91/2020 was in draft on 2026-12-04 (planned for 2027-01-01); when it is issued, new rule versions follow.
-- Every advertising email carries a `List-Unsubscribe` header and a footer with a link to your
+  enforces its own), and refusal **by phone call** (Article 16 clause 2, Article 20 clause 2: the person must
+  also be able to refuse by calling you). A decree replacing 91/2020 was in draft on 2026-12-04 (planned for
+  2027-01-01); when it is issued, new rule versions follow.
+- **Refusal instructions at the end of every advertising SMS** (Article 16 clause 1). The text sent is
+  `[QC] <message> <refusal line>`; the message is shortened (with `…`) before the label or the refusal line is
+  ever cut, and the whole text stays within 480 characters. The refusal line is the tenant setting
+  `notifications.sms.opt_out_text` (at most 160 characters, e.g. `Tu choi: soan TC gui 8099` — the keyword and
+  number your SMS provider routes back to you; Autoxide does not receive SMS replies itself: a reply keyword needs a module or process of yours
+  that records the withdrawal with `ConsentLedger::withdraw` — until then, keep the line to the opt-out link or
+  a phone number you answer). When the setting is empty the SMS ends
+  with `Opt out: <link>` (the same opt-out page as the email footer, `notifications.link.unsubscribe`). With
+  neither, the SMS is not sent (`failed` / `opt_out_missing`).
+- **Confirmation of a refusal** (Article 16 clauses 3–4, Article 20 clauses 3–4). When a consent for the purpose
+  `marketing` is withdrawn in `compliance` (event `compliance.consent_withdrawn`) — by the unsubscribe link of an
+  email or SMS, a `newsletter` unsubscribe, the API, or the person's own settings — `notifications` sends **one**
+  message on the same channel (email to an email address or account, SMS to a phone number), with the kind
+  `notifications.marketing_opt_out_confirmed`: no advertising, no label, no unsubscribe link, stating when the
+  request was received and from when sending stopped (Vietnam time from the rule `notifications.send_windows`;
+  sending stops at once because every advertising message asks the ledger again right before it goes out). It
+  is sent even if the person turned transactional messages off, and a tenant cannot replace its text with its own
+  template. Event redeliveries and several withdrawals of one person within 10 minutes (for example every
+  newsletter list) send only one message; consents for other purposes, and push / in-app consents, send none.
+  The confirmation goes out in the person's language when they have an account, otherwise in English.
+  Without a consent ledger (no `compliance` module) there is nothing to confirm from.
+- Every advertising email carries a `List-Unsubscribe` header and a footer (it states that the person may refuse
+  all advertising from you, Article 20 clause 1) with a link to your
   website's page `AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL` (with `{token}`). That page sends the token to
   `POST /api/v1/notifications/public/unsubscribe` (no sign-in): the consent is withdrawn and waiting
   advertising is canceled. Without the setting, advertising emails are not sent (`failed` /
