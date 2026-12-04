@@ -123,8 +123,8 @@ mod tests {
             .len()
     }
 
-    /// `down` từ chối khi còn khoá của khách hay khoá dữ liệu loại khác `chain` / `sign`, và khi từ chối thì không bỏ
-    /// bảng nào (bảng và dòng còn nguyên); chỉ còn khoá `chain` / `sign` thì lùi được. Cả SQLite và Postgres.
+    // `down` từ chối khi còn khoá của khách hay khoá dữ liệu loại khác `chain` / `sign`, và khi từ chối thì không bỏ
+    // bảng nào (bảng và dòng còn nguyên); chỉ còn khoá `chain` / `sign` thì lùi được. Cả SQLite và Postgres.
     #[tokio::test]
     async fn down_tu_choi_khi_con_khoa_va_khong_bo_gi() {
         TestDatabase::run(async |test| {
