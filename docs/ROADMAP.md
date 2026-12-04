@@ -312,8 +312,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       đạt thì gate chặn endpoint / tool mới không có test
   - [x] `coverage-api --check` + job `api coverage` (bật bằng biến repo `API_COVERAGE_GATE`); test cho 14 mục thiếu
         (b08b00ce, 3796e30b)
-  - [ ] Còn 8 mục files / media (4 endpoint upload + 4 tool) cần S3: đo trên CI (push `main`) rồi đặt
-        `API_COVERAGE_GATE=true` (chủ dự án đặt biến)
+  - [x] 8 mục files / media đo với moto S3 (cách chạy ở `docs/CLOUD-SESSIONS.md`) và 3 endpoint auth (activation,
+        emergency) thêm test — số đo cục bộ 1367/1367 endpoint, 318/318 tool (f69c6d33)
+  - [ ] Còn: xem job `api coverage` trên CI `main` sau lô kế (chưa chạy lại `--run --check` sau khi gộp payload event / G14)
+        rồi **chủ dự án đặt** `API_COVERAGE_GATE=true`
 - [ ] **(Sau 1.0, 03/12)** Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
 - [x] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
@@ -323,8 +325,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       chặn 1.0 vì bộ eval agent không chặn, 03/12); p95
       đường nóng không tệ đi giữa hai bản
       — bảng, ngưỡng và cách đo ở `docs/RELEASING.md` ("Chỉ số của mỗi bản phát hành"), workflow `release-metrics.yml` đã có;
-      còn: số đo người mới / agent làm module đầu (`docs/quality/first-module-timing.json`), file kết quả eval của G4,
-      và lần chạy đầu của `load.yml` (số gốc p95)
+      số gốc p95 đã có (`docs/quality/load-baseline.json`); agent làm module đầu, phần máy ≈ 19,4 phút
+      (`docs/quality/first-module-timing.json`, f69c6d33; sửa `check.sh` do `cargo autoxide new` sinh ra). Còn: số của
+      người thật; "tải về tới request đầu tiên" cần Docker và bản có image — `release-metrics.yml` tự đo khi có tag;
+      lệnh `cargo install --git … --tag … autoxide-cli` chỉ chạy được từ bản phát hành có CLI (bản rc)
 
 ### G10 — Giảm tải cho agent phát triển
 

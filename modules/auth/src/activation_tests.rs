@@ -293,6 +293,22 @@ async fn tai_khoan_khan_cap_dang_nhap_co_event() {
             .await
             .unwrap();
         assert_eq!(rows.len(), 1, "chỉ lần đăng nhập của tài khoản khẩn cấp");
+        // Đọc luật, bỏ đánh dấu khẩn cấp, rồi xoá luật: sau cùng luật không còn và danh sách khẩn cấp trống.
+        let (status, _, read) = call(&app, "GET", &rule, Some(&admin), None).await;
+        assert_eq!(status, StatusCode::OK, "{read}");
+        assert_eq!(read["data"]["max_minutes"], json!(60), "{read}");
+        let (status, _, _) = call(&app, "DELETE", &path, Some(&admin), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (_, _, listed) = call(&app, "GET", "/emergency-accounts", Some(&admin), None).await;
+        assert_eq!(listed["data"], json!([]), "{listed}");
+        let (status, _, _) = call(&app, "DELETE", &rule, Some(&admin), None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT);
+        let (status, _, gone) = call(&app, "GET", &rule, Some(&admin), None).await;
+        assert_eq!(
+            (status, gone["code"].as_str()),
+            (StatusCode::NOT_FOUND, Some("auth.role_activation_rule_not_found")),
+            "{gone}"
+        );
     })
     .await
     .unwrap();
