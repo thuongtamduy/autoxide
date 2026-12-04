@@ -4,6 +4,7 @@ use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use super::entity::{CeremonyRow, PasskeyRow};
@@ -20,8 +21,35 @@ pub(crate) async fn remove_all_in(
     user_id: Uuid,
     by_admin: bool,
 ) -> Result<u64, Error> {
-    let rows =
-        transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).all().await?;
+    remove_in(transaction, tenant, outbox, actor, user_id, by_admin, None).await
+}
+
+/// Như [`remove_all_in`] nhưng chỉ xoá passkey thêm từ `since` trở đi.
+pub(crate) async fn remove_added_since_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &Outbox,
+    actor: Actor,
+    user_id: Uuid,
+    since: Timestamp,
+) -> Result<u64, Error> {
+    remove_in(transaction, tenant, outbox, actor, user_id, false, Some(since)).await
+}
+
+async fn remove_in(
+    transaction: &TenantTx,
+    tenant: &TenantContext,
+    outbox: &Outbox,
+    actor: Actor,
+    user_id: Uuid,
+    by_admin: bool,
+    since: Option<Timestamp>,
+) -> Result<u64, Error> {
+    let mut query = transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id));
+    if let Some(since) = since {
+        query = query.filter(PasskeyRow::CREATED_AT.gte(since));
+    }
+    let rows = query.all().await?;
     for row in &rows {
         transaction.delete::<PasskeyRow>().filter(PasskeyRow::ID.eq(row.id)).exec().await?;
         let event = removed_event(&row.name, by_admin);
@@ -32,7 +60,8 @@ pub(crate) async fn remove_all_in(
 
 /// `user_id` có passkey nào không, đọc trong `transaction` của bên gọi.
 pub(crate) async fn any_in(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
-    let row = transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).one().await?;
+    let row =
+        transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).one().await?;
     Ok(row.is_some())
 }
 

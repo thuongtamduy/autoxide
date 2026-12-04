@@ -215,3 +215,56 @@ async fn role_doi_mfa_chi_co_passkey_thi_khong_dang_nhap_bang_mat_khau() {
     .await
     .unwrap();
 }
+
+/// Bob giữ role đòi MFA, yếu tố thứ hai duy nhất là passkey. Trả service và id của Bob.
+pub(crate) async fn passkey_only_treasurer(services: &crate::testing::Services) -> Uuid {
+    let tenant = &services.tenant;
+    let input = NewUser {
+        email: "bob@example.com".to_owned(),
+        name: "Bob".to_owned(),
+        password: Some(PASSWORD.to_owned()),
+    };
+    let bob = services.users.create(tenant, Actor::system(), input).await.unwrap();
+    let role = crate::role::RoleInput {
+        denies: Vec::new(),
+        requires_mfa: true,
+        name: "treasurer".to_owned(),
+        description: String::new(),
+        permissions: vec!["auth.users.read".to_owned()],
+        grants: Vec::new(),
+    };
+    let role = services.roles.create(tenant, Actor::system(), role).await.unwrap();
+    services.roles.set_user_roles(tenant, Actor::system(), bob.id, vec![role.id]).await.unwrap();
+    let mut device = crate::passkey::testing::SoftAuthenticator::new(9);
+    let ceremony = services.passkeys.start_registration(tenant, bob.id, PASSWORD).await.unwrap();
+    let credential = device.register(&ceremony.options);
+    services
+        .passkeys
+        .finish_registration(tenant, bob.id, ceremony.id, "Laptop", &credential)
+        .await
+        .unwrap();
+    bob.id
+}
+
+/// Đặt lại mật khẩu qua mail trên tài khoản mà passkey là yếu tố thứ hai duy nhất của role đòi MFA:
+/// passkey giữ lại, mật khẩu mới vẫn không mở được phiên (không thành đường vượt MFA).
+#[tokio::test]
+async fn dat_lai_mat_khau_giu_passkey_cua_role_doi_mfa() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let bob = passkey_only_treasurer(&services).await;
+        let fresh = "a brand new password for bob".to_owned();
+        services
+            .users
+            .recover_password(&tenant, Actor::user(bob), bob, fresh.clone())
+            .await
+            .unwrap();
+        assert!(crate::role::passkey_required(&tenant, bob).await.unwrap(), "passkey còn");
+        let refused =
+            services.sessions.login(&tenant, "bob@example.com", &fresh, None).await.unwrap_err();
+        assert_eq!(refused.code(), "auth.passkey_required");
+    })
+    .await
+    .unwrap();
+}

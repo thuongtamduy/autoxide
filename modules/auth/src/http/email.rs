@@ -229,8 +229,9 @@ async fn confirm_email(
 /// account's email changed. The account is then locked against whoever changed it: signed
 /// out everywhere, its password removed (sign-in with a password stops working), its API
 /// keys, passkeys, pending tokens and any two-step sign-in turned on since the change removed
-/// (two-step sign-in turned on before the change stays: the password-reset mail alone does not
-/// get past it; if it is not yours, ask an administrator). When no other account took
+/// (two-step sign-in turned on before the change stays, and so does an older passkey that is
+/// the only second step of a role requiring two-step sign-in: the password-reset mail alone does
+/// not get past them; if they are not yours, ask an administrator). When no other account took
 /// the old address meanwhile, the email goes back to it and a mail to choose a new password
 /// is sent there (in the language of `Accept-Language`); otherwise ask an administrator.
 /// Needs no tenant header: the token names its tenant.

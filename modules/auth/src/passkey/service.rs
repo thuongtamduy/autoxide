@@ -170,6 +170,9 @@ impl PasskeyService {
                 .with_param("reason", reason)
             })?;
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng như khi bật TOTP: link đăng nhập nhận tài khoản chưa xác minh xét "có passkey chưa"
+        // rồi mới gỡ.
+        crate::user::lock_row_in(&transaction, user_id).await?;
         if !take_ceremony_in(&transaction, ceremony_id).await? {
             transaction.rollback().await?;
             return Err(invalid_ceremony());

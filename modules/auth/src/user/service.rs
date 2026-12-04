@@ -21,6 +21,7 @@ use autoxide_kernel::tenancy::TenantContext;
 
 mod credentials;
 mod lock_out;
+pub(crate) use lock_out::lock_row_in;
 
 /// Độ dài tối đa của tên hiển thị, theo ký tự.
 const NAME_MAX_LENGTH: usize = 200;

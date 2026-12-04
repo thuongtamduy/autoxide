@@ -767,7 +767,7 @@ fn throttle_key(realm: Realm, email: &str) -> String {
 mod tests;
 
 #[cfg(test)]
-mod mfa_login_tests;
+pub(crate) mod mfa_login_tests;
 
 #[cfg(test)]
 mod change_password_tests;

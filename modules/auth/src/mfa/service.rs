@@ -225,6 +225,9 @@ impl MfaService {
             self.matching_step(tenant, &row, code, unix_now()).await?.ok_or_else(invalid_code)?;
         let now = now();
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng: link đăng nhập nhận tài khoản chưa xác minh (khoá cùng dòng) xét "đã bật TOTP chưa"
+        // rồi mới gỡ — không khoá thì TOTP vừa bật giữa hai bước đó bị gỡ mất mà phiên mở không hỏi mã.
+        crate::user::lock_row_in(&transaction, user_id).await?;
         let confirmed = transaction
             .update::<TotpRow>()
             .set(TotpRow::CONFIRMED_AT, Some(now))

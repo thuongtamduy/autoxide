@@ -44,6 +44,17 @@ struct ReportData {
     changed_at: Timestamp,
 }
 
+impl ReportData {
+    /// Token phát trước khi `data` mang lúc đổi chỉ có địa chỉ cũ: lấy mốc sớm nhất lần đổi có thể xảy ra
+    /// (token sống [`REPORT_DAYS`] ngày) — TOTP bật trước mốc đó chắc chắn có trước lần đổi.
+    fn parse(data: &str) -> Self {
+        serde_json::from_str(data).unwrap_or_else(|_| Self {
+            old_email: data.to_owned(),
+            changed_at: now() - Duration::from_days(REPORT_DAYS),
+        })
+    }
+}
+
 /// Loại job gửi mail báo tới địa chỉ cũ.
 pub(crate) const SEND_EMAIL_CHANGED: &str = "auth.send_email_changed";
 /// Mục đích của token "không phải tôi" trong bảng `auth_tokens` (kernel).
@@ -132,10 +143,8 @@ impl EmailVerifications {
         let transaction = tenant.db().begin_write().await?;
         let data = ReportData { old_email: job.old_email.clone(), changed_at: job.changed_at };
         let data = serde_json::to_string(&data).map_err(Error::internal)?;
-        let raw = tokens()
-            .issue(&transaction, tenant, PURPOSE, &subject, Some(&data), ttl)
-            .await?
-            .token;
+        let raw =
+            tokens().issue(&transaction, tenant, PURPOSE, &subject, Some(&data), ttl).await?.token;
         transaction.commit().await?;
         // Token trong mail mang khách: link mở trên tên miền chính vẫn tìm được khách.
         let token = link_token(tenant, &raw);
@@ -189,7 +198,7 @@ impl EmailVerifications {
         let transaction = tenant.db().begin_write().await?;
         let consumed = tokens().consume(&transaction, tenant, PURPOSE, token).await?;
         let found = consumed.and_then(|consumed| {
-            let data: ReportData = serde_json::from_str(consumed.data.as_deref()?).ok()?;
+            let data = ReportData::parse(consumed.data.as_deref()?);
             Some((consumed.subject.parse::<Uuid>().ok()?, data))
         });
         let Some((user_id, ReportData { old_email, changed_at })) = found else {
@@ -480,6 +489,32 @@ mod tests {
             let status = services.mfa.status(&tenant, ada).await.unwrap();
             assert!(!status.totp_enabled);
             assert_eq!(status.recovery_codes_remaining, 0);
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Passkey là yếu tố thứ hai duy nhất của role đòi MFA: báo "không phải tôi" giữ passkey có trước lần đổi
+    /// email (như TOTP), nên mail đặt lại mật khẩu tới hộp thư cũ không mở được phiên.
+    #[tokio::test]
+    async fn bao_khong_phai_toi_giu_passkey_cua_role_doi_mfa() {
+        TestDatabase::run(async |test| {
+            let services = crate::testing::services(test).await;
+            let tenant = services.tenant.clone();
+            let bob = crate::session::passkey_only_treasurer(&services).await;
+            let verifications = &services.verifications;
+            verifications
+                .change_email(&tenant, bob, PASSWORD, "bob@new.example", Language::En)
+                .await
+                .unwrap();
+            let confirm = token_to(&services, "bob@new.example");
+            verifications.confirm(Some(&tenant), &confirm, Language::En).await.unwrap();
+            let jobs = take_jobs(&services, SEND_EMAIL_CHANGED).await;
+            let job: EmailChangedJob = serde_json::from_str(&jobs[0]).unwrap();
+            verifications.send_email_changed(&tenant, &job).await.unwrap();
+            let report = token_to(&services, "bob@example.com");
+            verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
+            assert!(crate::role::passkey_required(&tenant, bob).await.unwrap(), "passkey còn");
         })
         .await
         .unwrap();
