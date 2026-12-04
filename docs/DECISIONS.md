@@ -1111,7 +1111,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Máy cloud: `scripts/cloud-setup.sh` là nguồn duy nhất cài toolchain và công cụ gate (binary dựng sẵn, ghim phiên bản + SHA-256, khớp CI), gọi từ setup script môi trường (`--warm --prebuild-budget=240`) và hook SessionStart; hook chạy `--prebuild-bg` dựng nền clippy + binary `autoxide` (một bản một lúc bằng `flock`, đĩa < 15 GB thì bỏ); bật PostgreSQL 16 cục bộ nếu có.
 - `.devcontainer`: docker compose với `postgres:16-alpine`, `postCreateCommand` gọi `cloud-setup.sh --warm`.
 - Docker: build multi-stage với cargo-chef, chạy `debian:trixie-slim` không root (uid 10001), dữ liệu ở volume `/var/lib/autoxide/data`; `compose.yml` có service `upgrade` chạy trước `app` (`serve` mặc định không tự migrate), chỉ mở cổng trên `127.0.0.1`.
-- License `MIT OR Apache-2.0`, bản quyền thuộc thuongtamduy (một chủ sở hữu, chủ dự án 04/12/2026; tên git Dat.TT cũng là chủ dự án, gộp bằng `.mailmap`); Code of Conduct là Contributor Covenant 3.0 (+ bản dịch tiếng Việt); giữ nguyên lịch sử git, không viết lại (chủ dự án).
+- License `MIT OR Apache-2.0`, bản quyền thuộc thuongtamduy (một chủ sở hữu, chủ dự án 04/12/2026; các email git cũ của chủ dự án gộp bằng `.mailmap`); Code of Conduct là Contributor Covenant 3.0 (+ bản dịch tiếng Việt); giữ nguyên lịch sử git, không viết lại (chủ dự án).
 
 ### Lộ trình
 - Số bước là mã cố định; `docs/ROADMAP.md` xếp theo thứ tự làm, bước kế tiếp là bước đầu tiên từ trên xuống còn mục `[ ]` mà phụ thuộc đã xong; bước đã xong ở `docs/roadmap/done.md` (chủ dự án).
