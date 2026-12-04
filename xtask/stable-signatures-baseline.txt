@@ -5,6 +5,3 @@
 # kiểu thử nghiệm ở hàm cũ của trait `Module` và getter / hàm đăng ký cũ của `StartContext` đi cùng đường cũ
 # hay được đặt sau `#[cfg(feature = "unstable")]`. Không thêm dòng cho code mới.
 # Định dạng như xtask/security-baseline.txt: `<luật> <số chỗ tối đa> <file>  # ghi chú`.
-
-
-

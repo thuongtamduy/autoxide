@@ -242,7 +242,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 
 ### Danh sách và pagination
 - Chỉ ba ngoại lệ của "mọi danh sách là `Page<T>`", đều là tra cứu theo khoá client gửi: `GET /api/v1/catalog/variants?code=`, `GET /api/v1/comments/public/counts`, `GET /api/v1/inventory/public/availability` (chủ dự án).
-- Một cách chia trang cho code mới: `Find::page` / `page_by` / `page_by_keyed` / `page_tiers` của lớp `db`. `fetch_page*` (SeaORM) chỉ còn cho phần control-plane của kernel chưa chuyển sang `Record`, không công bố ra ngoài kernel (module không gọi được); gỡ khi caller cuối chuyển.
+- Một cách chia trang cho code mới: `Find::page` / `page_by` / `page_by_keyed` / `page_tiers` của lớp `db`. Hàm chia trang của SeaORM (`fetch_page*`) đã gỡ: bảng control-plane và bảng chia sẻ của kernel là `Record`, chia trang bằng `Find::page`.
 - Tham số: `limit` (1–200, mặc định 50), `cursor`, `order`, `count`; `next_cursor` `null` là trang cuối. Chỉ đếm khi `count=true`, chỉ ở trang đầu (`pagination.total`), không có ước lượng.
 - `SortChoicePageQuery`: thời gian mặc định `desc`, tên / vị trí / mã / kích thước mặc định `asc`; handler gọi `into_request(enum.default_order())`; mô tả `sort` nêu mặc định và thứ tự của từng giá trị.
 - `sort=created_at` keyset theo id khi `created_at` luôn đặt lúc sinh id; bảng có `created_at` đặt khác (nhập, dời khách) thì keyset theo `created_at`.
@@ -419,7 +419,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### Role, permission, phạm vi
 - Phân quyền là RBAC theo cây tổ chức có độ sâu + chia sẻ bản ghi + deny thắng allow + điều kiện ngữ cảnh; luật là dữ liệu có kiểu do module khai, không ngôn ngữ chính sách tự do, không thư viện chính sách ngoài (chủ dự án).
 - Tên permission `<module>.<việc>` (chữ thường, số, `_`); sai / trùng / thiếu mô tả là lỗi khởi động; gom thành `PermissionCatalog`. Thiếu → 403 `permission_denied` kèm `reason` (`missing`, `denied_by_role`, `outside_guardrail`). Không ký tự đại diện, không role kế thừa. `Permission` có `risk` (`read`, `write`, `sensitive_data`, `destructive`, `money`).
-- Luật quyền trên bản ghi viết MỘT lần trong `Reach`: `scope_condition` (SQL cho danh sách) và `check` / `require_at` (từng bản ghi) đều sinh từ nó; test ngẫu nhiên đòi hai đường khớp nhau trên cả hai database. Cache quyền theo `access_version` chỉ làm khi đo thấy câu nạp quyền đáng kể.
+- Luật quyền trên bản ghi viết MỘT lần trong `Reach`: `Principal::scope` / `scope_on` (SQL cho danh sách, trên cột của `Record`) và `check` / `require_at` (từng bản ghi) đều sinh từ nó; test ngẫu nhiên đòi hai đường khớp nhau trên cả hai database. Cache quyền theo `access_version` chỉ làm khi đo thấy câu nạp quyền đáng kể.
 - Role lưu ở `auth` (`auth_role`, `auth_role_permission` với `scope` và `effect` allow / deny, `auth_user_role`). Role `admin` dựng sẵn mỗi khách (`all_permissions`, gồm permission module thêm sau), chỉ gán ở nút gốc, chỉ sửa được `requires_mfa`, không nhận `denies`.
 - Role cấm permission (`denies`): deny thắng allow, kể cả `admin` (`Principal::without`); một role không vừa cấp vừa cấm cùng permission (422). Thứ tự quyết định: rào → deny → allow → từ chối.
 - Membership = (người, nút, role), unique `(tenant_id, user_id, org_id, role_id)`; role cấp permission kèm độ sâu `tenant` / `subtree` / `unit` / `own` (permission không `scoped` chỉ ở `tenant`, sai → lỗi ô `scope_not_supported` trong 422). API: `/users/{id}/memberships`, `/memberships`, `/me/memberships`.
