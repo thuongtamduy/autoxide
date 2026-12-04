@@ -166,6 +166,7 @@ impl Module for ComplianceModule {
             domains: context.require::<autoxide_kernel::unstable::tenancy::TenantDomains>().ok(),
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
             otp: self.config.otp,
+            sms_codes: (*context.require::<autoxide_kernel::throttle::SmsCodeBudget>()?).clone(),
             units: context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok(),
             resources: context.kernel()?,
             templates: (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),

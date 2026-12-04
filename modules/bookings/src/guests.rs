@@ -148,6 +148,10 @@ impl BookingsService {
         if u64::try_from(recent).unwrap_or(0) >= PER_PHONE_PER_HOUR {
             return Err(too_many_codes(3600));
         }
+        // Ngân sách mã SMS chung của kernel (mạng /48 · /24, trần cả khách), tiêu sau hạn mức riêng ở trên.
+        if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, client).await? {
+            return Err(too_many_codes(retry_after));
+        }
         let code = random_code()?;
         let id = Uuid::now_v7();
         let pepper = self.pepper(tenant).await?;

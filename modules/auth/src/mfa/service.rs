@@ -211,11 +211,16 @@ impl MfaService {
 
     /// Xác nhận việc bật TOTP bằng một mã từ ứng dụng: chứng tỏ người dùng đã lưu
     /// secret đúng. Từ đây đăng nhập cần mã. Trả về bộ recovery code (chỉ lần này).
+    ///
+    /// Mọi phiên khác của người dùng kết thúc (refresh token thu hồi, cùng transaction): phiên mở bằng mật khẩu
+    /// trước đó — có thể là của kẻ đã biết mật khẩu — không làm mới mãi được sau khi chủ tài khoản bật lớp thứ hai.
+    /// `keep`: phiên đang bật (họ refresh token), giữ lại.
     pub(crate) async fn confirm_totp(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         code: &str,
+        keep: Option<Uuid>,
     ) -> Result<Vec<String>, Error> {
         let row = self.row(tenant, user_id).await?.ok_or_else(setup_not_started)?;
         if row.confirmed_at.is_some() {
@@ -246,11 +251,14 @@ impl MfaService {
         }
         let codes =
             recovery::replace(&transaction, TenantKey::new(tenant.id()), user_id, now).await?;
+        // Dòng người dùng đã khoá ở trên (cùng thứ tự với refresh): kết thúc các phiên khác.
+        let revoked =
+            crate::session::SessionService::revoke_user_except(&transaction, user_id, keep).await?;
         let event = events::MfaEnabled { after: events::MfaMethod { method: "totp".to_owned() } };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
         transaction.commit().await?;
-        tracing::info!(user_id = %user_id, "two-step sign-in turned on");
+        tracing::info!(user_id = %user_id, revoked, "two-step sign-in turned on");
         Ok(codes)
     }
 
@@ -513,10 +521,10 @@ pub(crate) mod tests {
             assert!(setup.otpauth_url.starts_with("otpauth://totp/Autoxide:ada%40example.com?"));
             assert!(!mfa.status(&tenant, user).await.unwrap().totp_enabled);
 
-            let wrong = mfa.confirm_totp(&tenant, user, "000000").await.unwrap_err();
+            let wrong = mfa.confirm_totp(&tenant, user, "000000", None).await.unwrap_err();
             assert_eq!(wrong.fields()[0].field, "code");
             let code = code_at(&setup.secret, unix_now());
-            mfa.confirm_totp(&tenant, user, &code).await.unwrap();
+            mfa.confirm_totp(&tenant, user, &code, None).await.unwrap();
             assert!(mfa.status(&tenant, user).await.unwrap().totp_enabled);
             let again = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap_err();
             assert_eq!(again.code(), "auth.mfa_already_enabled");
@@ -540,7 +548,7 @@ pub(crate) mod tests {
             let (mfa, user, tenant) = setup(test).await;
             let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
             let start = unix_now();
-            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start)).await.unwrap();
+            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start), None).await.unwrap();
 
             for _ in 0..5 {
                 let wrong = mfa.disable_totp(&tenant, user, "000000").await.unwrap_err();
@@ -563,7 +571,7 @@ pub(crate) mod tests {
             let (mfa, user, tenant) = setup(test).await;
             let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
             let start = unix_now();
-            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start)).await.unwrap();
+            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start), None).await.unwrap();
             let later = start + 10 * STEP_SECONDS;
 
             let current = code_at(&setup.secret, later);
@@ -592,7 +600,7 @@ pub(crate) mod tests {
             let (mfa, user, tenant) = setup(test).await;
             let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
             let start = unix_now();
-            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start)).await.unwrap();
+            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, start), None).await.unwrap();
             let later = start + 10 * STEP_SECONDS;
             let code = code_at(&setup.secret, later);
 
@@ -629,7 +637,7 @@ pub(crate) mod tests {
                 let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
                 let code = code_at(&setup.secret, unix_now());
                 let (confirmed, restarted) = tokio::join!(
-                    mfa.confirm_totp(&tenant, user, &code),
+                    mfa.confirm_totp(&tenant, user, &code, None),
                     mfa.start_totp(&tenant, user, "ada@example.com"),
                 );
                 let enabled = mfa.status(&tenant, user).await.unwrap().totp_enabled;
@@ -650,7 +658,9 @@ pub(crate) mod tests {
         TestDatabase::run(async |test| {
             let (mfa, user, tenant) = setup(test).await;
             let setup = mfa.start_totp(&tenant, user, "ada@example.com").await.unwrap();
-            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, unix_now())).await.unwrap();
+            mfa.confirm_totp(&tenant, user, &code_at(&setup.secret, unix_now()), None)
+                .await
+                .unwrap();
 
             mfa.reset(&tenant, Actor::system(), user).await.unwrap();
             mfa.reset(&tenant, Actor::system(), user).await.unwrap();
@@ -688,7 +698,7 @@ mod recovery_tests {
         let setup = services.mfa.start_totp(&tenant, ada.id, "ada@example.com").await.unwrap();
         let codes = services
             .mfa
-            .confirm_totp(&tenant, ada.id, &code_at(&setup.secret, unix_now()))
+            .confirm_totp(&tenant, ada.id, &code_at(&setup.secret, unix_now()), None)
             .await
             .unwrap();
         (services.mfa, ada.id, setup.secret, codes, tenant)

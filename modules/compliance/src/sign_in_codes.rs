@@ -138,6 +138,10 @@ impl ComplianceService {
                 return Err(otp_throttled(retry_after));
             }
         }
+        // Ngân sách chung (mạng rộng hơn, trần cả khách) tiêu SAU hạn mức riêng: lượt bị chặn ở trên không tốn.
+        if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip).await? {
+            return Err(otp_throttled(retry_after));
+        }
         let code = random_code()?;
         let id = Uuid::now_v7();
         let pepper = self.secret.derive_for(tenant.id(), OTP_PURPOSE).await?;

@@ -28,7 +28,7 @@ use uuid::Uuid;
 use crate::events;
 use crate::permissions::INVITATIONS_MANAGE;
 use crate::session::{SessionService, Tokens};
-use crate::user::{NewUser, UserService};
+use crate::user::{NewUser, PreparedUser, UserService};
 
 const PURPOSE: &str = "invitation";
 /// Lời mời hết hạn quá chừng này ngày thì job dọn xoá dòng (event audit giữ).
@@ -462,36 +462,24 @@ impl Invitations {
                             invitation.name.clone()
                         }
                     });
-                let problems: Vec<FieldError> = match password.as_deref() {
-                    Some(password) => {
-                        self.users.password_problem(&tenant, "password", password).await?
-                    }
-                    None => None,
-                }
-                .into_iter()
-                .collect();
-                if !problems.is_empty() {
-                    return Err(Error::validation(problems));
-                }
-                Some(NewUser { email: invitation.email.clone(), name, password })
+                // Kiểm đầu vào và hash mật khẩu NGOÀI transaction; chưa ghi gì.
+                let input = NewUser { email: invitation.email.clone(), name, password };
+                Some(self.users.prepare_new(&tenant, input, Realm::Staff).await?)
             }
         };
         self.inviter_still_covers(&tenant, &invitation, existing.as_ref().map(|user| user.id))
             .await?;
-        // Chỉ một request thắng (16 request cùng token: một thành công).
-        let consumed = crate::token::consume_once(&tokens(), &tenant, PURPOSE, raw).await?;
-        if consumed.is_none() {
-            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
-            return Err(invalid().with_reason(why.as_str()));
-        }
-        let user_id = match new_account {
-            Some(input) => self.users.create(&tenant, Actor::system(), input).await?.id,
-            None => existing.map(|user| user.id).ok_or_else(invalid)?,
+        let user_id = match (&new_account, &existing) {
+            (Some(prepared), _) => prepared.id(),
+            (None, Some(user)) => user.id,
+            (None, None) => return Err(invalid()),
         };
         let roles: BTreeSet<Uuid> = invitation.roles().into_iter().collect();
-        // Hạn mức số nhân sự (bước 35): người chưa giữ role nào ở khách chiếm thêm một chỗ — giữ chỗ
-        // ngoài transaction của module, lỗi thì trả lại.
-        let joining = !roles.is_empty() && !crate::role::has_membership(&tenant, user_id).await?;
+        // Hạn mức số nhân sự (bước 35): người chưa giữ role nào ở khách chiếm thêm một chỗ. Giữ chỗ TRƯỚC
+        // mọi lần ghi (kiểm thử bảo mật vòng 2): gói từ chối thì không tạo tài khoản, không lưu mật khẩu, không
+        // tiêu token. Giữ chỗ ngoài transaction của module, lỗi thì trả lại.
+        let joining = !roles.is_empty()
+            && (new_account.is_some() || !crate::role::has_membership(&tenant, user_id).await?);
         let reference = crate::role::member_reference(user_id);
         let tenant_id = tenant.id();
         if joining {
@@ -499,8 +487,9 @@ impl Invitations {
                 .reserve(tenant_id, &crate::role::MEMBERS_LIMIT, 1, &reference)
                 .await?;
         }
+        let account = Accepting { raw, new_account, user_id };
         let accepted =
-            self.accept_roles(tenant, user_id, &invitation, &roles, principal, user_agent).await;
+            self.accept_roles(tenant, account, &invitation, &roles, principal, user_agent).await;
         if joining {
             match &accepted {
                 Ok(done) => {
@@ -556,18 +545,32 @@ impl Invitations {
         Ok(())
     }
 
-    /// Gán role của lời mời `invitation` cho `user_id` trong một transaction (đã tiêu token).
+    /// Tiêu token, tạo tài khoản mới (nếu có) và gán role của lời mời `invitation` — tất cả trong MỘT transaction.
     async fn accept_roles(
         &self,
         tenant: TenantContext,
-        user_id: Uuid,
+        account: Accepting<'_>,
         invitation: &Invitation,
         roles: &BTreeSet<Uuid>,
         principal: Option<&Principal>,
         user_agent: Option<&str>,
     ) -> Result<Accepted, Error> {
+        let Accepting { raw, new_account, user_id } = account;
         let id = invitation.id;
         let transaction = tenant.db().begin_write().await?;
+        // Chỉ một request thắng (16 request cùng token: một thành công): token tiêu trong CÙNG transaction với
+        // tài khoản mới và role — hỏng bước nào thì không bước nào được ghi.
+        if tokens().consume(&transaction, &tenant, PURPOSE, raw).await?.is_none() {
+            transaction.rollback().await?;
+            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
+            return Err(invalid().with_reason(why.as_str()));
+        }
+        if let Some(prepared) = new_account {
+            self.users
+                .insert_new_in(&transaction, &tenant, Actor::system(), prepared, false)
+                .await?;
+            tracing::info!(%user_id, "user created from an invitation");
+        }
         if principal.is_none() {
             // Tài khoản mới: email nhận được mail mời là của người này.
             self.users
@@ -610,6 +613,13 @@ impl Invitations {
         };
         Ok(Accepted { tenant, user_id, tokens })
     }
+}
+
+/// Người nhận lời mời: token thô (tiêu trong transaction ghi), tài khoản mới đã chuẩn bị (nếu chưa có), ID người dùng.
+struct Accepting<'a> {
+    raw: &'a str,
+    new_account: Option<PreparedUser>,
+    user_id: Uuid,
 }
 
 fn existing_account(principal: Option<&Principal>) -> bool {

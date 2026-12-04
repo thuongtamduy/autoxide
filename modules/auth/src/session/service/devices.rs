@@ -53,18 +53,30 @@ impl SessionService {
     }
 
     pub(crate) async fn revoke_user(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {
+        Self::revoke_user_except(transaction, user_id, None).await.map(|_| ())
+    }
+
+    /// Như [`revoke_user`](Self::revoke_user), trừ phiên (họ refresh token) `keep`: bật TOTP kết thúc mọi phiên
+    /// mở bằng mật khẩu ở nơi khác, giữ phiên đang bật. Trả số token đã thu hồi. Bên gọi khoá dòng người dùng
+    /// trước (`lock_row_in`), như refresh: refresh đang chạy dở xong hẳn rồi mới tới lượt thu hồi.
+    pub(crate) async fn revoke_user_except(
+        transaction: &TenantTx,
+        user_id: Uuid,
+        keep: Option<Uuid>,
+    ) -> Result<u64, Error> {
         // Chỉ token chưa dùng: token đã đổi lấy token mới thì không dùng lại được nữa, và bảng
         // giữ hàng nghìn dòng như vậy mỗi phiên (một dòng mỗi lần refresh). Gửi lại token đã dùng
         // vẫn bị phát hiện (dòng còn đó với `used_at`) và thu hồi cả họ.
-        transaction
+        let mut revoke = transaction
             .update::<RefreshTokenRow>()
             .set(RefreshTokenRow::REVOKED_AT, Some(now()))
             .filter(RefreshTokenRow::USER_ID.eq(user_id))
             .filter(RefreshTokenRow::USED_AT.is_null())
-            .filter(RefreshTokenRow::REVOKED_AT.is_null())
-            .exec()
-            .await?;
-        Ok(())
+            .filter(RefreshTokenRow::REVOKED_AT.is_null());
+        if let Some(keep) = keep {
+            revoke = revoke.filter(RefreshTokenRow::FAMILY_ID.ne(keep));
+        }
+        revoke.exec().await
     }
 
     /// Một trang phiên còn hiệu lực của người dùng `user_id`, mới bắt đầu trước (mặc
