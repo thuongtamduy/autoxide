@@ -676,3 +676,68 @@ async fn tach_that_bai_ghi_loi_va_khach_chay_lai() {
     .await
     .unwrap();
 }
+
+/// Gắn lại bản ghi lạc cây (`attach_stray_units`): đổi đúng dòng ngoài cây, ghi MỘT event vận hành cùng transaction với
+/// thay đổi, và từ chối (409 `tenant_moving`) khi khách đang dời — không đổi dòng nào, không ghi event.
+#[tokio::test]
+async fn gan_lai_ban_ghi_lac_cay_ghi_event_va_tu_choi_khi_khach_dang_doi() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        let a = tenant(&app, "a").await;
+        let made_up = Uuid::now_v7();
+        let set_org = Query::update()
+            .table(Alias::new("shop_items"))
+            .value(Alias::new("org_id"), made_up)
+            .and_where(Expr::col(Alias::new("name")).eq("cup"))
+            .to_owned();
+        a.database().write().execute(&set_org).await.unwrap();
+        let service = app.api::<TenantRelocations>().unwrap();
+        let stray = service.stray_units(a.id()).await.unwrap();
+        assert_eq!(stray.len(), 1, "{stray:?}");
+        let tables = ["shop_items".to_owned()];
+        let events = || async {
+            let select = Query::select()
+                .column(Alias::new("payload"))
+                .from(Alias::new("kernel_events"))
+                .and_where(Expr::col(Alias::new("tenant_id")).eq(a.id().as_uuid()))
+                .and_where(Expr::col(Alias::new("name")).eq("kernel.stray_units_attached"))
+                .to_owned();
+            let rows = a.database().write().query_all(&select).await.unwrap();
+            rows.iter().map(|row| row.try_get::<String>("", "payload").unwrap()).collect::<Vec<_>>()
+        };
+
+        // Khách đang dời: từ chối, dòng lạc còn nguyên, không event.
+        let moving = Query::update()
+            .table(Alias::new("kernel_tenants"))
+            .value(Alias::new("status"), "moving")
+            .and_where(Expr::col(Alias::new("id")).eq(a.id().as_uuid()))
+            .to_owned();
+        app.database().write().execute(&moving).await.unwrap();
+        app.registry().invalidate(a.id());
+        let error = service.attach_stray_units(a.id(), seeded.south, &tables).await.unwrap_err();
+        assert_eq!(error.code(), "tenant_moving");
+        assert_eq!(service.stray_units(a.id()).await.unwrap().len(), 1);
+        assert!(events().await.is_empty());
+
+        // Khách hoạt động lại: gắn được, một event nói rõ bảng, đơn vị đích và số dòng.
+        let active = Query::update()
+            .table(Alias::new("kernel_tenants"))
+            .value(Alias::new("status"), "active")
+            .and_where(Expr::col(Alias::new("id")).eq(a.id().as_uuid()))
+            .to_owned();
+        app.database().write().execute(&active).await.unwrap();
+        app.registry().invalidate(a.id());
+        let attached = service.attach_stray_units(a.id(), seeded.south, &tables).await.unwrap();
+        assert_eq!(attached.len(), 1);
+        assert!(service.stray_units(a.id()).await.unwrap().is_empty());
+        let recorded = events().await;
+        assert_eq!(recorded.len(), 1, "{recorded:?}");
+        let payload: Value = serde_json::from_str(&recorded[0]).unwrap();
+        assert_eq!(payload["table"], "shop_items", "{payload}");
+        assert_eq!(payload["org_id"], json!(seeded.south.as_uuid()), "{payload}");
+        assert_eq!(payload["rows"], 1, "{payload}");
+    })
+    .await
+    .unwrap();
+}
