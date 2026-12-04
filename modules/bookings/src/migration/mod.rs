@@ -4,9 +4,9 @@
 mod m0001_create_bookings;
 mod m0009_list_indexes;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_bookings::Migration),
         // Bảng `bookings_events` (transactional outbox), định nghĩa ở kernel.

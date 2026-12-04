@@ -527,24 +527,17 @@ mod tests {
 
     struct CreateNote;
 
-    impl MigrationName for CreateNote {
-        fn name(&self) -> &str {
+    impl Migration for CreateNote {
+        fn name(&self) -> &'static str {
             "m0001_create_note"
         }
-    }
 
-    #[async_trait::async_trait]
-    impl MigrationTrait for CreateNote {
-        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager
-                .create_table(
-                    Table::create().table("notes_note").col(schema::pk_uuid("id")).to_owned(),
-                )
-                .await
+        fn up(&self, plan: &mut Plan) {
+            plan.create_table(Table::new("notes_note").column(schema::pk_uuid("id")));
         }
 
-        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager.drop_table(Table::drop().table("notes_note").to_owned()).await
+        fn down(&self, plan: &mut Plan) {
+            plan.drop_table("notes_note");
         }
     }
 

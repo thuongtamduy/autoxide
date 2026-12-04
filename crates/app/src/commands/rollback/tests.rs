@@ -10,6 +10,8 @@ use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{DataUpgrade, ModuleMigrations, UpgradeContext};
 use autoxide_kernel::tenancy::{PlacementKind, TenancyConfig, TenancyMode};
 use autoxide_testkit::TestDatabase;
+use sea_orm::ConnectionTrait as _;
+use sea_orm::sea_query::ExprTrait as _;
 
 /// Migration cũ nhất của kernel có ở bản "mới" của bảng phiên bản giả; mọi migration kernel sau nó cũng thuộc bản
 /// mới (migration sau thêm vào không làm bài này đỏ).
@@ -230,22 +232,17 @@ impl DataUpgrade for Flaky {
 
 struct CreateTable(&'static str, &'static str);
 
-impl MigrationName for CreateTable {
-    fn name(&self) -> &str {
+impl Migration for CreateTable {
+    fn name(&self) -> &'static str {
         self.0
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateTable {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(Table::create().table(self.1).col(schema::pk_uuid("id")).to_owned())
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new(self.1).column(schema::pk_uuid("id")));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(self.1).to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table(self.1);
     }
 }
 
@@ -364,10 +361,7 @@ async fn down_hong_trong_chay_thu_thi_tu_choi_sach() {
             registry: &setup.registry,
             placements: &setup.placements,
         };
-        SchemaManager::new(setup.database.write())
-            .drop_table(Table::drop().table("flaky_extra").to_owned())
-            .await
-            .unwrap();
+        setup.database.write().execute_unprepared("DROP TABLE flaky_extra").await.unwrap();
         let mut main_lock = setup.placements.lock_main(LOCK_WAIT).await.unwrap();
         let error =
             execute(&arguments(true, false, false), &context, &mut main_lock).await.err().unwrap();
@@ -474,66 +468,38 @@ async fn so_luot_dung_duoc_khi_da_lui_qua_cot_moi() {
 // trả lại giá trị riêng — như `webhooks/m0007` + `u0001_seal_secrets`: chạy thử không đo được `down` của m0002.
 struct SealedTable;
 
-impl MigrationName for SealedTable {
-    fn name(&self) -> &str {
+impl Migration for SealedTable {
+    fn name(&self) -> &'static str {
         "m0001_create_v"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for SealedTable {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("sealed_v")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("v", 64))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("sealed_v_unique")
-                    .table("sealed_v")
-                    .col("v")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("sealed_v")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("v", 64)),
+        );
+        plan.create_index(Index::unique("sealed_v_unique").on("sealed_v", ["v"]));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("sealed_v").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("sealed_v");
     }
 }
 
 struct Loosen;
 
-impl MigrationName for Loosen {
-    fn name(&self) -> &str {
+impl Migration for Loosen {
+    fn name(&self) -> &'static str {
         "m0002_loosen"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for Loosen {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_index(Index::drop().name("sealed_v_unique").table("sealed_v").to_owned()).await
+    fn up(&self, plan: &mut Plan) {
+        plan.drop_index("sealed_v_unique", "sealed_v");
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_index(
-                Index::create()
-                    .name("sealed_v_unique")
-                    .table("sealed_v")
-                    .col("v")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.create_index(Index::unique("sealed_v_unique").on("sealed_v", ["v"]));
     }
 }
 

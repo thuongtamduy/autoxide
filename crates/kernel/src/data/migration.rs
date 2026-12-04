@@ -8,7 +8,8 @@
 //!   library default is to not use a transaction on SQLite; here it is forced so both databases behave alike.)
 //! - A committed migration is never edited: add a new migration (`CLAUDE.md`).
 //!
-//! Modules write migrations with `use autoxide_kernel::migration::prelude::*;`.
+//! Modules write migrations as [`Migration`]s that record steps in a [`Plan`], with
+//! `use autoxide_kernel::migration::prelude::*;`.
 //!
 //! **Data upgrades** ([`DataUpgrade`], `Manifest::upgrades`): data upgrade work that needs the program
 //! configuration (e.g. re-encrypting old secrets with the `AUTOXIDE_SECRET_KEY` key). Named `u0001_…`,
@@ -23,9 +24,6 @@ use std::sync::Arc;
 
 use sea_orm::{DbErr, TransactionTrait as _};
 
-use self::manager::SchemaManager;
-pub use self::manager::{MigrationName, MigrationTrait};
-
 use crate::database::Database;
 use crate::error::Error;
 use crate::module::{is_identifier, module_name_problems};
@@ -33,9 +31,9 @@ use crate::secret::{KeyConfig, SecretKey};
 
 mod helpers;
 // Hạng nội bộ: mở ra ngoài ở `crate::host::migration`.
+mod history;
 #[cfg_attr(not(feature = "host"), allow(dead_code))]
 pub(crate) mod lock;
-mod manager;
 // Rollback và câu báo "chưa migrate" của lệnh CLI chỉ binary dùng: hạng nội bộ, chỉ có khi bật feature `host`
 // (đường `autoxide_kernel::host::migration`, binary dùng qua `autoxide_host::migration`).
 #[cfg(feature = "host")]
@@ -45,8 +43,8 @@ mod plan;
 pub(crate) mod rollback;
 pub mod schema;
 pub use helpers::{HelperTable, helper_tables};
+pub(crate) use history::installed as module_installed;
 pub(crate) use lock::MigrationLock;
-pub(crate) use manager::installed as module_installed;
 pub use plan::{Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Table};
 
 /// A data upgrade of a module. See the top of the file.
@@ -114,16 +112,13 @@ impl UpgradeContext {
     }
 }
 
-/// Everything needed to write a migration.
+/// Everything needed to write a migration: the [`Migration`] trait, the [`Plan`] steps and the column builders
+/// of [`schema`].
 //
-// Cùng các tên `sea-orm-migration` từng cung cấp (kernel tự giữ phần đó), nên
-// migration của module không phải sửa.
+// Chỉ kiểu của kernel: migration của module không thấy thư viện dựng câu lệnh (sea-query) bên dưới.
 pub mod prelude {
-    pub use super::manager::{MigrationName, MigrationTrait, SchemaManager};
     pub use super::schema;
-    pub use async_trait;
-    pub use sea_orm::sea_query::{self, *};
-    pub use sea_orm::{self, ConnectionTrait, DbErr, DeriveIden};
+    pub use super::{Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Plan, Table};
 }
 
 /// Error while declaring or running migrations.
@@ -211,10 +206,9 @@ impl DatabaseNewer {
 #[derive(Clone)]
 pub struct ModuleMigrations {
     module: &'static str,
-    // `Arc` (con trỏ đếm tham chiếu) vì thư viện migration đòi một danh sách MỚI
-    // mỗi lần hỏi trạng thái hay chạy, mà `Box<dyn MigrationTrait>` không sao chép
-    // được. Với `Arc`, "sao chép" chỉ là thêm một tham chiếu tới cùng migration.
-    migrations: Vec<Arc<dyn MigrationTrait>>,
+    // `Arc` (con trỏ đếm tham chiếu): `ModuleMigrations` sao chép được (`Clone`) mà `Box<dyn Migration>` thì không.
+    // Với `Arc`, "sao chép" chỉ là thêm một tham chiếu tới cùng migration.
+    migrations: Vec<Arc<dyn Migration>>,
     upgrades: Vec<Arc<dyn DataUpgrade>>,
     /// Applied only to a database where the module is installed — its history table records at least one
     /// migration (a turned-off module, dormant mode): its tables stay up to date where it ran, and a new
@@ -225,7 +219,7 @@ pub struct ModuleMigrations {
 impl ModuleMigrations {
     /// `module` is the module name (lowercase, digits, `_`; starts with a letter). Every table of the
     /// module must carry the prefix `<module>_`.
-    pub fn new(module: &'static str, migrations: Vec<Box<dyn MigrationTrait>>) -> Self {
+    pub fn new(module: &'static str, migrations: Vec<Box<dyn Migration>>) -> Self {
         ModuleMigrations {
             module,
             migrations: migrations.into_iter().map(Arc::from).collect(),
@@ -252,7 +246,7 @@ impl ModuleMigrations {
         if !self.where_installed {
             return Ok(false);
         }
-        let installed = manager::installed(connection, &self.history_table())
+        let installed = history::installed(connection, &self.history_table())
             .await
             .map_err(|error| failure(self.module, "cannot read migration status", &error))?;
         Ok(!installed)
@@ -480,7 +474,7 @@ impl Migrator {
             }
             let table = set.history_table();
             let write = database.write();
-            manager::install(write, &table).await.map_err(|error| {
+            history::install(write, &table).await.map_err(|error| {
                 failure(set.module, "cannot create the migration history", &error)
             })?;
             for entry in pending {
@@ -545,7 +539,7 @@ async fn applied_names<C: sea_orm::ConnectionTrait>(
     set: &ModuleMigrations,
     connection: &C,
 ) -> Result<BTreeSet<String>, MigrationError> {
-    let recorded = manager::applied(connection, &set.history_table())
+    let recorded = history::applied(connection, &set.history_table())
         .await
         .map_err(|error| failure(set.module, "cannot read migration status", &error))?;
     let known: BTreeSet<String> = set.names().into_iter().collect();
@@ -571,7 +565,7 @@ impl Migrator {
 
 /// One entry in the run list of a module.
 enum Entry {
-    Schema(Arc<dyn MigrationTrait>),
+    Schema(Arc<dyn Migration>),
     Upgrade(Arc<dyn DataUpgrade>),
 }
 
@@ -603,15 +597,17 @@ impl Entry {
         match self {
             Entry::Schema(migration) => {
                 let transaction = database.write().begin().await?;
-                let schema = SchemaManager::new(&transaction);
+                let mut plan = Plan::new(database.backend());
                 match direction {
                     Direction::Up => {
-                        migration.up(&schema).await?;
-                        manager::record(&transaction, table, migration.name()).await?;
+                        migration.up(&mut plan);
+                        plan.run(&transaction).await?;
+                        history::record(&transaction, table, migration.name()).await?;
                     }
                     Direction::Down => {
-                        migration.down(&schema).await?;
-                        manager::forget(&transaction, table, migration.name()).await?;
+                        migration.down(&mut plan);
+                        plan.run(&transaction).await?;
+                        history::forget(&transaction, table, migration.name()).await?;
                     }
                 }
                 transaction.commit().await
@@ -628,9 +624,9 @@ impl Entry {
                     ))
                 })?;
                 match direction {
-                    Direction::Up => manager::record(database.write(), table, upgrade.name()).await,
+                    Direction::Up => history::record(database.write(), table, upgrade.name()).await,
                     Direction::Down => {
-                        manager::forget(database.write(), table, upgrade.name()).await
+                        history::forget(database.write(), table, upgrade.name()).await
                     }
                 }
             }
@@ -640,33 +636,29 @@ impl Entry {
 
 #[cfg(test)]
 mod tests {
-    use super::prelude::*;
     use super::*;
 
     struct Named(&'static str);
 
-    impl MigrationName for Named {
-        fn name(&self) -> &str {
+    impl Migration for Named {
+        fn name(&self) -> &'static str {
             self.0
         }
+
+        fn up(&self, _plan: &mut Plan) {}
+
+        fn down(&self, _plan: &mut Plan) {}
     }
 
-    #[async_trait::async_trait]
-    impl MigrationTrait for Named {
-        async fn up(&self, _manager: &SchemaManager) -> Result<(), DbErr> {
-            Ok(())
-        }
-    }
-
-    fn one() -> Vec<Box<dyn MigrationTrait>> {
+    fn one() -> Vec<Box<dyn Migration>> {
         vec![Box::new(Named("m0001_first"))]
     }
 
-    fn duplicated() -> Vec<Box<dyn MigrationTrait>> {
+    fn duplicated() -> Vec<Box<dyn Migration>> {
         vec![Box::new(Named("m0001_first")), Box::new(Named("m0001_first"))]
     }
 
-    fn badly_named() -> Vec<Box<dyn MigrationTrait>> {
+    fn badly_named() -> Vec<Box<dyn Migration>> {
         vec![Box::new(Named("Create Users"))]
     }
 

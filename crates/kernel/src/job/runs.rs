@@ -24,10 +24,11 @@ use uuid::Uuid;
 use crate::access::{Permission, Principal};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Alter, Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
+use sea_orm::sea_query::*;
 
 pub(crate) const TABLE: &str = "kernel_job_runs";
 

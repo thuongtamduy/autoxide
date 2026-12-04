@@ -147,14 +147,14 @@ impl Module for BookmarksModule {
 
 The rules that matter most, each shown in the example file named:
 
-- **Tables** (`migration/`, `entity.rs`): named `bookmarks_…`; ids are UUIDv7 made in the application; a table that holds a customer's data has a `tenant_id` column, and every key and index starts with it; no foreign key to a table of another module — keep the id only. Migrations are written with the schema builder, not SQL, so one migration runs on both databases, and each has a `down`. A released migration is never edited: add a new one.
+- **Tables** (`migration/`, `entity.rs`): named `bookmarks_…`; ids are UUIDv7 made in the application; a table that holds a customer's data has a `tenant_id` column, and every key and index starts with it; no foreign key to a table of another module — keep the id only. A migration implements `autoxide_kernel::migration::Migration`: `up` and `down` only record steps in a `Plan` (tables, indexes and columns with the schema builder, not SQL, so one migration runs on both databases; a data step is a `DataStep`), and every migration has a `down`. A released migration is never edited: add a new one.
 - **Helper tables** (`migration/mod.rs`): `Outbox::record` needs a `bookmarks_events` table and the job queue a `bookmarks_jobs` table. Do not write them yourself — the kernel defines them, and one call adds both in their current shape after your own migrations:
 
   ```rust
-  use autoxide_kernel::migration::{HelperTable, helper_tables};
+  use autoxide_kernel::migration::{HelperTable, Migration, helper_tables};
 
-  pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
-      let mut migrations: Vec<Box<dyn MigrationTrait>> =
+  pub(crate) fn all() -> Vec<Box<dyn Migration>> {
+      let mut migrations: Vec<Box<dyn Migration>> =
           vec![Box::new(m0001_create_bookmark::Migration)];
       migrations.extend(helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]));
       migrations

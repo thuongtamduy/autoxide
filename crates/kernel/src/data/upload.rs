@@ -19,7 +19,6 @@
 use crate::time::Timestamp;
 use std::sync::Arc;
 
-use crate::migration::prelude::MigrationTrait;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use futures_util::StreamExt as _;
@@ -477,7 +476,10 @@ fn table_name(module: &str) -> String {
 
 /// Migration that creates the `<module>_uploads` table. A module that accepts direct uploads adds it to its
 /// migration list, like [`jobs_migration`](crate::job::jobs_migration).
-pub fn uploads_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn uploads_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(UploadsMigration { name, module })
 }
 

@@ -3,9 +3,9 @@
 
 mod bounces;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         autoxide_kernel::job::jobs_migration("m0001_create_jobs", "mail"),
         autoxide_kernel::event::outbox_migration("m0002_create_events", "mail"),

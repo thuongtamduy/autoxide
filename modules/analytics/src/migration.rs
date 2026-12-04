@@ -9,7 +9,7 @@
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Index, Plan, Table};
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateTables),
         // Bảng `analytics_jobs`: job gộp mỗi giờ và dọn mỗi ngày.

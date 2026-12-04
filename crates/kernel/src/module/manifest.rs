@@ -7,7 +7,7 @@
 
 use crate::access::Permission;
 use crate::event::EventInfo;
-use crate::migration::{DataUpgrade, MigrationTrait};
+use crate::migration::{DataUpgrade, Migration};
 
 use super::Stability;
 use super::navigation::Navigation;
@@ -16,8 +16,7 @@ use super::navigation::Navigation;
 // danh sách). Closure (không chỉ con trỏ hàm) để module chọn migration theo cấu hình của chính nó; `Arc` để
 // `Manifest` vẫn `Clone`.
 /// Builds the module's migrations.
-pub(crate) type MigrationsFn =
-    std::sync::Arc<dyn Fn() -> Vec<Box<dyn MigrationTrait>> + Send + Sync>;
+pub(crate) type MigrationsFn = std::sync::Arc<dyn Fn() -> Vec<Box<dyn Migration>> + Send + Sync>;
 /// Builds the module's data upgrades.
 pub(crate) type UpgradesFn = std::sync::Arc<dyn Fn() -> Vec<Box<dyn DataUpgrade>> + Send + Sync>;
 
@@ -220,7 +219,7 @@ impl Manifest {
     /// order they are applied. Once committed a migration is never edited - add a new one at the end.
     pub fn migrations(
         mut self,
-        migrations: impl Fn() -> Vec<Box<dyn MigrationTrait>> + Send + Sync + 'static,
+        migrations: impl Fn() -> Vec<Box<dyn Migration>> + Send + Sync + 'static,
     ) -> Self {
         self.migrations = Some(std::sync::Arc::new(migrations));
         self

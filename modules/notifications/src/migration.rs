@@ -10,7 +10,7 @@ mod m0011_template_ids;
 mod m0012_drop_old_templates;
 mod m0013_inbox_states;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateNotifications),
         autoxide_kernel::event::outbox_migration("m0002_create_events", "notifications"),

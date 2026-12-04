@@ -130,7 +130,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
       - [x] Migration `schema.rs` (03/12/2026, a4cd272e): bộ dựng cột trả `schema::Column` của kernel, schema sinh ra
             không đổi (ảnh chụp hai database giữ nguyên)
-      - [ ] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
+      - [x] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
             (create / alter / drop table, index) và lối dữ liệu trong migration qua handle `db`; ~277 file, chia theo
             module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
         - [x] Đợt 1–2: lớp `migration::{Migration, Plan, Table, Alter, Index, DataStep}` + gate `migration-legacy`;
@@ -138,9 +138,13 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         - [x] Đợt 3: mọi module trừ `auth` chuyển sang `Plan` / `DataStep` (cụm A 79b14db1, B 44a95eb6, phần còn lại
               39dc1247); ảnh chụp schema không đổi; chuỗi băm audit m0004 giống hệt bản cũ (kiểm độc lập, so dump
               nhiều cỡ dữ liệu hai database); gate `raw-sql` bỏ qua file migration (445ff8a9)
-        - [ ] Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
+        - [x] (04/12/2026, 0b45b1f8, kiểm độc lập đạt; ảnh chụp schema không đổi hai database) Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
+        - [ ] Theo sau: `plan.rs` gói lỗi `DataStep` thành `DbErr::Custom` (mất mã lỗi database — chạy thử rollback sẽ
+              từ chối thay vì "không đo được"); tài liệu `DataStep` ghi `db.sql` coi mọi `:tên` là tham số kể cả trong
+              chuỗi có nháy và `:tenant` là tên giữ riêng; kernel còn `use sea_orm::sea_query::*` glob; `migration-safety`
+              từng bị mù với migration `Plan` (đã sửa) — rà cảnh báo mới ở migration chưa phát hành
       - [x] utoipa ở lớp HTTP / MCP (04/12/2026, cd0591fa; `http::OpenApiDocument`, trait `http::Schema`): `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần

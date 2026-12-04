@@ -21,7 +21,6 @@
 use crate::time::Timestamp;
 use std::sync::Arc;
 
-use crate::migration::prelude::*;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, OnConflict, Order, Query};
@@ -605,7 +604,10 @@ pub fn target_invalid(tenant: TenantId) -> Error {
 
 /// Migration that creates the distribution tables `<module>_distributions` and `<module>_distribution_targets`
 /// of `module`, like [`outbox_migration`](crate::event::outbox_migration).
-pub fn distribution_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn distribution_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(DistributionMigration { name, module })
 }
 

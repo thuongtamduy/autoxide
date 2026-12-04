@@ -3,44 +3,30 @@
 //! khi tài khoản đã bật MFA).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0030_account"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         for column in
             [schema::string_len_null("locale", 35), schema::string_len_null("time_zone", 64)]
         {
-            manager
-                .alter_table(Table::alter().table("auth_user").add_column(column).to_owned())
-                .await?;
+            plan.alter_table(Alter::table("auth_user").add_column(column));
         }
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_role")
-                    .add_column(schema::boolean("requires_mfa").default(false))
-                    .to_owned(),
-            )
-            .await
+        plan.alter_table(
+            Alter::table("auth_role").add_column(schema::boolean("requires_mfa").default(false)),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(Table::alter().table("auth_role").drop_column("requires_mfa").to_owned())
-            .await?;
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("auth_role").drop_column("requires_mfa"));
         for column in ["locale", "time_zone"] {
-            manager
-                .alter_table(Table::alter().table("auth_user").drop_column(column).to_owned())
-                .await?;
+            plan.alter_table(Alter::table("auth_user").drop_column(column));
         }
-        Ok(())
     }
 }
