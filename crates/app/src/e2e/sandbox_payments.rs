@@ -22,6 +22,11 @@ const PASSWORD: &str = "correct horse battery staple";
 const EMAIL: &str = "owner@shop.example";
 
 async fn app(test: &TestDatabase, enabled: bool) -> TestApp {
+    app_with(test, enabled, Arc::new(FakePaymentGateway::new())).await
+}
+
+/// Như [`app`], với bộ nối `gateway` do test giữ để xem đối tác nhận gì.
+async fn app_with(test: &TestDatabase, enabled: bool, gateway: Arc<FakePaymentGateway>) -> TestApp {
     let dir = std::env::temp_dir().join(format!("autoxide-sandbox-pay-{}", uuid::Uuid::now_v7()));
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
@@ -34,7 +39,7 @@ async fn app(test: &TestDatabase, enabled: bool) -> TestApp {
         .module(autoxide_auth::module())
         // Kho `Idempotency-Key` (lệnh ghi chạm tiền đi qua lớp idempotency của kernel).
         .module(autoxide_idempotency::module())
-        .contribute::<dyn PaymentGateway>(Arc::new(FakePaymentGateway::new()))
+        .contribute::<dyn PaymentGateway>(gateway)
         .module(autoxide_ledger::module())
         .build()
         .await
@@ -601,6 +606,45 @@ async fn don_trong_sandbox_tra_bang_gia_lap_thi_xac_nhan() {
         assert_eq!(status, StatusCode::OK, "{got}");
         assert_eq!(got["data"]["status"], "confirmed", "{got}");
         assert_eq!(got["data"]["payment_status"], "paid");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lệnh huỷ lượt thu ở đối tác (`Ledger::cancel_at_partner`) đi qua lớp bọc sandbox: khách thường → tới đối tác thật;
+/// sandbox → không gọi đối tác (không có lượt thu thật ở đó) mà vẫn thành công.
+#[tokio::test]
+async fn huy_luot_thu_chi_toi_doi_tac_o_khach_thuong() {
+    TestDatabase::run(async |test| {
+        let gateway = Arc::new(FakePaymentGateway::new());
+        let app = app_with(test, false, gateway.clone()).await;
+        let shop = app.tenant("shop").await.unwrap();
+        let token = owner(&app, &shop).await;
+        let (_, sandbox) = sandbox(&app, &token, &shop).await;
+        let ledger = app.api::<dyn Ledger>().unwrap();
+        let amount = Money::from_columns(150_000, "VND").unwrap();
+        let ended = async |tenant: &TenantContext, source: &str| {
+            let new =
+                NewPayment::new(root_of(tenant.id()), "card", amount, "Order", "demo", source)
+                    .source_id(source);
+            let payment =
+                ledger.create_payment(tenant, Actor::system(), new).await.unwrap().into_inner();
+            ledger.cancel_payments(tenant, "demo", source, "replaced").await.unwrap();
+            payment
+        };
+
+        let payment = ended(&shop, "N-1").await;
+        ledger.cancel_at_partner(&shop, payment.id).await.unwrap();
+        let sent = gateway.provider_ref(payment.id).unwrap();
+        assert_eq!(*gateway.cancelled.lock().unwrap(), vec![sent]);
+
+        let simulated = ended(&sandbox, "N-2").await;
+        ledger.cancel_at_partner(&sandbox, simulated.id).await.unwrap();
+        assert_eq!(
+            gateway.cancelled.lock().unwrap().len(),
+            1,
+            "sandbox must not reach the partner"
+        );
     })
     .await
     .unwrap();
