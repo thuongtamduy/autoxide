@@ -103,7 +103,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
       - [x] Hạng module lúc 1.0: `catalog`, `inventory`, `promotions`, `shipping`, `orders`, `customers`, `tax`, `ledger`,
             `invoices` sang thử nghiệm; `plans` báo `plans.invoicing_unavailable` (409) khi thiếu `invoices`/`ledger`;
             `serve`/`doctor` không tắt im lặng module còn dữ liệu — #681
-- [ ] Tách `autoxide-host` (phần chỉ binary dùng) khỏi kernel; file trên 880 dòng tách theo trách nhiệm (phần đa khách
+- [x] Tách `autoxide-host` (phần chỉ binary dùng) khỏi kernel (mọi mục con xong; phần tách theo lớp là sau 1.0); file trên 880 dòng tách theo trách nhiệm (phần đa khách
       ~21.700 dòng). Tách phần còn lại của kernel theo lớp: **sau 1.0** — đo 26/11/2026 chỉ rút 6–9% thời gian build lại, dưới
       ngưỡng 20% (mặt tiền giữ đường dẫn nên tách sau không phá vỡ)
       - [x] File trên 880 dòng của phần đa khách tách theo trách nhiệm, chỉ di chuyển code: `tenancy.rs` (mã lỗi →
@@ -323,7 +323,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G10 — Giảm tải cho agent phát triển
 
-- [ ] Rút `CLAUDE.md` thêm (quy trình chuyển sang skill); chuyển mục đã xong của lộ trình sang `docs/roadmap/done.md`
+- [ ] (Gộp vào "Dọn trước `1.0.0-rc.1`" của G13, điều phối 04/12) Rút `CLAUDE.md` thêm (quy trình chuyển sang skill); chuyển mục đã xong của lộ trình sang `docs/roadmap/done.md`
 - [x] Gỡ đường tương thích cũ: menu cũ của `content` và lệnh nhập sang `menus`; `POST /auth/register`; alias tên cấu
       hình cũ và cơ chế `Setting::renamed_from`; `verify_webhook` của thanh toán; `RelocateTable::copy`/`clean`; bảng câu
       thay thế `notifications_templates` (kiểm độc lập phần bảo mật / tiền / cách ly khách: đạt)
