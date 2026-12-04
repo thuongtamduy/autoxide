@@ -3,9 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use async_graphql::Positioned;
 use async_graphql::parser::types::{Directive, ExecutableDocument, Selection, SelectionSet};
 use async_graphql::{ErrorExtensionValues, ServerError};
+use async_graphql::{Name, Positioned};
 
 use super::execute::LibraryError;
 use crate::error::Error;
@@ -28,34 +28,44 @@ pub(crate) fn root_fields(
             if all.next().is_some() { None } else { first }
         }
     }?;
-    let mut visited = HashSet::new();
-    Some(count(document, &operation.1.node.selection_set.node, &mut visited))
+    let mut memo = HashMap::new();
+    let mut busy = HashSet::new();
+    Some(count(document, &operation.1.node.selection_set.node, &mut memo, &mut busy))
 }
 
+// Mỗi LẦN xuất hiện của một spread tính lại (thư viện chạy mọi lần, không gộp): `F1 { ...F0 ...F0 }`, `F2 { ...F1
+// ...F1 }`… nhân đôi mỗi tầng (kiểm độc lập). Nhớ kết quả theo fragment nên đếm tuyến tính; vòng lặp tính 0.
 fn count<'a>(
     document: &'a ExecutableDocument,
     set: &'a SelectionSet,
-    visited: &mut HashSet<&'a str>,
+    memo: &mut HashMap<&'a str, usize>,
+    busy: &mut HashSet<&'a str>,
 ) -> usize {
     set.items
         .iter()
         .map(|selection| match &selection.node {
             Selection::Field(_) => 1,
             Selection::InlineFragment(fragment) => {
-                count(document, &fragment.node.selection_set.node, visited)
+                count(document, &fragment.node.selection_set.node, memo, busy)
             }
             Selection::FragmentSpread(spread) => {
                 let name = spread.node.fragment_name.node.as_str();
+                if let Some(known) = memo.get(name) {
+                    return *known;
+                }
                 // Fragment tự gọi lại chính nó là lỗi kiểm hợp lệ; ở đây chỉ cần không lặp mãi.
-                if !visited.insert(name) {
+                if !busy.insert(name) {
                     return 0;
                 }
-                document.fragments.get(name).map_or(0, |fragment| {
-                    count(document, &fragment.node.selection_set.node, visited)
-                })
+                let found = document.fragments.get(name).map_or(0, |fragment| {
+                    count(document, &fragment.node.selection_set.node, memo, busy)
+                });
+                busy.remove(name);
+                memo.insert(name, found);
+                found
             }
         })
-        .sum()
+        .fold(0, usize::saturating_add)
 }
 
 // Độ lồng lớn nhất của `{`, `[`, `(` trong chữ của query, bỏ qua chuỗi và comment `#` ĐÚNG như parser đọc chúng.
@@ -175,31 +185,34 @@ fn size<'a>(
     let mut total = 0usize;
     for selection in &set.items {
         let part = match &selection.node {
-            Selection::Field(field) => 1usize.saturating_add(size(
-                document,
-                &field.node.selection_set.node,
-                cap,
-                memo,
-                busy,
-            )),
-            Selection::InlineFragment(fragment) => {
-                size(document, &fragment.node.selection_set.node, cap, memo, busy)
-            }
+            // Thư viện duyệt đối số, directive và literal của field ở MỖI lần mở fragment (visitor độ phức tạp / độ
+            // sâu chạy theo cây đã mở): trọng số field gồm cả chúng (kiểm độc lập).
+            Selection::Field(field) => 1usize
+                .saturating_add(super::prune::argument_weight(&field.node.arguments))
+                .saturating_add(directive_weight(&field.node.directives))
+                .saturating_add(size(document, &field.node.selection_set.node, cap, memo, busy)),
+            Selection::InlineFragment(fragment) => 1usize
+                .saturating_add(directive_weight(&fragment.node.directives))
+                .saturating_add(size(document, &fragment.node.selection_set.node, cap, memo, busy)),
+            // Mỗi lần mở một spread là một bước, kể cả fragment không có field nào: thư viện duyệt cây spread theo số
+            // mũ, không nhớ kết quả (fragment bomb rỗng, kiểm độc lập).
             Selection::FragmentSpread(spread) => {
-                let name = spread.node.fragment_name.node.as_str();
-                match memo.get(name) {
-                    Some(known) => *known,
-                    // Fragment đang mở (vòng lặp — lỗi kiểm hợp lệ sẽ báo): không đếm thêm.
-                    None if !busy.insert(name) => 0,
-                    None => {
-                        let found = document.fragments.get(name).map_or(0, |fragment| {
-                            size(document, &fragment.node.selection_set.node, cap, memo, busy)
-                        });
-                        busy.remove(name);
-                        memo.insert(name, found);
-                        found
+                1usize.saturating_add(directive_weight(&spread.node.directives)).saturating_add({
+                    let name = spread.node.fragment_name.node.as_str();
+                    match memo.get(name) {
+                        Some(known) => *known,
+                        // Fragment đang mở (vòng lặp — lỗi kiểm hợp lệ sẽ báo): không đếm thêm.
+                        None if !busy.insert(name) => 0,
+                        None => {
+                            let found = document.fragments.get(name).map_or(0, |fragment| {
+                                size(document, &fragment.node.selection_set.node, cap, memo, busy)
+                            });
+                            busy.remove(name);
+                            memo.insert(name, found);
+                            found
+                        }
                     }
-                }
+                })
             }
         };
         total = total.saturating_add(part);
@@ -210,11 +223,21 @@ fn size<'a>(
     total
 }
 
-// Số directive và đối số viết trong query (cả đối số của directive, cả trong định nghĩa fragment — mỗi chỗ viết tính
-// một, không mở fragment), cộng bão hoà tới `cap`. Bước kiểm hợp lệ của `async-graphql` báo một lỗi cho MỖI directive /
-// đối số sai: một query 64 KiB lặp `@x` cho ra hàng chục nghìn lỗi (vài MB) mà rate limit chỉ tính một request
-// (PT2-L2). Chặn trước bước đó, như `expanded_size` chặn fragment bomb.
-pub(crate) fn directives_and_arguments(document: &ExecutableDocument, cap: usize) -> usize {
+// Mỗi directive một, cộng trọng số đối số của nó (thư viện cũng duyệt chúng ở mỗi lần mở fragment).
+fn directive_weight(list: &[Positioned<Directive>]) -> usize {
+    list.iter()
+        .map(|directive| {
+            1usize.saturating_add(super::prune::argument_weight(&directive.node.arguments))
+        })
+        .fold(0, usize::saturating_add)
+}
+
+// Số phần VIẾT RA trong query: field, fragment spread, inline fragment, biến, directive, đối số — trong mọi operation
+// và mọi định nghĩa fragment (kể cả fragment không dùng; không mở fragment), cộng bão hoà tới `cap`. Bước kiểm hợp lệ
+// của `async-graphql` báo một lỗi cho MỖI phần sai (field lạ, spread tới fragment không có, directive lạ…) và giữ hết
+// trong bộ nhớ: một query 64 KiB cho ra hàng chục nghìn lỗi mà rate limit chỉ tính một request (PT2-L2). Chặn trước
+// bước đó; `expanded_size` thì đếm theo đường operation mở fragment ra (fragment bomb).
+pub(crate) fn written_parts(document: &ExecutableDocument, cap: usize) -> usize {
     let mut total = 0usize;
     for (_, operation) in document.operations.iter() {
         let operation = &operation.node;
@@ -239,22 +262,32 @@ pub(crate) fn directives_and_arguments(document: &ExecutableDocument, cap: usize
 }
 
 fn directives(list: &[Positioned<Directive>]) -> usize {
-    list.iter().map(|directive| 1usize.saturating_add(directive.node.arguments.len())).sum()
+    list.iter()
+        .map(|directive| 1usize.saturating_add(arguments(&directive.node.arguments)))
+        .fold(0, usize::saturating_add)
+}
+
+// Mỗi đối số tính một, cộng mọi tham chiếu biến trong giá trị của nó (list `[$a $b …]` là nhiều lỗi tiềm năng).
+fn arguments<V: std::fmt::Display>(list: &[(Positioned<Name>, Positioned<V>)]) -> usize {
+    list.iter()
+        .map(|(_, value)| 1usize.saturating_add(super::prune::variables_in(&value.node)))
+        .fold(0, usize::saturating_add)
 }
 
 fn parts(set: &SelectionSet, cap: usize) -> usize {
     let mut total = 0usize;
     for selection in &set.items {
         let part = match &selection.node {
-            Selection::Field(field) => field
-                .node
-                .arguments
-                .len()
+            Selection::Field(field) => 1usize
+                .saturating_add(arguments(&field.node.arguments))
                 .saturating_add(directives(&field.node.directives))
                 .saturating_add(parts(&field.node.selection_set.node, cap)),
-            Selection::InlineFragment(fragment) => directives(&fragment.node.directives)
+            Selection::InlineFragment(fragment) => 1usize
+                .saturating_add(directives(&fragment.node.directives))
                 .saturating_add(parts(&fragment.node.selection_set.node, cap)),
-            Selection::FragmentSpread(spread) => directives(&spread.node.directives),
+            Selection::FragmentSpread(spread) => {
+                1usize.saturating_add(directives(&spread.node.directives))
+            }
         };
         total = total.saturating_add(part);
         if total > cap {
@@ -392,7 +425,31 @@ mod tests {
             "query { ...F a { b } } fragment F on Query { c d }",
         )
         .unwrap();
-        assert_eq!(expanded_size(&small, 1000), 4);
+        // a, b, c, d + spread `...F`.
+        assert_eq!(expanded_size(&small, 1000), 5);
+        // Fragment bomb không có field nào: các lần mở spread vẫn tính.
+        let mut empty = String::from("{ ...F28 } fragment F0 on Query { ...Missing }");
+        for index in 1..=28 {
+            empty
+                .push_str(&format!(" fragment F{index} on Query {{ ...F{0} ...F{0} }}", index - 1));
+        }
+        let document = async_graphql::parser::parse_query(&empty).unwrap();
+        assert!(expanded_size(&document, 1000) > 1000);
+        // Đối số và literal của field trong fragment mở nhiều lần nhân lên.
+        let literal = format!("[{}]", "1, ".repeat(200));
+        let heavy = format!(
+            "{{ ...G ...G2 }} fragment G2 on Query {{ ...G }} fragment G on Query {{ a(x: {literal}) b(x: {literal}) c(x: {literal}) }}"
+        );
+        let document = async_graphql::parser::parse_query(&heavy).unwrap();
+        assert!(expanded_size(&document, 1000) > 1000);
+        // Đối số của directive trên spread cũng nhân theo số lần mở.
+        let skip =
+            format!("@skip({})", (0..600).map(|index| format!("x{index}: 1 ")).collect::<String>());
+        let directive = format!(
+            "{{ ...G ...G2 }} fragment G2 on Query {{ ...G }} fragment G on Query {{ ...H {skip} }} fragment H on Query {{ a }}"
+        );
+        let document = async_graphql::parser::parse_query(&directive).unwrap();
+        assert!(expanded_size(&document, 1000) > 1000);
     }
 
     #[test]
@@ -419,18 +476,25 @@ mod tests {
     }
 
     #[test]
-    fn dem_directive_va_doi_so() {
+    fn dem_moi_phan_viet_ra() {
         let document = async_graphql::parser::parse_query(
             "query Q($v: Int @a) @b(x: 1) { f(a: 1, b: 2) @c @d(y: 2) { g @e } ...F ... @h { i } } \
              fragment F on Query @k { j(z: 3) }",
         )
         .unwrap();
-        // $v (1) + $v@a (1) + @b(x) (2) + f(a, b) (2) + @c (1) + @d(y) (2) + @e (1) + ...F (0) + @h (1) + @k (1) +
-        // j(z) (1).
-        assert_eq!(directives_and_arguments(&document, 1000), 13);
+        // $v (1) + $v@a (1) + @b(x) (2) + f (1) + f(a, b) (2) + @c (1) + @d(y) (2) + g (1) + @e (1) + ...F (1) +
+        // ... (1) + @h (1) + i (1) + @k (1) + j (1) + j(z) (1).
+        assert_eq!(written_parts(&document, 1000), 19);
         let repeated = format!("{{ a {} }}", "@skip(if: true) ".repeat(4000));
         let document = async_graphql::parser::parse_query(&repeated).unwrap();
-        assert!(directives_and_arguments(&document, 1000) > 1000);
+        assert!(written_parts(&document, 1000) > 1000);
+        // Fragment không dùng và spread tới fragment không có cũng tính (kiểm độc lập).
+        let unused = format!("{{ __typename }} fragment F on Query {{ {} }}", "a ".repeat(3000));
+        let document = async_graphql::parser::parse_query(&unused).unwrap();
+        assert!(written_parts(&document, 1000) > 1000);
+        let missing = format!("{{ __typename {} }}", "...A ".repeat(3000));
+        let document = async_graphql::parser::parse_query(&missing).unwrap();
+        assert!(written_parts(&document, 1000) > 1000);
     }
 
     #[test]
@@ -441,5 +505,13 @@ mod tests {
         assert_eq!(fields("query A { a } query B { a b }", Some("B")), Some(2));
         assert_eq!(fields("query A { a } query B { a b }", None), None);
         assert_eq!(fields("query { ...F } fragment F on Query { ...F a }", None), Some(1));
+        // Spread lặp lại tính mỗi lần (thư viện chạy mọi lần).
+        assert_eq!(
+            fields(
+                "{ ...F1 } fragment F1 on Query { ...F0 ...F0 } fragment F0 on Query { a b }",
+                None
+            ),
+            Some(4)
+        );
     }
 }
