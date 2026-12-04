@@ -138,6 +138,7 @@ mod handle;
 mod query;
 mod record;
 mod sql;
+mod text;
 mod value;
 mod write;
 

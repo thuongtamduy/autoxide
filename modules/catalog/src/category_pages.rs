@@ -1,7 +1,7 @@
 //! Trang của cây danh mục (bước 70 P9 mục 3): quản trị và công khai cùng thứ tự độ sâu,
 //! vị trí, id — cha luôn đứng trước con. Keyset trên ba cột ngay trong database (index
 //! `catalog_categories_tree_page_idx` (tenant_id, depth, position, id)); con trỏ mang `<độ sâu>\u{1f}<vị trí>\u{1f}<id>`
-//! (`text_key_cursor`, vì `fetch_page_by` chỉ sắp theo một cột).
+//! (`text_key_cursor`, vì `Find::page_by` chỉ sắp theo một cột).
 
 use autoxide_kernel::db::{Cond, Find, Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};

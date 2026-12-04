@@ -32,8 +32,6 @@ pub use database::DatabaseSearch;
 pub use index::{DATABASE_BACKEND, SearchIndex};
 pub(crate) use index::{SEARCH_BACKEND, SEARCH_SYNC, SyncRunner, reindex_task};
 
-use sea_orm::ColumnTrait;
-use sea_orm::sea_query::{Expr, LikeExpr};
 use unicode_normalization::UnicodeNormalization as _;
 use unicode_normalization::char::is_combining_mark;
 
@@ -87,21 +85,8 @@ pub fn exact_key(text: &str) -> String {
     normalize(text).nfc().collect()
 }
 
-/// Condition "column `column` (stored in [`exact_key`] form) contains `text` with exact diacritics".
-pub(crate) fn contains_exact<C: ColumnTrait>(column: C, text: &str) -> Expr {
-    let pattern = format!("%{}%", escape_like(&exact_key(text)));
-    column.like(LikeExpr::new(pattern).escape('\\'))
-}
-
-/// Condition "column `column` (stored in [`fold`] form) contains `text`"; `text` may have diacritics or
-/// not.
-pub(crate) fn contains<C: ColumnTrait>(column: C, text: &str) -> Expr {
-    let pattern = format!("%{}%", escape_like(&fold(text)));
-    column.like(LikeExpr::new(pattern).escape('\\'))
-}
-
 /// Escapes `\`, `%` and `_` for use in a `LIKE … ESCAPE '\'` pattern. Every `LIKE` pattern built from user
-/// data goes through here (or through [`contains`]).
+/// data goes through here.
 pub fn escape_like(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());
     for character in text.chars() {
