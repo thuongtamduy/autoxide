@@ -30,6 +30,7 @@ mod prepare;
 mod run;
 mod steps;
 mod store;
+mod stray;
 
 use crate::time::Timestamp;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
@@ -52,6 +53,7 @@ pub(crate) use policy::Policies;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
 pub(crate) use store::CreateRelocations;
+pub use stray::StrayUnit;
 
 /// Splits / merges tenants (platform staff only).
 pub const TENANTS_RELOCATE: Permission = Permission::new(

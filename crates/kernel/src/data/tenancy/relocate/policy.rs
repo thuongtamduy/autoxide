@@ -172,6 +172,21 @@ impl Policies {
             .collect()
     }
 
+    /// The UUID column naming the organization unit of the rows of `table`: the column of a
+    /// [`TablePolicy::ByOrg`] policy, else `org_id` when the table has one; `None` for a queue, a table
+    /// mirroring the tree itself, or a table with no unit.
+    pub(crate) fn unit_column(&self, tables: &TenantTables, table: &str) -> Option<&'static str> {
+        if tables.kind(table) != TableKind::Data {
+            return None;
+        }
+        let column = match self.policy(tables, table).0 {
+            TablePolicy::ByOrg { column } => column,
+            TablePolicy::OrgTree { .. } => return None,
+            _ => "org_id",
+        };
+        tables.is_uuid_column(table, column).then_some(column)
+    }
+
     /// Policy of `table`: declared, or inferred from the columns.
     fn policy(&self, tables: &TenantTables, table: &str) -> (TablePolicy, bool) {
         if let Some(policy) = self.tables.get(table) {

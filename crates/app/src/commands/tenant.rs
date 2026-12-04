@@ -151,6 +151,17 @@ enum Action {
     },
     /// Show a split or merge of tenants.
     RelocationStatus { id: uuid::Uuid },
+    /// List the rows of a tenant attached to an organization unit that is not in its tree (written
+    /// before units had to exist): people with a tenant-wide grant see them in lists but cannot
+    /// open them. With `--attach-to`, attach them to that unit.
+    StrayUnits {
+        /// Id or slug of the tenant.
+        tenant: String,
+        /// Attach every such row to this unit (the tenant's root, whose id is the tenant id, or
+        /// a node of its tree).
+        #[arg(long)]
+        attach_to: Option<uuid::Uuid>,
+    },
     /// Delete a copy of a tenant's data left on a placement it no longer uses (by
     /// `move --keep-source`, or an aborted move).
     PurgeCopy {
@@ -242,6 +253,17 @@ async fn execute(
             super::tenant_relocate::relocate(relocations()?, input, dry_run, resume).await
         }
         Action::RelocationStatus { id } => super::tenant_relocate::status(relocations()?, id).await,
+        Action::StrayUnits { tenant, attach_to } => {
+            let id = autoxide_kernel::tenancy::TenantId::from_uuid(admin.get(&tenant).await?.id);
+            match attach_to {
+                None => Ok(describe_stray(&tenant, &relocations()?.stray_units(id).await?, None)),
+                Some(to) => {
+                    let to = autoxide_kernel::tenancy::OrgId::from_uuid(to);
+                    let attached = relocations()?.attach_stray_units(id, to).await?;
+                    Ok(describe_stray(&tenant, &attached, Some(to)))
+                }
+            }
+        }
         Action::Create {
             slug,
             name,
@@ -379,6 +401,30 @@ async fn set_read_only(
     let found = admin.get(tenant).await?;
     let changes = TenantChanges::new().read_only(read_only);
     Ok(line(&admin.update(Actor::system(), found.id, changes, None).await?))
+}
+
+/// Bản ghi gắn đơn vị ngoài cây, cho người đọc; `attached`: đã gắn về đơn vị này.
+fn describe_stray(
+    tenant: &str,
+    units: &[autoxide_kernel::tenancy::StrayUnit],
+    attached: Option<autoxide_kernel::tenancy::OrgId>,
+) -> String {
+    if units.is_empty() {
+        return format!("Every row of tenant `{tenant}` is attached to a unit of its tree.");
+    }
+    let mut lines: Vec<String> = units
+        .iter()
+        .map(|unit| format!("{:>10}  {}.{} = {}", unit.rows, unit.table, unit.column, unit.org_id))
+        .collect();
+    let total: u64 = units.iter().map(|unit| unit.rows).sum();
+    lines.push(match attached {
+        Some(to) => format!("Attached {total} rows of tenant `{tenant}` to unit {to}."),
+        None => format!(
+            "{total} rows of tenant `{tenant}` are attached to a unit that is not in its tree; \
+             attach them with `autoxide tenant stray-units {tenant} --attach-to <unit>`."
+        ),
+    });
+    lines.join("\n")
 }
 
 /// Câu cho người chạy lệnh khi lượt dời sang trạng thái `state`.

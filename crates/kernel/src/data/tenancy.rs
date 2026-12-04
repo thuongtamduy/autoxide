@@ -100,8 +100,8 @@ pub use registry::{
 pub use relocate::{
     Merge, RELOCATIONS_REQUEST, RelocateTable, Relocation, RelocationBlocker, RelocationConflict,
     RelocationContext, RelocationInput, RelocationKind, RelocationPlan, RelocationSwitch,
-    RelocationTable, RelocationWarning, SealedColumn, Split, SwitchHook, TENANTS_RELOCATE,
-    TablePolicy, TableReport, TenantRelocation, TenantRelocations,
+    RelocationTable, RelocationWarning, SealedColumn, Split, StrayUnit, SwitchHook,
+    TENANTS_RELOCATE, TablePolicy, TableReport, TenantRelocation, TenantRelocations,
 };
 pub use request::{SignedInTenant, TENANT_HEADER, TenantHint};
 pub use residency::{Residency, parse_country};

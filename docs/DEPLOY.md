@@ -1044,6 +1044,22 @@ administrators (`kernel.relocations.request`) send a request with
 `POST /api/v1/kernel/tenant/relocation-requests`, which lands in the work inbox of the platform staff,
 who run it with `"request_id"`.
 
+### Rows attached to a unit outside the tree
+
+Rows written before a unit had to exist in the tenant's tree (earlier versions let a caller with a
+tenant-wide grant name any unit id) still show in that caller's lists, but opening, changing or
+deleting one answers 403 / 404. List them, then attach them to a real unit (the tenant's root has
+the tenant's id):
+
+```sh
+autoxide tenant stray-units acme
+autoxide tenant stray-units acme --attach-to <unit-id>
+```
+
+The list covers every table whose rows name a unit (the same tables a split moves by unit). Attaching
+runs one transaction per table; if a table refuses (the unit is part of a unique key and the target
+unit already has its row), the command names it: fix those rows by hand, then run it again.
+
 ## Personal data breaches
 
 When personal data may have leaked (a stolen backup, an exposed database, a wrong mail sent), the report

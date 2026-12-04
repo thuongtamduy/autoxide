@@ -3,6 +3,7 @@
 //! khoá không ghi được, người làm ở nhiều nút phải chọn nút. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::access::Scope;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check};
@@ -186,6 +187,58 @@ async fn lam_o_nhieu_nut_thi_phai_chon_nut() {
         let body = json!({"title": "here", "org_id": b.as_uuid()});
         let (status, created) = call(&app, "POST", "", "both", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
+    })
+    .await
+    .unwrap();
+}
+
+/// P17: ghi chú gắn đơn vị không có trong cây (ghi trước khi quyết định quyền đòi đơn vị có thật) vẫn hiện trong danh
+/// sách của người có quyền toàn khách nhưng mở theo ID bị 404. `TenantRelocations::stray_units` liệt kê nó (đúng bảng,
+/// đúng đơn vị, không đụng ghi chú trong cây); `attach_stray_units` gắn nó về gốc thì mở được, lần liệt kê sau rỗng;
+/// đích không có trong cây bị 404 `org_not_found` và không đổi gì.
+#[tokio::test]
+async fn ghi_chu_gan_don_vi_ngoai_cay_bao_cao_va_gan_lai() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        create(&app, "north", "in A", Some(tree.a)).await;
+        let stray = create(&app, "boss", "stray", None).await;
+        let made_up = Uuid::now_v7();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        write
+            .sql("UPDATE notes_note SET org_id = :org WHERE title = 'stray'")
+            .bind("org", made_up)
+            .execute()
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+
+        assert!(titles(&app, "boss").await.contains(&"stray".to_owned()), "toàn khách vẫn thấy");
+        let (status, _) = call(&app, "GET", &format!("/{stray}"), "boss", None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "nhưng không mở được");
+
+        let relocations =
+            app.modules().api::<autoxide_kernel::tenancy::TenantRelocations>().unwrap();
+        let found = relocations.stray_units(DEFAULT_TENANT).await.unwrap();
+        let found: Vec<_> =
+            found.iter().map(|unit| (unit.table.as_str(), unit.org_id, unit.rows)).collect();
+        assert_eq!(found, [("notes_note", made_up, 1)]);
+
+        let unknown = OrgId::from_uuid(Uuid::now_v7());
+        let error = relocations.attach_stray_units(DEFAULT_TENANT, unknown).await.unwrap_err();
+        assert_eq!(error.code(), "org_not_found");
+        assert_eq!(relocations.stray_units(DEFAULT_TENANT).await.unwrap().len(), 1);
+
+        let attached =
+            relocations.attach_stray_units(DEFAULT_TENANT, root_of(DEFAULT_TENANT)).await.unwrap();
+        assert_eq!(attached.len(), 1);
+        let (status, note) = call(&app, "GET", &format!("/{stray}"), "boss", None).await;
+        assert_eq!(status, StatusCode::OK, "{note}");
+        assert_eq!(note["data"]["org_id"], json!(root_of(DEFAULT_TENANT).as_uuid()));
+        assert!(relocations.stray_units(DEFAULT_TENANT).await.unwrap().is_empty());
+        assert!(
+            !titles(&app, "north").await.contains(&"stray".to_owned()),
+            "gốc: nhánh A không thấy"
+        );
     })
     .await
     .unwrap();
