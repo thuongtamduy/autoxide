@@ -13,8 +13,6 @@ migration-legacy 2 crates/kernel/tests/integration/migration.rs
 migration-legacy 2 crates/kernel/tests/integration/migration_rollback.rs
 migration-legacy 2 crates/kernel/tests/integration/tenancy_adopt.rs
 migration-legacy 2 crates/testkit/tests/integration/template.rs
-migration-legacy 2 modules/audit/src/migration/m0004_add_hash_chain.rs
-migration-legacy 2 modules/audit/src/migration/m0008_keyed_chain.rs
 migration-legacy 2 modules/auth/src/migration/m0001_create_user.rs
 migration-legacy 2 modules/auth/src/migration/m0002_create_refresh_token.rs
 migration-legacy 2 modules/auth/src/migration/m0003_create_roles.rs
