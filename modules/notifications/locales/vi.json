@@ -83,5 +83,6 @@
   "text:Send security and transactional notifications of a declared kind to people of the tenant.": "Gửi thông báo bảo mật và giao dịch thuộc một loại đã khai tới người của khách.",
   "text:Settings": "Cài đặt",
   "text:The branding of the tenant's HTML emails changed.": "Thương hiệu của mail HTML của khách đã đổi.",
-  "text:The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).": "Bản nháp của một mẫu thông báo vừa được lưu cho khách (`kind`, `channel`, `locale`)."
+  "text:The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).": "Bản nháp của một mẫu thông báo vừa được lưu cho khách (`kind`, `channel`, `locale`).",
+  "field:must be 1 to 160 characters on one line": "phải dài 1 đến 160 ký tự trên một dòng"
 }
