@@ -712,6 +712,8 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(crate::tenancy::dormant_seeds::CreateDormantSeeds),
         // Mỗi khách nhiều nhất một lượt xuất chưa xong: hai lần xin cùng lúc trên Postgres thành một lượt (G16).
         Box::new(crate::tenancy::exports::AddTenantExportUnfinished),
+        // Quyền của người quyết yêu cầu do module tạo, lúc quyết: module kiểm lại theo đúng quyền đó (bước 54).
+        Box::new(crate::ops::approvals::AddApprovalDecider),
     ]
 }
 

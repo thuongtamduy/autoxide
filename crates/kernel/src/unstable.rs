@@ -31,8 +31,8 @@ pub use crate::ops::{
 /// `kernel.approval_decided` ([`approvals::ApprovalDecided`]) of its own `kind`.
 pub mod approvals {
     pub use crate::ops::approvals::{
-        ApprovalDecided, NewApproval, SecondPerson, SecondPersonCheck, raise, second_person,
-        withdraw,
+        ApprovalDecided, NamedApprovals, NewApproval, SecondPerson, SecondPersonCheck, decider,
+        raise, second_person, waiting, withdraw,
     };
 }
 

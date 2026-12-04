@@ -429,7 +429,11 @@ async fn ban_da_duyet_chi_dung_bang_credential_da_xin() {
 }
 
 /// Ghi thẳng một yêu cầu duyệt cần `permission`, kèm phạm vi của agent lúc xin (`requester`).
-async fn insert_scoped_request(app: &TestApp, agent: &Principal, permission: &str) -> String {
+pub(crate) async fn insert_scoped_request(
+    app: &TestApp,
+    agent: &Principal,
+    permission: &str,
+) -> String {
     use sea_orm::ConnectionTrait;
     use sea_orm::sea_query::{Alias, Query};
     let id = Uuid::now_v7();

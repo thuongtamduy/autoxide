@@ -911,3 +911,62 @@ async fn token_quyen_o_nhanh_khac_khong_doi_tai_khoan_ngoai_nhanh() {
     .await
     .unwrap();
 }
+
+/// Luật nhóm cấp role MÃI cho người vào nhóm sau này (rủi ro 2a): người chỉ có quyền của role nhờ kích hoạt tạm không
+/// đặt được luật cho role đó — quyền tạm không để lại quyền lâu dài. Giữ role thường trực thì đặt được.
+#[tokio::test]
+async fn kich_hoat_tam_khong_dat_duoc_luat_nhom_cap_role_mai() {
+    TestDatabase::run(async |test| {
+        let (app, services, admin, admin_token) = setup(test).await;
+        let tenant = &services.tenant;
+        let root = tenant.id().as_uuid();
+        let body = json!({"name": "editor", "permissions": ["notes.write"]});
+        let (status, _, editor) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{editor}");
+        let editor_id = editor["data"]["id"].as_str().unwrap().to_owned();
+        let path = format!("/roles/{editor_id}/activation");
+        let rule = json!({"max_minutes": 60, "requires_approval": false});
+        let (status, _, rule) = call(&app, "PUT", &path, Some(&admin), Some(rule)).await;
+        assert_eq!(status, StatusCode::OK, "{rule}");
+        // `it`: `auth.scim.manage` thường trực, `editor` chỉ đủ điều kiện — kích hoạt rồi.
+        let (it_access, _) = sync_operator(&app, &services, "it@example.com").await;
+        let it = services.users.find_by_email(tenant, "it@example.com").await.unwrap().unwrap();
+        let sync_role = services.roles.user_roles(tenant, it.id).await.unwrap()[0].id;
+        let memberships = json!({"memberships": [{
+            "org_id": root,
+            "role_ids": [sync_role, editor_id],
+            "eligible_role_ids": [editor_id],
+        }]});
+        let path = format!("/users/{}/memberships", it.id);
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(memberships)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let activation =
+            json!({"role_id": editor_id, "org_id": root, "reason": "Sync editors", "minutes": 30});
+        let (status, _, active) =
+            call(&app, "POST", "/me/role-activations", Some(&it_access), Some(activation)).await;
+        assert_eq!(status, StatusCode::CREATED, "{active}");
+        assert_eq!(active["data"]["status"], "active", "{active}");
+
+        let group = json!({"schemas": [GROUP_SCHEMA], "displayName": "Editors"});
+        let (_, group) = scim(&app, "POST", "/Groups", &admin_token, Some(group)).await;
+        let group_id = group["id"].as_str().unwrap().to_owned();
+        let body = json!({"group_id": group_id, "org_id": root, "role_id": editor_id});
+        let (status, _, refused) =
+            call(&app, "POST", "/scim/group-mappings", Some(&it_access), Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "auth.role_beyond_you", "{refused}");
+        let (_, _, mappings) = call(&app, "GET", "/scim/group-mappings", Some(&admin), None).await;
+        assert_eq!(mappings["data"], json!([]), "{mappings}");
+
+        // Giữ `editor` thường trực: đặt được.
+        let memberships =
+            json!({"memberships": [{"org_id": root, "role_ids": [sync_role, editor_id]}]});
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(memberships)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let (status, _, mapped) =
+            call(&app, "POST", "/scim/group-mappings", Some(&it_access), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{mapped}");
+    })
+    .await
+    .unwrap();
+}

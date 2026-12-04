@@ -5,13 +5,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_testkit::TestDatabase;
-use sea_orm::EntityTrait;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+use sea_orm::{ConnectionTrait as _, EntityTrait};
 use uuid::Uuid;
 
-use super::{mark, row, run};
+use super::{SEED_TENANT, SeedTenant, SeedTenantRunner, mark, row, run};
 use crate::config::{Config, ConfigReader, ConfigSource};
 use crate::database::Database;
 use crate::error::Error;
+use crate::job::{JobContext, JobHandler, JobQueue};
 use crate::migration::{Migrator, ModuleMigrations};
 use crate::tenancy::TenantId;
 use crate::tenancy::admin::{Seeds, TenantRow, plane};
@@ -19,8 +21,6 @@ use crate::tenancy::{
     DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantSeed,
 };
 use crate::time::Timestamp;
-
-const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 // Bộ gieo đếm số lần gieo mỗi khách; `slow` làm mỗi lượt chậm (để hai lượt chạy chồng nhau); `fail` báo lỗi.
 #[derive(Default)]
@@ -130,6 +130,35 @@ async fn left(registry: &DatabaseRegistry) -> Vec<(String, Uuid)> {
     left
 }
 
+// Số job `kernel.seed_dormant_tenant` đang nằm trong hàng đợi của khách.
+async fn queued_jobs(registry: &DatabaseRegistry, tenant: Uuid) -> i64 {
+    let select = Query::select()
+        .expr_as(Expr::cust("COUNT(*)"), Alias::new("n"))
+        .from(Alias::new("kernel_jobs"))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant))
+        .and_where(Expr::col(Alias::new("kind")).eq(SEED_TENANT))
+        .to_owned();
+    let row = registry.control().write().query_one(&select).await.unwrap().unwrap();
+    row.try_get("", "n").unwrap()
+}
+
+// Chạy job gieo của khách `tenant` cho `module`, như worker.
+async fn run_job(
+    registry: &DatabaseRegistry,
+    seeds: &Seeds,
+    tenant: Uuid,
+    module: &str,
+) -> Result<(), Error> {
+    let tenant = registry.tenant(TenantId::from_uuid(tenant)).await?;
+    let payload = serde_json::to_value(SeedTenant { module: module.to_owned() }).unwrap();
+    let job = JobContext::for_tenant(tenant, SEED_TENANT, payload, 1);
+    SeedTenantRunner { registry: registry.clone(), seeds: seeds.clone() }.run(&job).await
+}
+
+fn jobs() -> JobQueue {
+    JobQueue::new("kernel")
+}
+
 #[tokio::test]
 async fn khach_tao_luc_module_tat_duoc_gieo_khi_bat_lai_dung_mot_lan() {
     TestDatabase::run(async |test| {
@@ -143,8 +172,14 @@ async fn khach_tao_luc_module_tat_duoc_gieo_khi_bat_lai_dung_mot_lan() {
         mark(&registry, &["seedy"], TenantId::from_uuid(fresh)).await.unwrap();
         assert_eq!(rows(&registry).await.len(), 6);
 
-        let outcome = run(&registry, &seeds, LIMIT).await.unwrap();
-        assert_eq!(outcome.seeded, vec![("seedy", fresh)]);
+        // Lượt quét chỉ xếp job cho khách đang hoạt động; chưa gieo gì, dòng còn nguyên cho tới khi job xong.
+        let outcome = run(&registry, &seeds, &jobs()).await.unwrap();
+        assert_eq!(outcome.queued, vec![("seedy", fresh)]);
+        assert_eq!((seed.calls(fresh), seed.calls(before), seed.calls(gone)), (0, 0, 0));
+        assert_eq!(queued_jobs(&registry, fresh).await, 1);
+        assert!(left(&registry).await.contains(&("seedy".to_owned(), fresh)));
+
+        run_job(&registry, &seeds, fresh, "seedy").await.unwrap();
         assert_eq!((seed.calls(fresh), seed.calls(before), seed.calls(gone)), (1, 0, 0));
         // `seedy` xong, khách đã xoá bỏ dòng, `plain` bật không có bộ gieo cũng xong; `other` (tiến trình này
         // không biết) ở lại.
@@ -152,8 +187,9 @@ async fn khach_tao_luc_module_tat_duoc_gieo_khi_bat_lai_dung_mot_lan() {
         expected.sort();
         assert_eq!(left(&registry).await, expected);
 
-        // Chạy lại: không gieo thêm.
-        run(&registry, &seeds, LIMIT).await.unwrap();
+        // Chạy lại job (worker chết sau khi gieo, trước khi ghi xong): không gieo thêm.
+        run_job(&registry, &seeds, fresh, "seedy").await.unwrap();
+        run(&registry, &seeds, &jobs()).await.unwrap();
         assert_eq!(seed.calls(fresh), 1);
     })
     .await
@@ -161,7 +197,7 @@ async fn khach_tao_luc_module_tat_duoc_gieo_khi_bat_lai_dung_mot_lan() {
 }
 
 #[tokio::test]
-async fn khach_chua_san_sang_hay_loi_giu_dong_de_thu_lai() {
+async fn khach_chua_san_sang_giu_dong_va_loi_gieo_chay_lai_job() {
     TestDatabase::run(async |test| {
         let registry = registry(test).await;
         let seed = Arc::new(Counting::default());
@@ -171,86 +207,106 @@ async fn khach_chua_san_sang_hay_loi_giu_dong_de_thu_lai() {
         for status in ["provisioning", "suspended", "maintenance", "moving"] {
             waiting.push(provisioned_while_off(&registry, status, status).await);
         }
-        let outcome = run(&registry, &seeds, LIMIT).await.unwrap();
-        assert!(outcome.seeded.is_empty());
+        let outcome = run(&registry, &seeds, &jobs()).await.unwrap();
+        assert!(outcome.queued.is_empty());
         assert_eq!(outcome.waiting, 4);
         for tenant in &waiting {
-            assert_eq!(seed.calls(*tenant), 0);
+            assert_eq!((seed.calls(*tenant), queued_jobs(&registry, *tenant).await), (0, 0));
         }
-        assert!(rows(&registry).await.iter().all(|row| row.claimed_by.is_none()));
 
-        // Bộ gieo lỗi: báo lỗi, giữ dòng.
+        // Job đã xếp mà khách thôi hoạt động (bị tạm khoá trước khi job chạy): job kết thúc mà không ghi, dòng ở lại.
+        set_status(&registry, waiting[0], "active").await;
+        run(&registry, &seeds, &jobs()).await.unwrap();
+        assert_eq!(queued_jobs(&registry, waiting[0]).await, 1);
+        set_status(&registry, waiting[0], "suspended").await;
+        run_job(&registry, &seeds, waiting[0], "seedy").await.unwrap();
+        assert_eq!(seed.calls(waiting[0]), 0);
+        assert!(left(&registry).await.contains(&("seedy".to_owned(), waiting[0])));
+
+        // Bộ gieo lỗi: job báo lỗi (worker chạy lại sau backoff), giữ dòng.
         set_status(&registry, waiting[0], "active").await;
         seed.fail.store(true, Ordering::SeqCst);
-        assert!(run(&registry, &seeds, LIMIT).await.is_err());
+        assert!(run_job(&registry, &seeds, waiting[0], "seedy").await.is_err());
         assert_eq!(seed.calls(waiting[0]), 0);
-        assert!(
-            rows(&registry)
-                .await
-                .iter()
-                .any(|row| row.tenant_id == waiting[0] && row.module == "seedy")
-        );
+        assert!(left(&registry).await.contains(&("seedy".to_owned(), waiting[0])));
 
         seed.fail.store(false, Ordering::SeqCst);
-        for tenant in &waiting {
-            set_status(&registry, *tenant, "active").await;
-        }
-        run(&registry, &seeds, LIMIT).await.unwrap();
-        for tenant in &waiting {
-            assert_eq!(seed.calls(*tenant), 1);
-        }
-        assert!(rows(&registry).await.iter().all(|row| row.module == "other"));
+        run_job(&registry, &seeds, waiting[0], "seedy").await.unwrap();
+        assert_eq!(seed.calls(waiting[0]), 1);
+        assert!(!left(&registry).await.contains(&("seedy".to_owned(), waiting[0])));
     })
     .await
     .unwrap();
 }
 
 #[tokio::test]
-async fn hai_luot_dong_thoi_khong_gieo_hai_lan() {
+async fn hai_luot_quet_dong_thoi_chi_xep_mot_job_moi_khach() {
     TestDatabase::run(async |test| {
         let registry = registry(test).await;
         let seed = Arc::new(Counting::default());
-        seed.slow.store(true, Ordering::SeqCst);
         let mut tenants = Vec::new();
         for index in 0..3 {
             tenants.push(provisioned_while_off(&registry, &format!("t{index}"), "active").await);
         }
-        // Hai worker (hai `Seeds` riêng, cùng bộ gieo) chạy cùng lúc.
+        // Hai worker (hai `Seeds` riêng, cùng bộ gieo) quét cùng lúc, rồi quét thêm lượt nữa.
         let (first, second) = (seeds(&seed), seeds(&seed));
-        let (a, b) = tokio::join!(run(&registry, &first, LIMIT), run(&registry, &second, LIMIT));
-        let (a, b) = (a.unwrap(), b.unwrap());
-        assert_eq!(a.seeded.len() + b.seeded.len(), 3, "{a:?} {b:?}");
+        let queue = jobs();
+        let (a, b) = tokio::join!(run(&registry, &first, &queue), run(&registry, &second, &queue));
+        a.unwrap();
+        b.unwrap();
+        run(&registry, &first, &jobs()).await.unwrap();
         for tenant in &tenants {
-            assert_eq!(seed.calls(*tenant), 1);
+            assert_eq!(queued_jobs(&registry, *tenant).await, 1);
         }
-        assert!(rows(&registry).await.iter().all(|row| row.module == "other"));
     })
     .await
     .unwrap();
 }
 
-// Lượt gieo không được dài quá thời hạn của một request (lệnh dời / tách khách bắt đầu ngay sau lần đọc trạng thái
-// chỉ chờ chừng đó trước khi chép): quá hạn thì bỏ dở — bộ gieo không ghi gì sau hạn — báo lỗi, giữ dòng (đã trả
-// lease) cho lượt sau; lượt sau trong hạn thì gieo đúng một lần.
+// Hai job của cùng khách và module chạy chồng nhau (job cũ hết hạn giữ nhưng chưa dừng): bộ gieo chạy lại được, hai
+// lượt đều xong, dòng bị xoá, không lỗi.
 #[tokio::test]
-async fn luot_gieo_qua_thoi_han_request_thi_bo_do_va_giu_dong() {
+async fn hai_job_chay_chong_van_xong_va_xoa_dong() {
+    TestDatabase::run(async |test| {
+        let registry = registry(test).await;
+        let seed = Arc::new(Counting::default());
+        seed.slow.store(true, Ordering::SeqCst);
+        let seeds = seeds(&seed);
+        let tenant = provisioned_while_off(&registry, "overlap", "active").await;
+        let (a, b) = tokio::join!(
+            run_job(&registry, &seeds, tenant, "seedy"),
+            run_job(&registry, &seeds, tenant, "seedy")
+        );
+        a.unwrap();
+        b.unwrap();
+        assert!(seed.calls(tenant) >= 1);
+        assert!(!left(&registry).await.contains(&("seedy".to_owned(), tenant)));
+    })
+    .await
+    .unwrap();
+}
+
+// Job gặp tiến trình không có bộ gieo của module (worker bản cũ): kết thúc không ghi, dòng ở lại; lượt quét trong
+// cùng giờ không xếp thêm job (job đang nằm đó), và không đếm là "vừa xếp".
+#[tokio::test]
+async fn tien_trinh_khong_co_bo_gieo_de_nguyen_dong_va_quet_lai_khong_xep_chong() {
     TestDatabase::run(async |test| {
         let registry = registry(test).await;
         let seed = Arc::new(Counting::default());
         let seeds = seeds(&seed);
-        let tenant = provisioned_while_off(&registry, "slow", "active").await;
-        seed.slow.store(true, Ordering::SeqCst);
-        let short = std::time::Duration::from_millis(20);
-        assert!(run(&registry, &seeds, short).await.is_err());
-        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
-        assert_eq!(seed.calls(tenant), 0, "nothing written after the limit");
-        let kept = rows(&registry).await;
-        assert!(
-            kept.iter().any(|row| row.tenant_id == tenant && row.claimed_by.is_none()),
-            "{kept:?}"
-        );
+        let tenant = provisioned_while_off(&registry, "stale", "active").await;
+        let first = run(&registry, &seeds, &jobs()).await.unwrap();
+        assert_eq!(first.queued, vec![("seedy", tenant)]);
+        let second = run(&registry, &seeds, &jobs()).await.unwrap();
+        assert!(second.queued.is_empty(), "{second:?}");
+        assert_eq!(queued_jobs(&registry, tenant).await, 1);
 
-        run(&registry, &seeds, LIMIT).await.unwrap();
+        let without = Seeds::default();
+        without.fill(Vec::new(), Vec::new(), Vec::new(), vec!["seedy"]);
+        run_job(&registry, &without, tenant, "seedy").await.unwrap();
+        assert_eq!(seed.calls(tenant), 0);
+        assert!(left(&registry).await.contains(&("seedy".to_owned(), tenant)));
+        run_job(&registry, &seeds, tenant, "seedy").await.unwrap();
         assert_eq!(seed.calls(tenant), 1);
     })
     .await

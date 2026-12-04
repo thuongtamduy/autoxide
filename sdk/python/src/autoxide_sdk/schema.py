@@ -6317,7 +6317,7 @@ class ConflictResponse(TypedDict):
 
     first: str
 
-    #: Why one person should not hold both.
+    #: Why one person should not hold both, in the language of `Accept-Language`.
     reason: str
 
     second: str

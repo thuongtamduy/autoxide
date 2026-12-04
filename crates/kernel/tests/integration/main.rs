@@ -7,6 +7,8 @@
 mod access;
 mod access_check;
 mod antispam;
+mod approvals_cover;
+mod approvals_dual_agent;
 mod approvals_scope;
 mod approvals_work;
 mod backlog;
@@ -54,6 +56,7 @@ mod job_lease;
 mod job_runs;
 mod manifest;
 mod mcp;
+mod mcp_quota;
 mod mcp_resources;
 mod mcp_tasks;
 mod me_pages;
