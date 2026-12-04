@@ -12567,13 +12567,18 @@
                 "description": "What the consent covers.",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "was_granted": {
+                "description": "Whether the consent was in force just before this change (a withdrawal of a consent that was never granted\nor already withdrawn has `false`).",
+                "type": "boolean"
               }
             },
             "required": [
               "consent_id",
               "purpose",
               "scope",
-              "channel"
+              "channel",
+              "was_granted"
             ],
             "type": "object"
           }
@@ -12615,13 +12620,18 @@
                 "description": "What the consent covers.",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "was_granted": {
+                "description": "Whether the consent was in force just before this change (a withdrawal of a consent that was never granted\nor already withdrawn has `false`).",
+                "type": "boolean"
               }
             },
             "required": [
               "consent_id",
               "purpose",
               "scope",
-              "channel"
+              "channel",
+              "was_granted"
             ],
             "type": "object"
           }

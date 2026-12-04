@@ -324,6 +324,8 @@ pub(super) async fn principal_from_rows(
     let root = root_of(tenant.id());
     let mut grants = Vec::with_capacity(rows.len());
     let mut denied = Vec::new();
+    // Permission của role đòi MFA bị giữ vì chưa bật MFA: lỗi khi thiếu nói rõ phải bật MFA (`awaiting_mfa`).
+    let mut awaiting_mfa: Vec<String> = Vec::new();
     let mut everything = false;
     // Role của người dùng, cho chia sẻ bản ghi theo role (bước 54): chỉ membership đang có hiệu lực — role đòi MFA mà
     // chưa bật MFA, điều kiện IP / khung giờ không thoả, role đủ điều kiện chưa kích hoạt thì không tính, như
@@ -385,6 +387,15 @@ pub(super) async fn principal_from_rows(
         }
         // Quyền tiềm năng tính cả role đang chờ MFA: chiếm tài khoản rồi bật MFA là có role đó.
         if potential == Potential::No && row.requires_mfa == Some(true) && has_mfa == Some(false) {
+            // Chỉ gợi ý bật MFA khi bật xong là có quyền: điều kiện của membership thoả, role không chờ kích hoạt.
+            if !conditions_hold || dormant {
+                continue;
+            }
+            if all_permissions {
+                awaiting_mfa.extend(catalog.iter().map(|permission| permission.name().to_owned()));
+            } else {
+                awaiting_mfa.extend(permission);
+            }
             continue;
         }
         if let (Some(facts), Some(conditions)) =
@@ -422,6 +433,7 @@ pub(super) async fn principal_from_rows(
     Ok(principal
         .in_tenant(tenant.id())
         .without(denied, catalog)
+        .awaiting_mfa(awaiting_mfa)
         .with_roles(roles)
         .with_temporary_access(temporary_until, conditional, own_roles, own_units))
 }

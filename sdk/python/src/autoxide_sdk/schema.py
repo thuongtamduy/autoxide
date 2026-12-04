@@ -24825,6 +24825,7 @@ class RoleCountResponse(TypedDict):
 class RoleGrant(TypedDict):
     """A permission a role grants, with how far it reaches in the organization tree."""
 
+    #: Name of the permission the role grants (see `GET /api/v1/auth/permissions`).
     permission: str
 
     #: How far a permission reaches in the organization tree, from the unit of the membership:

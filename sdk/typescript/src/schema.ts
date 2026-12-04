@@ -31153,6 +31153,7 @@ export type RoleCountResponse = {
 
 /** A permission a role grants, with how far it reaches in the organization tree. */
 export type RoleGrant = {
+  /** Name of the permission the role grants (see `GET /api/v1/auth/permissions`). */
   permission: string;
   /**
    * How far a permission reaches in the organization tree, from the unit of the membership:
@@ -31177,6 +31178,7 @@ export type RoleRequest = {
    * `tenant`). A permission is listed once, in `permissions` (whole tenant) or here.
    */
   grants?: {
+    /** Name of the permission the role grants (see `GET /api/v1/auth/permissions`). */
     permission: string;
     /**
      * How far a permission reaches in the organization tree, from the unit of the membership:

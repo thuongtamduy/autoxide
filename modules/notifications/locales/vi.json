@@ -59,6 +59,7 @@
   "notifications.recipient_unknown": "Khách không có người dùng mang ID này.",
   "notifications.sms.opt_out.subject": "Từ chối",
   "notifications.sms.opt_out.text": "Từ chối nhận: {url}",
+  "notifications.template_locked": "Nội dung tin xác nhận từ chối quảng cáo do pháp luật định, không thay bằng mẫu riêng được.",
   "notifications.template_draft_not_found": "Mẫu này chưa có bản nháp; lưu bản nháp bằng `PUT …/draft` trước.",
   "notifications.template_not_published": "Mẫu này chưa có bản đã xuất bản đang dùng; câu chữ mặc định đang áp dụng.",
   "notifications.template_version_not_found": "Không có phiên bản đã xuất bản này của mẫu (chỉ giữ 20 bản gần nhất).",

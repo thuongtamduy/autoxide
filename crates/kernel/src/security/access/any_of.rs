@@ -51,7 +51,15 @@ impl Principal {
         }
     }
 
-    fn refuse_any<'a>(&self, mut names: impl Iterator<Item = &'a str>) -> Error {
+    fn refuse_any<'a>(&self, names: impl Iterator<Item = &'a str>) -> Error {
+        let names: Vec<&str> = names.collect();
+        // Một trong số đó chỉ chờ bật MFA: nói thẳng việc cần làm (bật MFA là đủ).
+        if let Some(waiting) =
+            names.iter().find(|name| self.denied.get(**name) == Some(&super::AWAITING_MFA))
+        {
+            return self.refuse_named(waiting);
+        }
+        let mut names = names.into_iter();
         let first = names.next().unwrap_or_default();
         let others: Vec<&str> = names.collect();
         if others.is_empty() {
@@ -72,6 +80,9 @@ impl Principal {
 
     fn refuse_named(&self, name: &str) -> Error {
         let reason = self.denied.get(name).copied().unwrap_or("missing");
+        if reason == super::AWAITING_MFA {
+            return super::mfa_enrollment_required(name);
+        }
         let error = Error::forbidden(
             "permission_denied",
             "This action needs the permission `{permission}`. Ask an administrator for a role that \
