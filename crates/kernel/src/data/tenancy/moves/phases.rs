@@ -88,24 +88,26 @@ impl TenantMoves {
             return Err(error);
         }
         let at = now();
-        let transaction = self.control().begin_write().await?;
-        let switched = tenant::Entity::update_many()
-            .col_expr(tenant::Column::PlacementId, Expr::value(to.id))
-            .col_expr(tenant::Column::Status, Expr::value(TenantStatus::Active.as_str()))
-            .col_expr(tenant::Column::UpdatedAt, Expr::value(at))
-            .filter(tenant::Column::Id.eq(moving.tenant_id))
-            .filter(tenant::Column::PlacementId.eq(from.id))
-            .filter(tenant::Column::Status.eq(TenantStatus::Moving.as_str()))
-            .exec(&transaction)
+        let control = self.begin_control().await?;
+        let transaction = &control.transaction;
+        let switched = control
+            .update::<TenantRow>()
+            .set(TenantRow::PLACEMENT_ID, to.id)
+            .set(TenantRow::STATUS, TenantStatus::Active.as_str().to_owned())
+            .set(TenantRow::UPDATED_AT, at)
+            .filter(TenantRow::ID.eq(moving.tenant_id))
+            .filter(TenantRow::PLACEMENT_ID.eq(from.id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Moving.as_str().to_owned()))
+            .exec()
             .await?;
-        if switched.rows_affected != 1 {
+        if switched != 1 {
             return Err(Error::internal(format!(
                 "tenant {} is no longer `moving` on `{}`; the move cannot switch it",
                 moving.tenant_id, from.name
             )));
         }
-        self.set_state(&transaction, moving, runner, &to.name, SWITCHED, None).await?;
-        transaction.commit().await?;
+        self.set_state(transaction, moving, runner, &to.name, SWITCHED, None).await?;
+        control.commit().await?;
         self.registry.invalidate(tenant);
         tracing::info!(move_id = %moving.id, tenant_id = %tenant, placement = %to.name, "tenant switched to its new placement");
         self.find(moving.id).await
