@@ -31,6 +31,7 @@ mod prepare;
 mod run;
 mod steps;
 mod store;
+mod stray;
 
 use crate::time::Timestamp;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
@@ -53,6 +54,7 @@ pub(crate) use policy::Policies;
 pub(crate) use run::Wiring;
 pub use run::{RelocationInput, TenantRelocations};
 pub(crate) use store::CreateRelocations;
+pub use stray::StrayUnit;
 
 /// Splits / merges tenants (platform staff only).
 pub const TENANTS_RELOCATE: Permission = Permission::new(
@@ -208,6 +210,7 @@ pub struct SealedColumn {
 pub struct Relocation {
     tables: Vec<(&'static str, TablePolicy)>,
     sealed: Vec<SealedColumn>,
+    access: Vec<&'static str>,
 }
 
 /// A split / merge run that is switching (the `switch` step).
@@ -317,6 +320,15 @@ impl Relocation {
         self.table(table, TablePolicy::HandledBy { by })
     }
 
+    /// The organization unit of the rows of `tables` decides what someone may do (a membership, the fence of an API
+    /// key, an invitation, a delegation, a rule acting on a branch) rather than labelling data. Re-attaching such a
+    /// row to another unit would grant access, so `autoxide tenant stray-units` never lists or re-attaches them: fix
+    /// them through the module's own API. Their split / merge policy is declared as usual.
+    pub fn access_scoped(mut self, tables: &[&'static str]) -> Self {
+        self.access.extend_from_slice(tables);
+        self
+    }
+
     /// Table `table` is handled by the module itself.
     pub fn custom(self, table: &'static str, handler: Arc<dyn RelocateTable>) -> Self {
         self.table(table, TablePolicy::Custom(handler))
@@ -343,6 +355,12 @@ impl Relocation {
     /// The declared secret columns.
     pub fn sealed_columns(&self) -> &[SealedColumn] {
         &self.sealed
+    }
+
+    /// Tables whose organization unit decides what someone may do (memberships, API key fences, invitations,
+    /// delegations, rules that act on a branch), declared with [`access_scoped`](Self::access_scoped).
+    pub fn access_tables(&self) -> &[&'static str] {
+        &self.access
     }
 }
 

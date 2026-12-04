@@ -542,6 +542,8 @@ impl RoleService {
         // Chia sẻ bản ghi cho role này (bước 54) đi cùng role.
         let role = autoxide_kernel::access::ShareSubject::Role(id);
         autoxide_kernel::access::Shares::forget_subject(&transaction, tenant, role).await?;
+        // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role.
+        self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;
         let event = events::RoleDeleted(Change::deleted(before));
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;

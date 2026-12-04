@@ -384,6 +384,9 @@ impl UserService {
         autoxide_kernel::tokens::OneTimeTokens::new("auth")
             .forget(&transaction, tenant, &id.to_string())
             .await?;
+        // Lần kích hoạt role (bước 54): không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
+        crate::role::activation::end_all_of_user(&transaction, tenant, &self.outbox, actor, id)
+            .await?;
         // Liên kết đăng nhập ngoài (bước 40 P3): không có foreign key, xoá cùng transaction.
         crate::oidc::identity::delete_for_user(&transaction, id).await?;
         // Liên kết SCIM (bước 66): không có foreign key, xoá cùng transaction.

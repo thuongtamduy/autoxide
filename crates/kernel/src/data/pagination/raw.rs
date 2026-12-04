@@ -370,7 +370,7 @@ mod tests {
         let ids: Vec<Uuid> = (0..7).map(|_| Uuid::now_v7()).collect();
         let notes: Vec<Uuid> = ids.iter().copied().step_by(2).collect();
         let events: Vec<Uuid> = ids.iter().copied().skip(1).step_by(2).collect();
-        // Một trang của một nguồn sau con trỏ, như `fetch_page` (thứ tự theo id, dư một dòng thì có trang sau).
+        // Một trang của một nguồn sau con trỏ, như `Find::page` (thứ tự theo id, dư một dòng thì có trang sau).
         let page_of_source = |source: &[Uuid], page: &PageRequest| -> Page<Uuid> {
             let mut rows: Vec<Uuid> = source.to_vec();
             if page.order() == Order::Desc {

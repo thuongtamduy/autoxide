@@ -102,7 +102,7 @@ impl SensitiveReads {
 
     /// A recorder outside a running program (tests that build a module's service themselves).
     pub fn standalone() -> Self {
-        SensitiveReads { outbox: Outbox::standalone("kernel") }
+        SensitiveReads { outbox: Outbox::of_kernel() }
     }
 
     /// Records that `principal` read `fields` of the records `ids` of kind `kind` (module `module`) unmasked: one

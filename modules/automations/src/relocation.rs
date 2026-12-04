@@ -7,6 +7,8 @@ use autoxide_kernel::tenancy::Relocation;
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()
         .by_org(&["automations_rules", "automations_runs"])
+        // Nút của luật quyết định event của nhánh nào nó thấy và làm: không gắn lại hàng loạt.
+        .access_scoped(&["automations_rules"])
         .follow("automations_run_keys", "run_id", "automations_runs")
         .ephemeral(&["automations_metric_hours", "automations_metric_seen"])
 }

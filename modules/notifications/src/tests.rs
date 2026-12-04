@@ -34,6 +34,7 @@ use crate::api::{
     SkipReason,
 };
 
+mod emergency;
 mod inbox;
 mod mobile;
 mod purge;
@@ -730,7 +731,7 @@ async fn job_xong_va_nhac_ten_thanh_tin_trong_ung_dung() {
         let fx = fixture(test).await;
         let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(fx.app.database().clone())
             .default_tenant();
-        let outbox = autoxide_kernel::event::Outbox::standalone("kernel");
+        let outbox = autoxide_kernel::event::Outbox::standalone("kernel", []);
         let alice = Uuid::from_u128(2);
         let transaction = tenant.db().begin_write().await.unwrap();
         let actor = autoxide_kernel::event::Actor::system();

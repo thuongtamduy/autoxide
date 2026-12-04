@@ -10,11 +10,13 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{Notification, Recipient};
-use crate::registry::{JOB_FINISHED as JOB_KIND, MENTIONED};
+use crate::registry::{EMERGENCY_SIGN_IN as EMERGENCY_KIND, JOB_FINISHED as JOB_KIND, MENTIONED};
 use crate::service::NotificationsService;
 
 pub(crate) const JOB_FINISHED: &str = "kernel.job_finished";
 pub(crate) const NOTE_ADDED: &str = "kernel.record_note_added";
+/// Event của module `auth`: tài khoản khẩn cấp (break-glass) vừa đăng nhập.
+pub(crate) const EMERGENCY_SIGN_IN: &str = "auth.emergency_sign_in";
 
 pub(crate) struct KernelListener(pub Arc<NotificationsService>);
 
@@ -51,6 +53,37 @@ impl EventHandler for KernelListener {
             }
             _ => {}
         }
+        Ok(())
+    }
+}
+
+/// Tài khoản khẩn cấp đăng nhập (bước 54): mỗi quản trị viên đang hoạt động của khách nhận một tin bảo mật (trong ứng
+/// dụng và email). Tài khoản nêu bằng email nếu đọc được, không thì bằng ID. Event giao lại thì `dedupe_key` (ID của
+/// event, kèm người nhận) chặn tin thứ hai.
+pub(crate) struct EmergencySignInListener(pub Arc<NotificationsService>);
+
+#[autoxide_kernel::async_trait]
+impl EventHandler for EmergencySignInListener {
+    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
+        let Some(user) = event.actor.user_id else {
+            return Ok(());
+        };
+        let account = match &self.0.users {
+            Some(users) => users
+                .find(&event.tenant, user)
+                .await?
+                .filter(|found| !found.email.is_empty())
+                .map_or_else(|| user.to_string(), |found| found.email),
+            None => user.to_string(),
+        };
+        let method = event.payload["after"]["method"].as_str().unwrap_or("unknown");
+        let notification = Notification::new(
+            EMERGENCY_KIND.key(),
+            Recipient::TenantAdmins,
+            json!({"account": account, "method": method}),
+            format!("emergency_sign_in:{}", event.id),
+        );
+        self.0.notify(&event.tenant, notification).await?;
         Ok(())
     }
 }

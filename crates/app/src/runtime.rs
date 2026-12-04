@@ -166,6 +166,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
         .authorization_server(modules.api::<dyn autoxide_kernel::access::AuthorizationServer>())
         .idempotency(modules.api::<dyn IdempotencyStore>())
         .translations(modules.translations().clone())
+        .permissions(modules.permissions().clone())
         .deprecations(modules.deprecations())
         .experimental(modules.experimental())
         .body_limits(modules.body_limits())

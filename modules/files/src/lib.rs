@@ -212,7 +212,7 @@ pub(crate) mod testing {
             .up(&database)
             .await
             .unwrap();
-        let outbox = Outbox::standalone("files");
+        let outbox = Outbox::standalone("files", crate::events::all());
         (Arc::new(FileService::new(storage, outbox, limits)), database)
     }
 

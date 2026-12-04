@@ -37,8 +37,8 @@ impl Outbox {
     }
 
     // Danh sách event "theo đơn vị" của module (lấy từ danh mục event lúc khởi động): `insert` từ chối payload
-    // thiếu `org_id` của các event này. `standalone` (test của module) không kiểm.
-    // Cùng lúc đó: kiểu payload đã khai (`EventInfo::of`) — `insert` từ chối ghi event đó bằng kiểu khác.
+    // thiếu `org_id` của các event này. Cùng lúc đó: kiểu payload đã khai (`EventInfo::of`) — `insert` từ chối ghi
+    // event đó bằng kiểu khác. `standalone` (test của module) kiểm cùng hai luật từ danh sách event truyền vào.
     pub(crate) fn checking(
         mut self,
         unit_events: Arc<[&'static str]>,
@@ -49,10 +49,32 @@ impl Outbox {
         self
     }
 
-    /// A standalone `Outbox`, not connected to the program's dispatcher - for a module's
-    /// tests. In the real program, obtain it with `StartContext::kernel::<Outbox>()`.
-    pub fn standalone(module: &'static str) -> Self {
-        Outbox::with_wake(module, Arc::new(Notify::new()))
+    /// A standalone `Outbox`, not connected to the program's dispatcher - for a module's tests. `events` are the
+    /// events the module declares in `Manifest::events`: like in the real program, recording an event declared
+    /// [`EventInfo::about_unit`](super::EventInfo::about_unit) whose payload states no `org_id`, or an event declared
+    /// with [`EventInfo::of`](super::EventInfo::of) with another payload type, fails. In the real program, obtain it
+    /// with `StartContext::kernel::<Outbox>()`.
+    pub fn standalone(
+        module: &'static str,
+        events: impl IntoIterator<Item = super::EventInfo>,
+    ) -> Self {
+        let events: Vec<super::EventInfo> = events.into_iter().collect();
+        let unit_events = events
+            .iter()
+            .filter(|event| event.scope() == Some(super::EventScope::Unit))
+            .map(|event| event.name())
+            .collect();
+        let payload_types = events
+            .iter()
+            .filter_map(|event| event.payload_type_name().map(|kind| (event.name(), kind)))
+            .collect();
+        Outbox::with_wake(module, Arc::new(Notify::new())).checking(unit_events, payload_types)
+    }
+
+    // Outbox của kernel ngoài chương trình đang chạy (job, ghi nhận đọc dữ liệu nhạy cảm): event của kernel không
+    // có loại "theo đơn vị", nên không cần danh sách để kiểm.
+    pub(crate) fn of_kernel() -> Self {
+        Outbox::with_wake(crate::builtin::NAME, Arc::new(Notify::new()))
     }
 
     /// Records `event` of tenant `tenant` caused by `actor`, about the record `subject` (in the form

@@ -296,7 +296,7 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
         set_mode(&setup, "disabled").await;
         let support = crate::support::SupportService {
             databases: setup.app.modules().tenancy().unwrap(),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),

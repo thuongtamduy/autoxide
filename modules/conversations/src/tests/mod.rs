@@ -177,7 +177,7 @@ pub(crate) async fn messages(app: &TestApp, id: &str) -> Vec<Value> {
 /// Service của module trên database của `app` (gọi thẳng job, handler event).
 pub(crate) fn service_of() -> Arc<crate::service::ConversationsService> {
     let parts = crate::service::Parts {
-        outbox: autoxide_kernel::event::Outbox::standalone("conversations"),
+        outbox: autoxide_kernel::event::Outbox::standalone("conversations", crate::events::all()),
         jobs: autoxide_kernel::job::JobQueue::new("conversations"),
         settings: crate::settings::Settings::default(),
         verification: autoxide_kernel::access::PostingVerification::default(),
