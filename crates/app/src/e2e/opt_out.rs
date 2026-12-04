@@ -30,9 +30,11 @@ async fn fixture(test: &TestDatabase) -> Fixture {
         .provide::<dyn Mailer>(mailer)
         .provide::<dyn SmsSender>(sender)
         .user("ops", 1, &["newsletter.manage", "newsletter.read"]);
-    // Bộ nối SMS thật `esms` cũng công bố `dyn SmsSender` (một hợp đồng chỉ có một bên cung cấp): không nạp ở đây.
-    for module in
-        crate::modules::all().into_iter().filter(|module| module.manifest().name() != "esms")
+    // Module `mail` và bộ nối `esms` thật cũng công bố `dyn Mailer` / `dyn SmsSender` (một hợp đồng chỉ có một bên
+    // cung cấp): không nạp ở đây, để dùng bản giả đọc được nội dung đã gửi.
+    for module in crate::modules::all()
+        .into_iter()
+        .filter(|module| !["esms", "mail"].contains(&module.manifest().name()))
     {
         builder = builder.boxed_module(module);
     }
