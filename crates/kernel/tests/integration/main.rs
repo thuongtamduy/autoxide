@@ -84,6 +84,7 @@ mod rate_limit_shared;
 mod reasons;
 mod relocation;
 mod request_log;
+mod sandbox_promotion;
 mod seal;
 mod search_index;
 mod secret;

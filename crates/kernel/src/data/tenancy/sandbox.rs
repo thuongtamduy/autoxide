@@ -35,6 +35,19 @@ pub use copy::{
     copied, link_copy, promoted_target,
 };
 pub(crate) use copy::{LinkRow, SandboxCatalog};
+
+/// Test-only door to the kernel's own push bookkeeping (`record_promotion`), for the concurrency test.
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub async fn record_promotion_for_tests(
+    sandbox: &crate::tenancy::TenantContext,
+    kind: &str,
+    record_id: uuid::Uuid,
+    promoted_id: uuid::Uuid,
+    fingerprint: Option<String>,
+) -> Result<(), Error> {
+    copy::record_promotion(sandbox, kind, record_id, promoted_id, fingerprint).await
+}
 pub(crate) use mailbox::CreateSandboxMessages;
 pub use mailbox::{HeldChannel, HeldMessage, HeldReason, SandboxMessage, hold_back, sandbox_only};
 pub(crate) use migration::AddSandbox;
