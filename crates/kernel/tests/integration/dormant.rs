@@ -585,3 +585,23 @@ async fn xoa_khach_chay_hook_cua_module_nghi_truoc() {
     .await
     .unwrap();
 }
+
+/// Bảng của module tắt có dòng mà lịch sử migration không ghi gì (bảng lịch sử bị xoá tay): `dormant_installed`
+/// báo lỗi nêu tên bảng thay vì coi module "chưa cài" — `copy` / `backup` không bỏ lại dữ liệu mà không nói.
+#[tokio::test]
+async fn bang_module_tat_co_dong_ma_khong_co_lich_su_thi_bao_loi() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        assert!(app.modules().dormant_installed(app.database()).await.unwrap().is_empty());
+        install_legacy(&app).await;
+        assert_eq!(app.modules().dormant_installed(app.database()).await.unwrap(), ["legacy"]);
+        let a = app.tenant("a").await.unwrap();
+        add_note(&a, Uuid::now_v7()).await;
+        let forget = Query::delete().from_table(Alias::new("legacy_migrations")).to_owned();
+        app.database().write().execute(&forget).await.unwrap();
+        let error = app.modules().dormant_installed(app.database()).await.unwrap_err();
+        assert!(error.to_string().contains("legacy_notes"), "{error}");
+    })
+    .await
+    .unwrap();
+}
