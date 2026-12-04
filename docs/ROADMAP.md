@@ -405,7 +405,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r2/`, do AI rà 04/12, không phải ý kiến pháp lý;
 đã sửa: nhãn SMS `[QC]`, tối đa 3 SMS / 3 email mỗi 24 giờ, thứ tự chân thư newsletter, tài liệu EN+VI):
 
-- [x] (04/12, 08ab7ebd: hướng dẫn từ chối trong SMS quảng cáo, tin xác nhận khi rút đồng ý; còn theo sau: chỉ xác nhận khi trước đó đang đồng ý, chặn mẫu tự soạn cho kind xác nhận) **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
+- [x] (04/12, 08ab7ebd: hướng dẫn từ chối trong SMS quảng cáo, tin xác nhận khi rút đồng ý; theo sau xong ở d9111622: chỉ xác nhận khi trước đó đang đồng ý, chặn mẫu tự soạn; chưa đọc được bản gốc NĐ 91/2020 trên vbpl.vn vì mạng phiên chặn) **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
       nhận (không quảng cáo, nêu lúc nhận yêu cầu và lúc ngừng gửi) — NĐ 91/2020 Đ16, Đ20; `notifications` +
       `newsletter` nghe `compliance.consent_withdrawn`, test cả hai database
 - Nên sửa (trước 1.0 nếu kịp, còn lại sau 1.0):
