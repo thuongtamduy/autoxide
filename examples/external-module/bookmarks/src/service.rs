@@ -9,17 +9,16 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::deleted_user;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::Bookmarks;
 pub(crate) use crate::entity::Bookmark;
-use crate::events::{self, Change};
+use crate::events::{self, BookmarkSnapshot};
 
 /// Input for a new bookmark, not yet checked.
 #[derive(Debug, Clone)]
@@ -69,7 +68,7 @@ impl BookmarkService {
             }
         })?;
         let event =
-            events::BookmarkCreated(Change { before: None, after: Some(snapshot(&bookmark)) });
+            events::BookmarkCreated(Change::created(snapshot(&bookmark)));
         self.outbox
             .record(
                 &transaction,
@@ -137,7 +136,7 @@ impl BookmarkService {
             .ok_or_else(|| not_found(id))?;
         transaction.delete::<Bookmark>().filter(Bookmark::ID.eq(id)).exec().await?;
         let event =
-            events::BookmarkDeleted(Change { before: Some(snapshot(&bookmark)), after: None });
+            events::BookmarkDeleted(Change::deleted(snapshot(&bookmark)));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::subject(id), &event)
             .await?;
@@ -235,6 +234,6 @@ fn not_found(id: Uuid) -> Error {
 }
 
 /// What the audit log keeps about a bookmark.
-fn snapshot(bookmark: &Bookmark) -> Value {
-    json!({"url": bookmark.url, "title": bookmark.title})
+fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
+    BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
