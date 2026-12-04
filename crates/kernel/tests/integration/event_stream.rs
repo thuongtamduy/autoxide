@@ -140,18 +140,9 @@ async fn build(test: &TestDatabase, settings: &[(&str, &str)], first: bool) -> S
 impl Server {
     /// Ghi một event (commit ngay) cho khách `tenant`, do người dùng `actor` gây ra.
     async fn record<E: Event>(&self, tenant: &TenantContext, actor: u128, event: &E) {
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let actor = Actor::user(Uuid::from_u128(actor));
-        self.outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
-                tenant,
-                actor,
-                None,
-                event,
-            )
-            .await
-            .unwrap();
+        self.outbox.record(&transaction, tenant, actor, None, event).await.unwrap();
         transaction.commit().await.unwrap();
     }
 

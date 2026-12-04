@@ -245,29 +245,10 @@ async fn bai_cua_cua_hang_a_khong_hien_tren_website_cua_cua_hang_b() {
         let tenant = TenantContext::default_on(database.clone());
         let org = || OrgId::from_uuid(Uuid::now_v7());
         let (shop_a, shop_b) = (org(), org());
-        let write = database.begin_write().await.unwrap();
-        let root =
-            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-                .await
-                .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            shop_a,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            shop_b,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, shop_a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, shop_b, root, 8).await.unwrap();
         write.commit().await.unwrap();
         let ada = editor();
         let publish = async |title: &str, org: Option<OrgId>| {
@@ -400,29 +381,10 @@ async fn duong_dan_va_ngon_ngu_theo_website() {
             ))),
         ));
         let tenant = TenantContext::default_on(database.clone());
-        let write = database.begin_write().await.unwrap();
-        let root =
-            OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-                .await
-                .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            shop_a,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            shop_b,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, shop_a, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, shop_b, root, 8).await.unwrap();
         write.commit().await.unwrap();
         let ada = editor();
         let about = async |org: Option<OrgId>, locale: &str| {

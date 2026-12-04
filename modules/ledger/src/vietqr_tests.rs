@@ -244,14 +244,12 @@ async fn tien_den_muon_va_keo_bien_dong_theo_con_tro() {
         raw.commit().await.unwrap();
         // Kiểu kéo: nguồn trả biến động, lịch đọc theo con trỏ.
         feed.push(FakeBankFeed::credit("T-1", ACCOUNT, vnd(80_000), &format!("ND {code}")));
+        let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         JobQueue::new("ledger")
-            .enqueue_database(
-                &autoxide_kernel::db::executor_for_tests(app.database().write()),
-                &PollNow {},
-                EnqueueOptions::default(),
-            )
+            .enqueue_database(&write_tx, &PollNow {}, EnqueueOptions::default())
             .await
             .unwrap();
+        write_tx.commit().await.unwrap();
         drain(&app).await;
         assert_eq!(status(&app, &id).await, "succeeded");
         assert_eq!(bank_balance(&app, &account).await, 80_000);
@@ -259,14 +257,12 @@ async fn tien_den_muon_va_keo_bien_dong_theo_con_tro() {
         assert_eq!(open.len(), 1);
         assert_eq!(open[0]["kind"], "late_payment");
         // Kéo lại: con trỏ đã qua, không ghi lần hai.
+        let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         JobQueue::new("ledger")
-            .enqueue_database(
-                &autoxide_kernel::db::executor_for_tests(app.database().write()),
-                &PollNow {},
-                EnqueueOptions::default(),
-            )
+            .enqueue_database(&write_tx, &PollNow {}, EnqueueOptions::default())
             .await
             .unwrap();
+        write_tx.commit().await.unwrap();
         drain(&app).await;
         assert_eq!(bank_balance(&app, &account).await, 80_000);
         assert!(feed.fetches.load(std::sync::atomic::Ordering::SeqCst) >= 2);

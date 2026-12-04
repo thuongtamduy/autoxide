@@ -19,13 +19,9 @@ async fn khach_khac_khong_thay_khong_ghi_de_ho_so_thue() {
             .await
             .unwrap();
         let (a, b) = (app.tenant("a").await.unwrap().id(), app.tenant("b").await.unwrap().id());
-        let write = app.database().begin_write().await.unwrap();
-        let root_a = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), a)
-            .await
-            .unwrap();
-        let root_b = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), b)
-            .await
-            .unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        let root_a = OrgTree::insert_root(&write, a).await.unwrap();
+        let root_b = OrgTree::insert_root(&write, b).await.unwrap();
         write.commit().await.unwrap();
         let pack: Value = serde_json::from_str(crate::pack::BUNDLED_VN).unwrap();
         let (status, body) = call(&app, "POST", "/packs", "ops", Some(json!({"pack": pack}))).await;

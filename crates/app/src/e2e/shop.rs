@@ -118,10 +118,9 @@ async fn open(test: &TestDatabase, providers: &Providers) -> Shop {
         let (_, task) = tasks.iter().find(|(full, _)| full == name).unwrap();
         task.run(&task.parse(&[]).unwrap()).await.unwrap();
     }
-    let write = runtime.database.begin_write().await.unwrap();
+    let write = autoxide_testkit::all_tenants(&runtime.database).begin_write().await.unwrap();
     // `organizations` có thể đã tạo nút gốc.
-    let _ = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-        .await;
+    let _ = OrgTree::insert_root(&write, DEFAULT_TENANT).await;
     write.commit().await.unwrap();
     let token = admin_token(&runtime, "owner@example.com").await;
     Shop { runtime, bearer: format!("Bearer {token}") }

@@ -66,13 +66,8 @@ impl autoxide_organizations::api::OrgDirectory for TreeOrgs {
         id: autoxide_kernel::tenancy::OrgId,
         root: autoxide_kernel::tenancy::OrgId,
     ) -> Result<bool, Error> {
-        autoxide_kernel::tenancy::OrgTree::is_within(
-            &autoxide_kernel::db::executor_for_tests(tenant.database().read()),
-            tenant.id(),
-            id,
-            &[root],
-        )
-        .await
+        autoxide_kernel::tenancy::OrgTree::is_within(&tenant.db().read(), tenant.id(), id, &[root])
+            .await
     }
     async fn setting(
         &self,
@@ -456,19 +451,10 @@ let tag = |tag: &str| {
         /// Phát `shop.order_placed` (trong transaction, như module thật) với tổng tiền `total` VND.
         pub(crate) async fn place_as(&self, tenant: &TenantContext, actor: Actor, total: i64) {
             let outbox = self.outbox.get().unwrap();
-            let transaction = tenant.database().begin_write().await.unwrap();
+            let transaction = tenant.db().begin_write().await.unwrap();
             let payload =
                 json!({"total": Money::new(total, Currency::VND), "code": "DH1", "tags": ["new"]});
-            outbox
-                .record(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
-                    tenant,
-                    actor,
-                    None,
-                    &OrderPlaced(payload),
-                )
-                .await
-                .unwrap();
+            outbox.record(&transaction, tenant, actor, None, &OrderPlaced(payload)).await.unwrap();
             transaction.commit().await.unwrap();
         }
 

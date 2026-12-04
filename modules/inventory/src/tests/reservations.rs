@@ -155,14 +155,12 @@ impl Job for ExpireNow {
 }
 
 pub(super) async fn expire_now(app: &TestApp) {
+    let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     JobQueue::new("inventory")
-        .enqueue_database(
-            &autoxide_kernel::db::executor_for_tests(app.database().write()),
-            &ExpireNow {},
-            EnqueueOptions::default(),
-        )
+        .enqueue_database(&write_tx, &ExpireNow {}, EnqueueOptions::default())
         .await
         .unwrap();
+    write_tx.commit().await.unwrap();
     drain(app).await;
 }
 

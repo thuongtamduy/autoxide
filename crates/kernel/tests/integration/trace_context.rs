@@ -192,28 +192,11 @@ async fn setup(test: &TestDatabase, name: &'static str, with_trace: bool) -> Set
 async fn work_in_request<J: Job + Event>(setup: &Setup, payload: &J) {
     async {
         let tenant = TenantContext::default_on(setup.database.clone());
-        let transaction = setup.database.begin_write().await.unwrap();
+        let transaction =
+            autoxide_testkit::all_tenants(&setup.database).begin_write().await.unwrap();
         let queue = JobQueue::new(setup.module);
-        queue
-            .enqueue(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
-                &tenant,
-                payload,
-                EnqueueOptions::default(),
-            )
-            .await
-            .unwrap();
-        setup
-            .outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
-                &tenant,
-                Actor::system(),
-                None,
-                payload,
-            )
-            .await
-            .unwrap();
+        queue.enqueue(&transaction, &tenant, payload, EnqueueOptions::default()).await.unwrap();
+        setup.outbox.record(&transaction, &tenant, Actor::system(), None, payload).await.unwrap();
         transaction.commit().await.unwrap();
     }
     .instrument(request_span())

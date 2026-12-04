@@ -537,16 +537,6 @@ pub fn all_tenants_for_tests(database: &Database) -> AllTenants<'_> {
     AllTenants { database }
 }
 
-/// Only for tests: a raw SeaORM connection or transaction of `Database` (`read()`, `begin_write()`…) as an
-/// [`Executor`], for a test that mixes hand-written SQL with a kernel function on the same transaction. No tenant, no
-/// tenant guard (like [`all_tenants_for_tests`]). Turned on by `autoxide-testkit` (feature `testing`); never in an
-/// application, where only the handles of `db` are `Executor`.
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub fn executor_for_tests<C: ConnectionTrait>(connection: &C) -> impl Executor + '_ {
-    Raw::of(connection)
-}
-
 /// Only for tests: the control-plane handle module `module` gets at start, for a test that builds a service by
 /// hand. Turned on by `autoxide-testkit` (feature `testing`); never in an application.
 #[cfg(feature = "testing")]

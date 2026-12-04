@@ -280,14 +280,17 @@ async fn luot_hoan_treo_duoc_gui_lai_dung_mot_lan() {
         // nhau do câu nhận việc có điều kiện, kiểm riêng ở `nhan_viec_gui_lai_chi_mot_ben`. Ở đây: chỉ gửi một lần.
         age_refunds(&app, 10).await;
         for _ in 0..2 {
+            let write_tx =
+                autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
             autoxide_kernel::job::JobQueue::new("ledger")
                 .enqueue_database(
-                    &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                    &write_tx,
                     &RetryRefundsNow {},
                     autoxide_kernel::job::EnqueueOptions::default(),
                 )
                 .await
                 .unwrap();
+            write_tx.commit().await.unwrap();
         }
         drain(&app).await;
         let stored = ledger
@@ -342,14 +345,16 @@ async fn luot_hoan_treo_duoc_gui_lai_dung_mot_lan() {
 
 /// Lịch `ledger.retry_refunds` chạy qua hàng đợi job như khi máy chủ chạy thật.
 async fn run_retry_job(app: &TestApp) {
+    let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     autoxide_kernel::job::JobQueue::new("ledger")
         .enqueue_database(
-            &autoxide_kernel::db::executor_for_tests(app.database().write()),
+            &write_tx,
             &RetryRefundsNow {},
             autoxide_kernel::job::EnqueueOptions::default(),
         )
         .await
         .unwrap();
+    write_tx.commit().await.unwrap();
     drain(app).await;
 }
 

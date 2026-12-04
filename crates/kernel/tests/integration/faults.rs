@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseBackend, DatabaseConfig};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::{AllTenantsTx, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
     Actor, Delivered, Event, EventHandler, EventInfo, Outbox, Subscription, outbox_migration,
@@ -30,7 +31,7 @@ use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ConnectionTrait, DatabaseTransaction};
+use sea_orm::ConnectionTrait;
 use serde::Serialize;
 use tokio::sync::Notify;
 use uuid::Uuid;
@@ -195,38 +196,24 @@ async fn boot(url: &str, jobs: &Arc<Work>, events: &Arc<Work>) -> Server {
 /// Ghi chép thứ `index` trong `transaction`: event và job, chưa commit.
 async fn write_note(
     server: &Server,
-    transaction: &DatabaseTransaction,
+    transaction: &AllTenantsTx,
     index: usize,
     padding: usize,
 ) -> Result<(), Error> {
     let tenant = TenantContext::default_on(server.database.clone());
     let event = NoteCreated { index, padding: "x".repeat(padding) };
-    server
-        .outbox
-        .record(
-            &autoxide_kernel::db::executor_for_tests(transaction),
-            &tenant,
-            Actor::system(),
-            None,
-            &event,
-        )
-        .await?;
+    server.outbox.record(transaction, &tenant, Actor::system(), None, &event).await?;
     JobQueue::new("notes")
-        .enqueue(
-            &autoxide_kernel::db::executor_for_tests(transaction),
-            &tenant,
-            &IndexNote { index },
-            EnqueueOptions::default(),
-        )
+        .enqueue(transaction, &tenant, &IndexNote { index }, EnqueueOptions::default())
         .await?;
     Ok(())
 }
 
 /// Ghi chép thứ `index` trọn một transaction; lỗi ở bất kỳ bước nào trả lỗi (không panic).
 async fn create_note(server: &Server, index: usize, padding: usize) -> Result<(), Error> {
-    let transaction = server.database.begin_write().await.map_err(Error::from)?;
+    let transaction = autoxide_testkit::all_tenants(&server.database).begin_write().await?;
     write_note(server, &transaction, index, padding).await?;
-    transaction.commit().await.map_err(Error::from)
+    transaction.commit().await
 }
 
 async fn execute(database: &Database, sql: &str) {
@@ -385,23 +372,18 @@ async fn mat_ket_noi_giua_transaction_khong_de_lai_du_lieu_do() {
         let mut server = boot(test.url(), &jobs, &events).await;
         create_note(&server, 0, 0).await.unwrap();
 
-        let transaction = server.database.begin_write().await.unwrap();
+        let transaction =
+            autoxide_testkit::all_tenants(&server.database).begin_write().await.unwrap();
         write_note(&server, &transaction, 1, 0).await.unwrap();
         match server.database.backend() {
             DatabaseBackend::Postgres => {
                 // Cắt đúng kết nối đang giữ transaction.
-                let backend = transaction.get_database_backend();
-                let pid = transaction
-                    .query_one_raw(autoxide_kernel::database::statement(
-                        backend,
-                        "SELECT pg_backend_pid() AS pid",
-                        [],
-                    ))
+                let (pid,) = transaction
+                    .sql("SELECT pg_backend_pid() AS pid")
+                    .all::<(i32,)>()
                     .await
                     .unwrap()
-                    .unwrap()
-                    .try_get::<i32>("", "pid")
-                    .unwrap();
+                    .remove(0);
                 let admin_pool = test.connect().await.unwrap();
                 let admin = admin_pool.write().clone();
                 let backend = admin.get_database_backend();

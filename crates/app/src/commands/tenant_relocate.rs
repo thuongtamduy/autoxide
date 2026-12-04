@@ -213,20 +213,9 @@ mod tests {
                 .await
                 .unwrap();
             let north = OrgId::from_uuid(Uuid::now_v7());
-            let write = tenant.database().begin_write().await.unwrap();
-            let root =
-                OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), tenant.id())
-                    .await
-                    .unwrap();
-            OrgTree::insert(
-                &autoxide_kernel::db::executor_for_tests(&write),
-                tenant.id(),
-                north,
-                root,
-                8,
-            )
-            .await
-            .unwrap();
+            let write = tenant.db().begin_write().await.unwrap();
+            let root = OrgTree::insert_root(&write, tenant.id()).await.unwrap();
+            OrgTree::insert(&write, tenant.id(), north, root, 8).await.unwrap();
             write.commit().await.unwrap();
             // Event của lúc tạo khách: giao hết (tách chờ hàng đợi của khách rỗng).
             let dispatcher = runtime.modules.dispatcher().unwrap();
