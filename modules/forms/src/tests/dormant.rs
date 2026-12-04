@@ -241,3 +241,64 @@ async fn module_tat_van_don_theo_han() {
     .await
     .unwrap();
 }
+
+/// Module tắt, khách ở placement có kho file riêng mà bản cài không có kho chung: bản xuất CSV quá hạn vẫn bị xoá ở
+/// kho riêng của placement (file trước, dòng sau) thay vì báo "không có kho file".
+#[tokio::test]
+async fn module_tat_xoa_ban_xuat_o_kho_rieng_cua_placement() {
+    use std::sync::Arc;
+
+    use autoxide_kernel::storage::{Storage, TenantStorage};
+    use autoxide_kernel::time::Duration;
+
+    TestDatabase::run(async |test| {
+        let (app, tenant) = dormant_app(test).await;
+        let own: Arc<dyn Storage> = Arc::new(autoxide_testkit::MemoryStorage::default());
+        let tenant = tenant.with_storage(own.clone());
+        let now = Timestamp::now();
+        let export_id = Uuid::now_v7();
+        let key = crate::submissions::exports::storage_key(export_id);
+        let export = crate::entity::export::Model {
+            id: export_id,
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            form_id: Uuid::now_v7(),
+            requested_by: None,
+            status_filter: None,
+            state: "done".into(),
+            row_count: Some(1),
+            size: Some(5),
+            storage_key: Some(key.clone()),
+            created_at: now - Duration::from_hours(48),
+            finished_at: Some(now - Duration::from_hours(48)),
+            expires_at: Some(now - Duration::from_hours(1)),
+        };
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(export).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let store = TenantStorage::new(own.clone(), &tenant);
+        let body = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"a,b\n"))]);
+        store.put(&key, Box::pin(body)).await.unwrap();
+
+        let config = crate::config::FormsConfig::default();
+        let sweep = crate::retention::Sweep {
+            config: &config,
+            settings: None,
+            guard: None,
+            outbox: None,
+            storage: None,
+        };
+        let mut cleaned = crate::retention::Cleaned::default();
+        sweep.cleanup_tenant(&tenant, now, &mut cleaned).await.unwrap();
+        assert_eq!(cleaned.exports, 1);
+        assert!(
+            store.get(&key).await.unwrap().is_none(),
+            "the file is deleted in the placement's store"
+        );
+        let exports =
+            tenant.db().read().find::<crate::entity::export::Model>().all().await.unwrap();
+        assert!(exports.is_empty(), "{exports:?}");
+        drop(app);
+    })
+    .await
+    .unwrap();
+}

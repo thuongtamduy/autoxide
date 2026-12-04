@@ -277,3 +277,63 @@ async fn module_tat_van_don_noi_dung_mo_coi() {
     .await
     .unwrap();
 }
+
+/// Module tắt, khách ở placement có kho file riêng mà bản cài không có kho chung: item quá hạn trong thùng rác vẫn
+/// bị xoá cả dòng lẫn nội dung ở kho riêng của placement thay vì báo "không có kho file".
+#[tokio::test]
+async fn module_tat_xoa_thung_rac_o_kho_rieng_cua_placement() {
+    use std::sync::Arc;
+
+    use autoxide_kernel::event::Actor;
+    use autoxide_kernel::storage::{Storage, TenantStorage};
+
+    use crate::entity::item::Model as Item;
+
+    TestDatabase::run(async |test| {
+        let (_app, tenant) = dormant_app(test).await;
+        let own: Arc<dyn Storage> = Arc::new(autoxide_testkit::MemoryStorage::default());
+        let tenant = tenant.with_storage(own.clone());
+        let now = Timestamp::now();
+        let item = Item {
+            id: Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            folder_id: crate::entity::ROOT,
+            name: "old.png".into(),
+            name_key: "old.png".into(),
+            content_type: "image/png".into(),
+            size: 1,
+            sha256: "old".into(),
+            width: None,
+            height: None,
+            alt: String::new(),
+            title: String::new(),
+            caption: String::new(),
+            decorative: false,
+            alt_ai_assisted: false,
+            visibility: "private".into(),
+            version_id: Uuid::now_v7(),
+            uploaded_by: None,
+            org_id: Some(tenant.id().as_uuid()),
+            created_at: now,
+            updated_at: now,
+            trashed_at: Some(now),
+        };
+        let key = item.storage_key();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(item.clone()).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let store = TenantStorage::new(own.clone(), &tenant);
+        let body = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"x"))]);
+        store.put(&key, Box::pin(body)).await.unwrap();
+
+        let trash = crate::trash::Trash { trash_days: 1, outbox: None, storage: None };
+        assert!(trash.purge_item(&tenant, Actor::system(), &item).await.unwrap());
+        assert!(
+            store.get(&key).await.unwrap().is_none(),
+            "the content is deleted in the placement's store"
+        );
+        assert!(tenant.db().read().find::<Item>().all().await.unwrap().is_empty());
+    })
+    .await
+    .unwrap();
+}

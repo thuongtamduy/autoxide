@@ -136,7 +136,8 @@ impl Trash {
         actor: Actor,
         item: &Item,
     ) -> Result<bool, Error> {
-        let storage = self.storage.clone().ok_or_else(|| {
+        // Kho riêng của placement trước (`TenantStorage::new` cũng chọn nó), không thì kho chung.
+        let storage = tenant.own_storage().cloned().or_else(|| self.storage.clone()).ok_or_else(|| {
             Error::internal(
                 "no file storage is available (module `files` and AUTOXIDE_FILES_*): the expired \
                  trash of the turned-off module `media` cannot be deleted yet",
