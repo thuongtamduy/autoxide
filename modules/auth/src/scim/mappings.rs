@@ -16,7 +16,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
-use serde_json::json;
 use uuid::Uuid;
 
 use super::ScimService;
@@ -166,10 +165,12 @@ impl ScimService {
             Err(error) => return Err(error),
         }
         let event = events::ScimGroupMapped {
-            before: None,
-            after: Some(
-                json!({"id": row.id, "group": found.display_name, "org_id": org_id, "role_id": role_id}),
-            ),
+            after: events::ScimMapping {
+                id: row.id,
+                group: found.display_name.clone(),
+                org_id,
+                role_id,
+            },
         };
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), group_subject(group_id), &event)
@@ -231,10 +232,12 @@ impl ScimService {
             return Err(mapping_not_found(id));
         }
         let event = events::ScimGroupUnmapped {
-            before: Some(
-                json!({"id": id, "group_id": row.group_id, "org_id": row.org_id, "role_id": row.role_id}),
-            ),
-            after: None,
+            before: events::RemovedScimMapping {
+                id,
+                group_id: row.group_id,
+                org_id: row.org_id,
+                role_id: row.role_id,
+            },
         };
         self.outbox
             .record(

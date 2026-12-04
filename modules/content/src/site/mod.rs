@@ -10,11 +10,11 @@ use std::sync::{Arc, PoisonError, RwLock};
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 pub(crate) use public::SiteCache;
@@ -22,7 +22,7 @@ pub(crate) use public::SiteCache;
 use crate::api::{SiteExtension, SiteExtensions};
 use crate::entity::site_region::SiteRegionRow;
 use crate::entries::layout;
-use crate::events::{self, Change};
+use crate::events::{self, RegionSnapshot, ThemeSnapshot};
 use crate::permissions::CONTENT_THEMES;
 use crate::service::{ContentService, now};
 
@@ -260,14 +260,20 @@ impl ContentService {
         tenant: &TenantContext,
         principal: &Principal,
         row: &SiteRegion,
-        state: &str,
+        state: &'static str,
     ) -> Result<(), Error> {
         // Khung website đã tính trên máy này hết hiệu lực ngay; máy khác thấy trong 30 giây.
         self.site_cache.invalidate();
-        let after = json!({"kind": "region", "id": row.id, "org_id": row.org_id, "region": row.region,
-            "locale": row.locale, "variant_slot": row.variant_slot, "state": state});
-        let event =
-            events::ThemeChanged(Change { before: None, after: Some(after), published: None });
+        let after = ThemeSnapshot::Region(RegionSnapshot {
+            kind: "region",
+            id: row.id,
+            org_id: row.org_id,
+            region: row.region.clone(),
+            locale: row.locale.clone(),
+            variant_slot: row.variant_slot.clone(),
+            state,
+        });
+        let event = events::ThemeChanged(Change::created(after));
         self.outbox
             .record(
                 connection,

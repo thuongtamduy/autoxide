@@ -490,16 +490,15 @@ impl OAuthService {
             .exec()
             .await?;
         let event = events::OauthGranted {
-            before: None,
-            after: Some(serde_json::json!({
-                "grant_id": grant_id,
-                "user_id": principal.user_id(),
-                "client_id": pending.client_id,
-                "client_name": pending.client_name,
-                "resource": pending.resource,
-                "permissions": scope.split(' ').collect::<Vec<_>>(),
-                "days": days,
-            })),
+            after: events::OauthGrant {
+                grant_id,
+                user_id: principal.user_id(),
+                client_id: pending.client_id.clone(),
+                client_name: pending.client_name.clone(),
+                resource: pending.resource.clone(),
+                permissions: scope.split(' ').map(str::to_owned).collect(),
+                days,
+            },
         };
         self.outbox
             .record(

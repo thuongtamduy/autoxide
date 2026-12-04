@@ -20,7 +20,6 @@ use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{MAX_LIMIT, NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, TenantId};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::{
@@ -423,14 +422,9 @@ impl PlansService {
             .await
             .map_err(|error| code_taken(error, &input.code))?;
         write_grants(&transaction, id, &input).await?;
-        let after = plan_json(id, &input);
-        self.record(
-            &transaction,
-            actor,
-            format!("plans.plan:{id}"),
-            &events::PlanCreated(json!({ "plan": after })),
-        )
-        .await?;
+        let plan = plan_snapshot(id, &input);
+        self.record(&transaction, actor, format!("plans.plan:{id}"), &events::PlanCreated { plan })
+            .await?;
         transaction.commit().await?;
         tracing::info!(plan_id = %id, code = %input.code, "plan created");
         self.get_plan(id).await
@@ -461,8 +455,11 @@ impl PlansService {
         if input.is_default {
             clear_default(&transaction).await?;
         }
-        let before =
-            json!({ "code": current.code, "name": current.name, "status": current.status });
+        let before = events::PlanSummary {
+            code: current.code.clone(),
+            name: current.name.clone(),
+            status: current.status.clone(),
+        };
         // Mọi cột của gói (như `ActiveModel` cũ đặt đủ cột), trừ `id`.
         let row = plan_row(id, &input, current.created_at, now());
         transaction
@@ -505,7 +502,7 @@ impl PlansService {
             .await?;
         write_grants(&transaction, id, &input).await?;
         let event =
-            events::PlanUpdated(json!({ "before": before, "after": plan_json(id, &input) }));
+            events::PlanUpdated::Replaced { before, after: Box::new(plan_snapshot(id, &input)) };
         self.record(&transaction, actor, format!("plans.plan:{id}"), &event).await?;
         transaction.commit().await?;
         self.cache.clear();
@@ -525,7 +522,7 @@ impl PlansService {
                 .filter(plan::Model::ID.eq(id))
                 .exec()
                 .await?;
-            let event = events::PlanRetired(json!({ "plan": { "id": id, "code": current.code } }));
+            let event = events::PlanRetired { plan: events::PlanRef { id, code: current.code } };
             self.record(&transaction, actor, format!("plans.plan:{id}"), &event).await?;
         }
         transaction.commit().await?;
@@ -607,7 +604,7 @@ impl PlansService {
             .exec()
             .await?;
         touch(&transaction, &current).await?;
-        let event = events::PlanUpdated(json!({ "plan_id": plan_id, "price_added": id }));
+        let event = events::PlanUpdated::PriceAdded { plan_id, price_added: id };
         self.record(&transaction, actor, format!("plans.plan:{plan_id}"), &event).await?;
         transaction.commit().await?;
         self.get_plan(plan_id).await
@@ -635,7 +632,7 @@ impl PlansService {
             {
                 touch(&transaction, &current).await?;
             }
-            let event = events::PlanUpdated(json!({ "plan_id": plan_id, "price_deactivated": id }));
+            let event = events::PlanUpdated::PriceDeactivated { plan_id, price_deactivated: id };
             self.record(&transaction, actor, format!("plans.plan:{plan_id}"), &event).await?;
             transaction.commit().await?;
             return self.get_plan(plan_id).await;
@@ -884,16 +881,16 @@ async fn touch<A: Access>(transaction: &Tx<A>, current: &plan::Model) -> Result<
     Ok(())
 }
 
-fn plan_json(id: Uuid, input: &PlanInput) -> Value {
-    json!({
-        "id": id,
-        "code": input.code,
-        "name": input.name,
-        "kind": input.kind,
-        "status": input.status,
-        "is_default": input.is_default,
-        "modules": input.modules,
-        "features": input.features,
-        "limits": input.limits,
-    })
+fn plan_snapshot(id: Uuid, input: &PlanInput) -> events::PlanSnapshot {
+    events::PlanSnapshot {
+        id,
+        code: input.code.clone(),
+        name: input.name.clone(),
+        kind: input.kind.clone(),
+        status: input.status.clone(),
+        is_default: input.is_default,
+        modules: input.modules.clone(),
+        features: input.features.clone(),
+        limits: input.limits.clone(),
+    }
 }

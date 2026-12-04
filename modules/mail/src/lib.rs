@@ -76,8 +76,7 @@ impl Module for MailModule {
         .events([
             bounces::ADDRESS_SUPPRESSED,
             bounces::SUPPRESSION_RELEASED,
-            EventInfo::new(
-                autoxide_kernel::mail::DELIVERY_FAILED,
+            EventInfo::of::<service::DeliveryFailed>(
                 "A mail was refused for good because of its recipient address (SMTP enhanced status \
              5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the \
              enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, \

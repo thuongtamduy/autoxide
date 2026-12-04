@@ -6,10 +6,9 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting, parsed_setting};
 use autoxide_kernel::time::Timestamp;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::entity::KeyRow;
@@ -104,8 +103,13 @@ impl ApiKeyService {
             )
             .with_param("id", id));
         }
-        let after = json!({"user_id": row.user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
-        let event = events::ApiKeyApproved { before: None, after: Some(after) };
+        let after = events::ApiKeySnapshot {
+            user_id: row.user_id,
+            org_id: row.org_id,
+            name: row.name.clone(),
+            prefix: row.prefix.clone(),
+        };
+        let event = events::ApiKeyApproved(Change::created(after));
         let subject = Some(format!("auth.api_key:{id}"));
         self.outbox.record(&transaction, tenant, Actor::from(caller), subject, &event).await?;
         transaction.commit().await?;

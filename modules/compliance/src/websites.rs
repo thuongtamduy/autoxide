@@ -14,7 +14,7 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::normalize_domain;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::PAGE_KINDS;
@@ -399,10 +399,7 @@ impl ComplianceService {
             if is_unique_violation(&error) { domain_taken(&domain) } else { error }
         })?;
         let saved = row;
-        let event = events::WebsiteCreated(json!({
-            "website_id": saved.id, "org_id": saved.org_id, "domain": saved.domain,
-            "kind": saved.website_kind,
-        }));
+        let event = events::WebsiteCreated(events::WebsiteSnapshot::of(&saved));
         self.outbox
             .record(
                 &transaction,
@@ -543,9 +540,8 @@ impl ComplianceService {
             row.channel = channel;
         }
         row.updated_at = now();
-        let event = events::WebsiteUpdated(json!({
-            "website_id": row.id, "org_id": row.org_id, "domain": row.domain, "kind": row.website_kind,
-        }));
+        let event =
+            events::WebsiteUpdated { website: events::WebsiteSnapshot::of(&row), page_kind: None };
         self.save_website(tenant, principal, &row, expected.unwrap_or(before.updated_at), &event)
             .await?;
         Ok(row)
@@ -642,10 +638,11 @@ impl ComplianceService {
         }
         row.moit_status = change.status;
         row.updated_at = at;
-        let event = events::WebsiteStatusChanged(json!({
-            "website_id": row.id, "org_id": row.org_id, "domain": row.domain, "kind": row.website_kind,
-            "status": row.moit_status, "previous_status": before.moit_status,
-        }));
+        let event = events::WebsiteStatusChanged {
+            website: events::WebsiteSnapshot::of(&row),
+            status: row.moit_status.clone(),
+            previous_status: before.moit_status.clone(),
+        };
         self.save_website(tenant, principal, &row, expected.unwrap_or(before.updated_at), &event)
             .await?;
         Ok(row)
@@ -707,10 +704,10 @@ impl ComplianceService {
             .exec()
             .await?;
         transaction.insert(row.clone()).exec().await?;
-        let event = events::WebsiteUpdated(json!({
-            "website_id": site.id, "org_id": site.org_id, "domain": site.domain, "kind": site.website_kind,
-            "page_kind": page_kind,
-        }));
+        let event = events::WebsiteUpdated {
+            website: events::WebsiteSnapshot::of(&site),
+            page_kind: Some(page_kind.to_owned()),
+        };
         self.outbox
             .record(
                 &transaction,
@@ -740,10 +737,10 @@ impl ComplianceService {
             .exec()
             .await?;
         if removed > 0 {
-            let event = events::WebsiteUpdated(json!({
-                "website_id": site.id, "org_id": site.org_id, "domain": site.domain, "kind": site.website_kind,
-                "page_kind": page_kind,
-            }));
+            let event = events::WebsiteUpdated {
+                website: events::WebsiteSnapshot::of(&site),
+                page_kind: Some(page_kind.to_owned()),
+            };
             self.outbox
                 .record(
                     &transaction,

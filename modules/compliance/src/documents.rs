@@ -12,7 +12,6 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination, page_of, text_key_cursor};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{DOCUMENT_KINDS, Subject};
@@ -306,10 +305,12 @@ impl ComplianceService {
                 .one()
                 .await?
                 .ok_or_else(|| Error::internal("a document version vanished"))?;
-            let event = events::DocumentVersionPublished(json!({
-                "document_id": doc.id, "kind": doc.kind, "version": number,
-                "requires_reacceptance": saved.requires_reacceptance,
-            }));
+            let event = events::DocumentVersionPublished {
+                document_id: doc.id,
+                kind: doc.kind.clone(),
+                version: number,
+                requires_reacceptance: saved.requires_reacceptance,
+            };
             outbox
                 .record(
                     &transaction,
@@ -453,11 +454,13 @@ impl ComplianceService {
             .exec()
             .await?;
         if inserted == 1 {
-            let event = events::DocumentAccepted(json!({
-                "document_id": found.document_id, "version": found.version, "subject_kind": kind,
-                "subject_id": if kind == "email" { serde_json::Value::Null } else { json!(id) },
-                "channel": input.channel,
-            }));
+            let event = events::DocumentAccepted {
+                document_id: found.document_id,
+                version: found.version,
+                subject_kind: kind.to_owned(),
+                subject_id: (kind != "email").then(|| id.clone()),
+                channel: input.channel.clone(),
+            };
             self.outbox
                 .record(
                     &transaction,

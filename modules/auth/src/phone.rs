@@ -19,7 +19,6 @@ use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::unstable::sms::VerifiedPhoneTokens;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{AuthExtensions, PhoneCodeSent, PhoneCodes};
@@ -308,8 +307,12 @@ impl PhoneSignIn {
             Err(error) => return Err(error),
         }
         let event = events::UserCreated {
-            before: None,
-            after: Some(json!({"email": "", "name": row.name, "admin": false, "sign_in": method})),
+            after: events::CreatedUser::Account(events::CreatedAccount {
+                email: String::new(),
+                name: row.name.clone(),
+                admin: false,
+                sign_in: Some(method.to_owned()),
+            }),
         };
         self.outbox
             .record(&transaction, tenant, Actor::system(), events::user_subject(row.id), &event)

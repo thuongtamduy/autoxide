@@ -21,7 +21,6 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::Deserialize;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{Dataset, Unit};
@@ -273,16 +272,16 @@ impl AddressService {
             opened += 1;
         }
         let event = events::DatasetImported {
-            dataset: json!({
-                "id": dataset_id,
-                "country": country,
-                "title": manifest.title,
-                "effective_from": from,
-                "provinces": provinces,
-                "communes": communes,
-                "opened": opened,
-                "closed": closed,
-            }),
+            dataset: events::DatasetSummary {
+                id: dataset_id,
+                country: country.to_owned(),
+                title: manifest.title.clone(),
+                effective_from: from.to_owned(),
+                provinces,
+                communes,
+                opened,
+                closed,
+            },
         };
         let platform = self.databases.default_tenant();
         self.outbox

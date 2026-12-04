@@ -38,7 +38,7 @@ impl PlansService {
         {
             return Err(currency_mismatch(&new.amount_currency, &old.amount_currency));
         }
-        let before = subscription_json(&sub);
+        let before = SubscriptionSnapshot::of(&sub);
         // So hai giá trên chính kỳ đang chạy (lịch thật) — cùng thước đo với tiền bù bên dưới.
         let change = PriceChange::measure(
             old_price.as_ref(),
@@ -160,11 +160,15 @@ impl PlansService {
                     .await?;
             }
         }
-        let event = events::SubscriptionPlanChanged(
-            json!({ "tenant_id": tenant, "before": before, "after": subscription_json(&after), "scheduled": !upgrade }),
-        );
+        let event = events::SubscriptionPlanChanged {
+            tenant_id: tenant.as_uuid(),
+            before,
+            after: SubscriptionSnapshot::of(&after),
+            store: None,
+            scheduled: Some(!upgrade),
+        };
         self.record_event(&transaction, actor, tenant.as_uuid(), &event).await?;
-        let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+        let event = events::EntitlementsChanged { tenant_id: tenant.as_uuid() };
         self.record_event(&transaction, actor, tenant.as_uuid(), &event).await?;
         transaction.commit().await?;
         self.cache.forget(tenant);

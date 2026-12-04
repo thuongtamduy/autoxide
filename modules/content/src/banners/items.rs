@@ -8,18 +8,17 @@ use std::collections::{HashMap, HashSet};
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx, max};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::placements::Placement;
 use super::{banner_not_found, check_choice, strings};
 use crate::entity::banner::BannerRow;
 use crate::entity::set_fields;
-use crate::events::{self, Change};
+use crate::events::{self, BannerOrder, BannerSnapshot, BannersReordered};
 use crate::permissions::{CONTENT_BANNERS, CONTENT_READ};
 use crate::service::{ContentService, now};
 
@@ -393,10 +392,8 @@ impl ContentService {
         // đơn vị, còn lại `org_id: null` (không của riêng đơn vị nào).
         let orgs: HashSet<Uuid> = rows.iter().map(|row| row.org_id).collect();
         let org_id = if orgs.len() == 1 { orgs.into_iter().next() } else { None };
-        let event = events::BannerChanged(Change {
-            before: None,
-            after: Some(json!({"placement": found.key, "org_id": org_id, "order": order})),
-            published: None,
+        let event = events::BannerChanged::Reordered(BannersReordered {
+            after: BannerOrder { placement: found.key.clone(), org_id, order: order.clone() },
         });
         self.outbox
             .record(
@@ -444,11 +441,10 @@ impl ContentService {
         after: Option<&Banner>,
     ) -> Result<(), Error> {
         let id = after.or(before).map(|row| row.id).unwrap_or_default();
-        let event = events::BannerChanged(Change {
-            before: before.map(snapshot),
-            after: after.map(snapshot),
-            published: None,
-        });
+        let event = events::BannerChanged::Banner(Box::new(Change::new(
+            before.map(snapshot),
+            after.map(snapshot),
+        )));
         self.outbox
             .record(
                 connection,
@@ -552,16 +548,16 @@ async fn next_position(transaction: &TenantTx, placement_id: Uuid) -> Result<i32
     Ok(last.map_or(0, |last| last.saturating_add(1)))
 }
 
-fn snapshot(row: &Banner) -> Value {
-    json!({
-        "placement_id": row.placement_id,
-        "org_id": row.org_id,
-        "locale": row.locale,
-        "status": row.status,
-        "link_kind": row.link_kind,
-        "starts_at": row.starts_at,
-        "ends_at": row.ends_at,
-    })
+fn snapshot(row: &Banner) -> BannerSnapshot {
+    BannerSnapshot {
+        placement_id: row.placement_id,
+        org_id: row.org_id,
+        locale: row.locale.clone(),
+        status: row.status.clone(),
+        link_kind: row.link_kind.clone(),
+        starts_at: row.starts_at,
+        ends_at: row.ends_at,
+    }
 }
 
 /// Đích kiểm quyền của banner: nút của nó.

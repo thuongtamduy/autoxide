@@ -16,9 +16,8 @@ use super::entity::{RolePermissionRow, RoleRow, UserRoleRow};
 use crate::api::User;
 use crate::events;
 use crate::user::entity::UserRow;
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
-use serde_json::json;
 
 pub(crate) mod activation;
 mod admins;
@@ -331,10 +330,8 @@ impl RoleService {
             .await
             .map_err(|error| name_taken_or(error, &name))?;
         insert_permissions(&transaction, tenant, id, &permissions).await?;
-        let mut after = role_json(&name, &description, &permissions);
-        after["requires_mfa"] = json!(requires_mfa);
-        let after = Some(after);
-        let event = events::RoleCreated { before: None, after };
+        let after = role_json(&name, &description, &permissions, requires_mfa);
+        let event = events::RoleCreated(Change::created(after));
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(role_id = %id, "role created");
@@ -466,9 +463,8 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(last_admin());
         }
-        let mut after = role_json(&name, &description, &permissions);
-        after["requires_mfa"] = json!(requires_mfa);
-        let event = events::RoleUpdated { before: Some(before), after: Some(after) };
+        let after = role_json(&name, &description, &permissions, requires_mfa);
+        let event = events::RoleUpdated(Change::updated(before, after));
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(role_id = %id, "role changed");
@@ -531,7 +527,7 @@ impl RoleService {
         // Chia sẻ bản ghi cho role này (bước 54) đi cùng role.
         let role = autoxide_kernel::access::ShareSubject::Role(id);
         autoxide_kernel::access::Shares::forget_subject(&transaction, tenant, role).await?;
-        let event = events::RoleDeleted { before: Some(before), after: None };
+        let event = events::RoleDeleted(Change::deleted(before));
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(role_id = %id, "role deleted");
@@ -693,33 +689,42 @@ fn role_subject(id: Uuid) -> Option<String> {
 }
 
 /// Ảnh chụp một role cho audit: tên, mô tả, permission.
-async fn role_snapshot(transaction: &TenantTx, row: &RoleRow) -> Result<serde_json::Value, Error> {
+async fn role_snapshot(
+    transaction: &TenantTx,
+    row: &RoleRow,
+) -> Result<events::RoleSnapshot, Error> {
     let mut permissions = permissions_of(transaction, [row.id]).await?;
     let granted = permissions.remove(&row.id).unwrap_or_default();
-    let mut snapshot = role_json(&row.name, &row.description, &granted);
-    snapshot["requires_mfa"] = json!(row.requires_mfa);
-    Ok(snapshot)
+    Ok(role_json(&row.name, &row.description, &granted, row.requires_mfa))
 }
 
 /// Role cho audit: tên, mô tả, permission (tên) và độ sâu của từng permission.
-fn role_json(name: &str, description: &str, rules: &RoleRules) -> serde_json::Value {
-    let names: Vec<&str> = rules.grants.iter().map(|(permission, _)| permission.as_str()).collect();
-    let scopes: serde_json::Map<String, serde_json::Value> = rules
+fn role_json(
+    name: &str,
+    description: &str,
+    rules: &RoleRules,
+    requires_mfa: bool,
+) -> events::RoleSnapshot {
+    let names = rules.grants.iter().map(|(permission, _)| permission.clone()).collect();
+    let scopes = rules
         .grants
         .iter()
-        .map(|(permission, scope)| (permission.clone(), json!(scope.as_str())))
+        .map(|(permission, scope)| (permission.clone(), scope.as_str().to_owned()))
         .collect();
-    let mut json =
-        json!({"name": name, "description": description, "permissions": names, "scopes": scopes});
-    if !rules.denies.is_empty() {
-        json["denies"] = json!(rules.denies);
+    // `denies` rỗng thì vắng khoá (`skip_serializing_if` ở `RoleSnapshot`).
+    events::RoleSnapshot {
+        name: name.to_owned(),
+        description: description.to_owned(),
+        permissions: names,
+        scopes,
+        denies: rules.denies.clone(),
+        requires_mfa,
     }
-    json
 }
 
 /// Tên các role, cho audit.
-fn role_names(roles: &[Role]) -> serde_json::Value {
-    json!(roles.iter().map(|role| role.name.as_str()).collect::<Vec<_>>())
+fn role_names(roles: &[Role]) -> events::RoleNames {
+    events::RoleNames(roles.iter().map(|role| role.name.clone()).collect())
 }
 
 fn is_role_name(name: &str) -> bool {

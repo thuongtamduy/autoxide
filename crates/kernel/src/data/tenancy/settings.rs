@@ -122,8 +122,7 @@ fn business_model(raw: &str) -> Result<(), FieldError> {
 }
 
 /// Event: a tenant setting was just set or removed. Carries only the name, never the value.
-pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::new(
-    "kernel.setting_changed",
+pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>(
     "A setting of the tenant was set or removed; carries only its name.",
 );
 
@@ -382,8 +381,8 @@ pub(crate) struct SettingState {
     problem: Option<String>,
 }
 
-/// Payload of `kernel.setting_changed`: the name only.
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.setting_changed`: the name only, never the value.
+#[derive(Debug, Serialize, ToSchema)]
 struct SettingChanged {
     name: String,
     /// `true` when set, `false` when removed.

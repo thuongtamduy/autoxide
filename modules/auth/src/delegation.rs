@@ -9,13 +9,12 @@
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
 use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
 use autoxide_kernel::tenancy::{
     DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of,
 };
 use autoxide_kernel::time::Timestamp;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::events;
@@ -161,7 +160,7 @@ impl DelegationService {
             return Err(crate::role::conditions::own_conditions());
         }
         transaction.insert(row.clone()).exec().await?;
-        let event = events::DelegationGranted { before: None, after: Some(describe(&row)) };
+        let event = events::DelegationGranted(Change::created(describe(&row)));
         self.outbox
             .record(&transaction, parent, Actor::from(principal), subject(row.id), &event)
             .await?;
@@ -201,10 +200,8 @@ impl DelegationService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        let event = events::DelegationRevoked {
-            before: Some(describe(&current)),
-            after: Some(describe(&after)),
-        };
+        let event =
+            events::DelegationRevoked(Change::updated(describe(&current), describe(&after)));
         self.outbox
             .record(&transaction, parent, Actor::from(principal), subject(id), &event)
             .await?;
@@ -386,15 +383,15 @@ fn subject(id: Uuid) -> Option<String> {
     Some(format!("auth.delegation:{id}"))
 }
 
-fn describe(row: &Delegation) -> serde_json::Value {
-    json!({
-        "child_tenant_id": row.child_tenant_id,
-        "role_id": row.role_id,
-        "org_id": row.org_id,
-        "expires_at": row.expires_at,
-        "revoked_at": row.revoked_at,
-        "reason": row.reason,
-    })
+fn describe(row: &Delegation) -> events::DelegationSnapshot {
+    events::DelegationSnapshot {
+        child_tenant_id: row.child_tenant_id,
+        role_id: row.role_id,
+        org_id: row.org_id,
+        expires_at: row.expires_at,
+        revoked_at: row.revoked_at,
+        reason: row.reason.clone(),
+    }
 }
 
 pub(crate) fn not_found(id: Uuid) -> Error {

@@ -469,13 +469,45 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   trong `Manifest::deprecations`: agent thấy điều đó trong `tools/list` và trong mọi kết quả.
 - Event cũng là hợp đồng, nằm ở `docs/events.json` (`cargo xtask regen`). Muốn đổi tên, phạm vi
   hay một trường payload của event thì phát event mới (vd `notes.note_created_v2`) song song và
-  khai event cũ bằng `EventInfo::new(…).deprecated("YYYY-MM-DD", "notes.note_created_v2")`; vẫn
-  phát event cũ tới bản major kế tiếp. Thêm trường payload thì không cần gì.
+  khai event cũ bằng `EventInfo::of::<NoteCreated>(…).deprecated("YYYY-MM-DD", "notes.note_created_v2")`; vẫn
+  phát event cũ tới bản major kế tiếp. Thêm trường payload tuỳ chọn (`Option<T>`) thì không cần gì; thêm trường
+  bắt buộc là phá vỡ, vì event ghi trước khi nâng cấp được giao sau đó.
 
 ### 6. Event và audit log
 
-Khai event trong `src/events.rs` và trả từ `Manifest::events`. Dữ liệu dạng
-`{"before": …, "after": …}` (bỏ phần không có) và không bao giờ chứa secret. Module
+Khai event trong `src/events.rs` và trả từ `Manifest::events`. Mỗi event có một kiểu payload cài `Event` và
+derive `Serialize`, `Schema`; khai event từ kiểu đó bằng `EventInfo::of::<Payload>(mô tả)`: tên là `Payload::NAME`,
+JSON Schema của nó vào `docs/events.json`, nơi `cargo xtask api-diff` so giữa các bản phát hành. Ghi đúng kiểu đó
+bằng `Outbox::record` (outbox từ chối kiểu khác cho event này). Thay đổi của một bản ghi là
+`autoxide_kernel::event::Change<Snapshot>` — `{"before": …, "after": …}`, bên nào không có thì bỏ — mỗi loại bản ghi
+một kiểu snapshot, chỉ giữ trường đáng kể và không bao giờ có secret:
+
+```rust
+use autoxide_kernel::event::{Change, Event, EventInfo};
+use autoxide_kernel::http::Schema;
+use serde::Serialize;
+
+/// A note, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NoteSnapshot {
+    pub org_id: Option<uuid::Uuid>,
+    pub title: String,
+}
+
+/// Payload of `notes.note_created`: `after` is the new note.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NoteCreated(pub Change<NoteSnapshot>);
+
+impl Event for NoteCreated {
+    const NAME: &'static str = "notes.note_created";
+}
+
+pub(crate) const NOTE_CREATED: EventInfo =
+    EventInfo::of::<NoteCreated>("A note was created.").about_unit();
+```
+
+`cargo xtask check` (luật `event-payload`) đòi mọi event của module official có kiểu payload;
+`EventInfo::new(tên, mô tả)` không kiểu chỉ còn ở module thử nghiệm. Module
 `audit` ghi mọi event; module khác đăng ký nhận qua `StartContext::subscribe` và phải chịu
 được việc nhận lại cùng một event.
 Mỗi module nhận event một cách riêng: handler của bạn trả lỗi, panic hay chạy quá 50 giây thì

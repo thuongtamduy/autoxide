@@ -110,8 +110,8 @@ fn describe(row: &SandboxRow) -> Sandbox {
     }
 }
 
-/// Shared payload of sandbox events (recorded at the source tenant).
-#[derive(Debug, Serialize)]
+/// A sandbox (test copy) of the tenant.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct SandboxChanged {
     sandbox_id: Uuid,
     sandbox_of: Uuid,
@@ -121,9 +121,10 @@ struct SandboxChanged {
 
 macro_rules! event {
     ($kind:ident, $name:literal) => {
-        #[derive(Debug, Serialize)]
+        #[doc = concat!("Payload of `", $name, "`.")]
+        #[derive(Debug, Serialize, utoipa::ToSchema)]
         #[serde(transparent)]
-        struct $kind(SandboxChanged);
+        pub(in crate::tenancy) struct $kind(SandboxChanged);
 
         impl Event for $kind {
             const NAME: &'static str = $name;

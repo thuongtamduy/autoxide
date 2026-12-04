@@ -49352,6 +49352,9 @@
             "example": "auth.user_created",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "payload_schema": {
+            "description": "The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of\nan experimental module whose payload has no contract yet."
           }
         },
         "required": [
@@ -73978,6 +73981,9 @@
                   "example": "auth.user_created",
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "payload_schema": {
+                  "description": "The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of\nan experimental module whose payload has no contract yet."
                 }
               },
               "required": [
@@ -111886,7 +111892,7 @@
             "x-autoxide-untrusted": true
           },
           "payload": {
-            "description": "The event's own data (usually an object); its fields depend on `type`."
+            "description": "The event's own data (usually an object); its fields depend on `type`. The JSON Schema of each event's payload\nis `payload_schema` in `GET /api/v1/webhooks/events` (and `payload` in `docs/events.json`)."
           },
           "subject": {
             "description": "The changed record, `<kind>:<id>`, if any.",

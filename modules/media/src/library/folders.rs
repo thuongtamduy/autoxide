@@ -17,18 +17,17 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::folder::{self, Model as FolderRow};
 use crate::entity::{ROOT, api_folder, item, lock, stored_folder};
-use crate::events::{self, Change};
+use crate::events::{self, FolderSnapshot};
 use crate::permissions::{MEDIA_READ, MEDIA_WRITE};
 use crate::service::{FolderFilter, MediaService, check_name, folder_gone, now, touch_folder};
 
@@ -110,7 +109,7 @@ impl MediaService {
             .exec()
             .await
             .map_err(|error| name_conflict(error, &name))?;
-        let event = events::FolderCreated(Change { before: None, after: Some(snapshot(&folder)) });
+        let event = events::FolderCreated(Change::created(snapshot(&folder)));
         let actor = Actor::from(principal);
         self.outbox
             .record(&transaction, tenant, actor, events::folder_subject(folder.id), &event)
@@ -244,7 +243,7 @@ impl MediaService {
                 return Err(name_conflict(error, name.as_deref().unwrap_or(&before.name)));
             }
         };
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::updated(snapshot(&before), snapshot(&after));
         let actor = Actor::from(principal);
         let event = events::FolderUpdated(change);
         self.outbox.record(&transaction, tenant, actor, events::folder_subject(id), &event).await?;
@@ -289,7 +288,7 @@ impl MediaService {
             .with_param("folders", folders)
             .with_param("items", items));
         }
-        let event = events::FolderDeleted(Change { before: Some(snapshot(&folder)), after: None });
+        let event = events::FolderDeleted(Change::deleted(snapshot(&folder)));
         let actor = Actor::from(principal);
         self.outbox.record(&transaction, tenant, actor, events::folder_subject(id), &event).await?;
         transaction.commit().await?;
@@ -367,6 +366,6 @@ pub(crate) fn folder_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-fn snapshot(folder: &Folder) -> Value {
-    json!({"name": folder.name, "parent_id": api_folder(folder.parent_id)})
+fn snapshot(folder: &Folder) -> FolderSnapshot {
+    FolderSnapshot { name: folder.name.clone(), parent_id: api_folder(folder.parent_id) }
 }

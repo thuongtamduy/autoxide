@@ -25,8 +25,8 @@ fn transfer(error: TransferError) -> Error {
     Error::internal(error.to_string())
 }
 
-/// Content of the `kernel.relocation_*` events.
-#[derive(Debug, Clone, Serialize)]
+/// A split or merge of tenants (payload of the `kernel.relocation_*` events).
+#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
 pub(crate) struct RelocationEvent {
     relocation_id: Uuid,
     kind: RelocationKind,
@@ -52,28 +52,28 @@ impl RelocationEvent {
     }
 }
 
-/// `kernel.relocation_started`.
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.relocation_started`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(transparent)]
-struct Started(RelocationEvent);
+pub(in crate::tenancy) struct Started(RelocationEvent);
 
 impl Event for Started {
     const NAME: &'static str = "kernel.relocation_started";
 }
 
-/// `kernel.relocation_finished`.
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.relocation_finished`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(transparent)]
-struct Finished(RelocationEvent);
+pub(in crate::tenancy) struct Finished(RelocationEvent);
 
 impl Event for Finished {
     const NAME: &'static str = "kernel.relocation_finished";
 }
 
-/// `kernel.relocation_failed`.
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.relocation_failed`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(transparent)]
-struct Failed(RelocationEvent);
+pub(in crate::tenancy) struct Failed(RelocationEvent);
 
 impl Event for Failed {
     const NAME: &'static str = "kernel.relocation_failed";
