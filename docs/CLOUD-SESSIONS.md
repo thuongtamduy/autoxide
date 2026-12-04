@@ -41,6 +41,22 @@ Chưa bật (vd script chưa chạy): `pg_ctlcluster 16 main start`, rồi
 `su postgres -c "psql -c \"alter user postgres password 'autoxide'\""`. Không cần `initdb` thư mục riêng. Gate đầy đủ
 (`./gate.sh`) tự dựng Postgres bằng Docker; không có daemon thì đặt `GATE_POSTGRES_URL` bằng URL trên.
 
+## Chạy test lưu file / media (S3 giả lập) ở máy cloud
+
+Test upload của `files` và `media` (và tool MCP tương ứng) cần một dịch vụ S3; thiếu `TEST_S3_ENDPOINT` thì chúng bị bỏ qua và
+`cargo xtask coverage-api --check` báo thiếu 8 mục. Máy cloud không có Docker daemon, nhưng `moto` (cùng loại với image CI
+`motoserver/moto`) chạy được bằng Python, không cần tài khoản thật:
+
+```bash
+python3 -m venv /tmp/moto-venv && /tmp/moto-venv/bin/pip install -q 'moto[server]==5.1.9'
+/tmp/moto-venv/bin/moto_server -p 5000 &                   # chạy nền
+curl -X PUT http://127.0.0.1:5000/autoxide-test             # tạo bucket
+export TEST_S3_ENDPOINT=http://127.0.0.1:5000 TEST_S3_BUCKET=autoxide-test
+cargo xtask coverage-api --run --check                      # chạy toàn bộ test (~20 phút trên 4 nhân), rồi kiểm 100%
+```
+
+CI đã dựng sẵn moto ở job test (`gate.yml`, service `s3`) nên job `api coverage` không cần thêm gì.
+
 ## Build lạnh và `--warm`
 
 Lần biên dịch đầu của một máy lạnh là phần tốn nhất của gate nhanh. Đo trên máy 4 CPU, `CARGO_INCREMENTAL=0` như gate
