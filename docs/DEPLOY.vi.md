@@ -1014,7 +1014,10 @@ autoxide tenant stray-units acme
 autoxide tenant stray-units acme --attach-to <unit-id>
 ```
 
-Danh sách xét mọi bảng có dòng mang đơn vị (cùng các bảng mà lệnh tách khách dời theo đơn vị). Gắn lại chạy
+Danh sách xét mọi bảng có dòng mang đơn vị (cùng các bảng mà lệnh tách khách dời theo đơn vị), trừ bảng mà
+đơn vị quyết định ai được làm gì (membership, rào của API key, lời mời, uỷ quyền, luật tự động hoá): gắn lại
+chúng là cấp quyền, nên sửa chúng bằng API của module. Đơn vị đích phải đang cho ghi, khách đang hoạt động hay
+tạm khoá. Gắn lại chạy
 một transaction cho mỗi bảng; bảng nào từ chối (đơn vị nằm trong khoá unique và đơn vị đích đã có dòng của nó)
 thì lệnh nêu tên bảng: sửa tay các dòng đó rồi chạy lại.
 

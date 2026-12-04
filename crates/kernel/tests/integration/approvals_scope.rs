@@ -29,9 +29,12 @@ async fn act(principal: Principal) -> String {
             .grant_map()
             .and_then(|map| map.get(name))
             .map(|grants| {
-                grants.iter().map(|grant| format!("{:?}@{}", grant.scope, grant.org)).collect()
+                grants
+                    .iter()
+                    .map(|grant| format!("{:?}@{}", grant.scope, grant.org))
+                    .collect::<Vec<String>>()
             })
-            .unwrap_or_else(Vec::<String>::new)
+            .unwrap_or_default()
             .join(",")
     };
     format!("act={};other={}", grants("reach.act"), grants("reach.other"))

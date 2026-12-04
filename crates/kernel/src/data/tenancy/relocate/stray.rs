@@ -47,7 +47,8 @@ impl TenantRelocations {
                 .cond_where(stray(tenant, column))
                 .group_by_col(Alias::new(column))
                 .to_owned();
-            for row in database.read().query_all(&select).await? {
+            // Kết nối ghi: thấy mọi thay đổi đã commit (bản sao đọc có thể trễ).
+            for row in database.write().query_all(&select).await? {
                 let rows: i64 = row.try_get("", "rows")?;
                 found.push(StrayUnit {
                     table: table.clone(),
@@ -65,14 +66,17 @@ impl TenantRelocations {
     /// or a node of its tree; 404 `org_not_found` otherwise), one transaction per table; returns what was
     /// attached. A table whose rows cannot move (e.g. the unit is part of a unique key and `to` already has its
     /// row) stops the run with that table named; the tables before it stay done, and running again picks up
-    /// from there. Refused (409 `tenant_moving`) while the tenant is being moved, split or merged.
+    /// from there. Refused (409 `tenant_moving`) unless the tenant is active or suspended (it is being moved, split
+    /// or merged), and (403 `org_frozen`) when `to` is in a branch closed to changes.
     pub async fn attach_stray_units(
         &self,
         tenant: TenantId,
         to: OrgId,
     ) -> Result<Vec<StrayUnit>, Error> {
+        // Trạng thái đọc lại (không qua cache): khách đang dời, đang tách / gộp (bảo trì) thì không ghi gì.
+        self.registry.invalidate(tenant);
         let context = self.registry.tenant(tenant).await?;
-        if context.status() == TenantStatus::Moving {
+        if !matches!(context.status(), TenantStatus::Active | TenantStatus::Suspended) {
             return Err(crate::tenancy::errors::tenant_moving());
         }
         let database = context.database();
@@ -83,6 +87,8 @@ impl TenantRelocations {
         tables.dedup();
         for (table, column) in tables {
             let transaction = database.begin_write().await?;
+            // Đích phải ghi được (không nằm trong nhánh đang khoá), kiểm trong cùng transaction với lệnh ghi.
+            OrgTree::ensure_writable(&crate::db::Raw::of(&transaction), tenant, to).await?;
             let update = Query::update()
                 .table(Alias::new(table))
                 .value(Alias::new(column), to.as_uuid())

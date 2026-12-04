@@ -1056,7 +1056,10 @@ autoxide tenant stray-units acme
 autoxide tenant stray-units acme --attach-to <unit-id>
 ```
 
-The list covers every table whose rows name a unit (the same tables a split moves by unit). Attaching
+The list covers every table whose rows name a unit (the same tables a split moves by unit), except tables
+where the unit decides what someone may do (memberships, API key fences, invitations, delegations, automation
+rules): re-attaching those would grant access, so fix them through the module's own API. The target unit must
+be open to changes, and the tenant active or suspended. Attaching
 runs one transaction per table; if a table refuses (the unit is part of a unique key and the target
 unit already has its row), the command names it: fix those rows by hand, then run it again.
 
