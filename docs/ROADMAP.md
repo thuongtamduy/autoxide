@@ -421,8 +421,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         1.0 điều phối nhắc chủ dự án: gửi email help@crates.io xin nâng giới hạn crate mới (thư mẫu đã soạn 03/12),
         kiểm token npm / crates.io, đặt `PUBLISH_PACKAGES=true`
 
-- [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
+- [x] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
+  - [x] `docs/events.json` sinh từ `EventCatalog` (`EventInfo::deprecated`), api-diff so event / webhook / phần mở rộng
+        `x-*`, hợp đồng thử nghiệm phá vỡ chỉ cảnh báo; `COMPATIBILITY.md` EN + VI (d824a0a6)
+  - [ ] Còn: payload riêng của từng event (`data.payload`, đa số `{before, after}` kiểu `Value`) chưa có schema nên api-diff
+        chưa so — cần payload có kiểu cho từng event (mục lớn, hiện giữ bằng rà soát); test HTTP cho trường `deprecated`
+        của `GET /webhooks/events`
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
       module, người nối AI agent qua MCP, người vận hành, chủ cửa hàng dùng API) dùng thử theo tài liệu công khai, vài vòng
       (dùng thử → sửa → vòng sau); vẫn mở kênh phản hồi cho người ngoài thật; tiêu chí chốt
