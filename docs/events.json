@@ -8464,6 +8464,48 @@
       "name": "content.banner_changed",
       "payload": {
         "$defs": {
+          "BannerArchived": {
+            "description": "A banner was archived because the promotion it links to ended.",
+            "properties": {
+              "after": {
+                "$ref": "#/$defs/BannerArchivedStatus"
+              },
+              "before": {
+                "$ref": "#/$defs/BannerStatus"
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ],
+            "type": "object"
+          },
+          "BannerArchivedStatus": {
+            "description": "A banner's status after it was archived, and why.",
+            "properties": {
+              "org_id": {
+                "description": "The organization unit that owns it.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason": {
+                "description": "`link_target_ended`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "status": {
+                "description": "`archived`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "org_id",
+              "status",
+              "reason"
+            ],
+            "type": "object"
+          },
           "BannerOrder": {
             "description": "The new order of the banners of a placement.",
             "properties": {
@@ -8492,6 +8534,25 @@
             "required": [
               "placement",
               "order"
+            ],
+            "type": "object"
+          },
+          "BannerStatus": {
+            "description": "A banner's status before it was archived.",
+            "properties": {
+              "org_id": {
+                "description": "The organization unit that owns it.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "org_id",
+              "status"
             ],
             "type": "object"
           },
@@ -8619,66 +8680,6 @@
               }
             },
             "type": "object"
-          },
-          "Change_BannerStatus": {
-            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
-            "properties": {
-              "after": {
-                "description": "A banner's status, when it was archived because the promotion it links to ended.",
-                "properties": {
-                  "org_id": {
-                    "description": "The organization unit that owns it.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "reason": {
-                    "description": "Only in `after`: `link_target_ended`.",
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "x-autoxide-untrusted": true
-                  },
-                  "status": {
-                    "type": "string",
-                    "x-autoxide-untrusted": true
-                  }
-                },
-                "required": [
-                  "org_id",
-                  "status"
-                ],
-                "type": "object"
-              },
-              "before": {
-                "description": "A banner's status, when it was archived because the promotion it links to ended.",
-                "properties": {
-                  "org_id": {
-                    "description": "The organization unit that owns it.",
-                    "format": "uuid",
-                    "type": "string"
-                  },
-                  "reason": {
-                    "description": "Only in `after`: `link_target_ended`.",
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "x-autoxide-untrusted": true
-                  },
-                  "status": {
-                    "type": "string",
-                    "x-autoxide-untrusted": true
-                  }
-                },
-                "required": [
-                  "org_id",
-                  "status"
-                ],
-                "type": "object"
-              }
-            },
-            "type": "object"
           }
         },
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -8689,7 +8690,7 @@
             "description": "A banner was created, changed or deleted."
           },
           {
-            "$ref": "#/$defs/Change_BannerStatus",
+            "$ref": "#/$defs/BannerArchived",
             "description": "A banner was archived because the promotion it links to ended."
           },
           {
@@ -11041,52 +11042,129 @@
             },
             "type": "object"
           },
-          "EntryLinks": {
-            "description": "The categories and tags, or the authors, of an entry.",
-            "properties": {
-              "author_ids": {
-                "description": "The authors, in order (when they changed).",
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": [
-                  "array",
-                  "null"
-                ]
-              },
-              "org_id": {
-                "description": "The organization unit that owns the entry; `null`: the whole tenant.",
-                "format": "uuid",
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "term_ids": {
-                "description": "The categories and tags, in order (when they changed).",
-                "items": {
-                  "format": "uuid",
-                  "type": "string"
-                },
-                "type": [
-                  "array",
-                  "null"
-                ]
-              }
-            },
-            "type": "object"
-          },
-          "EntryLinksChange": {
+          "EntryLinksChange_AuthorLinks": {
             "description": "The categories and tags, or the authors, of an entry changed.",
             "properties": {
               "after": {
-                "$ref": "#/$defs/EntryLinks",
-                "description": "The links after."
+                "description": "The authors of an entry.",
+                "properties": {
+                  "author_ids": {
+                    "description": "The authors, in order.",
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "org_id": {
+                    "description": "The organization unit that owns the entry; `null`: the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "author_ids"
+                ],
+                "type": "object"
               },
               "before": {
-                "$ref": "#/$defs/EntryLinks",
-                "description": "The links before."
+                "description": "The authors of an entry.",
+                "properties": {
+                  "author_ids": {
+                    "description": "The authors, in order.",
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "org_id": {
+                    "description": "The organization unit that owns the entry; `null`: the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "author_ids"
+                ],
+                "type": "object"
+              },
+              "published": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/PublishedChange",
+                    "description": "Present when the entry is published: what a website must refresh."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "before",
+              "after"
+            ],
+            "type": "object"
+          },
+          "EntryLinksChange_TermLinks": {
+            "description": "The categories and tags, or the authors, of an entry changed.",
+            "properties": {
+              "after": {
+                "description": "The categories and tags of an entry.",
+                "properties": {
+                  "org_id": {
+                    "description": "The organization unit that owns the entry; `null`: the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "term_ids": {
+                    "description": "The categories and tags, in order.",
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "term_ids"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "The categories and tags of an entry.",
+                "properties": {
+                  "org_id": {
+                    "description": "The organization unit that owns the entry; `null`: the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "term_ids": {
+                    "description": "The categories and tags, in order.",
+                    "items": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "term_ids"
+                ],
+                "type": "object"
               },
               "published": {
                 "oneOf": [
@@ -11198,8 +11276,12 @@
             "description": "The draft changed."
           },
           {
-            "$ref": "#/$defs/EntryLinksChange",
-            "description": "Its categories and tags, or its authors, changed."
+            "$ref": "#/$defs/EntryLinksChange_TermLinks",
+            "description": "Its categories and tags changed."
+          },
+          {
+            "$ref": "#/$defs/EntryLinksChange_AuthorLinks",
+            "description": "Its authors changed."
           }
         ],
         "title": "EntryUpdated"

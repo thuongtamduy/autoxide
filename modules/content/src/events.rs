@@ -485,7 +485,7 @@ pub(crate) struct BannersReordered {
 #[serde(untagged)]
 pub(crate) enum BannerChanged {
     /// A banner was created, changed or deleted.
-    Banner(Change<BannerSnapshot>),
+    Banner(Box<Change<BannerSnapshot>>),
     /// A banner was archived because the promotion it links to ended.
     Archived(BannerArchived),
     /// The banners of a placement were reordered.

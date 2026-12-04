@@ -441,8 +441,10 @@ impl ContentService {
         after: Option<&Banner>,
     ) -> Result<(), Error> {
         let id = after.or(before).map(|row| row.id).unwrap_or_default();
-        let event =
-            events::BannerChanged::Banner(Change::new(before.map(snapshot), after.map(snapshot)));
+        let event = events::BannerChanged::Banner(Box::new(Change::new(
+            before.map(snapshot),
+            after.map(snapshot),
+        )));
         self.outbox
             .record(
                 connection,
