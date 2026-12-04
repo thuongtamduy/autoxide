@@ -671,6 +671,20 @@ impl TenantExports {
             .exec()
             .await?;
         write.commit().await?;
+        // Lượt vừa đặt `failed` có thể còn file dở của lần chạy đã chết: đọc lại SAU lệnh cập nhật và chỉ xoá lượt thật sự
+        // `failed` (một lượt xong `ready` giữa chừng không bị xoá file). Lỗi xoá chỉ ghi log.
+        let stale = sweep
+            .read_latest()
+            .find::<ExportRow>()
+            .filter(ExportRow::STATUS.eq("failed".to_owned()))
+            .filter(ExportRow::UPDATED_AT.eq(at))
+            .filter(ExportRow::CREATED_AT.lt(at - STALE_AFTER))
+            .limit(200)
+            .all()
+            .await?;
+        for row in &stale {
+            self.discard_file(TenantId::from_uuid(row.tenant_id.as_uuid()), row.id).await;
+        }
         // Lượt đã huỷ: xoá file có thể còn sót (worker dừng giữa chừng, xoá lỗi), một lần.
         let cancelled = sweep
             .read()

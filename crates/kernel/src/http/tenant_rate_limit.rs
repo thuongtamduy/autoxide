@@ -14,7 +14,9 @@
 //!   inbound webhooks and public routes are never refused for a tenant at its limit. Platform staff
 //!   operating in a tenant and support access are not counted either, so support can help a tenant that is
 //!   at its limit.
-//! - A write batch (`/kernel/sync/batch`) counts once, not once per command.
+//! - A write batch (`/kernel/sync/batch`) counts the batch request and each of its writes, like a GraphQL request
+//!   and each of its fields: a write runs through the module's routes, this layer included, with the credential
+//!   authenticated again (it does not carry the batch request's result or mark).
 //! - Over the limit: 429 `tenant_rate_limited` with `Retry-After` and the `RateLimit-Policy` / `RateLimit` headers
 //!   of policy `tenant`.
 

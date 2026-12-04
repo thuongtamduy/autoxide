@@ -63,10 +63,28 @@ impl Automations {
         rule: &crate::entity::rule::Model,
     ) -> Result<Option<autoxide_kernel::access::Principal>, Error> {
         let Some(authenticator) = &self.authenticator else { return Ok(None) };
+        if self.credential_revoked_for(tenant, rule).await? {
+            return Ok(None);
+        }
         let Some(owner) = authenticator.principal_of(tenant, rule.run_as).await? else {
             return Ok(None);
         };
         bounded(tenant, owner, rule, &self.permissions).await.map(Some)
+    }
+
+    /// API key / grant OAuth đã lưu, sửa hay bật luật (`run_as_api_key`) đã bị thu hồi (hết hạn thì không tính).
+    /// Kiểm mỗi lần dựng quyền của luật, không chỉ trông vào event thu hồi (có thể chưa tới, hay vào dead letter).
+    pub(crate) async fn credential_revoked_for(
+        &self,
+        tenant: &autoxide_kernel::tenancy::TenantContext,
+        rule: &crate::entity::rule::Model,
+    ) -> Result<bool, Error> {
+        match (&self.authenticator, rule.run_as_api_key) {
+            (Some(authenticator), Some(credential)) => {
+                Ok(!authenticator.credential_active(tenant, credential).await?)
+            }
+            _ => Ok(false),
+        }
     }
 }
 

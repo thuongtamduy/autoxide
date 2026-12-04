@@ -12,15 +12,16 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use serde_json::{Value, json};
+
 use uuid::Uuid;
 
 use crate::entity::{exception, resource, schedule, service, service_resource};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::SERVICES_MANAGE;
 use crate::service::{
     BookingsService, at, check_minutes, check_text, default_org, finish, hidden, now,
 };
+use autoxide_kernel::event::Change;
 
 pub(crate) const PERFORMER: &str = "performer";
 pub(crate) const REQUIRED: &str = "required";
@@ -181,19 +182,33 @@ fn exception_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-fn service_snapshot(view: &ServiceView) -> Value {
+fn service_snapshot(view: &ServiceView) -> events::ServiceSnapshot {
     let row = &view.row;
-    json!({
-        "org_id": row.org_id, "name": row.name, "duration_minutes": row.duration_minutes,
-        "buffer_before_minutes": row.buffer_before_minutes, "buffer_after_minutes": row.buffer_after_minutes,
-        "price_minor": row.price_minor, "currency": row.currency, "deposit_kind": row.deposit_kind,
-        "deposit_value": row.deposit_value, "capacity": row.capacity, "active": row.active,
-        "performers": view.performers, "required": view.required,
-    })
+    events::ServiceSnapshot {
+        org_id: row.org_id,
+        name: row.name.clone(),
+        duration_minutes: row.duration_minutes,
+        buffer_before_minutes: row.buffer_before_minutes,
+        buffer_after_minutes: row.buffer_after_minutes,
+        price_minor: row.price_minor,
+        currency: row.currency.clone(),
+        deposit_kind: row.deposit_kind.clone(),
+        deposit_value: row.deposit_value,
+        capacity: row.capacity,
+        active: row.active,
+        performers: view.performers.clone(),
+        required: view.required.clone(),
+    }
 }
 
-fn resource_snapshot(row: &resource::Model) -> Value {
-    json!({"org_id": row.org_id, "kind": row.kind, "name": row.name, "user_id": row.user_id, "active": row.active})
+fn resource_snapshot(row: &resource::Model) -> events::ResourceSnapshot {
+    events::ResourceSnapshot {
+        org_id: row.org_id,
+        kind: row.kind.clone(),
+        name: row.name.clone(),
+        user_id: row.user_id,
+        active: row.active,
+    }
 }
 
 /// Kiểm các trường số của dịch vụ, gom vào `problems`.
@@ -438,8 +453,7 @@ impl BookingsService {
         transaction.insert(row.clone()).exec().await?;
         Self::save_links(&transaction, tenant, row.id, &input.performers, &input.required).await?;
         let view = ServiceView { row, performers: input.performers, required: input.required };
-        let event =
-            events::ServiceCreated(Change { before: None, after: Some(service_snapshot(&view)) });
+        let event = events::ServiceCreated(Change::created(service_snapshot(&view)));
         self.outbox
             .record(
                 &transaction,
@@ -546,10 +560,10 @@ impl BookingsService {
             Self::save_links(&transaction, tenant, id, &performers, &required).await?;
         }
         let after = ServiceView { row: saved, performers, required };
-        let event = events::ServiceUpdated(Change {
-            before: Some(service_snapshot(&before)),
-            after: Some(service_snapshot(&after)),
-        });
+        let event = events::ServiceUpdated(Change::updated(
+            service_snapshot(&before),
+            service_snapshot(&after),
+        ));
         self.outbox
             .record(
                 &transaction,
@@ -674,8 +688,7 @@ impl BookingsService {
             updated_at: at_now,
         };
         transaction.insert(row.clone()).exec().await?;
-        let event =
-            events::ResourceCreated(Change { before: None, after: Some(resource_snapshot(&row)) });
+        let event = events::ResourceCreated(Change::created(resource_snapshot(&row)));
         self.outbox
             .record(
                 &transaction,
@@ -734,10 +747,10 @@ impl BookingsService {
             .into_iter()
             .next()
             .ok_or_else(|| resource_not_found(id))?;
-        let event = events::ResourceUpdated(Change {
-            before: Some(resource_snapshot(&before)),
-            after: Some(resource_snapshot(&after)),
-        });
+        let event = events::ResourceUpdated(Change::updated(
+            resource_snapshot(&before),
+            resource_snapshot(&after),
+        ));
         self.outbox
             .record(
                 &transaction,
@@ -890,17 +903,14 @@ impl BookingsService {
         }
         let after = Self::schedule_rows(&transaction, &[resource_id]).await?;
         let org_id = row.org_id;
-        let snapshot = |rows: &[schedule::Model]| {
-            let ranges: Vec<Value> = rows
+        let snapshot = |rows: &[schedule::Model]| events::ScheduleSnapshot {
+            org_id,
+            ranges: rows
                 .iter()
-                .map(|row| json!([row.weekday, row.start_minute, row.end_minute]))
-                .collect();
-            json!({"org_id": org_id, "ranges": ranges})
+                .map(|row| (row.weekday, row.start_minute, row.end_minute))
+                .collect(),
         };
-        let event = events::ScheduleReplaced(Change {
-            before: Some(snapshot(&before)),
-            after: Some(snapshot(&after)),
-        });
+        let event = events::ScheduleReplaced(Change::updated(snapshot(&before), snapshot(&after)));
         self.outbox
             .record(
                 &transaction,
@@ -960,10 +970,8 @@ impl BookingsService {
             created_at: now(),
         };
         transaction.insert(row.clone()).exec().await?;
-        let event = events::ExceptionCreated(Change {
-            before: None,
-            after: Some(exception_snapshot(&row, resource.org_id)),
-        });
+        let event =
+            events::ExceptionCreated(Change::created(exception_snapshot(&row, resource.org_id)));
         self.outbox
             .record(
                 &transaction,
@@ -1006,10 +1014,8 @@ impl BookingsService {
             transaction.rollback().await?;
             return Err(exception_not_found(id));
         }
-        let event = events::ExceptionDeleted(Change {
-            before: Some(exception_snapshot(&row, resource.org_id)),
-            after: None,
-        });
+        let event =
+            events::ExceptionDeleted(Change::deleted(exception_snapshot(&row, resource.org_id)));
         self.outbox
             .record(
                 &transaction,
@@ -1064,6 +1070,13 @@ impl BookingsService {
     }
 }
 
-fn exception_snapshot(row: &exception::Model, org_id: Uuid) -> Value {
-    json!({"id": row.id, "org_id": org_id, "kind": row.kind, "starts_at": row.starts_at, "ends_at": row.ends_at, "reason": row.reason})
+fn exception_snapshot(row: &exception::Model, org_id: Uuid) -> events::ExceptionSnapshot {
+    events::ExceptionSnapshot {
+        id: row.id,
+        org_id,
+        kind: row.kind.clone(),
+        starts_at: row.starts_at,
+        ends_at: row.ends_at,
+        reason: row.reason.clone(),
+    }
 }

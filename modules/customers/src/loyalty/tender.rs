@@ -18,16 +18,17 @@ use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_orders::api::{Tender, TenderLimit, events as orders};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::current_rule;
 use super::ledger::{EXPENSE, LIABILITY, Line, PREPAYMENTS};
 use super::points::{Taken, insufficient};
 use crate::entity::{point_hold, points_balance, points_lot, profile};
-use crate::events::{Change, PointsRedeemed};
+use crate::events::{PointsRedeemed, PointsRedeemedSnapshot};
 use crate::profiles::subject;
 use crate::service::{CustomersService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const HELD: &str = "held";
 pub(crate) const CONFIRMED: &str = "confirmed";
@@ -394,11 +395,13 @@ impl CustomersService {
                 tenant,
                 Actor::system(),
                 Some(subject(row.profile_id)),
-                &PointsRedeemed(Change::after(json!({
-                    "profile_id": row.profile_id, "org_id": org_id, "points": row.points,
-                    "reference": reference,
-                    "amount": Money::from_columns(row.amount_minor, &row.currency)?,
-                }))),
+                &PointsRedeemed(Change::created(PointsRedeemedSnapshot {
+                    profile_id: row.profile_id,
+                    org_id,
+                    points: row.points,
+                    reference: reference.to_owned(),
+                    amount: Money::from_columns(row.amount_minor, &row.currency)?,
+                })),
             )
             .await?;
         transaction.commit().await?;

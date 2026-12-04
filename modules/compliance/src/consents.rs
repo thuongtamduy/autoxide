@@ -51,6 +51,7 @@ pub(crate) fn describe_consent(row: &consent::Model) -> Consent {
         granted_at: row.granted_at,
         withdrawn_at: row.withdrawn_at,
         subject_value: row.subject_value.clone(),
+        user_id: row.user_id,
     }
 }
 
@@ -193,6 +194,7 @@ impl ComplianceService {
                 purpose: saved.purpose.clone(),
                 scope: saved.scope.clone(),
                 channel: saved.channel.clone(),
+                was_granted: row.state == "granted",
             };
             let subject = Some(format!("compliance.consent:{}", saved.id));
             if action == "grant" {

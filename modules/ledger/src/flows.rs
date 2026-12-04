@@ -24,7 +24,6 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, nearest};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{
@@ -771,11 +770,14 @@ impl LedgerService {
                 .await?
                 .pop()
                 .ok_or_else(hold_not_found)?;
-            let event = events::HoldReleased(json!({
-                "hold_id": saved.id, "org_id": saved.org_id, "seller_org_id": saved.seller_org_id,
-                "amount": money(saved.amount_minor, &saved.currency)?,
-                "source_module": saved.source_module, "source_id": saved.source_id,
-            }));
+            let event = events::HoldReleased {
+                hold_id: saved.id,
+                org_id: saved.org_id,
+                seller_org_id: saved.seller_org_id,
+                amount: money(saved.amount_minor, &saved.currency)?,
+                source_module: saved.source_module.clone(),
+                source_id: saved.source_id.clone(),
+            };
             outbox
                 .record(&transaction, tenant, actor, Some(format!("ledger.hold:{id}")), &event)
                 .await?;

@@ -15,15 +15,15 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{flash_item, participation, promotion};
-use crate::events::{self, Change};
+use crate::events;
 use crate::model::{Kind, Status};
 use crate::permissions::{PARTICIPATE, PUBLISH, READ};
 use crate::programs::{not_found, record_version};
 use crate::service::{PromotionsService, bump_revision, now, readable, writable};
+use autoxide_kernel::event::Change;
 
 /// Số sản phẩm tối đa một lần đăng ký.
 const MAX_ITEMS: usize = 500;
@@ -408,15 +408,15 @@ impl PromotionsService {
                 tenant,
                 actor,
                 events::promotion_subject(id),
-                &events::ParticipationReviewed(Change::after(json!({
-                    "promotion_id": id,
+                &events::ParticipationReviewed(Change::created(events::ParticipationSnapshot {
+                    promotion_id: id,
                     // Đơn vị của người bán được duyệt: luật của nhánh người bán thấy kết quả duyệt của mình.
-                    "org_id": row.seller_org_id,
-                    "promotion_org_id": program.org_id,
-                    "participation_id": row.id,
-                    "seller_org_id": row.seller_org_id,
-                    "status": status,
-                }))),
+                    org_id: row.seller_org_id,
+                    promotion_org_id: program.org_id,
+                    participation_id: row.id,
+                    seller_org_id: row.seller_org_id,
+                    status: status.to_owned(),
+                })),
             )
             .await?;
         transaction.commit().await?;

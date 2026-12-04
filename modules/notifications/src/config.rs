@@ -38,6 +38,36 @@ pub(crate) const UNSUBSCRIBE_LINK: autoxide_kernel::tenancy::TenantSetting =
         &["{token}"],
     );
 
+/// Dòng hướng dẫn từ chối ở cuối SMS quảng cáo (NĐ 91/2020/NĐ-CP Điều 16 khoản 1).
+pub(crate) const SMS_OPT_OUT_TEXT: autoxide_kernel::tenancy::TenantSetting =
+    autoxide_kernel::tenancy::TenantSetting::new(
+        "notifications.sms.opt_out_text",
+        "Opt-out instruction put at the end of every advertising SMS of this tenant, such as \
+         `Tu choi: soan TC gui 8099` (the number or keyword that your SMS provider routes back to you). \
+         At most 160 characters. When unset, the SMS ends with a link to the opt-out page \
+         (`notifications.link.unsubscribe`); with neither, advertising SMS are not sent.",
+    )
+    .checked(|raw| sms_opt_out_text(raw).map(|_| ()));
+
+/// Độ dài tối đa dòng hướng dẫn từ chối SMS (ký tự).
+pub(crate) const SMS_OPT_OUT_MAX: usize = 160;
+
+/// Kiểm dòng hướng dẫn từ chối SMS: 1 đến 160 ký tự, một dòng, không ký tự điều khiển.
+pub(crate) fn sms_opt_out_text(raw: &str) -> Result<String, autoxide_kernel::error::FieldError> {
+    let text = raw.trim();
+    if text.is_empty()
+        || text.chars().count() > SMS_OPT_OUT_MAX
+        || text.chars().any(char::is_control)
+    {
+        return Err(autoxide_kernel::error::FieldError::new(
+            "value",
+            "invalid",
+            "must be 1 to 160 characters on one line",
+        ));
+    }
+    Ok(text.to_owned())
+}
+
 pub(crate) const PER_RECIPIENT_PER_HOUR: Setting = Setting::new(
     "AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR",
     "Transactional and advertising notifications one recipient may get per hour (1 to 10000); more \

@@ -8,10 +8,10 @@
 //! leave a topic and report "typing" (ephemeral signals, not stored - [`crate::event::signals`]). Writing
 //! data still goes through REST: one way to do each thing.
 //!
-//! Authentication is like REST at the handshake; after that, every `AUTOXIDE_EVENTS_WS_RECHECK_SECONDS`
-//! seconds it is re-checked - if the token has expired or the account is locked the server closes with code 4401.
-//! Every 30 minutes (the end of the hub's connection lifetime) permissions are re-evaluated as for a new
-//! connection.
+//! Authentication is like REST at the handshake; after that, every `AUTOXIDE_EVENTS_RECHECK_SECONDS`
+//! seconds the credentials and permissions are re-checked, as for SSE: if the token was revoked or has expired or
+//! the account is locked the server closes with code 4401; when no named event may be received any more, with
+//! 4403; when permissions changed otherwise, the stream continues with the new filter.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
-use axum::extract::{FromRequestParts, Query, State};
+use axum::extract::{Query, State};
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -157,7 +157,7 @@ async fn events_ws(
     };
     // Giữ chỗ trước khi đổi giao thức: vượt giới hạn thì trả 429 như SSE.
     let ticket = state.hub.session(&tenant, principal.user_id())?;
-    let receiver = state.hub.connect(&tenant, filter, last, None);
+    let receiver = state.hub.connect(&tenant, filter.clone(), last, None);
     let session = Session {
         id: Uuid::now_v7(),
         signals: state.signals.subscribe(),
@@ -167,10 +167,12 @@ async fn events_ws(
         parts,
         names,
         receiver: Some(receiver),
+        filter: Some(filter),
         last,
         // Event cuối máy khách báo đã có: luồng mới sau khi đổi đăng ký không gửi lại nó.
         sent: last.map(|id| (id, Instant::now())).into_iter().collect(),
         topics: HashMap::new(),
+        recheck_failures: 0,
         _ticket: ticket,
     };
     Ok(upgrade.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| session.run(socket)))
@@ -236,12 +238,16 @@ struct Session {
     names: BTreeSet<String>,
     /// The frame stream from the hub; `None` when no event is subscribed.
     receiver: Option<mpsc::Receiver<Frame>>,
+    /// The filter of `receiver`: a re-check that computes the same filter keeps the stream.
+    filter: Option<crate::event::stream::StreamFilter>,
     /// The last event sent (or acknowledged by the client): reconnects from here when subscriptions change.
     last: Option<Uuid>,
     signals: broadcast::Receiver<Arc<Signal>>,
     /// Events sent recently -> time sent: a new stream after a subscription change backfills a few seconds
     /// back, without resending events the session already sent.
     sent: HashMap<Uuid, Instant>,
+    /// Rechecks that failed for a passing reason in a row (`event::stream::transient`).
+    recheck_failures: u32,
     /// Topics joined -> time of the most recent "typing" report.
     topics: HashMap<String, Option<Instant>>,
     _ticket: Ticket,
@@ -271,7 +277,7 @@ impl Session {
         if socket.send(subscribed).await.is_err() {
             return End::Gone;
         }
-        let recheck = self.state.hub.ws_recheck();
+        let recheck = self.state.hub.recheck();
         let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + recheck, recheck);
         loop {
             tokio::select! {
@@ -322,8 +328,8 @@ impl Session {
                     }
                 }
                 _ = tick.tick() => {
-                    if let Err(error) = self.authenticate().await {
-                        return End::Close(CLOSE_UNAUTHENTICATED, error.code().to_owned());
+                    if let Err(end) = self.recheck().await {
+                        return end;
                     }
                 }
             }
@@ -341,11 +347,48 @@ impl Session {
 
     /// Re-checks the credentials of the handshake (token still valid, account still usable).
     async fn authenticate(&mut self) -> Result<(), Error> {
-        let mut parts = self.parts.clone();
-        parts.extensions.remove::<crate::tenancy::request::Authenticated>();
-        parts.extensions.remove::<crate::tenancy::request::AuthenticationFailed>();
-        self.principal = Principal::from_request_parts(&mut parts, &()).await?;
+        self.principal = crate::tenancy::request::authenticate_again(&self.parts).await?;
         Ok(())
+    }
+
+    /// Re-checks credentials AND permissions (roles, membership conditions): broken credentials close with 4401,
+    /// nothing left to receive with 4403; a changed filter replaces the hub stream (resuming after the last event
+    /// sent), an unchanged one keeps it.
+    async fn recheck(&mut self) -> Result<(), End> {
+        match self.authenticate().await {
+            Ok(()) => self.recheck_failures = 0,
+            // Lỗi máy chủ tạm (database trục trặc): giữ quyền đang có, xét lại ở nhịp sau — không đóng 4401 oan; có
+            // trần số lần liền. 429 không phải lỗi tạm (người gọi tự gây được để giữ quyền đã bị gỡ).
+            Err(error)
+                if crate::event::stream::transient(&error)
+                    && self.recheck_failures < crate::event::stream::MAX_TRANSIENT_FAILURES =>
+            {
+                self.recheck_failures += 1;
+                tracing::warn!(
+                    code = error.code(),
+                    "event socket recheck failed; retried next time"
+                );
+                return Ok(());
+            }
+            Err(error) => return Err(End::Close(CLOSE_UNAUTHENTICATED, error.code().to_owned())),
+        }
+        if self.names.is_empty() || self.receiver.is_none() {
+            return Ok(());
+        }
+        match self.state.hub.filter(&self.tenant, &self.principal, &join(&self.names)) {
+            Ok(filter) if Some(&filter) == self.filter.as_ref() => Ok(()),
+            Ok(filter) => {
+                self.attach(filter);
+                Ok(())
+            }
+            Err(error) => Err(End::Close(CLOSE_FORBIDDEN, error.code().to_owned())),
+        }
+    }
+
+    /// A new hub stream with `filter`, resuming after the last event sent.
+    fn attach(&mut self, filter: crate::event::stream::StreamFilter) {
+        self.receiver = Some(self.state.hub.connect(&self.tenant, filter.clone(), self.last, None));
+        self.filter = Some(filter);
     }
 
     /// Reconnects the hub stream after it closed, re-evaluating permissions.
@@ -357,9 +400,10 @@ impl Session {
         if let Err(error) = self.authenticate().await {
             return Err(End::Close(CLOSE_UNAUTHENTICATED, error.code().to_owned()));
         }
+        self.recheck_failures = 0;
         match self.state.hub.filter(&self.tenant, &self.principal, &join(&self.names)) {
             Ok(filter) => {
-                self.receiver = Some(self.state.hub.connect(&self.tenant, filter, self.last, None));
+                self.attach(filter);
                 Ok(())
             }
             Err(error) => Err(End::Close(CLOSE_FORBIDDEN, error.code().to_owned())),
@@ -430,12 +474,12 @@ impl Session {
         if wanted.is_empty() {
             self.names = wanted;
             self.receiver = None;
+            self.filter = None;
         } else {
             match self.state.hub.filter(&self.tenant, &self.principal, &join(&wanted)) {
                 Ok(filter) => {
                     self.names = wanted;
-                    self.receiver =
-                        Some(self.state.hub.connect(&self.tenant, filter, self.last, None));
+                    self.attach(filter);
                 }
                 Err(problem) => return vec![error(&problem)],
             }

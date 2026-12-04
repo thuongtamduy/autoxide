@@ -132,10 +132,8 @@ pub(crate) struct Caller {
 }
 
 impl Caller {
-    // Từ phần đầu của request GraphQL. Extension chép theo DANH SÁCH TRẮNG: chỉ thứ các lớp ngoài gắn mà handler REST
-    // cần (sổ database, bộ xác thực, địa chỉ client, host, quyết định origin, resource OAuth, ô sandbox). Kết quả xác
-    // thực đã lưu, khách đã giải, đường dẫn đã khớp… không đi theo: mỗi field xác thực và giải khách lại như một
-    // request REST (giới hạn theo API key đếm từng field).
+    // Từ phần đầu của request GraphQL. Extension chép theo DANH SÁCH TRẮNG (`http::kept_extensions`, chung với lô ghi
+    // đồng bộ): mỗi field xác thực và giải khách lại như một request REST (giới hạn theo API key đếm từng field).
     pub(crate) fn new(
         router: Router,
         headers: &HeaderMap,
@@ -154,15 +152,7 @@ impl Caller {
             }
         }
         own.insert(header::ACCEPT, HeaderValue::from_static("application/json"));
-        let mut kept = Extensions::new();
-        copy::<crate::tenancy::DatabaseRegistry>(extensions, &mut kept);
-        copy::<Arc<dyn crate::access::Authenticator>>(extensions, &mut kept);
-        copy::<crate::http::ClientIp>(extensions, &mut kept);
-        copy::<crate::http::ForwardedHost>(extensions, &mut kept);
-        copy::<crate::http::OriginGrant>(extensions, &mut kept);
-        copy::<crate::http::OAuthResources>(extensions, &mut kept);
-        copy::<crate::tenancy::sandbox::headers::SandboxSlot>(extensions, &mut kept);
-        copy::<axum::extract::ConnectInfo<std::net::SocketAddr>>(extensions, &mut kept);
+        let kept = crate::http::kept_extensions(extensions);
         Caller {
             router,
             headers: own,
@@ -190,12 +180,6 @@ impl Caller {
             )));
         }
         Ok(())
-    }
-}
-
-fn copy<T: Clone + Send + Sync + 'static>(from: &Extensions, to: &mut Extensions) {
-    if let Some(value) = from.get::<T>() {
-        to.insert(value.clone());
     }
 }
 

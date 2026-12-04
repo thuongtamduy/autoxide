@@ -13,13 +13,13 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{level, movement};
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::now;
+use autoxide_kernel::event::Change;
 
 /// Loại dòng của sổ biến động.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -344,22 +344,25 @@ pub(crate) async fn publish(
             .ok_or_else(|| Error::internal("stock level vanished in its own transaction"))?;
         let before_available = row.available - delta.available;
         let before_on_hand = row.on_hand - delta.on_hand;
-        let after = json!({
-            "level_id": row.id,
-            "org_id": row.org_id,
-            "variant_id": row.variant_id,
-            "on_hand": row.on_hand,
-            "available": row.available,
-            "reserved": row.on_hand - row.available,
-        });
+        let after = events::LevelSnapshot {
+            level_id: row.id,
+            org_id: row.org_id,
+            variant_id: row.variant_id,
+            on_hand: row.on_hand,
+            available: row.available,
+            reserved: row.on_hand - row.available,
+        };
         let subject = events::level_subject(row.id);
         if delta.on_hand > 0 {
             crate::preorders::schedule(transaction, tenant, row.id).await?;
         }
         if delta.on_hand != 0 || delta.available != 0 {
-            let change = Change {
-                before: Some(json!({"on_hand": before_on_hand, "available": before_available})),
-                after: Some(after.clone()),
+            let change = events::LevelChange {
+                before: events::LevelBefore {
+                    on_hand: before_on_hand,
+                    available: before_available,
+                },
+                after: after.clone(),
             };
             outbox
                 .record(transaction, tenant, *actor, subject.clone(), &events::LevelChanged(change))
@@ -369,15 +372,22 @@ pub(crate) async fn publish(
             && before_available > point
             && row.available <= point
         {
-            let mut after = after.clone();
-            after["reorder_point"] = json!(point);
+            let after = events::LowStockSnapshot {
+                level_id: after.level_id,
+                org_id: after.org_id,
+                variant_id: after.variant_id,
+                on_hand: after.on_hand,
+                available: after.available,
+                reserved: after.reserved,
+                reorder_point: point,
+            };
             outbox
                 .record(
                     transaction,
                     tenant,
                     *actor,
                     subject.clone(),
-                    &events::LowStock(Change::after(after)),
+                    &events::LowStock(Change::created(after)),
                 )
                 .await?;
         }
@@ -388,29 +398,29 @@ pub(crate) async fn publish(
                     tenant,
                     *actor,
                     subject.clone(),
-                    &events::OutOfStock(Change::after(after)),
+                    &events::OutOfStock(Change::created(after)),
                 )
                 .await?;
         }
     }
     for row in &touched.movements {
-        let after = json!({
-            "id": row.id,
-            "level_id": row.level_id,
-            "org_id": row.org_id,
-            "variant_id": row.variant_id,
-            "kind": row.kind,
-            "quantity": row.quantity,
-            "source_type": row.source_type,
-            "source_id": row.source_id,
-        });
+        let after = events::MovementSnapshot {
+            id: row.id,
+            level_id: row.level_id,
+            org_id: row.org_id,
+            variant_id: row.variant_id,
+            kind: row.kind.clone(),
+            quantity: row.quantity,
+            source_type: row.source_type.clone(),
+            source_id: row.source_id,
+        };
         outbox
             .record(
                 transaction,
                 tenant,
                 *actor,
                 events::level_subject(row.level_id),
-                &events::MovementRecorded(Change::after(after)),
+                &events::MovementRecorded(Change::created(after)),
             )
             .await?;
     }
@@ -421,18 +431,18 @@ pub(crate) async fn publish(
             .one()
             .await?
             .ok_or_else(|| Error::internal("stock level vanished in its own transaction"))?;
-        let after = json!({
-            "org_id": row.org_id,
-            "variant_id": row.variant_id,
-            "unit_cost": cost,
-        });
+        let after = events::CostSnapshot {
+            org_id: row.org_id,
+            variant_id: row.variant_id,
+            unit_cost: *cost,
+        };
         outbox
             .record(
                 transaction,
                 tenant,
                 *actor,
                 events::level_subject(*id),
-                &events::CostChanged(Change::after(after)),
+                &events::CostChanged(Change::created(after)),
             )
             .await?;
     }

@@ -329,6 +329,8 @@ pub struct Consent {
     pub withdrawn_at: Option<Timestamp>,
     /// The email or phone number (`null` for a user, or after erasure).
     pub subject_value: Option<String>,
+    /// The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).
+    pub user_id: Option<Uuid>,
 }
 
 /// Consent ledger by purpose.

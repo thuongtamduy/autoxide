@@ -12,12 +12,11 @@ use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::voice::VoiceProvider;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::hours::{Range, default_hours, valid};
 use crate::entity::voice_line;
-use crate::events::{self, Change};
+use crate::events::{self, Changed};
 use crate::permissions::VOICE_MANAGE;
 use crate::service::{ConversationsService, finish, now, org_exists};
 
@@ -162,8 +161,13 @@ impl ConversationsService {
                     line
                 }
             };
-        let snapshot = |line: &Line| json!({"org_id": line.org_id, "provider": line.provider, "recording_enabled": line.recording_enabled, "active": line.active});
-        let event = events::VoiceLineChanged(Change {
+        let snapshot = |line: &Line| events::VoiceLineSnapshot {
+            org_id: line.org_id,
+            provider: line.provider.clone(),
+            recording_enabled: line.recording_enabled,
+            active: line.active,
+        };
+        let event = events::VoiceLineChanged(Changed {
             before: existing.as_ref().map(snapshot),
             after: Some(snapshot(&after)),
             audience: Vec::new(),

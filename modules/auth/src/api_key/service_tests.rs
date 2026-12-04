@@ -254,6 +254,9 @@ async fn thu_hoi_va_het_han() {
         let revoked = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
         let expiring = keys.create(&tenant, &ada, new_key(&["auth.users.read"])).await.unwrap();
 
+        // `credential_active` (bộ xác thực): còn dòng key là chưa thu hồi.
+        assert!(crate::api_key::exists(&tenant, revoked.key.id).await.unwrap());
+        assert!(!crate::api_key::exists(&tenant, Uuid::now_v7()).await.unwrap());
         // Người khác không thu hồi được key của Ada.
         let other = keys
             .revoke(&tenant, &Principal::new(Uuid::now_v7(), []), revoked.key.id)
@@ -271,6 +274,7 @@ async fn thu_hoi_va_het_han() {
             .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Unauthenticated);
         assert_eq!(error.code(), "auth.invalid_api_key");
+        assert!(!crate::api_key::exists(&tenant, revoked.key.id).await.unwrap(), "revoked");
 
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
@@ -290,6 +294,8 @@ async fn thu_hoi_va_het_han() {
             .await
             .unwrap_err();
         assert_eq!(error.code(), "auth.api_key_expired");
+        // Hết hạn không phải thu hồi: thứ key đã dựng (luật, webhook nhánh) giữ quyền lúc đó.
+        assert!(crate::api_key::exists(&tenant, expiring.key.id).await.unwrap());
         assert_eq!(
             keys.authenticate(
                 &tenant,

@@ -210,7 +210,20 @@ Chạy từ thư mục workspace. Lần build đầu biên dịch cả core vào
 - Giữ `target/` giữa các lần chạy: đừng chạy `cargo clean`, và trong CI hãy cache nó — `.github/workflows/ci.yml` được sinh sẵn đã làm việc này bằng `Swatinem/rust-cache`, nên chỉ lần CI đầu tiên chậm.
 - Bắt đầu build lần đầu trước khi đọc tiếp (`cargo build`, hoặc `cargo test --no-run`); các lệnh bên dưới sẽ chạy ngay.
 
-Các cách rút ngắn khác (build release, cache trình biên dịch dùng chung như `sccache`) chưa được đo cho hướng dẫn này.
+Số đo trên máy rảnh (4 lõi Intel Xeon 2,1 GHz, 15 GB RAM, Rust 1.100.0, `examples/external-module` với `Cargo.lock` của bản phát hành chép vào, tháng 12/2026), khi build server của workspace module:
+
+| Cách build | Thời gian |
+| --- | --- |
+| Debug, lần đầu (`target/` trống, 3,3 GB) | 23 phút (1380 giây) |
+| Debug, lại sau khi sửa module của bạn | 7 giây |
+| Debug, lần đầu với `sccache` (cache trống, 717 MB) | 24 phút 11 giây (1451 giây), chậm hơn khoảng 5% so với không dùng |
+| Debug, sau `rm -rf target` khi `sccache` đã đầy | 1 phút 18 giây (78 giây) |
+| Release, lần đầu (`cargo build --release`, 3,5 GB) | 32 phút 11 giây (1931 giây) |
+| Release, lại sau khi sửa module của bạn | 21 giây |
+
+- Build release **không** giúp tiết kiệm thời gian: lần đầu lâu hơn build debug khoảng 40%. Dùng nó cho binary để triển khai, không dùng khi đang viết module.
+- `sccache` không làm lần build đầu trên một máy nhanh hơn, còn chậm hơn một chút. Nó có lợi khi `target/` bị bỏ đi mà cùng các thư viện phải build lại: sau `cargo clean`, ở một bản checkout thứ hai của workspace, hoặc ở runner CI giữ thư mục cache. Dùng bằng `RUSTC_WRAPPER=sccache` (cài một lần `cargo install sccache --locked`, `SCCACHE_DIR` để chọn thư mục cache); trong CI không có thư mục cache bền thì giữ `Swatinem/rust-cache`.
+- Module của bạn nhỏ: khi core đã build xong, sửa nó chỉ build lại trong vài giây.
 
 ```bash
 cargo run -p acme-server -- config                # every setting, yours included; checks them

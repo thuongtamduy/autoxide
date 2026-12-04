@@ -19,17 +19,17 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_orders::api::{BuyerGroups, BuyerProfile};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{CustomerSummary, Customers};
 use crate::entity::{group, group_member, profile};
 use crate::errors;
-use crate::events::{Change, GroupMembershipChanged};
+use crate::events::{GroupMembershipChanged, GroupMembershipSnapshot};
 use crate::permissions::SEGMENTS_MANAGE;
 use crate::profiles::subject;
 use crate::segments::{MANUAL, RULE, group_condition};
 use crate::service::{CustomersService, mask_email, mask_phone, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const EVALUATE_GROUP: &str = "customers.evaluate_group";
 pub(crate) const EVALUATE_GROUPS: &str = "customers.evaluate_groups";
@@ -174,9 +174,12 @@ impl CustomersService {
                 tenant,
                 actor,
                 Some(subject(profile_id)),
-                &GroupMembershipChanged(Change::after(json!({
-                    "profile_id": profile_id, "org_id": org_id, "joined": joined, "left": left,
-                }))),
+                &GroupMembershipChanged(Change::created(GroupMembershipSnapshot {
+                    profile_id,
+                    org_id,
+                    joined: joined.to_vec(),
+                    left: left.to_vec(),
+                })),
             )
             .await
     }

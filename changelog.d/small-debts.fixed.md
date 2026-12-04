@@ -1,0 +1,2 @@
+- Jobs of a tenant stuck in `moving` come back to the queue with a growing wait (30 seconds up to 15 minutes) and one warning instead of every 30 seconds forever.
+- A tenant export that is marked `failed` (its job ran out of retries, or the daily cleanup found it stuck) now deletes the partial file it may have left in storage.

@@ -635,6 +635,7 @@ async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
         let stale_at = Timestamp::now() - jiff::SignedDuration::from_mins(16);
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
+            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
             .principal("fresh", manage(1, Some(Timestamp::now())))
             .principal("stale", manage(2, Some(stale_at)))
             .user("key", 3, &["kernel.settings.manage"])

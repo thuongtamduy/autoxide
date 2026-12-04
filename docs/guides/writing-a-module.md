@@ -210,7 +210,20 @@ From the workspace directory. The first build compiles the whole core into your 
 - Keep `target/` between runs: do not run `cargo clean`, and in CI cache it — the generated `.github/workflows/ci.yml` already does this with `Swatinem/rust-cache`, so only the first CI run is slow.
 - Start the first build before you read on (`cargo build`, or `cargo test --no-run`); the commands below then start at once.
 
-Other ways to shorten it (a release build, a shared compiler cache such as `sccache`) have not been timed for this guide.
+Measured on an idle machine (4 cores of an Intel Xeon at 2.1 GHz, 15 GB RAM, Rust 1.100.0, `examples/external-module` with the `Cargo.lock` of the release copied in, December 2026), building the server of a module workspace:
+
+| Build | Time |
+| --- | --- |
+| Debug, first build (empty `target/`, 3.3 GB) | 23 min (1380 s) |
+| Debug, again after changing your own module | 7 s |
+| Debug, first build with `sccache` (empty cache, 717 MB) | 24 min 11 s (1451 s), about 5% slower than without |
+| Debug, after `rm -rf target` with `sccache` already filled | 1 min 18 s (78 s) |
+| Release, first build (`cargo build --release`, 3.5 GB) | 32 min 11 s (1931 s) |
+| Release, again after changing your own module | 21 s |
+
+- A release build is **not** a way to save time: its first build is about 40% longer than a debug build. Use it for the binary you deploy, not for working on a module.
+- `sccache` does not speed up the first build on a machine, it is slightly slower. It pays off when `target/` is thrown away and the same dependencies are built again: after `cargo clean`, in a second checkout of your workspace, or in CI runners that keep the cache folder. Use it with `RUSTC_WRAPPER=sccache` (`cargo install sccache --locked` once, `SCCACHE_DIR` to choose the cache folder); keep `Swatinem/rust-cache` in CI if you do not set up a persistent cache folder.
+- Your own module is small: with the core already built, a change to it rebuilds in seconds.
 
 ```bash
 cargo run -p acme-server -- config                # every setting, yours included; checks them

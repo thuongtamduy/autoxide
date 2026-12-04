@@ -140,3 +140,176 @@ mod song_song {
         .unwrap();
     }
 }
+
+mod goi {
+    //! Gói của khách (plan): nguồn của module mà gói tắt không bị hỏi, và gói chỉ đọc MỘT lần cho cả request dù nhiều
+    //! nguồn (mỗi module chỉ thêm tên vào danh sách chờ, không đọc lại).
+
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use autoxide_kernel::access::{OrgTarget, Permission, Principal};
+    use autoxide_kernel::entitlement::{Entitlements, Limit, PlanNeed, TenantEntitlements};
+    use autoxide_kernel::error::Error;
+    use autoxide_kernel::module::{Manifest, Module, StartContext};
+    use autoxide_kernel::tenancy::{TenantContext, TenantId};
+    use autoxide_kernel::unstable::find::{FinderSource, Found};
+    use autoxide_testkit::{TestApp, TestDatabase};
+
+    const SHOP_READ: Permission = Permission::new("shop.read", "Read the shop.");
+    const GADGET_READ: Permission = Permission::new("gadget.read", "Read gadgets.");
+
+    /// Gói chỉ bật module `shop`; đếm số lần đọc gói.
+    struct ShopOnly(Arc<AtomicUsize>);
+
+    #[async_trait::async_trait]
+    impl Entitlements for ShopOnly {
+        async fn snapshot(&self, _: TenantId) -> Result<Arc<TenantEntitlements>, Error> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(Arc::new(TenantEntitlements::default().enable_module("shop")))
+        }
+
+        async fn plans_offering(&self, _: &PlanNeed) -> Result<Vec<String>, Error> {
+            Ok(Vec::new())
+        }
+
+        async fn reserve(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+
+        async fn confirm(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+
+        async fn release(&self, _: TenantId, _: &Limit, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+
+        async fn record_usage(&self, _: TenantId, _: &Limit, _: i64, _: &str) -> Result<(), Error> {
+            Ok(())
+        }
+    }
+
+    struct Source {
+        kind: &'static str,
+        permission: Permission,
+        asked: Arc<AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl FinderSource for Source {
+        fn kind(&self) -> &'static str {
+            self.kind
+        }
+
+        fn permission(&self) -> Permission {
+            self.permission
+        }
+
+        async fn find(
+            &self,
+            _: &TenantContext,
+            _: &Principal,
+            _: OrgTarget,
+            query: &str,
+            _: u16,
+        ) -> Result<Vec<Found>, Error> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            Ok(vec![Found::new(self.kind, format!("{query} in {}", self.kind), "x.things")])
+        }
+    }
+
+    struct Pack {
+        name: &'static str,
+        permission: Permission,
+        kinds: [&'static str; 2],
+        asked: Arc<AtomicUsize>,
+    }
+
+    impl Module for Pack {
+        fn manifest(&self) -> Manifest {
+            Manifest::new(self.name, "").permissions([self.permission])
+        }
+
+        fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+            for kind in self.kinds {
+                context.contribute::<dyn FinderSource>(Arc::new(Source {
+                    kind,
+                    permission: self.permission,
+                    asked: self.asked.clone(),
+                }))?;
+            }
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn nguon_cua_module_bi_goi_tat_khong_duoc_hoi_va_goi_doc_mot_lan() {
+        TestDatabase::run(async |test| {
+            let (shop_asked, gadget_asked, plan_reads) = (
+                Arc::new(AtomicUsize::new(0)),
+                Arc::new(AtomicUsize::new(0)),
+                Arc::new(AtomicUsize::new(0)),
+            );
+            let plan: Arc<dyn Entitlements> = Arc::new(ShopOnly(plan_reads.clone()));
+            let app = TestApp::builder(test)
+                .tenant("acme")
+                .user_in("acme", "clerk", 1, &["shop.read", "gadget.read"])
+                .provide::<dyn Entitlements>(plan)
+                .module(Pack {
+                    name: "shop",
+                    permission: SHOP_READ,
+                    kinds: ["shop.a", "shop.b"],
+                    asked: shop_asked.clone(),
+                })
+                .module(Pack {
+                    name: "gadget",
+                    permission: GADGET_READ,
+                    kinds: ["gadget.a", "gadget.b"],
+                    asked: gadget_asked.clone(),
+                })
+                .build()
+                .await
+                .unwrap();
+            // Một request chỉ hỏi hai nguồn (`is:a`: mỗi module một nguồn) làm mốc: các lớp khác của request cũng đọc gói.
+            plan_reads.store(0, Ordering::SeqCst);
+            app.get("/api/v1/kernel/find?q=lamp%20is:a")
+                .token("clerk")
+                .header("autoxide-tenant", "acme")
+                .send()
+                .await
+                .unwrap();
+            let baseline = plan_reads.swap(0, Ordering::SeqCst);
+            shop_asked.store(0, Ordering::SeqCst);
+            let body = app
+                .get("/api/v1/kernel/find?q=lamp")
+                .token("clerk")
+                .header("autoxide-tenant", "acme")
+                .send()
+                .await
+                .unwrap()
+                .json();
+            let kinds: Vec<&str> = body["data"]["groups"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|group| group["kind"].as_str())
+                .filter(|kind| kind.starts_with("shop.") || kind.starts_with("gadget."))
+                .collect();
+            // Gói tắt `gadget`: hai nguồn của nó không được hỏi; `shop` thì có.
+            assert_eq!(kinds, ["shop.a", "shop.b"], "{body}");
+            assert_eq!(
+                (shop_asked.load(Ordering::SeqCst), gadget_asked.load(Ordering::SeqCst)),
+                (2, 0)
+            );
+            // Bốn nguồn thay vì hai: số lần đọc gói không tăng (đọc một lần cho cả request, không theo nguồn).
+            assert_eq!(
+                plan_reads.load(Ordering::SeqCst),
+                baseline,
+                "the plan is read once per request"
+            );
+        })
+        .await
+        .unwrap();
+    }
+}

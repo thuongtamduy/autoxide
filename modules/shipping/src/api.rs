@@ -630,19 +630,29 @@ impl fmt::Display for ShipmentStatus {
 
 /// The `after` payload of every `shipping.shipment_*` event. Carries no personal data (the recipient's name,
 /// phone number, address).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, autoxide_kernel::http::Schema)]
 #[non_exhaustive]
 pub struct ShipmentEvent {
+    /// The shipment.
     pub shipment_id: Uuid,
+    /// The order the shipment is for.
     pub order_id: Uuid,
+    /// The idempotency key of the request that created the shipment.
     pub request_key: String,
+    /// `outbound` or `return`.
     pub direction: Direction,
+    /// The organization unit the shipment belongs to.
+    #[schema(value_type = Uuid)]
     pub org_id: OrgId,
+    /// The status of the shipment.
     pub status: ShipmentStatus,
+    /// The carrier's tracking number; `null` until the shipment is booked.
     pub tracking_number: Option<String>,
+    /// The carrier's code; `null` until the shipment is booked.
     pub carrier_code: Option<String>,
     /// For `shipping.cod_collected` / `cod_settled`: the COD amount of the shipment.
     pub cod_amount: Option<Money>,
+    /// When the shipment reached this status.
     pub at: Timestamp,
 }
 

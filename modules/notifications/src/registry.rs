@@ -39,6 +39,22 @@ pub(crate) const MENTIONED: NotificationKind = NotificationKind::new(
     ),
 );
 
+/// Tin xác nhận đã nhận yêu cầu từ chối quảng cáo (NĐ 91/2020/NĐ-CP Điều 16 khoản 3–4, Điều 20 khoản 3–4): gửi một
+/// lần, không quảng cáo, nêu lúc nhận yêu cầu và lúc ngừng gửi. Nghĩa vụ pháp luật nên không bị tuỳ chọn hay giới hạn
+/// giờ chặn, và khách không thay mẫu được (mẫu tự soạn có thể chèn quảng cáo).
+pub(crate) const OPT_OUT_CONFIRMED: NotificationKind = NotificationKind::new(
+    Category::Transactional,
+    &[Channel::Email, Channel::Sms],
+    NotificationTemplate::new(
+        "notifications.marketing_opt_out_confirmed",
+        "We stopped the advertising you refused",
+        "We received your request to stop advertising messages on {received_at} and stopped sending them from {stopped_at}. \
+         This message only confirms your request and contains no advertising.",
+        "We received your request to stop advertising on {received_at} and stopped sending it from {stopped_at}. \
+         This message is not advertising.",
+    ),
+);
+
 /// Thông báo bảo mật của nền tảng (không tắt được).
 pub(crate) const PLATFORM_SECURITY_NOTICE: NotificationKind = NotificationKind::new(
     Category::Security,

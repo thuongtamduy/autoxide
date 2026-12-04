@@ -204,7 +204,10 @@ pub(crate) struct BatchResult {
 /// answers), and answers one result per write; a failed write does not stop the others. Give each
 /// write an `idempotency_key` and keep it: sending the batch again does not repeat what was done.
 /// Send the record's `ETag` in `if_match`: a write over someone else's change answers `412` with
-/// the current record. Each write needs the permission of its endpoint.
+/// the current record. Each write needs the permission of its endpoint. Each write counts as one
+/// request against the rate limits (per address, per API key, per tenant), on top of the batch
+/// request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
+/// result and is not run; send it again later with the same key.
 #[utoipa::path(
     post,
     path = "/sync/batch",
@@ -338,8 +341,10 @@ async fn run(
             Err(_) => return Ok(failed(operation.id, &crate::version::changed())),
         }
     }
-    // Phần mở rộng (bộ xác thực, sổ database, địa chỉ client…) do các lớp ngoài gắn vào request lô.
-    *request.extensions_mut() = parts.extensions.clone();
+    // Phần mở rộng theo danh sách trắng như field GraphQL (bộ xác thực, sổ database, địa chỉ client…): không mang kết
+    // quả xác thực hay dấu "đã đếm" của request lô, nên mỗi lệnh xác thực lại và được tính một lượt ở cả ba giới hạn
+    // (theo địa chỉ ở router con, theo API key khi xác thực, theo khách ở route của module).
+    *request.extensions_mut() = super::kept_extensions(&parts.extensions);
     request.extensions_mut().insert(super::CallDeadline(deadline));
     let response = router.clone().oneshot(request).await.map_err(Error::internal)?;
     let status = response.status().as_u16();
@@ -373,13 +378,15 @@ fn failed(id: String, error: &Error) -> BatchResult {
 /// Sub-router for the sync write batch (step 69 P2): the routes of modules that have syncable records under
 /// `/api/v1/<module>`, wrapped in the layers a single command needs like a real REST request - idempotency,
 /// language, error normalization, panic catching, the command's deadline (inside idempotency: a command cut
-/// midway is stored as "outcome unknown"), body limit. The authenticator and database registry travel with the
-/// batch request's extensions; rate limiting has already been counted for the batch request.
+/// midway is stored as "outcome unknown"), body limit, and the limit per client address. The authenticator and
+/// database registry travel with the batch request's extensions (`kept_extensions`); each command is counted against
+/// the three rate limits like a request of its own, as a GraphQL field is.
 pub(super) fn sync_router(
     routes: Vec<(&'static str, OpenApiRouter)>,
     body_limits: Arc<super::body_limit::BodyLimits>,
     translations: Arc<crate::i18n::Translations>,
     idempotency: Option<Arc<super::idempotency::Settings>>,
+    limiter: Option<Arc<super::rate_limit::RateLimiter>>,
 ) -> Router {
     let mut router = Router::new();
     for (name, routes) in routes {
@@ -398,6 +405,9 @@ pub(super) fn sync_router(
         }))
         .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
             super::idempotency::idempotency(idempotency.clone(), request, next)
+        }))
+        .layer(axum::middleware::from_fn(move |request: Request, next: Next| {
+            super::rate_limit::limit(limiter.clone(), request, next)
         }))
 }
 

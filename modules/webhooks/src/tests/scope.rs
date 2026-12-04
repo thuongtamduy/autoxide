@@ -1,0 +1,420 @@
+//! Endpoint theo nhánh (mô hình mối đe doạ 04/12): người quản lý một nhánh chỉ tạo / thấy endpoint của nhánh mình,
+//! endpoint đó chỉ nhận event của nhánh, và tạm dừng khi chủ mất tài khoản, quyền hay credential. Endpoint của cả
+//! khách giữ hành vi cũ.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+use autoxide_kernel::access::{Authenticator, Grant, Principal, Scope};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Delivered, EventCatalog, EventHandler as _, Outbox};
+use autoxide_kernel::job::JobQueue;
+use autoxide_kernel::pagination::PageRequest;
+use autoxide_kernel::tenancy::{
+    DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantHint, root_of,
+};
+use autoxide_testkit::TestDatabase;
+use serde_json::json;
+use uuid::Uuid;
+
+use super::{DEMO_EVENT, DEMO_READ, PRIVATE_EVENT, Setup, count_rows, deliveries, setup};
+use crate::delivery::Fanout;
+use crate::scope::Owners;
+use crate::service::{EndpointChanges, NewEndpoint};
+
+/// Bộ xác thực giả: quyền hiện tại của từng người (đổi được giữa chừng) và credential đã thu hồi.
+#[derive(Default)]
+struct Directory {
+    people: Mutex<HashMap<Uuid, Principal>>,
+    revoked: Mutex<HashSet<Uuid>>,
+    /// Người mà tra cứu lỗi (giả database trục trặc).
+    failing: Mutex<HashSet<Uuid>>,
+}
+
+impl Directory {
+    fn set(&self, principal: &Principal) {
+        self.people.lock().unwrap().insert(principal.user_id(), principal.clone());
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl Authenticator for Directory {
+    async fn authenticate(&self, _: Option<&str>, _: &TenantHint) -> Result<Principal, Error> {
+        Err(Error::internal("not used in tests"))
+    }
+
+    async fn principal_of(
+        &self,
+        _: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        if self.failing.lock().unwrap().contains(&user_id) {
+            return Err(Error::internal("the directory is down"));
+        }
+        Ok(self.people.lock().unwrap().get(&user_id).cloned())
+    }
+
+    async fn credential_active(&self, _: &TenantContext, credential: Uuid) -> Result<bool, Error> {
+        Ok(!self.revoked.lock().unwrap().contains(&credential))
+    }
+}
+
+struct Tree {
+    root: OrgId,
+    a: OrgId,
+    b: OrgId,
+    a1: OrgId,
+}
+
+const MANAGE: &str = "webhooks.manage";
+
+fn staff(user: u128, org: OrgId, scope: Scope, permissions: &[&str]) -> Principal {
+    Principal::with_grants(
+        Uuid::from_u128(user),
+        permissions.iter().map(|name| ((*name).to_owned(), Grant::new(org, scope))),
+    )
+}
+
+/// `setup` của module, cộng cây gốc → a → a1, gốc → b, và bộ nhận event dùng `directory` để kiểm lại chủ.
+async fn tree_setup(test: &TestDatabase) -> (Setup, Tree, Arc<Directory>) {
+    let mut setup = setup(test, false).await;
+    let write = setup.tenant.db().begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    let org = || OrgId::from_uuid(Uuid::now_v7());
+    let tree = Tree { root, a: org(), b: org(), a1: org() };
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.a1, tree.a, 8).await.unwrap();
+    write.commit().await.unwrap();
+    assert_eq!(root, root_of(DEFAULT_TENANT));
+    let directory = Arc::new(Directory::default());
+    let catalog = EventCatalog::new(vec![
+        (
+            "demo",
+            vec![
+                autoxide_kernel::event::EventInfo::new(DEMO_EVENT, "Something happened."),
+                autoxide_kernel::event::EventInfo::new(
+                    PRIVATE_EVENT,
+                    "Something only readers see.",
+                )
+                .streamable(DEMO_READ),
+            ],
+        ),
+        ("webhooks", crate::events::all()),
+    ])
+    .unwrap();
+    let permissions = autoxide_kernel::access::PermissionCatalog::new(vec![
+        ("demo", vec![DEMO_READ]),
+        ("webhooks", crate::permissions::all()),
+    ])
+    .unwrap();
+    let authenticator: Arc<dyn Authenticator> = directory.clone();
+    setup.fanout = Fanout {
+        jobs: JobQueue::new("webhooks"),
+        owners: Owners::new(Some(authenticator), permissions, &catalog),
+        outbox: Outbox::standalone("webhooks", crate::events::all()),
+    };
+    (setup, tree, directory)
+}
+
+fn new(org: Option<OrgId>, events: &[&str]) -> NewEndpoint {
+    NewEndpoint {
+        org_id: org.map(|org| org.as_uuid()),
+        url: "https://example.com/hook".to_owned(),
+        description: String::new(),
+        events: events.iter().map(|event| (*event).to_owned()).collect(),
+    }
+}
+
+/// Event `name` ở nút `org` (`None`: event không nêu nút).
+fn event_at(setup: &Setup, name: &str, org: Option<OrgId>) -> Delivered {
+    let payload = match org {
+        Some(org) => json!({"after": {"org_id": org.as_uuid()}}),
+        None => json!({"after": {}}),
+    };
+    Delivered::new(setup.tenant.clone(), "demo", name.to_owned(), payload)
+}
+
+/// Số lần gửi đã tạo cho endpoint `id`.
+async fn sent_to(setup: &Setup, id: Uuid) -> usize {
+    deliveries(&setup.database).await.iter().filter(|row| row.endpoint_id == id).count()
+}
+
+#[tokio::test]
+async fn endpoint_nhanh_chi_nhan_event_cua_nhanh() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let north = staff(0x10, tree.a, Scope::Subtree, &[MANAGE, "demo.read"]);
+        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
+        directory.set(&north);
+        directory.set(&boss);
+
+        // Không nêu nút: nút duy nhất người tạo quản lý webhook. Nút khác hay cả khách: ngoài phạm vi.
+        let branch = service
+            .create(&setup.tenant, &north, new(None, &[DEMO_EVENT, PRIVATE_EVENT]))
+            .await
+            .unwrap()
+            .endpoint;
+        assert_eq!(branch.org_id, Some(tree.a.as_uuid()));
+        for org in [tree.b, tree.root] {
+            let error =
+                service.create(&setup.tenant, &north, new(Some(org), &["*"])).await.unwrap_err();
+            assert_eq!(error.code(), "org_out_of_scope", "{org:?}");
+        }
+        // Người quản lý cả khách: endpoint của cả khách (`org_id` NULL), như trước.
+        let whole = service.create(&setup.tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
+        assert_eq!(whole.org_id, None);
+
+        for org in [Some(tree.a1), Some(tree.a), Some(tree.b), None] {
+            setup.fanout.handle(&event_at(&setup, DEMO_EVENT, org)).await.unwrap();
+            setup.fanout.handle(&event_at(&setup, PRIVATE_EVENT, org)).await.unwrap();
+        }
+        // a1, a: cả hai event; b và không nêu nút: không.
+        assert_eq!(sent_to(&setup, branch.id).await, 4);
+        assert_eq!(sent_to(&setup, whole.id).await, 8);
+        let reloaded = service.get(&setup.tenant, &north, branch.id).await.unwrap();
+        assert_eq!(reloaded.disabled_at, None, "event outside the branch never pauses it");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn nhanh_khac_khong_thay_endpoint_va_lan_gui() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let north = staff(0x10, tree.a, Scope::Subtree, &[MANAGE]);
+        let south = staff(0x20, tree.b, Scope::Subtree, &[MANAGE]);
+        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE]);
+        for person in [&north, &south, &boss] {
+            directory.set(person);
+        }
+        let in_a =
+            service.create(&setup.tenant, &north, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        let whole =
+            service.create(&setup.tenant, &boss, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a))).await.unwrap();
+
+        let page = PageRequest::default();
+        let ids = |list: Vec<crate::service::Endpoint>| {
+            list.into_iter().map(|endpoint| endpoint.id).collect::<Vec<_>>()
+        };
+        let listed = service.list(&setup.tenant, &south, None, &page).await.unwrap().data;
+        assert!(listed.is_empty(), "south sees neither north's nor the tenant's endpoint");
+        let listed = service.list(&setup.tenant, &north, None, &page).await.unwrap().data;
+        assert_eq!(ids(listed), [in_a.id]);
+        let mut listed = ids(service.list(&setup.tenant, &boss, None, &page).await.unwrap().data);
+        listed.sort();
+        assert_eq!(listed, [in_a.id, whole.id]);
+
+        // Ngoài phạm vi: 404 như không có, kể cả sửa / xoá / thay secret.
+        let hidden = "webhooks.endpoint_not_found";
+        assert_eq!(service.get(&setup.tenant, &south, in_a.id).await.unwrap_err().code(), hidden);
+        assert_eq!(service.get(&setup.tenant, &north, whole.id).await.unwrap_err().code(), hidden);
+        let off = EndpointChanges { disabled: Some(true), ..Default::default() };
+        let error = service.update(&setup.tenant, &south, in_a.id, off, None).await.unwrap_err();
+        assert_eq!(error.code(), hidden);
+        let error = service.rotate_secret(&setup.tenant, &south, in_a.id).await.unwrap_err();
+        assert_eq!(error.code(), hidden);
+        assert_eq!(
+            service.delete(&setup.tenant, &south, in_a.id).await.unwrap_err().code(),
+            hidden
+        );
+
+        // Lần gửi (thân là event của nhánh): chỉ của endpoint trong phạm vi.
+        let all = async |who: &Principal| {
+            let found = service.all_deliveries(&setup.tenant, who, None, None, &page).await;
+            found.unwrap().data.len()
+        };
+        assert_eq!(all(&south).await, 0);
+        assert_eq!(all(&north).await, 1);
+        assert_eq!(all(&boss).await, 2);
+        let delivery = deliveries(&setup.database).await[0].id;
+        let error = service.redeliver(&setup.tenant, &south, delivery).await.unwrap_err();
+        assert_eq!(error.code(), "webhooks.delivery_not_found");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn chu_mat_quyen_tai_khoan_hay_key_thi_endpoint_tam_dung() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
+        directory.set(&boss);
+        let paused_events = async || {
+            count_rows(
+                &setup.database,
+                "SELECT COUNT(*) FROM webhooks_events WHERE name = 'webhooks.endpoint_paused'",
+            )
+            .await
+        };
+
+        // 1. Mất `webhooks.manage` ở nút của endpoint: tạm dừng `permission_lost`, có event, lần gửi không tạo.
+        let north = staff(0x10, tree.a, Scope::Subtree, &[MANAGE, "demo.read"]);
+        directory.set(&north);
+        let endpoint =
+            service.create(&setup.tenant, &north, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        directory.set(&staff(0x10, tree.a, Scope::Subtree, &["demo.read"]));
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a))).await.unwrap();
+        let paused = service.get(&setup.tenant, &boss, endpoint.id).await.unwrap();
+        assert!(paused.disabled_at.is_some());
+        assert_eq!(paused.paused_reason.as_deref(), Some("permission_lost"));
+        assert_eq!(sent_to(&setup, endpoint.id).await, 0);
+        assert_eq!(paused_events().await, 1);
+        // Event kế tiếp: đã tắt, không tạm dừng lần nữa.
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a))).await.unwrap();
+        assert_eq!(paused_events().await, 1);
+
+        // Người khác có quyền bật lại: thành chủ, lý do xoá, nhận event trở lại.
+        let on = EndpointChanges { disabled: Some(false), ..Default::default() };
+        let back = service.update(&setup.tenant, &boss, endpoint.id, on, None).await.unwrap();
+        assert_eq!((back.disabled_at, back.paused_reason.clone()), (None, None));
+        assert_eq!(back.owner_id, Some(boss.user_id()));
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a1))).await.unwrap();
+        assert_eq!(sent_to(&setup, endpoint.id).await, 1);
+
+        // 2. Mất `stream_permission` của event đăng ký ở mọi nút: tạm dừng `permission_lost`.
+        let reader = staff(0x11, tree.a, Scope::Subtree, &[MANAGE, "demo.read"]);
+        directory.set(&reader);
+        let private = service
+            .create(&setup.tenant, &reader, new(None, &[PRIVATE_EVENT]))
+            .await
+            .unwrap()
+            .endpoint;
+        directory.set(&staff(0x11, tree.a, Scope::Subtree, &[MANAGE]));
+        setup.fanout.handle(&event_at(&setup, PRIVATE_EVENT, Some(tree.a))).await.unwrap();
+        let reason = service.get(&setup.tenant, &boss, private.id).await.unwrap().paused_reason;
+        assert_eq!(reason.as_deref(), Some("permission_lost"));
+
+        // 3. Tài khoản chủ không còn: `owner_unavailable`.
+        let gone = staff(0x12, tree.a, Scope::Subtree, &[MANAGE]);
+        directory.set(&gone);
+        let orphan =
+            service.create(&setup.tenant, &gone, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        directory.people.lock().unwrap().remove(&gone.user_id());
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a))).await.unwrap();
+        let reason = service.get(&setup.tenant, &boss, orphan.id).await.unwrap().paused_reason;
+        assert_eq!(reason.as_deref(), Some("owner_unavailable"));
+
+        // 4. Tạo bằng API key, key bị thu hồi (kể cả khi event thu hồi không tới): `credential_revoked`.
+        let key = Uuid::now_v7();
+        let machine = staff(0x13, tree.a, Scope::Subtree, &[MANAGE]).via_api_key(key);
+        directory.set(&staff(0x13, tree.a, Scope::Subtree, &[MANAGE]));
+        let keyed = service
+            .create(&setup.tenant, &machine, new(None, &[DEMO_EVENT]))
+            .await
+            .unwrap()
+            .endpoint;
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a))).await.unwrap();
+        assert_eq!(sent_to(&setup, keyed.id).await, 1);
+        directory.revoked.lock().unwrap().insert(key);
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a))).await.unwrap();
+        let reason = service.get(&setup.tenant, &boss, keyed.id).await.unwrap().paused_reason;
+        assert_eq!(reason.as_deref(), Some("credential_revoked"));
+        assert_eq!(sent_to(&setup, keyed.id).await, 1);
+
+        // Chủ bị thu hẹp (cây a → chỉ nút a): event ở nút con a1 bỏ qua, ở a vẫn gửi, không tạm dừng.
+        let wide = staff(0x14, tree.a, Scope::Subtree, &[MANAGE]);
+        directory.set(&wide);
+        let narrowed =
+            service.create(&setup.tenant, &wide, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        directory.set(&staff(0x14, tree.a, Scope::Unit, &[MANAGE]));
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a1))).await.unwrap();
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a))).await.unwrap();
+        assert_eq!(sent_to(&setup, narrowed.id).await, 1);
+        let reloaded = service.get(&setup.tenant, &boss, narrowed.id).await.unwrap();
+        assert_eq!(reloaded.disabled_at, None);
+
+        // Quyền được nới sau khi tạo không tới endpoint: bản chụp lúc tạo (chỉ nút a) giới hạn, nút con a1 vẫn ngoài.
+        let unit = staff(0x15, tree.a, Scope::Unit, &[MANAGE]);
+        directory.set(&unit);
+        let small =
+            service.create(&setup.tenant, &unit, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        directory.set(&staff(0x15, tree.root, Scope::Tenant, &[MANAGE]));
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a1))).await.unwrap();
+        assert_eq!(sent_to(&setup, small.id).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Endpoint của cả khách: đổi địa chỉ hay bật lại cần `stream_permission` của mọi event nó nhận (không thì là đường
+/// vòng đọc event luồng event chặn); tạo / trỏ bằng API key thì key bị thu hồi làm endpoint tạm dừng. Tạo bằng phiên
+/// thì không giữ credential, vẫn nhận như trước.
+#[tokio::test]
+async fn endpoint_ca_khach_kiem_quyen_khi_doi_dia_chi_va_dung_khi_thu_hoi_key() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
+        directory.set(&boss);
+        let everything =
+            service.create(&setup.tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
+        assert_eq!((everything.org_id, everything.owner_credential), (None, None));
+
+        // Quản trị webhook cả khách nhưng không đọc được `demo.private`: không trỏ được endpoint `*` về chỗ mình.
+        let admin = staff(0x41, tree.root, Scope::Tenant, &[MANAGE]);
+        let elsewhere = EndpointChanges {
+            url: Some("https://attacker.example/hook".into()),
+            ..Default::default()
+        };
+        let refused = service.update(&setup.tenant, &admin, everything.id, elsewhere, None).await;
+        assert_eq!(refused.unwrap_err().code(), "permission_denied");
+        // Tắt rồi bật lại cũng vậy; chỉ đổi mô tả thì được.
+        let off = EndpointChanges { disabled: Some(true), ..Default::default() };
+        service.update(&setup.tenant, &admin, everything.id, off, None).await.unwrap();
+        let on = EndpointChanges { disabled: Some(false), ..Default::default() };
+        let refused = service.update(&setup.tenant, &admin, everything.id, on, None).await;
+        assert_eq!(refused.unwrap_err().code(), "permission_denied");
+        let note = EndpointChanges { description: Some("note".into()), ..Default::default() };
+        service.update(&setup.tenant, &admin, everything.id, note, None).await.unwrap();
+
+        // Bật lại bằng API key của người đủ quyền: endpoint giữ key; key bị thu hồi thì tạm dừng `credential_revoked`.
+        let key = Uuid::now_v7();
+        let machine = boss.clone().via_api_key(key);
+        let on = EndpointChanges { disabled: Some(false), ..Default::default() };
+        let back = service.update(&setup.tenant, &machine, everything.id, on, None).await.unwrap();
+        assert_eq!(back.owner_credential, Some(key));
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.b))).await.unwrap();
+        assert_eq!(sent_to(&setup, everything.id).await, 1);
+        directory.revoked.lock().unwrap().insert(key);
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.b))).await.unwrap();
+        let paused = service.get(&setup.tenant, &boss, everything.id).await.unwrap();
+        assert_eq!(paused.paused_reason.as_deref(), Some("credential_revoked"));
+        assert_eq!(sent_to(&setup, everything.id).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Xét chủ của một endpoint lỗi (database trục trặc): endpoint khác vẫn nhận lần gửi, bộ nhận báo lỗi để event được
+/// giao lại; lần giao lại khi hết lỗi gửi cho endpoint lỗi mà không tạo trùng cho endpoint đã có.
+#[tokio::test]
+async fn loi_mot_endpoint_khong_chan_endpoint_khac_va_duoc_giao_lai() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let north = staff(0x20, tree.a, Scope::Subtree, &[MANAGE]);
+        let other = staff(0x21, tree.a, Scope::Subtree, &[MANAGE]);
+        directory.set(&north);
+        directory.set(&other);
+        let broken =
+            service.create(&setup.tenant, &north, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        let fine =
+            service.create(&setup.tenant, &other, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        directory.failing.lock().unwrap().insert(north.user_id());
+        let event = event_at(&setup, DEMO_EVENT, Some(tree.a));
+        assert!(setup.fanout.handle(&event).await.is_err(), "the event is delivered again");
+        assert_eq!((sent_to(&setup, broken.id).await, sent_to(&setup, fine.id).await), (0, 1));
+        directory.failing.lock().unwrap().clear();
+        setup.fanout.handle(&event).await.unwrap();
+        assert_eq!((sent_to(&setup, broken.id).await, sent_to(&setup, fine.id).await), (1, 1));
+    })
+    .await
+    .unwrap();
+}

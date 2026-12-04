@@ -73,12 +73,20 @@ fn address_line(address: &Value) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-fn document_payload(row: &document::Model, symbol: Option<&str>) -> Result<Value, Error> {
-    Ok(json!({
-        "document_id": row.id, "org_id": row.org_id, "kind": row.kind, "symbol": symbol,
-        "number": row.number, "total": money(row.total_minor, &row.currency)?,
-        "source_module": row.source_module, "source_id": row.source_id,
-    }))
+fn document_payload(
+    row: &document::Model,
+    symbol: Option<&str>,
+) -> Result<events::DocumentIssued, Error> {
+    Ok(events::DocumentIssued {
+        document_id: row.id,
+        org_id: row.org_id,
+        kind: row.kind.clone(),
+        symbol: symbol.map(str::to_owned),
+        number: row.number,
+        total: money(row.total_minor, &row.currency)?,
+        source_module: row.source_module.clone(),
+        source_id: row.source_id.clone(),
+    })
 }
 
 /// Ảnh chụp tỉ giá của một chứng từ ngoại tệ.
@@ -422,12 +430,15 @@ impl InvoicesService {
                             .unwrap_or_default();
                         return Err(not_correctable(&now_status));
                     }
-                    let event = events::DocumentCorrected(json!({
-                        "document_id": original, "org_id": saved.org_id, "relation": relation, "by_document_id": saved.id,
-                    }));
+                    let event = events::DocumentCorrected {
+                        document_id: original,
+                        org_id: saved.org_id,
+                        relation: relation.to_owned(),
+                        by_document_id: saved.id,
+                    };
                     outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{original}")), &event).await?;
                 }
-                let event = events::DocumentIssued(document_payload(&saved, Some(&symbol_row.symbol))?);
+                let event = document_payload(&saved, Some(&symbol_row.symbol))?;
                 outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{id}")), &event).await?;
                 if symbol_row.einvoice_provider.is_some() {
                     jobs.enqueue(
@@ -755,14 +766,18 @@ impl InvoicesService {
             )?;
             let subject = Some(format!("invoices.document:{id}"));
             if next == "accepted" {
-                let event = events::DocumentAccepted(
-                    json!({"document_id": id, "org_id": row.org_id, "authority_code": authority}),
-                );
+                let event = events::DocumentAccepted {
+                    document_id: id,
+                    org_id: row.org_id,
+                    authority_code: authority.clone(),
+                };
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             } else {
-                let event = events::DocumentRejected(
-                    json!({"document_id": id, "org_id": row.org_id, "reason": reason}),
-                );
+                let event = events::DocumentRejected {
+                    document_id: id,
+                    org_id: row.org_id,
+                    reason: reason.clone(),
+                };
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             }
             transaction.commit().await?;
@@ -922,10 +937,21 @@ impl InvoicesService {
                         .returning()
                         .await?,
                 )?;
-                let event = events::DocumentCancelled(json!({
-                    "document_id": id, "org_id": saved.org_id, "source_module": saved.source_module, "source_id": saved.source_id,
-                }));
-                outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{id}")), &event).await?;
+                let event = events::DocumentCancelled {
+                    document_id: id,
+                    org_id: saved.org_id,
+                    source_module: saved.source_module.clone(),
+                    source_id: saved.source_id.clone(),
+                };
+                outbox
+                    .record(
+                        &transaction,
+                        tenant,
+                        actor,
+                        Some(format!("invoices.document:{id}")),
+                        &event,
+                    )
+                    .await?;
                 transaction.commit().await?;
                 Ok(saved)
             })
