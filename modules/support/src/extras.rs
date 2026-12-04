@@ -9,17 +9,17 @@ use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{link, saved_reply};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{SETTINGS_MANAGE, TICKETS_MANAGE, TICKETS_READ, TICKETS_REPLY};
 use crate::service::{
     SupportService, Ticket, Viewer, finish, not_found, now, required_text, target,
 };
 use crate::status::{Resolution, Status};
 use crate::tickets::{parse_status, snapshot};
+use autoxide_kernel::event::Change;
 
 pub(crate) type SavedReply = saved_reply::Model;
 
@@ -109,10 +109,11 @@ impl SupportService {
                 created_at: now(),
             };
             transaction.insert(link).exec().await?;
-            let event = events::TicketLinked(Change {
-                before: None,
-                after: Some(json!({"ticket_id": id, "org_id": row.org_id, "target": target_ref})),
-            });
+            let event = events::TicketLinked(Change::created(events::TicketLinkSnapshot {
+                ticket_id: id,
+                org_id: row.org_id,
+                target: target_ref.to_owned(),
+            }));
             let actor = Actor::from(principal);
             self.parts
                 .outbox
@@ -147,10 +148,11 @@ impl SupportService {
             .exec()
             .await?;
         if removed > 0 {
-            let event = events::TicketLinked(Change {
-                before: Some(json!({"ticket_id": id, "org_id": row.org_id, "target": target_ref})),
-                after: None,
-            });
+            let event = events::TicketLinked(Change::deleted(events::TicketLinkSnapshot {
+                ticket_id: id,
+                org_id: row.org_id,
+                target: target_ref.to_owned(),
+            }));
             let actor = Actor::from(principal);
             self.parts
                 .outbox
@@ -241,10 +243,7 @@ impl SupportService {
         let after = crate::service::save_ticket(&transaction, row).await?;
         self.system_line(&transaction, tenant, id, line, at).await?;
         let actor = Actor::from(principal);
-        let event = events::TicketEscalated(Change {
-            before: Some(snapshot(&current)),
-            after: Some(snapshot(&after)),
-        });
+        let event = events::TicketEscalated(Change::updated(snapshot(&current), snapshot(&after)));
         self.parts
             .outbox
             .record(&transaction, tenant, actor, events::ticket_subject(id), &event)
@@ -308,12 +307,11 @@ impl SupportService {
             Viewer::Customer(user) => Actor::user(user),
             _ => Actor::public(),
         };
-        let event = events::SatisfactionRecorded(Change {
-            before: None,
-            after: Some(json!({
-                "ticket_id": id, "org_id": after.org_id, "satisfaction": rating,
-            })),
-        });
+        let event = events::SatisfactionRecorded(Change::created(events::SatisfactionSnapshot {
+            ticket_id: id,
+            org_id: after.org_id,
+            satisfaction: rating,
+        }));
         self.parts
             .outbox
             .record(&transaction, tenant, actor, events::ticket_subject(id), &event)
@@ -481,7 +479,7 @@ impl SupportService {
             tenant,
             principal,
             saved.org_id,
-            json!({"saved_reply": saved.id}),
+            events::SettingsDetails { saved_reply: Some(saved.id), ..Default::default() },
         )
         .await?;
         transaction.commit().await?;
@@ -510,7 +508,11 @@ impl SupportService {
             tenant,
             principal,
             current.org_id,
-            json!({"saved_reply": id, "deleted": true}),
+            events::SettingsDetails {
+                saved_reply: Some(id),
+                deleted: Some(true),
+                ..Default::default()
+            },
         )
         .await?;
         transaction.commit().await?;

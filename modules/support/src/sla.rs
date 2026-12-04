@@ -21,12 +21,13 @@ use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::unstable::work::{Severity, WorkItem, WorkSource};
 use uuid::Uuid;
 
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::TICKETS_READ;
 use crate::policy::Policy;
 use crate::service::{SupportService, Ticket, now};
 use crate::status::{Priority, Resolution, Status};
 use crate::tickets::{apply_status, snapshot};
+use autoxide_kernel::event::Change;
 
 pub(crate) const SLA_CHECK: &str = "support.sla_check";
 pub(crate) const AUTO_CLOSE: &str = "support.auto_close";
@@ -122,10 +123,8 @@ impl SupportService {
             }
             let mut after = before.clone();
             after.breached = true;
-            let event = events::TicketBreached(Change {
-                before: Some(snapshot(&before)),
-                after: Some(snapshot(&after)),
-            });
+            let event =
+                events::TicketBreached(Change::updated(snapshot(&before), snapshot(&after)));
             let subject = events::ticket_subject(before.id);
             self.parts
                 .outbox

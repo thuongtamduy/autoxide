@@ -12,7 +12,6 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::policy;
@@ -301,7 +300,14 @@ impl SupportService {
             };
             transaction.insert(row).exec().await?;
         }
-        self.settings_event(&transaction, tenant, principal, org, json!({"policy": org})).await?;
+        self.settings_event(
+            &transaction,
+            tenant,
+            principal,
+            org,
+            crate::events::SettingsDetails { policy: Some(org), ..Default::default() },
+        )
+        .await?;
         transaction.commit().await?;
         let mut policy = policy;
         policy.zone = self.zone_of(tenant, org).await;
@@ -324,7 +330,11 @@ impl SupportService {
             tenant,
             principal,
             org,
-            json!({"policy": org, "reset": true}),
+            crate::events::SettingsDetails {
+                policy: Some(org),
+                reset: Some(true),
+                ..Default::default()
+            },
         )
         .await?;
         transaction.commit().await?;

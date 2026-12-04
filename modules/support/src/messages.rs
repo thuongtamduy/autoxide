@@ -9,11 +9,12 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::message;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{TICKETS_MANAGE, TICKETS_REPLY};
 use crate::service::{Message, SupportService, Ticket, Viewer, finish, not_found, now, target};
 use crate::status::{self, AuthorKind, MessageKind, Status};
 use crate::tickets::{message_snapshot, parse_status};
+use autoxide_kernel::event::Change;
 
 /// Số tệp đính kèm tối đa của một tin.
 pub(crate) const ATTACHMENTS_MAX: usize = 5;
@@ -134,8 +135,8 @@ impl SupportService {
         transaction.insert(message.clone()).exec().await?;
         let subject = events::ticket_subject(ticket_id);
         let mut added = message_snapshot(&message, after.org_id);
-        added["mentions"] = json!(input.mentions);
-        let event = events::MessageAdded(Change { before: None, after: Some(added) });
+        added.mentions = Some(input.mentions.clone());
+        let event = events::MessageAdded(Change::created(added));
         self.parts.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         if kind == MessageKind::Public && author == AuthorKind::Customer && policy.auto_reply {
             self.enqueue_auto_reply(&transaction, tenant, ticket_id, message.id).await?;
@@ -219,11 +220,11 @@ impl SupportService {
             .exec()
             .await?;
         let mut snapshot = message_snapshot(&after, ticket.org_id);
-        snapshot["hidden_reason"] = json!(reason);
-        let event = events::MessageHidden(Change {
-            before: Some(message_snapshot(&before, ticket.org_id)),
-            after: Some(snapshot),
-        });
+        snapshot.hidden_reason = Some(reason);
+        let event = events::MessageHidden(Change::updated(
+            message_snapshot(&before, ticket.org_id),
+            snapshot,
+        ));
         let actor = Actor::from(principal);
         let subject = events::ticket_subject(ticket_id);
         self.parts.outbox.record(&transaction, tenant, actor, subject, &event).await?;
