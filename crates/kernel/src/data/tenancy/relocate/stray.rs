@@ -138,33 +138,32 @@ impl TenantRelocations {
                 .value(Alias::new(column), to.as_uuid())
                 .cond_where(stray(tenant, column))
                 .to_owned();
-            transaction.execute(&update).await.map_err(|error| {
+            let changed = transaction.execute(&update).await.map_err(|error| {
                 Error::internal(format!(
                     "could not attach the rows of `{table}` to unit {to}: {error}; attach them by hand \
                      (the unit may be part of a unique key), then run again"
                 ))
             })?;
-            // Vết kiểm toán của thao tác vận hành, cùng transaction với thay đổi: có đổi thì có event.
-            let rows = chosen
-                .iter()
-                .filter(|unit| unit.table == table && unit.column == column)
-                .map(|unit| unit.rows)
-                .sum();
-            let event = StrayUnitsAttached {
-                table: table.to_owned(),
-                column: column.to_owned(),
-                org_id: to.as_uuid(),
-                rows,
-            };
-            self.outbox
-                .record(
-                    &crate::db::Raw::of(&transaction),
-                    &context,
-                    Actor::system(),
-                    Some(format!("kernel.table:{table}")),
-                    &event,
-                )
-                .await?;
+            // Vết kiểm toán của thao tác vận hành, cùng transaction với thay đổi: có dòng đổi thì có event, với số dòng
+            // thật đã đổi (lượt chạy song song khác có thể đã gắn trước: 0 dòng thì không ghi gì).
+            let rows = changed.rows_affected();
+            if rows > 0 {
+                let event = StrayUnitsAttached {
+                    table: table.to_owned(),
+                    column: column.to_owned(),
+                    org_id: to.as_uuid(),
+                    rows,
+                };
+                self.outbox
+                    .record(
+                        &crate::db::Raw::of(&transaction),
+                        &context,
+                        Actor::system(),
+                        Some(format!("kernel.table:{table}")),
+                        &event,
+                    )
+                    .await?;
+            }
             transaction.commit().await?;
             tracing::info!(tenant = %tenant, table, to = %to, "stray units attached");
         }

@@ -657,14 +657,6 @@ impl TenantExports {
         let plane = self.plane();
         let sweep = plane.all_tenants("clean up the exports of every tenant");
         // Lượt chưa xong quá lâu: job đã hết (lượt chạy sớm nhất cũng đã thất bại sau `REQUESTED_EVENT_WINDOW`).
-        let stale = sweep
-            .read_latest()
-            .find::<ExportRow>()
-            .filter(ExportRow::STATUS.is_in(unfinished_states()))
-            .filter(ExportRow::CREATED_AT.lt(at - STALE_AFTER))
-            .limit(200)
-            .all()
-            .await?;
         let write = sweep.begin_write().await?;
         write
             .update::<ExportRow>()
@@ -679,7 +671,17 @@ impl TenantExports {
             .exec()
             .await?;
         write.commit().await?;
-        // Lượt vừa đặt `failed` có thể còn file dở của lần chạy đã chết: xoá (lỗi chỉ ghi log).
+        // Lượt vừa đặt `failed` có thể còn file dở của lần chạy đã chết: đọc lại SAU lệnh cập nhật và chỉ xoá lượt thật sự
+        // `failed` (một lượt xong `ready` giữa chừng không bị xoá file). Lỗi xoá chỉ ghi log.
+        let stale = sweep
+            .read_latest()
+            .find::<ExportRow>()
+            .filter(ExportRow::STATUS.eq("failed".to_owned()))
+            .filter(ExportRow::UPDATED_AT.eq(at))
+            .filter(ExportRow::CREATED_AT.lt(at - STALE_AFTER))
+            .limit(200)
+            .all()
+            .await?;
         for row in &stale {
             self.discard_file(TenantId::from_uuid(row.tenant_id.as_uuid()), row.id).await;
         }
