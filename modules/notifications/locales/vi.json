@@ -42,7 +42,7 @@
   "notifications.mail.unsubscribe_footer.text": "Bạn nhận tin quảng cáo này vì đã đồng ý. Bạn có quyền từ chối nhận mọi quảng cáo của chúng tôi bất cứ lúc nào: mở {url}",
   "notifications.marketing_opt_out_confirmed.body": "Chúng tôi đã nhận được yêu cầu ngừng nhận tin quảng cáo của bạn lúc {received_at} và ngừng gửi từ {stopped_at}. Thư này chỉ xác nhận yêu cầu của bạn và không chứa quảng cáo.",
   "notifications.marketing_opt_out_confirmed.short": "Đã nhận yêu cầu ngừng nhận quảng cáo của bạn lúc {received_at}, ngừng gửi từ {stopped_at}. Tin này không phải quảng cáo.",
-  "notifications.marketing_opt_out_confirmed.title": "Chúng tôi đã ngừng gửi quảng cáo cho bạn",
+  "notifications.marketing_opt_out_confirmed.title": "Chúng tôi đã ngừng gửi quảng cáo bạn từ chối",
   "notifications.mentioned.body": "Bạn được nhắc trong ghi chú nội bộ trên {kind} {id}.",
   "notifications.mentioned.short": "Được nhắc trong ghi chú",
   "notifications.mentioned.title": "Bạn được nhắc trong một ghi chú",

@@ -61,7 +61,10 @@ async fn settle(app: &TestApp) {
 
 async fn grant(fx: &Fixture, subject: &ConsentSubject, key: &ConsentKey, reference: &str) {
     let evidence = ConsentEvidence::new("Send me offers", "1", "web_form");
-    fx.ledger.grant(DEFAULT_TENANT, subject.clone(), key.clone(), evidence, reference).await.unwrap();
+    fx.ledger
+        .grant(DEFAULT_TENANT, subject.clone(), key.clone(), evidence, reference)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -74,7 +77,10 @@ async fn tu_choi_quang_cao_qua_email_gui_dung_mot_thu_xac_nhan() {
         settle(&fx.app).await;
         assert!(fx.mails.to("reader@example.com").is_empty(), "đồng ý không sinh thư");
 
-        fx.ledger.withdraw(DEFAULT_TENANT, subject.clone(), key.clone(), "web", "e2e:withdraw-1").await.unwrap();
+        fx.ledger
+            .withdraw(DEFAULT_TENANT, subject.clone(), key.clone(), "web", "e2e:withdraw-1")
+            .await
+            .unwrap();
         settle(&fx.app).await;
         let mails = fx.mails.to("reader@example.com");
         assert_eq!(mails.len(), 1, "{mails:?}");
@@ -83,9 +89,17 @@ async fn tu_choi_quang_cao_qua_email_gui_dung_mot_thu_xac_nhan() {
         assert!(mail.text.contains("received your request"), "{}", mail.text);
         assert!(mail.text.contains("stopped sending them from"), "{}", mail.text);
         assert!(mail.text.contains("UTC+"), "{}", mail.text);
-        assert!(!mail.subject.contains("[QC]") && !mail.subject.contains("[AD]"), "{}", mail.subject);
+        assert!(
+            !mail.subject.contains("[QC]") && !mail.subject.contains("[AD]"),
+            "{}",
+            mail.subject
+        );
         assert!(mail.headers.iter().all(|(name, _)| name != "List-Unsubscribe"), "{mail:?}");
-        assert!(!mail.text.contains("Opt out") && !mail.text.contains("unsubscribe"), "{}", mail.text);
+        assert!(
+            !mail.text.contains("Opt out") && !mail.text.contains("unsubscribe"),
+            "{}",
+            mail.text
+        );
 
         // Rút lại lần nữa (yêu cầu mới, cùng khung 10 phút): vẫn chỉ một thư.
         grant(&fx, &subject, &key, "e2e:grant-2").await;
@@ -125,14 +139,21 @@ async fn tu_choi_quang_cao_qua_sms_gui_dung_mot_tin_xac_nhan() {
         let subject = ConsentSubject::Phone("+84912345678".to_owned());
         let key = ConsentKey::new("marketing", "", "sms");
         grant(&fx, &subject, &key, "e2e:grant").await;
-        fx.ledger.withdraw(DEFAULT_TENANT, subject, key, "sms_reply", "e2e:withdraw").await.unwrap();
+        fx.ledger
+            .withdraw(DEFAULT_TENANT, subject, key, "sms_reply", "e2e:withdraw")
+            .await
+            .unwrap();
         settle(&fx.app).await;
         settle(&fx.app).await;
         let sent = fx.sms.sent.lock().unwrap().clone();
         assert_eq!(sent.len(), 1, "{sent:?}");
         // Tin giao dịch: không nhãn `[QC]`, không dòng từ chối, không link.
         assert!(sent[0].text.contains("not advertising"), "{}", sent[0].text);
-        assert!(!sent[0].text.contains("[QC]") && !sent[0].text.contains("http"), "{}", sent[0].text);
+        assert!(
+            !sent[0].text.contains("[QC]") && !sent[0].text.contains("http"),
+            "{}",
+            sent[0].text
+        );
         assert!(fx.mails.sent().is_empty());
     })
     .await

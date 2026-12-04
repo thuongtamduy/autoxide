@@ -10977,6 +10977,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "user_id": {
+            "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "withdrawn_at": {
             "format": "date-time",
             "type": [
@@ -24134,6 +24142,14 @@
                   "null"
                 ],
                 "x-autoxide-untrusted": true
+              },
+              "user_id": {
+                "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "withdrawn_at": {
                 "format": "date-time",
@@ -70541,6 +70557,14 @@
                     "null"
                   ],
                   "x-autoxide-untrusted": true
+                },
+                "user_id": {
+                  "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "withdrawn_at": {
                   "format": "date-time",

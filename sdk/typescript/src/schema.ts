@@ -3604,6 +3604,8 @@ export type ComplianceConsent = {
   state: string;
   /** The email or phone number (`null` for a user, or after erasure). */
   subject_value?: string | null;
+  /** The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure). */
+  user_id?: string | null;
   withdrawn_at?: string | null;
 };
 
@@ -7764,6 +7766,8 @@ export type Data_ComplianceConsent = {
     state: string;
     /** The email or phone number (`null` for a user, or after erasure). */
     subject_value?: string | null;
+    /** The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure). */
+    user_id?: string | null;
     withdrawn_at?: string | null;
   };
 };
@@ -22384,6 +22388,8 @@ export type Page_ComplianceConsent = {
     state: string;
     /** The email or phone number (`null` for a user, or after erasure). */
     subject_value?: string | null;
+    /** The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure). */
+    user_id?: string | null;
     withdrawn_at?: string | null;
   }[];
   pagination: Pagination;

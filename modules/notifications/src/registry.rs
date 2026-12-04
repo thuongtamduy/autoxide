@@ -47,7 +47,7 @@ pub(crate) const OPT_OUT_CONFIRMED: NotificationKind = NotificationKind::new(
     &[Channel::Email, Channel::Sms],
     NotificationTemplate::new(
         "notifications.marketing_opt_out_confirmed",
-        "We stopped sending you advertising",
+        "We stopped the advertising you refused",
         "We received your request to stop advertising messages on {received_at} and stopped sending them from {stopped_at}. \
          This message only confirms your request and contains no advertising.",
         "We received your request to stop advertising on {received_at} and stopped sending it from {stopped_at}. \

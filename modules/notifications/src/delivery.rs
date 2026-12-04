@@ -48,11 +48,8 @@ pub(crate) const UNSUBSCRIBE_FOOTER: MailTemplate = MailTemplate::new(
 );
 
 /// Dòng từ chối mặc định cuối SMS quảng cáo (khi khách chưa đặt `notifications.sms.opt_out_text`).
-pub(crate) const SMS_OPT_OUT: MailTemplate = MailTemplate::new(
-    "notifications.sms.opt_out",
-    "Opt out",
-    "Opt out: {url}",
-);
+pub(crate) const SMS_OPT_OUT: MailTemplate =
+    MailTemplate::new("notifications.sms.opt_out", "Opt out", "Opt out: {url}");
 
 /// Độ dài SMS quảng cáo tối đa (ký tự) tính cả nhãn và dòng từ chối: vài tin ghép nối, như mẫu SMS của khách.
 const SMS_MAX_CHARS: usize = autoxide_kernel::unstable::sms::SMS_TEMPLATE_MAX;
@@ -821,7 +818,10 @@ mod tests {
     #[test]
     fn sms_quang_cao_ket_bang_huong_dan_tu_choi_du_noi_dung_dai() {
         let opt_out = "Tu choi: soan TC gui 8099";
-        assert_eq!(fit_sms("[QC] ", "Sale 10%", opt_out), "[QC] Sale 10% Tu choi: soan TC gui 8099");
+        assert_eq!(
+            fit_sms("[QC] ", "Sale 10%", opt_out),
+            "[QC] Sale 10% Tu choi: soan TC gui 8099"
+        );
         // Nội dung quá dài bị cắt, nhãn và hướng dẫn từ chối còn nguyên, tổng không vượt giới hạn.
         let long = "x".repeat(2_000);
         let text = fit_sms("[QC] ", &long, opt_out);

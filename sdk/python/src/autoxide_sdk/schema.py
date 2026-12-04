@@ -4649,6 +4649,9 @@ class ComplianceConsent(TypedDict):
     #: The email or phone number (`null` for a user, or after erasure).
     subject_value: NotRequired[str | None]
 
+    #: The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).
+    user_id: NotRequired[str | None]
+
     withdrawn_at: NotRequired[str | None]
 
 
