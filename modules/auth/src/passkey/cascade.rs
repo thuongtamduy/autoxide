@@ -30,6 +30,12 @@ pub(crate) async fn remove_all_in(
     Ok(rows.len() as u64)
 }
 
+/// `user_id` có passkey nào không, đọc trong `transaction` của bên gọi.
+pub(crate) async fn any_in(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
+    let row = transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).one().await?;
+    Ok(row.is_some())
+}
+
 /// Bỏ mọi nghi thức đăng ký passkey đang dở của `user_id` trong `transaction`: đổi mật khẩu thì nghi thức mở bằng mật
 /// khẩu cũ hết dùng được.
 pub(crate) async fn drop_ceremonies_in(transaction: &TenantTx, user_id: Uuid) -> Result<(), Error> {

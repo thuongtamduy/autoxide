@@ -241,8 +241,13 @@ impl LoginLinks {
 impl LoginLinks {
     /// Tài khoản chưa ai xác minh email mà link gửi tới email đó vừa được mở: người mở mới là chủ
     /// email. Đánh dấu email đã xác minh và gỡ mọi cửa đặt trước khi email được xác minh — mật khẩu,
-    /// phiên, passkey, API key, TOTP, liên kết ngoài — vì có thể do người khác đăng ký trước bằng
+    /// phiên, passkey, API key, liên kết ngoài — vì có thể do người khác đăng ký trước bằng
     /// email này đặt. Tài khoản đã xác minh: không đổi gì.
+    ///
+    /// Tài khoản đã có yếu tố thứ hai (TOTP đã bật, hay passkey): KHÔNG nhận, không đổi gì — giữ
+    /// email là chưa đủ để gỡ yếu tố thứ hai, nếu không link đăng nhập thành đường vượt MFA (gỡ
+    /// TOTP rồi `login_verified` mở phiên không hỏi mã). Link vẫn đăng nhập như tài khoản đã xác
+    /// minh: bật TOTP thì hỏi mã. Tài khoản bị khoá: cũng không đổi gì (`login_verified` từ chối).
     async fn claim_unverified(
         &self,
         transaction: &TenantTx,
@@ -259,7 +264,16 @@ impl LoginLinks {
         else {
             return Ok(());
         };
-        if account.email_verified_at.is_some() || account.email.is_empty() {
+        if account.email_verified_at.is_some()
+            || account.email.is_empty()
+            || account.disabled_at.is_some()
+        {
+            return Ok(());
+        }
+        if crate::mfa::totp_enabled_in(transaction, user_id).await?
+            || crate::passkey::any_in(transaction, user_id).await?
+        {
+            tracing::info!(%user_id, "unverified account kept: it has a second factor");
             return Ok(());
         }
         let now = now();
@@ -276,6 +290,7 @@ impl LoginLinks {
         crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, user_id, false)
             .await?;
         crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, user_id).await?;
+        // TOTP đang bật dở (chưa xác nhận) của người đặt trước: bỏ luôn.
         crate::mfa::remove_in(transaction, tenant, &self.outbox, actor, user_id, false).await?;
         crate::oidc::identity::delete_for_user(transaction, user_id).await?;
         let reason = "locked_out";
@@ -306,6 +321,7 @@ fn invalid() -> Error {
 
 #[cfg(test)]
 mod tests {
+    use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::time::Timestamp;
     use std::sync::Arc;
 
@@ -510,6 +526,106 @@ mod tests {
             assert!(again.is_err(), "mật khẩu đặt trước khi xác minh bị gỡ");
             let refreshed = services.sessions.refresh(Some(tenant), &early.refresh_token).await;
             assert!(refreshed.is_err(), "phiên cũ bị thu hồi");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Bật TOTP cho `user` (chưa xác minh email).
+    async fn enable_totp(services: &Services, user: uuid::Uuid) {
+        let setup =
+            services.mfa.start_totp(&services.tenant, user, "ada@example.com").await.unwrap();
+        let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
+        let code = crate::mfa::service::tests::code_at(&setup.secret, now);
+        services.mfa.confirm_totp(&services.tenant, user, &code).await.unwrap();
+    }
+
+    /// Mở link vừa gửi tới ada.
+    async fn open_link(services: &Services, links: &LoginLinks) -> LoginOutcome {
+        let tenant = &services.tenant;
+        links.request(tenant, "ada@example.com", Realm::Staff, false, Language::En).await.unwrap();
+        send(services, links).await;
+        let (_, outcome) =
+            links.confirm(Some(tenant), &last_token(services), None, None).await.unwrap();
+        outcome
+    }
+
+    /// Tài khoản chưa xác minh email mà đã bật TOTP: link KHÔNG gỡ TOTP, vẫn hỏi mã; mật khẩu,
+    /// TOTP còn nguyên, email vẫn chưa xác minh.
+    #[tokio::test]
+    async fn link_tren_tai_khoan_chua_xac_minh_co_totp_van_hoi_mfa() {
+        TestDatabase::run(async |test| {
+            let services = services(test).await;
+            let tenant = &services.tenant;
+            let id = ada(&services).await;
+            enable_totp(&services, id).await;
+            let links = links(&services, true);
+            let outcome = open_link(&services, &links).await;
+            assert!(matches!(outcome, LoginOutcome::MfaRequired { .. }), "link không vượt MFA");
+            assert!(services.mfa.status(tenant, id).await.unwrap().totp_enabled, "TOTP còn");
+            let user = services.users.get(tenant, id).await.unwrap().unwrap();
+            assert!(user.email_verified_at.is_none(), "không nhận tài khoản");
+            let again = services.sessions.login(tenant, "ada@example.com", PASSWORD, None).await;
+            assert!(matches!(again.unwrap(), LoginOutcome::MfaRequired { .. }), "mật khẩu còn");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Tài khoản chưa xác minh email mà đã có passkey: link không gỡ passkey hay mật khẩu.
+    #[tokio::test]
+    async fn link_tren_tai_khoan_chua_xac_minh_co_passkey_giu_nguyen() {
+        TestDatabase::run(async |test| {
+            let services = services(test).await;
+            let tenant = &services.tenant;
+            let id = ada(&services).await;
+            let transaction = tenant.db().begin_write().await.unwrap();
+            let row = crate::passkey::Passkey {
+                id: uuid::Uuid::now_v7(),
+                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                user_id: id,
+                credential_id: vec![1, 2, 3],
+                user_handle: vec![4, 5, 6],
+                static_state: vec![7],
+                dynamic_state: vec![8],
+                name: "laptop".to_owned(),
+                created_at: Timestamp::now(),
+                last_used_at: None,
+                aaguid: None,
+            };
+            transaction.insert(row).exec().await.unwrap();
+            transaction.commit().await.unwrap();
+            let links = links(&services, true);
+            let outcome = open_link(&services, &links).await;
+            assert!(matches!(outcome, LoginOutcome::Tokens(_)));
+            let transaction = tenant.db().begin_write().await.unwrap();
+            assert!(crate::passkey::any_in(&transaction, id).await.unwrap(), "passkey còn");
+            transaction.rollback().await.unwrap();
+            let user = services.users.get(tenant, id).await.unwrap().unwrap();
+            assert!(user.email_verified_at.is_none(), "không nhận tài khoản");
+            let again = services.sessions.login(tenant, "ada@example.com", PASSWORD, None).await;
+            assert!(again.is_ok(), "mật khẩu còn");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// TOTP bật dở (chưa xác nhận) không phải yếu tố thứ hai: link vẫn nhận tài khoản và bỏ nó.
+    #[tokio::test]
+    async fn link_nhan_tai_khoan_chua_xac_minh_co_totp_bat_do() {
+        TestDatabase::run(async |test| {
+            let services = services(test).await;
+            let tenant = &services.tenant;
+            let id = ada(&services).await;
+            services.mfa.start_totp(tenant, id, "ada@example.com").await.unwrap();
+            let links = links(&services, true);
+            let outcome = open_link(&services, &links).await;
+            assert!(matches!(outcome, LoginOutcome::Tokens(_)));
+            let user = services.users.get(tenant, id).await.unwrap().unwrap();
+            assert!(user.email_verified_at.is_some(), "đã nhận tài khoản");
+            let transaction = tenant.db().begin_write().await.unwrap();
+            assert!(!crate::mfa::totp_enabled_in(&transaction, id).await.unwrap());
+            transaction.rollback().await.unwrap();
         })
         .await
         .unwrap();
