@@ -223,6 +223,8 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::ops::user_flags::FlagRow>(),
             crate::db::RecordInfo::of::<crate::ops::pins::PinRow>(),
             crate::db::RecordInfo::of::<crate::ops::views::ViewRow>(),
+            crate::db::RecordInfo::of::<crate::ops::request_log::LogRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::sandbox::entity::SandboxRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::sandbox::mailbox::MessageRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::migration_runs::RunRow>(),
         ])
