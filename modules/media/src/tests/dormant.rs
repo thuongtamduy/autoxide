@@ -196,3 +196,84 @@ async fn module_tat_van_don_thung_rac_theo_han() {
     .await
     .unwrap();
 }
+
+/// Module tắt vẫn dọn nội dung mồ côi (`media.clean_orphans`): xoá item mà xoá file lỗi thì dòng đã mất, file còn
+/// — không có job này thì file nằm lại mãi khi module tắt. Nội dung cũ không có dòng bị xoá; nội dung của item còn
+/// dòng và nội dung mới (chưa qua hạn chờ) giữ nguyên.
+#[tokio::test]
+async fn module_tat_van_don_noi_dung_mo_coi() {
+    use std::sync::Arc;
+
+    use autoxide_kernel::job::JobStatus;
+    use autoxide_kernel::storage::Storage;
+
+    use crate::entity::item::Model as Item;
+
+    TestDatabase::run(async |test| {
+        let storage: Arc<dyn Storage> = Arc::new(autoxide_testkit::MemoryStorage::default());
+        let app = TestApp::builder(test)
+            .module(Stand("ai"))
+            .module(Stand("files"))
+            .provide::<dyn Storage>(storage.clone())
+            .module_turned_off(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let migrator = Modules::new(vec![Box::new(crate::module())]).unwrap().migrator().unwrap();
+        migrator.up(app.database()).await.unwrap();
+        let tenant = app.default_tenant();
+        let old = Uuid::new_v7(uuid::Timestamp::from_unix(uuid::NoContext, 1_700_000_000, 0));
+        let live = Item {
+            id: Uuid::now_v7(),
+            tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+            folder_id: crate::entity::ROOT,
+            name: "live.png".into(),
+            name_key: "live.png".into(),
+            content_type: "image/png".into(),
+            size: 1,
+            sha256: "live".into(),
+            width: None,
+            height: None,
+            alt: String::new(),
+            title: String::new(),
+            caption: String::new(),
+            decorative: false,
+            alt_ai_assisted: false,
+            visibility: "private".into(),
+            version_id: old,
+            uploaded_by: None,
+            org_id: Some(tenant.id().as_uuid()),
+            created_at: Timestamp::now(),
+            updated_at: Timestamp::now(),
+            trashed_at: None,
+        };
+        let live_key = live.storage_key();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction.insert(live).exec().await.unwrap();
+        transaction.commit().await.unwrap();
+        let orphan = format!("media/{}/{old}", Uuid::now_v7());
+        let fresh = format!("media/{}/{}", Uuid::now_v7(), Uuid::now_v7());
+        for key in [&live_key, &orphan, &fresh] {
+            let body = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"x"))]);
+            storage.put(key, Box::pin(body)).await.unwrap();
+        }
+
+        let worker = app.modules().worker(1).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let done = worker.list("media", JobStatus::Completed, 10).await.unwrap();
+        assert!(done.iter().any(|job| job.kind == "media.clean_orphans"), "{done:?}");
+        assert!(worker.list("media", JobStatus::Failed, 10).await.unwrap().is_empty());
+        let mut expected = vec![live_key, fresh];
+        expected.sort();
+        let media: Vec<String> = storage
+            .keys()
+            .await
+            .unwrap()
+            .into_iter()
+            .filter(|key| key.starts_with("media/"))
+            .collect();
+        assert_eq!(media, expected);
+    })
+    .await
+    .unwrap();
+}

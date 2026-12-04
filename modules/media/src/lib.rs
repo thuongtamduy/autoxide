@@ -215,6 +215,11 @@ impl Module for MediaModule {
                 "turned-off module `media` has no readable configuration: its trash clean-up does not run"
             );
         }
+        // Nội dung mồ côi (xoá file lỗi sau khi đã xoá dòng) vẫn được dọn khi module tắt; không cần cấu hình.
+        context.retention_job(autoxide_kernel::job::JobRegistration::new(
+            CLEAN_ORPHANS,
+            Arc::new(jobs::DormantCleanOrphans { databases: context.tenancy() }),
+        ))?;
         Ok(())
     }
 }
