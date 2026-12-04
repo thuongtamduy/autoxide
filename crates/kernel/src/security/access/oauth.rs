@@ -174,7 +174,7 @@ impl Principal {
     #[must_use]
     pub fn within_scope(mut self, scopes: &[String], catalog: &PermissionCatalog) -> Self {
         let allows = |name: &str| scope_allows(scopes.iter().map(String::as_str), name);
-        self.forget_awaiting_mfa(&allows);
+        self.forget_awaiting_mfa(allows);
         let root = root_of(self.tenant);
         let held: BTreeMap<String, Vec<super::Grant>> = match &self.grants {
             Grants::All => catalog

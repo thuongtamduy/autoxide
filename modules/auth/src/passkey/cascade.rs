@@ -30,7 +30,8 @@ pub(crate) async fn remove_all_in(
     Ok(rows.len() as u64)
 }
 
-/// `user_id` có passkey nào không, đọc trong `transaction` của bên gọi.
+/// `user_id` có passkey nào không, đọc trong `transaction` của bên gọi (cho test).
+#[cfg(test)]
 pub(crate) async fn any_in(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
     let row =
         transaction.find::<PasskeyRow>().filter(PasskeyRow::USER_ID.eq(user_id)).one().await?;
