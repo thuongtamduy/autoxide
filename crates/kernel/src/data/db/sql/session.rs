@@ -12,8 +12,9 @@ use crate::error::Error;
 // Câu mở đầu bằng các từ này đổi trạng thái phiên hay tự điều khiển transaction: `SET default_transaction_read_only
 // = off` gỡ lớp chỉ đọc của Postgres, `BEGIN` / `COMMIT` phá transaction của handle, `DO` / `CALL` chạy được cả hai
 // bên trong, `DECLARE … WITH HOLD` giữ con trỏ trên kết nối; SQLite: `PRAGMA foreign_keys = OFF` đổi luật của kết
-// nối, `ATTACH` gắn thêm file vào kết nối. SQL viết tay chỉ để đọc / ghi dữ liệu nên không cần chúng.
-const SESSION_KEYWORDS: [&str; 22] = [
+// nối, `ATTACH` gắn thêm file vào kết nối, `VACUUM INTO` chép cả file (mọi khách) ra chỗ khác. SQL viết tay chỉ để
+// đọc / ghi dữ liệu nên không cần chúng.
+const SESSION_KEYWORDS: [&str; 23] = [
     "set",
     "reset",
     "begin",
@@ -36,13 +37,16 @@ const SESSION_KEYWORDS: [&str; 22] = [
     "pragma",
     "attach",
     "detach",
+    "vacuum",
 ];
 
 // Hàm đổi phiên ở bất kỳ đâu trong câu (so cả tên, không so một phần tên): `set_config(…, false)` như `SET`;
 // advisory lock cấp phiên giữ khoá trên kết nối sau khi câu xong, `pg_advisory_unlock*` nhả khoá cấp phiên của người
 // khác (bản cấp transaction `pg_advisory_xact_lock` vẫn dùng được); các hàm chạy SQL nằm trong chuỗi
-// (`query_to_xml('SELECT pg_advisory_lock(1)', …)`) đi vòng được mọi kiểm văn bản. Thêm mọi hàm tên bắt đầu `dblink`.
-const SESSION_FUNCTIONS: [&str; 15] = [
+// (`query_to_xml('SELECT pg_advisory_lock(1)', …)`) đi vòng được mọi kiểm văn bản; `setseed` đổi hạt giống ngẫu nhiên
+// của phiên; `UPDATE pg_settings …` như `SET`. Thêm mọi tên bắt đầu `dblink`. Danh sách là ví dụ, không đủ: hàm của
+// extension hay của chính module (PL/pgSQL `EXECUTE`) thì đọc văn bản không bắt được.
+const SESSION_FUNCTIONS: [&str; 17] = [
     "set_config",
     "pg_advisory_lock",
     "pg_advisory_lock_shared",
@@ -58,6 +62,8 @@ const SESSION_FUNCTIONS: [&str; 15] = [
     "cursor_to_xmlschema",
     "ts_stat",
     "ts_rewrite",
+    "setseed",
+    "pg_settings",
 ];
 
 // Từ đứng trước `temp` / `temporary` khi câu tạo bảng tạm (`CREATE [OR REPLACE] [LOCAL|GLOBAL] TEMP …`,
@@ -78,15 +84,55 @@ pub(super) fn refuse_session_changes(text: &str, backend: DbBackend) -> Result<(
             "hand-written SQL runs one statement per call; split the text at `;`",
         ));
     }
-    for pair in words.windows(2) {
+    // Tách theo khoảng trắng (không theo dấu câu): `CREATE TEMP` bị chặn, cột `(global, temp)` thì không.
+    let tokens: Vec<&str> = first.split_whitespace().collect();
+    for pair in tokens.windows(2) {
         if BEFORE_TEMP.contains(&pair[0]) && matches!(pair[1], "temp" | "temporary") {
             return Err(refused(pair[1]));
         }
+    }
+    // Bảng tạm gọi qua tên schema: `CREATE TABLE temp.t` (SQLite, ghi được cả trên kết nối chỉ đọc),
+    // `pg_temp.t` (Postgres).
+    if let Some(schema) = temp_schema(first) {
+        return Err(refused(schema));
     }
     match words.iter().find(|word| SESSION_FUNCTIONS.contains(word) || word.starts_with("dblink")) {
         Some(function) => Err(refused(function)),
         None => Ok(()),
     }
+}
+
+// Tên `temp` / `pg_temp…` (có thể trong nháy) đứng ngay trước `.`.
+fn temp_schema(code: &str) -> Option<&'static str> {
+    let characters: Vec<char> = code.chars().collect();
+    let mut index = 0;
+    while index < characters.len() {
+        if !word_char(characters[index]) {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < characters.len() && word_char(characters[index]) {
+            index += 1;
+        }
+        let word: String = characters[start..index].iter().collect();
+        let mut after = index;
+        while characters
+            .get(after)
+            .is_some_and(|c| c.is_whitespace() || matches!(c, '"' | '`' | ']'))
+        {
+            after += 1;
+        }
+        if characters.get(after) == Some(&'.') {
+            if word == "temp" {
+                return Some("temp");
+            }
+            if word.starts_with("pg_temp") {
+                return Some("pg_temp");
+            }
+        }
+    }
+    None
 }
 
 fn refused(what: &str) -> Error {
@@ -139,6 +185,15 @@ fn scan(text: &str, backend: DbBackend) -> Result<String, Error> {
         } else if postgres && matches!(character, 'u' | 'U') && next == Some('&') && !after_word {
             // `U&'…'` / `U&"…"`: tên hay chuỗi viết bằng mã Unicode — không đọc được tên thật; không ai cần nó ở đây.
             return Err(Error::internal("hand-written SQL may not use `U&` escapes"));
+        } else if !postgres
+            && (matches!(character, '$' | '@' | '#')
+                || (character == ':' && next.is_some_and(|c| c.is_alphanumeric() || c == '_')))
+        {
+            // Biến của SQLite (`$a(…)` đọc cả `'` vào tên biến): văn bản đã thay tham số thành `?`, nên không còn biến
+            // nào hợp lệ ở đây.
+            return Err(Error::internal(
+                "hand-written SQL on SQLite may not use `$`, `@`, `#` or `:name` variables; bind values with `:name`",
+            ));
         } else if character == '\'' {
             // `E'…'` của Postgres: `\` thoát ký tự sau (`E'\''` là một nháy). `''` thoát nháy ở mọi chuỗi.
             let escapes = postgres
@@ -238,19 +293,28 @@ mod tests {
             "ATTACH DATABASE 'x.db' AS x",
             "SELECT set_config('default_transaction_read_only', 'off', false)",
             "SELECT pg_advisory_lock(1)",
-            "SELECT PG_TRY_ADVISORY_LOCK_SHARED(:k)",
+            "SELECT PG_TRY_ADVISORY_LOCK_SHARED(?)",
             "SELECT pg_catalog.pg_advisory_unlock_all()",
             "SELECT \"pg_advisory_lock\"(1)",
             "SELECT query_to_xml('SELECT pg_advisory_lock(4242)', true, false, '')",
             "SELECT * FROM dblink('dbname=x', 'SET a = 1') AS t(a int)",
             "SELECT ts_stat('SELECT 1')",
             "(SET x = 1)",
+            "VACUUM INTO '/tmp/x.db'",
+            "SELECT setseed(0.5)",
+            "UPDATE pg_settings SET setting = '0' WHERE name = 'statement_timeout'",
+            "CREATE TABLE pg_temp.t (a int)",
+            "SELECT 1 AS a INTO pg_temp.t",
+            "CREATE TABLE temp.t (a)",
+            "CREATE VIEW \"temp\" . v AS SELECT 1",
         ];
         for text in refused {
             for backend in BOTH {
                 let error = message(text, backend).unwrap_or_default();
+                // SQLite chặn `$` trước (biến), cũng là một lời từ chối.
                 assert!(
-                    error.contains("may not change the session"),
+                    error.contains("may not change the session")
+                        || error.contains("may not use `$`"),
                     "{text} {backend:?}: {error}"
                 );
             }
@@ -298,6 +362,9 @@ mod tests {
             "SELECT 1 AS `'`; PRAGMA foreign_keys = OFF; SELECT 'x'",
             "SELECT 1 AS [']; PRAGMA foreign_keys = OFF; SELECT 'x'",
             "SELECT 1 AS \"'\"; PRAGMA foreign_keys = OFF; SELECT 'x'",
+            "SELECT $1(') ; PRAGMA foreign_keys = ON ; SELECT ' '",
+            "SELECT @a(') ; BEGIN ; SELECT ' '",
+            "SELECT :a(') ; COMMIT ; SELECT ' '",
         ];
         for text in sqlite {
             assert!(message(text, DbBackend::Sqlite).is_some(), "{text}");
@@ -307,17 +374,18 @@ mod tests {
     #[test]
     fn khong_chan_nham() {
         let allowed = [
-            "SELECT 1 FROM t WHERE tenant_id = :tenant",
-            "UPDATE t SET a = 1 WHERE tenant_id = :tenant",
+            "SELECT 1 FROM t WHERE tenant_id = ?",
+            "UPDATE t SET a = 1 WHERE tenant_id = ?",
             "INSERT INTO t (a) VALUES (1) ON CONFLICT (a) DO UPDATE SET a = excluded.a",
             "SELECT pg_advisory_xact_lock(1)",
             "SELECT pg_try_advisory_xact_lock(1)",
             "SELECT 'SET x = 1; pg_advisory_lock(1)' -- set_config\n",
             "WITH x AS (SELECT 1) SELECT * FROM x",
-            "SELECT $1::text, \"settings\" FROM t",
             "SELECT asset_config, preset_config, reset_config, temp FROM t",
             "SELECT a.temp, b.temporary_note FROM t a JOIN u b ON a.id = b.id",
-            "SELECT * FROM t WHERE created_at > :since ORDER BY created_at",
+            "SELECT local, temp FROM t",
+            "INSERT INTO t (global, temp) VALUES (1, 2)",
+            "SELECT replace(temp, 'a', 'b'), t.temp_note FROM t",
         ];
         for text in allowed {
             for backend in BOTH {
@@ -329,5 +397,13 @@ mod tests {
         assert_eq!(message("SELECT E'it\\'s; SET'", DbBackend::Postgres), None);
         assert_eq!(message("SELECT 1 AS `a;b`, [c;d] FROM t", DbBackend::Sqlite), None);
         assert_eq!(message("SELECT arr[1] FROM t", DbBackend::Postgres), None);
+        assert_eq!(message("SELECT $1::text, \"settings\" FROM t", DbBackend::Postgres), None);
+        assert_eq!(
+            message(
+                "SELECT * FROM t WHERE created_at > :since ORDER BY created_at",
+                DbBackend::Postgres
+            ),
+            None
+        );
     }
 }

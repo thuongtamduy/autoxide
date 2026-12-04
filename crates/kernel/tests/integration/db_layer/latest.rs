@@ -230,6 +230,20 @@ async fn refuses_writes(database: &Database, a: &TenantContext, id: Uuid) {
             );
         }
     }
+    // Mẫu của kiểm độc lập: `$` trước tham số thành `$$1` sau khi thay (mở chuỗi `$$` trên Postgres); biến `$a(…)`
+    // của SQLite nuốt cả `'`. Chốt đọc văn bản đã thay tham số nên bắt được cả hai.
+    let mut bypasses =
+        vec!["SELECT $:tenant $$, set_config('default_transaction_read_only', 'off', false)"];
+    if database.backend() == DatabaseBackend::Sqlite {
+        bypasses.push("SELECT :tenant, $1(') ; PRAGMA foreign_keys = ON ; SELECT ' '");
+    }
+    for text in bypasses {
+        let message = a.db().read().sql(text).execute().await.unwrap_err().to_string();
+        assert!(
+            message.contains("may not change the session") || message.contains("may not use `$`"),
+            "{text}: {message}"
+        );
+    }
     // Kết nối vẫn dùng lại được sau các câu bị từ chối.
     assert!(latest_attempts(a, id).await.is_some());
 }

@@ -29,7 +29,9 @@ mod session;
 /// pooled connection's session or controls the transaction itself is refused: `SET` / `RESET`, `BEGIN` / `COMMIT`
 /// / `ROLLBACK` / `SAVEPOINT`, `DO`, `CALL`, `DECLARE`, `CREATE TEMP`, SQLite `PRAGMA` / `ATTACH`, and functions
 /// such as `set_config(…)`, session-level advisory locks (`pg_advisory_lock`…) or those that run SQL held in a
-/// string (`query_to_xml`, `dblink`…). Lock by name with `Tx::lock_key`.
+/// string (`query_to_xml`, `dblink`…). These are examples of what is refused, not a complete list: a function the
+/// check does not know (an extension's, or one of the module's own) is not caught. Lock by name with
+/// `Tx::lock_key`.
 pub struct Sql<'h, H> {
     handle: &'h H,
     text: String,
@@ -78,9 +80,11 @@ impl<'h, H: Handle> Sql<'h, H> {
     }
 
     fn render(&self, backend: DbBackend) -> Result<sea_orm::Statement, Error> {
-        session::refuse_session_changes(&self.text, backend)?;
         let (sql, values) =
             render_text(&self.text, self.handle.access().tenant(), &self.binds, backend)?;
+        // Kiểm trên văn bản ĐÃ thay tham số, đúng thứ database nhận: `$:tenant` thành `$$1`, mở chuỗi `$$…$$`
+        // mà văn bản gốc không có.
+        session::refuse_session_changes(&sql, backend)?;
         Ok(crate::database::statement(backend, sql, values))
     }
 }

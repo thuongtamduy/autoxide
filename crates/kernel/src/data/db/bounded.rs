@@ -164,7 +164,8 @@ async fn sqlite(
     let pool = connection.get_sqlite_connection_pool();
     let stop = Arc::new(AtomicBool::new(false));
     // Hạn tính từ lúc gọi: chờ kết nối của pool cũng tính vào trần (pool đầy thì không chờ quá `limit`).
-    let deadline = Instant::now() + limit;
+    // `checked_add`: trần quá lớn (`Duration::MAX`) tràn `Instant`; khi đó coi như không có hạn thay vì panic.
+    let deadline = Instant::now().checked_add(limit);
     let acquired =
         tokio::time::timeout(limit, pool.acquire()).await.map_err(|_| query_timeout())?;
     let mut guard = Guard { connection: Some(acquired.map_err(sqlx_error)?), stop: stop.clone() };
@@ -175,7 +176,8 @@ async fn sqlite(
         let mut handle = pooled.lock_handle().await.map_err(sqlx_error)?;
         // Trả `false` thì SQLite dừng câu đang chạy (`SQLITE_INTERRUPT`). Kiểm cả cờ `stop`: future bị drop.
         handle.set_progress_handler(SQLITE_OPERATIONS, move || {
-            !stop.load(Ordering::Relaxed) && Instant::now() < deadline
+            !stop.load(Ordering::Relaxed)
+                && deadline.is_none_or(|deadline| Instant::now() < deadline)
         });
     }
     let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql), arguments)
