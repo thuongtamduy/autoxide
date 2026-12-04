@@ -1,5 +1,6 @@
 //! The shared budget of one-time-code SMS: every module that texts a code (sign-in, phone verification, guest
-//! bookings…) spends from it after its own limits pass, so the limits below hold whatever endpoint is used.
+//! bookings and orders…) spends from it after its own limits pass, so the limits below hold whatever endpoint is
+//! used.
 //!
 //! Two kinds of limit, counted in the kernel's `kernel_throttle` table of the tenant's database:
 //!
@@ -31,10 +32,10 @@ use super::{Outcome, Throttle};
 pub(crate) const PER_NETWORK_PER_HOUR: Setting = Setting::new(
     "AUTOXIDE_SMS_CODES_PER_NETWORK_PER_HOUR",
     "One-time-code SMS a tenant sends per hour to requests from one network (an IPv6 /48 or an IPv4 /24), \
-     all endpoints that text a code together (sign-in, phone verification, guest bookings); sign-in codes \
-     for clients that signed in with that number before are counted apart, with the same limit. Each \
-     endpoint also limits one client (one IPv4 address or one IPv6 /64); this limit stops a client that \
-     rotates through the addresses of its network.",
+     all endpoints that text a code together (sign-in, phone verification, guest bookings and orders); \
+     sign-in codes for clients that signed in with that number before are counted apart, with the same \
+     limit. Each endpoint also limits one client (one IPv4 address or one IPv6 /64); this limit stops a \
+     client that rotates through the addresses of its network.",
 )
 .with_default("60");
 
