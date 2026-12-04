@@ -7,88 +7,53 @@
 //! - `kernel_search_filters`: one row per `(document, filter)`, indexed `(tenant_id, kind, name, value)`;
 //!   any filter a module declares is an indexed column, with no per-module schema change.
 //!
-//! Four-tier ranking (`fetch_page_tiers`): title with exact diacritics, content with exact diacritics, title
+//! Four-tier ranking (`Find::page_tiers`): title with exact diacritics, content with exact diacritics, title
 //! without diacritics, content without diacritics; within each tier by ID. "Contains" is `LIKE` as in every
 //! search box, so both databases return the same rows; a trigram index on `fold_key`
 //! ([`text_index`](super::text_index): FTS5 on SQLite, `pg_trgm` on Postgres) narrows the rows the `LIKE`
 //! checks, for text of three characters or more.
 
 use crate::time::Timestamp;
-use sea_orm::sea_query::{Expr, ExprTrait as _, Query};
-use sea_orm::{ColumnTrait, Condition, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
 use super::backend::{SearchBackend, SearchDoc, SearchHit, SearchHits, SearchKind, SearchRequest};
 use super::index::Kinds;
 use super::text_index::{TextColumn, text_index};
+use crate::db::{Cond, Queries as _, TenantKey, TenantTx};
 use crate::error::Error;
-use crate::migration::schema;
+use crate::migration::prelude::*;
 use crate::migration::{Index, Plan, Table};
-use crate::pagination::{Page, fetch_page_tiers};
-use crate::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};
+use crate::pagination::Page;
+use crate::tenancy::{OrgId, OrgTree, TenantContext};
 
-pub(crate) mod doc {
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_search_docs")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub kind: String,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub org_id: Uuid,
-        pub locale: String,
-        pub primary_exact: String,
-        pub primary_fold: String,
-        pub exact_key: String,
-        pub fold_key: String,
-        /// JSON: the source fields (name → value), returned in the result.
-        pub fields: String,
-        pub updated_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl crate::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
+/// One searchable document of a tenant (`kernel_search_docs`, keyed `(tenant_id, kind, id)`).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_search_docs", scope = tenant)]
+pub(crate) struct DocRow {
+    pub tenant_id: TenantKey,
+    pub kind: String,
+    pub id: Uuid,
+    pub org_id: Uuid,
+    pub locale: String,
+    pub primary_exact: String,
+    pub primary_fold: String,
+    pub exact_key: String,
+    pub fold_key: String,
+    /// JSON: the source fields (name → value), returned in the result.
+    pub fields: String,
+    pub updated_at: Timestamp,
 }
 
-pub(crate) mod filter {
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_search_filters")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub tenant_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub kind: String,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub doc_id: Uuid,
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub name: String,
-        pub value: String,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-
-    impl crate::tenancy::TenantScoped for Entity {
-        fn tenant_column() -> Self::Column {
-            Column::TenantId
-        }
-    }
+/// One filter value of a document (`kernel_search_filters`, keyed `(tenant_id, kind, doc_id, name)`).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_search_filters", scope = tenant)]
+pub(crate) struct FilterRow {
+    pub tenant_id: TenantKey,
+    pub kind: String,
+    pub doc_id: Uuid,
+    pub name: String,
+    pub value: String,
 }
 
 /// The full-text column with a "contains" index ([`AddSearchTextIndex`]). Only the folded one: a match with
@@ -126,21 +91,16 @@ pub(crate) fn filter_value(value: &serde_json::Value) -> Option<String> {
     Some(text.chars().take(MAX_FILTER_VALUE).collect())
 }
 
-async fn delete_docs<C: ConnectionTrait>(
-    connection: &C,
-    tenant: &TenantContext,
-    kind: &str,
-    ids: Option<&[Uuid]>,
-) -> Result<(), Error> {
-    let mut docs = doc::Entity::delete_many().filter(doc::Column::Kind.eq(kind)).scoped(tenant);
-    let mut filters =
-        filter::Entity::delete_many().filter(filter::Column::Kind.eq(kind)).scoped(tenant);
+// Xoá tài liệu `ids` (hay mọi tài liệu) của loại `kind`, kèm giá trị lọc, trong transaction của khách.
+async fn delete_docs(tx: &TenantTx, kind: &str, ids: Option<&[Uuid]>) -> Result<(), Error> {
+    let mut docs = tx.delete::<DocRow>().filter(DocRow::KIND.eq(kind.to_owned()));
+    let mut filters = tx.delete::<FilterRow>().filter(FilterRow::KIND.eq(kind.to_owned()));
     if let Some(ids) = ids {
-        docs = docs.filter(doc::Column::Id.is_in(ids.iter().copied()));
-        filters = filters.filter(filter::Column::DocId.is_in(ids.iter().copied()));
+        docs = docs.filter(DocRow::ID.is_in(ids.iter().copied()));
+        filters = filters.filter(FilterRow::DOC_ID.is_in(ids.iter().copied()));
     }
-    filters.exec(connection).await?;
-    docs.exec(connection).await?;
+    filters.exec().await?;
+    docs.exec().await?;
     Ok(())
 }
 
@@ -151,6 +111,7 @@ impl SearchBackend for DatabaseSearch {
             return Ok(());
         }
         let now = Timestamp::now();
+        let key = TenantKey::new(tenant.id());
         let mut rows = Vec::new();
         let mut filters = Vec::new();
         for item in docs {
@@ -163,64 +124,61 @@ impl SearchBackend for DatabaseSearch {
             let primary = ranked.first().and_then(|name| item.fields.get(*name)).cloned();
             let primary = primary.unwrap_or_default();
             let all = values.join("\n");
-            rows.push(doc::ActiveModel {
-                tenant_id: Set(tenant.id().as_uuid()),
-                kind: Set(item.kind.clone()),
-                id: Set(item.id),
-                org_id: Set(item.org_id.as_uuid()),
-                locale: Set(item.locale.clone()),
-                primary_exact: Set(crate::search::exact_key(&primary)),
-                primary_fold: Set(crate::search::fold(&primary)),
-                exact_key: Set(crate::search::exact_key(&all)),
-                fold_key: Set(crate::search::fold(&all)),
-                fields: Set(serde_json::to_string(&item.fields).map_err(Error::internal)?),
-                updated_at: Set(now),
+            rows.push(DocRow {
+                tenant_id: key,
+                kind: item.kind.clone(),
+                id: item.id,
+                org_id: item.org_id.as_uuid(),
+                locale: item.locale.clone(),
+                primary_exact: crate::search::exact_key(&primary),
+                primary_fold: crate::search::fold(&primary),
+                exact_key: crate::search::exact_key(&all),
+                fold_key: crate::search::fold(&all),
+                fields: serde_json::to_string(&item.fields).map_err(Error::internal)?,
+                updated_at: now,
             });
             for name in &kind.filters {
                 let Some(value) = item.filters.get(*name).and_then(filter_value) else {
                     continue;
                 };
-                filters.push(filter::ActiveModel {
-                    tenant_id: Set(tenant.id().as_uuid()),
-                    kind: Set(item.kind.clone()),
-                    doc_id: Set(item.id),
-                    name: Set((*name).to_owned()),
-                    value: Set(value),
+                filters.push(FilterRow {
+                    tenant_id: key,
+                    kind: item.kind.clone(),
+                    doc_id: item.id,
+                    name: (*name).to_owned(),
+                    value,
                 });
             }
         }
         // Thay hẳn tài liệu cũ: gọi lại (job chạy lại) cho cùng kết quả.
-        let transaction = tenant.database().begin_write().await?;
+        let tx = tenant.db().begin_write().await?;
         let mut by_kind: BTreeMap<&str, Vec<Uuid>> = BTreeMap::new();
         for item in docs {
             by_kind.entry(item.kind.as_str()).or_default().push(item.id);
         }
         for (kind, ids) in &by_kind {
-            delete_docs(&transaction, tenant, kind, Some(ids)).await?;
+            delete_docs(&tx, kind, Some(ids)).await?;
         }
-        doc::Entity::insert_many(rows).exec(&transaction).await?;
+        tx.insert_many(rows).exec().await?;
         if !filters.is_empty() {
-            filter::Entity::insert_many(filters).exec(&transaction).await?;
+            tx.insert_many(filters).exec().await?;
         }
-        transaction.commit().await?;
-        Ok(())
+        tx.commit().await
     }
 
     async fn remove(&self, tenant: &TenantContext, kind: &str, ids: &[Uuid]) -> Result<(), Error> {
         if ids.is_empty() {
             return Ok(());
         }
-        let transaction = tenant.database().begin_write().await?;
-        delete_docs(&transaction, tenant, kind, Some(ids)).await?;
-        transaction.commit().await?;
-        Ok(())
+        let tx = tenant.db().begin_write().await?;
+        delete_docs(&tx, kind, Some(ids)).await?;
+        tx.commit().await
     }
 
     async fn clear(&self, tenant: &TenantContext, kind: &str) -> Result<(), Error> {
-        let transaction = tenant.database().begin_write().await?;
-        delete_docs(&transaction, tenant, kind, None).await?;
-        transaction.commit().await?;
-        Ok(())
+        let tx = tenant.db().begin_write().await?;
+        delete_docs(&tx, kind, None).await?;
+        tx.commit().await
     }
 
     async fn query(
@@ -229,30 +187,20 @@ impl SearchBackend for DatabaseSearch {
         kind: &SearchKind,
         request: &SearchRequest,
     ) -> Result<SearchHits, Error> {
-        let mut select = doc::Entity::find().filter(doc::Column::Kind.eq(kind.kind)).scoped(tenant);
+        let db = tenant.db();
+        let read = db.read();
+        let mut select = read.find::<DocRow>().filter(DocRow::KIND.eq(kind.kind.to_owned()));
         if let Some(locale) = &request.locale {
-            select = select.filter(doc::Column::Locale.eq(locale.as_str()));
+            select = select.filter(DocRow::LOCALE.eq(locale.clone()));
         }
+        // Mỗi bộ lọc: tài liệu có giá trị lọc đó (index `(tenant_id, kind, name, value)` phục vụ câu con).
         for (name, value) in &request.filters {
-            let matching = Query::select()
-                .expr(Expr::val(1))
-                .from(filter::Entity)
-                .and_where(
-                    Expr::col((filter::Entity, filter::Column::TenantId))
-                        .equals((doc::Entity, doc::Column::TenantId)),
-                )
-                .and_where(
-                    Expr::col((filter::Entity, filter::Column::Kind))
-                        .equals((doc::Entity, doc::Column::Kind)),
-                )
-                .and_where(
-                    Expr::col((filter::Entity, filter::Column::DocId))
-                        .equals((doc::Entity, doc::Column::Id)),
-                )
-                .and_where(Expr::col((filter::Entity, filter::Column::Name)).eq(name.as_str()))
-                .and_where(Expr::col((filter::Entity, filter::Column::Value)).eq(value.as_str()))
-                .to_owned();
-            select = select.filter(Expr::exists(matching));
+            let matching = read
+                .sub(FilterRow::DOC_ID)
+                .filter(FilterRow::KIND.eq(kind.kind.to_owned()))
+                .filter(FilterRow::NAME.eq(name.clone()))
+                .filter(FilterRow::VALUE.eq(value.clone()));
+            select = select.filter(DocRow::ID.in_sub(matching));
         }
         if let Some(scope) = &request.scope {
             if scope.subtrees.is_empty() && scope.units.is_empty() {
@@ -260,60 +208,44 @@ impl SearchBackend for DatabaseSearch {
                     .with_total(request.page.wants_total().then_some(0));
                 return Ok(Page { data: Vec::new(), pagination });
             }
-            let mut any = Condition::any();
+            let mut any = Cond::any();
             if !scope.subtrees.is_empty() {
-                any = any.add(OrgTree::subtree_condition(
-                    tenant.id(),
-                    &scope.subtrees,
-                    doc::Column::OrgId,
-                ));
+                any = any.with(OrgTree::subtree(tenant, &scope.subtrees, DocRow::ORG_ID));
             }
             if !scope.units.is_empty() {
-                any = any.add(doc::Column::OrgId.is_in(scope.units.iter().map(OrgId::as_uuid)));
+                any = any.with(DocRow::ORG_ID.is_in(scope.units.iter().map(OrgId::as_uuid)));
             }
             select = select.filter(any);
             if let Some(fence) = scope.fence {
-                select = select.filter(OrgTree::subtree_condition(
-                    tenant.id(),
-                    &[fence],
-                    doc::Column::OrgId,
-                ));
+                select = select.filter(OrgTree::subtree(tenant, &[fence], DocRow::ORG_ID));
             }
         }
         let text = request.text.trim();
-        let read = tenant.database().read();
-        let tiers: Vec<Condition> = if text.is_empty() {
-            vec![Condition::all()]
+        let tiers: Vec<Cond<DocRow>> = if text.is_empty() {
+            vec![Cond::all()]
         } else {
             // Chỉ mục "chứa" của toàn văn không dấu thu hẹp dòng phải xét; `LIKE` của từng hạng vẫn quyết định.
             // Phạm vi của câu chọn đường (mẫu, đếm): đúng khách và loại đang tìm.
-            let scope = Condition::all()
-                .add(doc::Column::TenantId.eq(tenant.id().as_uuid()))
-                .add(doc::Column::Kind.eq(kind.kind));
-            let index = text_index(read.get_database_backend());
+            let scope = Cond::all()
+                .with(DocRow::TENANT_ID.eq(TenantKey::new(tenant.id())))
+                .with(DocRow::KIND.eq(kind.kind.to_owned()));
             let folded = crate::search::fold(text);
-            let indexed = index
-                .narrow(read, sea_orm::QueryTrait::query(&mut select), FOLD_TEXT, &folded, scope)
-                .await?;
+            let (narrowed, fold_contains, indexed) =
+                select.narrow_contains(FOLD_TEXT, &folded, scope).await?;
+            select = narrowed;
             // "Toàn văn không dấu chứa", dạng index phục vụ được khi `narrow` chọn chỉ mục, dạng không đụng index
             // khi không. Khi có index nó vào mọi hạng: đúng sẵn (khớp có dấu thì khớp không dấu — bỏ dấu là đổi từng
             // ký tự; tên nằm trong toàn văn).
-            let fold_contains = index.contains(FOLD_TEXT, &folded, indexed);
-            let base = if indexed {
-                Condition::all().add(fold_contains.clone())
-            } else {
-                Condition::all()
-            };
+            let base = if indexed { Cond::all().with(fold_contains.clone()) } else { Cond::all() };
+            let exact = crate::search::exact_key(text);
             vec![
-                base.clone().add(crate::search::contains_exact(doc::Column::PrimaryExact, text)),
-                base.clone().add(crate::search::contains_exact(doc::Column::ExactKey, text)),
-                base.add(crate::search::contains(doc::Column::PrimaryFold, text)),
-                Condition::all().add(fold_contains),
+                base.clone().with(DocRow::PRIMARY_EXACT.contains_verbatim(&exact)),
+                base.clone().with(DocRow::EXACT_KEY.contains_verbatim(&exact)),
+                base.with(DocRow::PRIMARY_FOLD.contains_verbatim(&folded)),
+                Cond::all().with(fold_contains),
             ]
         };
-        let page =
-            fetch_page_tiers(select, &tiers, doc::Column::Id, |row| row.id, &request.page, read)
-                .await?;
+        let page = select.page_tiers(&tiers, DocRow::ID, &request.page).await?;
         let hits = page.data.into_iter().map(|row| SearchHit {
             fields: serde_json::from_str(&row.fields).unwrap_or_default(),
             kind: row.kind,

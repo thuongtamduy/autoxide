@@ -130,7 +130,7 @@ impl TenantMoves {
     /// configuration of the own store (`None`: the shared store) so two placements can be compared.
     pub(super) async fn file_store(
         &self,
-        placement: &placement::Model,
+        placement: &PlacementRow,
     ) -> Result<(Option<crate::storage::StorageLocation>, Arc<dyn Storage>), Error> {
         let unavailable = |error: Error| {
             errors::tenant_move_storage_unavailable(&placement.name, &error.to_string())
@@ -160,10 +160,10 @@ impl TenantMoves {
     /// copied or deleted.
     pub(super) async fn file_stores(
         &self,
-        from: &placement::Model,
-        to: &placement::Model,
+        from: &PlacementRow,
+        to: &PlacementRow,
     ) -> Result<Option<(Arc<dyn Storage>, Arc<dyn Storage>)>, Error> {
-        let own = |placement: &placement::Model| {
+        let own = |placement: &PlacementRow| {
             placement.storage_sealed.is_some() && placement.id != MAIN_PLACEMENT.as_uuid()
         };
         if !own(from) && !own(to) {
@@ -182,9 +182,9 @@ impl TenantMoves {
     /// The reason two databases cannot be copied to each other: the same database, or missing migrations.
     pub(super) async fn schema_problems(
         &self,
-        source: &placement::Model,
+        source: &PlacementRow,
         source_db: &Database,
-        target: &placement::Model,
+        target: &PlacementRow,
         target_db: &Database,
     ) -> Result<Vec<Error>, Error> {
         let mut problems = Vec::new();

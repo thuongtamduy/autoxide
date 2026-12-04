@@ -13,19 +13,16 @@
 //!   migrations before starting.
 
 use crate::time::Timestamp;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set,
-};
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::admin::placement;
+use super::admin::{PlacementRow, TenantRow, plane};
 use super::{
     DatabaseRegistry, MAIN_PLACEMENT, NO_TENANT, PLACEMENT_READ_URL, PLACEMENT_STORAGE,
     PLACEMENT_URL, PlacementId, PlacementKind, errors,
 };
 use crate::config::{DatabaseBackend, DatabaseUrl};
+use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
 use crate::migration::{MigrationLock, MigrationState, Migrator};
 use crate::storage::StorageLocation;
@@ -141,19 +138,23 @@ impl Placements {
         &self.registry
     }
 
-    async fn rows(&self) -> Result<Vec<placement::Model>, Error> {
-        Ok(placement::Entity::find()
-            .filter(placement::Column::Id.ne(MAIN_PLACEMENT.as_uuid()))
-            .order_by_asc(placement::Column::Name)
-            .all(self.registry.control().read())
-            .await?)
+    async fn rows(&self) -> Result<Vec<PlacementRow>, Error> {
+        plane(self.registry.control())
+            .read()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::ID.ne(MAIN_PLACEMENT.as_uuid()))
+            .order_asc(PlacementRow::NAME)
+            .all()
+            .await
     }
 
     /// Every placement (`main` included), by name. Never includes the URL.
     pub async fn list(&self) -> Result<Vec<super::Placement>, Error> {
-        let rows = placement::Entity::find()
-            .order_by_asc(placement::Column::Name)
-            .all(self.registry.control().read())
+        let rows = plane(self.registry.control())
+            .read()
+            .find::<PlacementRow>()
+            .order_asc(PlacementRow::NAME)
+            .all()
             .await?;
         let mut all = Vec::with_capacity(rows.len());
         for row in rows {
@@ -175,9 +176,12 @@ impl Placements {
         force: bool,
     ) -> Result<super::Placement, Error> {
         let location = location.map(StorageLocation::checked).transpose()?;
-        let row = placement::Entity::find()
-            .filter(placement::Column::Name.eq(name))
-            .one(self.registry.control().read())
+        let plane = plane(self.registry.control());
+        let row = plane
+            .read()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::NAME.eq(name.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| errors::tenant_placement_not_found(name))?;
         if row.id == MAIN_PLACEMENT.as_uuid() {
@@ -189,11 +193,14 @@ impl Placements {
         }
         let id = PlacementId::from_uuid(row.id);
         if !force {
-            let tenants = super::admin::tenant::Entity::find()
-                .filter(super::admin::tenant::Column::PlacementId.eq(row.id))
-                .count(self.registry.control().read())
+            let tenants = plane
+                .read()
+                .find::<TenantRow>()
+                .filter(TenantRow::PLACEMENT_ID.eq(row.id))
+                .count()
                 .await?;
             if tenants > 0 {
+                let tenants = u64::try_from(tenants).unwrap_or_default();
                 return Err(errors::tenant_placement_storage_in_use(name, tenants));
             }
         }
@@ -206,12 +213,14 @@ impl Placements {
             }
             None => None,
         };
-        placement::Entity::update_many()
-            .col_expr(placement::Column::StorageSealed, Expr::value(sealed))
-            .col_expr(placement::Column::UpdatedAt, Expr::value(now()))
-            .filter(placement::Column::Id.eq(row.id))
-            .exec(self.registry.control().write())
+        let tx = plane.begin_write().await?;
+        tx.update::<PlacementRow>()
+            .set(PlacementRow::STORAGE_SEALED, sealed)
+            .set(PlacementRow::UPDATED_AT, now())
+            .filter(PlacementRow::ID.eq(row.id))
+            .exec()
             .await?;
+        tx.commit().await?;
         self.registry.invalidate_placement(id);
         let kind = match &location {
             Some(StorageLocation::Local { .. }) => "local",
@@ -219,8 +228,11 @@ impl Placements {
             None => "shared",
         };
         tracing::info!(placement = %name, storage = kind, "placement file storage changed");
-        let row = placement::Entity::find_by_id(row.id)
-            .one(self.registry.control().write())
+        let row = plane
+            .read_latest()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::ID.eq(row.id))
+            .one()
             .await?
             .ok_or_else(|| errors::tenant_placement_not_found(name))?;
         Ok(super::admin::describe_placement(&self.registry, row).await)
@@ -239,11 +251,14 @@ impl Placements {
                  `-`, and not `main`",
             )]));
         }
-        let taken = placement::Entity::find()
-            .filter(placement::Column::Name.eq(name.as_str()))
-            .one(self.registry.control().read())
+        let plane = plane(self.registry.control());
+        let taken = plane
+            .read()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::NAME.eq(name.clone()))
+            .exists()
             .await?;
-        if taken.is_some() {
+        if taken {
             return Err(errors::tenant_placement_taken(&name));
         }
         // Thử kết nối trước khi lưu: URL sai thì báo ngay, không để khách nhận 503 về sau.
@@ -277,28 +292,30 @@ impl Placements {
             DatabaseBackend::Sqlite => "sqlite",
         };
         let at = now();
-        let model = placement::ActiveModel {
-            id: Set(id.as_uuid()),
-            name: Set(name.clone()),
-            kind: Set(new.kind.as_str().to_owned()),
-            backend: Set(backend.to_owned()),
-            url_sealed: Set(Some(url)),
-            read_url_sealed: Set(read_url),
-            storage_sealed: Set(None),
-            schema_state: Set(SchemaState::Behind.as_str().to_owned()),
-            schema_checked_at: Set(None),
-            created_at: Set(at),
-            updated_at: Set(at),
-            country_code: Set(None),
+        let inserted = PlacementRow {
+            id: id.as_uuid(),
+            name: name.clone(),
+            kind: new.kind.as_str().to_owned(),
+            backend: backend.to_owned(),
+            url_sealed: Some(url),
+            read_url_sealed: read_url,
+            storage_sealed: None,
+            schema_state: SchemaState::Behind.as_str().to_owned(),
+            schema_checked_at: None,
+            created_at: at,
+            updated_at: at,
+            country_code: None,
         };
         // Hai lệnh cùng tên cùng lúc: khoá unique của bảng chặn bên sau.
-        let inserted = model.insert(self.registry.control().write()).await.map_err(|error| {
-            if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) {
+        let tx = plane.begin_write().await?;
+        tx.insert(inserted.clone()).exec().await.map_err(|error| {
+            if crate::db::is_unique_violation(&error) {
                 errors::tenant_placement_taken(&name)
             } else {
-                Error::from(error)
+                error
             }
         })?;
+        tx.commit().await?;
         tracing::info!(placement = %name, backend, "placement added");
         self.check_row(inserted).await
     }
@@ -313,7 +330,7 @@ impl Placements {
         Ok(checks)
     }
 
-    async fn check_row(&self, row: placement::Model) -> Result<PlacementCheck, Error> {
+    async fn check_row(&self, row: PlacementRow) -> Result<PlacementCheck, Error> {
         let id = PlacementId::from_uuid(row.id);
         let found = match self.registry.placement_database(id).await {
             Ok(database) => {
@@ -345,13 +362,16 @@ impl Placements {
         state: SchemaState,
     ) -> Result<(), Error> {
         let at = now();
-        placement::Entity::update_many()
-            .col_expr(placement::Column::SchemaState, Expr::value(state.as_str()))
-            .col_expr(placement::Column::SchemaCheckedAt, Expr::value(at))
-            .filter(placement::Column::Id.eq(id.as_uuid()))
-            .filter(placement::Column::SchemaState.eq(seen))
-            .exec(self.registry.control().write())
+        let plane = plane(self.registry.control());
+        let tx = plane.begin_write().await?;
+        tx.update::<PlacementRow>()
+            .set(PlacementRow::SCHEMA_STATE, state.as_str().to_owned())
+            .set(PlacementRow::SCHEMA_CHECKED_AT, Some(at))
+            .filter(PlacementRow::ID.eq(id.as_uuid()))
+            .filter(PlacementRow::SCHEMA_STATE.eq(seen.to_owned()))
+            .exec()
             .await?;
+        tx.commit().await?;
         if seen != state.as_str() {
             self.registry.invalidate_placement(id);
             tracing::info!(placement_id = %id, from = seen, to = state.as_str(), "placement schema state changed");
@@ -543,12 +563,12 @@ impl Placements {
         outcome
     }
 
-    async fn selected(&self, only: Option<&str>) -> Result<Vec<placement::Model>, Error> {
+    async fn selected(&self, only: Option<&str>) -> Result<Vec<PlacementRow>, Error> {
         let rows = self.rows().await?;
         match only {
             None => Ok(rows),
             Some(name) => {
-                let found: Vec<placement::Model> =
+                let found: Vec<PlacementRow> =
                     rows.into_iter().filter(|row| row.name == name).collect();
                 if found.is_empty() {
                     return Err(super::errors::tenant_placement_not_found(name));
@@ -577,7 +597,7 @@ impl Placements {
     /// which stops everything.
     async fn try_placement(
         &self,
-        row: placement::Model,
+        row: PlacementRow,
     ) -> Result<Result<PlacementMigrations, String>, Error> {
         let id = PlacementId::from_uuid(row.id);
         let database = match self.registry.placement_database(id).await {

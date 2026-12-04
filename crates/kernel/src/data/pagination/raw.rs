@@ -1,5 +1,5 @@
 //! Keyset paging of a hand-built `sea_query` select (the kernel's own tables have no SeaORM entity): the same
-//! cursor, ordering and `count` as [`fetch_page`](super::fetch_page) / [`fetch_page_by`](super::fetch_page_by),
+//! cursor, ordering and `count` as `Find::page` / `Find::page_by` of the `db` layer,
 //! in the database. Crate-internal: modules page with their entities.
 
 use sea_orm::sea_query::{
@@ -73,7 +73,7 @@ where
             let value = sea_orm::Value::from(cursor.value.clone());
             let sort = Expr::col(sort_column.clone());
             let id = Expr::col(id_column.clone());
-            // `col >= v AND (col > v OR id > id0)`, như `fetch_page_by`: cận trước cho database nhảy thẳng tới
+            // `col >= v AND (col > v OR id > id0)`, như `Find::page_by`: cận trước cho database nhảy thẳng tới
             // điểm trong index.
             let (bound, after, tie) = match request.order {
                 Order::Asc => (sort.clone().gte(value.clone()), sort.gt(value), id.gt(cursor.id)),

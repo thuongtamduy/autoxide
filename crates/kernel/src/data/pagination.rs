@@ -55,10 +55,10 @@ pub use sort_choice::SortChoicePageQuery;
 // Trang của câu SeaORM trên kết nối thô: chỉ kernel dùng (module phân trang qua `db`). Test của kernel (crate ngoài)
 // gọi được khi bật feature `testing`.
 #[cfg(not(feature = "testing"))]
-pub(crate) use sea::{fetch_page, fetch_page_by, fetch_page_tiers};
+pub(crate) use sea::fetch_page;
 #[cfg(feature = "testing")]
 #[doc(hidden)]
-pub use sea::{fetch_page, fetch_page_by, fetch_page_tiers, total_of};
+pub use sea::{fetch_page, total_of};
 
 /// Number of rows per page when the client gives no `limit`.
 pub const DEFAULT_LIMIT: u32 = 50;

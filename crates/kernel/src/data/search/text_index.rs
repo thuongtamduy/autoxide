@@ -17,8 +17,8 @@
 //! choice depends only on the caller's rows; the index itself is shared by every tenant of the database, so
 //! reading it costs in proportion to all matching rows, as any shared index does.
 //!
-//! The search still filters with the same `LIKE` (see [`crate::search::contains`]): the index only narrows the
-//! rows to check, so both databases return exactly the same rows as before, with or without the index. Text
+//! The search still decides with its own "contains" conditions (`Col::contains_verbatim`): the index only narrows
+//! the rows to check, so both databases return exactly the same rows, with or without the index. Text
 //! shorter than three characters cannot use a trigram index on either database: those searches scan as before.
 
 use sea_orm::sea_query::{
@@ -237,7 +237,7 @@ impl TextIndex for Fts5 {
             return Ok(false);
         };
         // Chữ phổ biến trong chính dữ liệu của khách: đường thường đủ trang sớm, không đụng chỉ mục.
-        if common(connection, target, key, scope, COMMON_IN_SAMPLE).await? {
+        if common(connection, target, key, scope.clone(), COMMON_IN_SAMPLE).await? {
             return Ok(false);
         }
         // Không đếm dòng khớp trong bảng FTS5: bảng chung mọi khách, nên số đếm (và việc chọn đường theo nó) sẽ do
@@ -247,12 +247,14 @@ impl TextIndex for Fts5 {
         // Bộ lập kế hoạch của SQLite (build với STAT4 + QPSG) không đoán được số dòng khớp FTS5 và luôn chọn đi theo
         // index (tenant_id, kind): `CROSS JOIN` buộc thứ tự — dòng khớp chỉ mục trước, rồi tra bảng theo `rowid`.
         // Bảng con mang đúng tên bảng gốc nên mọi điều kiện còn lại của `query` (khách, loại, phạm vi, `LIKE`)
-        // giữ nguyên.
+        // giữ nguyên. Bảng con cũng lọc theo `scope` (khách, loại): chốt chặn khách của lớp `db` đòi mỗi lần dùng bảng
+        // cấp khách mang bộ lọc khách riêng.
         let rows = Query::select()
             .column((Alias::new(table), Asterisk))
             .from_subquery(matches, Alias::new("m"))
             .cross_join(Alias::new(table))
             .and_where(Expr::cust(format!("\"{table}\".rowid = \"m\".\"rowid\"")))
+            .cond_where(scope)
             .to_owned();
         query.from_clear().from_subquery(rows, Alias::new(table));
         // Cột không có index trên SQLite (chỉ mục là bảng FTS5 riêng): thêm `LIKE` chỉ tốn thêm.

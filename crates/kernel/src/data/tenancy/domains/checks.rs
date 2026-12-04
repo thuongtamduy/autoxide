@@ -8,41 +8,50 @@ impl TenantDomains {
     /// Rechecks the `pending` domains on `database` (job `kernel.verify_domains`): the right record
     /// → `verified`; waiting more than 7 days → `failed`. Returns the number of domains examined.
     pub async fn check_pending(&self, database: &Database) -> Result<usize, Error> {
-        let rows = Entity::find()
-            .filter(Column::Status.eq(PENDING))
-            .order_by_asc(Column::LastCheckedAt)
-            .order_by_asc(Column::Id)
+        // tenant-scope: job của cả database điều khiển xét tên miền của mọi khách.
+        let rows = plane(database)
+            .all_tenants("pending domains to check")
+            .read()
+            .find::<DomainRow>()
+            .filter(DomainRow::STATUS.eq(PENDING.to_owned()))
+            .order_asc(DomainRow::LAST_CHECKED_AT)
+            .order_asc(DomainRow::ID)
             .limit(SWEEP_BATCH)
-            .all(database.read())
+            .all()
             .await?;
         let deadline = Timestamp::now() - SignedDuration::from_hours(24 * PENDING_DAYS);
         let count = rows.len();
         for row in rows {
-            if row.updated_at <= deadline {
-                self.expire(database, row).await?;
+            let checked = if row.updated_at <= deadline {
+                self.expire(database, row).await
             } else {
-                self.check_on(database, Actor::system(), row).await?;
-            }
+                self.check_on(database, Actor::system(), row).await.map(|_| ())
+            };
+            skip_gone(checked)?;
         }
         Ok(count)
     }
 
     /// `pending` past its deadline → `failed`.
-    async fn expire(&self, database: &Database, row: Model) -> Result<(), Error> {
+    async fn expire(&self, database: &Database, row: DomainRow) -> Result<(), Error> {
         let now = now();
         let reason = format!(
             "Not verified within {PENDING_DAYS} days. Set the TXT record, then verify again."
         );
-        let updated = Entity::update_many()
-            .col_expr(Column::Status, Expr::value(FAILED))
-            .col_expr(Column::CheckError, Expr::value(reason.clone()))
-            .col_expr(Column::UpdatedAt, Expr::value(now))
-            .filter(Column::Id.eq(row.id))
-            .filter(Column::Status.eq(PENDING))
-            .exec(database.write())
+        let plane = plane(database);
+        let tx = owner(&plane, &row).begin_write().await?;
+        let updated = tx
+            .update::<DomainRow>()
+            .set(DomainRow::STATUS, FAILED.to_owned())
+            .set(DomainRow::CHECK_ERROR, Some(reason.clone()))
+            .set(DomainRow::UPDATED_AT, now)
+            .filter(DomainRow::ID.eq(row.id))
+            .filter(DomainRow::STATUS.eq(PENDING.to_owned()))
+            .exec()
             .await?;
-        if updated.rows_affected > 0 {
-            let after = Model {
+        tx.commit().await?;
+        if updated > 0 {
+            let after = DomainRow {
                 status: FAILED.to_owned(),
                 check_error: Some(reason),
                 updated_at: now,
@@ -59,21 +68,25 @@ impl TenantDomains {
     /// [`MAX_CHECK_FAILURES`]-th consecutive time → `failed`. Returns the number of domains examined.
     pub async fn recheck_verified(&self, database: &Database) -> Result<usize, Error> {
         let due = Timestamp::now() - SignedDuration::from_hours(RECHECK_HOURS);
-        let rows = Entity::find()
-            .filter(Column::Status.eq(VERIFIED))
+        // tenant-scope: job của cả database điều khiển xét tên miền của mọi khách.
+        let rows = plane(database)
+            .all_tenants("verified domains to check again")
+            .read()
+            .find::<DomainRow>()
+            .filter(DomainRow::STATUS.eq(VERIFIED.to_owned()))
             .filter(
-                sea_orm::Condition::any()
-                    .add(Column::LastCheckedAt.is_null())
-                    .add(Column::LastCheckedAt.lt(due)),
+                Cond::any()
+                    .with(DomainRow::LAST_CHECKED_AT.is_null())
+                    .with(DomainRow::LAST_CHECKED_AT.lt(Some(due))),
             )
-            .order_by_asc(Column::LastCheckedAt)
-            .order_by_asc(Column::Id)
+            .order_asc(DomainRow::LAST_CHECKED_AT)
+            .order_asc(DomainRow::ID)
             .limit(SWEEP_BATCH)
-            .all(database.read())
+            .all()
             .await?;
         let count = rows.len();
         for row in rows {
-            self.recheck(database, row).await?;
+            skip_gone(self.recheck(database, row).await.map(|_| ()))?;
         }
         Ok(count)
     }
@@ -81,54 +94,63 @@ impl TenantDomains {
     /// Looks up DNS for the `verified` domain `row` then writes the result; returns the row after writing.
     /// Every write only writes while the failure count has not been changed by another party: two
     /// concurrent checks count only once and only one writes the event.
-    pub(super) async fn recheck(&self, database: &Database, row: Model) -> Result<Model, Error> {
+    pub(super) async fn recheck(
+        &self,
+        database: &Database,
+        row: DomainRow,
+    ) -> Result<DomainRow, Error> {
         // Tra DNS NGOÀI mọi transaction: gọi mạng có thể chậm.
         let probe = self.probe(&row.domain, &row.verification_token).await;
         let now = now();
-        let unchanged = |update: sea_orm::UpdateMany<Entity>| {
-            update
-                .filter(Column::Id.eq(row.id))
-                .filter(Column::Status.eq(VERIFIED))
-                .filter(Column::CheckFailures.eq(row.check_failures))
-        };
+        let plane = plane(database);
+        let tx = owner(&plane, &row).begin_write().await?;
+        // Chỉ ghi khi số lần trượt chưa bị bên khác đổi.
+        let unchanged = tx
+            .update::<DomainRow>()
+            .filter(DomainRow::ID.eq(row.id))
+            .filter(DomainRow::STATUS.eq(VERIFIED.to_owned()))
+            .filter(DomainRow::CHECK_FAILURES.eq(row.check_failures));
         match probe {
             Probe::Found => {
-                unchanged(Entity::update_many())
-                    .col_expr(Column::CheckFailures, Expr::value(0))
-                    .col_expr(Column::LastCheckedAt, Expr::value(now))
-                    .col_expr(Column::CheckError, Expr::value(Option::<String>::None))
-                    .exec(database.write())
+                unchanged
+                    .set(DomainRow::CHECK_FAILURES, 0)
+                    .set(DomainRow::LAST_CHECKED_AT, Some(now))
+                    .set(DomainRow::CHECK_ERROR, None)
+                    .exec()
                     .await?;
+                tx.commit().await?;
             }
             Probe::Unreachable(reason) => {
                 // Không biết bản ghi còn hay không: không tính là trượt, kiểm lại sau một ngày.
                 let reason: String = reason.chars().take(CHECK_ERROR_MAX).collect();
-                unchanged(Entity::update_many())
-                    .col_expr(Column::LastCheckedAt, Expr::value(now))
-                    .col_expr(Column::CheckError, Expr::value(reason))
-                    .exec(database.write())
+                unchanged
+                    .set(DomainRow::LAST_CHECKED_AT, Some(now))
+                    .set(DomainRow::CHECK_ERROR, Some(reason))
+                    .exec()
                     .await?;
+                tx.commit().await?;
             }
             Probe::Missing(reason) => {
                 let failures = row.check_failures.saturating_add(1);
                 let reason: String = reason.chars().take(CHECK_ERROR_MAX).collect();
-                let mut update = unchanged(Entity::update_many())
-                    .col_expr(Column::CheckFailures, Expr::value(failures))
-                    .col_expr(Column::LastCheckedAt, Expr::value(now))
-                    .col_expr(Column::CheckError, Expr::value(reason));
+                let mut update = unchanged
+                    .set(DomainRow::CHECK_FAILURES, failures)
+                    .set(DomainRow::LAST_CHECKED_AT, Some(now))
+                    .set(DomainRow::CHECK_ERROR, Some(reason));
                 let failed = failures >= MAX_CHECK_FAILURES;
                 if failed {
                     update = update
-                        .col_expr(Column::Status, Expr::value(FAILED))
-                        .col_expr(Column::UpdatedAt, Expr::value(now));
+                        .set(DomainRow::STATUS, FAILED.to_owned())
+                        .set(DomainRow::UPDATED_AT, now);
                 }
-                let updated = update.exec(database.write()).await?;
-                if failed && updated.rows_affected > 0 {
+                let updated = update.exec().await?;
+                tx.commit().await?;
+                if failed && updated > 0 {
                     self.registry.invalidate_domain(&row.domain);
-                    let after = self.find_in(database, row.id).await?;
+                    let after = self.find_in(database, &row).await?;
                     self.record_failed(&after).await?;
                     tracing::warn!(
-                        tenant_id = %after.tenant_id,
+                        tenant_id = %after.tenant_id.as_uuid(),
                         domain = %after.domain,
                         failures,
                         "tenant domain lost its DNS record; marked failed"
@@ -137,13 +159,13 @@ impl TenantDomains {
                 }
             }
         }
-        self.find_in(database, row.id).await
+        self.find_in(database, &row).await
     }
 
     /// Writes `kernel.domain_failed` for a domain that has just become `failed` (skipped if the tenant no
     /// longer exists).
-    async fn record_failed(&self, row: &Model) -> Result<(), Error> {
-        match self.registry.tenant(TenantId::from_uuid(row.tenant_id)).await {
+    async fn record_failed(&self, row: &DomainRow) -> Result<(), Error> {
+        match self.registry.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await {
             Ok(tenant) => {
                 let event = DomainFailed(changed(row));
                 self.record(&tenant, Actor::system(), row, &event).await
@@ -154,7 +176,7 @@ impl TenantDomains {
     }
 
     /// Looks up DNS for `row` (on the control database) and writes the result.
-    pub(super) async fn check(&self, actor: Actor, row: Model) -> Result<Model, Error> {
+    pub(super) async fn check(&self, actor: Actor, row: DomainRow) -> Result<DomainRow, Error> {
         let database = self.control().clone();
         self.check_on(&database, actor, row).await
     }
@@ -166,8 +188,8 @@ impl TenantDomains {
         &self,
         database: &Database,
         actor: Actor,
-        row: Model,
-    ) -> Result<Model, Error> {
+        row: DomainRow,
+    ) -> Result<DomainRow, Error> {
         // Khách khác đã xác minh tên miền này: lượt chờ của khách này thua ngay, khỏi chờ bản ghi DNS vô ích (P-4).
         if self.verified_elsewhere(database, &row).await? {
             return self.lost_race(database, row, now()).await;
@@ -177,31 +199,41 @@ impl TenantDomains {
         let now = now();
         match probe {
             Probe::Found => {
-                let verified = Entity::update_many()
-                    .col_expr(Column::Status, Expr::value(VERIFIED))
-                    .col_expr(Column::VerifiedAt, Expr::value(now))
-                    .col_expr(Column::LastCheckedAt, Expr::value(now))
-                    .col_expr(Column::CheckError, Expr::value(Option::<String>::None))
-                    .col_expr(Column::CheckFailures, Expr::value(0))
-                    .col_expr(Column::UpdatedAt, Expr::value(now))
-                    .filter(Column::Id.eq(row.id))
-                    .filter(Column::Status.is_in([PENDING, FAILED]))
-                    .filter(Column::VerificationToken.eq(row.verification_token.as_str()))
-                    .exec(database.write())
+                let plane = plane(database);
+                let tx = owner(&plane, &row).begin_write().await?;
+                let verified = tx
+                    .update::<DomainRow>()
+                    .set(DomainRow::STATUS, VERIFIED.to_owned())
+                    .set(DomainRow::VERIFIED_AT, Some(now))
+                    .set(DomainRow::LAST_CHECKED_AT, Some(now))
+                    .set(DomainRow::CHECK_ERROR, None)
+                    .set(DomainRow::CHECK_FAILURES, 0)
+                    .set(DomainRow::UPDATED_AT, now)
+                    .filter(DomainRow::ID.eq(row.id))
+                    .filter(DomainRow::STATUS.is_in([PENDING.to_owned(), FAILED.to_owned()]))
+                    .filter(DomainRow::VERIFICATION_TOKEN.eq(row.verification_token.clone()))
+                    .exec()
                     .await;
                 let updated = match verified {
-                    Ok(updated) => updated,
+                    Ok(updated) => {
+                        tx.commit().await?;
+                        updated
+                    }
                     // Khách khác đã xác minh tên miền này trước (unique index một phần trên `verified`, P-4):
-                    // lượt chờ của khách này hỏng, kèm lý do.
+                    // lượt chờ của khách này hỏng, kèm lý do. Huỷ transaction trước (SQLite chỉ một kết nối ghi).
                     Err(error) if is_unique_violation(&error) => {
+                        tx.rollback().await?;
                         return self.lost_race(database, row, now).await;
                     }
-                    Err(error) => return Err(error.into()),
+                    Err(error) => return Err(error),
                 };
                 self.registry.invalidate_domain(&row.domain);
-                let after = self.find_in(database, row.id).await?;
-                if updated.rows_affected > 0 {
-                    let tenant = self.registry.tenant(TenantId::from_uuid(after.tenant_id)).await?;
+                let after = self.find_in(database, &row).await?;
+                if updated > 0 {
+                    let tenant = self
+                        .registry
+                        .tenant(TenantId::from_uuid(after.tenant_id.as_uuid()))
+                        .await?;
                     let event = DomainVerified(changed(&after));
                     self.record(&tenant, actor, &after, &event).await?;
                     tracing::info!(
@@ -214,21 +246,25 @@ impl TenantDomains {
             }
             Probe::Missing(reason) | Probe::Unreachable(reason) => {
                 let reason: String = reason.chars().take(CHECK_ERROR_MAX).collect();
-                let mut update = Entity::update_many()
-                    .col_expr(Column::LastCheckedAt, Expr::value(now))
-                    .col_expr(Column::CheckError, Expr::value(reason));
+                let plane = plane(database);
+                let tx = owner(&plane, &row).begin_write().await?;
+                let mut update = tx
+                    .update::<DomainRow>()
+                    .set(DomainRow::LAST_CHECKED_AT, Some(now))
+                    .set(DomainRow::CHECK_ERROR, Some(reason));
                 if row.status == FAILED {
                     // Xác minh lại tên miền đã hỏng: chờ thêm 7 ngày từ bây giờ.
                     update = update
-                        .col_expr(Column::Status, Expr::value(PENDING))
-                        .col_expr(Column::UpdatedAt, Expr::value(now));
+                        .set(DomainRow::STATUS, PENDING.to_owned())
+                        .set(DomainRow::UPDATED_AT, now);
                 }
                 update
-                    .filter(Column::Id.eq(row.id))
-                    .filter(Column::Status.eq(row.status.as_str()))
-                    .exec(database.write())
+                    .filter(DomainRow::ID.eq(row.id))
+                    .filter(DomainRow::STATUS.eq(row.status.clone()))
+                    .exec()
                     .await?;
-                self.find_in(database, row.id).await
+                tx.commit().await?;
+                self.find_in(database, &row).await
             }
         }
     }
@@ -255,6 +291,21 @@ impl TenantDomains {
                 LOOKUP_TIMEOUT.as_secs()
             )),
         }
+    }
+}
+
+// Dòng biến mất khỏi khách đã đọc nó giữa lúc quét (dời sang khách khác khi tách / gộp, hay bị xoá): bỏ qua, lần quét
+// sau xét lại dưới khách mới — không bỏ dở cả lô.
+fn skip_gone(checked: Result<(), Error>) -> Result<(), Error> {
+    match checked {
+        Err(error) if error.kind() == ErrorKind::NotFound => {
+            tracing::info!(
+                code = error.code(),
+                "tenant domain moved or removed during the check; skipped"
+            );
+            Ok(())
+        }
+        other => other,
     }
 }
 
