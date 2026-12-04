@@ -397,7 +397,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
         Thông tin 6; chủ yếu chạy SQLite. Còn vòng cuối trên RC
   - [x] (04/12: kiểm lại vùng A đạt hết trên SQLite sau 2821ad11; Postgres chỉ qua test tự động; còn chờ chủ dự án quyết công bố) **(Chặn 1.0)** PT2-H1 (báo kín): bản sửa vào develop 2821ad11 (kiểm độc lập 7 vòng); kiểm độc lập, chạy lại
         `scripts/area-a/*.py` trên cả SQLite và Postgres, công bố chi tiết vào README của vòng 2
-  - [ ] (04/12: L1, L2 xong ở eb548cc6; M1+L3 xong ở 2e295d72; M3+I2+I5 đang làm) Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
+  - [ ] (04/12: L1, L2 xong ở eb548cc6; M1+L3 xong ở 2e295d72; M3+I2+I5 xong ở ae9b6b7a; còn OTP khách của orders chưa vào ngân sách SMS chung) Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
         chỉ theo /64 — thêm ngân sách theo khách và khối rộng hơn), PT2-L1 (sandbox nhận `role_id` của khách khác), PT2-L2
         (GraphQL khuếch đại lỗi kiểm), PT2-L3 (`customers.phone_taken` nêu id hồ sơ nhánh khác); PT2-M2 nằm trong rủi ro
         Trung bình #1 (webhook theo nhánh); L4–L6 đã biết; xét I1–I6 (I5: bật TOTP không kết thúc phiên cũ; I6 chưa tái hiện)
