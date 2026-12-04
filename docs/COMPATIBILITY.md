@@ -217,7 +217,8 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
 - Until 1.0, modules are being moved onto those layers and the old paths still exist; `cargo xtask
   check` (and `cargo autoxide check` for a module in its own repository) stops a module from depending
   directly on a library the kernel wraps, except the modules still listed as waiting to move. 1.0 is
-  released only once every module has moved.
+  released only once every module has moved. A module of your own written against 0.21 follows
+  [`UPGRADING-1.0.md`](UPGRADING-1.0.md); `cargo autoxide upgrade` makes the mechanical part of the move.
 - The minimum supported Rust version follows recent stable Rust (`rust-toolchain.toml`). Raising it
   happens only in a minor release, never in a patch release, and is listed in the changelog.
 
