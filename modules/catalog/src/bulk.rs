@@ -479,22 +479,24 @@ impl CatalogService {
                     created_at: now(),
                 };
                 transaction.insert(written.clone()).exec().await?;
-                changes.push(json!({
-                    "variant_id": written.variant_id,
-                    "price_id": written.id,
-                    "amount": written.amount_minor.to_string(),
-                    "currency": written.amount_currency,
-                    "valid_from": written.valid_from,
-                    "valid_to": written.valid_to,
-                }));
+                changes.push(crate::events::WrittenPrice {
+                    variant_id: written.variant_id,
+                    price_id: written.id,
+                    amount: written.amount_minor.to_string(),
+                    currency: written.amount_currency.clone(),
+                    valid_from: written.valid_from,
+                    valid_to: written.valid_to,
+                });
             }
             if !changes.is_empty() {
-                let event = crate::events::PriceChanged(crate::events::Change {
-                    before: None,
-                    after: Some(
-                        json!({"price_list_id": list.id, "org_id": list.org_id, "change_id": id, "prices": changes}),
-                    ),
-                });
+                let event = crate::events::PriceChanged(autoxide_kernel::event::Change::created(
+                    crate::events::PriceChangedSnapshot {
+                        price_list_id: list.id,
+                        org_id: list.org_id,
+                        change_id: Some(id),
+                        prices: changes,
+                    },
+                ));
                 self.outbox
                     .record(
                         &transaction,

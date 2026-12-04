@@ -756,10 +756,12 @@ impl CatalogService {
         actor: Actor,
         id: Uuid,
     ) -> Result<(), Error> {
-        let event = crate::events::CategoryChanged(crate::events::Change {
-            before: None,
-            after: Some(serde_json::json!({"id": id, "rules_changed": true})),
-        });
+        let event = crate::events::CategoryChanged(autoxide_kernel::event::Change::created(
+            crate::events::CategorySnapshot::RulesChanged(crate::events::CategoryRulesChanged {
+                id,
+                rules_changed: true,
+            }),
+        ));
         self.outbox
             .record(transaction, tenant, actor, crate::events::category_subject(id), &event)
             .await

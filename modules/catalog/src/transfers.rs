@@ -27,7 +27,6 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::storage::{ByteStream, Storage, StoredFile, TenantStorage};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::ProductKind;
@@ -35,11 +34,12 @@ use crate::entity::product::ProductRow;
 use crate::entity::transfer::TransferRow;
 use crate::entity::translation::TranslationRow;
 use crate::entity::variant::VariantRow;
-use crate::events::{Change, ExportCompleted, ImportCompleted};
+use crate::events::{ExportCompleted, ImportCompleted};
 use crate::permissions::{EXPORT as EXPORT_PERMISSION, IMPORT as IMPORT_PERMISSION, PRODUCTS_READ};
 use crate::products::{NewProduct, ProductChanges, TextInput, kind_str, parse_kind};
 use crate::service::{CatalogService, now};
 use crate::variants::{NewVariant, VariantChanges, sku_key};
+use autoxide_kernel::event::Change;
 
 /// Job nhập một file.
 pub(crate) const IMPORT: &str = "catalog.import";
@@ -315,11 +315,15 @@ impl CatalogService {
         .filter(TransferRow::ID.eq(saved.id))
         .exec()
         .await?;
-        let after = json!({
-            "transfer_id": saved.id, "org_id": saved.org_id, "status": saved.status, "total_rows": saved.total_rows,
-            "ok_rows": saved.ok_rows, "error_count": outcome.errors.len(),
-        });
-        let change = Change { before: None, after: Some(after) };
+        let after = crate::events::TransferSnapshot {
+            transfer_id: saved.id,
+            org_id: saved.org_id,
+            status: saved.status.clone(),
+            total_rows: saved.total_rows,
+            ok_rows: saved.ok_rows,
+            error_count: outcome.errors.len(),
+        };
+        let change = Change::created(after);
         let subject = Some(format!("catalog.transfer:{}", saved.id));
         if kind == "import" {
             self.outbox
