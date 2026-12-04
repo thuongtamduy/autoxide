@@ -251,6 +251,8 @@ never share foreign keys. These rules are checked automatically by the gate.
   documents, exchange rates, printing, accounting exports, keeping records 10 years
 - [`docs/NOTIFICATIONS.md`](docs/NOTIFICATIONS.md) — notifications: kinds and categories, channels,
   consent and allowed hours for advertising, inbox and preferences, declaring a kind in a module
+- [`docs/ACCESS.md`](docs/ACCESS.md) — access control: permissions, roles, API keys and agents, step-up,
+  support access and view-as for platform staff, and how a module declares its permissions
 - [`docs/MODULE_GUIDE.md`](docs/MODULE_GUIDE.md) — how to write a module, starting
   from the sample module [`modules/notes`](modules/notes) (not registered by default)
 
