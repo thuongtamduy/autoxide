@@ -17134,10 +17134,136 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An entry was posted (`entry_id`, `book_id`, `org_id`, `effective_date`, `source_module`, `source_kind`, `source_id`, `reference`, `total`, `lines` — each `purpose`, `side`, `amount`).",
+      "description": "An entry was posted.",
       "module": "ledger",
       "name": "ledger.entry_posted",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "EventLine": {
+            "description": "One line of a posted or reversed entry, by account purpose.",
+            "properties": {
+              "amount": {
+                "$ref": "#/$defs/Money",
+                "description": "The line amount."
+              },
+              "purpose": {
+                "description": "The purpose of the account the line hit (e.g. `revenue.sales`).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "side": {
+                "description": "`debit` or `credit`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "purpose",
+              "side",
+              "amount"
+            ],
+            "type": "object"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.entry_posted`.",
+        "properties": {
+          "book_id": {
+            "description": "The book the entry belongs to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "effective_date": {
+            "description": "The accounting date, `YYYY-MM-DD`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "entry_id": {
+            "description": "The posted entry.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The lines, by account purpose.",
+            "items": {
+              "$ref": "#/$defs/EventLine"
+            },
+            "type": "array"
+          },
+          "org_id": {
+            "description": "The organization unit that owns the book.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reference": {
+            "description": "The unique reference of the entry within `source_module`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "source_id": {
+            "description": "The source record; `null` when there is none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "source_kind": {
+            "description": "The kind of source record.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "source_module": {
+            "description": "The module that asked for the entry.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "total": {
+            "$ref": "#/$defs/Money",
+            "description": "The sum of the debit lines."
+          }
+        },
+        "required": [
+          "entry_id",
+          "book_id",
+          "org_id",
+          "effective_date",
+          "source_module",
+          "source_kind",
+          "reference",
+          "total",
+          "lines"
+        ],
+        "title": "EntryPosted",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17145,10 +17271,111 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An entry was reversed (`entry_id` of the reversal, `reversed_entry_id`, `book_id`, `org_id`, `effective_date`, `lines` — each `purpose`, `side`, `amount`).",
+      "description": "An entry was reversed; the payload describes the reversal entry.",
       "module": "ledger",
       "name": "ledger.entry_reversed",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "EventLine": {
+            "description": "One line of a posted or reversed entry, by account purpose.",
+            "properties": {
+              "amount": {
+                "$ref": "#/$defs/Money",
+                "description": "The line amount."
+              },
+              "purpose": {
+                "description": "The purpose of the account the line hit (e.g. `revenue.sales`).",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              },
+              "side": {
+                "description": "`debit` or `credit`.",
+                "type": "string",
+                "x-autoxide-untrusted": true
+              }
+            },
+            "required": [
+              "purpose",
+              "side",
+              "amount"
+            ],
+            "type": "object"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.entry_reversed`.",
+        "properties": {
+          "book_id": {
+            "description": "The book the entries belong to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "effective_date": {
+            "description": "The accounting date of the reversal, `YYYY-MM-DD`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "entry_id": {
+            "description": "The reversal entry.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "lines": {
+            "description": "The lines of the reversal, by account purpose.",
+            "items": {
+              "$ref": "#/$defs/EventLine"
+            },
+            "type": "array"
+          },
+          "org_id": {
+            "description": "The organization unit that owns the book.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reversed_entry_id": {
+            "description": "The entry that was reversed.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "entry_id",
+          "reversed_entry_id",
+          "book_id",
+          "org_id",
+          "effective_date",
+          "lines"
+        ],
+        "title": "EntryReversed",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17156,10 +17383,37 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A difference needs a person (`exception_id`, `kind`, `subject`).",
+      "description": "A difference needs a person.",
       "module": "ledger",
       "name": "ledger.exception_opened",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.exception_opened`.",
+        "properties": {
+          "exception_id": {
+            "description": "The difference.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of difference.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "subject": {
+            "description": "What the difference is about.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "exception_id",
+          "kind",
+          "subject"
+        ],
+        "title": "ExceptionOpened",
+        "type": "object"
+      },
       "scope": "tenant",
       "stability": "experimental",
       "stream_permission": null
@@ -17167,10 +17421,51 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A difference was resolved (`exception_id`, `kind`, `subject`, `resolution`).",
+      "description": "A difference was resolved.",
       "module": "ledger",
       "name": "ledger.exception_resolved",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.exception_resolved`. `resolved_by` is stated when a person resolved the\ndifference and absent when the reconciliation closed it by itself.",
+        "properties": {
+          "exception_id": {
+            "description": "The difference.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of difference.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "resolution": {
+            "description": "How it was resolved.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "resolved_by": {
+            "description": "Who resolved it (`null` when unknown); absent when the reconciliation closed it.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "description": "What the difference is about.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "exception_id",
+          "kind",
+          "subject",
+          "resolution"
+        ],
+        "title": "ExceptionResolved",
+        "type": "object"
+      },
       "scope": "tenant",
       "stability": "experimental",
       "stream_permission": null
@@ -17178,10 +17473,83 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "Held seller money became available (`hold_id`, `org_id`, `seller_org_id`, `amount`, `source_module`, `source_id`).",
+      "description": "Held seller money became available.",
       "module": "ledger",
       "name": "ledger.hold_released",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.hold_released`.",
+        "properties": {
+          "amount": {
+            "$ref": "#/$defs/Money",
+            "description": "The released amount."
+          },
+          "hold_id": {
+            "description": "The hold.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "The organization unit that holds the money.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "seller_org_id": {
+            "description": "The seller whose money it is.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_id": {
+            "description": "The source record.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "source_module": {
+            "description": "The module that asked for the hold.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "hold_id",
+          "org_id",
+          "seller_org_id",
+          "amount",
+          "source_module",
+          "source_id"
+        ],
+        "title": "HoldReleased",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17189,10 +17557,99 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A payment was created (`payment_id`, `org_id`, `provider`, `amount`, `source_module`, `source_id`, `reference`).",
+      "description": "A payment was created.",
       "module": "ledger",
       "name": "ledger.payment_created",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.payment_created`. Payments made through the payment partner also state\n`provider_ref` (`null` until the partner gives one); payments recorded from the bank do not\nstate it at all.",
+        "properties": {
+          "amount": {
+            "$ref": "#/$defs/Money",
+            "description": "The amount to collect."
+          },
+          "org_id": {
+            "description": "The organization unit that owns it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "payment_id": {
+            "description": "The payment.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The payment provider.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "provider_ref": {
+            "description": "The partner's reference; absent when the payment was not made through the partner.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "reference": {
+            "description": "The unique reference of the payment.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "source_id": {
+            "description": "The source record; `null` when there is none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "source_module": {
+            "description": "The module that asked for the payment.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "payment_id",
+          "org_id",
+          "provider",
+          "amount",
+          "source_module",
+          "reference"
+        ],
+        "title": "PaymentCreated",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17200,10 +17657,105 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A payment failed or expired (`payment_id`, `org_id`, `reason`, `source_module`, `source_id`, `reference`).",
+      "description": "A payment failed or expired.",
       "module": "ledger",
       "name": "ledger.payment_failed",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.payment_failed`.",
+        "properties": {
+          "amount": {
+            "$ref": "#/$defs/Money",
+            "description": "The amount that was to be collected."
+          },
+          "org_id": {
+            "description": "The organization unit that owns it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "payment_id": {
+            "description": "The payment.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The payment provider.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "provider_ref": {
+            "description": "The partner's reference; `null` when it gave none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "reason": {
+            "description": "Why the payment did not complete (`expired` when time ran out).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reference": {
+            "description": "The unique reference of the payment.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "source_id": {
+            "description": "The source record; `null` when there is none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "source_module": {
+            "description": "The module that asked for the payment.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "payment_id",
+          "org_id",
+          "provider",
+          "amount",
+          "source_module",
+          "reference",
+          "reason"
+        ],
+        "title": "PaymentFailed",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17211,10 +17763,85 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A refund was paid back (`payment_id`, `org_id`, `refund_id`, `amount`, `source_module`, `source_id`).",
+      "description": "A refund was paid back.",
       "module": "ledger",
       "name": "ledger.payment_refunded",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.payment_refunded`.",
+        "properties": {
+          "amount": {
+            "$ref": "#/$defs/Money",
+            "description": "The amount paid back."
+          },
+          "org_id": {
+            "description": "The organization unit that owns it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "payment_id": {
+            "description": "The refunded payment.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "refund_id": {
+            "description": "The refund.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_id": {
+            "description": "The source record; `null` when there is none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "source_module": {
+            "description": "The module that asked for the payment.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "payment_id",
+          "org_id",
+          "refund_id",
+          "amount",
+          "source_module"
+        ],
+        "title": "PaymentRefunded",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17222,10 +17849,99 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "The partner collected a payment (`payment_id`, `org_id`, `provider`, `provider_ref`, `amount`, `source_module`, `source_id`, `reference`).",
+      "description": "The partner collected a payment.",
       "module": "ledger",
       "name": "ledger.payment_succeeded",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.payment_succeeded`.",
+        "properties": {
+          "amount": {
+            "$ref": "#/$defs/Money",
+            "description": "The amount actually collected."
+          },
+          "org_id": {
+            "description": "The organization unit that owns it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "payment_id": {
+            "description": "The payment.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The payment provider.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "provider_ref": {
+            "description": "The partner's reference; `null` when it gave none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "reference": {
+            "description": "The unique reference of the payment.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "source_id": {
+            "description": "The source record; `null` when there is none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "source_module": {
+            "description": "The module that asked for the payment.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "payment_id",
+          "org_id",
+          "provider",
+          "amount",
+          "source_module",
+          "reference"
+        ],
+        "title": "PaymentSucceeded",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17233,10 +17949,83 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "The payout partner refused a payout; the amount is back on the seller's available balance (`payout_id`, `org_id`, `payee_org_id`, `amount`, `provider`, `reason`).",
+      "description": "The payout partner refused a payout; the amount is back on the seller's available balance.",
       "module": "ledger",
       "name": "ledger.payout_failed",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.payout_failed`.",
+        "properties": {
+          "amount": {
+            "$ref": "#/$defs/Money",
+            "description": "The amount that was refused."
+          },
+          "org_id": {
+            "description": "The organization unit that pays.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "payee_org_id": {
+            "description": "The seller that was to be paid.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "payout_id": {
+            "description": "The payout.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The payout provider.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "reason": {
+            "description": "Why the partner refused (at most 200 characters).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "payout_id",
+          "org_id",
+          "payee_org_id",
+          "amount",
+          "provider",
+          "reason"
+        ],
+        "title": "PayoutFailed",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17244,10 +18033,77 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "The payout partner paid a seller (`payout_id`, `org_id`, `payee_org_id`, `amount`, `provider`).",
+      "description": "The payout partner paid a seller.",
       "module": "ledger",
       "name": "ledger.payout_sent",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.payout_sent`.",
+        "properties": {
+          "amount": {
+            "$ref": "#/$defs/Money",
+            "description": "The amount paid."
+          },
+          "org_id": {
+            "description": "The organization unit that pays.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "payee_org_id": {
+            "description": "The seller that is paid.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "payout_id": {
+            "description": "The payout.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "provider": {
+            "description": "The payout provider.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "payout_id",
+          "org_id",
+          "payee_org_id",
+          "amount",
+          "provider"
+        ],
+        "title": "PayoutSent",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -17255,10 +18111,49 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An accounting period was closed (`period_id`, `book_id`, `org_id`, `starts_on`, `ends_on`).",
+      "description": "An accounting period was closed.",
       "module": "ledger",
       "name": "ledger.period_closed",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `ledger.period_closed`.",
+        "properties": {
+          "book_id": {
+            "description": "The book of the period.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "ends_on": {
+            "description": "Last day of the period, `YYYY-MM-DD`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "org_id": {
+            "description": "The organization unit that owns the book.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "period_id": {
+            "description": "The closed period.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "starts_on": {
+            "description": "First day of the period, `YYYY-MM-DD`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "period_id",
+          "book_id",
+          "org_id",
+          "starts_on",
+          "ends_on"
+        ],
+        "title": "PeriodClosed",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
