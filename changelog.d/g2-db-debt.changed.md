@@ -1,0 +1,1 @@
+- With a PostgreSQL read replica (`DATABASE_READ_URL`), reads that must see the latest commit now use a separate read-only pool on `DATABASE_URL` (`application_name` `autoxide-latest`, at most the smaller of the read and write pool sizes): one round trip per statement instead of four, and they no longer take connections from the write pool.

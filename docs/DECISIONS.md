@@ -110,15 +110,15 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - UUIDv7 nên thứ tự ID = thứ tự tạo, dùng được cho pagination; đổi lại ID lộ thời điểm tạo (chủ dự án).
 - Phía ghi SQLite đúng một kết nối, WAL, `synchronous=NORMAL`, bật foreign key mọi kết nối. Kết nối đọc bị cấm ghi bằng SQLite read-only và Postgres `default_transaction_read_only=on`. `begin_write()` trên SQLite là `BEGIN IMMEDIATE`, vì `DEFERRED` gây "database is locked" (chủ dự án).
 - SQLite trong bộ nhớ bị từ chối ở cấu hình. `DATABASE_READ_URL` (read replica) chỉ cho Postgres. `AUTOXIDE_DATABASE_WAIT_SECONDS` vừa là thời gian chờ kết nối rảnh vừa là thời gian chờ lock ghi.
-- Đọc "phải thấy dữ liệu vừa commit" trong kernel đi qua `Database::fresh_connection`: pool ghi khi có replica (replica có thể trễ), pool đọc khi không.
+- Đọc "phải thấy dữ liệu vừa commit" trong kernel đi qua `Database::fresh_connection`: pool đọc khi không có replica; khi có replica (có thể trễ), một pool chỉ đọc riêng trên database chính (`autoxide-latest`, `default_transaction_read_only=on`, trần = số nhỏ hơn giữa pool đọc và pool ghi) — mỗi câu một lượt khứ hồi thay vì bọc `BEGIN` / `SET TRANSACTION READ ONLY` / `COMMIT` trên pool ghi (đo qua proxy đếm thông điệp giao thức: 4 lượt → 1), và không lấy kết nối của pool ghi. Cách trước đó (`BEGIN READ ONLY` qua sqlx trên pool ghi) còn 3 lượt và vẫn mượn kết nối ghi.
 - Kết nối trong pool chỉ được thử (ping) trước khi dùng khi đã rảnh từ 30 giây (`test_before_acquire_if_idle_for`), không ở mọi lần lấy — vì ping mỗi lần thêm một vòng hỏi-đáp cho mỗi câu (đo: list 50 dòng trên Postgres +23% request/s).
-- Module đọc "bản vừa commit" bằng `read_latest()` (`db::Latest`), không bằng `begin_write()` rồi rollback: cùng kết nối `fresh_connection`, không transaction ghi (SQLite không lấy kết nối ghi duy nhất — đo: dưới tải ghi, `begin_write` + rollback p50 ~6,6 ms, `read_latest` ~0,15 ms). Cấm ghi ba lớp: không có `insert`/`update`/`delete`, không là `Executor`; `Connection::execute` từ chối; database từ chối (kết nối đọc chỉ đọc, và trên pool ghi của Postgres có replica mỗi câu bọc transaction `READ ONLY`). Mỗi câu một lượt đọc, không snapshot giữa các câu.
-- Câu đọc MỘT câu cần transaction chỉ đọc riêng (`read_latest()` trên pool ghi của Postgres có replica, đọc có trần
-  thời gian `Sql::within`) chạy thẳng trên sqlx qua `db/direct.rs`: mở bằng một `BEGIN READ ONLY`, gắn giá trị bằng
-  `sea-query-sqlx` `SqlxValues` (kiểm trước `u64` quá `i64`, vì cầu đó `unwrap`). Vì SeaORM 2 mở transaction chỉ đọc
-  bằng `BEGIN` rồi `SET TRANSACTION READ ONLY` (thêm một lượt khứ hồi). Transaction đọc NHIỀU câu (`Snapshot`, snapshot
-  của việc dời khách) vẫn là `DatabaseTransaction` của SeaORM qua `begin_with_config`, vì mọi bộ dựng câu của handle
-  chạy trên nó; gộp hai đường này là đổi lớp `db` sang sqlx, không làm trước 1.0.
+- Module đọc "bản vừa commit" bằng `read_latest()` (`db::Latest`), không bằng `begin_write()` rồi rollback: cùng kết nối `fresh_connection`, không transaction ghi (SQLite không lấy kết nối ghi duy nhất — đo: dưới tải ghi, `begin_write` + rollback p50 ~6,6 ms, `read_latest` ~0,15 ms). Cấm ghi hai lớp: không có `insert`/`update`/`delete`, không là `Executor`; database từ chối (mọi kết nối nó dùng đều chỉ đọc). Mỗi câu một lượt đọc, không snapshot giữa các câu.
+- Câu đọc có trần thời gian (`Sql::within`, transaction chỉ đọc riêng để `SET LOCAL statement_timeout`) chạy thẳng
+  trên sqlx qua `db/direct.rs`: mở bằng một `BEGIN READ ONLY`, gắn giá trị bằng `sea-query-sqlx` `SqlxValues` (kiểm
+  trước `u64` quá `i64`, vì cầu đó `unwrap`). Vì SeaORM 2 mở transaction chỉ đọc bằng `BEGIN` rồi `SET TRANSACTION
+  READ ONLY` (thêm một lượt khứ hồi). Transaction đọc NHIỀU câu (`Snapshot`, snapshot của việc dời khách) vẫn là
+  `DatabaseTransaction` của SeaORM qua `begin_with_config`, vì mọi bộ dựng câu của handle chạy trên nó; gộp hai đường
+  này là đổi lớp `db` sang sqlx, không làm trước 1.0.
 - Xung đột tạm thời (Postgres `40001`/`40P01`, SQLite `BUSY`/`LOCKED`) chạy lại bằng `write_with_retry` (tối đa 5 lần, 10–80 ms + jitter; closure tự `begin_write` / `commit`); lỗi khác, kể cả vi phạm unique, trả ngay.
 
 ### Lớp dữ liệu `autoxide_kernel::db`
@@ -1081,6 +1081,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### Test và build
 - `TestDatabase::run`: SQLite file tạm hay Postgres `CREATE DATABASE` riêng, tự dọn bản sót > 1 giờ; testkit chép database mẫu đã migrate (khoá theo migration + binary test), `TEST_DATABASE_TEMPLATE=off` để tắt, `TestAppBuilder::empty_database()` khi cần migrate từ trống.
 - Testkit `TestRequest::send` kiểm mọi response với OpenAPI (bộ kiểm JSON Schema tự viết); `.unchecked()` chỉ cho test cố ý lệch.
+- Stack 8 MiB cho thread test (`RUST_MIN_STACK` trong `.cargo/config.toml`, cargo test và nextest đều đọc) và thread của runtime tokio trong binary (`thread_stack_size`): request qua ~20 lớp middleware, bản debug tốn sát 2 MiB mặc định (đo 04/12: 1,5 MiB tràn, 2 MiB vừa đủ) nên test e2e từng tràn stack ngẫu nhiên trên CI. Không vá từng test bằng `Box::pin`.
 - Postgres trong test: tối đa 16 test cùng lúc, chia suất theo số test (tối thiểu `min(số test, 4)`), `max_connections` ≥ 300.
 - Profile: dev `debug = "line-tables-only"`, thư viện ngoài `debug = false`, `opt-level = 1` (`argon2`, `blake2` = 3); release `strip = "symbols"`, `lto = "thin"`, `codegen-units = 1`, `overflow-checks = true` (tràn số thành lỗi 500 thay vì sai lặng lẽ), không `panic = "abort"`.
 - Không dùng cargo-hakari; `cargo test -p` lẻ build lại thư viện vì hợp feature khác — `test-affected` build cả workspace rồi chọn test (trừ khi chỉ crate công cụ bị ảnh hưởng).
@@ -1111,7 +1112,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Máy cloud: `scripts/cloud-setup.sh` là nguồn duy nhất cài toolchain và công cụ gate (binary dựng sẵn, ghim phiên bản + SHA-256, khớp CI), gọi từ setup script môi trường (`--warm --prebuild-budget=240`) và hook SessionStart; hook chạy `--prebuild-bg` dựng nền clippy + binary `autoxide` (một bản một lúc bằng `flock`, đĩa < 15 GB thì bỏ); bật PostgreSQL 16 cục bộ nếu có.
 - `.devcontainer`: docker compose với `postgres:16-alpine`, `postCreateCommand` gọi `cloud-setup.sh --warm`.
 - Docker: build multi-stage với cargo-chef, chạy `debian:trixie-slim` không root (uid 10001), dữ liệu ở volume `/var/lib/autoxide/data`; `compose.yml` có service `upgrade` chạy trước `app` (`serve` mặc định không tự migrate), chỉ mở cổng trên `127.0.0.1`.
-- License `MIT OR Apache-2.0`, bản quyền "The Autoxide Authors"; Code of Conduct là Contributor Covenant 3.0 (+ bản dịch tiếng Việt); giữ nguyên lịch sử git, không viết lại (chủ dự án).
+- License `MIT OR Apache-2.0`, bản quyền thuộc thuongtamduy (một chủ sở hữu, chủ dự án 04/12/2026; các email git cũ của chủ dự án gộp bằng `.mailmap`); Code of Conduct là Contributor Covenant 3.0 (+ bản dịch tiếng Việt); giữ nguyên lịch sử git, không viết lại (chủ dự án).
 
 ### Lộ trình
 - Số bước là mã cố định; `docs/ROADMAP.md` xếp theo thứ tự làm, bước kế tiếp là bước đầu tiên từ trên xuống còn mục `[ ]` mà phụ thuộc đã xong; bước đã xong ở `docs/roadmap/done.md` (chủ dự án).

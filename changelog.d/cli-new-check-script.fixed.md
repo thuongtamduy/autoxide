@@ -1,0 +1,1 @@
+- `cargo autoxide new`: the generated `check.sh` no longer names the `acme-hello` crate that is not copied, so `./check.sh` runs on a fresh module.

@@ -14,17 +14,21 @@ use autoxide_kernel::config::DatabaseBackend;
 use super::*;
 
 /// Như `open`, thêm `DATABASE_READ_URL` trỏ vào chính database đó (Postgres): pool đọc "là bản sao đọc", nên
-/// `read_latest` phải đọc trên pool ghi trong transaction READ ONLY.
+/// `read_latest` phải đọc trên pool chỉ đọc riêng của database chính (`autoxide-latest`), không trên pool đọc.
 async fn open_with_replica(test: &TestDatabase) -> Database {
     let _tables = open(test).await;
     let source = ConfigSource::from_pairs(vec![
         ("DATABASE_URL", test.url()),
         ("DATABASE_READ_URL", test.url()),
+        ("AUTOXIDE_DATABASE_WRITE_CONNECTIONS", WRITE_CONNECTIONS),
     ]);
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     Database::connect(&reader.finish(config).unwrap().0).await.unwrap()
 }
+
+/// Số kết nối ghi của `open_with_replica`: test giữ đúng chừng ấy transaction ghi cùng lúc.
+const WRITE_CONNECTIONS: &str = "3";
 
 async fn seed_counter(tenant: &TenantContext, attempts: i32) -> Uuid {
     let row = Counter { id: Uuid::now_v7(), tenant_id: TenantKey::new(tenant.id()), attempts };
@@ -114,7 +118,8 @@ async fn doc_moi_nhat_khong_ghi_duoc() {
     .unwrap();
 }
 
-/// Postgres có bản sao đọc: `read_latest` đọc trên pool ghi (thấy commit ngay) mà database vẫn từ chối câu ghi.
+/// Postgres có bản sao đọc: `read_latest` đọc trên pool chỉ đọc của database chính (thấy commit ngay, không lấy kết
+/// nối ghi) và database từ chối câu ghi.
 #[tokio::test]
 async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
     TestDatabase::run(async |test| {
@@ -134,14 +139,26 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
             .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(latest_attempts(&a, id).await, Some(5));
-        // Đọc trên pool ghi (`autoxide`), không trên pool "bản sao" (`autoxide-read`) — bản sao thật có thể trễ.
-        let names: Vec<(String,)> = all_tenants_for_tests(&database)
+        // Đọc trên pool `autoxide-latest` (database chính, mọi transaction mặc định chỉ đọc), không trên pool "bản
+        // sao" (`autoxide-read`) — bản sao thật có thể trễ — và không trên pool ghi (`autoxide`).
+        let names: Vec<(String, String)> = all_tenants_for_tests(&database)
             .read_latest()
-            .sql("SELECT current_setting('application_name')")
+            .sql("SELECT current_setting('application_name'), current_setting('transaction_read_only')")
             .all()
             .await
             .unwrap();
-        assert_eq!(names, vec![("autoxide".to_owned(),)]);
+        assert_eq!(names, vec![("autoxide-latest".to_owned(), "on".to_owned())]);
+        // Giữ hết kết nối ghi trong transaction đang mở: `read_latest` vẫn đọc được (không chờ pool ghi).
+        let mut writers = Vec::new();
+        for _ in 0..WRITE_CONNECTIONS.parse::<usize>().unwrap() {
+            writers.push(a.db().begin_write().await.unwrap());
+        }
+        // Pool ghi đã hết thật: thêm một transaction thì phải chờ.
+        let more = tokio::time::timeout(Duration::from_millis(300), a.db().begin_write()).await;
+        assert!(more.is_err(), "the write pool should be exhausted");
+        let seen = tokio::time::timeout(Duration::from_secs(2), latest_attempts(&a, id)).await;
+        assert_eq!(seen.expect("read_latest waited for a write connection"), Some(5));
+        drop(writers);
         let names: Vec<(String,)> = all_tenants_for_tests(&database)
             .read()
             .sql("SELECT current_setting('application_name')")
@@ -149,7 +166,7 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
             .await
             .unwrap();
         assert_eq!(names, vec![("autoxide-read".to_owned(),)]);
-        // Mỗi câu trong một `BEGIN READ ONLY` (chạy thẳng trên sqlx); giá trị gắn đủ kiểu qua cầu của SeaORM.
+        // Trên pool `autoxide-latest` (qua SeaORM, như `read()`): giá trị gắn đủ kiểu.
         let at = autoxide_kernel::time::Timestamp::now();
         let rows: Vec<(String, String, i64, Uuid)> = a
             .db()

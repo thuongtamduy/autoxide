@@ -18,7 +18,6 @@ use std::sync::{Arc, OnceLock};
 
 use crate::http::Validate;
 use axum::extract::{Path, Query, State};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
@@ -30,10 +29,11 @@ use super::{
     SchemaState, TenancyMode, TenantContext, TenantId, TenantStatus, errors,
 };
 use crate::access::{Permission, Principal, Risk};
+use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::mcp::{NoInput, Tool};
-use crate::pagination::{Page, PageQuery, PageRequest, fetch_page};
+use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::{Created, Data, Problem};
 use crate::version::{IfMatch, Tagged};
 
@@ -148,350 +148,57 @@ pub fn require_platform(principal: &Principal) -> Result<(), Error> {
 mod list;
 mod placement_list;
 mod rest;
+mod view;
 pub(crate) use rest::{routes, tools};
+use view::describe;
+pub(super) use view::describe_placement;
+pub use view::{
+    NewTenant, Placement, PlacementStorage, Tenant, TenantChanges, TenantExpanded, TenantFilter,
+};
 
-pub(super) mod tenant {
-    //! The `kernel_tenants` table (control plane).
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_tenants")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub slug: String,
-        pub name: String,
-        pub status: String,
-        pub parent_id: Option<Uuid>,
-        pub placement_id: Uuid,
-        pub created_at: Timestamp,
-        pub updated_at: Timestamp,
-        /// Read-only: reads work, every write is blocked (`tenant_read_only`); independent of `status`.
-        pub read_only: bool,
-        /// Country where the tenant must keep its data (ISO 3166-1 alpha-2), `None` when not required.
-        pub data_residency: Option<String>,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-pub(super) mod placement {
-    //! The `kernel_placements` table (control plane).
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_placements")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub name: String,
-        pub kind: String,
-        pub backend: String,
-        pub url_sealed: Option<String>,
-        pub read_url_sealed: Option<String>,
-        pub storage_sealed: Option<String>,
-        pub schema_state: String,
-        pub schema_checked_at: Option<Timestamp>,
-        pub created_at: Timestamp,
-        pub updated_at: Timestamp,
-        /// Country where the server is located (ISO 3166-1 alpha-2), `None` when not recorded.
-        pub country_code: Option<String>,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-/// A customer (tenant) of the platform.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[non_exhaustive]
-pub struct Tenant {
+/// A row of `kernel_tenants` (control plane): the tenant register. The sandbox columns are read through
+/// [`SandboxRow`](super::sandbox::entity::SandboxRow).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_tenants", scope = global)]
+pub(crate) struct TenantRow {
+    #[record(primary_key)]
     pub id: Uuid,
-    /// Short name: lower-case letters, digits and `-`; unique on the platform.
-    #[schema(example = "acme")]
     pub slug: String,
     pub name: String,
-    /// `provisioning`, `active`, `suspended` (every request is refused with
-    /// `403 tenant_suspended`), `maintenance`, `moving` or `deleted` (its data was deleted; every
-    /// request answers `404 tenant_not_found`).
-    #[schema(example = "active")]
     pub status: String,
-    /// Read-only: its data can be read (and its users can sign in and export), but every change
-    /// is refused with `403 tenant_read_only`. Independent of `status`. Always present.
-    #[serde(default)]
-    #[schema(required = true)]
-    pub read_only: bool,
-    /// Parent tenant, when the tenant belongs to a chain.
     pub parent_id: Option<Uuid>,
-    /// Name of the placement (database) that keeps its data.
-    #[schema(example = "main")]
-    pub placement: String,
+    pub placement_id: Uuid,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
-    /// Related records asked for with `expand` in `GET /api/v1/kernel/tenants`; absent otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub expanded: Option<TenantExpanded>,
+    /// Read-only: reads work, every write is blocked (`tenant_read_only`); independent of `status`.
+    pub read_only: bool,
+    /// Country where the tenant must keep its data (ISO 3166-1 alpha-2), `None` when not required.
+    pub data_residency: Option<String>,
 }
 
-/// Related records of a tenant, asked for with `expand`. All three fields are always present
-/// (`null` when not asked for or when there is nothing).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[non_exhaustive]
-pub struct TenantExpanded {
-    /// The placement that keeps the tenant's data (`expand=placement`); `null` when not asked for.
-    #[schema(required = true)]
-    pub placement: Option<Placement>,
-    /// The tenant's subscription (`expand=subscription`), shaped like `GET
-    /// /api/v1/plans/tenants/{tenant_id}/subscription` (`PlanSubscription`, with the plan's code
-    /// and name, without add-ons). `null` when not asked for, when the tenant has no subscription,
-    /// or without the plans module.
-    #[schema(value_type = Option<Object>, required = true)]
-    pub subscription: Option<serde_json::Value>,
-    /// The tenant's use of every limit (`expand=usage`), shaped like `GET
-    /// /api/v1/plans/tenants/{tenant_id}/usage` (a list of `LimitUse`). `null` when not asked for
-    /// or without the plans module.
-    #[schema(value_type = Option<Vec<Object>>, required = true)]
-    pub usage: Option<serde_json::Value>,
-}
-
-/// Where tenants' data is kept: one database. Connection URLs are never shown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[non_exhaustive]
-pub struct Placement {
+/// A row of `kernel_placements` (control plane): where tenants' data is kept.
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_placements", scope = global)]
+pub(crate) struct PlacementRow {
+    #[record(primary_key)]
     pub id: Uuid,
-    #[schema(example = "main")]
     pub name: String,
-    /// `shared` (many tenants) or `dedicated` (one tenant).
     pub kind: String,
-    /// `sqlite` or `postgres`.
     pub backend: String,
-    /// `ready`, `behind` (migrations pending: its tenants answer `503`) or `migrating`.
+    pub url_sealed: Option<String>,
+    pub read_url_sealed: Option<String>,
+    pub storage_sealed: Option<String>,
     pub schema_state: String,
-    /// The placement's own file storage; `null` when its tenants' files are kept in the
-    /// platform's storage (the `files` module settings). Set with `autoxide placement storage`.
-    pub storage: Option<PlacementStorage>,
-    /// Country of the servers (ISO 3166-1 alpha-2), for tenants that must keep their data in one
-    /// country; `null` when unknown. Set with `autoxide placement country`.
-    #[serde(default)]
-    pub country_code: Option<String>,
+    pub schema_checked_at: Option<Timestamp>,
     pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    /// Country where the server is located (ISO 3166-1 alpha-2), `None` when not recorded.
+    pub country_code: Option<String>,
 }
 
-/// Where a placement keeps its tenants' files. Access keys are never shown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
-#[non_exhaustive]
-pub struct PlacementStorage {
-    /// `local` (a directory on the server), `s3` (an S3 or S3-compatible bucket), or
-    /// `unreadable` (the stored settings cannot be decrypted with the configured secret key).
-    #[schema(example = "s3")]
-    pub kind: String,
-    /// Directory on the server (`local`).
-    pub dir: Option<String>,
-    /// Bucket (`s3`).
-    #[schema(example = "acme-files")]
-    pub bucket: Option<String>,
-    /// Folder inside the bucket (`s3`).
-    pub prefix: Option<String>,
-    /// Region of the bucket (`s3`).
-    pub region: Option<String>,
-    /// Address of the S3-compatible service (`s3`); `null` for Amazon S3.
-    pub endpoint: Option<String>,
-    /// Whether an access key is stored (`s3`); its value is never shown.
-    pub credentials: bool,
-}
-
-/// A new tenant.
-#[derive(Debug, Clone, Deserialize, Validate, ToSchema)]
-#[serde(deny_unknown_fields)]
-#[non_exhaustive]
-pub struct NewTenant {
-    /// 1 to 63 lower-case letters, digits and `-`, not starting or ending with `-`.
-    #[schema(example = "acme")]
-    pub slug: String,
-    /// 1 to 200 characters.
-    #[schema(example = "Acme Ltd")]
-    pub name: String,
-    /// Parent tenant, for chains.
-    pub parent_id: Option<Uuid>,
-    /// Name of the placement for its data; `main` (the platform's database) when omitted.
-    pub placement: Option<String>,
-}
-
-impl NewTenant {
-    /// A tenant with a slug and a name, in the platform's own database and without a parent.
-    pub fn new(slug: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { slug: slug.into(), name: name.into(), parent_id: None, placement: None }
-    }
-
-    /// Sets [`parent_id`](Self::parent_id).
-    #[must_use]
-    pub const fn parent_id(mut self, parent_id: Option<Uuid>) -> Self {
-        self.parent_id = parent_id;
-        self
-    }
-
-    /// Sets [`placement`](Self::placement).
-    #[must_use]
-    pub fn placement(mut self, placement: Option<String>) -> Self {
-        self.placement = placement;
-        self
-    }
-}
-
-/// Changes to a tenant; omitted fields stay as they are.
-#[derive(Debug, Clone, Default, Deserialize, Validate, ToSchema)]
-#[serde(deny_unknown_fields)]
-#[non_exhaustive]
-pub struct TenantChanges {
-    pub name: Option<String>,
-    /// `active` or `suspended`. A suspended tenant refuses every request, reads included.
-    #[schema(example = "suspended")]
-    pub status: Option<String>,
-    /// `true`: the tenant can only read (its users still sign in and export their data), every
-    /// change is refused with `403 tenant_read_only`; `false`: writable again. Independent of
-    /// `status`. The platform tenant cannot be made read-only.
-    pub read_only: Option<bool>,
-    /// Why (1 to 500 characters), kept with the change in the audit log (event
-    /// `kernel.tenant_updated`) — e.g. why a tenant was suspended.
-    #[schema(example = "Unpaid invoices after the grace period")]
-    pub reason: Option<String>,
-}
-
-impl TenantChanges {
-    /// No changes yet; set what to change with the setters below (each one sets the field of the same name).
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets [`name`](Self::name).
-    #[must_use]
-    pub fn name(mut self, name: impl Into<String>) -> Self {
-        self.name = Some(name.into());
-        self
-    }
-
-    /// Sets [`status`](Self::status).
-    #[must_use]
-    pub fn status(mut self, status: impl Into<String>) -> Self {
-        self.status = Some(status.into());
-        self
-    }
-
-    /// Sets [`read_only`](Self::read_only).
-    #[must_use]
-    pub const fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = Some(read_only);
-        self
-    }
-
-    /// Sets [`reason`](Self::reason).
-    #[must_use]
-    pub fn reason(mut self, reason: impl Into<String>) -> Self {
-        self.reason = Some(reason.into());
-        self
-    }
-}
-
-/// Which tenants to list, and what to add to each.
-#[derive(Debug, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-#[non_exhaustive]
-pub struct TenantFilter {
-    /// Only tenants in this state: `provisioning`, `active`, `suspended`, `maintenance` or
-    /// `moving`.
-    pub status: Option<String>,
-    /// Only children of this tenant.
-    pub parent_id: Option<Uuid>,
-    /// Only read-only tenants (`true`) or writable ones (`false`).
-    pub read_only: Option<bool>,
-    /// Only tenants whose placement is of this kind: `shared` or `dedicated`.
-    #[param(example = "dedicated")]
-    pub placement_kind: Option<String>,
-    /// Only tenants whose placement is in this state: `ready`, `behind` (migrations pending) or
-    /// `migrating`.
-    #[param(example = "behind")]
-    pub schema_state: Option<String>,
-    /// Only tenants whose subscription is in this state: `trialing`, `active`, `past_due`,
-    /// `suspended`, `canceled` or `deleted`. Subscriptions come with the plans module (step 35);
-    /// without it no tenant has one, so the page is empty.
-    #[param(example = "past_due")]
-    pub subscription_status: Option<String>,
-    /// `true`: only tenants close to a limit of their plan. Limits come with the plans module
-    /// (step 35); without it no tenant has limits, so the page is empty. `false` filters nothing.
-    pub near_limit: Option<bool>,
-    /// Related records to add to each tenant under `expanded`, comma-separated: `placement`,
-    /// `subscription`, `usage`. Fetched for the whole page at once.
-    #[param(example = "placement,subscription")]
-    pub expand: Option<String>,
-}
-
-impl TenantFilter {
-    /// A filter that matches every tenant; narrow it with the setters below (each one sets the field of the same
-    /// name).
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Sets [`status`](Self::status).
-    #[must_use]
-    pub fn status(mut self, status: impl Into<String>) -> Self {
-        self.status = Some(status.into());
-        self
-    }
-
-    /// Sets [`parent_id`](Self::parent_id).
-    #[must_use]
-    pub const fn parent_id(mut self, parent_id: Uuid) -> Self {
-        self.parent_id = Some(parent_id);
-        self
-    }
-
-    /// Sets [`read_only`](Self::read_only).
-    #[must_use]
-    pub const fn read_only(mut self, read_only: bool) -> Self {
-        self.read_only = Some(read_only);
-        self
-    }
-
-    /// Sets [`placement_kind`](Self::placement_kind).
-    #[must_use]
-    pub fn placement_kind(mut self, placement_kind: impl Into<String>) -> Self {
-        self.placement_kind = Some(placement_kind.into());
-        self
-    }
-
-    /// Sets [`schema_state`](Self::schema_state).
-    #[must_use]
-    pub fn schema_state(mut self, schema_state: impl Into<String>) -> Self {
-        self.schema_state = Some(schema_state.into());
-        self
-    }
-
-    /// Sets [`subscription_status`](Self::subscription_status).
-    #[must_use]
-    pub fn subscription_status(mut self, subscription_status: impl Into<String>) -> Self {
-        self.subscription_status = Some(subscription_status.into());
-        self
-    }
-
-    /// Sets [`near_limit`](Self::near_limit).
-    #[must_use]
-    pub const fn near_limit(mut self, near_limit: bool) -> Self {
-        self.near_limit = Some(near_limit);
-        self
-    }
-
-    /// Sets [`expand`](Self::expand).
-    #[must_use]
-    pub fn expand(mut self, expand: impl Into<String>) -> Self {
-        self.expand = Some(expand.into());
-        self
-    }
+// Handle control-plane của kernel trên database điều khiển `control`: sổ khách và placement qua lớp `db`.
+pub(crate) fn plane(control: &crate::database::Database) -> crate::db::ControlPlane {
+    crate::db::ControlPlane::new(control.clone(), "kernel")
 }
 
 /// Subscription status the filter accepts (spec 35).
@@ -614,26 +321,31 @@ impl TenantAdmin {
         self.registry.control()
     }
 
-    async fn placement_names(&self) -> Result<Vec<placement::Model>, Error> {
-        Ok(placement::Entity::find().all(self.control().read()).await?)
+    async fn placement_names(&self) -> Result<Vec<PlacementRow>, Error> {
+        plane(self.control()).read().find::<PlacementRow>().all().await
     }
 
-    async fn describe(&self, row: tenant::Model) -> Result<Tenant, Error> {
+    async fn describe(&self, row: TenantRow) -> Result<Tenant, Error> {
         let placements = self.placement_names().await?;
         Ok(describe(row, &placements))
     }
 
-    async fn find(&self, id: Uuid) -> Result<tenant::Model, Error> {
-        tenant::Entity::find_by_id(id)
-            .one(self.control().read())
+    async fn find(&self, id: Uuid) -> Result<TenantRow, Error> {
+        plane(self.control())
+            .read()
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::tenant_not_found(&id.to_string()))
     }
 
-    async fn find_slug(&self, slug: &str) -> Result<tenant::Model, Error> {
-        tenant::Entity::find()
-            .filter(tenant::Column::Slug.eq(slug))
-            .one(self.control().read())
+    async fn find_slug(&self, slug: &str) -> Result<TenantRow, Error> {
+        plane(self.control())
+            .read()
+            .find::<TenantRow>()
+            .filter(TenantRow::SLUG.eq(slug.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| errors::tenant_not_found(slug))
     }
@@ -686,35 +398,40 @@ impl TenantAdmin {
         if let Some(parent) = input.parent_id {
             self.find(parent).await?;
         }
-        let taken = tenant::Entity::find()
-            .filter(tenant::Column::Slug.eq(slug.as_str()))
-            .one(self.control().read())
+        let plane = plane(self.control());
+        let taken = plane
+            .read()
+            .find::<TenantRow>()
+            .filter(TenantRow::SLUG.eq(slug.clone()))
+            .exists()
             .await?;
-        if taken.is_some() {
+        if taken {
             return Err(errors::tenant_slug_taken(&slug));
         }
         let now = now();
         let id = Uuid::now_v7();
-        let row = tenant::ActiveModel {
-            id: Set(id),
-            slug: Set(slug.clone()),
-            name: Set(name),
-            status: Set(TenantStatus::Provisioning.as_str().to_owned()),
-            parent_id: Set(input.parent_id),
-            placement_id: Set(placement),
-            created_at: Set(now),
-            updated_at: Set(now),
-            read_only: Set(false),
-            data_residency: Set(None),
+        let row = TenantRow {
+            id,
+            slug: slug.clone(),
+            name,
+            status: TenantStatus::Provisioning.as_str().to_owned(),
+            parent_id: input.parent_id,
+            placement_id: placement,
+            created_at: now,
+            updated_at: now,
+            read_only: false,
+            data_residency: None,
         };
         // Hai yêu cầu cùng slug cùng lúc: khoá unique của bảng chặn bên sau.
-        row.insert(self.control().write()).await.map_err(|error| {
-            if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) {
+        let tx = plane.begin_write().await?;
+        tx.insert(row).exec().await.map_err(|error| {
+            if crate::db::is_unique_violation(&error) {
                 errors::tenant_slug_taken(&slug)
             } else {
-                Error::from(error)
+                error
             }
         })?;
+        tx.commit().await?;
         tracing::info!(tenant_id = %id, slug = %slug, "tenant created; provisioning");
         self.provision_id(actor, id).await
     }
@@ -764,10 +481,19 @@ impl TenantAdmin {
         if row.status != TenantStatus::Provisioning.as_str() {
             return self.describe(row).await;
         }
-        let mut active = row.into_active_model();
-        active.status = Set(TenantStatus::Active.as_str().to_owned());
-        active.updated_at = Set(now());
-        let row = active.update(self.control().write()).await?;
+        let row = TenantRow {
+            status: TenantStatus::Active.as_str().to_owned(),
+            updated_at: now(),
+            ..row
+        };
+        let tx = plane(self.control()).begin_write().await?;
+        tx.update::<TenantRow>()
+            .set(TenantRow::STATUS, row.status.clone())
+            .set(TenantRow::UPDATED_AT, row.updated_at)
+            .filter(TenantRow::ID.eq(id))
+            .exec()
+            .await?;
+        tx.commit().await?;
         self.registry.invalidate(tenant_id);
         let tenant = self.describe(row).await?;
         let context = self.registry.tenant(tenant_id).await?;
@@ -848,25 +574,25 @@ impl TenantAdmin {
             return Err(Error::validation(problems));
         }
         let before = self.describe(row.clone()).await?;
-        let mut active = row.into_active_model();
+        let tx = plane(self.control()).begin_write().await?;
+        let mut update = tx.update::<TenantRow>().set(TenantRow::UPDATED_AT, now());
         if let Some(name) = name {
-            active.name = Set(name);
+            update = update.set(TenantRow::NAME, name);
         }
         if let Some(Some(status)) = status {
-            active.status = Set(status.as_str().to_owned());
+            update = update.set(TenantRow::STATUS, status.as_str().to_owned());
         }
         if let Some(read_only) = changes.read_only {
-            active.read_only = Set(read_only);
+            update = update.set(TenantRow::READ_ONLY, read_only);
         }
-        active.updated_at = Set(now());
         // Đúng phiên bản đã đọc (ghi trong điều kiện `UPDATE`): hai người sửa cùng lúc không đè nhau.
-        let updated = tenant::Entity::update_many()
-            .set(active)
-            .filter(tenant::Column::Id.eq(id))
-            .filter(tenant::Column::UpdatedAt.eq(before.updated_at))
-            .exec(self.control().write())
+        let updated = update
+            .filter(TenantRow::ID.eq(id))
+            .filter(TenantRow::UPDATED_AT.eq(before.updated_at))
+            .exec()
             .await?;
-        if updated.rows_affected == 0 {
+        tx.commit().await?;
+        if updated == 0 {
             return Err(crate::version::changed());
         }
         let tenant_id = TenantId::from_uuid(id);
@@ -908,90 +634,8 @@ impl TenantAdmin {
     }
 }
 
-/// A placement for the API: never carries the URL or secret key of the store.
-pub(super) async fn describe_placement(
-    registry: &DatabaseRegistry,
-    row: placement::Model,
-) -> Placement {
-    let storage = match &row.storage_sealed {
-        None => None,
-        Some(sealed) => {
-            let id = PlacementId::from_uuid(row.id);
-            Some(match registry.storage_location(id, sealed).await {
-                Ok(location) => describe_storage(&location),
-                Err(error) => {
-                    tracing::warn!(placement = %row.name, error = %error, "cannot read the placement's file storage settings");
-                    PlacementStorage {
-                        kind: "unreadable".to_owned(),
-                        dir: None,
-                        bucket: None,
-                        prefix: None,
-                        region: None,
-                        endpoint: None,
-                        credentials: false,
-                    }
-                }
-            })
-        }
-    };
-    Placement {
-        id: row.id,
-        name: row.name,
-        kind: row.kind,
-        backend: row.backend,
-        schema_state: row.schema_state,
-        storage,
-        country_code: row.country_code,
-        created_at: row.created_at,
-    }
-}
-
-/// The non-secret part of a dedicated store.
-fn describe_storage(location: &crate::storage::StorageLocation) -> PlacementStorage {
-    use crate::storage::StorageLocation;
-    match location {
-        StorageLocation::Local { dir } => PlacementStorage {
-            kind: "local".to_owned(),
-            dir: Some(dir.clone()),
-            bucket: None,
-            prefix: None,
-            region: None,
-            endpoint: None,
-            credentials: false,
-        },
-        StorageLocation::S3(s3) => PlacementStorage {
-            kind: "s3".to_owned(),
-            dir: None,
-            bucket: Some(s3.bucket.clone()),
-            prefix: s3.prefix.clone(),
-            region: Some(s3.region.clone()),
-            endpoint: s3.endpoint.clone(),
-            credentials: s3.access_key_id.is_some(),
-        },
-    }
-}
-
 fn subject(id: Uuid) -> String {
     format!("kernel.tenant:{id}")
-}
-
-fn describe(row: tenant::Model, placements: &[placement::Model]) -> Tenant {
-    let placement = placements
-        .iter()
-        .find(|placement| placement.id == row.placement_id)
-        .map_or_else(|| PlacementId::from_uuid(row.placement_id).to_string(), |p| p.name.clone());
-    Tenant {
-        id: row.id,
-        slug: row.slug,
-        name: row.name,
-        status: row.status,
-        read_only: row.read_only,
-        parent_id: row.parent_id,
-        placement,
-        created_at: row.created_at,
-        updated_at: row.updated_at,
-        expanded: None,
-    }
 }
 
 // --- Migration ------------------------------------------------------------------------------

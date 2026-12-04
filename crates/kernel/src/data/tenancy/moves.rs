@@ -48,13 +48,14 @@ use std::time::Duration;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::admin::{placement, tenant};
+use super::admin::{PlacementRow, TenantRow, plane};
 use super::{
     DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, PlacementId, TenantContext, TenantId,
     TenantStatus, errors,
 };
 use crate::access::{Permission, Risk};
 use crate::database::Database;
+use crate::db::Queries as _;
 use crate::error::Error;
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::i18n::{Language, Translations};
@@ -408,9 +409,9 @@ async fn installed_on(module: &str, database: &Database) -> Result<bool, Error> 
 
 /// Result of checking a move, before running it.
 struct Checked {
-    tenant: tenant::Model,
-    from: placement::Model,
-    to: placement::Model,
+    tenant: TenantRow,
+    from: PlacementRow,
+    to: PlacementRow,
     blockers: Vec<Error>,
     resume: Option<Model>,
     tables: Vec<TenantTableRows>,
@@ -464,19 +465,26 @@ impl TenantMoves {
         self.registry.control()
     }
 
-    async fn tenant_row(&self, id_or_slug: &str) -> Result<tenant::Model, Error> {
-        let select = match id_or_slug.parse::<Uuid>() {
-            Ok(id) => tenant::Entity::find_by_id(id),
-            Err(_) => tenant::Entity::find().filter(tenant::Column::Slug.eq(id_or_slug)),
-        };
-        select
-            .one(self.control().write())
-            .await?
-            .ok_or_else(|| errors::tenant_not_found(id_or_slug))
+    // Transaction ghi control-plane của database điều khiển: sổ khách qua record, bảng riêng của lượt dời vẫn qua
+    // `transaction` bên trong.
+    async fn begin_control(&self) -> Result<crate::db::GlobalTx, Error> {
+        plane(self.control()).begin_write().await
     }
 
-    async fn placements(&self) -> Result<Vec<placement::Model>, Error> {
-        Ok(placement::Entity::find().all(self.control().write()).await?)
+    // Đọc bản vừa commit (trước đây trên kết nối ghi): trạng thái khách quyết định lượt dời.
+    async fn tenant_row(&self, id_or_slug: &str) -> Result<TenantRow, Error> {
+        let plane = plane(self.control());
+        let latest = plane.read_latest();
+        let found = latest.find::<TenantRow>();
+        let found = match id_or_slug.parse::<Uuid>() {
+            Ok(id) => found.filter(TenantRow::ID.eq(id)),
+            Err(_) => found.filter(TenantRow::SLUG.eq(id_or_slug.to_owned())),
+        };
+        found.one().await?.ok_or_else(|| errors::tenant_not_found(id_or_slug))
+    }
+
+    async fn placements(&self) -> Result<Vec<PlacementRow>, Error> {
+        plane(self.control()).read_latest().find::<PlacementRow>().all().await
     }
 
     async fn unfinished(&self, tenant: Uuid) -> Result<Option<Model>, Error> {
@@ -487,7 +495,7 @@ impl TenantMoves {
             .await?)
     }
 
-    async fn database(&self, placement: &placement::Model) -> Result<Database, Error> {
+    async fn database(&self, placement: &PlacementRow) -> Result<Database, Error> {
         self.registry
             .placement_database(PlacementId::from_uuid(placement.id))
             .await

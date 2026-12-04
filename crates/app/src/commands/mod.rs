@@ -106,6 +106,9 @@ pub fn run_with_observability<T>(
     outcome
 }
 
+/// Cỡ stack mỗi thread của runtime tokio; cùng con số với `RUST_MIN_STACK` trong `.cargo/config.toml` (thread test).
+const WORKER_STACK_BYTES: usize = 8 * 1024 * 1024;
+
 /// Chạy một việc `async` tới khi xong, từ hàm thường.
 ///
 /// `main` của chương trình là hàm thường; các lệnh chạm database là `async`. Hàm
@@ -113,6 +116,10 @@ pub fn run_with_observability<T>(
 pub fn block_on<T>(task: impl Future<Output = Result<T, String>>) -> Result<T, String> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
+        // Stack 8 MiB cho thread của tokio (mặc định 2 MiB): một request đi qua khoảng 20 lớp middleware
+        // (`http::build`) rồi tới handler; bản debug mỗi lớp tốn nhiều stack nên tổng sát 2 MiB, tràn stack
+        // thì cả tiến trình chết. Chỉ tốn bộ nhớ ảo — trang nào chưa dùng thì không chiếm RAM thật.
+        .thread_stack_size(WORKER_STACK_BYTES)
         .build()
         .map_err(|error| format!("cannot start the async runtime: {error}"))?;
     runtime.block_on(task)

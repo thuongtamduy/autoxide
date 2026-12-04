@@ -1,9 +1,6 @@
 //! [`Latest`]: reads of the latest committed state without a write transaction.
 
-use sea_orm::sqlx;
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, QueryResult, Statement};
-
-use super::super::direct;
+use sea_orm::DatabaseConnection;
 
 use super::{Access, Connection, ControlPlaneOnly, EveryTenant, Handle, InTenant, Inner, sealed};
 #[cfg(doc)]
@@ -16,16 +13,17 @@ use super::{AllTenants, ControlPlane, Executor, Read, Snapshot, TenantDb, Tx};
 /// write on what was read).
 ///
 /// Opened with `read_latest()` on [`TenantDb`], [`ControlPlane`] or [`AllTenants`]; filters by tenant exactly like
-/// [`Read`]. It never takes the write permission: on SQLite it reads on the read pool (same file, WAL — every
-/// commit is visible, and an open write transaction does not block it, nor does it block one); on Postgres it reads
-/// on the main database (the read pool, or the write pool when the read pool points at a replica — then each
-/// statement runs in its own `READ ONLY` transaction). Reads only: no `insert` / `update` / `delete`, and a
-/// statement that would write (`sql(…).execute()`, a hand-written `UPDATE` through `sql(…).all()`) is refused.
+/// [`Read`]. It never takes the write permission nor a write connection: on SQLite it reads on the read pool (same
+/// file, WAL — every commit is visible, and an open write transaction does not block it, nor does it block one); on
+/// Postgres it reads on the main database (the read pool, or — when the read pool points at a replica — a separate
+/// read-only pool on the main database, `autoxide-latest`). Reads only: no `insert` / `update` / `delete`, and a
+/// statement that would write (`sql(…).execute()`, a hand-written `UPDATE` through `sql(…).all()`) is refused by
+/// the database (every connection it uses is read-only).
 ///
-/// Cost: on SQLite and on Postgres without a replica, one round trip per statement, like [`Read`]. On Postgres with a
-/// replica, each statement takes a connection of the write pool and adds the `BEGIN READ ONLY` / `COMMIT` round
-/// trips (three in all); keep it for reads that must see the latest commit, and never call it while holding every
-/// connection of the write pool in open [`Tx`]s (it would wait for one).
+/// Cost: one round trip per statement, like [`Read`], on both databases. With a Postgres replica, the latest-read
+/// pool holds up to the smaller of `AUTOXIDE_DATABASE_READ_CONNECTIONS` and `AUTOXIDE_DATABASE_WRITE_CONNECTIONS`
+/// connections to the main database; keep `read_latest()` for reads that must see the latest commit, so most reads
+/// still go to the replica.
 ///
 /// ```no_run
 /// # use autoxide_kernel::db::{TenantLatest, Queries as _, Record, TenantKey};
@@ -54,9 +52,8 @@ use super::{AllTenants, ControlPlane, Executor, Read, Snapshot, TenantDb, Tx};
 /// fn pass(latest: &TenantLatest<'_>) { joins(latest); }
 /// ```
 pub struct Latest<'a, A> {
+    // Kết nối chỉ đọc thấy mọi commit (`Database::fresh_connection`).
     pub(crate) connection: &'a DatabaseConnection,
-    // Kết nối không tự cấm ghi (pool ghi của Postgres khi có bản sao đọc): mỗi câu chạy trong transaction READ ONLY.
-    pub(crate) read_only_transaction: bool,
     pub(crate) access: A,
 }
 
@@ -76,7 +73,8 @@ impl<A> std::fmt::Debug for Latest<'_, A> {
 impl<A: Access> sealed::Sealed for Latest<'_, A> {}
 
 // Latest chỉ có phần đọc (`Queries`): các hàm ghi chỉ cài cho `Tx`; không cài `ConnectionTrait` (cầu cũ) nên cũng
-// không là `Executor` — không đường nào chạy câu ghi trên nó ngoài `Connection::execute`, và hàm đó từ chối.
+// không là `Executor`. Câu chạy như của `Read` (cùng đường `Inner::Read`): kết nối chỉ đọc, câu ghi viết tay lọt qua
+// (`sql(…).execute()`, `UPDATE … RETURNING` qua `all`) bị chính database từ chối.
 impl<A: Access> Handle for Latest<'_, A> {
     type Access = A;
     fn access(&self) -> &A {
@@ -84,43 +82,9 @@ impl<A: Access> Handle for Latest<'_, A> {
     }
     fn connection(&self) -> Connection<'_> {
         Connection(
-            Inner::Latest(self.connection, self.read_only_transaction),
+            Inner::Read(self.connection),
             self.access.tenant(),
             self.access.control_plane_rows(),
         )
     }
-}
-
-// Câu đọc của `Latest`. Kết nối không tự cấm ghi thì bọc transaction READ ONLY: câu ghi viết tay lọt qua `all`
-// (`UPDATE … RETURNING`) bị chính database từ chối.
-pub(super) async fn latest_all(
-    connection: &DatabaseConnection,
-    read_only_transaction: bool,
-    statement: Statement,
-) -> Result<Vec<QueryResult>, DbErr> {
-    if !read_only_transaction {
-        return ConnectionTrait::query_all_raw(connection, statement).await;
-    }
-    // Chỉ pool ghi của Postgres khi có bản sao đọc (`Database::latest_connection`) mới cần bọc.
-    if connection.get_database_backend() != DbBackend::Postgres {
-        return Err(DbErr::Custom("a read-only transaction per statement is Postgres-only".into()));
-    }
-    // Chạy thẳng trên sqlx (`super::super::direct`): `BEGIN READ ONLY` một lượt — cả câu ba lượt khứ hồi (BEGIN, câu,
-    // COMMIT) thay vì bốn qua SeaORM. Đi vòng SeaORM nên `Database::observe_statements` không thấy câu này.
-    let values = direct::values(&statement)?;
-    let mut transaction =
-        direct::begin_read_only(connection.get_postgres_connection_pool()).await?;
-    let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql), values)
-        .fetch_all(&mut *transaction)
-        .await
-        .map_err(direct::sqlx_error)?;
-    transaction.commit().await.map_err(direct::sqlx_error)?;
-    Ok(rows.into_iter().map(QueryResult::from).collect())
-}
-
-pub(super) fn latest_refuses_writes() -> DbErr {
-    DbErr::Custom(
-        "the latest-read handle of `db` only reads; write in a transaction (`begin_write`)"
-            .to_owned(),
-    )
 }

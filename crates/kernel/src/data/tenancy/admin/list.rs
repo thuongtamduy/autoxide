@@ -12,7 +12,9 @@ impl TenantAdmin {
         page: &PageRequest,
     ) -> Result<Page<Tenant>, Error> {
         let mut problems = Vec::new();
-        let mut select = tenant::Entity::find();
+        let plane = plane(self.control());
+        let read = plane.read();
+        let mut select = read.find::<TenantRow>();
         if let Some(status) = &filter.status {
             if TenantStatus::parse(status).is_none() {
                 problems.push(FieldError::new(
@@ -21,13 +23,13 @@ impl TenantAdmin {
                     "must be one of provisioning, active, suspended, maintenance, moving, deleted",
                 ));
             }
-            select = select.filter(tenant::Column::Status.eq(status.as_str()));
+            select = select.filter(TenantRow::STATUS.eq(status.clone()));
         }
         if let Some(parent) = filter.parent_id {
-            select = select.filter(tenant::Column::ParentId.eq(parent));
+            select = select.filter(TenantRow::PARENT_ID.eq(Some(parent)));
         }
         if let Some(read_only) = filter.read_only {
-            select = select.filter(tenant::Column::ReadOnly.eq(read_only));
+            select = select.filter(TenantRow::READ_ONLY.eq(read_only));
         }
         if filter.placement_kind.as_deref().is_some_and(|kind| PlacementKind::parse(kind).is_none())
         {
@@ -87,23 +89,19 @@ impl TenantAdmin {
                 })
                 .map(|placement| placement.id)
                 .collect();
-            select = select.filter(tenant::Column::PlacementId.is_in(ids));
+            select = select.filter(TenantRow::PLACEMENT_ID.is_in(ids));
         }
         // Thuê bao và hạn mức là của module `plans` (bước 35), hỏi qua tay cầm quyền dùng: chưa cài
         // `plans` thì không khách nào có thuê bao hay gần hạn mức — trang rỗng.
         if let Some(status) = &filter.subscription_status {
             let ids = self.entitlements.tenants_with_status(status).await?;
-            select =
-                select.filter(tenant::Column::Id.is_in(ids.into_iter().map(|id| id.as_uuid())));
+            select = select.filter(TenantRow::ID.is_in(ids.into_iter().map(|id| id.as_uuid())));
         }
         if filter.near_limit == Some(true) {
             let ids = self.entitlements.tenants_near_limit().await?;
-            select =
-                select.filter(tenant::Column::Id.is_in(ids.into_iter().map(|id| id.as_uuid())));
+            select = select.filter(TenantRow::ID.is_in(ids.into_iter().map(|id| id.as_uuid())));
         }
-        let rows =
-            fetch_page(select, tenant::Column::Id, |row| row.id, page, self.control().read())
-                .await?;
+        let rows = select.page(TenantRow::ID, page).await?;
         // Placement của trang, mô tả một lần mỗi cái (đọc nơi lưu riêng cần mở bản mã hoá).
         let mut described: HashMap<Uuid, Placement> = HashMap::new();
         if expand.contains(&"placement") {

@@ -162,10 +162,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             còn dùng; `xtask/time-legacy-baseline.txt`)
       - [x] (04/12/2026, 30cdc0e0; ~342 chỗ / 96 file) Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
             chuyển sang handle của `db` rồi gỡ hàm đó
-- [ ] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026): `matchit` 0.9 (cùng `axum`), `mrml` 7,
-      `rust_xlsxwriter` 0.105, `p256` 0.14 (chờ `webauthn_rp`), `metrics` 0.25 + `metrics-exporter-prometheus` 0.19,
-      `tokio-tungstenite` 0.30 (`--try`: workspace biên dịch được ngay, còn chạy test) — mỗi cái thử bằng
-      `cargo xtask deps --try <crate>` rồi nâng trên một nhánh
+- [x] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026) — xong phần nâng được: `mrml` 7, `rust_xlsxwriter` 0.105,
+      `metrics` 0.25 + `metrics-exporter-prometheus` 0.19 (f238dd7c)
+  - [ ] **(Không chặn 1.0, chờ thượng nguồn)** `matchit` 0.9 và `tokio-tungstenite` 0.30 chờ `axum` bản mới (giữ một bản
+        trong `Cargo.lock`); `p256` 0.14 chờ `webauthn_rp` (còn dùng ở `modules/auth/src/oidc/jwt.rs`, đổi API
+        `to_encoded_point`); số đo Prometheus / OTLP sau nâng mới kiểm bằng test đơn vị, chưa scrape thật
 - Rủi ro nhỏ (kiểm độc lập G2 email): tên miền / phần trước `@` có chữ trông giống Latin (Cyrillic `е`) vẫn hợp lệ;
   dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`email::normalize` chưa đưa về một dạng);
   phần trước `@` còn nhận điểm mã chưa gán và dấu giống dấu chấm hợp lệ trong chữ khác (U+0660, U+00B7)
@@ -311,8 +312,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       đạt thì gate chặn endpoint / tool mới không có test
   - [x] `coverage-api --check` + job `api coverage` (bật bằng biến repo `API_COVERAGE_GATE`); test cho 14 mục thiếu
         (b08b00ce, 3796e30b)
-  - [ ] Còn 8 mục files / media (4 endpoint upload + 4 tool) cần S3: đo trên CI (push `main`) rồi đặt
-        `API_COVERAGE_GATE=true` (chủ dự án đặt biến)
+  - [x] 8 mục files / media đo với moto S3 (cách chạy ở `docs/CLOUD-SESSIONS.md`) và 3 endpoint auth (activation,
+        emergency) thêm test — số đo cục bộ 1367/1367 endpoint, 318/318 tool (f69c6d33)
+  - [ ] Còn: xem job `api coverage` trên CI `main` sau lô kế (chưa chạy lại `--run --check` sau khi gộp payload event / G14)
+        rồi **chủ dự án đặt** `API_COVERAGE_GATE=true`
 - [ ] **(Sau 1.0, 03/12)** Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
 - [x] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
@@ -322,8 +325,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       chặn 1.0 vì bộ eval agent không chặn, 03/12); p95
       đường nóng không tệ đi giữa hai bản
       — bảng, ngưỡng và cách đo ở `docs/RELEASING.md` ("Chỉ số của mỗi bản phát hành"), workflow `release-metrics.yml` đã có;
-      còn: số đo người mới / agent làm module đầu (`docs/quality/first-module-timing.json`), file kết quả eval của G4,
-      và lần chạy đầu của `load.yml` (số gốc p95)
+      số gốc p95 đã có (`docs/quality/load-baseline.json`); agent làm module đầu, phần máy ≈ 19,4 phút
+      (`docs/quality/first-module-timing.json`, f69c6d33; sửa `check.sh` do `cargo autoxide new` sinh ra). Còn: số của
+      người thật; "tải về tới request đầu tiên" cần Docker và bản có image — `release-metrics.yml` tự đo khi có tag;
+      lệnh `cargo install --git … --tag … autoxide-cli` chỉ chạy được từ bản phát hành có CLI (bản rc)
 
 ### G10 — Giảm tải cho agent phát triển
 
@@ -505,6 +510,25 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       trường cho dữ liệu cá nhân nhạy cảm (khoá quản lý được, xoay khoá); nhật ký kiểm toán khó sửa lén (chuỗi băm hay tương
       đương)
       — thiết kế: [`docs/research/g13-field-encryption-audit.md`](research/g13-field-encryption-audit.md) (code sau G1 PR 2–5)
+  - [x] `docs/THREAT_MODEL.md` + `.vi.md` viết lại theo code 04/12: 9 ranh giới, STRIDE có rủi ro còn lại và mức, trách
+        nhiệm người vận hành, trọng tâm kiểm thử bên ngoài; hai vòng kiểm độc lập (f66b9e4c). Không có rủi ro mức Cao
+  - [ ] **(Trước 1.0)** Rủi ro mức Trung bình chưa có biện pháp đủ (mô hình mối đe doạ 04/12):
+        1. Webhook ra (`modules/webhooks`): tạo chỉ cần permission ở bất kỳ nhánh nào, giao không lọc `org_id`, không kiểm
+           lại quyền người tạo — nhân sự giới hạn theo nhánh nhận event của mọi nhánh (cách ly nhánh)
+        2. `auth.api_key_revoked` / `auth.oauth_revoked` không trong `NEVER_GIVE_UP`; automations không kiểm lại key / grant
+           còn sống lúc chạy (event vào dead letter thì luật vẫn chạy)
+        3. SSE / WebSocket giao event tới 30 phút sau khi thu hồi token, gỡ role / permission hay hết membership
+        4. `/kernel/sync/batch` đếm tối đa 100 lệnh ghi là 1 request cho cả ba giới hạn (địa chỉ, API key, khách)
+        5. Bảng `<module>_throttle` của orders, compliance, customers, notifications, inventory, promotions, support,
+           bookings không được dọn (`Throttle::purge`); khoá hạn mức (IPv4, /64, số điện thoại) băm SHA-256 không khoá
+        6. `AUTOXIDE_SECRET_KEY` không bắt buộc ở production (khoá gốc nằm trong database, đi theo bản sao lưu)
+  - [ ] Rủi ro Trung bình xếp sau 1.0 / đã có mục: chuỗi băm sổ cái (`modules/ledger/src/chain.rs`) SHA-256 trơn không khoá,
+        không checkpoint; neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
+        (sau 1.0), máy chủ không mã hoá bản sao lưu
+  - [ ] Rủi ro thấp: callback KYC kiểm bằng credential chung rồi lưu vào khách theo Host (cần kiểm chứng); client OAuth
+        đăng ký động không được dọn; sealer nhận chữ trơn không tiền tố `sealed:`; bản xuất bỏ cột secret chỉ theo tên;
+        checkout có `return_url` bị từ chối vẫn trả 201; `DEPLOY` thiếu bước tạo role chỉ đọc cho `DATABASE_READ_URL`;
+        `traceparent` của client được nhận làm cha span
 
 ### G14 — Vận hành và cam kết nền (chủ dự án duyệt ngày 26/11/2026)
 
