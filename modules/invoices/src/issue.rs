@@ -777,7 +777,9 @@ impl InvoicesService {
                 let event = events::DocumentRejected {
                     document_id: id,
                     org_id: row.org_id,
-                    reason: reason.clone().unwrap_or_default(),
+                    reason: reason
+                        .clone()
+                        .ok_or_else(|| Error::internal("rejected e-invoice without a reason"))?,
                 };
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             }
