@@ -62,30 +62,52 @@ impl TenantRelocations {
         Ok(found)
     }
 
-    /// Attaches every row of `tenant` whose unit is not in its organization tree to unit `to` (the tenant's root
-    /// or a node of its tree; 404 `org_not_found` otherwise), one transaction per table; returns what was
-    /// attached. A table whose rows cannot move (e.g. the unit is part of a unique key and `to` already has its
-    /// row) stops the run with that table named; the tables before it stay done, and running again picks up
-    /// from there. Refused (409 `tenant_moving`) unless the tenant is active or suspended (it is being moved, split
-    /// or merged), and (403 `org_frozen`) when `to` is in a branch closed to changes.
+    /// Attaches the rows of tables `tables` of `tenant` whose unit is not in its organization tree to unit `to` (the
+    /// tenant's root or a node of its tree; 404 `org_not_found` otherwise), one transaction per table; returns what
+    /// was attached. The caller names each table on purpose: a unit can carry meaning (a rule, a bank account, a tax
+    /// profile) that a bulk change must not move silently; a table that is not listed by
+    /// [`stray_units`](Self::stray_units) is a validation error. A table whose rows cannot move (e.g. the unit is part
+    /// of a unique key and `to` already has its row) stops the run with that table named; the tables before it stay
+    /// done, and running again picks up from there. Refused (409 `tenant_moving`) unless the tenant is active or
+    /// suspended — checked again before each table — and (403 `org_frozen`) when `to` is in a branch closed to
+    /// changes.
     pub async fn attach_stray_units(
         &self,
         tenant: TenantId,
         to: OrgId,
+        tables: &[String],
     ) -> Result<Vec<StrayUnit>, Error> {
-        // Trạng thái đọc lại (không qua cache): khách đang dời, đang tách / gộp (bảo trì) thì không ghi gì.
-        self.registry.invalidate(tenant);
-        let context = self.registry.tenant(tenant).await?;
-        if !matches!(context.status(), TenantStatus::Active | TenantStatus::Suspended) {
-            return Err(crate::tenancy::errors::tenant_moving());
-        }
-        let database = context.database();
+        let context = self.active(tenant).await?;
+        let database = context.database().clone();
         OrgTree::ensure_exists(&context.db().read(), tenant, to).await?;
         let found = self.stray_units(tenant).await?;
-        let mut tables: Vec<(&str, &str)> =
-            found.iter().map(|unit| (unit.table.as_str(), unit.column.as_str())).collect();
-        tables.dedup();
-        for (table, column) in tables {
+        let unknown: Vec<crate::error::FieldError> = tables
+            .iter()
+            .enumerate()
+            .filter(|(_, table)| !found.iter().any(|unit| &unit.table == *table))
+            .map(|(index, _)| {
+                crate::error::FieldError::new(
+                    format!("tables[{index}]"),
+                    "invalid",
+                    "has no row attached to a unit outside the tree",
+                )
+            })
+            .collect();
+        if tables.is_empty() || !unknown.is_empty() {
+            return Err(Error::validation(if unknown.is_empty() {
+                vec![crate::error::FieldError::new("tables", "required", "is required")]
+            } else {
+                unknown
+            }));
+        }
+        let chosen: Vec<StrayUnit> =
+            found.into_iter().filter(|unit| tables.contains(&unit.table)).collect();
+        let mut pairs: Vec<(&str, &str)> =
+            chosen.iter().map(|unit| (unit.table.as_str(), unit.column.as_str())).collect();
+        pairs.dedup();
+        for (table, column) in pairs {
+            // Trạng thái đọc lại trước từng bảng: lượt dời / tách / gộp bắt đầu giữa chừng thì dừng, không ghi tiếp.
+            self.active(tenant).await?;
             let transaction = database.begin_write().await?;
             // Đích phải ghi được (không nằm trong nhánh đang khoá), kiểm trong cùng transaction với lệnh ghi.
             OrgTree::ensure_writable(&crate::db::Raw::of(&transaction), tenant, to).await?;
@@ -103,7 +125,17 @@ impl TenantRelocations {
             transaction.commit().await?;
             tracing::info!(tenant = %tenant, table, to = %to, "stray units attached");
         }
-        Ok(found)
+        Ok(chosen)
+    }
+
+    // Khách đọc lại (không qua cache), chỉ khi đang hoạt động hay tạm khoá: đang dời, tách / gộp (bảo trì) thì 409.
+    async fn active(&self, tenant: TenantId) -> Result<crate::tenancy::TenantContext, Error> {
+        self.registry.invalidate(tenant);
+        let context = self.registry.tenant(tenant).await?;
+        if !matches!(context.status(), TenantStatus::Active | TenantStatus::Suspended) {
+            return Err(crate::tenancy::errors::tenant_moving());
+        }
+        Ok(context)
     }
 
     /// Tables of `database` whose rows name a unit, with the column (see [`Policies::unit_column`]).

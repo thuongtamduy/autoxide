@@ -157,10 +157,14 @@ enum Action {
     StrayUnits {
         /// Id or slug of the tenant.
         tenant: String,
-        /// Attach every such row to this unit (the tenant's root, whose id is the tenant id, or
-        /// a node of its tree).
-        #[arg(long)]
+        /// Attach the rows of the tables named with `--table` to this unit (the tenant's root, whose
+        /// id is the tenant id, or a node of its tree).
+        #[arg(long, requires = "table")]
         attach_to: Option<uuid::Uuid>,
+        /// With `--attach-to`: a table to fix (repeat for several). Choose each table on purpose:
+        /// a unit can mean more than a label (a rule, a bank account, a tax profile).
+        #[arg(long, requires = "attach_to")]
+        table: Vec<String>,
     },
     /// Delete a copy of a tenant's data left on a placement it no longer uses (by
     /// `move --keep-source`, or an aborted move).
@@ -253,13 +257,13 @@ async fn execute(
             super::tenant_relocate::relocate(relocations()?, input, dry_run, resume).await
         }
         Action::RelocationStatus { id } => super::tenant_relocate::status(relocations()?, id).await,
-        Action::StrayUnits { tenant, attach_to } => {
+        Action::StrayUnits { tenant, attach_to, table } => {
             let id = autoxide_kernel::tenancy::TenantId::from_uuid(admin.get(&tenant).await?.id);
             match attach_to {
                 None => Ok(describe_stray(&tenant, &relocations()?.stray_units(id).await?, None)),
                 Some(to) => {
                     let to = autoxide_kernel::tenancy::OrgId::from_uuid(to);
-                    let attached = relocations()?.attach_stray_units(id, to).await?;
+                    let attached = relocations()?.attach_stray_units(id, to, &table).await?;
                     Ok(describe_stray(&tenant, &attached, Some(to)))
                 }
             }
@@ -421,7 +425,8 @@ fn describe_stray(
         Some(to) => format!("Attached {total} rows of tenant `{tenant}` to unit {to}."),
         None => format!(
             "{total} rows of tenant `{tenant}` are attached to a unit that is not in its tree; \
-             attach them with `autoxide tenant stray-units {tenant} --attach-to <unit>`."
+             attach a table's rows with `autoxide tenant stray-units {tenant} --attach-to <unit> \
+             --table <table>`."
         ),
     });
     lines.join("\n")
