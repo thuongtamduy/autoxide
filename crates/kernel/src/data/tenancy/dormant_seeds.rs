@@ -14,7 +14,8 @@
 //! - The tenant job seeds the module and deletes the row. Because it is an ordinary job of the tenant, a move or
 //!   split waits for the jobs held at the source (and copies the ones not run yet) and workers take no job of a
 //!   `moving` tenant: a seeding never writes into a copy, so there is no gap between reading `active` and the
-//!   end of the seeding. A job that finds the tenant no longer `active`, or the row gone, ends without writing;
+//!   end of the seeding (the job rereads the status before writing, and a stale worker cache is the same weakness
+//!   every job of a tenant has). A job that finds the tenant no longer `active`, or the row gone, ends without writing;
 //!   a seeder error runs it again with backoff. Each tenant is seeded once per row, so data a tenant removed on
 //!   purpose afterwards does not come back; seeders are safe to rerun.
 //! - Modules turned on without a seeder drop their rows; rows of modules this process does not know are left
@@ -210,7 +211,7 @@ async fn sweep_module(
 /// What happened to one row.
 enum Step {
     Queued,
-    /// The tenant is not active yet: the row stays.
+    /// The tenant is not active yet, or its job is already queued: the row stays.
     Waiting,
     /// The tenant is gone (deleted, merged): the row was deleted.
     Dropped,
@@ -220,9 +221,11 @@ fn key(module: &str, tenant: Uuid) -> Condition {
     Condition::all().add(row::Column::Module.eq(module)).add(row::Column::TenantId.eq(tenant))
 }
 
-/// The unique key of the seeding job: one per (tenant, module), so sweeps never stack jobs.
+/// The unique key of the seeding job: one per (tenant, module, hour). The queue keeps finished jobs for days and
+/// dead-lettered ones for good, and a key that matches any of them adds no job; the hour in the key lets a later
+/// sweep queue a new job after a job that ended without seeding, while sweeps within the hour never stack jobs.
 fn unique_key(module: &str) -> String {
-    format!("{SEED_TENANT}:{module}")
+    format!("{SEED_TENANT}:{module}:{}", Timestamp::now().as_unix_seconds() / 3600)
 }
 
 async fn hand_over(
@@ -255,15 +258,17 @@ async fn hand_over(
             // chép luôn job chưa chạy), worker không nhận job của khách đang dời — nên bước gieo không còn khe
             // giữa lúc đọc trạng thái và lúc ghi.
             let transaction = context.database().begin_write().await?;
-            jobs.enqueue(
-                &crate::db::Raw::of(&transaction),
-                &context,
-                &SeedTenant { module: module.to_owned() },
-                EnqueueOptions::default().unique_key(unique_key(module)),
-            )
-            .await?;
+            let queued = jobs
+                .enqueue(
+                    &crate::db::Raw::of(&transaction),
+                    &context,
+                    &SeedTenant { module: module.to_owned() },
+                    EnqueueOptions::default().unique_key(unique_key(module)),
+                )
+                .await?;
             transaction.commit().await?;
-            Ok(Step::Queued)
+            // Đã có job cùng khoá trong giờ này (lượt quét khác xếp rồi): không đếm là vừa xếp.
+            Ok(if queued.is_some() { Step::Queued } else { Step::Waiting })
         }
         // Đang tạo, tạm khoá (có thể sắp bị xoá), bảo trì, đang dời hay trạng thái lạ: chờ lượt sau.
         Some(_) => Ok(Step::Waiting),
@@ -293,9 +298,9 @@ impl JobHandler for SeedDormant {
 }
 
 /// Runner of the job `kernel.seed_dormant_tenant`: seeds one module for the job's tenant, then deletes the mark.
-/// Safe to rerun: a tenant that is not `active` any more, or a mark that is gone, ends the job without writing;
-/// a seeder error runs the job again later (backoff). A process that has no seeder for the module leaves the job
-/// for a worker that has one (the mark stays, so the next sweep queues it again).
+/// Safe to rerun: a tenant that is not `active` any more, a mark that is gone, or a process without a seeder for
+/// the module ends the job without writing (the mark stays, and the sweep of a later hour queues a new job); a
+/// seeder error runs the job again later (backoff), and a job that fails for good is replaced the same way.
 pub(crate) struct SeedTenantRunner {
     pub(crate) registry: DatabaseRegistry,
     pub(crate) seeds: Seeds,
@@ -310,10 +315,19 @@ impl JobHandler for SeedTenantRunner {
             .tenant
             .as_ref()
             .ok_or_else(|| Error::internal("the seed job of a tenant has no tenant"))?;
-        if tenant.status() != TenantStatus::Active {
+        let module = payload.module.as_str();
+        // Trạng thái đọc lại từ kết nối ghi, không qua cache của registry (như lượt quét): khách vừa bị dời / tạm
+        // khoá thì không ghi. Job kết thúc `Ok` mà chưa gieo thì dòng ở lại và lượt quét của giờ sau xếp job mới.
+        let status = plane(self.registry.control())
+            .read_latest()
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.eq(tenant.id().as_uuid()))
+            .one()
+            .await?
+            .map(|row| TenantStatus::parse(&row.status));
+        if status != Some(Some(TenantStatus::Active)) {
             return Ok(());
         }
-        let module = payload.module.as_str();
         let Some((_, seed)) = self.seeds.seeder(module) else { return Ok(()) };
         let marked = row::Entity::find()
             .filter(key(module, tenant.id().as_uuid()))

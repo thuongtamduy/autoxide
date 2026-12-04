@@ -285,3 +285,30 @@ async fn hai_job_chay_chong_van_xong_va_xoa_dong() {
     .await
     .unwrap();
 }
+
+// Job gặp tiến trình không có bộ gieo của module (worker bản cũ): kết thúc không ghi, dòng ở lại; lượt quét trong
+// cùng giờ không xếp thêm job (job đang nằm đó), và không đếm là "vừa xếp".
+#[tokio::test]
+async fn tien_trinh_khong_co_bo_gieo_de_nguyen_dong_va_quet_lai_khong_xep_chong() {
+    TestDatabase::run(async |test| {
+        let registry = registry(test).await;
+        let seed = Arc::new(Counting::default());
+        let seeds = seeds(&seed);
+        let tenant = provisioned_while_off(&registry, "stale", "active").await;
+        let first = run(&registry, &seeds, &jobs()).await.unwrap();
+        assert_eq!(first.queued, vec![("seedy", tenant)]);
+        let second = run(&registry, &seeds, &jobs()).await.unwrap();
+        assert!(second.queued.is_empty(), "{second:?}");
+        assert_eq!(queued_jobs(&registry, tenant).await, 1);
+
+        let without = Seeds::default();
+        without.fill(Vec::new(), Vec::new(), Vec::new(), vec!["seedy"]);
+        run_job(&registry, &without, tenant, "seedy").await.unwrap();
+        assert_eq!(seed.calls(tenant), 0);
+        assert!(left(&registry).await.contains(&("seedy".to_owned(), tenant)));
+        run_job(&registry, &seeds, tenant, "seedy").await.unwrap();
+        assert_eq!(seed.calls(tenant), 1);
+    })
+    .await
+    .unwrap();
+}
