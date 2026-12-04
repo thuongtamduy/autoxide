@@ -233,16 +233,16 @@ impl DirectUploads {
         })
     }
 
-    /// Attempt `id` of tenant `tenant`, if it exists.
-    pub async fn find<C: crate::db::Executor>(
+    /// Attempt `id` of tenant `tenant`, if it exists. Reads on any handle of `db`: `read_latest()` sees an attempt
+    /// recorded a moment ago without opening a write transaction.
+    pub async fn find<H: crate::db::Handle>(
         &self,
-        connection: &C,
+        handle: &H,
         tenant: &TenantContext,
         id: Uuid,
     ) -> Result<Option<DirectUpload>, Error> {
-        let connection = &crate::db::Via::of(connection);
         let select = self.select_one(tenant, id);
-        connection.query_one(&select).await?.map(|row| parse(&row)).transpose()
+        read(handle, &select).await?.first().map(parse).transpose()
     }
 
     /// Like [`find`](Self::find), and locks the row until the end of `transaction` (`FOR UPDATE` on
@@ -299,14 +299,13 @@ impl DirectUploads {
     }
 
     /// Up to `limit` attempts (of every tenant on this database) still `pending` that expired before `before`,
-    /// oldest first, for the cleanup job.
-    pub async fn expired<C: crate::db::Executor>(
+    /// oldest first, for the cleanup job. Reads on a handle of every tenant (`all_tenants(…).read_latest()`).
+    pub async fn expired<H: crate::db::Handle>(
         &self,
-        connection: &C,
+        handle: &H,
         before: Timestamp,
         limit: u64,
     ) -> Result<Vec<DirectUpload>, Error> {
-        let connection = &crate::db::Via::of(connection);
         let mut select = Query::select();
         select
             .columns(COLUMNS.map(Alias::new))
@@ -315,8 +314,7 @@ impl DirectUploads {
             .and_where(Expr::col(Alias::new("expires_at")).lt(before))
             .order_by(Alias::new("expires_at"), Order::Asc)
             .limit(limit);
-        let rows = connection.query_all(&select).await?;
-        rows.iter().map(parse).collect()
+        read(handle, &select).await?.iter().map(parse).collect()
     }
 
     /// Deletes the rows of attempts confirmed before `before` (the record exists; the row remained only so
@@ -345,6 +343,16 @@ impl DirectUploads {
             .and_where(Expr::col(Alias::new("id")).eq(id));
         select
     }
+}
+
+// Câu đọc của kernel trên một handle của `db`, kể cả handle chỉ đọc `Latest` (không là `Executor`, vì hàm nhận
+// `Executor` có thể ghi): qua đúng chốt chặn khách và đường đọc của handle (`Connection::all`).
+async fn read<H: crate::db::Handle>(
+    handle: &H,
+    select: &SelectStatement,
+) -> Result<Vec<QueryResult>, Error> {
+    let connection = handle.connection();
+    connection.all(connection.build(select)).await
 }
 
 fn parse(row: &QueryResult) -> Result<DirectUpload, Error> {
