@@ -12,9 +12,10 @@
 //!   uses still send, so a flood of guest booking codes does not stop sign-in. The ceilings are server-wide
 //!   settings: an operator whose tenants really send more raises them.
 //!
-//! A module skips the budget for a request it already trusts more than any stranger (a client that signed in with
-//! that very number before): such a request cannot be part of a flood to random numbers, and must keep working
-//! while a flood holds the ceiling.
+//! A request the module already trusts more than any stranger (a client that signed in with that very number
+//! before) spends from its own compartment, [`SmsCodeUse::SignInKnown`] — its own per-network limit and tenant
+//! ceilings — so strangers cannot fill what the number's owner needs, while codes sent to known clients are still
+//! capped (an attacker can make its own numbers "known" and pump codes to them).
 //!
 //! A module gets the budget at start with `context.require::<autoxide_kernel::throttle::SmsCodeBudget>()`.
 
@@ -55,8 +56,11 @@ const HOUR: Duration = Duration::from_secs(3600);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SmsCodeUse {
-    /// Signing in with a code.
+    /// Signing in with a code, from a client not known for the number.
     SignIn,
+    /// Signing in with a code, from a client that signed in with that number before: a separate compartment, so a
+    /// flood from strangers does not lock the owner out.
+    SignInKnown,
     /// A signed-in user verifying their phone number.
     PhoneVerification,
     /// A guest without an account confirming their number (a booking, an order lookup).
@@ -67,6 +71,7 @@ impl SmsCodeUse {
     fn as_str(self) -> &'static str {
         match self {
             SmsCodeUse::SignIn => "sign_in",
+            SmsCodeUse::SignInKnown => "sign_in_known",
             SmsCodeUse::PhoneVerification => "phone_verification",
             SmsCodeUse::Guest => "guest",
         }
@@ -143,8 +148,13 @@ impl SmsCodeBudget {
         used: SmsCodeUse,
     ) -> Result<Outcome, Error> {
         if let Some(ip) = client {
-            let outcome =
-                self.network.hit(tenant, &super::network_key("sms-codes-net", ip)).await?;
+            // Ngăn của client quen có hạn mức mạng riêng: người lạ cùng mạng không làm đầy được.
+            let kind = if used == SmsCodeUse::SignInKnown {
+                "sms-codes-net-known"
+            } else {
+                "sms-codes-net"
+            };
+            let outcome = self.network.hit(tenant, &super::network_key(kind, ip)).await?;
             if !outcome.is_allowed() {
                 tracing::info!(tenant = %tenant.id(), "sms code budget of a network reached");
                 return Ok(outcome);

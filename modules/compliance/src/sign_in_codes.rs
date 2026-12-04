@@ -110,12 +110,19 @@ impl ComplianceService {
         let unlocked = phone_lock::unlocked_at(&read, &phone_key).await?;
         self.check_wrong_today(&recent, block.as_deref(), known, unlocked, now())?;
         // Số mã mỗi giờ theo cặp (số, client): người lạ xin hết lượt của họ không làm chủ số hết lượt. Thêm trần chung
-        // của số (mọi client) mà client quen không chạm tới — chặn dội SMS tới một số từ nhiều nơi.
+        // của số: một cho mọi client lạ (chặn dội SMS tới một số từ nhiều nơi), một riêng cho mọi client quen.
         let mut limits = vec![(
             Throttle::new("compliance", otp.per_phone_per_hour, HOUR)?,
             format!("otp-phone:{}:{}", phone.as_str(), block.as_deref().unwrap_or("-")),
         )];
-        if !known {
+        if known {
+            // Mọi khối quen của số cộng lại: chặn bơm SMS tới một số qua nhiều khối đã làm "quen". Khoá riêng với
+            // trần của client lạ, nên người lạ không làm chủ số hết lượt.
+            limits.push((
+                Throttle::new("compliance", otp.per_phone_per_day, DAY)?,
+                format!("otp-phone-day-known:{}", phone.as_str()),
+            ));
+        } else {
             limits.push((
                 Throttle::new("compliance", otp.per_phone_all_clients_per_hour, HOUR)?,
                 format!("otp-phone-all:{}", phone.as_str()),
@@ -139,12 +146,14 @@ impl ComplianceService {
             }
         }
         // Ngân sách chung (mạng rộng hơn, trần cả khách) tiêu SAU hạn mức riêng: lượt bị chặn ở trên không tốn.
-        // Client quen (đã đăng nhập đúng bằng số này) không tiêu: nó không thể là một phần của lượt dội SMS tới số
-        // ngẫu nhiên, và phải đăng nhập được cả khi lượt dội đang giữ trần của khách.
-        let used = autoxide_kernel::throttle::SmsCodeUse::SignIn;
-        if !known
-            && let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip, used).await?
-        {
+        // Client quen (đã đăng nhập đúng bằng số này) tiêu ở ngăn riêng: người lạ dội SMS không làm chủ số hết đường
+        // đăng nhập, mà mã gửi tới client quen vẫn có trần (kẻ tấn công tự làm "quen" số của chính nó được).
+        let used = if known {
+            autoxide_kernel::throttle::SmsCodeUse::SignInKnown
+        } else {
+            autoxide_kernel::throttle::SmsCodeUse::SignIn
+        };
+        if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip, used).await? {
             return Err(otp_throttled(retry_after));
         }
         let code = random_code()?;

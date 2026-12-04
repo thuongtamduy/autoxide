@@ -116,35 +116,44 @@ async fn tran_ma_sms_cua_ca_khach_moi_gio_theo_muc_dich() {
     .unwrap();
 }
 
+/// Đăng nhập bằng mã SMS cho số thứ `number` từ `client`: từ đây `client` là client quen của số.
+async fn sign_in(app: &TestApp, sms: &FakeSmsSender, client: &str, number: u32) {
+    let (status, sent_code) = ask(app, false, client, number).await;
+    assert!(sent(status), "{status} {sent_code}");
+    let text = sms.last_text(&format!("+8491230{number:04}")).unwrap();
+    let code = text.split(|c: char| !c.is_ascii_digit()).find(|part| part.len() == 6).unwrap();
+    let body = json!({"challenge_id": sent_code["data"]["challenge_id"], "code": code});
+    let answer = app
+        .post("/api/v1/auth/phone/login")
+        .header("x-forwarded-for", client)
+        .json(body)
+        .send()
+        .await
+        .unwrap();
+    assert!(answer.status_code().is_success(), "{}", answer.text());
+}
+
+/// Người lạ dùng hết trần mã đăng nhập thì chủ số (client quen) vẫn nhận mã — từ ngăn riêng, cũng có trần: kẻ tấn
+/// công tự làm "quen" số của chính nó qua nhiều khối không bơm SMS vô hạn được.
 #[tokio::test]
-async fn client_quen_van_nhan_ma_khi_tran_da_day() {
+async fn client_quen_tieu_ngan_rieng_co_tran() {
     TestDatabase::run(async |test| {
         let sms = Arc::new(FakeSmsSender::new());
         let settings = [("AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR", "2")];
         let app = app(test, sms.clone(), &settings).await;
-        // Chủ số đăng nhập một lần bằng mã từ mạng của mình: từ đây là client quen của số đó.
-        let home = "2001:db8:1::1";
-        let (status, sent_code) = ask(&app, false, home, 7).await;
-        assert!(sent(status), "{status} {sent_code}");
-        let text = sms.last_text("+84912300007").unwrap();
-        let code = text.split(|c: char| !c.is_ascii_digit()).find(|part| part.len() == 6).unwrap();
-        let body = json!({"challenge_id": sent_code["data"]["challenge_id"], "code": code});
-        let answer = app
-            .post("/api/v1/auth/phone/login")
-            .header("x-forwarded-for", home)
-            .json(body)
-            .send()
-            .await
-            .unwrap();
-        assert!(answer.status_code().is_success(), "{}", answer.text());
-        // Người lạ dùng hết trần mã đăng nhập của khách.
-        let (status, body) = ask(&app, false, "2001:db8:2::1", 8).await;
-        assert!(sent(status), "{status} {body}");
+        // Số 7 đăng nhập từ hai khối: hai mã đăng nhập của client lạ, hết trần của ngăn đó.
+        let (first, second) = ("2001:db8:1::1", "2001:db8:2::1");
+        sign_in(&app, &sms, first, 7).await;
+        sign_in(&app, &sms, second, 7).await;
         let (status, problem) = ask(&app, false, "2001:db8:3::1", 9).await;
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{problem}");
-        // Chủ số vẫn xin được mã.
-        let (status, body) = ask(&app, false, home, 7).await;
-        assert!(sent(status), "{status} {body}");
+        // Hai khối quen vẫn xin được mã, tới trần của ngăn client quen.
+        for client in [first, second] {
+            let (status, body) = ask(&app, false, client, 7).await;
+            assert!(sent(status), "{status} {body}");
+        }
+        let (status, problem) = ask(&app, false, first, 7).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{problem}");
     })
     .await
     .unwrap();

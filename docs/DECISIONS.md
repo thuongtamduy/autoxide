@@ -730,9 +730,11 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   số, khách vãng lai) `AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR` = 500 / `_PER_DAY` = 5000. Lý do: sau proxy tin cậy,
   hạn mức theo client (một IPv4, một /64) bị vượt bằng cách xoay các /64 của một /48; trần khách chặn chi phí dội SMS
   bất kể bao nhiêu địa chỉ. Chống dùng trần để chặn người thật: trần tách theo mục đích (dội mã đặt lịch không chặn
-  đăng nhập), và mã đăng nhập xin từ client quen của số (đã đăng nhập đúng bằng số đó) không tiêu ngân sách. Đánh đổi
-  còn lại, chấp nhận: chạm trần thì mục đích đó của khách tạm không gửi mã cho client lạ trong trọn một cửa sổ tính từ
-  lúc vượt (1 giờ; trần ngày: 24 giờ) — cảnh báo log + `kernel_sms_code_budget_reached_total`; trần là cấu hình chung
+  đăng nhập), và mã đăng nhập xin từ client quen của số (đã đăng nhập đúng bằng số đó) tiêu ở ngăn riêng
+  (`SignInKnown`: hạn mức mạng và trần khách riêng, cộng trần ngày theo số cho mọi khối quen) — người lạ không làm đầy
+  được, mà kẻ tấn công tự làm "quen" số của chính nó qua nhiều khối cũng không bơm SMS vô hạn được. Đánh đổi còn lại,
+  chấp nhận: chạm trần thì mục đích đó của khách tạm không gửi mã (với đăng nhập: cho client lạ; xác minh số và khách
+  vãng lai: mọi client) trong trọn một cửa sổ tính từ lúc vượt (1 giờ; trần ngày: 24 giờ) — cảnh báo log + `kernel_sms_code_budget_reached_total`; trần là cấu hình chung
   của máy chủ (chưa theo từng khách), khách thật cần nhiều hơn thì người vận hành nâng. Một /24 IPv4 có thể là NAT chung
   của nhà mạng: hạn mức theo mạng rộng gấp ba hạn mức theo client nên không chặt hơn nó với một địa chỉ.
   Mã xem đơn vãng lai của `orders` chưa đi qua ngân sách (đợt sửa này không chạm `orders`; còn phải nối).
