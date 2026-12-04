@@ -1,4 +1,12 @@
 {
   "note": "Số đo 'người mới xong module đầu tiên' (ngưỡng 1.0: dưới 30 phút). Hai loại số KHÁC NHAU, không gộp, không thay nhau: `human` = người thật làm theo checklist trong docs/RELEASING.md có bấm giờ; `agent` = agent context sạch làm theo cùng hướng dẫn, đo bằng đồng hồ. Thêm một dòng mỗi lần đo (không sửa dòng cũ). Chưa có dòng nào thì báo cáo ghi 'chưa đo', không bịa.",
-  "runs": []
+  "runs": [
+    {
+      "kind": "agent",
+      "version": "0.21.0 (develop fa38ee63 + sửa check.sh)",
+      "date": "2026-12-04",
+      "minutes": 19.4,
+      "notes": "Máy cloud 4 nhân, Linux, Rust 1.100.0, CARGO_HOME / target / thư mục làm việc trống. Bước: cài `autoxide-cli` 18 giây (lần cài từ git trước đó: 57 giây), `cargo autoxide new bookmarks --core-path <checkout>` 7 giây, `./check.sh` (format, luật core, clippy, test SQLite; Postgres bỏ qua) 1140 giây, gần hết là biên dịch lạnh. Chỉ là phần máy: chưa tính đọc tài liệu, chưa sửa module mẫu thành module riêng, chưa chạy server và gọi GET /api/v1/kernel/modules. Chỗ vướng: (1) lệnh README `cargo install --git ... --tag vX.Y.Z autoxide-cli` không chạy với tag mới nhất v0.21.0 vì tag đó chưa có crate autoxide-cli (cần bản phát hành chứa CLI); (2) `check.sh` sinh ra gọi `-p acme-hello` dù crate không được chép, nên đỏ ngay lần đầu (đã sửa ở crates/cli/src/scaffold.rs); (3) CLI cần rustc 1.99 trở lên, máy có stable cũ 1.97 báo lỗi rõ. Chưa đo số của người thật."
+    }
+  ]
 }
