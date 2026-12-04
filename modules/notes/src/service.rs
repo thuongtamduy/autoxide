@@ -9,7 +9,7 @@
 //! Module không gọi thư viện database nào trực tiếp.
 //!
 //! Ghi chú thuộc một nút của cây tổ chức (bước 34) — đây là ví dụ mẫu của "dữ liệu theo nút":
-//! danh sách lọc bằng `principal.scope_condition(…)` (nút + người sở hữu); một ghi chú đọc bằng
+//! danh sách lọc bằng `principal.scope(…)` (nút + người sở hữu); một ghi chú đọc bằng
 //! `require_at`, ghi bằng `require_write_at` TRONG transaction ghi (nút đang khoá thì từ chối).
 //! Ghi chú ngoài phạm vi báo như không có (404).
 

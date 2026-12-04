@@ -6,6 +6,8 @@ pub(crate) mod entity;
 mod service;
 mod throttle;
 
+#[cfg(test)]
+pub(crate) use service::mfa_login_tests::passkey_only_treasurer;
 pub(crate) use service::{
     LoginOutcome, Session, SessionService, Stamp, Tokens, acr, bearer_token, lock_grant,
 };
