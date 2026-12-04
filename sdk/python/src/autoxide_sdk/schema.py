@@ -12164,6 +12164,16 @@ class EventBatch(TypedDict):
     events: list[IncomingEvent]
 
 
+class EventDeprecation(TypedDict):
+    """The deprecation of an event kind."""
+
+    #: The day it was deprecated (`YYYY-MM-DD`, UTC).
+    since: str
+
+    #: The event that replaces it.
+    successor: str
+
+
 class EventTriggerInfo(TypedDict):
     """An event that can trigger a rule."""
 
@@ -12193,6 +12203,8 @@ class EventTypeInfo(TypedDict):
 
 class EventTypeResponse(TypedDict):
     """A kind of event that endpoints can subscribe to."""
+
+    deprecated: NotRequired[EventDeprecation | None]
 
     description: str
 

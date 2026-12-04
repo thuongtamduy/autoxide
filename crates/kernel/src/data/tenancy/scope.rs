@@ -88,3 +88,6 @@ impl<E: TenantScoped> ScopeExt for ValidatedDeleteOne<E> {
         self.filter(condition::<E>(tenant))
     }
 }
+
+#[cfg(test)]
+mod tests;

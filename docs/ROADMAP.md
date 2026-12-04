@@ -346,8 +346,8 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G11 — Ứng dụng tham chiếu
 
-- [ ] (Chờ chủ dự án tạo repo) Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
-      thành việc của core — **chờ chủ dự án tạo repo**
+- [ ] **(Sau 1.0, chủ dự án 04/12)** Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
+      thành việc của core — cần chủ dự án tạo repo
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
 
@@ -421,8 +421,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         1.0 điều phối nhắc chủ dự án: gửi email help@crates.io xin nâng giới hạn crate mới (thư mẫu đã soạn 03/12),
         kiểm token npm / crates.io, đặt `PUBLISH_PACKAGES=true`
 
-- [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
+- [x] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
+  - [x] `docs/events.json` sinh từ `EventCatalog` (`EventInfo::deprecated`), api-diff so event / webhook / phần mở rộng
+        `x-*`, hợp đồng thử nghiệm phá vỡ chỉ cảnh báo; `COMPATIBILITY.md` EN + VI (d824a0a6)
+  - [ ] Còn: payload riêng của từng event (`data.payload`, đa số `{before, after}` kiểu `Value`) chưa có schema nên api-diff
+        chưa so — cần payload có kiểu cho từng event (mục lớn, hiện giữ bằng rà soát); test HTTP cho trường `deprecated`
+        của `GET /webhooks/events`
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
       module, người nối AI agent qua MCP, người vận hành, chủ cửa hàng dùng API) dùng thử theo tài liệu công khai, vài vòng
       (dùng thử → sửa → vòng sau); vẫn mở kênh phản hồi cho người ngoài thật; tiêu chí chốt
@@ -976,7 +981,14 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
-- [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong
+- [x] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI), viết theo code, liên kết từ README (8b370203)
+  - [ ] Còn: đặc tả `docs/steps/54-authorization.md` lệch code — sửa đặc tả theo code (mã lỗi `read_only_access`,
+        `network_not_allowed`, `kernel.approval_self`, `auth.role_not_eligible`; tên bảng `auth_support_policy`,
+        `auth_tenant_guardrails`, `auth_role_activation_*`, cột `effect`; `StartContext::shareable`; biến
+        `AUTOXIDE_AUTH_STEP_UP_MINUTES`; `DataClass` không có `secret`); quyết định step-up có tự đòi cho risk
+        `sensitive_data` không (đặc tả nói có, code chỉ `destructive` / `money` — `auth.api_keys.approve` hiện không bị
+        hỏi; chạm bảo mật, cần kiểm độc lập); doc-comment `set_dual_control_threshold` ghi "Emits nothing else" nhưng
+        phát `kernel.dual_control_threshold_set`; `Principal::grants()` không tự xét `has_record_fence`
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [x] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: chế độ `disabled` / `per_request` (mặc định) / `standing`
@@ -1283,8 +1295,8 @@ Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này
 
 Repo đã công khai; CI, kiểm bảo mật, báo lỗ hổng riêng tư và workflow phát hành đã chạy (bản `v0.21.0`).
 
-- [ ] Chủ dự án xem trong Settings → Code security đã bật secret scanning, push protection, Dependabot alerts chưa
-      (token của agent không đọc được cài đặt này)
+- [x] Chủ dự án bật secret scanning, push protection, Dependabot alerts trong Settings → Code security (chủ dự án xác
+      nhận 04/12/2026)
 - [ ] Bản phát hành kế tiếp: xác nhận image `ghcr.io` để Public và `gh attestation verify` đọc được chứng thực nguồn gốc,
       SBOM
 

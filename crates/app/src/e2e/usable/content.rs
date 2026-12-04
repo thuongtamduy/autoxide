@@ -3,6 +3,7 @@
 //! hiển thị và banner, vùng đầu / chân trang, tìm kiếm, trang mẫu bắt buộc, SEO.
 
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::time::Duration;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
@@ -84,8 +85,7 @@ async fn tac_gia_chuyen_muc_chuyen_huong_lich_dang_va_duyet_bai() {
         // Lịch đăng: đặt rồi huỷ.
         let post = entry(&app, "post", "Ra mắt").await;
         let post_id = post["id"].as_str().unwrap().to_owned();
-        let at = (autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_hours(48))
-            .to_rfc3339();
+        let at = (autoxide_kernel::time::Timestamp::now() + Duration::from_hours(48)).to_rfc3339();
         let schedule = json!({"action": "publish", "run_at": at});
         let schedule = write(
             &app,

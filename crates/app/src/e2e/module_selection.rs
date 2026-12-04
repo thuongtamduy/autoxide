@@ -210,7 +210,7 @@ async fn tap_toi_thieu_migrate_khoi_dong_va_phuc_vu() {
         let runtime = serve(test.url(), Some("core")).await;
 
         // Migration: chỉ bảng của module đang bật.
-        let snapshot = schema_snapshot(runtime.database.write()).await.unwrap();
+        let snapshot = schema_snapshot(&runtime.database).await.unwrap();
         let tables = snapshot.table_names();
         assert!(tables.contains(&"auth_migrations"), "{tables:?}");
         for prefix in ["content_", "catalog_", "orders_", "audit_", "organizations_"] {

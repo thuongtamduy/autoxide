@@ -139,17 +139,24 @@ impl TenantMoves {
         }
     }
 
-    /// Marks move `id` as given up by its background job (its last retry failed). A failure is only logged: the
-    /// job's own error is what the queue records.
-    pub(super) async fn give_up(&self, id: Uuid) {
+    /// Marks move `id` as given up by its background job, which runs it as `runner` (its last retry failed), unless
+    /// another party holds the move's lease. A failure is only logged: the job's own error is what the queue records.
+    pub(super) async fn give_up(&self, id: Uuid, runner: &str) {
         let marked = Entity::update_many()
             .col_expr(Column::GaveUp, Expr::value(true))
             .col_expr(Column::UpdatedAt, Expr::value(now()))
             .filter(Column::Id.eq(id))
             .filter(Column::State.is_in(UNFINISHED))
+            .filter(
+                Condition::any()
+                    .add(Column::RunnerUntil.is_null())
+                    .add(Column::RunnerUntil.lt(now()))
+                    .add(Column::Runner.eq(runner)),
+            )
             .exec(self.control().write())
             .await;
         match marked {
+            Ok(result) if result.rows_affected == 0 => {}
             Ok(_) => {
                 tracing::error!(move_id = %id, "tenant move gave up: its job ran out of retries")
             }

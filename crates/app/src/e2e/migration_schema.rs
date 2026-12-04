@@ -149,7 +149,7 @@ async fn schema_sau_tung_migration_khop_file_chup() {
             _ => "sqlite",
         };
         migrator.up(&database).await.unwrap();
-        let first = schema_snapshot(database.write()).await.unwrap();
+        let first = schema_snapshot(&database).await.unwrap();
         let mut problems = Vec::new();
         let mut expected_files = Vec::new();
         // Ngược thứ tự đăng ký, như `rollback` lùi thật: module sau (vd `audit`, ký chuỗi bằng khoá trong
@@ -176,7 +176,7 @@ async fn schema_sau_tung_migration_khop_file_chup() {
             expected_files.push(file);
         }
         assert_eq!(
-            schema_snapshot(database.write()).await.unwrap(),
+            schema_snapshot(&database).await.unwrap(),
             first,
             "the whole schema after every module's down → up differs from the first up"
         );

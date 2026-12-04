@@ -479,10 +479,10 @@ mod tests {
 
             migrator.up(&db).await.unwrap();
 
-            let violations = schema_ownership_violations(db.write(), &names).await.unwrap();
+            let violations = schema_ownership_violations(&db, &names).await.unwrap();
             assert_eq!(violations, Vec::<String>::new());
             // Bảng cấp khách hàng có `tenant_id`, khoá và index bắt đầu bằng nó (bước 33).
-            let snapshot = schema_snapshot(db.write()).await.unwrap();
+            let snapshot = schema_snapshot(&db).await.unwrap();
             let control_plane = settings.modules.control_plane_tables();
             let violations = schema_tenancy_violations(&snapshot, &control_plane);
             assert_eq!(violations, Vec::<String>::new());
@@ -521,7 +521,7 @@ mod tests {
                 );
             }
             settings.modules.migrator().unwrap().up(&db).await.unwrap();
-            let snapshot = schema_snapshot(db.write()).await.unwrap();
+            let snapshot = schema_snapshot(&db).await.unwrap();
             assert_eq!(unclassified_events(&snapshot, &names), Vec::<String>::new());
             db.close().await.unwrap();
         })

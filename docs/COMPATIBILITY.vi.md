@@ -93,9 +93,44 @@ permission rộng hơn trước.
 
 ### Event và webhook
 
-Tên event và các trường trong payload (thứ module nhận và webhook gửi đi) được thêm trường ở bản
-minor, nhưng không bao giờ mất hay đổi kiểu một trường. Event phải đổi hình dạng thì phát dưới tên
-mới, và event cũ vẫn được phát tới bản major kế tiếp.
+Hợp đồng là `docs/events.json`, do `autoxide events-manifest` in ra và sinh từ chính khai báo của các module
+(`Manifest::events`): tên mỗi event, module phát nó, phạm vi (`unit`: payload nêu `org_id`; `tenant`: không có),
+permission cần để nhận, module của nó có thử nghiệm không, và việc nó sắp bị bỏ. Module nghe event theo tên, webhook
+gửi tên ở trường `type`.
+
+- Event giữ tên và phạm vi. Payload được thêm trường ở bản minor, nhưng không bao giờ mất hay đổi kiểu một trường.
+  Bên nhận phải bỏ qua trường không biết.
+- Event phải đổi (tên khác, bỏ hay đổi kiểu trường, phạm vi khác) thì phát dưới **tên mới** có hậu tố phiên bản
+  (`orders.order_placed_v2`), song song với event cũ. Event cũ được khai sắp bỏ trong module
+  (`EventInfo::deprecated(since, successor)`) và vẫn được phát, payload như cũ, tới bản major kế tiếp.
+  `docs/events.json` và `GET /api/v1/webhooks/events` ghi việc sắp bỏ và event thay thế; hãy đăng ký event thay thế.
+- Bản thân request webhook (phần `webhooks` của `docs/openapi.json`: thân đã ký với `type`, `timestamp`, `sandbox`,
+  `data`, và các header `webhook-*`) theo luật của response: được thêm trường và header, không bao giờ bỏ, chuyển
+  thành tuỳ chọn hay đổi kiểu.
+- `cargo xtask api-diff` so `docs/events.json` và phần `webhooks` với bản phát hành trước: bỏ event (kể cả đã khai
+  sắp bỏ), đổi phạm vi, bỏ hay đổi kiểu trường của thân webhook, hay bỏ header là phá vỡ. Trước 1.0 chỉ báo; từ 1.0
+  phá vỡ làm gate đỏ.
+- Các trường bên trong payload riêng của từng event (`data.payload` của webhook) chưa được mô tả bằng schema: luật
+  trên vẫn áp dụng, nhưng được giữ bằng rà soát, chưa bằng `api-diff`.
+
+### Phần mở rộng OpenAPI
+
+Ngoài schema, chương trình còn dựa vào các phần mở rộng này của operation trong `docs/openapi.json`, và `api-diff`
+kiểm chúng như phần còn lại của operation:
+
+| Phần mở rộng | Nghĩa | Phá vỡ |
+| ------------ | ----- | ------ |
+| `x-public: true` | Gọi được khi chưa đăng nhập | Bỏ nó |
+| `x-buyers: true` | Người mua đã đăng nhập gọi được | Bỏ nó |
+| `x-approval` | Lệnh của AI agent chờ người duyệt | Thêm nó |
+| `x-idempotency: "required"` | Bắt buộc header `Idempotency-Key` | Thêm nó |
+| `x-stability: "experimental"` | Ngoài chính sách này | Thêm vào operation ổn định |
+| `x-permissions` | Permission cho phép gọi | Mọi thay đổi được báo để rà |
+| `x-sunset` | Ngày sunset của operation deprecated | — |
+
+`x-autoxide-filters` và `x-autoxide-list` lặp lại tham số query (đã kiểm như tham số); `x-data-class` và
+`x-autoxide-untrusted` là nhãn dữ liệu cho người và agent, không phải hợp đồng. Thay đổi của operation, tool hay event
+thử nghiệm chỉ được báo dạng cảnh báo.
 
 ### Dòng lệnh
 

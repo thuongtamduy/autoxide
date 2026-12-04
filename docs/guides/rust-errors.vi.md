@@ -75,8 +75,7 @@ help: … perhaps you want to import it: use crate::api::Notes;
 ```
 
 Method của trait cần import trait. Với service của module khác thì `use autoxide_<tên>::api::<Trait>;`. Cũng vậy với
-`ScopeExt` (`.scoped(&tenant)`) và các trait của `sea_orm` (`EntityTrait`, `QueryFilter`) trong API dựa trên SeaORM hiện
-tại.
+`Queries` (`handle.find::<R>()`) của `autoxide_kernel::db`.
 
 ## 8. `the trait bound … Record is not satisfied` (E0277)
 
