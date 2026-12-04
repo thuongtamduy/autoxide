@@ -67,8 +67,7 @@ impl BookmarkService {
                 error
             }
         })?;
-        let event =
-            events::BookmarkCreated(Change::created(snapshot(&bookmark)));
+        let event = events::BookmarkCreated(Change::created(snapshot(&bookmark)));
         self.outbox
             .record(
                 &transaction,
@@ -135,8 +134,7 @@ impl BookmarkService {
             .await?
             .ok_or_else(|| not_found(id))?;
         transaction.delete::<Bookmark>().filter(Bookmark::ID.eq(id)).exec().await?;
-        let event =
-            events::BookmarkDeleted(Change::deleted(snapshot(&bookmark)));
+        let event = events::BookmarkDeleted(Change::deleted(snapshot(&bookmark)));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::subject(id), &event)
             .await?;
