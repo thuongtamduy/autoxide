@@ -372,3 +372,47 @@ async fn rest_bao_mfa_enrollment_required() {
     .await
     .unwrap();
 }
+
+/// Role `admin` (mọi permission) bật đòi MFA: quản trị viên chưa có MFA bị giữ mọi quyền của nó, lỗi
+/// `mfa_enrollment_required`.
+#[tokio::test]
+async fn admin_doi_mfa_chua_bat_mfa_bao_loi_rieng() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let input = NewUser {
+            email: "boss@example.com".to_owned(),
+            name: "Boss".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let boss = services.users.create(&tenant, Actor::system(), input).await.unwrap();
+        let first = autoxide_kernel::pagination::PageRequest::first(
+            200,
+            autoxide_kernel::pagination::Order::Asc,
+        );
+        let page = services.roles.list(&tenant, &first).await.unwrap();
+        let admin = page.data.into_iter().find(|role| role.all_permissions).unwrap();
+        let strict = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: true,
+            name: admin.name.clone(),
+            description: admin.description.clone(),
+            permissions: Vec::new(),
+            grants: Vec::new(),
+        };
+        services.roles.update(&tenant, Actor::system(), admin.id, strict, None).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), boss.id, vec![admin.id])
+            .await
+            .unwrap();
+        let (_, principal) =
+            services.roles.user_principal(&tenant, boss.id).await.unwrap().unwrap();
+        for permission in [crate::permissions::USERS_READ, crate::permissions::USERS_MANAGE] {
+            let refused = principal.require(&permission).unwrap_err();
+            assert_eq!(refused.code(), "mfa_enrollment_required", "{}", permission.name());
+        }
+    })
+    .await
+    .unwrap();
+}

@@ -764,7 +764,8 @@ impl Principal {
     /// Records that the permissions `pending` come from a role requiring two-step sign-in that the caller has
     /// not set up yet (so the role is held back). Nothing is granted or removed: a missing permission among them
     /// is then refused with 403 `mfa_enrollment_required` instead of `permission_denied`, telling the caller to
-    /// turn on two-step sign-in. Apply after [`without`](Self::without); a ban or the guardrail still wins.
+    /// turn on two-step sign-in. Apply after [`without`](Self::without) and before narrowing to an API key or an
+    /// OAuth grant ([`only`](Self::only), `within_scope`); a ban or the guardrail still wins.
     #[must_use]
     pub fn awaiting_mfa(mut self, pending: impl IntoIterator<Item = String>) -> Self {
         let mut all = (*self.denied).clone();
@@ -933,7 +934,8 @@ impl Principal {
     }
 
     /// `Ok` if it has `permission` (at any depth); otherwise a 403 `permission_denied` error naming
-    /// it. Node-scoped data is checked further with [`require_at`](Self::require_at) or
+    /// it (`mfa_enrollment_required` when it waits for two-step sign-in, see
+    /// [`awaiting_mfa`](Self::awaiting_mfa)). Node-scoped data is checked further with [`require_at`](Self::require_at) or
     /// [`scope`](Self::scope).
     pub fn require(&self, permission: &Permission) -> Result<(), Error> {
         if self.has(permission) {
@@ -965,8 +967,8 @@ pub(super) fn mfa_enrollment_required(permission: &str) -> Error {
     Error::forbidden(
         "mfa_enrollment_required",
         "This action needs the permission `{permission}`, which comes from a role that requires \
-         two-step sign-in. Turn on two-step sign-in for your account (an authenticator app, or a \
-         passkey you then sign in with), then try again.",
+         two-step sign-in. Turn on two-step sign-in for your account (an authenticator app, or add a \
+         passkey), then try again.",
     )
     .with_param("permission", permission)
 }

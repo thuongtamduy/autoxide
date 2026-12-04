@@ -34,7 +34,9 @@ Mỗi request, kernel dựng một `Principal`:
 5. Trừ phần nằm ngoài **guardrail** của các khách cha.
 
 Thiếu permission → 403 `permission_denied`, trường `reason` là một trong `missing`, `denied_by_role`,
-`outside_guardrail`, `read_only`, `outside_grant_scope`. Đúng permission nhưng bản ghi / nút ngoài phạm vi → 403
+`outside_guardrail`, `read_only`, `outside_grant_scope`. Permission bị giữ chỉ vì role của nó `requires_mfa` mà
+tài khoản chưa có MFA → 403 `mfa_enrollment_required` thay vào đó (bật MFA là có; uỷ quyền xuống khách con thì vẫn
+`permission_denied`). Đúng permission nhưng bản ghi / nút ngoài phạm vi → 403
 `org_out_of_scope` (module có thể đổi thành 404 để không lộ bản ghi có tồn tại, như `notes`).
 
 Mọi `POST` ở endpoint có khai permission đều cần header `Idempotency-Key` (thiếu → 400 `idempotency_key_required`).
@@ -282,6 +284,7 @@ gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`
 | Mã | HTTP | Khi nào |
 |---|---|---|
 | `permission_denied` | 403 | thiếu permission; `reason` như ở "Một request được quyết định thế nào" |
+| `mfa_enrollment_required` | 403 | permission đến từ role `requires_mfa` mà tài khoản chưa có MFA |
 | `org_out_of_scope` | 403 | đúng permission, nút ngoài phạm vi |
 | `step_up_required` | 401 | permission nhạy cảm, chưa xác thực gần đây |
 | `step_up_not_automatable` | 403 | luật tự động làm việc cần một người vừa xác nhận lại |

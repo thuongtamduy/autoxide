@@ -387,6 +387,10 @@ pub(super) async fn principal_from_rows(
         }
         // Quyền tiềm năng tính cả role đang chờ MFA: chiếm tài khoản rồi bật MFA là có role đó.
         if potential == Potential::No && row.requires_mfa == Some(true) && has_mfa == Some(false) {
+            // Chỉ gợi ý bật MFA khi bật xong là có quyền: điều kiện của membership thoả, role không chờ kích hoạt.
+            if !conditions_hold || dormant {
+                continue;
+            }
             if all_permissions {
                 awaiting_mfa.extend(catalog.iter().map(|permission| permission.name().to_owned()));
             } else {
