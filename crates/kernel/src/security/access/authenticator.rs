@@ -58,4 +58,19 @@ pub trait Authenticator: Send + Sync {
         let _ = (tenant, user_id);
         Ok(None)
     }
+
+    /// Whether credential `credential` of tenant `tenant` (an API key or an OAuth grant, the value of
+    /// [`Principal::credential_id`]) has not been revoked. Something that later acts with the rights of the caller
+    /// who set it up (an automation rule, a branch webhook) asks before each run, so a revocation takes effect even
+    /// if its event never reached the module. A credential that merely expired still counts as not revoked: what it
+    /// set up keeps the rights it was given (bounded by the snapshot taken then). Default: `true` (the authenticator
+    /// issues no credential that can be revoked).
+    async fn credential_active(
+        &self,
+        tenant: &TenantContext,
+        credential: Uuid,
+    ) -> Result<bool, Error> {
+        let _ = (tenant, credential);
+        Ok(true)
+    }
 }

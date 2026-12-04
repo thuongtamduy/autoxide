@@ -290,6 +290,8 @@ impl MfaService {
         }
         self.check_code_limited(tenant, user_id, code, false).await?;
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng trước khi thay recovery code (cùng thứ tự với khoá tài khoản).
+        crate::user::lock_row_in(&transaction, user_id).await?;
         let codes =
             recovery::replace(&transaction, TenantKey::new(tenant.id()), user_id, now()).await?;
         let event = events::RecoveryCodesReplaced::default();

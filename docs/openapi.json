@@ -11004,6 +11004,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "user_id": {
+            "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "withdrawn_at": {
             "format": "date-time",
             "type": [
@@ -16692,6 +16700,14 @@
               "x-autoxide-untrusted": true
             },
             "type": "array"
+          },
+          "org_id": {
+            "description": "The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`\nand the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole\ntenant, otherwise the only unit where you do (required when there are several). Events that name no unit\nreach only endpoints of the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Where to send events: an `https://` address, up to 2048 characters.",
@@ -24162,6 +24178,14 @@
                 ],
                 "x-autoxide-untrusted": true
               },
+              "user_id": {
+                "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "withdrawn_at": {
                 "format": "date-time",
                 "type": [
@@ -28246,6 +28270,22 @@
                     "type": "null"
                   }
                 ]
+              },
+              "org_id": {
+                "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paused_reason": {
+                "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               },
               "updated_at": {
                 "format": "date-time",
@@ -48708,6 +48748,22 @@
                 "type": "null"
               }
             ]
+          },
+          "org_id": {
+            "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paused_reason": {
+            "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "updated_at": {
             "format": "date-time",
@@ -70570,6 +70626,14 @@
                   ],
                   "x-autoxide-untrusted": true
                 },
+                "user_id": {
+                  "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "withdrawn_at": {
                   "format": "date-time",
                   "type": [
@@ -73626,6 +73690,22 @@
                       "type": "null"
                     }
                   ]
+                },
+                "org_id": {
+                  "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "paused_reason": {
+                  "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "updated_at": {
                   "format": "date-time",
@@ -99417,6 +99497,7 @@
         "description": "A permission a role grants, with how far it reaches in the organization tree.",
         "properties": {
           "permission": {
+            "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
             "example": "notes.read",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -99463,6 +99544,7 @@
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
               "properties": {
                 "permission": {
+                  "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                   "example": "notes.read",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -117339,7 +117421,7 @@
     },
     "/api/v1/auth/email-change/report": {
       "post": {
-        "description": "Needs no sign-in: the token comes from the mail sent to the old address after the\naccount's email changed. The account is then locked against whoever changed it: signed\nout everywhere, its password removed (sign-in with a password stops working), its API\nkeys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so does a\npasskey older than the change that is the only second step of a role requiring two-step\nsign-in: the password-reset mail alone does not get past them. If one is not yours, ask an\nadministrator (TOTP) or sign in with your own passkey and remove it. When no other account took\nthe old address meanwhile, the email goes back to it and a mail to choose a new password\nis sent there (in the language of `Accept-Language`); otherwise ask an administrator.\nNeeds no tenant header: the token names its tenant.",
+        "description": "Needs no sign-in: the token comes from the mail sent to the old address after the\naccount's email changed. The account is then locked against whoever changed it: signed\nout everywhere, its password removed (sign-in with a password stops working), its API\nkeys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so do\npasskeys that are the only second step of a role requiring two-step sign-in: the\npassword-reset mail alone does not get past them. Such a kept passkey still signs in, so if\none is not yours, sign in with your own passkey and remove it, or ask an administrator to\nremove it; a TOTP that is not yours: ask an administrator. When no other account took\nthe old address meanwhile, the email goes back to it and a mail to choose a new password\nis sent there (in the language of `Accept-Language`); otherwise ask an administrator.\nNeeds no tenant header: the token names its tenant.",
         "operationId": "auth_report_email_change",
         "parameters": [
           {
@@ -118945,7 +119027,7 @@
                 }
               }
             },
-            "description": "The account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and it has a passkey)."
+            "description": "The account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in)."
           },
           "404": {
             "content": {
@@ -212808,7 +212890,7 @@
     },
     "/api/v1/kernel/events/stream": {
       "get": {
-        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the customer and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
+        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the customer and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Every\n`AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and\npermissions again: when your token was revoked or your account locked, or you may receive none\nof the named events any more, it closes the stream (reconnecting then answers 401 or 403);\nwhen your permissions narrowed, it stops sending what you may no longer see. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
         "operationId": "kernel_stream_events",
         "parameters": [
           {
@@ -218477,7 +218559,7 @@
     },
     "/api/v1/kernel/sync/batch": {
       "post": {
-        "description": "Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and\nanswers), and answers one result per write; a failed write does not stop the others. Give each\nwrite an `idempotency_key` and keep it: sending the batch again does not repeat what was done.\nSend the record's `ETag` in `if_match`: a write over someone else's change answers `412` with\nthe current record. Each write needs the permission of its endpoint.",
+        "description": "Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and\nanswers), and answers one result per write; a failed write does not stop the others. Give each\nwrite an `idempotency_key` and keep it: sending the batch again does not repeat what was done.\nSend the record's `ETag` in `if_match`: a write over someone else's change answers `412` with\nthe current record. Each write needs the permission of its endpoint. Each write counts as one\nrequest against the rate limits (per address, per API key, per tenant), on top of the batch\nrequest: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its\nresult and is not run; send it again later with the same key.",
         "operationId": "kernel_sync_batch",
         "parameters": [
           {
@@ -285683,7 +285765,7 @@
         ]
       },
       "post": {
-        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its\n`stream_permission` (`*`: all of them), as for the event stream. From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\n(`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -285759,7 +285841,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`); code `permission_denied`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`."
           },
           "422": {
             "content": {
@@ -285769,7 +285851,7 @@
                 }
               }
             },
-            "description": "A value is invalid — e.g. the address is not `https://` or an event name is unknown; `errors` lists every problem."
+            "description": "A value is invalid — e.g. the address is not `https://`, an event name is unknown, or `org_id` is missing while you manage webhooks in several units; `errors` lists every problem."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -285797,7 +285879,7 @@
     },
     "/api/v1/webhooks/deliveries": {
       "get": {
-        "description": "Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.",
+        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for\n30 days.",
         "operationId": "webhooks_list_all_webhook_deliveries",
         "parameters": [
           {
@@ -286045,7 +286127,7 @@
                 }
               }
             },
-            "description": "No delivery has this id; code `webhooks.delivery_not_found`."
+            "description": "No delivery to an endpoint you manage has this id; code `webhooks.delivery_not_found`."
           },
           "409": {
             "content": {
@@ -286292,7 +286374,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -286391,7 +286473,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -286417,7 +286499,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `webhooks.manage`; changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up).",
+        "description": "Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there.\nChanging `url` or `events`, or turning it on, also needs a recent sign-in (step-up). For an endpoint of one unit,\nwhoever changes it (or turns it on again after the server paused it) becomes the person who answers for it: all\nits events are checked against their permissions.",
         "operationId": "webhooks_update_webhook_endpoint",
         "parameters": [
           {
@@ -286515,7 +286597,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`); code `permission_denied`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`."
           },
           "404": {
             "content": {
@@ -286525,7 +286607,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "412": {
             "content": {
@@ -286684,7 +286766,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "422": {
             "content": {
@@ -286809,7 +286891,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

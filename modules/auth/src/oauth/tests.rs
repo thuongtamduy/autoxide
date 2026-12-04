@@ -47,6 +47,7 @@ async fn oauth_setup(test: &TestDatabase) -> (TestApp, String, TenantContext) {
     let (app, services) = app_built(test, false, |builder| {
         builder
             .setting("AUTOXIDE_HTTP_PUBLIC_URL", PUBLIC)
+            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
             .setting("AUTOXIDE_AUTH_OAUTH_CONSENT_URL", CONSENT)
             // Máy chủ tài liệu metadata của client trong test chạy ở 127.0.0.1.
             .setting("AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS", "true")
@@ -344,11 +345,17 @@ async fn nguoi_dung_thu_hoi_grant_va_redirect_la_khong_chuyen_huong() {
         // Token OAuth không tự quản lý grant (chỉ phiên đăng nhập).
         let (_, _, grants) = call(&app, "GET", "/me/oauth-grants", Some(&session), None).await;
         let id = grants["data"][0]["id"].as_str().unwrap().to_owned();
+        let grant: uuid::Uuid = id.parse().unwrap();
+        // `credential_active` (bộ xác thực) đọc cùng cột: chưa thu hồi → còn; thu hồi → không.
+        let tenant = app.default_tenant();
+        assert_eq!(super::grant_active(&tenant, grant).await.unwrap(), Some(true));
         let (status, _, revoked) =
             call(&app, "DELETE", &format!("/me/oauth-grants/{id}"), Some(&session), None).await;
         assert_eq!(status, StatusCode::OK, "{revoked}");
         assert!(revoked["data"]["revoked_at"].is_string());
         assert_eq!(mcp_status(&app, &access).await, StatusCode::UNAUTHORIZED);
+        assert_eq!(super::grant_active(&tenant, grant).await.unwrap(), Some(false));
+        assert_eq!(super::grant_active(&tenant, uuid::Uuid::now_v7()).await.unwrap(), None);
 
         // `redirect_uri` client không đăng ký: 400 ở đây, không bao giờ chuyển hướng tới đó.
         let challenge = pkce_challenge();

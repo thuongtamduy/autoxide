@@ -475,11 +475,16 @@ impl LedgerService {
                 sandbox: tenant.is_sandbox(),
             };
             transaction.insert(saved.clone()).exec().await?;
-            let event = events::PaymentCreated(json!({
-                "payment_id": saved.id, "org_id": saved.org_id, "provider": saved.provider,
-                "amount": input.amount, "source_module": saved.source_module,
-                "source_id": saved.source_id, "reference": saved.reference,
-            }));
+            let event = events::PaymentCreated {
+                payment_id: saved.id,
+                org_id: saved.org_id,
+                provider: saved.provider.clone(),
+                provider_ref: None,
+                amount: input.amount,
+                source_module: saved.source_module.clone(),
+                source_id: saved.source_id.clone(),
+                reference: saved.reference.clone(),
+            };
             outbox
                 .record(&transaction, tenant, actor, Some(format!("ledger.payment:{id}")), &event)
                 .await?;

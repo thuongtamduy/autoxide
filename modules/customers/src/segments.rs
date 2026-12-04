@@ -19,9 +19,10 @@ use uuid::Uuid;
 
 use crate::entity::{group, group_member, profile};
 use crate::errors;
-use crate::events::{Change, GroupChanged};
+use crate::events::{GroupChanged, GroupChangedSnapshot};
 use crate::permissions::SEGMENTS_MANAGE;
 use crate::service::{CUSTOMER, CustomersService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const MANUAL: &str = "manual";
 pub(crate) const RULE: &str = "rule";
@@ -392,10 +393,13 @@ impl CustomersService {
                 tenant,
                 Actor::user(principal.user_id()),
                 Some(format!("customers.group:{}", row.id)),
-                &GroupChanged(Change::after(json!({
-                    "group_id": row.id, "org_id": row.org_id, "name": row.name, "kind": row.kind,
-                    "action": action,
-                }))),
+                &GroupChanged(Change::created(GroupChangedSnapshot {
+                    group_id: row.id,
+                    org_id: row.org_id,
+                    name: row.name.clone(),
+                    kind: row.kind.clone(),
+                    action: action.to_owned(),
+                })),
             )
             .await
     }

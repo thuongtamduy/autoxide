@@ -17,13 +17,13 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::resource::{Resource, ResourceChange, ResourceEvent};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 
 use crate::entity::target;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{COMMENTS_MANAGE, COMMENTS_READ};
 use crate::service::{CommentsService, ensure_target, now};
 use crate::text;
+use autoxide_kernel::event::Change;
 
 /// Số đích tối đa của một lần đếm.
 pub(crate) const COUNTS_MAX: usize = 100;
@@ -390,18 +390,16 @@ impl CommentsService {
             .next()
             .ok_or_else(|| Error::internal("target row missing after update"))?;
         let (old, new) = (Target::from_row(before), Target::from_row(after));
-        let snapshot = |target: &Target| {
-            json!({
-                "target_type": target.kind,
-                "target_id": target.id,
-                "state": target.effective_state(),
-                "hidden": target.hidden,
-                "closes_at": target.closes_at,
-            })
+        let snapshot = |target: &Target| events::TargetSnapshot {
+            target_type: target.kind.clone(),
+            target_id: target.id.clone(),
+            state: target.effective_state().to_owned(),
+            hidden: target.hidden,
+            closes_at: target.closes_at,
         };
         let opened = new.is_open(now);
         if opened != old.is_open(now) || old.hidden != new.hidden {
-            let change = Change { before: Some(snapshot(&old)), after: Some(snapshot(&new)) };
+            let change = Change::updated(snapshot(&old), snapshot(&new));
             let subject = events::target_subject(kind, id);
             if opened {
                 self.outbox

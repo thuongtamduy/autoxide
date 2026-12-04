@@ -2,7 +2,7 @@
 //! `guest`). Handler REST và tool MCP chỉ lấy dữ liệu vào, gọi service — hai đường cho cùng kết quả.
 //!
 //! Phiếu thuộc một khách (`tenant_id`) và một nút (`org_id`, bước 34). Nhân viên đọc / ghi theo
-//! phạm vi permission ở nút của phiếu (`scope_condition`, `require_at`); phiếu ngoài phạm vi báo như
+//! phạm vi permission ở nút của phiếu (`scope`, `require_at`); phiếu ngoài phạm vi báo như
 //! không có (404). Người mua chỉ chạm phiếu của chính mình; khách vãng lai chạm một phiếu bằng token.
 
 use autoxide_kernel::time::Timestamp;

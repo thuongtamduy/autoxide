@@ -4,11 +4,12 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
-use autoxide_kernel::db::{Queries as _, TenantKey, max};
+use autoxide_kernel::access::{Decision, Principal};
+use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey, max};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, EventCatalog, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -17,6 +18,8 @@ use crate::delivery::{
 };
 use crate::entity::{DeliveryRow, EndpointRow};
 use crate::events::{self, DeliverySnapshot, EndpointChange, EndpointSnapshot, SecretReplaced};
+use crate::permissions::WEBHOOKS_MANAGE;
+use crate::scope::{self, Owner};
 use crate::signature;
 use autoxide_kernel::job::{EnqueueOptions, JobQueue};
 
@@ -40,6 +43,12 @@ pub(crate) struct Endpoint {
     pub disabled_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Nút của endpoint; `None`: cả khách (xem `scope`).
+    pub org_id: Option<Uuid>,
+    pub owner_id: Option<Uuid>,
+    pub owner_credential: Option<Uuid>,
+    pub owner_limit: Option<String>,
+    pub paused_reason: Option<String>,
 }
 
 impl Endpoint {
@@ -52,6 +61,11 @@ impl Endpoint {
             disabled_at: row.disabled_at,
             created_at: row.created_at,
             updated_at: row.updated_at,
+            org_id: row.org_id,
+            owner_id: row.owner_id,
+            owner_credential: row.owner_credential,
+            owner_limit: row.owner_limit,
+            paused_reason: row.paused_reason,
         })
     }
 
@@ -84,6 +98,8 @@ pub(crate) struct NewEndpoint {
     pub url: String,
     pub description: String,
     pub events: Vec<String>,
+    /// Nút của endpoint; `None`: nút mặc định của người tạo ([`scope::default_org`]).
+    pub org_id: Option<Uuid>,
 }
 
 /// Thay đổi cho một endpoint; trường `None` giữ nguyên.
@@ -148,47 +164,36 @@ impl WebhookService {
         self.translations.describe(english, language)
     }
 
-    /// Người đăng ký phải được tự xem từng event qua luồng event (SSE / WebSocket): event có
-    /// `stream_permission` đòi đúng permission đó; `*` đòi mọi permission như vậy. Không thì
-    /// webhook thành đường vòng đọc event mà luồng event chặn. Lỗi: 403 `permission_denied` nêu
-    /// permission thiếu.
-    pub(crate) fn require_event_permissions(
-        &self,
-        principal: &autoxide_kernel::access::Principal,
-        events: &[String],
-    ) -> Result<(), Error> {
-        let all = events.iter().any(|event| event.trim() == ALL_EVENTS);
-        for info in self.catalog.iter() {
-            if !all && !events.iter().any(|event| event.trim() == info.name()) {
-                continue;
-            }
-            if let Some(permission) = info.stream_permission() {
-                principal.require(&permission)?;
-            }
-        }
-        Ok(())
-    }
-
     /// Mọi loại event có thể đăng ký, theo tên.
     pub(crate) fn event_catalog(&self) -> &EventCatalog {
         &self.catalog
     }
 
+    /// Tạo endpoint ở nút `input.org_id` (xem `scope`): người gọi cần `webhooks.manage` và `stream_permission` của
+    /// từng event đăng ký, ở chính nút đó.
     pub(crate) async fn create(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        principal: &Principal,
         input: NewEndpoint,
     ) -> Result<CreatedEndpoint, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
         let (url, events) =
             self.check(Some(&input.url), Some(&input.description), Some(input.events))?;
         let (url, events) = (url.unwrap_or_default(), events.unwrap_or_default());
+        let org = match input.org_id {
+            Some(org) => OrgId::from_uuid(org),
+            None => scope::default_org(tenant, principal)?,
+        };
+        let org_id = (org != root_of(tenant.id())).then_some(org.as_uuid());
+        let owner = Owner::of(tenant, org_id, principal)?;
         let secret = signature::new_secret()?;
         let now = now();
         let id = Uuid::now_v7();
         // Lưu secret đã mã hoá: bản sao database không đủ để giả chữ ký.
         let sealed = self.seal(tenant, id, &secret).await?;
         let transaction = tenant.db().begin_write().await?;
+        scope::authorize(&transaction, tenant, principal, org_id, &events, &self.catalog).await?;
         let row = EndpointRow {
             id,
             tenant_id: TenantKey::new(tenant.id()),
@@ -199,10 +204,16 @@ impl WebhookService {
             disabled_at: None,
             created_at: now,
             updated_at: now,
+            org_id,
+            owner_id: owner.id,
+            owner_credential: owner.credential,
+            owner_limit: owner.limit,
+            paused_reason: None,
         };
         transaction.insert(row.clone()).exec().await?;
         let endpoint = Endpoint::from_row(row)?;
         let event = events::EndpointCreated(Change::created(snapshot(&endpoint)));
+        let actor = Actor::from(principal);
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(endpoint.id), &event)
             .await?;
@@ -249,16 +260,18 @@ impl WebhookService {
         Ok(found)
     }
 
-    /// Một trang endpoint, mới tạo trước (mặc định); `status`: chỉ endpoint đang nhận
-    /// (`Some(true)`) hay đã tắt (`Some(false)`).
+    /// Một trang endpoint trong phạm vi `webhooks.manage` của người gọi, mới tạo trước (mặc định); `status`: chỉ
+    /// endpoint đang nhận (`Some(true)`) hay đã tắt (`Some(false)`). Endpoint của cả khách chỉ người quản lý cả
+    /// khách thấy.
     pub(crate) async fn list(
         &self,
         tenant: &TenantContext,
+        principal: &Principal,
         active: Option<bool>,
         page: &PageRequest,
     ) -> Result<Page<Endpoint>, Error> {
         let read = tenant.db().read();
-        let select = read.find::<EndpointRow>();
+        let select = read.find::<EndpointRow>().filter(in_scope(principal)?);
         let select = match active {
             Some(true) => select.filter(EndpointRow::DISABLED_AT.is_null()),
             Some(false) => select.filter(EndpointRow::DISABLED_AT.is_not_null()),
@@ -272,21 +285,32 @@ impl WebhookService {
         Ok(Page { data: endpoints, pagination: rows.pagination })
     }
 
-    pub(crate) async fn get(&self, tenant: &TenantContext, id: Uuid) -> Result<Endpoint, Error> {
-        let row =
-            tenant.db().read().find::<EndpointRow>().filter(EndpointRow::ID.eq(id)).one().await?;
-        Endpoint::from_row(row.ok_or_else(|| endpoint_not_found(id))?)
+    /// Endpoint `id`; ngoài phạm vi của người gọi thì 404 như không có.
+    pub(crate) async fn get(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Endpoint, Error> {
+        let read = tenant.db().read();
+        let row = read.find::<EndpointRow>().filter(EndpointRow::ID.eq(id)).one().await?;
+        let row = row.ok_or_else(|| endpoint_not_found(id))?;
+        visible(&read, tenant, principal, row.org_id, || endpoint_not_found(id)).await?;
+        Endpoint::from_row(row)
     }
 
-    /// Đổi địa chỉ, mô tả, danh sách event hoặc bật / tắt endpoint `id`.
+    /// Đổi địa chỉ, mô tả, danh sách event hoặc bật / tắt endpoint `id`. Đổi event thì kiểm lại `stream_permission`
+    /// ở nút của endpoint. Endpoint nhánh: người sửa nhận trách nhiệm (thành chủ, kiểm lại cả danh sách event với
+    /// quyền của họ) — bật lại endpoint máy chủ đã tạm dừng cũng vậy.
     pub(crate) async fn update(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        principal: &Principal,
         id: Uuid,
         changes: EndpointChanges,
         expected: Option<Timestamp>,
     ) -> Result<Endpoint, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
         let (url, events) =
             self.check(changes.url.as_deref(), changes.description.as_deref(), changes.events)?;
         let transaction = tenant.db().begin_write().await?;
@@ -296,12 +320,34 @@ impl WebhookService {
             .one()
             .await?
             .ok_or_else(|| endpoint_not_found(id))?;
+        visible(&transaction, tenant, principal, row.org_id, || endpoint_not_found(id)).await?;
         let before = Endpoint::from_row(row)?;
+        // Đổi nơi nhận, đổi event hay bật lại là trao lại luồng event cho địa chỉ đó: người làm phải tự xem được mọi
+        // event endpoint nhận (như lúc tạo) và nhận trách nhiệm (endpoint nhánh: thành chủ; cả khách: credential của
+        // họ). Endpoint nhánh: mọi thay đổi đều vậy.
+        let branch = scope::is_branch(tenant, before.org_id);
+        // So với giá trị cũ: giao diện gửi lại đủ trường khi chỉ đổi mô tả thì không phải trao lại.
+        let takes_over = branch
+            || url.as_ref().is_some_and(|url| *url != before.url)
+            || events.as_ref().is_some_and(|events| *events != before.events)
+            || (changes.disabled == Some(false) && before.disabled_at.is_some());
+        if takes_over {
+            let wanted = events.as_deref().unwrap_or(&before.events);
+            scope::authorize(&transaction, tenant, principal, before.org_id, wanted, &self.catalog)
+                .await?;
+        }
         let now = now();
         let mut update = transaction
             .update::<EndpointRow>()
             .set(EndpointRow::UPDATED_AT, now)
             .filter(EndpointRow::ID.eq(id));
+        if takes_over {
+            let owner = Owner::of(tenant, before.org_id, principal)?;
+            update = update
+                .set(EndpointRow::OWNER_ID, owner.id)
+                .set(EndpointRow::OWNER_CREDENTIAL, owner.credential)
+                .set(EndpointRow::OWNER_LIMIT, owner.limit);
+        }
         if let Some(url) = url {
             update = update.set(EndpointRow::URL, url);
         }
@@ -311,11 +357,18 @@ impl WebhookService {
         if let Some(events) = events {
             update = update.set(EndpointRow::EVENTS, Value::from(events).to_string());
         }
+        // Người bật / tắt: không còn là lần máy chủ tự tạm dừng.
         match changes.disabled {
             Some(true) if before.disabled_at.is_none() => {
-                update = update.set(EndpointRow::DISABLED_AT, Some(now));
+                update = update
+                    .set(EndpointRow::DISABLED_AT, Some(now))
+                    .set(EndpointRow::PAUSED_REASON, None);
             }
-            Some(false) => update = update.set(EndpointRow::DISABLED_AT, None),
+            Some(false) => {
+                update = update
+                    .set(EndpointRow::DISABLED_AT, None)
+                    .set(EndpointRow::PAUSED_REASON, None);
+            }
             _ => {}
         }
         if let Some(expected) = expected {
@@ -332,7 +385,13 @@ impl WebhookService {
         );
         let event = events::EndpointUpdated(change);
         self.outbox
-            .record(&transaction, tenant, actor, events::endpoint_subject(id), &event)
+            .record(
+                &transaction,
+                tenant,
+                Actor::from(principal),
+                events::endpoint_subject(id),
+                &event,
+            )
             .await?;
         transaction.commit().await?;
         Ok(after)
@@ -343,12 +402,20 @@ impl WebhookService {
     pub(crate) async fn rotate_secret(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        principal: &Principal,
         id: Uuid,
     ) -> Result<String, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
         let secret = signature::new_secret()?;
         let sealed = self.seal(tenant, id, &secret).await?;
         let transaction = tenant.db().begin_write().await?;
+        let row = transaction
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(id))
+            .one()
+            .await?
+            .ok_or_else(|| endpoint_not_found(id))?;
+        visible(&transaction, tenant, principal, row.org_id, || endpoint_not_found(id)).await?;
         let updated = transaction
             .update::<EndpointRow>()
             .set(EndpointRow::SECRET, sealed)
@@ -362,10 +429,19 @@ impl WebhookService {
         }
         let event = events::EndpointUpdated(Change::new(
             None,
-            Some(EndpointChange::Secret(SecretReplaced { secret_replaced: true })),
+            Some(EndpointChange::Secret(SecretReplaced {
+                secret_replaced: true,
+                org_id: row.org_id,
+            })),
         ));
         self.outbox
-            .record(&transaction, tenant, actor, events::endpoint_subject(id), &event)
+            .record(
+                &transaction,
+                tenant,
+                Actor::from(principal),
+                events::endpoint_subject(id),
+                &event,
+            )
             .await?;
         transaction.commit().await?;
         tracing::info!(endpoint_id = %id, "webhook secret replaced");
@@ -376,9 +452,10 @@ impl WebhookService {
     pub(crate) async fn delete(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
         let transaction = tenant.db().begin_write().await?;
         let row = transaction
             .find::<EndpointRow>()
@@ -386,6 +463,7 @@ impl WebhookService {
             .one()
             .await?
             .ok_or_else(|| endpoint_not_found(id))?;
+        visible(&transaction, tenant, principal, row.org_id, || endpoint_not_found(id)).await?;
         let deleted =
             transaction.delete::<EndpointRow>().filter(EndpointRow::ID.eq(id)).exec().await?;
         if deleted == 0 {
@@ -395,7 +473,13 @@ impl WebhookService {
         let before = Endpoint::from_row(row)?;
         let event = events::EndpointDeleted(Change::deleted(snapshot(&before)));
         self.outbox
-            .record(&transaction, tenant, actor, events::endpoint_subject(id), &event)
+            .record(
+                &transaction,
+                tenant,
+                Actor::from(principal),
+                events::endpoint_subject(id),
+                &event,
+            )
             .await?;
         transaction.commit().await?;
         tracing::info!(endpoint_id = %id, "webhook endpoint deleted");
@@ -406,10 +490,12 @@ impl WebhookService {
     pub(crate) async fn deliveries(
         &self,
         tenant: &TenantContext,
+        principal: &Principal,
         id: Uuid,
         page: &PageRequest,
     ) -> Result<Page<Delivery>, Error> {
-        self.get(tenant, id).await?;
+        principal.require(&WEBHOOKS_MANAGE)?;
+        self.get(tenant, principal, id).await?;
         tenant
             .db()
             .read()
@@ -419,16 +505,28 @@ impl WebhookService {
             .await
     }
 
-    /// Một trang lần gửi của cả khách (bàn kỹ thuật, bước 52), lọc theo trạng thái và endpoint.
+    /// Một trang lần gửi của mọi endpoint trong phạm vi người gọi (bàn kỹ thuật, bước 52), lọc theo trạng thái và
+    /// endpoint. Thân lần gửi là event của nhánh: chỉ lần gửi tới endpoint người gọi thấy.
     pub(crate) async fn all_deliveries(
         &self,
         tenant: &TenantContext,
+        principal: &Principal,
         status: Option<&str>,
         endpoint_id: Option<Uuid>,
         page: &PageRequest,
     ) -> Result<Page<Delivery>, Error> {
+        principal.require(&WEBHOOKS_MANAGE)?;
         let read = tenant.db().read();
-        let mut select = read.find::<DeliveryRow>();
+        // Bảng endpoint nhỏ: lấy ID trong phạm vi rồi lọc lần gửi theo đó (lần gửi không mang nút).
+        let endpoints: Vec<(Uuid,)> = read
+            .find::<EndpointRow>()
+            .filter(in_scope(principal)?)
+            .select((EndpointRow::ID,))
+            .all()
+            .await?;
+        let endpoints = endpoints.into_iter().map(|(id,)| id);
+        let mut select =
+            read.find::<DeliveryRow>().filter(DeliveryRow::ENDPOINT_ID.is_in(endpoints));
         if let Some(status) = status {
             if ![STATUS_PENDING, STATUS_SUCCEEDED, STATUS_FAILED, STATUS_SANDBOXED]
                 .contains(&status)
@@ -453,17 +551,24 @@ impl WebhookService {
     pub(crate) async fn redeliver(
         &self,
         tenant: &TenantContext,
-        actor: Actor,
+        principal: &Principal,
         id: Uuid,
     ) -> Result<Delivery, Error> {
-        let row = tenant
-            .db()
-            .read()
+        principal.require(&WEBHOOKS_MANAGE)?;
+        let read = tenant.db().read();
+        let row = read
             .find::<DeliveryRow>()
             .filter(DeliveryRow::ID.eq(id))
             .one()
             .await?
             .ok_or_else(|| delivery_not_found(id))?;
+        let endpoint = read
+            .find::<EndpointRow>()
+            .filter(EndpointRow::ID.eq(row.endpoint_id))
+            .one()
+            .await?
+            .ok_or_else(|| delivery_not_found(id))?;
+        visible(&read, tenant, principal, endpoint.org_id, || delivery_not_found(id)).await?;
         let transaction = tenant.db().begin_write().await?;
         // Cập nhật có điều kiện: hai lần bấm cùng lúc chỉ một lần mở lại được.
         let reopened = transaction
@@ -486,13 +591,20 @@ impl WebhookService {
             .enqueue(&transaction, tenant, &Send { delivery_id: id }, options)
             .await?;
         let event = events::DeliveryRedelivered(Change::updated(
-            DeliverySnapshot { delivery_id: id, status: row.status.clone(), event_name: None },
+            DeliverySnapshot {
+                delivery_id: id,
+                status: row.status.clone(),
+                event_name: None,
+                org_id: endpoint.org_id,
+            },
             DeliverySnapshot {
                 delivery_id: id,
                 status: STATUS_PENDING.to_owned(),
                 event_name: Some(row.event_name.clone()),
+                org_id: endpoint.org_id,
             },
         ));
+        let actor = Actor::from(principal);
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(row.endpoint_id), &event)
             .await?;
@@ -616,12 +728,36 @@ impl WebhookService {
 /// Những gì audit cần biết về một endpoint (không có secret). URL chỉ giữ scheme, host,
 /// port: đường dẫn và query của URL webhook thường chính là secret (Slack, Discord…), mà event
 /// đi tới audit log (người có `audit.read`) và tới webhook khác nhận `*`.
-fn snapshot(endpoint: &Endpoint) -> EndpointSnapshot {
+pub(crate) fn snapshot(endpoint: &Endpoint) -> EndpointSnapshot {
     EndpointSnapshot {
         url: origin(&endpoint.url),
         description: endpoint.description.clone(),
         events: endpoint.events.clone(),
         disabled: endpoint.disabled_at.is_some(),
+        org_id: endpoint.org_id,
+        paused_reason: endpoint.paused_reason.clone(),
+    }
+}
+
+/// Endpoint trong phạm vi `webhooks.manage` của người gọi (endpoint của cả khách: cột `org_id` NULL, chỉ người có
+/// quyền cả khách thấy).
+fn in_scope(principal: &Principal) -> Result<autoxide_kernel::db::Cond<EndpointRow>, Error> {
+    principal.scope(&WEBHOOKS_MANAGE, EndpointRow::ORG_ID, None::<Col<EndpointRow, Uuid>>)
+}
+
+/// Người gọi quản lý được endpoint ở nút `org`; ngoài phạm vi thì `hidden()` (404: không lộ là có endpoint), không có
+/// permission thì 403.
+async fn visible<D: Executor>(
+    db: &D,
+    tenant: &TenantContext,
+    principal: &Principal,
+    org: Option<Uuid>,
+    hidden: impl FnOnce() -> Error,
+) -> Result<(), Error> {
+    match principal.check(db, &WEBHOOKS_MANAGE, scope::target(tenant, org)).await? {
+        Decision::Allow => Ok(()),
+        Decision::Missing => Err(principal.require(&WEBHOOKS_MANAGE).err().unwrap_or_else(hidden)),
+        _ => Err(hidden()),
     }
 }
 

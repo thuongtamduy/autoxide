@@ -142,7 +142,7 @@ async fn server(test: &TestDatabase) -> Server {
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_EVENTS_STREAM", "true")
         .setting("AUTOXIDE_EVENTS_STREAM_POLL_MS", "100")
-        .setting("AUTOXIDE_EVENTS_WS_RECHECK_SECONDS", "1")
+        .setting("AUTOXIDE_EVENTS_RECHECK_SECONDS", "1")
         .provide::<dyn Authenticator>(tokens.clone())
         .module(Notes(slot.clone()))
         .build()
@@ -329,6 +329,41 @@ async fn token_het_han_thi_dong_4401() {
         .unwrap();
         assert_eq!(u16::from(closed.code), 4401);
         assert_eq!(closed.reason.as_str(), "token_expired");
+    })
+    .await
+    .unwrap();
+}
+
+/// Gỡ quyền giữa chừng: lần xét lại kế tiếp dựng lại bộ lọc (event bí mật không tới nữa, event thường vẫn tới);
+/// mất hết quyền của các event đã đăng ký thì đóng 4403.
+#[tokio::test]
+async fn go_quyen_thi_doi_bo_loc_mat_het_thi_dong_4403() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut ada = server.connect("ada", "names=notes.*").await.unwrap();
+        let narrowed = Principal::new(Uuid::from_u128(0xada), ["notes.read".to_owned()])
+            .in_tenant(DEFAULT_TENANT);
+        server.tokens.0.lock().unwrap().insert("ada".to_owned(), narrowed);
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        server.record(&SecretCreated { title: "secret".into() }).await;
+        server.note("plain").await;
+        assert_eq!(titles(&mut ada, SHORT * 2).await, ["plain"]);
+
+        let nothing =
+            Principal::new(Uuid::from_u128(0xada), Vec::<String>::new()).in_tenant(DEFAULT_TENANT);
+        server.tokens.0.lock().unwrap().insert("ada".to_owned(), nothing);
+        let closed = tokio::time::timeout(LONG, async {
+            loop {
+                match ada.next().await {
+                    Some(Ok(Message::Close(Some(frame)))) => return frame,
+                    Some(Ok(_)) => {}
+                    other => panic!("expected a close frame, got {other:?}"),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(u16::from(closed.code), 4403);
     })
     .await
     .unwrap();

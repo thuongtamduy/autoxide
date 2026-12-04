@@ -109,6 +109,9 @@ pub(crate) struct ConsentSnapshot {
     pub scope: String,
     /// Where the consent was given or withdrawn.
     pub channel: String,
+    /// Whether the consent was in force just before this change (a withdrawal of a consent that was never granted
+    /// or already withdrawn has `false`).
+    pub was_granted: bool,
 }
 
 /// A website on the Ministry of Industry and Trade checklist, as events tell it.

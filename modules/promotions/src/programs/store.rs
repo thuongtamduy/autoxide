@@ -1,11 +1,11 @@
 //! Đọc / ghi bảng của chương trình. Chỉ dùng trong `programs` và bộ nạp `compiled`.
 
+use crate::events;
 use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::input::{
@@ -120,14 +120,23 @@ where
 }
 
 /// Dạng JSON của dòng chương trình (cho ảnh chụp).
-pub(crate) fn row_json(row: &promotion::Model) -> Value {
-    json!({
-        "id": row.id, "org_id": row.org_id, "kind": row.kind, "scope": row.scope,
-        "trigger": row.trigger, "status": row.status, "currency": row.currency,
-        "starts_at": row.starts_at, "ends_at": row.ends_at, "usage_count": row.usage_count,
-        "budget_used_minor": row.budget_used_minor, "issued_count": row.issued_count,
-        "version": row.version, "activated_at": row.activated_at,
-    })
+pub(crate) fn event_row(row: &promotion::Model) -> events::PromotionRow {
+    events::PromotionRow {
+        id: row.id,
+        org_id: row.org_id,
+        kind: row.kind.clone(),
+        scope: row.scope.clone(),
+        trigger: row.trigger.clone(),
+        status: row.status.clone(),
+        currency: row.currency.clone(),
+        starts_at: row.starts_at,
+        ends_at: row.ends_at,
+        usage_count: row.usage_count,
+        budget_used_minor: row.budget_used_minor,
+        issued_count: row.issued_count,
+        version: row.version,
+        activated_at: row.activated_at,
+    }
 }
 
 fn money(minor: Option<i64>, currency: &str) -> Option<Money> {

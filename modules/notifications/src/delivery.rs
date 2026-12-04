@@ -44,8 +44,15 @@ pub(crate) const DEVICE_TOKEN_PURPOSE: &str = "notifications.device_token";
 pub(crate) const UNSUBSCRIBE_FOOTER: MailTemplate = MailTemplate::new(
     "notifications.mail.unsubscribe_footer",
     "Unsubscribe",
-    "You get this advertising because you agreed to it. To stop, open {url}",
+    "You get this advertising because you agreed to it. You may refuse all advertising from us at any time: open {url}",
 );
+
+/// Dòng từ chối mặc định cuối SMS quảng cáo (khi khách chưa đặt `notifications.sms.opt_out_text`).
+pub(crate) const SMS_OPT_OUT: MailTemplate =
+    MailTemplate::new("notifications.sms.opt_out", "Opt out", "Opt out: {url}");
+
+/// Độ dài SMS quảng cáo tối đa (ký tự) tính cả nhãn và dòng từ chối: vài tin ghép nối, như mẫu SMS của khách.
+const SMS_MAX_CHARS: usize = autoxide_kernel::unstable::sms::SMS_TEMPLATE_MAX;
 
 /// Số lần gửi lỗi tạm thời liên tiếp tới một thiết bị trước khi xoá token.
 const MAX_DEVICE_FAILURES: i32 = 10;
@@ -117,7 +124,7 @@ pub(crate) fn next_opening(window: &Value, offset: i64, at: Timestamp) -> Option
 
 impl NotificationsService {
     /// Thân quy tắc `key` đang hiệu lực cho khách (không có `compliance` hay quy tắc: `None`).
-    async fn rule(
+    pub(crate) async fn rule(
         &self,
         tenant: &TenantContext,
         key: &str,
@@ -165,6 +172,59 @@ impl NotificationsService {
             .await?
             .and_then(|body| body.get(key)?.get(field)?.as_str().map(str::to_owned))
             .unwrap_or_default())
+    }
+
+    /// Link huỷ nhận của tin `row`: ghi dấu vết của token vào tin rồi dựng URL trang huỷ nhận của khách. `None` khi
+    /// khách (hay máy chủ) chưa đặt trang huỷ nhận.
+    async fn unsubscribe_url(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+    ) -> Result<Option<String>, Error> {
+        let page = self
+            .links
+            .link(tenant, &crate::config::UNSUBSCRIBE_LINK, self.config.unsubscribe_url.as_deref())
+            .await?;
+        let Some(page) = page else {
+            return Ok(None);
+        };
+        let raw = autoxide_kernel::secret::random_token(32)?;
+        let transaction = tenant.db().begin_write().await?;
+        transaction
+            .update::<Message>()
+            .set(Message::UNSUBSCRIBE_TOKEN_HASH, Some(autoxide_kernel::secret::sha256(&raw)))
+            .filter(Message::ID.eq(row.id))
+            .exec()
+            .await?;
+        transaction.commit().await?;
+        let token = autoxide_kernel::unstable::tenancy::link_token(tenant, &raw);
+        Ok(Some(page.replace("{token}", &token)))
+    }
+
+    /// Dòng hướng dẫn từ chối cuối SMS quảng cáo (NĐ 91/2020 Điều 16 khoản 1): chữ khách đặt, thiếu thì link huỷ
+    /// nhận. `None` khi không có cả hai: không gửi.
+    async fn sms_opt_out(
+        &self,
+        tenant: &TenantContext,
+        row: &Message,
+    ) -> Result<Option<String>, Error> {
+        if let Some(settings) = &self.settings
+            && let Some(text) = autoxide_kernel::tenancy::parsed_setting(
+                settings.as_ref(),
+                tenant,
+                &crate::config::SMS_OPT_OUT_TEXT,
+                crate::config::sms_opt_out_text,
+            )
+            .await?
+        {
+            return Ok(Some(text));
+        }
+        let Some(url) = self.unsubscribe_url(tenant, row).await? else {
+            return Ok(None);
+        };
+        let language = Language::from_tag(&row.locale).unwrap_or(Language::En);
+        let line = SMS_OPT_OUT.render(&self.translations, language, &[("url", url.as_str())]);
+        Ok(Some(line.text))
     }
 
     /// Ghi kết quả cuối của tin (chỉ khi tin còn đang chờ: chạy lại không ghi đè).
@@ -334,28 +394,9 @@ impl NotificationsService {
         let mut headers = Vec::new();
         let mut footer_html = None;
         if kind.category == Category::Marketing {
-            let page = self
-                .links
-                .link(
-                    tenant,
-                    &crate::config::UNSUBSCRIBE_LINK,
-                    self.config.unsubscribe_url.as_deref(),
-                )
-                .await?;
-            let Some(page) = page else {
+            let Some(url) = self.unsubscribe_url(tenant, row).await? else {
                 return Ok(Sent::Failed("unsubscribe_url_missing".to_owned()));
             };
-            let raw = autoxide_kernel::secret::random_token(32)?;
-            let transaction = tenant.db().begin_write().await?;
-            transaction
-                .update::<Message>()
-                .set(Message::UNSUBSCRIBE_TOKEN_HASH, Some(autoxide_kernel::secret::sha256(&raw)))
-                .filter(Message::ID.eq(row.id))
-                .exec()
-                .await?;
-            transaction.commit().await?;
-            let token = autoxide_kernel::unstable::tenancy::link_token(tenant, &raw);
-            let url = page.replace("{token}", &token);
             let language = Language::from_tag(&row.locale).unwrap_or(Language::En);
             let footer =
                 UNSUBSCRIBE_FOOTER.render(&self.translations, language, &[("url", url.as_str())]);
@@ -399,7 +440,15 @@ impl NotificationsService {
             }
             _ => (SmsPurpose::Transactional, String::new()),
         };
-        let text = format!("{label}{}", rendered.short);
+        let text = if kind.category == Category::Marketing {
+            // SMS quảng cáo luôn kết bằng hướng dẫn từ chối; thiếu thì chặn gửi (không gửi tin vi phạm).
+            let Some(opt_out) = self.sms_opt_out(tenant, row).await? else {
+                return Ok(Sent::Failed("opt_out_missing".to_owned()));
+            };
+            fit_sms(&label, &rendered.short, &opt_out)
+        } else {
+            format!("{label}{}", rendered.short)
+        };
         let receipt = sender
             .send(SmsMessage::new(tenant.id(), phone, text, purpose, row.id.to_string()))
             .await?;
@@ -709,6 +758,19 @@ impl NotificationsService {
     }
 }
 
+/// Nhãn + nội dung + dòng từ chối trong `SMS_MAX_CHARS` ký tự: cắt nội dung (thêm `…`), không bao giờ cắt nhãn hay dòng
+/// từ chối. Nhãn đứng đầu, dòng từ chối đứng cuối.
+fn fit_sms(label: &str, body: &str, opt_out: &str) -> String {
+    let fixed = label.chars().count() + 1 + opt_out.chars().count();
+    let room = SMS_MAX_CHARS.saturating_sub(fixed);
+    let body: String = if body.chars().count() <= room {
+        body.to_owned()
+    } else {
+        body.chars().take(room.saturating_sub(1)).chain(std::iter::once('…')).collect()
+    };
+    format!("{label}{body} {opt_out}")
+}
+
 /// Bộ chạy job `notifications.deliver`.
 pub(crate) struct DeliverJob(pub Arc<NotificationsService>);
 
@@ -738,7 +800,17 @@ impl EventHandler for ConsentWithdrawnListener {
         if purpose.is_empty() {
             return Ok(());
         }
-        self.0.cancel_withdrawn(&event.tenant, purpose, channel).await.map(|_| ())
+        self.0.cancel_withdrawn(&event.tenant, purpose, channel).await?;
+        // Rồi báo đã nhận yêu cầu (một tin, không quảng cáo): chạy lại không gửi thêm.
+        let consent_id = event.payload.get("consent_id").and_then(Value::as_str);
+        // Event cũ chưa có `was_granted`: coi như đang đồng ý (giữ hành vi cũ).
+        let was_granted = event.payload.get("was_granted").and_then(Value::as_bool).unwrap_or(true);
+        match consent_id.and_then(|raw| raw.parse().ok()) {
+            Some(consent_id) => {
+                self.0.confirm_opt_out(&event.tenant, consent_id, purpose, was_granted).await
+            }
+            None => Ok(()),
+        }
     }
 }
 
@@ -746,6 +818,21 @@ impl EventHandler for ConsentWithdrawnListener {
 mod tests {
 
     use super::*;
+
+    #[test]
+    fn sms_quang_cao_ket_bang_huong_dan_tu_choi_du_noi_dung_dai() {
+        let opt_out = "Tu choi: soan TC gui 8099";
+        assert_eq!(
+            fit_sms("[QC] ", "Sale 10%", opt_out),
+            "[QC] Sale 10% Tu choi: soan TC gui 8099"
+        );
+        // Nội dung quá dài bị cắt, nhãn và hướng dẫn từ chối còn nguyên, tổng không vượt giới hạn.
+        let long = "x".repeat(2_000);
+        let text = fit_sms("[QC] ", &long, opt_out);
+        assert!(text.starts_with("[QC] x"));
+        assert!(text.ends_with("… Tu choi: soan TC gui 8099"), "{text}");
+        assert_eq!(text.chars().count(), SMS_MAX_CHARS);
+    }
 
     #[test]
     fn khung_gio_theo_gio_viet_nam() {

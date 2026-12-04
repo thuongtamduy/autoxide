@@ -23,7 +23,7 @@ curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $TOKEN"
 
 ## Đăng nhập bằng link
 
-Khi máy chủ bật (`AUTOXIDE_AUTH_LOGIN_LINK=true`), `POST /api/v1/auth/login/link` với `{"email": …}` gửi một link đăng nhập dùng một lần (sống `AUTOXIDE_AUTH_LOGIN_LINK_MINUTES`, mặc định 15 phút). Endpoint luôn trả 202 như nhau dù email có tài khoản hay không. Hoàn tất bằng `POST /api/v1/auth/login/link/confirm` với `token` trong mail; kết quả như `/login` (token, hay `mfa_token` khi bật xác thực hai bước). Gửi `"bind_device": true` để nhận `device_secret` rồi gửi lại nó cùng token: link khi đó chỉ dùng được trên thiết bị này. Mở link trên tài khoản chưa xác minh email chứng minh email là của bạn: email thành đã xác minh, mật khẩu, phiên, passkey, API key, xác thực hai bước đang bật dở và đăng nhập ngoài đặt trước đó bị gỡ (có thể người khác đã đăng ký bằng email của bạn). Tài khoản đã bật xác thực hai bước (TOTP) hay có passkey thì giữ nguyên: có TOTP thì link vẫn hỏi mã; chỉ có passkey thì link bị từ chối (`auth.login_link_passkey_required`), hãy đăng nhập bằng passkey.
+Khi máy chủ bật (`AUTOXIDE_AUTH_LOGIN_LINK=true`), `POST /api/v1/auth/login/link` với `{"email": …}` gửi một link đăng nhập dùng một lần (sống `AUTOXIDE_AUTH_LOGIN_LINK_MINUTES`, mặc định 15 phút). Endpoint luôn trả 202 như nhau dù email có tài khoản hay không. Hoàn tất bằng `POST /api/v1/auth/login/link/confirm` với `token` trong mail; kết quả như `/login` (token, hay `mfa_token` khi bật xác thực hai bước). Gửi `"bind_device": true` để nhận `device_secret` rồi gửi lại nó cùng token: link khi đó chỉ dùng được trên thiết bị này. Mở link trên tài khoản chưa xác minh email chứng minh email là của bạn: email thành đã xác minh, mật khẩu, phiên, passkey, API key, xác thực hai bước đang bật dở và đăng nhập ngoài đặt trước đó bị gỡ (có thể người khác đã đăng ký bằng email của bạn). Tài khoản mà việc này làm mất bước thứ hai thì giữ nguyên: có TOTP thì link vẫn hỏi mã; passkey là bước thứ hai duy nhất của role đòi xác thực hai bước thì link bị từ chối (`auth.login_link_passkey_required`), hãy đăng nhập bằng passkey.
 
 ## Người mua: đăng nhập bằng số điện thoại
 
@@ -122,7 +122,7 @@ curl -sS "$API/api/v1/auth/me" -H "Authorization: Bearer $TOKEN"
 
 Thay đổi quan trọng — tạo API key, đổi email, bật xác thực hai bước, thêm passkey, xoá tài khoản — cần chứng minh đó là bạn. Gửi `current_password`, hoặc trước đó lấy token xác nhận ngắn hạn bằng `POST /api/v1/auth/me/reauth` (`{"method": "password" | "totp" | "passkey" | "email_link", …}`) rồi gửi nó trong `reauth_token`. Mỗi token dùng một lần, trong `AUTOXIDE_AUTH_REAUTH_MINUTES` (mặc định 10 phút). Tài khoản không có mật khẩu dùng `passkey`, `totp` hay `email_link`.
 
-Một role có thể bắt buộc xác thực hai bước (`requires_mfa`, cả với role `admin` dựng sẵn). Khi tài khoản chưa bật ứng dụng xác thực hay thêm passkey, permission của role đó bị bỏ ra và `GET /api/v1/auth/me` trả `mfa_required: true`.
+Một role có thể bắt buộc xác thực hai bước (`requires_mfa`, cả với role `admin` dựng sẵn). Khi tài khoản chưa bật ứng dụng xác thực hay thêm passkey, permission của role đó bị bỏ ra và `GET /api/v1/auth/me` trả `mfa_required: true`; request cần một permission như vậy bị từ chối `403` với code `mfa_enrollment_required` (không phải `permission_denied`), kèm tên permission.
 
 ## Với SDK
 

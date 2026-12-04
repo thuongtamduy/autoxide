@@ -30,7 +30,6 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_ledger::api::{JournalLine, JournalQuery, Side};
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{document, export, line, series};
@@ -776,9 +775,13 @@ impl InvoicesService {
                 if changed == 0 {
                     return Err(export_not_found());
                 }
-                let event = events::ExportReady(json!({
-                    "export_id": id, "org_id": row.org_id, "profile": row.profile, "format": row.format, "rows": count,
-                }));
+                let event = events::ExportReady {
+                    export_id: id,
+                    org_id: row.org_id,
+                    profile: row.profile.clone(),
+                    format: row.format.clone(),
+                    rows: count,
+                };
                 self.outbox
                     .record(
                         &transaction,

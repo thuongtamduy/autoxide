@@ -21,10 +21,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use std::time::Instant;
 
-use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use serde_json::Value;
 
-use super::{SettingsService, entity};
+use super::SettingsService;
 use crate::error::{Error, FieldError};
 use crate::tenancy::{
     OrgId, OrgSettingCatalog, OrgTree, TenantContext, TenantId, nearest, root_of,
@@ -400,17 +400,23 @@ fn view_values(
         .collect()
 }
 
-// Giá trị không phải secret mà khách đã đặt, đọc qua `connection` (trong transaction của người lưu).
+// Giá trị không phải secret mà khách đã đặt, đọc qua `connection` (trong transaction của người lưu). Chỉ có kết nối
+// thô (`Executor` của người gọi, không phải handle của khách) nên dựng câu `SELECT` bằng tay, lọc khách tường minh.
 async fn plain_values<C: sea_orm::ConnectionTrait>(
     connection: &C,
     tenant: &TenantContext,
 ) -> Result<HashMap<String, String>, Error> {
-    let rows = entity::Entity::find()
-        .filter(entity::Column::TenantId.eq(tenant.id().as_uuid()))
-        .filter(entity::Column::Secret.eq(false))
-        .all(connection)
-        .await?;
-    Ok(rows.into_iter().map(|row| (row.name, row.value)).collect())
+    let select = Query::select()
+        .columns([Alias::new("name"), Alias::new("value")])
+        .from(Alias::new("kernel_tenant_settings"))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("secret")).eq(false))
+        .to_owned();
+    let mut values = HashMap::new();
+    for row in connection.query_all(&select).await? {
+        values.insert(row.try_get("", "name")?, row.try_get("", "value")?);
+    }
+    Ok(values)
 }
 
 fn run(
@@ -435,7 +441,7 @@ impl SettingsService {
     /// (`None`: removed). Takes the per-tenant lock first, so two saves cannot both pass a rule.
     pub(super) async fn check_tenant_change(
         &self,
-        transaction: &sea_orm::DatabaseTransaction,
+        transaction: &crate::db::TenantTx,
         tenant: &TenantContext,
         setting: &super::TenantSetting,
         value: Option<&str>,
@@ -444,8 +450,8 @@ impl SettingsService {
         if rules.is_empty() {
             return Ok(());
         }
-        crate::rows::lock_key(transaction, &lock_name(tenant.id())).await?;
-        let mut values = plain_values(transaction, tenant).await?;
+        crate::rows::lock_key(&crate::db::Via::of(transaction), &lock_name(tenant.id())).await?;
+        let mut values = plain_values(&crate::db::Via::of(transaction), tenant).await?;
         match value {
             Some(value) => values.insert(setting.name.to_owned(), value.to_owned()),
             None => values.remove(setting.name),

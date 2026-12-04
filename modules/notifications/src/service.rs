@@ -31,7 +31,9 @@ use crate::api::{
 };
 use crate::config::NotificationsConfig;
 use crate::entity::{DeviceToken, Invitation, Message, Preference, PushSubscription};
-use crate::registry::Kinds;
+use crate::registry::{Kinds, OPT_OUT_CONFIRMED};
+
+const OPT_OUT_KEY: &str = OPT_OUT_CONFIRMED.template.key;
 
 /// Mã nước mặc định khi chuẩn hoá số điện thoại không có `+`.
 pub(crate) const DEFAULT_COUNTRY_CODE: &str = "84";
@@ -62,6 +64,7 @@ pub(crate) struct NotificationsService {
     pub users: Option<Arc<dyn Users>>,
     pub admins: Option<Arc<dyn TenantAdmins>>,
     pub tenants: Option<Arc<TenantAdmin>>,
+    pub settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
     pub consents: Option<Arc<dyn ConsentLedger>>,
     pub rules: Option<Arc<dyn ComplianceRules>>,
     pub mailer: Option<Arc<dyn Mailer>>,
@@ -419,7 +422,8 @@ impl NotificationsService {
             .and_then(Language::from_tag)
             .unwrap_or(Language::En)
             .tag();
-        let security = kind.category == Category::Security;
+        // Tin bảo mật và tin xác nhận từ chối quảng cáo (nghĩa vụ pháp luật) không bị tuỳ chọn hay giới hạn giờ chặn.
+        let security = kind.category == Category::Security || kind.key() == OPT_OUT_KEY;
         let preferences = match (who.user_id, security) {
             (Some(user), false) => self.preferences_for(tenant, user, kind).await?,
             _ => HashMap::new(),

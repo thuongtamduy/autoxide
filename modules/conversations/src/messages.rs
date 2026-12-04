@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::assist::AutoReplyJob;
 use crate::entity::{block, message, thread};
-use crate::events::{self, Change};
+use crate::events::{self, Changed};
 use crate::notify::NotifyJob;
 use crate::permissions::REPLY;
 use crate::service::{
@@ -248,11 +248,10 @@ impl ConversationsService {
         thread: &Thread,
         message: &Message,
     ) -> Result<(), Error> {
-        let event = events::MessageCreated(Change {
-            before: None,
-            after: Some(message_snapshot(message, thread.org_id)),
-            audience: audience(thread),
-        });
+        let event = events::MessageCreated(Changed::created(
+            message_snapshot(message, thread.org_id),
+            audience(thread),
+        ));
         let subject = events::thread_subject(thread.id);
         self.parts.outbox.record(connection, tenant, actor, subject, &event).await?;
         let customer_wrote = message.author_kind == AuthorKind::Customer.as_str();
@@ -448,11 +447,11 @@ impl ConversationsService {
             .one()
             .await?
             .ok_or_else(|| Error::internal("a recalled message disappeared"))?;
-        let event = events::MessageRecalled(Change {
-            before: Some(message_snapshot(&before, thread.org_id)),
-            after: Some(message_snapshot(&after, thread.org_id)),
-            audience: audience(&thread),
-        });
+        let event = events::MessageRecalled(Changed::updated(
+            message_snapshot(&before, thread.org_id),
+            message_snapshot(&after, thread.org_id),
+            audience(&thread),
+        ));
         let subject = events::thread_subject(thread_id);
         self.parts.outbox.record(&transaction, tenant, actor_of(viewer), subject, &event).await?;
         transaction.commit().await?;
@@ -477,13 +476,15 @@ impl ConversationsService {
             return Ok(());
         }
         let kind = if viewer.is_staff() { AuthorKind::Agent } else { AuthorKind::Customer };
-        let event = events::Typing(Change {
-            before: None,
-            after: Some(
-                json!({"thread_id": thread_id, "org_id": thread.org_id, "author_kind": kind.as_str(), "user_id": viewer.user_id()}),
-            ),
-            audience: audience(&thread),
-        });
+        let event = events::Typing(Changed::created(
+            events::TypingSnapshot {
+                thread_id,
+                org_id: thread.org_id,
+                author_kind: kind.as_str().to_owned(),
+                user_id: viewer.user_id(),
+            },
+            audience(&thread),
+        ));
         let transaction = tenant.db().begin_write().await?;
         let subject = events::thread_subject(thread_id);
         self.parts.outbox.record(&transaction, tenant, actor_of(viewer), subject, &event).await?;

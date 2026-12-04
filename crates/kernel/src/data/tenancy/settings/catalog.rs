@@ -96,34 +96,24 @@ pub(crate) async fn copy_plain(
     source: &TenantContext,
     target: &TenantContext,
 ) -> Result<u64, Error> {
-    use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
-
-    let rows = entity::Entity::find()
-        .filter(entity::Column::TenantId.eq(source.id().as_uuid()))
-        .filter(entity::Column::Secret.eq(false))
-        .all(source.database().read())
-        .await?;
+    let rows =
+        source.db().read().find::<SettingRow>().filter(SettingRow::SECRET.eq(false)).all().await?;
+    let write = target.db().begin_write().await?;
     let mut copied = 0;
     for row in rows {
-        let insert = entity::Entity::insert(entity::ActiveModel {
-            tenant_id: Set(target.id().as_uuid()),
-            name: Set(row.name),
-            value: Set(row.value),
-            secret: Set(false),
-            updated_by: Set(None),
-            updated_at: Set(row.updated_at),
-        })
-        .on_conflict(
-            sea_orm::sea_query::OnConflict::columns([
-                entity::Column::TenantId,
-                entity::Column::Name,
-            ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(target.database().write())
-        .await?;
-        copied += insert;
+        copied += write
+            .insert(SettingRow {
+                tenant_id: TenantKey::new(target.id()),
+                name: row.name,
+                value: row.value,
+                secret: false,
+                updated_by: None,
+                updated_at: row.updated_at,
+            })
+            .on_conflict_do_nothing([SettingRow::TENANT_ID.key(), SettingRow::NAME.key()])
+            .exec()
+            .await?;
     }
+    write.commit().await?;
     Ok(copied)
 }

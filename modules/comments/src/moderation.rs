@@ -13,11 +13,10 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{ban, comment, report, subscription};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{
     COMMENTS_EXPORT, COMMENTS_MANAGE, COMMENTS_MODERATE, COMMENTS_READ, COMMENTS_READ_PERSONAL,
 };
@@ -25,6 +24,7 @@ use crate::posting::authoring::{Deletion, soft_delete, update_if_unchanged};
 use crate::service::{
     Comment, CommentsService, Status, comment_not_found, now, shift_counts, summary,
 };
+use autoxide_kernel::event::Change;
 
 /// Bộ lọc hàng chờ.
 #[derive(Debug, Clone, Default)]
@@ -180,7 +180,7 @@ impl CommentsService {
         shift_counts(&transaction, &after, Some(from), Some(to)).await?;
         let actor = Actor::from(principal);
         let subject = events::comment_subject(id);
-        let change = Change { before: Some(summary(&before)), after: Some(summary(&after)) };
+        let change = Change::updated(summary(&before), summary(&after));
         self.outbox
             .record(
                 &transaction,
@@ -191,7 +191,7 @@ impl CommentsService {
             )
             .await?;
         if to == Status::Published {
-            let change = Change { before: Some(summary(&before)), after: Some(summary(&after)) };
+            let change = Change::updated(summary(&before), summary(&after));
             self.outbox
                 .record(&transaction, tenant, actor, subject, &events::CommentPublished(change))
                 .await?;
@@ -266,9 +266,9 @@ impl CommentsService {
             .filter(comment::Model::ID.is_in(ids))
             .exec()
             .await?;
-        let change = Change {
-            before: Some(summary(&row)),
-            after: Some(json!({"hard": true, "count": deleted})),
+        let change = events::CommentDeletedSnapshot {
+            before: summary(&row),
+            after: events::CommentDeletedAfter { hard: true, count: Some(deleted), summary: None },
         };
         self.outbox
             .record(
@@ -381,7 +381,7 @@ impl CommentsService {
             created_at: now,
         };
         transaction.insert(row.clone()).exec().await?;
-        let change = Change { before: None, after: Some(ban_summary(&row)) };
+        let change = Change::created(ban_summary(&row));
         self.outbox
             .record(
                 &transaction,
@@ -411,7 +411,7 @@ impl CommentsService {
             .await?
             .ok_or_else(|| ban_not_found(id))?;
         transaction.delete::<ban::Model>().filter(ban::Model::ID.eq(id)).exec().await?;
-        let change = Change { before: Some(ban_summary(&row)), after: None };
+        let change = Change::deleted(ban_summary(&row));
         self.outbox
             .record(
                 &transaction,
@@ -497,11 +497,13 @@ impl CommentsService {
             .exec()
             .await?;
         if !ids.is_empty() || follows > 0 {
-            let change = Change {
-                before: Some(
-                    json!({"comment_ids": ids, "count": ids.len(), "subscriptions": follows}),
-                ),
-                after: None,
+            let change = events::ErasedSnapshot {
+                before: events::ErasedComments {
+                    count: ids.len(),
+                    comment_ids: ids.clone(),
+                    subscriptions: Some(follows),
+                    reason: None,
+                },
             };
             self.outbox
                 .record(
@@ -520,8 +522,8 @@ impl CommentsService {
 }
 
 /// Tóm tắt lệnh cấm cho event: không có giá trị (email, dấu vết IP).
-fn ban_summary(row: &ban::Model) -> serde_json::Value {
-    json!({"id": row.id, "kind": row.kind, "until": row.until})
+fn ban_summary(row: &ban::Model) -> events::BanSummary {
+    events::BanSummary { id: row.id, kind: row.kind.clone(), until: row.until }
 }
 
 /// Email của yêu cầu xuất / xoá, đã chuẩn hoá; sai dạng thì 422.

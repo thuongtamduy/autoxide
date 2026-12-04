@@ -304,6 +304,7 @@
   "payment.refund_already_sent": "Đối tác `{provider}` đã nhận lệnh hoàn tiền này ở một lần gửi trước nên không gửi lại; hãy kiểm kết quả ở phía đối tác.",
   "payment.provider_unavailable": "Đối tác thanh toán đang không trả lời. Hãy thử lại sau.",
   "payment.signature_invalid": "Chữ ký của thông báo từ đối tác không hợp lệ.",
+  "mfa_enrollment_required": "Việc này cần permission `{permission}`, đến từ một role bắt buộc xác thực hai bước. Hãy bật xác thực hai bước cho tài khoản (ứng dụng authenticator, hay thêm passkey), rồi thử lại.",
   "permission_denied": "Việc này cần permission `{permission}` (nêu nhiều permission thì có một trong số đó là đủ). Hãy nhờ quản trị viên cấp cho bạn một role có permission đó.",
   "precondition_failed": "Bản ghi đã bị sửa từ lúc bạn đọc nó (`ETag` đã khác). Hãy đọc lại, áp lại thay đổi của bạn, rồi gửi `ETag` mới trong `If-Match`.",
   "precondition_required": "Hãy gửi `ETag` bạn đã đọc trong header `If-Match`, để thay đổi không đè lên thay đổi của người khác (`If-Match: *` nếu muốn sửa bất kể phiên bản).",
@@ -517,5 +518,6 @@
   "field:must not be in the past": "không được ở quá khứ",
   "field:must not be negative": "không được âm",
   "field:must be at least {hours} hours from now when raising a threshold": "phải cách bây giờ ít nhất {hours} giờ khi nâng ngưỡng",
-  "text:A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, `effective_from`).": "Ngưỡng của một lệnh cần người thứ hai vừa được đặt (`command`, `currency`, `amount_minor`, `effective_from`)."
+  "text:A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, `effective_from`).": "Ngưỡng của một lệnh cần người thứ hai vừa được đặt (`command`, `currency`, `amount_minor`, `effective_from`).",
+  "text:An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.": "Người vận hành gắn các dòng của một bảng đang trỏ vào đơn vị ngoài cây tổ chức về một đơn vị trong cây."
 }

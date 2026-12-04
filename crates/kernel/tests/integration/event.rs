@@ -316,12 +316,16 @@ async fn ben_nhan_loi_thi_giao_lai_roi_danh_dau_hong() {
     .unwrap();
 }
 
-/// Event xoá tài khoản và cắt cửa vào tài khoản không bao giờ bị bỏ: quá
+/// Event xoá tài khoản, cắt cửa vào tài khoản và thu hồi API key / grant OAuth không bao giờ bị bỏ: quá
 /// số lần thử vẫn được giao lại, theo từng bên nhận.
 #[tokio::test]
 async fn event_xoa_tai_khoan_thu_lai_mai() {
-    for name in [autoxide_kernel::privacy::USER_DELETED, autoxide_kernel::accounts::ACCESS_REVOKED]
-    {
+    for name in [
+        autoxide_kernel::privacy::USER_DELETED,
+        autoxide_kernel::accounts::ACCESS_REVOKED,
+        autoxide_kernel::accounts::API_KEY_REVOKED,
+        autoxide_kernel::accounts::OAUTH_REVOKED,
+    ] {
         TestDatabase::run(async |test| {
             let recorder = Arc::new(Recorder { fail: true, ..Recorder::default() });
             let listener = Listener { event: Subscription::ALL, recorder: recorder.clone() };

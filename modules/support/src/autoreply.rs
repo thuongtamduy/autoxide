@@ -23,11 +23,12 @@ use uuid::Uuid;
 
 use crate::api::{AutoResponder, AutoSource, InboundQuestion, ReplyDecision, Requester};
 use crate::entity::{auto_reply, message};
-use crate::events::{self, Change};
+use crate::events;
 use crate::extras::{SavedReply, fill};
 use crate::policy::Policy;
 use crate::service::{SupportService, Ticket, now};
 use crate::status::{AuthorKind, MessageKind, Status};
+use autoxide_kernel::event::Change;
 
 pub(crate) const AUTO_REPLY: &str = "support.auto_reply";
 
@@ -423,21 +424,20 @@ impl SupportService {
         row.updated_at = at;
         let after = crate::service::save_ticket(&transaction, row).await?;
         let subject = events::ticket_subject(before.id);
-        let event = events::AutoReplied(Change {
-            before: None,
-            after: Some(json!({
-                "ticket_id": before.id, "org_id": after.org_id, "source": source_kind,
-                "macro_id": macro_id,
-            })),
-        });
+        let event = events::AutoReplied(Change::created(events::AutoReplySnapshot {
+            ticket_id: before.id,
+            org_id: after.org_id,
+            source: source_kind.to_owned(),
+            macro_id,
+        }));
         self.parts
             .outbox
             .record(&transaction, tenant, Actor::system(), subject.clone(), &event)
             .await?;
-        let added = events::MessageAdded(Change {
-            before: None,
-            after: Some(crate::tickets::message_snapshot(&reply, after.org_id)),
-        });
+        let added = events::MessageAdded(Change::created(crate::tickets::message_snapshot(
+            &reply,
+            after.org_id,
+        )));
         self.parts.outbox.record(&transaction, tenant, Actor::system(), subject, &added).await?;
         let _ = after;
         transaction.commit().await?;

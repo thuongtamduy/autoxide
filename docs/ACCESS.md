@@ -36,7 +36,9 @@ For each request the kernel builds a `Principal`:
 5. Subtract what is outside the **guardrail** of the parent tenants.
 
 Missing permission → 403 `permission_denied`. Its `reason` is one of `missing`, `denied_by_role`,
-`outside_guardrail`, `read_only`, `outside_grant_scope`. Right permission but a record or unit outside its
+`outside_guardrail`, `read_only`, `outside_grant_scope`. A permission held back only because its role
+`requires_mfa` and the account has no MFA yet → 403 `mfa_enrollment_required` instead (turning MFA on opens
+it; not for delegation into a child tenant, which keeps `permission_denied`). Right permission but a record or unit outside its
 scope → 403 `org_out_of_scope` (modules may turn this into a 404 so that a record's existence is not leaked,
 as `notes` does).
 
@@ -305,6 +307,7 @@ up a code).
 | Code | HTTP | When |
 |---|---|---|
 | `permission_denied` | 403 | missing permission; `reason` as in "How a request is decided" |
+| `mfa_enrollment_required` | 403 | the permission comes from a role that `requires_mfa` and the account has no MFA yet |
 | `org_out_of_scope` | 403 | right permission, unit outside its scope |
 | `step_up_required` | 401 | sensitive permission, no recent authentication |
 | `step_up_not_automatable` | 403 | an automation rule tried an action that needs a person who just re-confirmed |

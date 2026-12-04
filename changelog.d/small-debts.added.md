@@ -1,0 +1,1 @@
+- `autoxide tenant stray-units --attach-to` records the event `kernel.stray_units_attached` (table, unit, row count) in the same transaction as the change, and checks again inside that transaction that the tenant is not being moved, split or merged.

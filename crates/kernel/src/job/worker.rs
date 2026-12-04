@@ -77,6 +77,8 @@ pub struct Worker {
     /// to insert every second.
     last_slots: Mutex<HashMap<(PlacementId, &'static str), i64>>,
     last_cleanup: Mutex<Option<Instant>>,
+    /// Jobs of tenants being moved that were put back, with how many times (the wait grows).
+    bounces: Arc<super::execute::Bounces>,
     /// Modules' sync change streams (step 69 P2): expired rows are cleaned up in the same pass as job cleanup.
     sync: Vec<crate::sync::SyncLog>,
     /// Starting point that rotates between tenants; increments each slot-sharing round.
@@ -133,6 +135,7 @@ impl Worker {
             concurrency: std::cmp::max(concurrency, 1),
             last_slots: Mutex::new(HashMap::new()),
             last_cleanup: Mutex::new(None),
+            bounces: Arc::default(),
             sync: Vec::new(),
             turn: AtomicUsize::new(0),
             gate: Gate::default(),
@@ -448,6 +451,7 @@ impl Worker {
         let timeouts = Arc::clone(&self.timeouts);
         let gate = self.gate.clone();
         let lease = self.lease;
+        let bounces = Arc::clone(&self.bounces);
         let (table, worker) = (table_name(module), self.id.clone());
         async move {
             let env = JobEnv {
@@ -456,6 +460,7 @@ impl Worker {
                 timeouts: &timeouts,
                 gate: &gate,
                 lease,
+                bounces: &bounces,
             };
             let run = run_job(placement, &database, &env, &table, &worker, job);
             if let Err(error) = run.await {
@@ -608,7 +613,8 @@ impl Worker {
         Ok(())
     }
 
-    /// Deletes jobs finished more than [`KEEP_COMPLETED`](super::execute::KEEP_COMPLETED) ago, once an hour, on every database.
+    /// Deletes jobs finished more than [`KEEP_COMPLETED`](super::execute::KEEP_COMPLETED) ago and old limiter rows
+    /// ([`purge_all`](crate::throttle::purge_all)), once an hour, on every database.
     async fn cleanup(&self, databases: &[Placement]) -> Result<(), Error> {
         {
             let mut last = self.last_cleanup.lock().map_err(|_| Error::internal("cleanup lock"))?;
@@ -629,6 +635,13 @@ impl Worker {
             }
             for log in &self.sync {
                 log.purge(database).await?;
+            }
+            // Mọi bảng `<module>_throttle` (mọi module, kể cả module tắt): module không phải tự nhớ dọn. Lỗi chỉ ghi
+            // log: bộ đếm cũ còn lại không chặn việc dọn job.
+            match crate::throttle::purge_all(database).await {
+                Ok(deleted) if deleted > 0 => tracing::info!(deleted, "old limiter rows purged"),
+                Ok(_) => {}
+                Err(error) => tracing::warn!(error = %error, "purging limiter tables failed"),
             }
         }
         Ok(())

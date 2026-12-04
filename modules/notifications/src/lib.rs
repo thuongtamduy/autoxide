@@ -26,6 +26,7 @@ mod layout;
 mod me;
 mod messages;
 mod migration;
+mod opt_out;
 mod permissions;
 mod platform;
 mod privacy;
@@ -90,7 +91,7 @@ impl Module for NotificationsModule {
         .relocation(relocation())
         .migrations(migration::all)
         .records(entity::all())
-        .tenant_settings([config::UNSUBSCRIBE_LINK])
+        .tenant_settings([config::UNSUBSCRIBE_LINK, config::SMS_OPT_OUT_TEXT])
         .retention(self.retention())
         .permissions(permissions::all())
         .events(events::all())
@@ -110,6 +111,7 @@ impl Module for NotificationsModule {
         kinds.declare(registry::PLATFORM_SECURITY_NOTICE)?;
         kinds.declare(registry::JOB_FINISHED)?;
         kinds.declare(registry::MENTIONED)?;
+        kinds.declare(registry::OPT_OUT_CONFIRMED)?;
         kinds.declare(registry::EMERGENCY_SIGN_IN)?;
         let throttle = Throttle::new(
             "notifications",
@@ -132,6 +134,7 @@ impl Module for NotificationsModule {
             users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             admins: context.require::<dyn autoxide_auth::api::TenantAdmins>().ok(),
             tenants: context.require::<autoxide_kernel::tenancy::TenantAdmin>().ok(),
+            settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
             consents: context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok(),
             rules: context.require::<dyn autoxide_compliance::api::ComplianceRules>().ok(),
             mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
