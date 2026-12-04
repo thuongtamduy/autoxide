@@ -37,7 +37,7 @@ use crate::resource::ResourceDirectory;
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
 use crate::tenancy::settings::{TenantSetting, TenantSettings};
-use sea_orm::sea_query::*;
+use sea_orm::sea_query::{ExprTrait as _, QueryStatementBuilder as _};
 
 const TAGS: &str = "kernel_tags";
 const RECORD_TAGS: &str = "kernel_record_tags";
