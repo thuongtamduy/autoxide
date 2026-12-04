@@ -23,7 +23,7 @@ use super::backend::{SearchBackend, SearchDoc, SearchHit, SearchHits, SearchKind
 use super::index::Kinds;
 use super::text_index::{TextColumn, text_index};
 use crate::error::Error;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, fetch_page_tiers};
 use crate::tenancy::{OrgId, OrgTree, ScopeExt, TenantContext};

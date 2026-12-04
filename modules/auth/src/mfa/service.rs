@@ -18,7 +18,6 @@ use crate::session::LoginThrottle;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 
 /// Độ dài secret: 160 bit, như RFC 4226 khuyến nghị cho HMAC-SHA1.
 const SECRET_BYTES: usize = 20;
@@ -241,7 +240,7 @@ impl MfaService {
         }
         let codes =
             recovery::replace(&transaction, TenantKey::new(tenant.id()), user_id, now).await?;
-        let event = events::MfaEnabled { before: None, after: Some(json!({"method": "totp"})) };
+        let event = events::MfaEnabled { after: events::MfaMethod { method: "totp".to_owned() } };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
         transaction.commit().await?;

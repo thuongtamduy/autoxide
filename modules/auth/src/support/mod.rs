@@ -20,10 +20,9 @@ use std::sync::Arc;
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::{Actor, Event, Outbox};
+use autoxide_kernel::event::{Actor, Change, Event, Outbox};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Duration;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::events;
@@ -281,7 +280,7 @@ impl SupportService {
         };
         let transaction = platform.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
-        let event = events::SupportAccessGranted { before: None, after: Some(describe(&row)) };
+        let event = events::SupportAccessGranted(Change::created(describe(&row)));
         self.outbox
             .record(&transaction, &platform, Actor::from(principal), subject(row.id), &event)
             .await?;
@@ -390,10 +389,8 @@ impl SupportService {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        let event = events::SupportAccessRevoked {
-            before: Some(describe(&current)),
-            after: Some(describe(&after)),
-        };
+        let event =
+            events::SupportAccessRevoked(Change::updated(describe(&current), describe(&after)));
         self.outbox
             .record(&transaction, &platform, Actor::from(principal), subject(id), &event)
             .await?;
@@ -437,7 +434,7 @@ impl SupportService {
         transaction.commit().await?;
         let after = SupportGrantRow { withhold_notice: false, ..current };
         let target = self.databases.tenant(target).await?;
-        let event = events::SupportAccessGranted { before: None, after: Some(describe(&after)) };
+        let event = events::SupportAccessGranted(Change::created(describe(&after)));
         self.record_at_target(&target, Actor::from(principal), id, &event).await?;
         Ok(after)
     }
@@ -510,8 +507,7 @@ impl SupportService {
                 .await?;
             transaction.commit().await?;
             if claimed == 1 && !grant.withhold_notice {
-                let event =
-                    events::SupportAccessStarted { before: None, after: Some(describe(&grant)) };
+                let event = events::SupportAccessStarted(Change::created(describe(&grant)));
                 let actor =
                     Actor::from(&principal.clone().with_access(AccessPath::Support(grant.id)));
                 self.record_at_target(target, actor, grant.id, &event).await?;
@@ -578,21 +574,21 @@ pub(super) fn subject(id: Uuid) -> Option<String> {
     Some(format!("auth.support_grant:{id}"))
 }
 
-pub(super) fn describe(row: &SupportGrant) -> serde_json::Value {
-    json!({
-        "tenant_id": row.target_tenant_id,
-        "staff_user_id": row.staff_user_id,
-        "role_id": row.role_id,
-        "basis": row.basis,
-        "reason": row.reason,
-        "legal_reference": row.legal_reference,
-        "starts_at": row.starts_at,
-        "expires_at": row.expires_at,
-        "revoked_at": row.revoked_at,
-        "revoked_by_tenant": row.revoked_by_tenant,
-        "scope": row.scope,
-        "request_id": row.request_id,
-    })
+pub(super) fn describe(row: &SupportGrant) -> events::SupportGrantSnapshot {
+    events::SupportGrantSnapshot {
+        tenant_id: row.target_tenant_id,
+        staff_user_id: row.staff_user_id,
+        role_id: row.role_id,
+        basis: row.basis.clone(),
+        reason: row.reason.clone(),
+        legal_reference: row.legal_reference.clone(),
+        starts_at: row.starts_at,
+        expires_at: row.expires_at,
+        revoked_at: row.revoked_at,
+        revoked_by_tenant: row.revoked_by_tenant,
+        scope: row.scope.clone(),
+        request_id: row.request_id,
+    }
 }
 
 pub(crate) fn not_found(id: Uuid) -> Error {

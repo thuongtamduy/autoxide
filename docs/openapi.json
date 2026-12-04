@@ -49352,6 +49352,9 @@
             "example": "auth.user_created",
             "type": "string",
             "x-autoxide-untrusted": true
+          },
+          "payload_schema": {
+            "description": "The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of\nan experimental module whose payload has no contract yet."
           }
         },
         "required": [
@@ -73978,6 +73981,9 @@
                   "example": "auth.user_created",
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "payload_schema": {
+                  "description": "The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of\nan experimental module whose payload has no contract yet."
                 }
               },
               "required": [
@@ -111886,7 +111892,7 @@
             "x-autoxide-untrusted": true
           },
           "payload": {
-            "description": "The event's own data (usually an object); its fields depend on `type`."
+            "description": "The event's own data (usually an object); its fields depend on `type`. The JSON Schema of each event's payload\nis `payload_schema` in `GET /api/v1/webhooks/events` (and `payload` in `docs/events.json`)."
           },
           "subject": {
             "description": "The changed record, `<kind>:<id>`, if any.",
@@ -115722,7 +115728,7 @@
     },
     "/api/v1/auth/all-api-keys/{id}/approve": {
       "post": {
-        "description": "Requires `auth.api_keys.approve`, from a signed-in session (an API key cannot approve keys).\nThe key works from now on; the audit log records who approved it. To refuse a key, revoke it\nwith `DELETE /api/v1/auth/all-api-keys/{id}`.",
+        "description": "Requires `auth.api_keys.approve`, from a signed-in session (an API key cannot approve keys) that\nconfirmed it is you recently (step-up, `POST /api/v1/auth/me/reauth`).\nThe key works from now on; the audit log records who approved it. To refuse a key, revoke it\nwith `DELETE /api/v1/auth/all-api-keys/{id}`.",
         "operationId": "auth_approve_api_key",
         "parameters": [
           {
@@ -115780,7 +115786,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -210059,7 +210065,7 @@
     },
     "/api/v1/kernel/approvals/{id}/approve": {
       "post": {
-        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked.\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
+        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked; a command\nwhose permission is `destructive`, `money` or marked by the tenant also needs a recent sign-in (step-up).\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
         "operationId": "kernel_approve_request",
         "parameters": [
           {
@@ -210117,7 +210123,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the command is high-risk and the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -210127,7 +210133,7 @@
                 }
               }
             },
-            "description": "Not a person signed in with a session (an API key or an agent; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
+            "description": "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -212651,7 +212657,7 @@
     },
     "/api/v1/kernel/dual-control/thresholds": {
       "put": {
-        "description": "Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect\nat `effective_from`; earlier values stay for the past. Emits nothing else: the change is kept with its author.",
+        "description": "Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect\nat `effective_from` (a raise needs `effective_from` at least 24 hours ahead, otherwise 422); earlier values stay for the past. The\nchange is kept with its author and records the event `kernel.dual_control_threshold_set` (audit).",
         "operationId": "kernel_set_dual_control_threshold",
         "parameters": [
           {

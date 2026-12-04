@@ -398,39 +398,39 @@ pub(crate) struct Bookmark {
     pub created_at: Timestamp,
 }
 
-file: bookmarks/src/events.rs 1469
+file: bookmarks/src/events.rs 1666
 //! Events the module emits, in the shape every module uses: `{"before": …, "after": …}`. The
 //! official `audit` module records them; `webhooks` delivers them. An event is written in the
-//! SAME transaction as the change it describes.
+//! SAME transaction as the change it describes. Each event is declared from its payload type
+//! (`EventInfo::of`), so its JSON Schema is part of the module's contract.
 
-use autoxide_kernel::event::{Event, EventInfo};
+use autoxide_kernel::event::{Change, Event, EventInfo};
+use autoxide_kernel::http::Schema;
 use serde::Serialize;
-use serde_json::Value;
 
 pub(crate) const BOOKMARK_CREATED: EventInfo =
-    EventInfo::new("bookmarks.bookmark_created", "A bookmark was created.");
+    EventInfo::of::<BookmarkCreated>("A bookmark was created.");
 pub(crate) const BOOKMARK_DELETED: EventInfo =
-    EventInfo::new("bookmarks.bookmark_deleted", "A bookmark was deleted.");
+    EventInfo::of::<BookmarkDeleted>("A bookmark was deleted.");
 
-#[derive(Debug, Default, Serialize)]
-pub(crate) struct Change {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<Value>,
+/// A bookmark, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkSnapshot {
+    pub url: String,
+    pub title: String,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub(crate) struct BookmarkCreated(pub Change);
+/// Payload of `bookmarks.bookmark_created`: `after` is the new bookmark.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkCreated(pub Change<BookmarkSnapshot>);
 
 impl Event for BookmarkCreated {
     const NAME: &'static str = "bookmarks.bookmark_created";
 }
 
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub(crate) struct BookmarkDeleted(pub Change);
+/// Payload of `bookmarks.bookmark_deleted`: `before` is the deleted bookmark.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkDeleted(pub Change<BookmarkSnapshot>);
 
 impl Event for BookmarkDeleted {
     const NAME: &'static str = "bookmarks.bookmark_deleted";
@@ -718,93 +718,67 @@ impl Module for BookmarksModule {
     }
 }
 
-file: bookmarks/src/migration/m0001_create_bookmark.rs 2747
+file: bookmarks/src/migration/m0001_create_bookmark.rs 2037
 //! Table `bookmarks_bookmark`. Every table of the module `bookmarks` is named `bookmarks_…`.
 //!
-//! Written with the schema builder, not SQL: the same migration runs on SQLite and PostgreSQL.
+//! Written with the schema builder, not SQL: the same migration runs on SQLite and PostgreSQL. `up` and `down`
+//! only record steps in a `Plan`; the kernel runs them in one transaction.
 
 use autoxide_kernel::migration::prelude::*;
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0001_create_bookmark"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("bookmarks_bookmark")
-                    .col(schema::pk_uuid("id"))
-                    // A tenant-level table: `tenant_id`, NOT NULL, no default.
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("owner_id"))
-                    .col(schema::string_len("url", 2000))
-                    .col(schema::string_len("title", 200))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("bookmarks_bookmark")
+                .column(schema::pk_uuid("id"))
+                // A tenant-level table: `tenant_id`, NOT NULL, no default.
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("owner_id"))
+                .column(schema::string_len("url", 2000))
+                .column(schema::string_len("title", 200))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         // A user keeps a link once: the database refuses the second one, also when two requests
         // arrive together. Every key and index of a tenant-level table starts with `tenant_id`.
-        manager
-            .create_index(
-                Index::create()
-                    .name("bookmarks_bookmark_owner_url_unique")
-                    .table("bookmarks_bookmark")
-                    .col("tenant_id")
-                    .col("owner_id")
-                    .col("url")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_index(
+            Index::unique("bookmarks_bookmark_owner_url_unique")
+                .on("bookmarks_bookmark", ["tenant_id", "owner_id", "url"]),
+        );
         // The list of one user, paged by id.
-        manager
-            .create_index(
-                Index::create()
-                    .name("bookmarks_bookmark_owner_idx")
-                    .table("bookmarks_bookmark")
-                    .col("tenant_id")
-                    .col("owner_id")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_index(
+            Index::new("bookmarks_bookmark_owner_idx")
+                .on("bookmarks_bookmark", ["tenant_id", "owner_id", "id"]),
+        );
         // The retention job sweeps the whole database by age. An index that does not start with
         // `tenant_id` says so in its name: `…_sweep_idx`.
-        manager
-            .create_index(
-                Index::create()
-                    .name("bookmarks_bookmark_created_sweep_idx")
-                    .table("bookmarks_bookmark")
-                    .col("created_at")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new("bookmarks_bookmark_created_sweep_idx")
+                .on("bookmarks_bookmark", ["created_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("bookmarks_bookmark").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("bookmarks_bookmark");
     }
 }
 
-file: bookmarks/src/migration/mod.rs 767
+file: bookmarks/src/migration/mod.rs 743
 //! Migrations of the module, in the order they are applied. A migration that was released is
 //! never edited: add a new file and one line at the end of [`all`].
 
 mod m0001_create_bookmark;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 use autoxide_kernel::migration::{HelperTable, helper_tables};
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
-    let mut migrations: Vec<Box<dyn MigrationTrait>> =
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
+    let mut migrations: Vec<Box<dyn Migration>> =
         vec![Box::new(m0001_create_bookmark::Migration)];
     // Helper tables the kernel defines and this module owns: `bookmarks_events` (the
     // transactional outbox behind `Outbox::record`) and `bookmarks_jobs` (the job queue).
@@ -879,7 +853,7 @@ impl JobHandler for Cleanup {
     }
 }
 
-file: bookmarks/src/service.rs 8772
+file: bookmarks/src/service.rs 8728
 //! The service: ALL the logic lives here. REST handlers and MCP tools only take input, check the
 //! permission and call one method, so both ways give the same result.
 //!
@@ -891,17 +865,16 @@ file: bookmarks/src/service.rs 8772
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::deleted_user;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::Bookmarks;
 pub(crate) use crate::entity::Bookmark;
-use crate::events::{self, Change};
+use crate::events::{self, BookmarkSnapshot};
 
 /// Input for a new bookmark, not yet checked.
 #[derive(Debug, Clone)]
@@ -950,8 +923,7 @@ impl BookmarkService {
                 error
             }
         })?;
-        let event =
-            events::BookmarkCreated(Change { before: None, after: Some(snapshot(&bookmark)) });
+        let event = events::BookmarkCreated(Change::created(snapshot(&bookmark)));
         self.outbox
             .record(
                 &transaction,
@@ -1018,8 +990,7 @@ impl BookmarkService {
             .await?
             .ok_or_else(|| not_found(id))?;
         transaction.delete::<Bookmark>().filter(Bookmark::ID.eq(id)).exec().await?;
-        let event =
-            events::BookmarkDeleted(Change { before: Some(snapshot(&bookmark)), after: None });
+        let event = events::BookmarkDeleted(Change::deleted(snapshot(&bookmark)));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::subject(id), &event)
             .await?;
@@ -1117,8 +1088,8 @@ fn not_found(id: Uuid) -> Error {
 }
 
 /// What the audit log keeps about a bookmark.
-fn snapshot(bookmark: &Bookmark) -> Value {
-    json!({"url": bookmark.url, "title": bookmark.title})
+fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
+    BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
 file: bookmarks/src/tests.rs 13777

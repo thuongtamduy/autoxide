@@ -1,12 +1,14 @@
 //! Migration that creates a module's job table.
 
-use crate::migration::prelude::*;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 
 /// Migration that creates the `<module>_jobs` table. A module that uses the job queue adds it to its list of
 /// migrations, like [`outbox_migration`](crate::event::outbox_migration).
-pub fn jobs_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn jobs_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(JobsMigration { name, module })
 }
 

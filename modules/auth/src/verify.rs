@@ -15,14 +15,13 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
 use autoxide_kernel::unstable::tenancy::link_token;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::User;
@@ -239,8 +238,9 @@ impl EmailVerifications {
         };
         let transaction = tenant.db().begin_write().await?;
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
-        let event =
-            events::EmailChangeCancelled { before: Some(json!({"email": email})), after: None };
+        let event = events::EmailChangeCancelled(Change::deleted(events::EmailAddress {
+            email: email.clone(),
+        }));
         let actor = Actor::user(user_id);
         self.outbox
             .record(&transaction, tenant, actor, events::user_subject(user_id), &event)
@@ -300,8 +300,9 @@ impl EmailVerifications {
             };
             self.enqueue_email_changed(tenant, &transaction, &job).await?;
         }
-        let before = (old != email).then(|| json!({"email": old}));
-        let event = events::EmailVerified { before, after: Some(json!({"email": email})) };
+        let before = (old != email).then(|| events::EmailAddress { email: old.clone() });
+        let after = events::EmailAddress { email: email.clone() };
+        let event = events::EmailVerified(Change::new(before, Some(after)));
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
         transaction.commit().await?;
@@ -333,10 +334,9 @@ impl EmailVerifications {
             tokens().issue(&transaction, tenant, PURPOSE, &subject, Some(email), ttl).await?.token;
         // Token trong mail mang khách: link mở trên tên miền chính vẫn tìm được khách.
         let token = link_token(tenant, &raw);
-        let event = events::EmailVerificationRequested {
-            before: None,
-            after: Some(json!({"email": email})),
-        };
+        let event = events::EmailVerificationRequested(Change::created(events::EmailAddress {
+            email: email.to_owned(),
+        }));
         self.outbox
             .record(&transaction, tenant, actor, events::user_subject(user.id), &event)
             .await?;

@@ -18,7 +18,7 @@ use super::SANDBOXES_READ;
 use crate::access::Principal;
 use crate::db::{Queries as _, TenantKey};
 use crate::error::Error;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageRequest};
 use crate::tenancy::TenantContext;

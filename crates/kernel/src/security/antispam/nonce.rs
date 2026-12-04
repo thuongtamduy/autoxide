@@ -4,7 +4,6 @@
 //! second record. This is idempotency for strangers, since `Idempotency-Key` applies only to authenticated
 //! requests.
 
-use crate::migration::prelude::MigrationTrait;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::time::Timestamp;
@@ -102,7 +101,10 @@ pub(crate) async fn purge<C: ConnectionTrait>(
 
 /// Migration that creates the table `<module>_antispam_nonces`. A module that receives public submissions
 /// through [`super::SpamGuard`] adds it to its migration list.
-pub fn antispam_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn antispam_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(NoncesMigration { name, module })
 }
 

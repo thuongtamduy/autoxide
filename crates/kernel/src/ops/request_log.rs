@@ -39,7 +39,7 @@ use crate::config::RequestLogReads;
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::mcp::Tool;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::Problem;
@@ -677,7 +677,8 @@ mod tests {
             let (config, _) = reader.finish(config).unwrap();
             let database = Database::connect(&config.database).await.unwrap();
             let migrations = vec![
-                Box::new(crate::tenancy::schema::CreateTenancy) as Box<dyn MigrationTrait>,
+                Box::new(crate::tenancy::schema::CreateTenancy)
+                    as Box<dyn crate::migration::Migration>,
                 Box::new(CreateRequestLog),
             ];
             Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])

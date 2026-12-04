@@ -855,6 +855,7 @@ dependencies = [
  "rust_decimal",
  "rustls",
  "sea-orm",
+ "sea-query-sqlx",
  "serde",
  "serde_json",
  "sha2 0.11.1",

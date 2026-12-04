@@ -7,7 +7,6 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseBackend, Datab
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{MigrationDb, Queries as _, all_tenants_for_tests};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::migration::prelude::MigrationTrait;
 use autoxide_kernel::migration::{
     Alter, DataStep, ForeignKey, ForeignKeyAction, Index, Migration, Migrator, ModuleMigrations,
     Plan, Table, schema,
@@ -260,9 +259,9 @@ async fn buoc_du_lieu_hong_thi_ca_migration_khong_de_lai_gi() {
 
 #[test]
 fn migration_theo_plan_giu_ten_va_irreversible_qua_bo_chay() {
-    let migration: Box<dyn MigrationTrait> = Box::new(Irreversible);
+    let migration: Box<dyn Migration> = Box::new(Irreversible);
     assert_eq!(migration.name(), "m0003_contract");
     assert!(migration.irreversible());
-    let reversible: Box<dyn MigrationTrait> = Box::new(CreateItems);
+    let reversible: Box<dyn Migration> = Box::new(CreateItems);
     assert!(!reversible.irreversible());
 }

@@ -2,33 +2,22 @@
 //! nối được chuỗi key của một máy.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0039_api_key_rotation"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_api_key")
-                    .add_column(schema::uuid_null("rotated_from"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("auth_api_key").add_column(schema::uuid_null("rotated_from")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("auth_api_key").drop_column("rotated_from").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("auth_api_key").drop_column("rotated_from"));
     }
 }

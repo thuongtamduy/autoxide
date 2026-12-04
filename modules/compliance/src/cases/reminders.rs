@@ -64,9 +64,13 @@ impl ComplianceService {
             if claimed != 1 {
                 continue;
             }
-            let event = events::CaseOverdue(json!({
-                "case_id": row.id, "kind": row.kind, "status": row.status, "step": step, "due_at": due_at,
-            }));
+            let event = events::CaseOverdue {
+                case_id: row.id,
+                kind: row.kind.clone(),
+                status: row.status.clone(),
+                step: step.to_owned(),
+                due_at,
+            };
             self.outbox
                 .record(
                     &transaction,

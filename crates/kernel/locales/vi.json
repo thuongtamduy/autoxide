@@ -314,6 +314,7 @@
   "shutting_down": "Máy chủ đang tắt: hãy gửi request tới một máy chủ khác.",
   "site_not_found": "Khách hàng này không có website (nút tổ chức) `{site}`. Bỏ `site` đi để lấy website của cả khách hàng.",
   "sms_disabled": "Máy chủ chưa cấu hình gửi SMS.",
+  "step_up_not_automatable": "`{permission}` cần một người vừa xác nhận lại là chính mình; luật tự động không làm được việc này. Hãy tự làm qua REST hay MCP.",
   "step_up_required": "`{permission}` là permission nhạy cảm: hãy xác nhận lại là bạn bằng `POST /api/v1/auth/me/reauth` với một trong các `method`: {methods}, rồi thử lại với access token nó trả về. Một lần xác nhận có hiệu lực {minutes} phút.",
   "store_signature_invalid": "Thông báo không có chữ ký của cửa hàng.",
   "sync_cursor_expired": "Con trỏ này cũ hơn các thay đổi máy chủ còn giữ. Hãy tải lại danh sách, rồi hỏi thay đổi không kèm `cursor`.",

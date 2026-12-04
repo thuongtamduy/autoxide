@@ -6,10 +6,9 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting, parsed_setting};
 use autoxide_kernel::time::Timestamp;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::entity::KeyRow;
@@ -26,7 +25,9 @@ pub(crate) const REQUIRE_APPROVAL: TenantSetting = TenantSetting::new(
     "`true`: a new API key waits for approval by someone with `auth.api_keys.approve` before it \
      works (keys made by those people work at once). `false` (default): keys work at once.",
 )
-.checked(check_flag);
+.checked(check_flag)
+// Tắt bước duyệt là mở cửa cho mọi key mới: phiên cũ bị lấy cắp không được tắt nó (đòi step-up như bản thân việc duyệt).
+.needs_step_up();
 
 fn check_flag(raw: &str) -> Result<(), FieldError> {
     parse_flag(raw).map(|_| ())
@@ -56,8 +57,11 @@ impl ApiKeyService {
         Ok(if required == Some(true) { PENDING } else { ACTIVE })
     }
 
-    /// Duyệt key `id` đang chờ. Cần `auth.api_keys.approve` và một phiên đăng nhập: API key không
-    /// duyệt được key (key lộ không tự mở đường cho key khác).
+    /// Duyệt key `id` đang chờ. Cần `auth.api_keys.approve`, một phiên đăng nhập (API key không
+    /// duyệt được key: key lộ không tự mở đường cho key khác) và phiên vừa xác nhận lại danh tính
+    /// (step-up): duyệt là trao quyền vào cho một chương trình, nên phiên bị lấy cắp không được tự
+    /// mở cửa. `risk = sensitive_data` không tự đòi step-up (việc xem dữ liệu nhạy cảm không bị
+    /// hỏi), nên chỗ trao quyền này đòi rõ ràng.
     pub(crate) async fn approve(
         &self,
         tenant: &TenantContext,
@@ -71,6 +75,7 @@ impl ApiKeyService {
                 "An API key cannot approve API keys. Sign in to approve keys.",
             ));
         }
+        caller.require_fresh(&crate::permissions::API_KEYS_APPROVE)?;
         let now = Timestamp::now();
         let db = tenant.db();
         let transaction = db.begin_write().await?;
@@ -98,8 +103,13 @@ impl ApiKeyService {
             )
             .with_param("id", id));
         }
-        let after = json!({"user_id": row.user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
-        let event = events::ApiKeyApproved { before: None, after: Some(after) };
+        let after = events::ApiKeySnapshot {
+            user_id: row.user_id,
+            org_id: row.org_id,
+            name: row.name.clone(),
+            prefix: row.prefix.clone(),
+        };
+        let event = events::ApiKeyApproved(Change::created(after));
         let subject = Some(format!("auth.api_key:{id}"));
         self.outbox.record(&transaction, tenant, Actor::from(caller), subject, &event).await?;
         transaction.commit().await?;

@@ -29,7 +29,7 @@ use crate::config::{ConfigReader, Invalid, Setting, parse_in_range};
 use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Delivered, EventHandler};
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use crate::privacy::{PersonalData, deleted_user};
@@ -465,7 +465,7 @@ impl crate::migration::Migration for CreateUserFlags {
 }
 
 /// `kernel_user_flags` per tenant (step 33): unique key `(tenant_id, user_id, key)`.
-pub(crate) fn adopt_tenancy() -> Box<dyn MigrationTrait> {
+pub(crate) fn adopt_tenancy() -> Box<dyn crate::migration::Migration> {
     crate::tenancy::migration::adopt(
         "m0004_tenancy_user_flags",
         vec![
@@ -490,7 +490,7 @@ mod tests {
         let (config, _) = reader.finish(config).unwrap();
         let database = Database::connect(&config.database).await.unwrap();
         let migrations = vec![
-            Box::new(crate::tenancy::schema::CreateTenancy) as Box<dyn MigrationTrait>,
+            Box::new(crate::tenancy::schema::CreateTenancy) as Box<dyn crate::migration::Migration>,
             Box::new(CreateUserFlags),
             adopt_tenancy(),
             Box::new(crate::ops::views::CreateSavedViews),

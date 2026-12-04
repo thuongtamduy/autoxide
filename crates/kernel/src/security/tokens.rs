@@ -12,7 +12,6 @@
 //!   [`OneTimeTokens::recent`] before issuing a new token.
 //! - Per tenant (step 33): a token carries its tenant; using a token in another tenant is like an unknown token.
 
-use crate::migration::prelude::MigrationTrait;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::time::Timestamp;
@@ -365,7 +364,10 @@ fn table_name(module: &str) -> String {
 
 /// Migration that creates the table `<module>_tokens`. A module using [`OneTimeTokens`] adds it to its list of
 /// migrations.
-pub fn tokens_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn tokens_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(TokensMigration { name, module })
 }
 

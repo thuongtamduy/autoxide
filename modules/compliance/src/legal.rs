@@ -331,9 +331,11 @@ impl ComplianceService {
             if is_unique_violation(&error) { profile_exists(org.as_uuid()) } else { error }
         })?;
         let saved = row;
-        let event = events::LegalProfileUpdated(
-            json!({"profile_id": saved.id, "org_id": saved.org_id, "created": true}),
-        );
+        let event = events::LegalProfileUpdated {
+            profile_id: saved.id,
+            org_id: saved.org_id,
+            created: true,
+        };
         self.outbox
             .record(
                 &transaction,
@@ -417,9 +419,8 @@ impl ComplianceService {
         if legal_profile::save(&transaction, &row, guard).await? == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        let event = events::LegalProfileUpdated(
-            json!({"profile_id": row.id, "org_id": row.org_id, "created": false}),
-        );
+        let event =
+            events::LegalProfileUpdated { profile_id: row.id, org_id: row.org_id, created: false };
         self.outbox
             .record(
                 &transaction,

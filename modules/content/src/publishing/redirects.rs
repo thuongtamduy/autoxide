@@ -5,16 +5,15 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Handle, InTenant, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::redirect::RedirectRow;
 use crate::entries::Status;
-use crate::events::{self, Change};
+use crate::events::{self, RedirectSnapshot};
 use crate::permissions::CONTENT_MANAGE;
 use crate::publishing::Published;
 use crate::publishing::paths;
@@ -115,8 +114,7 @@ impl ContentService {
             }
         })?;
         let saved = row;
-        let change =
-            Change { before: None, after: Some(redirect_summary(&saved)), published: None };
+        let change = Change::created(redirect_summary(&saved));
         self.outbox
             .record(
                 &transaction,
@@ -174,11 +172,7 @@ impl ContentService {
             }
             Err(error) => return Err(error),
         };
-        let change = Change {
-            before: Some(redirect_summary(&before)),
-            after: Some(redirect_summary(&after)),
-            published: None,
-        };
+        let change = Change::updated(redirect_summary(&before), redirect_summary(&after));
         self.outbox
             .record(
                 &transaction,
@@ -207,8 +201,7 @@ impl ContentService {
             .await?
             .ok_or_else(|| redirect_not_found(id))?;
         transaction.delete::<Redirect>().filter(Redirect::ID.eq(id)).exec().await?;
-        let change =
-            Change { before: Some(redirect_summary(&before)), after: None, published: None };
+        let change = Change::deleted(redirect_summary(&before));
         self.outbox
             .record(
                 &transaction,
@@ -474,15 +467,15 @@ impl ContentService {
     }
 }
 
-fn redirect_summary(row: &Redirect) -> serde_json::Value {
-    json!({
-        "locale": row.locale,
-        "from_path": row.from_path,
-        "to_entry_id": row.to_entry_id,
-        "to_url": row.to_url,
-        "status_code": row.status_code,
-        "source": row.source,
-    })
+fn redirect_summary(row: &Redirect) -> RedirectSnapshot {
+    RedirectSnapshot {
+        locale: row.locale.clone(),
+        from_path: row.from_path.clone(),
+        to_entry_id: row.to_entry_id,
+        to_url: row.to_url.clone(),
+        status_code: row.status_code,
+        source: row.source.clone(),
+    }
 }
 
 pub(crate) fn redirect_not_found(id: Uuid) -> Error {

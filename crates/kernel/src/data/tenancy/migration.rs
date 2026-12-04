@@ -29,8 +29,8 @@ use sea_orm::{ConnectionTrait, DbBackend, QueryResult};
 use super::DEFAULT_TENANT;
 use crate::db::{MigrationDb, Via};
 use crate::error::Error;
-use crate::migration::prelude::*;
 use crate::migration::{DataStep, Plan as MigrationPlan};
+use sea_orm::DbErr;
 
 /// One table to upgrade, with its keys and indexes after the upgrade.
 #[derive(Debug, Clone)]
@@ -128,7 +128,10 @@ impl TenantTable {
 /// reads every row of the tenant and sorts them in a temporary structure, and Postgres scans the primary key
 /// skipping other tenants' rows, getting slower as the table grows (measured in step 33 C). A table
 /// with such a list and no index starting with `(tenant_id, id)` yet gets it through this helper.
-pub fn list_index(name: &'static str, tables: Vec<&'static str>) -> Box<dyn MigrationTrait> {
+pub fn list_index(
+    name: &'static str,
+    tables: Vec<&'static str>,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(ListIndex { name, tables })
 }
 
@@ -159,7 +162,7 @@ impl crate::migration::Migration for ListIndex {
 }
 
 /// Migration `name` that upgrades the tables `tables` (parents before children when foreign keys link them).
-pub fn adopt(name: &'static str, tables: Vec<TenantTable>) -> Box<dyn MigrationTrait> {
+pub fn adopt(name: &'static str, tables: Vec<TenantTable>) -> Box<dyn crate::migration::Migration> {
     Box::new(Adopt { name, tables })
 }
 

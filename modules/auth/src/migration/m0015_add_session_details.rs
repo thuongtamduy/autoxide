@@ -3,46 +3,31 @@
 //! một họ chép lại hai giá trị này từ token trước.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0015_add_session_details"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Mỗi lệnh `ALTER TABLE` một cột: SQLite không nhận nhiều thay đổi trong một lệnh.
         // Cột cho phép NULL: phiên có sẵn không biết thiết bị, lúc bắt đầu lấy theo token.
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_refresh_token")
-                    .add_column(schema::string_len_null("user_agent", 255))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_refresh_token")
-                    .add_column(schema::timestamp_with_time_zone_null("session_started_at"))
-                    .to_owned(),
-            )
-            .await
+        plan.alter_table(
+            Alter::table("auth_refresh_token")
+                .add_column(schema::string_len_null("user_agent", 255)),
+        );
+        plan.alter_table(
+            Alter::table("auth_refresh_token")
+                .add_column(schema::timestamp_with_time_zone_null("session_started_at")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for column in ["session_started_at", "user_agent"] {
-            manager
-                .alter_table(
-                    Table::alter().table("auth_refresh_token").drop_column(column).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table("auth_refresh_token").drop_column(column));
         }
-        Ok(())
     }
 }

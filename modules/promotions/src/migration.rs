@@ -13,7 +13,7 @@ use autoxide_kernel::migration::{Index, Plan};
 
 mod m0009_list_indexes;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreatePromotions),
         // Bảng `promotions_events` (transactional outbox) và `promotions_jobs`, định nghĩa ở kernel.

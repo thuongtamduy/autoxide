@@ -156,11 +156,8 @@ pub(crate) fn due_mark(marks: &[i64], elapsed_hours: i64, reminded: i64) -> Opti
     marks.iter().copied().filter(|mark| *mark <= elapsed_hours && *mark > reminded).max()
 }
 
-pub(crate) fn incident_payload(row: &incident::Model) -> Value {
-    json!({
-        "incident_id": row.id, "severity": row.severity, "status": row.status,
-        "report_due_at": row.report_due_at,
-    })
+pub(crate) fn incident_payload(row: &incident::Model) -> events::IncidentSnapshot {
+    events::IncidentSnapshot::of(row)
 }
 
 impl ComplianceService {
@@ -366,15 +363,17 @@ impl ComplianceService {
         if incident::save(&transaction, &row, guard).await? == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        let mut payload = incident_payload(&row);
-        payload["previous_status"] = json!(before.status);
+        let payload = events::IncidentUpdated {
+            incident: incident_payload(&row),
+            previous_status: before.status.clone(),
+        };
         self.outbox
             .record(
                 &transaction,
                 tenant,
                 Actor::from(principal),
                 Some(format!("compliance.incident:{id}")),
-                &events::IncidentUpdated(payload),
+                &payload,
             )
             .await?;
         transaction.commit().await?;
@@ -421,15 +420,17 @@ impl ComplianceService {
             .filter(incident::Model::ID.eq(id))
             .exec()
             .await?;
-        let mut payload = incident_payload(&exists);
-        payload["previous_status"] = json!(exists.status);
+        let payload = events::IncidentUpdated {
+            incident: incident_payload(&exists),
+            previous_status: exists.status.clone(),
+        };
         self.outbox
             .record(
                 &transaction,
                 tenant,
                 Actor::from(principal),
                 Some(format!("compliance.incident:{id}")),
-                &events::IncidentUpdated(payload),
+                &payload,
             )
             .await?;
         transaction.commit().await?;
@@ -538,9 +539,11 @@ impl ComplianceService {
             if claimed != 1 {
                 continue;
             }
-            let event = events::IncidentDeadlineNear(json!({
-                "incident_id": row.id, "hours_since_detection": mark, "report_due_at": row.report_due_at,
-            }));
+            let event = events::IncidentDeadlineNear {
+                incident_id: row.id,
+                hours_since_detection: mark,
+                report_due_at: row.report_due_at,
+            };
             self.outbox
                 .record(
                     &transaction,

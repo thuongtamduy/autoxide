@@ -12,11 +12,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use sea_orm::sqlx;
+use sea_orm::sqlx::Row as _;
 use sea_orm::{
-    AccessMode, ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr, QueryResult,
-    RuntimeErr, Statement, TransactionTrait as _,
+    ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr, QueryResult, RuntimeErr, Statement,
 };
 
+use super::direct;
 use crate::error::Error;
 
 /// Code of the error a read with a time limit returns when the database stopped it
@@ -59,44 +60,49 @@ async fn postgres(
     statement: Statement,
     limit: Duration,
 ) -> Result<Vec<QueryResult>, Error> {
+    let values = direct::values(&statement)?;
     // Chờ kết nối của pool cũng tính vào trần: pool đầy thì không chờ quá `limit` (thời gian chờ chung của pool dài
     // hơn nhiều).
     let started = Instant::now();
-    let opened =
-        tokio::time::timeout(limit, connection.begin_with_config(None, Some(AccessMode::ReadOnly)));
-    let transaction = opened.await.map_err(|_| query_timeout())??;
+    let opened = tokio::time::timeout(
+        limit,
+        direct::begin_read_only(connection.get_postgres_connection_pool()),
+    );
+    let mut transaction = opened.await.map_err(|_| query_timeout())??;
     let left = limit.saturating_sub(started.elapsed());
     let millis = left.as_millis().max(1);
     // `SET LOCAL`: chỉ trong transaction này; kết nối về pool với cấu hình cũ. Số nguyên do kernel tính, không
     // phải dữ liệu người dùng.
-    transaction.execute_unprepared(&format!("SET LOCAL statement_timeout = {millis}")).await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL statement_timeout = {millis}")))
+        .execute(&mut *transaction)
+        .await
+        .map_err(direct::sqlx_error)?;
     // Tiến trình server của kết nối này và giờ bắt đầu transaction (micro giây): người gọi thôi chờ thì huỷ câu của
     // nó (sqlx không tự huỷ khi future bị drop; không huỷ thì câu chạy tới trần). Giờ bắt đầu để lệnh huỷ đến trễ
     // không trúng câu của người khác khi kết nối đã về pool và được dùng lại.
-    let row = transaction
-        .query_one_raw(crate::database::statement(
-            DbBackend::Postgres,
-            format!("SELECT pg_backend_pid(), {XACT_START_MICROS}"),
-            [],
-        ))
-        .await
-        // Câu phụ này đã chạy dưới trần: máy bận (mở transaction chậm) thì nó cũng có thể bị dừng — vẫn là hết trần.
-        .map_err(timeout_or)?
-        .ok_or_else(|| Error::internal("pg_backend_pid() returned no row"))?;
-    let pid = row.try_get_by_index::<i32>(0)?;
-    let started = row.try_get_by_index::<i64>(1)?;
+    let row =
+        sqlx::query(sqlx::AssertSqlSafe(format!("SELECT pg_backend_pid(), {XACT_START_MICROS}")))
+            .fetch_one(&mut *transaction)
+            .await
+            // Câu phụ này đã chạy dưới trần: máy bận (mở transaction chậm) thì nó cũng có thể bị dừng — vẫn là hết trần.
+            .map_err(|error| timeout_or(direct::sqlx_error(error)))?;
+    let pid: i32 = row.try_get(0).map_err(direct::sqlx_error)?;
+    let started: i64 = row.try_get(1).map_err(direct::sqlx_error)?;
     let mut cancel = CancelOnDrop { connection: Some(connection.clone()), pid, started };
-    let rows = transaction.query_all_raw(statement).await;
+    let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql), values)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(direct::sqlx_error);
     cancel.connection = None;
     // ROLLBACK cũng chạy dưới trần (`SET LOCAL` còn hiệu lực tới hết transaction): trần ngắn, hay tín hiệu hết giờ
     // tới trễ, thì nó cũng bị dừng (57014). Khi đó transaction bị drop xếp lại ROLLBACK, sqlx gửi nó lúc trả kết
     // nối về pool (kết nối hỏng thì đóng hẳn) — không có transaction nào bị bỏ ngỏ, nên chỉ cần trả kết quả của câu.
-    if let Err(error) = transaction.rollback().await
+    if let Err(error) = transaction.rollback().await.map_err(direct::sqlx_error)
         && code(&error).as_deref() != Some(POSTGRES_CANCELED)
     {
         return Err(error.into());
     }
-    rows.map_err(timeout_or)
+    rows.map(|rows| rows.into_iter().map(QueryResult::from).collect()).map_err(timeout_or)
 }
 
 // Lỗi của một câu chạy sau `SET LOCAL statement_timeout`: bị database dừng (57014) là hết trần, còn lại giữ nguyên.
@@ -154,11 +160,12 @@ async fn sqlite(
     statement: Statement,
     limit: Duration,
 ) -> Result<Vec<QueryResult>, Error> {
-    let arguments = sqlite_arguments(statement.values.map(|values| values.0).unwrap_or_default())?;
+    let arguments = direct::values(&statement)?;
     let pool = connection.get_sqlite_connection_pool();
     let stop = Arc::new(AtomicBool::new(false));
     // Hạn tính từ lúc gọi: chờ kết nối của pool cũng tính vào trần (pool đầy thì không chờ quá `limit`).
-    let deadline = Instant::now() + limit;
+    // `checked_add`: trần quá lớn (`Duration::MAX`) tràn `Instant`; khi đó coi như không có hạn thay vì panic.
+    let deadline = Instant::now().checked_add(limit);
     let acquired =
         tokio::time::timeout(limit, pool.acquire()).await.map_err(|_| query_timeout())?;
     let mut guard = Guard { connection: Some(acquired.map_err(sqlx_error)?), stop: stop.clone() };
@@ -169,10 +176,11 @@ async fn sqlite(
         let mut handle = pooled.lock_handle().await.map_err(sqlx_error)?;
         // Trả `false` thì SQLite dừng câu đang chạy (`SQLITE_INTERRUPT`). Kiểm cả cờ `stop`: future bị drop.
         handle.set_progress_handler(SQLITE_OPERATIONS, move || {
-            !stop.load(Ordering::Relaxed) && Instant::now() < deadline
+            !stop.load(Ordering::Relaxed)
+                && deadline.is_none_or(|deadline| Instant::now() < deadline)
         });
     }
-    let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.as_str()), arguments)
+    let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql), arguments)
         .fetch_all(&mut **pooled)
         .await;
     // Gỡ handler trước khi kết nối về pool: câu sau trên kết nối này không bị dừng nhầm.
@@ -212,49 +220,4 @@ impl Drop for Guard {
             connection.close_on_drop();
         }
     }
-}
-
-// Giá trị của câu cho sqlx (SQLite). Chỉ các kiểu câu đọc dùng; kiểu khác là lỗi nội bộ, không đoán.
-fn sqlite_arguments(values: Vec<sea_orm::Value>) -> Result<sqlx::sqlite::SqliteArguments, Error> {
-    use sea_orm::Value;
-    use sqlx::Arguments as _;
-    let mut arguments = sqlx::sqlite::SqliteArguments::default();
-    for value in values {
-        let added = match value {
-            Value::Bool(value) => arguments.add(value),
-            Value::SmallInt(value) => arguments.add(value),
-            Value::Int(value) => arguments.add(value),
-            Value::BigInt(value) => arguments.add(value),
-            Value::SmallUnsigned(value) => arguments.add(value.map(i64::from)),
-            Value::Unsigned(value) => arguments.add(value.map(i64::from)),
-            // `LIMIT` / `OFFSET` của bộ dựng câu: `u64`; SQLite lưu số nguyên có dấu 64 bit.
-            Value::BigUnsigned(value) => {
-                let value = value
-                    .map(i64::try_from)
-                    .transpose()
-                    .map_err(|_| Error::internal("an unsigned value over i64 cannot be bound"))?;
-                arguments.add(value)
-            }
-            Value::String(value) => arguments.add(value),
-            // Ngày, giờ của kernel (`database::statement` gắn kiểu cho Postgres): SQLite nhận chuỗi, như sea-query-sqlx.
-            Value::Enum(value) => arguments.add(match value {
-                sea_orm::sea_query::OptionEnum::Some(value) => Some(value.value.into_owned()),
-                sea_orm::sea_query::OptionEnum::None(_) => None,
-            }),
-            Value::Char(value) => arguments.add(value.map(|value| value.to_string())),
-            Value::TinyInt(value) => arguments.add(value),
-            Value::TinyUnsigned(value) => arguments.add(value),
-            Value::Float(value) => arguments.add(value),
-            Value::Double(value) => arguments.add(value),
-            Value::Bytes(value) => arguments.add(value),
-            Value::Uuid(value) => arguments.add(value),
-            other => {
-                return Err(Error::internal(format!(
-                    "time-limited read cannot bind {other:?} on SQLite"
-                )));
-            }
-        };
-        added.map_err(|error| Error::internal(format!("bind: {error}")))?;
-    }
-    Ok(arguments)
 }

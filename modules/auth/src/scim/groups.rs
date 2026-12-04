@@ -407,10 +407,11 @@ impl ScimService {
             .await?;
         transaction.delete::<ScimGroupRow>().filter(ScimGroupRow::ID.eq(group_id)).exec().await?;
         let event = events::ScimGroupDeleted {
-            before: Some(
-                json!({"id": group_id, "display_name": row.display_name, "members": former.len()}),
-            ),
-            after: None,
+            before: events::DeletedScimGroup {
+                id: group_id,
+                display_name: row.display_name.clone(),
+                members: former.len(),
+            },
         };
         self.outbox
             .record(&transaction, tenant, caller.actor(), group_subject(group_id), &event)
@@ -544,10 +545,11 @@ impl ScimService {
         match &existing {
             None => {
                 let event = events::ScimGroupCreated {
-                    before: None,
-                    after: Some(
-                        json!({"id": row.id, "display_name": row.display_name, "members": added}),
-                    ),
+                    after: events::CreatedScimGroup {
+                        id: row.id,
+                        display_name: row.display_name.clone(),
+                        members: added.clone(),
+                    },
                 };
                 self.outbox.record(transaction, tenant, caller.actor(), subject, &event).await?;
             }
@@ -557,12 +559,14 @@ impl ScimService {
                     || !added.is_empty()
                     || !removed.is_empty() =>
             {
-                let event = events::ScimGroupUpdated {
-                    before: Some(json!({"display_name": previous.display_name})),
-                    after: Some(
-                        json!({"display_name": row.display_name, "added": added, "removed": removed}),
-                    ),
-                };
+                let event = events::ScimGroupUpdated::Synced(events::ScimGroupSynced {
+                    before: events::ScimGroupName { display_name: previous.display_name.clone() },
+                    after: events::ScimGroupSync {
+                        display_name: row.display_name.clone(),
+                        added: added.clone(),
+                        removed: removed.clone(),
+                    },
+                });
                 self.outbox.record(transaction, tenant, caller.actor(), subject, &event).await?;
             }
             Some(_) => {}
@@ -682,15 +686,15 @@ impl ScimService {
         // cửa vào cũ — kể cả do email người cũ đặt — bị thu hồi trong CÙNG transaction, dưới khoá dòng người dùng (đổi
         // email qua SCIM cũng khoá dòng này).
         let vouched = self.take_vouch(&transaction, tenant, principal, user_id, &pairs).await?;
-        let event = events::ScimGroupUpdated {
-            before: Some(json!({"member": user_id, "added_by": row.added_by})),
-            after: Some(json!({
-                "member": user_id,
-                "added_by": principal.user_id(),
-                "approved": true,
-                "vouched": vouched,
-            })),
-        };
+        let event = events::ScimGroupUpdated::MemberApproved(events::ScimMemberApproved {
+            before: events::WaitingScimMember { member: user_id, added_by: row.added_by },
+            after: events::ApprovedScimMember {
+                member: user_id,
+                added_by: principal.user_id(),
+                approved: true,
+                vouched,
+            },
+        });
         self.outbox
             .record(
                 &transaction,

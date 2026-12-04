@@ -13,10 +13,10 @@ pub(crate) mod words;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::entity::ROOT;
@@ -29,7 +29,7 @@ use crate::entity::schedule::ScheduleRow;
 use crate::entries::body;
 use crate::entries::revisions::{self, Reason};
 use crate::entries::{Entry, Kind, Status, changed_columns, summary};
-use crate::events::{self, Change};
+use crate::events::{self, EntryChange, MovedSubpage, PublishedChange};
 use crate::permissions::{self, CONTENT_DELETE, CONTENT_PUBLISH};
 use crate::publishing::paths::{Generated, Moved};
 use crate::publishing::schedules::Action;
@@ -134,7 +134,7 @@ impl ContentService {
         after.review_requested_by = None;
         after.updated_at = now;
         let after = self.save_state(&transaction, &current, &after).await?;
-        let change = Change {
+        let change = EntryChange {
             before: Some(summary(&current)),
             after: Some(summary(&after)),
             published: Some(published_payload(&after, Some(&path), &moved)),
@@ -204,11 +204,7 @@ impl ContentService {
         after.status = Status::Draft.as_str().to_owned();
         after.updated_at = now;
         let after = self.save_state(&transaction, &current, &after).await?;
-        let change = Change {
-            before: Some(summary(&current)),
-            after: Some(summary(&after)),
-            published: None,
-        };
+        let change = Change::updated(summary(&current), summary(&after));
         self.enqueue_index(tenant, &transaction, id).await?;
         self.outbox
             .record(
@@ -281,7 +277,7 @@ impl ContentService {
         let after = self.save_state(&transaction, &current, &after).await?;
         let stale: Vec<Moved> =
             removed.iter().map(|path| (id, path.clone(), String::new())).collect();
-        let change = Change {
+        let change = EntryChange {
             before: Some(summary(&current)),
             after: Some(summary(&after)),
             published: removed.as_ref().map(|_| published_payload(&after, None, &stale)),
@@ -350,7 +346,7 @@ impl ContentService {
             .await?;
         let stale: Vec<Moved> =
             removed.iter().map(|path| (id, path.clone(), String::new())).collect();
-        let change = Change {
+        let change = EntryChange {
             before: Some(summary(&current)),
             after: None,
             published: removed.as_ref().map(|_| published_payload(&current, None, &stale)),
@@ -460,7 +456,7 @@ impl ContentService {
             }
             path = Some(new);
         }
-        let change = Change {
+        let change = EntryChange {
             before: Some(summary(&current)),
             after: Some(summary(&after)),
             published: path.as_ref().map(|path| published_payload(&after, Some(path), &moved)),
@@ -760,22 +756,30 @@ impl ContentService {
 }
 
 /// Dữ liệu cho website làm mới cache: mục, đường dẫn mới, mọi đường dẫn cũ bị ảnh hưởng.
-pub(crate) fn published_payload(entry: &Entry, path: Option<&str>, moved: &[Moved]) -> Value {
-    let stale: Vec<&str> = moved.iter().map(|(_, old, _)| old.as_str()).collect();
-    let changed: Vec<Value> = moved
+pub(crate) fn published_payload(
+    entry: &Entry,
+    path: Option<&str>,
+    moved: &[Moved],
+) -> PublishedChange {
+    let stale = moved.iter().map(|(_, old, _)| old.clone()).collect();
+    let changed = moved
         .iter()
         .filter(|(id, _, new)| *id != entry.id && !new.is_empty())
-        .map(|(id, old, new)| json!({"entry_id": id, "old_path": old, "path": new}))
+        .map(|(id, old, new)| MovedSubpage {
+            entry_id: *id,
+            old_path: old.clone(),
+            path: new.clone(),
+        })
         .collect();
-    json!({
-        "entry_id": entry.id,
-        "kind": entry.kind,
-        "locale": entry.locale,
-        "translation_group_id": entry.translation_group_id,
-        "path": path,
-        "stale_paths": stale,
-        "moved_subpages": changed,
-    })
+    PublishedChange {
+        entry_id: entry.id,
+        kind: entry.kind.clone(),
+        locale: entry.locale.clone(),
+        translation_group_id: entry.translation_group_id,
+        path: path.map(str::to_owned),
+        stale_paths: stale,
+        moved_subpages: changed,
+    }
 }
 
 /// `expected` (`If-Match`) khác phiên bản của `entry`: 412.

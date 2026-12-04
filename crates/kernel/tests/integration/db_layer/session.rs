@@ -1,6 +1,7 @@
 //! `db.sql` không đổi trạng thái của kết nối (phiên): kết nối về pool dùng chung, nên `SET …`, advisory lock cấp phiên,
-//! `BEGIN` / `COMMIT` viết tay, `PRAGMA` / `ATTACH` bị từ chối trước khi gửi, trên mọi handle — cả SQLite và Postgres.
-//! Lỗ cũ: SQL viết tay không cần `:tenant` (handle control-plane, mọi khách) gỡ được chốt chỉ đọc của pool đọc.
+//! `BEGIN` / `COMMIT` viết tay, `DO`, bảng tạm, `PRAGMA` / `ATTACH` bị chốt `db/sql/session.rs` từ chối trước khi gửi,
+//! trên MỌI handle (đọc, đọc bản mới nhất, control-plane, transaction ghi) — cả SQLite và Postgres. Lỗ cũ: SQL viết tay
+//! không cần `:tenant` (handle control-plane, mọi khách) gỡ được chốt chỉ đọc của pool đọc.
 
 use autoxide_kernel::config::DatabaseBackend;
 
@@ -10,9 +11,11 @@ use super::*;
 fn refused_by_guard<T: std::fmt::Debug>(result: Result<T, autoxide_kernel::error::Error>) -> bool {
     match result {
         Ok(value) => panic!("expected a refusal, got {value:?}"),
-        Err(error) => std::error::Error::source(&error).is_some_and(|source| {
-            source.to_string().contains("must not change the connection's session")
-        }),
+        Err(error) => {
+            let message = error.to_string();
+            message.contains("may not change the session")
+                || message.contains("one statement per call")
+        }
     }
 }
 
@@ -69,9 +72,9 @@ async fn sql_doi_trang_thai_phien_bi_tu_choi_tren_moi_handle() {
     .unwrap();
 }
 
-/// Trạng thái chỉ sống tới hết transaction thì được: `SET LOCAL`, khoá cấp transaction (Postgres).
+/// Khoá cấp transaction (chỉ sống tới hết transaction) thì được (Postgres).
 #[tokio::test]
-async fn sql_trong_transaction_duoc_set_local_va_khoa_cap_transaction() {
+async fn sql_trong_transaction_duoc_khoa_cap_transaction() {
     TestDatabase::run(async |test| {
         let database = open(test).await;
         if database.backend() != DatabaseBackend::Postgres {
@@ -79,7 +82,6 @@ async fn sql_trong_transaction_duoc_set_local_va_khoa_cap_transaction() {
         }
         let everyone = all_tenants_for_tests(&database);
         let tx = everyone.begin_write().await.unwrap();
-        tx.sql("SET LOCAL statement_timeout = 5000").execute().await.unwrap();
         let locked: Vec<(String,)> =
             tx.sql("SELECT pg_advisory_xact_lock(42)::text").all().await.unwrap();
         assert_eq!(locked.len(), 1);

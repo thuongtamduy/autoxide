@@ -196,7 +196,7 @@ async fn read(control: &Database) -> Result<Known, Error> {
 mod tests {
     use super::*;
     use crate::config::{Config, ConfigReader, ConfigSource};
-    use crate::migration::{MigrationTrait, Migrator, ModuleMigrations};
+    use crate::migration::{Migrator, ModuleMigrations};
     use crate::tenancy::{DatabaseRegistry, TenancyConfig, TenancyMode};
     use crate::time::Timestamp;
     use autoxide_testkit::TestDatabase;
@@ -208,7 +208,8 @@ mod tests {
         let (config, _) = reader.finish(config).unwrap();
         let database = Database::connect(&config.database).await.unwrap();
         let migrations =
-            vec![Box::new(crate::tenancy::schema::CreateTenancy) as Box<dyn MigrationTrait>];
+            vec![Box::new(crate::tenancy::schema::CreateTenancy)
+                as Box<dyn crate::migration::Migration>];
         Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
             .unwrap()
             .up(&database)

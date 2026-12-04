@@ -8,47 +8,27 @@
 //! như `auth_oidc_provider.configured_by` (m0046).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0049_scim_owners"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // SQLite chỉ nhận một cột mỗi lệnh `ALTER TABLE`: hai lệnh.
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_scim_group_members")
-                    .add_column(schema::uuid_null("added_by"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_scim_users")
-                    .add_column(schema::uuid_null("created_by"))
-                    .to_owned(),
-            )
-            .await
+        plan.alter_table(
+            Alter::table("auth_scim_group_members").add_column(schema::uuid_null("added_by")),
+        );
+        plan.alter_table(
+            Alter::table("auth_scim_users").add_column(schema::uuid_null("created_by")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("auth_scim_users").drop_column("created_by").to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter().table("auth_scim_group_members").drop_column("added_by").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("auth_scim_users").drop_column("created_by"));
+        plan.alter_table(Alter::table("auth_scim_group_members").drop_column("added_by"));
     }
 }

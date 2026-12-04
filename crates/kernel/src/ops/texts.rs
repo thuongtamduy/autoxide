@@ -38,10 +38,11 @@ use crate::config::Setting;
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::http::ValidJson;
 use crate::i18n::{Language, Translations};
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::{TenantContext, TenantId};
+use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_text_overrides";
 /// A tenant's text is at most this many characters long.
