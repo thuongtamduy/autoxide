@@ -1,7 +1,7 @@
 //! Fake identity-verification and SMS providers for tests.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -119,7 +119,7 @@ impl IdentityVerifier for FakeIdentityVerifier {
         Ok(VerificationSession::Redirect {
             url: format!("https://kyc.example.test/{reference}"),
             provider_reference: reference,
-            expires_at: Timestamp::now() + SignedDuration::from_mins(30),
+            expires_at: Timestamp::now() + Duration::from_mins(30),
         })
     }
 

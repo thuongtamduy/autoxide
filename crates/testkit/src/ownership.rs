@@ -12,12 +12,13 @@ use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr};
 
 use crate::TestDatabaseError;
 
-/// Finds violations of the table ownership rule. `modules` is the names of the registered modules.
+/// Finds violations of the table ownership rule on `database`. `modules` is the names of the registered modules.
 /// Returns a sorted list of sentences describing the violations; empty means valid.
 pub async fn schema_ownership_violations(
-    connection: &DatabaseConnection,
+    database: &autoxide_kernel::database::Database,
     modules: &[&str],
 ) -> Result<Vec<String>, TestDatabaseError> {
+    let connection = database.write();
     let backend = connection.get_database_backend();
     let tables = query_names(connection, tables_sql(backend)?).await?;
     let foreign_keys = query_pairs(connection, foreign_keys_sql(backend)?).await?;

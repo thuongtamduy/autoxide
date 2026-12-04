@@ -16,8 +16,8 @@
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_testkit::TestDatabase;
+use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{ColumnDef, Expr, ExprTrait as _, Index, Order, Query, Table};
-use sea_orm::{ConnectionTrait, DbBackend};
 
 async fn connect(database: &TestDatabase) -> Database {
     let source = ConfigSource::from_pairs([("DATABASE_URL", database.url())]);
@@ -120,7 +120,7 @@ async fn sqlite_build_bat_qpsg() {
     TestDatabase::run(async |database| {
         let db = connect(database).await;
         let used = db.sqlite_compile_option("ENABLE_QPSG").await.unwrap();
-        if database.backend() == DbBackend::Sqlite {
+        if database.backend() == autoxide_kernel::config::DatabaseBackend::Sqlite {
             assert_eq!(
                 used,
                 Some(true),

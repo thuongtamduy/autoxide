@@ -346,8 +346,8 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G11 — Ứng dụng tham chiếu
 
-- [ ] (Chờ chủ dự án tạo repo) Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
-      thành việc của core — **chờ chủ dự án tạo repo**
+- [ ] **(Sau 1.0, chủ dự án 04/12)** Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
+      thành việc của core — cần chủ dự án tạo repo
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
 
@@ -976,7 +976,14 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
-- [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong
+- [x] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI), viết theo code, liên kết từ README (8b370203)
+  - [ ] Còn: đặc tả `docs/steps/54-authorization.md` lệch code — sửa đặc tả theo code (mã lỗi `read_only_access`,
+        `network_not_allowed`, `kernel.approval_self`, `auth.role_not_eligible`; tên bảng `auth_support_policy`,
+        `auth_tenant_guardrails`, `auth_role_activation_*`, cột `effect`; `StartContext::shareable`; biến
+        `AUTOXIDE_AUTH_STEP_UP_MINUTES`; `DataClass` không có `secret`); quyết định step-up có tự đòi cho risk
+        `sensitive_data` không (đặc tả nói có, code chỉ `destructive` / `money` — `auth.api_keys.approve` hiện không bị
+        hỏi; chạm bảo mật, cần kiểm độc lập); doc-comment `set_dual_control_threshold` ghi "Emits nothing else" nhưng
+        phát `kernel.dual_control_threshold_set`; `Principal::grants()` không tự xét `has_record_fence`
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [x] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: chế độ `disabled` / `per_request` (mặc định) / `standing`
@@ -988,8 +995,13 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         `auth.support_access` không chuyển (mọi khách về `per_request`)
   - [ ] Chấp nhận (thấp): kết thúc kích hoạt sớm không rút ngắn chia sẻ đã cắt; automation coi điều kiện IP / giờ là thoả;
         endpoint đọc dùng POST (AuthZEN, simulate) bị chặn khi `read_only`
-- [ ] "Xem như" người dùng chỉ đọc thay cho đăng nhập thay: người mua phải cấp phép, không xem người
-      quyền cao hơn, mọi lệnh ghi bị chặn kể cả qua MCP, không trả secret, audit hai id
+- [x] "Xem như" người dùng chỉ đọc thay cho đăng nhập thay: `POST /auth/view-as` (step-up, người xem phải bao trùm, không
+      xem admin gốc), người mua cấp mã 6 số `/me/view-as-consent`, token riêng ≤ 30 phút gắn phiên người xem, kiểm lại
+      mỗi request, `Principal::viewed_by` chỉ đọc (mọi lệnh ghi REST / MCP 403), event / nhật ký ghi người xem; kiểm độc
+      lập (c8859944)
+  - [ ] Còn: header `Autoxide-View-As` trên mọi response (lớp HTTP kernel); cột `view_as_session_id` / `view_as_target_id`
+        ở `kernel_request_log`; báo người bị xem (notifications); chặn ghi phụ trong request đọc; test quét mọi lệnh ghi
+        REST / MCP khi chỉ đọc; lần cấp hỗ trợ phạm vi `read` chưa mở được phiên xem như
 
 ## 52. Trải nghiệm quản trị nâng cao — làm trước 1.0
 

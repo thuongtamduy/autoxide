@@ -77,8 +77,7 @@ help: … perhaps you want to import it: use crate::api::Notes;
 ```
 
 Trait methods need the trait imported. For another module's service that is `use autoxide_<name>::api::<Trait>;`.
-Same for `ScopeExt` (`.scoped(&tenant)`) and the `sea_orm` traits (`EntityTrait`, `QueryFilter`) in the current
-SeaORM-based API.
+Same for `Queries` (`handle.find::<R>()`) of `autoxide_kernel::db`.
 
 ## 8. `the trait bound … Record is not satisfied` (E0277)
 

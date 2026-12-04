@@ -91,6 +91,9 @@ mod token;
 mod tools;
 mod user;
 mod verify;
+mod view_as;
+#[cfg(test)]
+mod view_as_tests;
 #[cfg(test)]
 mod web_tests;
 
@@ -342,7 +345,15 @@ impl Module for AuthModule {
                 oauth::Metadata(oauth.clone()),
             ))?;
         }
+        // Xem như người dùng, chỉ đọc (bước 54 P13).
+        let view_as = Arc::new(view_as::ViewAsService {
+            roles: roles.clone(),
+            sessions: sessions.clone(),
+            support: support.clone(),
+            outbox: outbox.clone(),
+        });
         let authenticator = RequestAuthenticator {
+            view_as: view_as.clone(),
             oauth: oauth.clone(),
             guardrails: guardrails.clone(),
             support: support.clone(),
@@ -459,6 +470,7 @@ impl Module for AuthModule {
             scim::UnmappedGroups,
         ))?;
         let state = http::HttpState {
+            view_as,
             oauth,
             scim,
             phone,
@@ -661,6 +673,8 @@ fn records() -> Vec<autoxide_kernel::db::RecordInfo> {
         autoxide_kernel::db::RecordInfo::of::<oidc::identity::IdentityRow>(),
         autoxide_kernel::db::RecordInfo::of::<oidc::provider::ProviderRow>(),
         autoxide_kernel::db::RecordInfo::of::<support::SupportGrantRow>(),
+        autoxide_kernel::db::RecordInfo::of::<view_as::ViewAsSessionRow>(),
+        autoxide_kernel::db::RecordInfo::of::<view_as::ViewAsConsentRow>(),
         autoxide_kernel::db::RecordInfo::of::<support::requests::SupportRequestRow>(),
         autoxide_kernel::db::RecordInfo::of::<support::policy::SupportPolicyRow>(),
         autoxide_kernel::db::RecordInfo::of::<role::service::activation::ActivationRuleRow>(),

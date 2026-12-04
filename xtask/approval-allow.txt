@@ -103,3 +103,4 @@ api-approval DELETE /api/v1/webhooks/{id} # chờ 3B/3C chuyển module webhooks
 api-approval POST /api/v1/mail/bounces/{id}/release # chờ 3B/3C chuyển module mail
 mcp-approval TOOL files.delete_file # chờ 3B/3C chuyển module files
 api-approval POST /api/v1/auth/support-requests/{id}/cancel # người xin tự huỷ yêu cầu của chính mình, chỉ thu hẹp quyền
+api-approval DELETE /api/v1/auth/me/view-as-consent # người mua tự rút phép cho chính tài khoản mình, chỉ thu hẹp

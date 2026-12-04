@@ -116,6 +116,11 @@ impl SupportService {
         self.databases.default_tenant()
     }
 
+    /// Khách nền tảng (khách của nhân sự nền tảng).
+    pub(crate) fn platform_tenant(&self) -> TenantContext {
+        self.platform()
+    }
+
     /// Ghi event vào outbox của khách được vào (audit của khách thấy). Database của khách có thể
     /// khác database nền tảng: transaction riêng, sau khi việc chính đã commit.
     async fn record_at_target<E: Event + Sync>(
@@ -435,6 +440,19 @@ impl SupportService {
         let event = events::SupportAccessGranted { before: None, after: Some(describe(&after)) };
         self.record_at_target(&target, Actor::from(principal), id, &event).await?;
         Ok(after)
+    }
+
+    /// Lần cấp `grant` có căn cứ `support` (không `legal_request`): chỉ nó mở được phiên "xem như" (bước 54 P13).
+    pub(crate) async fn is_support_basis(&self, grant: Uuid) -> Result<bool, Error> {
+        let row = self
+            .platform()
+            .db()
+            .read_latest()
+            .find::<SupportGrantRow>()
+            .filter(SupportGrantRow::ID.eq(grant))
+            .one()
+            .await?;
+        Ok(row.is_some_and(|row| row.basis == SUPPORT))
     }
 
     /// Lần cấp còn hiệu lực cho nhân sự `user_id` (mọi khách, hay chỉ `target`).

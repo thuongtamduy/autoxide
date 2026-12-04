@@ -33,15 +33,17 @@ async fn moi_database_tach_biet_voi_database_khac() {
             assert_ne!(first.url(), second.url());
             assert_eq!(first.backend(), second.backend());
 
-            let first_connection = first.connect().await.unwrap();
-            let second_connection = second.connect().await.unwrap();
-            assert_eq!(first_connection.get_database_backend(), first.backend());
+            let first_connection_pool = first.connect().await.unwrap();
+            let first_connection = first_connection_pool.write();
+            let second_connection_pool = second.connect().await.unwrap();
+            let second_connection = second_connection_pool.write();
+            assert_eq!(first_connection_pool.backend(), first.backend());
 
-            create_marker_table(&first_connection).await;
+            create_marker_table(first_connection).await;
 
-            assert_eq!(marker_rows(&first_connection).await.unwrap(), 1);
+            assert_eq!(marker_rows(first_connection).await.unwrap(), 1);
             // Bảng tạo ở database thứ nhất không tồn tại ở database thứ hai.
-            assert!(marker_rows(&second_connection).await.is_err());
+            assert!(marker_rows(second_connection).await.is_err());
         })
         .await
         .unwrap();
@@ -53,9 +55,10 @@ async fn moi_database_tach_biet_voi_database_khac() {
 #[tokio::test]
 async fn run_tra_ve_ket_qua_cua_bai_test() {
     let answer = TestDatabase::run(async |database| {
-        let connection = database.connect().await.unwrap();
-        create_marker_table(&connection).await;
-        marker_rows(&connection).await.unwrap() + 41
+        let connection_pool = database.connect().await.unwrap();
+        let connection = connection_pool.write();
+        create_marker_table(connection).await;
+        marker_rows(connection).await.unwrap() + 41
     })
     .await
     .unwrap();
@@ -65,9 +68,10 @@ async fn run_tra_ve_ket_qua_cua_bai_test() {
 #[tokio::test]
 async fn database_bi_xoa_sau_khi_chay_xong() {
     let url = TestDatabase::run(async |database| {
-        let connection = database.connect().await.unwrap();
-        create_marker_table(&connection).await;
-        connection.close().await.unwrap();
+        let connection_pool = database.connect().await.unwrap();
+        let connection = connection_pool.write();
+        create_marker_table(connection).await;
+        connection_pool.close().await.unwrap();
         database.url().to_owned()
     })
     .await
@@ -83,7 +87,7 @@ async fn database_bi_xoa_ca_khi_ket_noi_con_mo() {
     // Ở đây kết nối còn sống cả SAU khi `run` trả về.
     let (url, connection) = TestDatabase::run(async |database| {
         let connection = database.connect().await.unwrap();
-        create_marker_table(&connection).await;
+        create_marker_table(connection.write()).await;
         (database.url().to_owned(), connection)
     })
     .await
@@ -101,9 +105,10 @@ async fn nhieu_database_dong_thoi() {
     for _ in 0..8 {
         tasks.spawn(async {
             TestDatabase::run(async |database| {
-                let connection = database.connect().await.unwrap();
-                create_marker_table(&connection).await;
-                assert_eq!(marker_rows(&connection).await.unwrap(), 1);
+                let connection_pool = database.connect().await.unwrap();
+                let connection = connection_pool.write();
+                create_marker_table(connection).await;
+                assert_eq!(marker_rows(connection).await.unwrap(), 1);
                 database.url().to_owned()
             })
             .await

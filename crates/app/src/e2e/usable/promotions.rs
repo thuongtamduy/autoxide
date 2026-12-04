@@ -3,6 +3,7 @@
 //! lại, kết thúc; flash sale của chuỗi với cửa hàng đăng ký bị từ chối; quy tắc thông báo theo ngày.
 
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::time::Duration;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 
@@ -76,7 +77,7 @@ async fn flash_sale_cua_chuoi_tu_choi_cua_hang_dang_ky() {
         let store = json!({"parent_id": root, "unit_type": "store", "name": "Cửa hàng A"});
         let store = json!(id(&expect(&app, "POST", "/api/v1/organizations/units", ADMIN, Some(store), 201).await));
         let variant = product(&app, &store, "CUP-1").await;
-        let later = (autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_hours(2)).to_rfc3339();
+        let later = (autoxide_kernel::time::Timestamp::now() + Duration::from_hours(2)).to_rfc3339();
         let sale = promotion(&root, json!({"kind": "flash_sale", "value_bp": null, "starts_at": later}));
         let sale = id(&expect(&app, "POST", "/api/v1/promotions/promotions", ADMIN, Some(sale), 201).await);
         let path = format!("/api/v1/promotions/promotions/{sale}/participations");

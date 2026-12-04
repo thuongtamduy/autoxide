@@ -2,7 +2,6 @@
 //! without needing a disk or S3 (real storage is exercised in the end-to-end tests of `crates/app`).
 
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -105,7 +104,7 @@ impl Storage for MemoryStorage {
             ("content-length".to_owned(), constraints.size.to_string()),
             ("content-type".to_owned(), constraints.content_type.clone()),
         ];
-        let ttl = SignedDuration::try_from(ttl).map_err(Error::internal)?;
+        let ttl = autoxide_kernel::time::Duration::from_std(ttl);
         let expires_at = Timestamp::now() + ttl;
         Ok(Some(PresignedUpload::new("PUT", format!("memory://{key}"), headers, expires_at)))
     }

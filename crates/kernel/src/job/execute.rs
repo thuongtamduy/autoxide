@@ -85,7 +85,7 @@ pub(super) async fn cleanup_table(
         .and_where(Expr::col(Alias::new("id")).in_subquery(batch))
         .returning(Query::returning().columns(super::claim::returned_columns(&table)))
         .to_owned();
-    let moved = super::claim::run(database.write(), exhausted).await?;
+    let moved = super::claim::run(database, exhausted).await?;
     if !moved.is_empty() {
         tracing::error!(
             module,
