@@ -171,9 +171,8 @@ async fn migrate_luc_khoi_dong_nang_ca_placement() {
     }
 
     use autoxide_host::tenancy::{NewPlacement, SchemaState};
-    use autoxide_kernel::migration::prelude::{SchemaManager, Table};
-    use autoxide_kernel::migration::schema;
     use autoxide_kernel::tenancy::{PlacementKind, TenancyConfig, TenancyMode};
+    use sea_orm::ConnectionTrait as _;
 
     TestDatabase::run(async |test| {
         start_and_stop(settings(test.url(), &[])).await.unwrap();
@@ -199,8 +198,7 @@ async fn migrate_luc_khoi_dong_nang_ca_placement() {
         )
         .await
         .unwrap();
-        let blocker = Table::create().table("auth_user").col(schema::pk_uuid("id")).to_owned();
-        SchemaManager::new(blocked.write()).create_table(blocker).await.unwrap();
+        blocked.write().execute_unprepared("CREATE TABLE auth_user (id TEXT)").await.unwrap();
 
         start_and_stop(settings).await.unwrap();
         // Placement đi qua một lượt migrate (job nền; worker của chính máy chủ có thể đã chạy nó trước khi dừng),

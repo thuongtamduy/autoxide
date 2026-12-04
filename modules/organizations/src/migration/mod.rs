@@ -7,9 +7,9 @@ mod m0006_profiles;
 mod m0007_groups;
 mod m0008_list_indexes;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_units::Migration),
         // Bảng `organizations_events` (transactional outbox) theo khách từ đầu.

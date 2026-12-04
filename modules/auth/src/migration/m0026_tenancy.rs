@@ -7,11 +7,11 @@
 //! `tenant_id`); ở đây đổi thêm index quét về tên cũ và bỏ index mới thêm, để schema sau `down`
 //! đúng như trước — `down` của m0021 / m0014 xoá index theo tên cũ.
 
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 use autoxide_kernel::tenancy::migration::TenantTable;
 
 pub(crate) struct Migration {
-    adopt: Box<dyn MigrationTrait>,
+    adopt: Box<dyn autoxide_kernel::migration::Migration>,
 }
 
 impl Migration {
@@ -95,29 +95,23 @@ const ADDED: [(&str, &str); 3] = [
     ("auth_passkey_ceremony", "auth_passkey_ceremony_user_idx"),
 ];
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0026_tenancy"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        self.adopt.up(manager).await
+    fn up(&self, plan: &mut Plan) {
+        self.adopt.up(plan);
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        self.adopt.down(manager).await?;
+    fn down(&self, plan: &mut Plan) {
+        self.adopt.down(plan);
         for (table, name) in ADDED {
-            manager.drop_index(Index::drop().name(name).table(table).to_owned()).await?;
+            plan.drop_index(name, table);
         }
         for (table, new, old, column) in RENAMED {
-            manager.drop_index(Index::drop().name(new).table(table).to_owned()).await?;
-            manager
-                .create_index(Index::create().name(old).table(table).col(column).to_owned())
-                .await?;
+            plan.drop_index(new, table);
+            plan.create_index(Index::new(old).on(table, [column]));
         }
-        Ok(())
     }
 }

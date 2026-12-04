@@ -31,12 +31,13 @@ use crate::access::{Permission, Principal, Realm};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::resource::ResourceDirectory;
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
 use crate::tenancy::settings::{TenantSetting, TenantSettings};
+use sea_orm::sea_query::*;
 
 const TAGS: &str = "kernel_tags";
 const RECORD_TAGS: &str = "kernel_record_tags";

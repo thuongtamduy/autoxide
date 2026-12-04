@@ -133,7 +133,7 @@ const FIXES: &[(&str, &str)] = &[
     ("metric-labels", "Use labels from a small fixed set (an enum), never ids or raw paths."),
     (
         "migration-legacy",
-        "Write the migration with `autoxide_kernel::migration::{Migration, Plan}` (data steps as `DataStep`), not `MigrationTrait` / `SchemaManager`; an old entry in xtask/migration-legacy-baseline.txt may only go down.",
+        "Write the migration with `autoxide_kernel::migration::{Migration, Plan}` (data steps as `DataStep`), not `MigrationTrait` / `SchemaManager` (removed).",
     ),
     (
         "migration-safety",
@@ -217,7 +217,7 @@ const FIXES: &[(&str, &str)] = &[
     ),
     (
         "wrapped-paths",
-        "Use `autoxide_kernel::db` instead of `sea_orm`; keep `sea_orm` and `migration::prelude` only under src/migration/ (and import `MigrationTrait` from `autoxide_kernel::migration`).",
+        "Use `autoxide_kernel::db` instead of `sea_orm`; write migrations as `autoxide_kernel::migration::{Migration, Plan}` (data steps as `DataStep`, SQL through `MigrationDb::sql`).",
     ),
 ];
 

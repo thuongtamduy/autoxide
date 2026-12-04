@@ -1,35 +1,25 @@
 //! Cột `auth_user.email_verified_at`: lúc chủ tài khoản xác nhận email là của mình.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0012_add_email_verified"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Cột cho phép NULL: SQLite và Postgres đều thêm được bằng `ALTER TABLE … ADD`.
         // Tài khoản có sẵn coi như chưa xác minh.
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_user")
-                    .add_column(schema::timestamp_with_time_zone_null("email_verified_at"))
-                    .to_owned(),
-            )
-            .await
+        plan.alter_table(
+            Alter::table("auth_user")
+                .add_column(schema::timestamp_with_time_zone_null("email_verified_at")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("auth_user").drop_column("email_verified_at").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("auth_user").drop_column("email_verified_at"));
     }
 }

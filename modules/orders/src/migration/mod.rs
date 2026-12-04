@@ -18,7 +18,7 @@ mod m0019_line_tax_not_declared;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Index, Plan};
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         // Bảng `orders_events` (transactional outbox) và `orders_jobs`, định nghĩa ở kernel.
         autoxide_kernel::event::outbox_migration("m0001_create_events", "orders"),

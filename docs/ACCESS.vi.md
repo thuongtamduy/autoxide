@@ -106,6 +106,15 @@ Permission có rủi ro `destructive` hoặc `money`, hay do khách đánh dấu
 `WWW-Authenticate: Bearer error="insufficient_user_authentication", …, max_age=<giây>` (RFC 9470); gọi lại bằng access
 token mà `reauth` trả.
 
+Rủi ro `sensitive_data` **không** tự đòi: phần lớn permission đó là để *xem* dữ liệu cá nhân — người làm cả ngày, và
+client OAuth (không bao giờ có lần xác thực gần) vẫn phải đọc được. Việc trao quyền vào cho người khác thì service đòi
+rõ, REST và MCP như nhau: duyệt API key (`auth.api_keys.approve`), quyết yêu cầu duyệt do module tạo (vào hỗ trợ, kích
+hoạt role, lệnh hai người), đổi chế độ hỗ trợ, mở phiên "xem như", đổi cài đặt nhạy cảm của khách (`auth.step_up`,
+`auth.step_up_permissions`, `auth.api_keys.require_approval`, kết nối nhà cung cấp). Luật tự động không bao giờ làm các
+việc đòi rõ này (403 `step_up_not_automatable`). Duyệt lệnh của agent có permission `destructive`, `money` hay khách
+đánh dấu cũng đòi step-up. Muốn bảo vệ cả xuất dữ liệu hay việc đọc thì thêm permission đó vào
+`auth.step_up_permissions`.
+
 Cài đặt theo khách (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` ở nút gốc): `auth.step_up` =
 `true` (mặc định) / `multi_factor` (đòi `acr = mfa`, TOTP hay passkey) / `false`; `auth.step_up_permissions` = thêm
 tên permission cần bảo vệ. **API key không bị hỏi step-up** — việc nhạy cảm của agent đi đường duyệt ở trên; đừng
@@ -232,7 +241,8 @@ pub(crate) const NOTES_WRITE: Permission =
 4. **Tool MCP**: `.requires(NOTES_READ)`, thêm `.read_only()` cho tool đọc. Tool gọi cùng service.
 
 **Rủi ro**: `Permission::with_risk(Risk::…)` (`read`, `write`, `destructive`, `sensitive_data`, `money`); mặc định suy từ
-tên (`….read` → `read`, còn lại `write`). `destructive` và `money` kích hoạt step-up.
+tên (`….read` → `read`, còn lại `write`). `destructive` và `money` kích hoạt step-up; việc `sensitive_data` trao quyền
+vào thì gọi `principal.require_fresh(&PERMISSION)?` trong service.
 
 **Phân loại trường**: `#[schema(extensions(("x-data-class" = json!("personal"))))]` trên trường; che ở service khi người
 gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`, `mask_phone`, `mask_text`;
@@ -254,6 +264,7 @@ gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`
 | `permission_denied` | 403 | thiếu permission; `reason` như ở "Một request được quyết định thế nào" |
 | `org_out_of_scope` | 403 | đúng permission, nút ngoài phạm vi |
 | `step_up_required` | 401 | permission nhạy cảm, chưa xác thực gần đây |
+| `step_up_not_automatable` | 403 | luật tự động làm việc cần một người vừa xác nhận lại |
 | `network_not_allowed` | 403 | API key dùng từ địa chỉ ngoài `allowed_ips` |
 | `read_only_access` | 403 | lần cấp hỗ trợ `read` hay xem như đòi thay đổi |
 | `approval_required` | 403 | agent gọi tool MCP cần người duyệt |
@@ -278,5 +289,5 @@ gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`
 - Permission `read_financial` (chưa module nào khai).
 
 Giới hạn đáng biết: kiểm điều kiện IP / giờ của membership không áp cho job; gỡ membership không kết thúc lần kích hoạt
-role đang chạy; xoá nút không dọn chia sẻ cho nút đó; step-up không tự đòi cho rủi ro `sensitive_data` (một vài
-permission tự đòi riêng).
+role đang chạy; xoá nút không dọn chia sẻ cho nút đó; step-up không tự đòi cho rủi ro `sensitive_data` (việc trao
+quyền vào tự đòi riêng; xem Step-up).

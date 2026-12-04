@@ -30,7 +30,7 @@ use crate::access::Principal;
 use crate::db::{AcceptedBy, Queries, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::i18n::{Language, Translations};
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::ops::module_catalog::ModuleCatalog;
 use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest};

@@ -83,7 +83,7 @@ impl Module for Notes {
         let second_migration = self.second_migration;
         Manifest::new("notes", "")
             .migrations(move || {
-                let mut migrations: Vec<Box<dyn MigrationTrait>> = vec![Box::new(CreateItems)];
+                let mut migrations: Vec<Box<dyn Migration>> = vec![Box::new(CreateItems)];
                 if second_migration {
                     migrations.push(Box::new(AddIndex));
                 }

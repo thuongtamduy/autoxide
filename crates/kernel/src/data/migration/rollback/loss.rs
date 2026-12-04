@@ -18,8 +18,7 @@ use std::time::Duration;
 
 use sea_orm::{ConnectionTrait, DbBackend, DbErr, Statement, TransactionTrait};
 
-use super::super::manager::{self, SchemaManager};
-use super::super::{Entry, ModuleMigrations};
+use super::super::{Entry, ModuleMigrations, Plan, history};
 use super::{LostData, RollbackStep};
 use crate::database::Database;
 
@@ -273,8 +272,10 @@ async fn run_downs(
         };
         let nested = connection.begin().await?;
         let outcome = async {
-            migration.down(&SchemaManager::new(&nested)).await?;
-            manager::forget(&nested, &set.history_table(), migration.name()).await
+            let mut plan = Plan::new(crate::db::backend_of(nested.get_database_backend()));
+            migration.down(&mut plan);
+            plan.run(&nested).await?;
+            history::forget(&nested, &set.history_table(), migration.name()).await
         }
         .await;
         match outcome {

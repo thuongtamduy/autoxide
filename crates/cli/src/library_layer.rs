@@ -98,8 +98,9 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
 ///
 /// - `record-registered`: mọi `#[derive(Record)]` trong mã không phải test của module có mặt trong
 ///   `Manifest::records()` (`RecordInfo::of::<Tên>()`), để bước đối chiếu lúc khởi động thấy nó.
-/// - `wrapped-paths`: module đã bỏ hết thư viện bọc (không còn dòng `wrapped-libraries`) chỉ được gọi `sea_orm` và
-///   `migration::prelude` trong `src/migration/` — SeaORM không thành lối đi vòng quanh handle của `db`.
+/// - `wrapped-paths`: module đã bỏ hết thư viện bọc (không còn dòng `wrapped-libraries`) không gọi `sea_orm` / `sea_query`
+///   hay hàm thô của chúng ở đâu cả, kể cả migration (viết bằng `Plan` / `DataStep`) — SeaORM không thành lối đi vòng
+///   quanh handle của `db`.
 /// - `testing-feature`: chỉ `crates/testkit` bật feature `testing` của kernel.
 pub fn check_strict(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let libraries = libraries(&workspace.root)?;
@@ -134,29 +135,14 @@ pub fn check_strict(workspace: &Workspace) -> Result<Vec<Violation>, String> {
         let files = module_files(workspace, package)?;
         if converted {
             for (file, text) in &files {
-                if file.starts_with("src/migration/") || file == "src/migration.rs" {
-                    continue;
-                }
-                let syntax = syn::parse_file(text)
-                    .map_err(|error| format!("{}/{file}: {error}", package.dir))?;
-                for path in migration_uses(&syntax.items) {
-                    violations.push(Violation {
-                        rule: "wrapped-paths",
-                        location: format!("{}/{file}", package.dir),
-                        message: format!(
-                            "`use {path}` reaches the database library through the migration prelude (or an alias of \
-                             the migration module): import `MigrationTrait` from `autoxide_kernel::migration` and \
-                             query through `autoxide_kernel::db`; only src/migration/ uses the prelude"
-                        ),
-                    });
-                }
                 for (index, word) in banned_words(text) {
                     violations.push(Violation {
                         rule: "wrapped-paths",
                         location: format!("{}/{file}:{}", package.dir, index + 1),
                         message: format!(
                             "`{word}` reaches the database library past the `db` layer (no tenant filter): query \
-                             through `autoxide_kernel::db`; migrations under src/migration/ may use it"
+                             through `autoxide_kernel::db`; a migration records its steps in a `Plan` (data steps \
+                             as `DataStep`)"
                         ),
                     });
                 }
@@ -188,9 +174,7 @@ pub fn check_strict(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     Ok(violations)
 }
 
-/// Từ cấm trong mã của module đã chuyển (ngoài migration): đường tới thư viện database và các hàm thô của nó. Đường
-/// qua `migration::prelude` (cả nhóm `migration::{prelude::…}` và bí danh `migration as m`) bắt bằng cây `use`
-/// ([`migration_uses`]).
+/// Từ cấm trong mã của module đã chuyển: đường tới thư viện database và các hàm thô của nó.
 const BANNED_WORDS: &[&str] = &[
     "sea_orm",
     "sea_query",
@@ -200,36 +184,6 @@ const BANNED_WORDS: &[&str] = &[
     "query_all_raw",
     "query_one_raw",
 ];
-
-/// Câu `use` (kể cả trong `mod` lồng) đi vào `migration::prelude` hay đặt bí danh cho mô-đun `migration`.
-fn migration_uses(items: &[syn::Item]) -> Vec<String> {
-    let mut found = Vec::new();
-    for item in items {
-        match item {
-            syn::Item::Use(item) => {
-                let text: String = quote::ToTokens::to_token_stream(&item.tree)
-                    .to_string()
-                    .chars()
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                let words: Vec<&str> =
-                    text.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
-                let reaches_prelude = words.contains(&"migration") && words.contains(&"prelude");
-                let aliases_migration = text.contains("migrationas");
-                if reaches_prelude || aliases_migration {
-                    found.push(text);
-                }
-            }
-            syn::Item::Mod(module) => {
-                if let Some((_, inner)) = &module.content {
-                    found.extend(migration_uses(inner));
-                }
-            }
-            _ => {}
-        }
-    }
-    found
-}
 
 /// (số dòng, từ) của mọi từ cấm, so theo cả từ (không khớp một phần của tên khác), bỏ dòng chú thích.
 fn banned_words(text: &str) -> Vec<(usize, &'static str)> {
@@ -598,11 +552,6 @@ mod tests {
         let code = "use autoxide_kernel::migration as m;\nuse m::prelude::ConnectionTrait;\n// sea_orm trong chú thích\nlet prelude_x = 1;\n";
         let words: Vec<&str> = banned_words(code).into_iter().map(|(_, word)| word).collect();
         assert_eq!(words, ["ConnectionTrait"]);
-        let file = syn::parse_file(
-            "use autoxide_kernel::migration as m;\nuse autoxide_kernel::migration::{\n    prelude::*,\n};\nuse proptest::prelude::*;\nuse autoxide_kernel::migration::MigrationTrait;\nmod t { use autoxide_kernel::migration::prelude::DbErr; }\n",
-        )
-        .unwrap();
-        assert_eq!(migration_uses(&file.items).len(), 3);
         let manifest = "[dependencies.autoxide-kernel]\nworkspace = true\nfeatures = [\"testing\"]\n\n[dev-dependencies]\nautoxide-kernel = {\n  workspace = true,\n  features = [\"testing\"],\n}\n";
         assert_eq!(kernel_testing_lines(manifest), [3, 6]);
     }

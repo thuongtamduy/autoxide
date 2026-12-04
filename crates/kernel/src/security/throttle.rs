@@ -22,7 +22,6 @@ use crate::time::Timestamp;
 use jiff::SignedDuration;
 use std::time::Duration;
 
-use crate::migration::prelude::MigrationTrait;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use sea_orm::ConnectionTrait;
@@ -344,7 +343,10 @@ fn table_name(module: &str) -> String {
 
 /// Migration that creates the table `<module>_throttle`. A module that uses [`Throttle`] adds it to its list of
 /// migrations.
-pub fn throttle_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn throttle_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(ThrottleMigration { name, module })
 }
 

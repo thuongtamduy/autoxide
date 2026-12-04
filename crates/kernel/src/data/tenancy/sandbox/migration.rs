@@ -1,6 +1,6 @@
 //! Sandbox columns of `kernel_tenants` (control plane; every database has the same schema).
 
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Alter, Index, Plan};
 
 pub(crate) struct AddSandbox;

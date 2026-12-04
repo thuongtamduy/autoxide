@@ -7,7 +7,6 @@
 //! The table is a tenant-level queue of the kernel (like the `<module>_jobs` queues): it exists on every data database,
 //! moves with the tenant, and must be empty for a split / merge.
 
-use crate::migration::prelude::*;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::time::Timestamp;
