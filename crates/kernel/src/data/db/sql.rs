@@ -8,6 +8,8 @@ use super::handle::{Access as _, Handle};
 use super::value::{DbValue, FromRow, Row};
 use crate::error::Error;
 
+mod session;
+
 /// Hand-written SQL built from a handle: `handle.sql("SELECT … WHERE tenant_id = :tenant AND day >= :from")
 /// .bind("from", day).all::<(String, i64)>()`.
 ///
@@ -21,6 +23,15 @@ use crate::error::Error;
 /// :tenant` (or an unqualified `tenant_id = :tenant`). Write the filter in exactly that shape: the guard refuses
 /// equivalent forms it does not read, such as `tenant_id IN (:tenant)`, `tenant_id IS NOT DISTINCT FROM :tenant`,
 /// or a filter only inside a `WITH … INSERT` it cannot match to the table.
+///
+/// One statement per call. As a secondary check that catches a module author's mistake early (not a security
+/// boundary: the SQL text is written by module code, never taken from a caller), a statement that changes the
+/// pooled connection's session or controls the transaction itself is refused: `SET` / `RESET`, `BEGIN` / `COMMIT`
+/// / `ROLLBACK` / `SAVEPOINT`, `DO`, `CALL`, `DECLARE`, `CREATE TEMP`, SQLite `PRAGMA` / `ATTACH`, and functions
+/// such as `set_config(…)`, session-level advisory locks (`pg_advisory_lock`…) or those that run SQL held in a
+/// string (`query_to_xml`, `dblink`…). These are examples of what is refused, not a complete list: a function the
+/// check does not know (an extension's, or one of the module's own) is not caught. Lock by name with
+/// `Tx::lock_key`.
 pub struct Sql<'h, H> {
     handle: &'h H,
     text: String,
@@ -71,6 +82,9 @@ impl<'h, H: Handle> Sql<'h, H> {
     fn render(&self, backend: DbBackend) -> Result<sea_orm::Statement, Error> {
         let (sql, values) =
             render_text(&self.text, self.handle.access().tenant(), &self.binds, backend)?;
+        // Kiểm trên văn bản ĐÃ thay tham số, đúng thứ database nhận: `$:tenant` thành `$$1`, mở chuỗi `$$…$$`
+        // mà văn bản gốc không có.
+        session::refuse_session_changes(&sql, backend)?;
         Ok(crate::database::statement(backend, sql, values))
     }
 }
