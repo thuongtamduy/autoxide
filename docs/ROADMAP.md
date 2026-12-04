@@ -308,7 +308,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
-- [ ] `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
+- [x] (04/12, đo trên f63678f7: endpoint 1367/1367, tool MCP 318/318; job CI `gate / api coverage` bật bằng `API_COVERAGE_GATE`) `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
       đạt thì gate chặn endpoint / tool mới không có test
   - [x] `coverage-api --check` + job `api coverage` (bật bằng biến repo `API_COVERAGE_GATE`); test cho 14 mục thiếu
         (b08b00ce, 3796e30b)
