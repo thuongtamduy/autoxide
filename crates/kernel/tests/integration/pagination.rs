@@ -8,25 +8,21 @@
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::pagination::{Order, Page, PageRequest, fetch_page};
+use autoxide_kernel::db::{
+    Queries as _, Record, all_tenants_for_tests, control_plane_for_tests,
+    register_control_plane_for_tests,
+};
+use autoxide_kernel::pagination::{Order, Page, PageRequest};
 use autoxide_testkit::TestDatabase;
-use sea_orm::sea_query::{ColumnDef, Table};
-use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
-mod item {
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "item")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub kind: String,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
+// Bảng control-plane (`scope = global`): trang theo `Find::page`, cùng con đường mà mọi danh sách của kernel đi.
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_item", scope = global)]
+struct Item {
+    #[record(primary_key)]
+    id: Uuid,
+    kind: String,
 }
 
 async fn connect(database: &TestDatabase) -> Database {
@@ -34,34 +30,40 @@ async fn connect(database: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let db = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    let create = Table::create()
-        .table("item")
-        .col(ColumnDef::new("id").uuid().not_null().primary_key())
-        .col(ColumnDef::new("kind").string().not_null())
-        .to_owned();
-    db.write().execute(&create).await.unwrap();
+    register_control_plane_for_tests(&["kernel_t_item"]);
+    let tx = all_tenants_for_tests(&db).begin_write().await.unwrap();
+    tx.sql("CREATE TABLE kernel_t_item (id uuid PRIMARY KEY, kind varchar(10) NOT NULL)")
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     db
 }
 
 /// Thêm `count` dòng, xen kẽ kind `a` / `b`; trả về ID theo thứ tự tạo.
 async fn insert_items(db: &Database, count: usize) -> Vec<Uuid> {
+    let tx = control_plane_for_tests(db, "kernel").begin_write().await.unwrap();
     let mut ids = Vec::new();
     for index in 0..count {
         let id = Uuid::now_v7();
         let kind = if index % 2 == 0 { "a" } else { "b" };
-        item::ActiveModel { id: Set(id), kind: Set(kind.to_owned()) }
-            .insert(db.write())
-            .await
-            .unwrap();
+        tx.insert(Item { id, kind: kind.to_owned() }).exec().await.unwrap();
         ids.push(id);
     }
+    tx.commit().await.unwrap();
     ids
 }
 
-async fn page(db: &Database, request: &PageRequest) -> Page<item::Model> {
-    fetch_page(item::Entity::find(), item::Column::Id, |row| row.id, request, db.read())
-        .await
-        .unwrap()
+async fn page(db: &Database, request: &PageRequest) -> Page<Item> {
+    let control = control_plane_for_tests(db, "kernel");
+    control.read().find::<Item>().page(Item::ID, request).await.unwrap()
+}
+
+/// Trang của các dòng kind `a`.
+async fn page_of_a(db: &Database, request: &PageRequest) -> Page<Item> {
+    let control = control_plane_for_tests(db, "kernel");
+    let only_a = Item::KIND.eq("a".to_owned());
+    control.read().find::<Item>().filter(only_a).page(Item::ID, request).await.unwrap()
 }
 
 /// Lật hết các trang theo `next_cursor`; trả về (ID theo thứ tự nhận, số trang).
@@ -143,10 +145,7 @@ async fn dieu_kien_loc_duoc_giu_qua_cac_trang() {
         let mut request = PageRequest::first(5, Order::Asc);
         let mut ids = Vec::new();
         loop {
-            let select = item::Entity::find().filter(item::Column::Kind.eq("a"));
-            let page = fetch_page(select, item::Column::Id, |row| row.id, &request, db.read())
-                .await
-                .unwrap();
+            let page = page_of_a(&db, &request).await;
             assert!(page.data.iter().all(|row| row.kind == "a"));
             ids.extend(page.data.iter().map(|row| row.id));
             match page.pagination.next_cursor {
@@ -201,28 +200,23 @@ async fn count_tra_tong_so_khop_bo_loc_o_trang_dau() {
     TestDatabase::run(async |database| {
         let db = connect(database).await;
         insert_items(&db, 7).await;
-        let only_a = || item::Entity::find().filter(item::Column::Kind.eq("a"));
         let request = PageRequest::try_from(
             PageQuery::new(Some("2".to_owned()), None, None).with_count(true),
         )
         .unwrap();
 
-        let first = fetch_page(only_a(), item::Column::Id, |row| row.id, &request, db.read())
-            .await
-            .unwrap();
+        let first = page_of_a(&db, &request).await;
         assert_eq!(first.data.len(), 2);
         assert_eq!(first.pagination.total, Some(4));
         // Trang sau không đếm lại.
         let cursor = first.pagination.next_cursor.unwrap();
         let next = PageQuery::new(Some("2".to_owned()), Some(cursor), None).with_count(true);
         let next = PageRequest::try_from(next).unwrap();
-        let second =
-            fetch_page(only_a(), item::Column::Id, |row| row.id, &next, db.read()).await.unwrap();
+        let second = page_of_a(&db, &next).await;
         assert_eq!(second.pagination.total, None);
         // Không hỏi thì không đếm.
         let plain = PageRequest::first(2, Order::Desc);
-        let page =
-            fetch_page(only_a(), item::Column::Id, |row| row.id, &plain, db.read()).await.unwrap();
+        let page = page_of_a(&db, &plain).await;
         assert_eq!(page.pagination.total, None);
     })
     .await

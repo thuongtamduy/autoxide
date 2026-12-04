@@ -17,24 +17,22 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, PoisonError, RwLock};
 
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::access::share::{TABLE, entity};
+use crate::access::share::{ShareRow, TABLE};
 use crate::access::{Decision, Permission, Principal, ShareKind, ShareSubject, ShareTarget};
+use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
-use crate::pagination::{Page, PageRequest, fetch_page};
-use crate::tenancy::{OrgTree, ScopeExt, TenantContext};
+use crate::pagination::{Page, PageRequest};
+use crate::tenancy::{OrgTree, TenantContext};
 use crate::time::Timestamp;
 
 mod http;
 
 pub(crate) use http::{routes, tools};
-
-use entity::{Column, Entity};
 
 /// Event: a record was shared (or an existing share got a new expiry).
 pub(crate) const SHARE_GRANTED: EventInfo =
@@ -96,8 +94,8 @@ pub(crate) struct Share {
     pub created_at: Timestamp,
 }
 
-impl From<entity::Model> for Share {
-    fn from(row: entity::Model) -> Self {
+impl From<ShareRow> for Share {
+    fn from(row: ShareRow) -> Self {
         Share {
             id: row.id,
             object_kind: row.object_kind,
@@ -457,11 +455,12 @@ impl Shares {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let read = tenant.db().read();
-        let row = Entity::find()
-            .filter(Column::Id.eq(id))
-            .scoped(tenant)
-            .one(&crate::db::Via::of(&read))
+        let row = tenant
+            .db()
+            .read()
+            .find::<ShareRow>()
+            .filter(ShareRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(share_not_found)?;
         let kind = self
@@ -482,12 +481,8 @@ impl Shares {
             Err(error) => return Err(error),
         }
         let transaction = tenant.db().begin_write().await?;
-        let deleted = Entity::delete_many()
-            .filter(Column::Id.eq(id))
-            .scoped(tenant)
-            .exec(&crate::db::Via::of(&transaction))
-            .await?;
-        if deleted.rows_affected == 0 {
+        let deleted = transaction.delete::<ShareRow>().filter(ShareRow::ID.eq(id)).exec().await?;
+        if deleted == 0 {
             return Err(share_not_found());
         }
         self.outbox
@@ -516,17 +511,15 @@ impl Shares {
         let declared =
             self.kinds.get(kind).map(|(kind, _, _)| kind).ok_or_else(|| kind_unknown(kind))?;
         self.require_manage(tenant, principal, &declared, id).await?;
-        let read = tenant.db().read();
-        let select = Entity::find()
-            .filter(Column::ObjectKind.eq(kind))
-            .filter(Column::ObjectId.eq(id))
-            .scoped(tenant);
-        let rows =
-            fetch_page(select, Column::Id, |row| row.id, page, &crate::db::Via::of(&read)).await?;
-        Ok(Page {
-            data: rows.data.into_iter().map(Share::from).collect(),
-            pagination: rows.pagination,
-        })
+        let rows = tenant
+            .db()
+            .read()
+            .find::<ShareRow>()
+            .filter(ShareRow::OBJECT_KIND.eq(kind.to_owned()))
+            .filter(ShareRow::OBJECT_ID.eq(id))
+            .page(ShareRow::ID, page)
+            .await?;
+        Ok(rows.map(Share::from))
     }
 
     /// Checks the records `records` (`(kind, id, relation)`) an API key "for selected records only" will reach:
@@ -596,9 +589,9 @@ impl Shares {
 
     /// Writes the records of API key `key` (from [`prepare_for_key`](Self::prepare_for_key)) in the key's write
     /// transaction, until `expires_at` (the key's expiry).
-    pub async fn grant_to_key<E: crate::db::Executor>(
+    pub async fn grant_to_key(
         &self,
-        transaction: &E,
+        transaction: &crate::db::TenantTx,
         tenant: &TenantContext,
         key: Uuid,
         granted_by: &Principal,
@@ -636,12 +629,13 @@ impl Shares {
         tenant: &TenantContext,
         key: Uuid,
     ) -> Result<Vec<(String, Uuid, String)>, Error> {
-        let read = tenant.db().read();
-        let rows = Entity::find()
-            .filter(Column::SubjectKind.eq("api_key"))
-            .filter(Column::SubjectId.eq(key))
-            .scoped(tenant)
-            .all(&crate::db::Via::of(&read))
+        let rows = tenant
+            .db()
+            .read()
+            .find::<ShareRow>()
+            .filter(ShareRow::SUBJECT_KIND.eq("api_key".to_owned()))
+            .filter(ShareRow::SUBJECT_ID.eq(key))
+            .all()
             .await?;
         let mut records: Vec<_> =
             rows.into_iter().map(|row| (row.object_kind, row.object_id, row.relation)).collect();
@@ -650,55 +644,55 @@ impl Shares {
     }
 
     /// Removes every share of record `id` of kind `kind` (call it in the transaction that deletes the record).
-    pub async fn forget_object<E: crate::db::Executor>(
-        transaction: &E,
-        tenant: &TenantContext,
+    pub async fn forget_object(
+        transaction: &crate::db::TenantTx,
+        _tenant: &TenantContext,
         kind: &ShareKind,
         id: Uuid,
     ) -> Result<(), Error> {
-        Entity::delete_many()
-            .filter(Column::ObjectKind.eq(kind.name()))
-            .filter(Column::ObjectId.eq(id))
-            .scoped(tenant)
-            .exec(&crate::db::Via::of(transaction))
+        transaction
+            .delete::<ShareRow>()
+            .filter(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
+            .filter(ShareRow::OBJECT_ID.eq(id))
+            .exec()
             .await?;
         Ok(())
     }
 
     /// Shortens every share to subject `subject` so it ends at `until` at the latest (an API key replaced by a
     /// rotation: its records end with it).
-    pub async fn expire_subject<E: crate::db::Executor>(
-        transaction: &E,
-        tenant: &TenantContext,
+    pub async fn expire_subject(
+        transaction: &crate::db::TenantTx,
+        _tenant: &TenantContext,
         subject: ShareSubject,
         until: Timestamp,
     ) -> Result<(), Error> {
-        Entity::update_many()
-            .col_expr(Column::ExpiresAt, sea_orm::sea_query::Expr::value(Some(until)))
-            .filter(Column::SubjectKind.eq(subject.kind()))
-            .filter(Column::SubjectId.eq(subject.id()))
+        transaction
+            .update::<ShareRow>()
+            .set(ShareRow::EXPIRES_AT, Some(until))
+            .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
+            .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
             .filter(
-                sea_orm::Condition::any()
-                    .add(Column::ExpiresAt.is_null())
-                    .add(Column::ExpiresAt.gt(until)),
+                crate::db::Cond::any()
+                    .with(ShareRow::EXPIRES_AT.is_null())
+                    .with(ShareRow::EXPIRES_AT.gt(Some(until))),
             )
-            .scoped(tenant)
-            .exec(&crate::db::Via::of(transaction))
+            .exec()
             .await?;
         Ok(())
     }
 
     /// Removes every share to subject `subject` (a deleted user, role, unit or API key).
-    pub async fn forget_subject<E: crate::db::Executor>(
-        transaction: &E,
-        tenant: &TenantContext,
+    pub async fn forget_subject(
+        transaction: &crate::db::TenantTx,
+        _tenant: &TenantContext,
         subject: ShareSubject,
     ) -> Result<(), Error> {
-        Entity::delete_many()
-            .filter(Column::SubjectKind.eq(subject.kind()))
-            .filter(Column::SubjectId.eq(subject.id()))
-            .scoped(tenant)
-            .exec(&crate::db::Via::of(transaction))
+        transaction
+            .delete::<ShareRow>()
+            .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
+            .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
+            .exec()
             .await?;
         Ok(())
     }
@@ -718,8 +712,8 @@ fn changed(share: &Share) -> ShareChanged {
 // Một dòng cho (bản ghi, chủ thể, quan hệ): chia lại thì chỉ đổi hạn và người chia. Đọc rồi ghi trong CÙNG transaction
 // ghi (SQLite: một bên ghi; Postgres: hai lệnh cùng lúc thì bên sau gặp khoá duy nhất và nhận 409, gửi lại là xong).
 #[allow(clippy::too_many_arguments)]
-async fn upsert<E: crate::db::Executor>(
-    transaction: &E,
+async fn upsert(
+    transaction: &crate::db::TenantTx,
     tenant: &TenantContext,
     kind: &ShareKind,
     object: Uuid,
@@ -728,31 +722,30 @@ async fn upsert<E: crate::db::Executor>(
     expires_at: Option<Timestamp>,
     granted_by: Uuid,
 ) -> Result<(Share, bool), Error> {
-    let connection = &crate::db::Via::of(transaction);
-    let existing = Entity::find()
-        .filter(Column::ObjectKind.eq(kind.name()))
-        .filter(Column::ObjectId.eq(object))
-        .filter(Column::SubjectKind.eq(subject.kind()))
-        .filter(Column::SubjectId.eq(subject.id()))
-        .filter(Column::Relation.eq(relation))
-        .scoped(tenant)
-        .one(connection)
+    let existing = transaction
+        .find::<ShareRow>()
+        .filter(ShareRow::OBJECT_KIND.eq(kind.name().to_owned()))
+        .filter(ShareRow::OBJECT_ID.eq(object))
+        .filter(ShareRow::SUBJECT_KIND.eq(subject.kind().to_owned()))
+        .filter(ShareRow::SUBJECT_ID.eq(subject.id()))
+        .filter(ShareRow::RELATION.eq(relation.to_owned()))
+        .one()
         .await?;
     if let Some(mut row) = existing {
-        Entity::update_many()
-            .col_expr(Column::ExpiresAt, sea_orm::sea_query::Expr::value(expires_at))
-            .col_expr(Column::GrantedBy, sea_orm::sea_query::Expr::value(granted_by))
-            .filter(Column::Id.eq(row.id))
-            .scoped(tenant)
-            .exec(connection)
+        transaction
+            .update::<ShareRow>()
+            .set(ShareRow::EXPIRES_AT, expires_at)
+            .set(ShareRow::GRANTED_BY, granted_by)
+            .filter(ShareRow::ID.eq(row.id))
+            .exec()
             .await?;
         row.expires_at = expires_at;
         row.granted_by = granted_by;
         return Ok((Share::from(row), false));
     }
-    let row = entity::Model {
+    let row = ShareRow {
         id: Uuid::now_v7(),
-        tenant_id: tenant.id().as_uuid(),
+        tenant_id: crate::db::TenantKey::new(tenant.id()),
         object_kind: kind.name().to_owned(),
         object_id: object,
         subject_kind: subject.kind().to_owned(),
@@ -762,29 +755,16 @@ async fn upsert<E: crate::db::Executor>(
         granted_by,
         created_at: Timestamp::now(),
     };
-    let active = entity::ActiveModel {
-        id: Set(row.id),
-        tenant_id: Set(row.tenant_id),
-        object_kind: Set(row.object_kind.clone()),
-        object_id: Set(row.object_id),
-        subject_kind: Set(row.subject_kind.clone()),
-        subject_id: Set(row.subject_id),
-        relation: Set(row.relation.clone()),
-        expires_at: Set(row.expires_at),
-        granted_by: Set(row.granted_by),
-        created_at: Set(row.created_at),
-    };
-    // Xét thẳng lỗi SQL: `Error::from` biến mọi lỗi database thành lỗi nội bộ (500), nên trên Postgres hai lượt chia
-    // cùng lúc (lượt sau chạm unique index) từng trả 500 thay vì `kernel.share_busy`. SQLite ghi tuần tự nên không gặp.
-    let inserted = Entity::insert(active).exec_without_returning(connection).await;
-    match inserted {
+    // Hai lượt chia cùng lúc (Postgres; SQLite ghi tuần tự): lượt sau chạm unique index — trả `kernel.share_busy`
+    // (409, gửi lại là xong) thay vì lỗi nội bộ.
+    match transaction.insert(row.clone()).exec().await {
         Ok(_) => Ok((Share::from(row), true)),
-        Err(error) if matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_))) => Err(Error::conflict(
+        Err(error) if crate::db::is_unique_violation(&error) => Err(Error::conflict(
             "kernel.share_busy",
             "This record was being shared with the same subject at the same moment. Send the request again.",
         )
         .with_source(error)),
-        Err(error) => Err(Error::from(error)),
+        Err(error) => Err(error),
     }
 }
 
