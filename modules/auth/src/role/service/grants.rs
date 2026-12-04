@@ -88,6 +88,125 @@ pub(crate) async fn grant_problems<H: Handle<Access = InTenant> + autoxide_kerne
     Ok(problems)
 }
 
+/// Tên việc trong lỗi xác nhận lại (step-up) khi trao role rủi ro cao.
+pub(crate) const GRANT_ACTION: &str = "auth.roles.grant";
+
+impl RoleService {
+    /// Chỗ kiểm chung "trao quyền rủi ro cao đòi người trao vừa xác nhận lại danh tính" (bước 54 P5) cho các đường
+    /// một NGƯỜI trao role dưới permission không rủi ro cao (`auth.roles.manage`, `auth.invitations.manage`):
+    /// `PUT /users/{id}/roles`, membership (kể cả role đủ điều kiện, đổi điều kiện), lời mời, luật kích hoạt, sửa / xoá
+    /// role. Đường dưới permission `destructive` (luật nhóm SCIM, duyệt thành viên SCIM, role mặc định OIDC, uỷ quyền
+    /// xuống khách con — `auth.scim.manage`, `auth.oidc.manage`, `auth.delegations.manage`) đã bị đòi step-up ngay ở
+    /// `require` của handler / tool, không kiểm lại ở đây.
+    ///
+    /// `give`: role được trao (hay nới: bỏ điều kiện, bỏ "đủ điều kiện", bỏ đòi MFA); rủi ro cao khi là `admin`
+    /// (`all_permissions`) hay có permission nhạy cảm ([`sensitive`]: `destructive` / `money` / `sensitive_data` /
+    /// khách đánh dấu / duyệt lệnh hai người). `lift`: role bị gỡ (khỏi người, hay xoá hẳn) — gỡ là bỏ permission CẤM của nó, nên rủi ro cao khi nó
+    /// cấm một permission nhạy cảm.
+    ///
+    /// Vì sao cần: phiên cũ (bị lấy cắp) của quản trị viên không được tạo tài khoản đồng phạm có quyền cao rồi dùng
+    /// phiên MỚI của tài khoản đó. Người gọi không gắn `StepUp` (API key, job, token SCIM, đăng nhập OIDC chạy theo luật
+    /// đã lưu) không bị hỏi — luật đó đã được một người vừa xác nhận lại lưu; luật tự động thì bị chặn
+    /// (`step_up_not_automatable`) khi role rủi ro cao. Kiểm `require_fresh_named` TRƯỚC: phiên mới đi tiếp không tốn
+    /// câu truy vấn nào.
+    pub(crate) async fn require_fresh_grant<H>(
+        &self,
+        connection: &H,
+        actor: &Principal,
+        give: impl IntoIterator<Item = Uuid>,
+        lift: impl IntoIterator<Item = Uuid>,
+    ) -> Result<(), Error>
+    where
+        H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+    {
+        require_fresh_grant_in(&self.catalog, connection, actor, give, lift).await
+    }
+
+    /// Như [`require_fresh_grant`](Self::require_fresh_grant) cho việc SỬA luật một role (`replace_role`): sửa có hiệu
+    /// lực ngay với mọi người đang giữ role và mọi luật nhóm SCIM / role mặc định OIDC trỏ tới nó, nên THÊM hay NỚI
+    /// rộng một permission nhạy cảm, hay BỎ CẤM nó, là trao nó — dù role đang chưa ai giữ.
+    pub(crate) fn require_fresh_rules(
+        &self,
+        actor: &Principal,
+        before: &RoleRules,
+        after: &RoleRules,
+    ) -> Result<(), Error> {
+        let Err(refused) = actor.require_fresh_named(GRANT_ACTION) else { return Ok(()) };
+        let widened = after.grants.iter().any(|(name, scope)| {
+            let had = before.grants.iter().find(|(old, _)| old == name).map(|(_, old)| *old);
+            had.is_none_or(|old| scope_rank(*scope) > scope_rank(old))
+                && self.sensitive(actor, name)
+        });
+        let lifted = before
+            .denies
+            .iter()
+            .any(|name| !after.denies.contains(name) && self.sensitive(actor, name));
+        if widened || lifted { Err(refused) } else { Ok(()) }
+    }
+
+    fn sensitive(&self, actor: &Principal, name: &str) -> bool {
+        sensitive(&self.catalog, actor, name)
+    }
+}
+
+/// Thân của [`RoleService::require_fresh_grant`].
+async fn require_fresh_grant_in<H>(
+    catalog: &PermissionCatalog,
+    connection: &H,
+    actor: &Principal,
+    give: impl IntoIterator<Item = Uuid>,
+    lift: impl IntoIterator<Item = Uuid>,
+) -> Result<(), Error>
+where
+    H: Handle<Access = InTenant> + autoxide_kernel::db::Executor,
+{
+    let Err(refused) = actor.require_fresh_named(GRANT_ACTION) else { return Ok(()) };
+    let give: BTreeSet<Uuid> = give.into_iter().collect();
+    let lift: BTreeSet<Uuid> = lift.into_iter().collect();
+    let ids: BTreeSet<Uuid> = give.union(&lift).copied().collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let rows =
+        connection.find::<RoleRow>().filter(RoleRow::ID.is_in(ids.iter().copied())).all().await?;
+    let mut rules = permissions_of(connection, ids.iter().copied()).await?;
+    for row in rows {
+        let rule = rules.remove(&row.id).unwrap_or_default();
+        let gives = give.contains(&row.id)
+            && (row.all_permissions
+                || rule.grants.iter().any(|(name, _)| sensitive(catalog, actor, name)));
+        let lifts = lift.contains(&row.id)
+            && rule.denies.iter().any(|name| sensitive(catalog, actor, name));
+        if gives || lifts {
+            tracing::info!(role_id = %row.id, "high-risk role change needs a recent sign-in");
+            return Err(refused);
+        }
+    }
+    Ok(())
+}
+
+/// Trao permission `name` là trao quyền rủi ro cao: nó nhạy cảm với `actor` (`destructive` / `money` / khách đánh dấu),
+/// hay là `sensitive_data` (xem dữ liệu cá nhân, và các việc "trao quyền vào" nằm dưới loại này: đổi cấu hình khách,
+/// duyệt API key, vào hỗ trợ, xem như người dùng), hay là permission DUYỆT của một lệnh hai người (người giữ nó làm
+/// "người thứ hai" cho lệnh phiên cũ tạo). Vì sao rộng hơn `is_sensitive`: tài khoản đồng phạm luôn qua được step-up
+/// bằng phiên mới của nó, nên việc phải chặn là lúc trao. Tên không có trong danh mục (module đã gỡ) không mở được gì.
+fn sensitive(catalog: &PermissionCatalog, actor: &Principal, name: &str) -> bool {
+    let declared = catalog
+        .iter()
+        .any(|permission| permission.name() == name && actor.is_sensitive_to_give(permission));
+    declared || catalog.dual_controls().iter().any(|control| control.approver() == name)
+}
+
+/// Thứ tự rộng dần của độ sâu grant: `own < unit < subtree < tenant`.
+fn scope_rank(scope: Scope) -> u8 {
+    match scope {
+        Scope::Own => 0,
+        Scope::Unit => 1,
+        Scope::Subtree => 2,
+        Scope::Tenant => 3,
+    }
+}
+
 /// Mã của ô lỗi "role vượt quyền người gán" trong [`grant_problems`].
 pub(crate) const MORE_THAN_YOU_HAVE: &str = "more_than_you_have";
 
@@ -231,12 +350,7 @@ pub(crate) fn rules_beyond(
     before: &RoleRules,
     after: &RoleRules,
 ) -> Option<String> {
-    let rank = |scope: Scope| match scope {
-        Scope::Own => 0,
-        Scope::Unit => 1,
-        Scope::Subtree => 2,
-        Scope::Tenant => 3,
-    };
+    let rank = scope_rank;
     for (permission, scope) in &after.grants {
         let had = before.grants.iter().find(|(old, _)| old == permission).map(|(_, old)| *old);
         let widened = had.is_none_or(|old| rank(*scope) > rank(old));

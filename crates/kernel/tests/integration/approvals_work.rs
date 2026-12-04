@@ -563,8 +563,8 @@ async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
     .unwrap();
 }
 
-/// Duyệt lệnh rủi ro cao của agent (permission `destructive`) là cho lệnh chạy: người duyệt phải vừa xác nhận lại
-/// (step-up), như khi tự làm; REST và tool MCP `decide_approval` như nhau. Luật tự động không bao giờ quyết.
+/// Duyệt lệnh của agent là cho lệnh chạy: người duyệt phải vừa xác nhận lại (step-up) — mọi lệnh, rủi ro cao hay
+/// không; REST và tool MCP `decide_approval` như nhau. Luật tự động không bao giờ quyết.
 #[tokio::test]
 async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
     use autoxide_kernel::access::{AccessPath, StepUp};
@@ -588,6 +588,7 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
             .principal("rule", rule)
             .principal("sharer", sharer(old.clone()))
             .principal("marked", sharer(old.with_marked([SHARE.to_owned()])))
+            .principal("fresh_sharer", sharer(StepUp::new(Some(Timestamp::now()), window)))
             .build()
             .await
             .unwrap();
@@ -622,7 +623,8 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
         assert_eq!(approved.structured_content.unwrap()["data"]["status"], "approved");
         fresh.cancel().await.unwrap();
 
-        // Lệnh rủi ro thấp: phiên cũ duyệt được, trừ khi khách đánh dấu permission đó.
+        // Lệnh rủi ro thấp cũng vậy: chương trình không bao giờ bị hỏi, lần duyệt là chỗ duy nhất một người xác nhận —
+        // kernel không biết lệnh nào trao quyền (vd `PUT /users/{id}/roles` với role `admin` chỉ mang permission thường).
         let decide = |who: &'static str, id: String| {
             let app = &app;
             async move {
@@ -637,7 +639,9 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
         let refused = decide("marked", low.clone()).await;
         assert_eq!(refused.status_code(), StatusCode::UNAUTHORIZED, "{}", refused.json());
         assert_eq!(refused.json()["code"], "step_up_required");
-        let approved = decide("sharer", low).await;
+        let refused = decide("sharer", low.clone()).await;
+        assert_eq!(refused.json()["code"], "step_up_required");
+        let approved = decide("fresh_sharer", low).await;
         assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.json());
     })
     .await

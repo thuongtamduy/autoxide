@@ -273,7 +273,17 @@ enum Inner<'a> {
     Legacy(&'a (dyn RawConnection + 'a)),
 }
 
-impl Connection<'_> {
+impl<'a> Connection<'a> {
+    // Pool của handle đọc (`Read`, `Latest`): câu chọn đường của kernel (mẫu dòng của chỉ mục "chứa") chạy trên đó.
+    // Kết nối thô, KHÔNG qua chốt chặn khách: chỉ câu của kernel đã tự lọc khách (hay không đọc dữ liệu khách) được
+    // chạy trên nó; không bao giờ trao cho module.
+    pub(crate) fn read_pool(&self) -> Option<&'a DatabaseConnection> {
+        match self.0 {
+            Inner::Read(connection) => Some(connection),
+            Inner::Write(_) | Inner::Legacy(_) => None,
+        }
+    }
+
     pub(crate) fn backend(&self) -> DbBackend {
         match self.0 {
             Inner::Read(connection) => connection.get_database_backend(),

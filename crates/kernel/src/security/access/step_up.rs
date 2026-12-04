@@ -130,13 +130,28 @@ impl Principal {
         self.step_up.clone()
     }
 
+    /// Whether `permission` is sensitive for this caller: its `risk` is `destructive` or `money`, or the tenant
+    /// marked it (`auth.step_up_permissions`). A service that HANDS such a permission to someone else (giving a
+    /// role, sharing a record) asks for re-confirmation with [`require_fresh_named`](Self::require_fresh_named)
+    /// when this is `true`, whether or not the caller is asked when using it themselves.
+    pub fn is_sensitive(&self, permission: &Permission) -> bool {
+        matches!(permission.risk(), Risk::Destructive | Risk::Money)
+            || self.step_up.as_ref().is_some_and(|step_up| step_up.is_marked(permission.name()))
+    }
+
+    /// Whether HANDING `permission` to someone else (a role, a share) needs re-confirmation: [`is_sensitive`](Self::is_sensitive),
+    /// or `risk = sensitive_data` (seeing personal data, and the actions that hand access in under that kind). Wider
+    /// than for using it: an accomplice account always passes step-up with its own new session, so the check is at
+    /// giving.
+    pub fn is_sensitive_to_give(&self, permission: &Permission) -> bool {
+        self.is_sensitive(permission) || matches!(permission.risk(), Risk::SensitiveData)
+    }
+
     /// `Ok` when `permission` does not need re-confirmation, or the most recent authentication is still
     /// within the window (and strong enough); otherwise 401 `step_up_required` with a `WWW-Authenticate` header
     /// per RFC 9470.
     pub(super) fn fresh_for(&self, permission: &Permission) -> Result<(), Error> {
-        let marked =
-            self.step_up.as_ref().is_some_and(|step_up| step_up.is_marked(permission.name()));
-        if !marked && !matches!(permission.risk(), Risk::Destructive | Risk::Money) {
+        if !self.is_sensitive(permission) {
             return Ok(());
         }
         self.fresh_named(permission.name())
@@ -286,6 +301,12 @@ mod tests {
         assert!(principal.clone().with_step_up(stale.clone()).require(&LIST).is_ok());
         let marked = stale.with_marked(["demo.list".to_owned()]);
         assert!(marked.is_marked("demo.list"));
+        assert!(!principal.is_sensitive(&LIST) && principal.is_sensitive(&DROP));
+        const PEOPLE: Permission =
+            Permission::new("demo.people", "See people.").with_risk(Risk::SensitiveData);
+        assert!(!principal.is_sensitive(&PEOPLE) && principal.is_sensitive_to_give(&PEOPLE));
+        assert!(!principal.is_sensitive_to_give(&LIST));
+        assert!(principal.clone().with_step_up(marked.clone()).is_sensitive(&LIST));
         assert!(principal.clone().with_step_up(marked).require(&LIST).is_err());
         assert!(
             principal

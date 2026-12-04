@@ -162,7 +162,7 @@ impl Automations {
                     tool: tool.name().to_owned(),
                     description: tool.description().to_owned(),
                     input_schema: tool.input_schema().clone(),
-                    needs_approval: tool.is_destructive() || tool.needs_approval_for_agent(),
+                    needs_approval: needs_run_approval(tool, Some(principal)),
                     permission: tool.permission().map(|permission| permission.name().to_owned()),
                 });
             }
@@ -256,8 +256,7 @@ impl Automations {
                             "names no MCP tool",
                         )),
                         Some(tool) => {
-                            step.needs_approval =
-                                tool.is_destructive() || tool.needs_approval_for_agent();
+                            step.needs_approval = needs_run_approval(&tool, runner.as_ref());
                             if !runner.as_ref().is_some_and(|runner| tool.allows(runner)) {
                                 problems.push(FieldError::new(
                                     format!("{field}.tool"),
@@ -317,4 +316,27 @@ impl Automations {
         let ok = steps.iter().all(|step| step.problems.is_empty());
         Ok(DryRun { matched, context, steps, ok })
     }
+}
+
+/// Bước gọi tool này chờ một người duyệt ở MỖI lần chạy thật: tool xoá / ghi đè, cần người duyệt khi agent gọi, hay
+/// đòi permission nhạy cảm (`destructive` / `money`, hay khách đánh dấu — đọc từ `runner`, người luật chạy thay). Vì sao
+/// cả permission: luật đã lưu chạy mãi bằng quyền của người bật nó, không có phiên để xác nhận lại (step-up) — tool
+/// chuyển tiền mà module quên gắn cờ duyệt không được thành đường chạy tiền tự động không ai nhìn.
+pub(crate) fn needs_run_approval(
+    tool: &autoxide_kernel::mcp::Tool,
+    runner: Option<&autoxide_kernel::access::Principal>,
+) -> bool {
+    let sensitive = |permission: Option<autoxide_kernel::access::Permission>| {
+        permission.is_some_and(|permission| match runner {
+            Some(runner) => runner.is_sensitive(&permission),
+            None => matches!(
+                permission.risk(),
+                autoxide_kernel::access::Risk::Destructive | autoxide_kernel::access::Risk::Money
+            ),
+        })
+    };
+    tool.is_destructive()
+        || tool.needs_approval_for_agent()
+        || sensitive(tool.permission())
+        || sensitive(tool.alternative())
 }

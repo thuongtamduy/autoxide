@@ -541,6 +541,10 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                 async move {
                     // Như REST: không tác động lên người có permission mà mình không có.
                     state.roles.require_covers(&tenant, &principal, input.id).await?;
+                    state
+                        .users
+                        .require_fresh_to_enable(&tenant, &principal, input.id, input.disabled)
+                        .await?;
                     let changes = UserChanges {
                         name: input.name,
                         disabled: input.disabled,

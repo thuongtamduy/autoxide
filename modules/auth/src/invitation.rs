@@ -198,6 +198,11 @@ impl Invitations {
             );
         }
         crate::role::refuse_grants(problems)?;
+        // Lời mời kèm role rủi ro cao: người mời vừa xác nhận lại (step-up) — chấp nhận lời mời sau đó chạy theo lời
+        // mời đã lưu.
+        if let Some(actor) = principal {
+            self.roles.require_fresh_grant(read, actor, roles.iter().copied(), []).await?;
+        }
         let now = now();
         let row = InvitationRow {
             tenant_id: TenantKey::new(tenant.id()),

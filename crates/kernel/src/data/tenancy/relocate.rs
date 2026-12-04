@@ -22,6 +22,7 @@
 //!
 //! [`Manifest::relocation`]: crate::module::Manifest::relocation
 
+mod domains;
 mod http;
 mod kernel_tables;
 mod plan;

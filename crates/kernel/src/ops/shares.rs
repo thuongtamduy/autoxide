@@ -388,6 +388,13 @@ impl Shares {
         };
         let target = self.require_manage(tenant, principal, &kind, input.object_id).await?;
         self.require_relation(tenant, principal, target, relation).await?;
+        // Chia sẻ permission nhạy cảm (`destructive` / `money` / `sensitive_data` / khách đánh dấu) là trao nó: vừa xác
+        // nhận lại (step-up).
+        if let Some(permission) =
+            relation.permissions().iter().find(|p| principal.is_sensitive_to_give(p))
+        {
+            principal.require_fresh(permission)?;
+        }
         // Quyền tạm (role đang kích hoạt, membership có điều kiện IP / giờ) không tự kéo dài bằng chia sẻ cho chính
         // mình, role mình giữ hay nút của mình: hạn chia sẻ không vượt hạn kích hoạt; có điều kiện thì không chia.
         let mut expires_at = input.expires_at;

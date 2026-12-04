@@ -13,8 +13,9 @@ use super::run::TenantRelocations;
 use super::store::{self, Column, Entity, Model, Options};
 use super::{RelocationContext, RelocationKind, errors};
 use crate::database::Database;
+use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
-use crate::tenancy::admin::{placement, tenant};
+use crate::tenancy::admin::{PlacementRow, TenantRow, plane};
 use crate::tenancy::{
     DEFAULT_TENANT, MAIN_PLACEMENT, OrgId, PlacementId, TenantId, TenantStatus, errors as tenancy,
 };
@@ -83,36 +84,40 @@ impl Spec {
 /// Result of the check.
 pub(crate) struct Prepared {
     pub(crate) kind: RelocationKind,
-    pub(crate) source: tenant::Model,
+    pub(crate) source: TenantRow,
     pub(crate) target_id: Uuid,
     pub(crate) target_slug: String,
     pub(crate) org: OrgId,
-    pub(crate) placement: placement::Model,
+    pub(crate) placement: PlacementRow,
     pub(crate) blockers: Vec<Error>,
     /// The source and target databases, when they can be opened and are fully migrated.
     pub(crate) databases: Option<(Database, Database)>,
 }
 
 impl TenantRelocations {
-    pub(super) async fn tenant_row(&self, id_or_slug: &str) -> Result<tenant::Model, Error> {
-        let select = match id_or_slug.parse::<Uuid>() {
-            Ok(id) => tenant::Entity::find_by_id(id),
-            Err(_) => tenant::Entity::find().filter(tenant::Column::Slug.eq(id_or_slug)),
+    // Sổ khách và placement đọc bản vừa commit (trước đây trên kết nối ghi): trạng thái quyết định lượt tách / gộp.
+    pub(super) async fn tenant_row(&self, id_or_slug: &str) -> Result<TenantRow, Error> {
+        let plane = plane(self.control());
+        let latest = plane.read_latest();
+        let found = latest.find::<TenantRow>();
+        let found = match id_or_slug.parse::<Uuid>() {
+            Ok(id) => found.filter(TenantRow::ID.eq(id)),
+            Err(_) => found.filter(TenantRow::SLUG.eq(id_or_slug.to_owned())),
         };
-        select
-            .one(self.control().write())
-            .await?
-            .ok_or_else(|| tenancy::tenant_not_found(id_or_slug))
+        found.one().await?.ok_or_else(|| tenancy::tenant_not_found(id_or_slug))
     }
 
-    pub(super) async fn placement_row(&self, id: Uuid) -> Result<placement::Model, Error> {
-        placement::Entity::find_by_id(id)
-            .one(self.control().write())
+    pub(super) async fn placement_row(&self, id: Uuid) -> Result<PlacementRow, Error> {
+        plane(self.control())
+            .read_latest()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| tenancy::tenant_placement_not_found(&id.to_string()))
     }
 
-    pub(super) async fn database(&self, placement: &placement::Model) -> Result<Database, Error> {
+    pub(super) async fn database(&self, placement: &PlacementRow) -> Result<Database, Error> {
         self.registry
             .placement_database(PlacementId::from_uuid(placement.id))
             .await
@@ -171,9 +176,12 @@ impl TenantRelocations {
             RelocationKind::Split => {
                 let org = spec.org.unwrap_or_default();
                 let name = spec.options.placement.clone().unwrap_or_default();
-                let found = placement::Entity::find()
-                    .filter(placement::Column::Name.eq(name.as_str()))
-                    .one(self.control().write())
+                let plane = plane(self.control());
+                let found = plane
+                    .read_latest()
+                    .find::<PlacementRow>()
+                    .filter(PlacementRow::NAME.eq(name.clone()))
+                    .one()
                     .await?;
                 let target_placement = match (found, resume) {
                     (Some(found), _) => found,
@@ -183,16 +191,17 @@ impl TenantRelocations {
                     (None, None) => return Err(tenancy::tenant_placement_not_found(&name)),
                 };
                 if resume.is_none() {
-                    if tenant::Entity::find_by_id(org).one(self.control().write()).await?.is_some()
-                    {
+                    let tenants = plane.read_latest();
+                    if tenants.find::<TenantRow>().filter(TenantRow::ID.eq(org)).exists().await? {
                         blockers.push(errors::tenant_exists(&org.to_string()));
                     }
                     let slug = spec.options.slug.clone().unwrap_or_default();
-                    let taken = tenant::Entity::find()
-                        .filter(tenant::Column::Slug.eq(slug.as_str()))
-                        .one(self.control().write())
+                    let taken = tenants
+                        .find::<TenantRow>()
+                        .filter(TenantRow::SLUG.eq(slug.clone()))
+                        .exists()
                         .await?;
-                    if taken.is_some() {
+                    if taken {
                         blockers.push(tenancy::tenant_slug_taken(&slug));
                     }
                 }

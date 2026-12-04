@@ -103,8 +103,18 @@ nguồn sự thật; điều kiện SQL được sinh từ cùng mô tả luật
   không bao giờ có lần xác thực gần nên sẽ mất hẳn quyền đọc). Việc dưới permission `sensitive_data` mà trao quyền
   vào cho người hay máy khác thì service đòi rõ (`Principal::require_fresh`): duyệt API key
   (`auth.api_keys.approve`), duyệt yêu cầu vào hỗ trợ, đổi chế độ hỗ trợ, mở phiên "xem như".
-- Việc đòi rõ không làm được qua luật tự động (403 `step_up_not_automatable`). Duyệt lệnh của agent có permission
-  `destructive` / `money` / khách đánh dấu đòi người duyệt step-up; luật tự động không quyết yêu cầu duyệt.
+- Trao quyền rủi ro cao (role `admin`, hay role có permission `destructive` / `money` / `sensitive_data` / khách đánh
+  dấu / duyệt lệnh hai người) đòi người trao
+  step-up (`auth.roles.grant`), một chỗ kiểm chung `RoleService::require_fresh_grant` / `require_fresh_rules`:
+  `PUT /users/{id}/roles`, membership (cả role đủ điều kiện, đổi điều kiện), lời mời kèm role, sửa role (thêm / nới /
+  bỏ cấm permission nhạy cảm, bỏ đòi MFA — kể cả role chưa ai giữ), xoá role cấm permission nhạy cảm, luật kích hoạt.
+  Đường dưới permission `destructive` (SCIM, OIDC, uỷ quyền, cấp hỗ trợ, guardrail) đã đòi qua `require`; SCIM / OIDC
+  chạy sau đó theo luật đã lưu (không có phiên để hỏi). Chia sẻ bản ghi với quan hệ mang permission nhạy cảm đòi
+  step-up. Cài đặt theo nút nới kiểm soát hai người khai `OrgSetting::needs_step_up()`.
+- Việc đòi rõ không làm được qua luật tự động (403 `step_up_not_automatable`). Duyệt mọi lệnh của agent đòi người duyệt
+  step-up (chương trình không bao giờ bị hỏi; kernel không biết lệnh nào trao quyền); luật tự động không quyết yêu cầu
+  duyệt. Bước luật tự động gọi tool đòi permission nhạy cảm chờ người duyệt ở mỗi lần chạy. Đặt mật khẩu đầu, gỡ MFA,
+  mở lại tài khoản đang khoá của người khác, đổi `kernel.public_url` / cài đặt nhóm `link` / `domain`, tạo / trỏ lại điểm nhận webhook, dời nút khi có cài đặt nới kiểm soát đòi step-up.
 - API key không có step-up: việc nhạy cảm qua key của agent đi đường duyệt của P12 bước 51.
 - Điều kiện theo ngữ cảnh trên gán role (tuỳ chọn): dải IP, khung giờ làm việc theo múi giờ của nút.
 

@@ -8,3 +8,7 @@ xtask = "run --quiet --package xtask --"
 # Kết quả không đổi. Build binary ngoài repo này (workspace riêng) thì chép mục này sang — docs/DEPLOY.md.
 [env]
 LIBSQLITE3_FLAGS = "-DSQLITE_ENABLE_QPSG"
+# Stack 8 MiB cho thread do `std` tạo, gồm thread chạy từng test (`#[tokio::test]` chạy cả request trên chính thread
+# đó): request qua khoảng 20 lớp middleware, bản debug tốn sát 2 MiB mặc định nên test dài từng tràn stack trên CI.
+# Cùng cỡ với thread của runtime tokio trong binary (`WORKER_STACK_BYTES`, `crates/app/src/commands/mod.rs`).
+RUST_MIN_STACK = "8388608"

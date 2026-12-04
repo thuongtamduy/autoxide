@@ -17,6 +17,8 @@ mod payload;
 mod permissions;
 mod service;
 mod signature;
+#[cfg(test)]
+mod step_up_tests;
 
 #[cfg(test)]
 mod tests;

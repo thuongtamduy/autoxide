@@ -1133,3 +1133,4 @@ mod control_tenant;
 mod latest;
 mod session;
 mod text;
+mod tiers;

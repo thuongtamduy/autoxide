@@ -170,7 +170,9 @@ pub(crate) const CASH_VARIANCE_APPROVAL_MINOR: OrgSetting = OrgSetting::new(
 .checked(|value| match value.as_i64() {
     Some(amount) if (0..=1_000_000_000_000).contains(&amount) => Ok(value.clone()),
     _ => Err("must be a whole number from 0 to 1000000000000".to_owned()),
-});
+})
+// Nâng ngưỡng là bỏ kiểm soát hai người với tiền két: phiên bị lấy cắp không được nới trước.
+.needs_step_up();
 
 /// Hạn xử lý phiếu bảo hành (ngày, tính từ lúc tiếp nhận). Mặc định 15 — cần đối chiếu quy định về
 /// thời hạn sửa chữa, thay thế của Luật 19/2023/QH15 và NĐ 55/2024/NĐ-CP.

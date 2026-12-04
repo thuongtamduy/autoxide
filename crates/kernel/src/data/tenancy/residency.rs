@@ -12,10 +12,10 @@
 //! Both columns are control plane; country codes are ISO 3166-1 alpha-2, uppercase.
 
 use crate::migration::{Alter, Plan};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 
-use super::admin::{placement, tenant};
+use super::admin::{PlacementRow, TenantRow, plane};
 use super::{DatabaseRegistry, Placements, TenantId, errors};
+use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
 
 /// Where a tenant's data is stored.
@@ -69,9 +69,12 @@ pub(super) fn check_target(
 }
 
 impl DatabaseRegistry {
-    async fn residency_of(&self, row: tenant::Model) -> Result<Residency, Error> {
-        let placement = placement::Entity::find_by_id(row.placement_id)
-            .one(self.control().read())
+    async fn residency_of(&self, row: TenantRow) -> Result<Residency, Error> {
+        let placement = plane(self.control())
+            .read()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::ID.eq(row.placement_id))
+            .one()
             .await?
             .ok_or_else(|| Error::internal("a tenant points to a missing placement"))?;
         Ok(Residency {
@@ -84,8 +87,11 @@ impl DatabaseRegistry {
 
     /// Where the data of tenant `tenant` is stored.
     pub async fn residency(&self, tenant: TenantId) -> Result<Residency, Error> {
-        let row = tenant::Entity::find_by_id(tenant.as_uuid())
-            .one(self.control().read())
+        let row = plane(self.control())
+            .read()
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.eq(tenant.as_uuid()))
+            .one()
             .await?
             .ok_or_else(|| errors::tenant_not_found(&tenant.to_string()))?;
         self.residency_of(row).await
@@ -102,21 +108,26 @@ impl DatabaseRegistry {
         let country = country.map(|raw| parse_country(raw, "data_residency")).transpose()?;
         let current = self.residency(tenant).await?;
         check_target(country.as_deref(), current.placement_country.as_deref())?;
-        tenant::Entity::update_many()
-            .set(tenant::ActiveModel { data_residency: Set(country.clone()), ..Default::default() })
-            .filter(tenant::Column::Id.eq(tenant.as_uuid()))
-            .exec(self.control().write())
+        let plane = plane(self.control());
+        let tx = plane.begin_write().await?;
+        tx.update::<TenantRow>()
+            .set(TenantRow::DATA_RESIDENCY, country.clone())
+            .filter(TenantRow::ID.eq(tenant.as_uuid()))
+            .exec()
             .await?;
+        tx.commit().await?;
         Ok(Residency { required: country, ..current })
     }
 
     /// The storage location of every tenant that has a requirement (for `autoxide doctor`), by id.
     pub async fn residencies(&self) -> Result<Vec<Residency>, Error> {
-        let rows = tenant::Entity::find()
-            .filter(tenant::Column::DataResidency.is_not_null())
-            .filter(tenant::Column::Status.ne(super::TenantStatus::Deleted.as_str()))
-            .order_by_asc(tenant::Column::Id)
-            .all(self.control().read())
+        let rows = plane(self.control())
+            .read()
+            .find::<TenantRow>()
+            .filter(TenantRow::DATA_RESIDENCY.is_not_null())
+            .filter(TenantRow::STATUS.ne(super::TenantStatus::Deleted.as_str().to_owned()))
+            .order_asc(TenantRow::ID)
+            .all()
             .await?;
         let mut all = Vec::with_capacity(rows.len());
         for row in rows {
@@ -132,25 +143,31 @@ impl Placements {
     /// requirement different from the new country → `tenant_residency_violation`, nothing is written.
     pub async fn set_country(&self, name: &str, country: Option<&str>) -> Result<(), Error> {
         let country = country.map(|raw| parse_country(raw, "country")).transpose()?;
-        let control = self.registry().control();
-        let row = placement::Entity::find()
-            .filter(placement::Column::Name.eq(name))
-            .one(control.read())
+        let plane = plane(self.registry().control());
+        let row = plane
+            .read()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::NAME.eq(name.to_owned()))
+            .one()
             .await?
             .ok_or_else(|| errors::tenant_placement_not_found(name))?;
-        let tenants = tenant::Entity::find()
-            .filter(tenant::Column::PlacementId.eq(row.id))
-            .filter(tenant::Column::DataResidency.is_not_null())
-            .all(control.read())
+        let tenants = plane
+            .read()
+            .find::<TenantRow>()
+            .filter(TenantRow::PLACEMENT_ID.eq(row.id))
+            .filter(TenantRow::DATA_RESIDENCY.is_not_null())
+            .all()
             .await?;
         for found in &tenants {
             check_target(found.data_residency.as_deref(), country.as_deref())?;
         }
-        placement::Entity::update_many()
-            .set(placement::ActiveModel { country_code: Set(country), ..Default::default() })
-            .filter(placement::Column::Id.eq(row.id))
-            .exec(control.write())
+        let tx = plane.begin_write().await?;
+        tx.update::<PlacementRow>()
+            .set(PlacementRow::COUNTRY_CODE, country)
+            .filter(PlacementRow::ID.eq(row.id))
+            .exec()
             .await?;
+        tx.commit().await?;
         Ok(())
     }
 }

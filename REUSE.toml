@@ -4,13 +4,13 @@
 # Văn bản giấy phép nằm ở LICENSES/ (tên theo mã SPDX); LICENSE-MIT và LICENSE-APACHE ở gốc là bản cho người đọc và cho Cargo.
 version = 1
 SPDX-PackageName = "Autoxide"
-SPDX-PackageSupplier = "The Autoxide Authors"
+SPDX-PackageSupplier = "thuongtamduy"
 SPDX-PackageDownloadLocation = "https://github.com/thuongtamduy/autoxide"
 
 [[annotations]]
 path = "**"
 precedence = "closest"
-SPDX-FileCopyrightText = "2026 The Autoxide Authors"
+SPDX-FileCopyrightText = "2026 thuongtamduy"
 SPDX-License-Identifier = "MIT OR Apache-2.0"
 
 # Danh sách mật khẩu phổ biến / đã lộ nhúng trong module `auth` (bước 71 G7): lấy từ
