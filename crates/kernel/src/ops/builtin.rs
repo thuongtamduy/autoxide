@@ -298,6 +298,7 @@ impl Module for KernelModule {
             crate::tenancy::relocate::RELOCATION_STARTED,
             crate::tenancy::relocate::RELOCATION_FINISHED,
             crate::tenancy::relocate::RELOCATION_FAILED,
+            crate::tenancy::relocate::STRAY_UNITS_ATTACHED,
             crate::tenancy::erasure::TENANT_DELETED,
             crate::tenancy::sandbox::SANDBOX_CREATED,
             crate::tenancy::sandbox::SANDBOX_EXTENDED,

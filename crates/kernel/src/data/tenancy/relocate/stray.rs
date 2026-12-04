@@ -16,6 +16,7 @@ use uuid::Uuid;
 use super::TenantRelocations;
 use crate::database::Database;
 use crate::error::Error;
+use crate::event::{Actor, Event};
 use crate::tenancy::{OrgId, OrgTree, TenantId, TenantStatus, root_of};
 
 /// Rows of one table attached to one unit that is not in the tenant's organization tree.
@@ -30,6 +31,23 @@ pub struct StrayUnit {
     pub org_id: Uuid,
     /// How many rows of the tenant name it.
     pub rows: u64,
+}
+
+/// Payload of `kernel.stray_units_attached`: an operator attached the rows of one table to a unit.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
+pub(crate) struct StrayUnitsAttached {
+    /// The table.
+    table: String,
+    /// The column naming the unit.
+    column: String,
+    /// The unit the rows were attached to.
+    org_id: Uuid,
+    /// How many rows named a unit outside the tree before the change.
+    rows: u64,
+}
+
+impl Event for StrayUnitsAttached {
+    const NAME: &'static str = "kernel.stray_units_attached";
 }
 
 impl TenantRelocations {
@@ -69,7 +87,8 @@ impl TenantRelocations {
     /// [`stray_units`](Self::stray_units) is a validation error. A table whose rows cannot move (e.g. the unit is part
     /// of a unique key and `to` already has its row) stops the run with that table named; the tables before it stay
     /// done, and running again picks up from there. Refused (409 `tenant_moving`) unless the tenant is active or
-    /// suspended — checked again before each table — and (403 `org_frozen`) when `to` is in a branch closed to
+    /// suspended — checked again inside each table's transaction — and each table's change records the event
+    /// `kernel.stray_units_attached` in the same transaction; and (403 `org_frozen`) when `to` is in a branch closed to
     /// changes.
     pub async fn attach_stray_units(
         &self,
@@ -106,9 +125,12 @@ impl TenantRelocations {
             chosen.iter().map(|unit| (unit.table.as_str(), unit.column.as_str())).collect();
         pairs.dedup();
         for (table, column) in pairs {
-            // Trạng thái đọc lại trước từng bảng: lượt dời / tách / gộp bắt đầu giữa chừng thì dừng, không ghi tiếp.
-            self.active(tenant).await?;
             let transaction = database.begin_write().await?;
+            // Trạng thái đọc lại SAU khi transaction ghi đã mở, ngay trước lệnh ghi: lượt dời / tách / gộp bắt đầu giữa
+            // chừng thì dừng, không ghi tiếp. Trạng thái khách nằm ở database điều khiển (có thể khác database của
+            // khách) nên không gộp được vào một transaction; khe còn lại chỉ bằng thời gian một lệnh `UPDATE`, mà lượt dời
+            // chờ công việc đang chạy xong (`settle`) trước khi chép.
+            let context = self.active(tenant).await?;
             // Đích phải ghi được (không nằm trong nhánh đang khoá), kiểm trong cùng transaction với lệnh ghi.
             OrgTree::ensure_writable(&crate::db::Raw::of(&transaction), tenant, to).await?;
             let update = Query::update()
@@ -122,6 +144,27 @@ impl TenantRelocations {
                      (the unit may be part of a unique key), then run again"
                 ))
             })?;
+            // Vết kiểm toán của thao tác vận hành, cùng transaction với thay đổi: có đổi thì có event.
+            let rows = chosen
+                .iter()
+                .filter(|unit| unit.table == table && unit.column == column)
+                .map(|unit| unit.rows)
+                .sum();
+            let event = StrayUnitsAttached {
+                table: table.to_owned(),
+                column: column.to_owned(),
+                org_id: to.as_uuid(),
+                rows,
+            };
+            self.outbox
+                .record(
+                    &crate::db::Raw::of(&transaction),
+                    &context,
+                    Actor::system(),
+                    Some(format!("kernel.table:{table}")),
+                    &event,
+                )
+                .await?;
             transaction.commit().await?;
             tracing::info!(tenant = %tenant, table, to = %to, "stray units attached");
         }
