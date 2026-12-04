@@ -77,8 +77,9 @@ done
 
 The page a buyer returns to after paying must be one of your shop's own addresses: an `https://` address on a
 domain you verified (`POST /api/v1/kernel/domains`), or an origin you list here — your website, your app's
-universal link domain, `http://localhost:3000` while developing. Any other `return_url` is refused, so a payment
-link cannot send your buyers to someone else's site:
+universal link domain, `http://localhost:3000` while developing. Any other `return_url` is refused (checkout and
+`payment-link` answer 422 `orders.return_url_not_allowed`, and checkout creates no order), so a payment link cannot
+send your buyers to someone else's site:
 
 ```bash
 curl -sS -X PUT "$API/api/v1/kernel/settings/ledger.payments.return_origins" \
@@ -229,7 +230,7 @@ curl -sS "$API/api/v1/orders/checkout" -H "Cart-Token: $CART_TOKEN" -H 'Idempote
 ```
 
 `return_url` is the page of your website the buyer comes back to after paying (on one of your shop's
-addresses, see step 2); MoMo requires one (or set `momo.connection.account.return_url` once for your shop). The answer has the order
+addresses, see step 2; any other address makes checkout answer 422 before anything is ordered); MoMo requires one (or set `momo.connection.account.return_url` once for your shop). The answer has the order
 (`pending_payment`) and `payment_actions[0]`: a `redirect` to MoMo's payment page. When the buyer has paid, MoMo notifies your server, and the order becomes `confirmed` / `paid` on
 its own. The buyer receives an SMS for the order placed and for the payment confirmed.
 
@@ -305,8 +306,8 @@ The status is `active` once the copy is done (a few seconds). Then do steps 1 to
 - Send `-H "Autoxide-Tenant: $SANDBOX"` with **every** call, the public ones too (cart, checkout, address
   codes): without a sign-in, that header is what picks the shop. Skip step 2's provider accounts; in step 1
   `AUTOXIDE_MODULES` still names the connectors, so their simulated twins exist. Still set the setting
-  `ledger.payments.return_origins` of step 2 inside the sandbox: without it checkout answers with a payment action
-  of kind `none` and `orders.return_url_not_allowed`.
+  `ledger.payments.return_origins` of step 2 inside the sandbox: without it checkout answers 422
+  `orders.return_url_not_allowed` and orders nothing.
 - A new sandbox is empty: it copies settings, roles and pages, not products, prices, stock, delivery
   methods, the tax profile or invoice series. Create them inside it (step 2's series without
   `einvoice_provider`, the tax profile, your own delivery fees; step 3). If there are several payment
@@ -332,7 +333,7 @@ becomes `confirmed` / `paid`, and you continue with step 5. Delete the sandbox w
 | An SMS has status `skipped`, reason `channel_disabled` (`GET /api/v1/notifications/messages`) | eSMS is not set up for your shop yet. Messages before that are not sent again. |
 | Checkout answers that `provider` is required | The server has several payment partners. Set your default one: `PUT /api/v1/kernel/settings/ledger.payments.default_provider` with `{"value": "momo"}`. |
 | `payment_actions[0].kind` is `none` | The payment could not be started at MoMo; `payment_actions[0].error` says why (`code` and `message`, e.g. `momo.return_url_required`). Fix it, then start the payment again: `POST /api/v1/orders/{id}/payment-link` (shop staff), `POST /api/v1/orders/me/orders/{id}/payment-link` (a signed-in buyer) or `POST /api/v1/orders/public/orders/{id}/payment-link` with the `Order-Token` header (a guest buyer); the buyer may send `{"return_url": "…"}`. |
-| `payment_actions[0].error.code` is `orders.return_url_not_allowed` (or `payment-link` answers 422 with that code) | `return_url` is not on one of your shop's addresses. Add its origin to `ledger.payments.return_origins` (step 2) or verify the domain, then start the payment again. |
+| Checkout or `payment-link` answers 422 `orders.return_url_not_allowed` | `return_url` is not on one of your shop's addresses. Checkout ordered nothing. Add its origin to `ledger.payments.return_origins` (step 2) or verify the domain, then send the same request again (with `orders.return_url_invalid` the address is not an http(s) URL: fix it). |
 | `GET /api/v1/ledger/payments/{id}` answers 404 for a `payment_id` | `payment_actions[].payment_id` is the order's own payment. Use `payment_actions[].ledger_payment_id` with the `ledger` endpoints. |
 | `payment-link` returns a new `payment_id` | The partner reported the previous collection failed (the buyer declined or gave up), so a new attempt was started (status `superseded` on the old one). Show the buyer the new action and use its `status_token`. If the partner still collects the old one, that money is refunded through the partner on its own. |
 | A payment is `needs_review` and the order stays `pending_payment` | The partner reported another amount than the amount due. A corrected notification for the same transaction does not clear it: someone with `ledger.reconcile` finds the `amount_mismatch` item (`GET /api/v1/ledger/exceptions?status=open`) and resolves it with `POST /api/v1/ledger/exceptions/{id}/resolve`: `{"action": "accept_received", "payment_id": "<ledger payment id>"}` records the amount collected and confirms the order if it is still waiting for payment. Resolve it before the order's payment deadline (30 minutes by default, `AUTOXIDE_LEDGER_PAYMENT_EXPIRY_MINUTES`): after it, the order is already cancelled, so the amount collected is refunded through the partner on its own and the order is not reopened. `refunded_outside` or `ignore` close the item and the order is cancelled at its deadline. A subscription billing period (`plans`) paid short this way stays open and its payment comes back as a `late_payment` item: record it by hand or refund it. |

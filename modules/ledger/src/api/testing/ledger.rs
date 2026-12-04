@@ -186,6 +186,11 @@ impl Ledger for FakeLedger {
         Ok(())
     }
 
+    async fn cancel_at_partner(&self, _: &TenantContext, payment: Uuid) -> Result<(), Error> {
+        lock(&self.state).cancelled_at_partner.push(payment);
+        Ok(())
+    }
+
     async fn cancel_payments(
         &self,
         _: &TenantContext,

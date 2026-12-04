@@ -3336,8 +3336,10 @@ class CatalogTextInput(TypedDict):
     #: minimal Markdown. HTML is not interpreted.
     description: NotRequired[str]
 
+    #: Page description for search engines (SEO). Optional.
     meta_description: NotRequired[str | None]
 
+    #: Page title for search engines (SEO). Optional.
     meta_title: NotRequired[str | None]
 
     #: 1 to 200 characters.
@@ -3509,40 +3511,55 @@ class CatalogUpdateProduct(TypedDict):
 class CatalogUpdateVariant(TypedDict):
     """Changes to a variant. Omitted fields stay as they are; `null` clears an optional value."""
 
+    #: Whether the variant can be sold.
     active: NotRequired[bool | None]
 
+    #: New barcode; `null` removes it.
     barcode: NotRequired[str | None]
 
+    #: Package height in millimetres; `null` removes it.
     height_mm: NotRequired[int | None]
 
+    #: Main image of the variant (public media); `null` removes it.
     image_media_id: NotRequired[str | None]
 
+    #: Package length in millimetres; `null` removes it.
     length_mm: NotRequired[int | None]
 
     #: Net content, with `net_unit`; `null` on both removes it.
     net_quantity: NotRequired[int | None]
 
+    #: Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`; `null` on both removes it.
     net_unit: NotRequired[Literal["g", "kg", "ml", "l", "m", "piece"] | None]
 
+    #: Option values that define the variant (replaces the current ones).
     option_value_ids: NotRequired[list[str] | None]
 
     #: Display order among the product's variants.
     position: NotRequired[int | None]
 
+    #: Expected availability date of a pre-order, after today; `null` removes it.
     preorder_available_on: NotRequired[str | None]
 
+    #: Pre-orders stop being taken at this time; `null` removes it.
     preorder_ends_at: NotRequired[str | None]
 
+    #: Total pre-order units, above 0; `null` removes the limit.
     preorder_limit: NotRequired[int | None]
 
+    #: Public pre-order note per language, e.g. `{"en": "Ships from 15 December"}`; replaces the current notes.
     preorder_messages: NotRequired[dict[str, str] | None]
 
+    #: `in_stock` or `preorder`; digital products and services are always `in_stock`.
     sale_mode: NotRequired[Literal["in_stock", "backorder", "preorder"] | None]
 
+    #: New SKU, unique in the shop.
     sku: NotRequired[str | None]
 
+    #: Shipping weight in grams; `null` removes it.
     weight_grams: NotRequired[int | None]
 
+    #: Package width in millimetres; `null` removes it.
     width_mm: NotRequired[int | None]
 
 
@@ -3642,17 +3659,20 @@ class CatalogVariantInput(TypedDict):
     #: right check digit. Unique in the tenant (`catalog.barcode_taken`).
     barcode: NotRequired[str | None]
 
+    #: Package height in millimetres (used to quote shipping).
     height_mm: NotRequired[int | None]
 
     #: Main image of the variant (public media).
     image_media_id: NotRequired[str | None]
 
+    #: Package length in millimetres (used to quote shipping).
     length_mm: NotRequired[int | None]
 
     #: Net content, with `net_unit` (e.g. 500 and `g`): public pages show the price per base unit
     #: (per kg, l, m or piece). Give both or neither.
     net_quantity: NotRequired[int | None]
 
+    #: Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither.
     net_unit: NotRequired[Literal["g", "kg", "ml", "l", "m", "piece"] | None]
 
     #: One value id of each option of the product; empty when the product has no options.
@@ -3681,6 +3701,7 @@ class CatalogVariantInput(TypedDict):
     #: Shipping weight in grams (physical products and bundles).
     weight_grams: NotRequired[int | None]
 
+    #: Package width in millimetres (used to quote shipping).
     width_mm: NotRequired[int | None]
 
 
@@ -18129,8 +18150,9 @@ class OrdersCheckoutRequest(TypedDict):
     quote_token: str
 
     #: Where the payment partner sends the buyer back: an `https://` address on one of the shop's
-    #: verified domains, or on an origin listed in `ledger.payments.return_origins`; any other address
-    #: leaves the payment unstarted with `payment_actions[].error.code` `orders.return_url_not_allowed`.
+    #: verified domains, or on an origin listed in `ledger.payments.return_origins`. Any other address is
+    #: refused before anything is ordered: 422 `orders.return_url_not_allowed` (list its origin in
+    #: `ledger.payments.return_origins`) or `orders.return_url_invalid` (not an http(s) URL).
     return_url: NotRequired[str | None]
 
     #: Pay part (or all) of the order with points, a gift card or store credit, in this order;
@@ -18912,6 +18934,7 @@ class OrdersReceivedLineRequest(TypedDict):
     #: `restock` (sellable again) or `damaged`.
     condition: str
 
+    #: Id of the order line.
     line_id: str
 
     #: Units received (0 when missing).
@@ -26375,22 +26398,28 @@ class ShippingQuote(TypedDict):
 class ShippingQuoteRequestItemsItem(TypedDict):
     """One line of the cart, with the figures of the variant (from the catalog)."""
 
+    #: Height of one item in millimetres.
     height_mm: NotRequired[int | None]
 
+    #: Length of one item in millimetres.
     length_mm: NotRequired[int | None]
 
+    #: Units of this item in the cart.
     quantity: int
 
     #: `false` for digital goods and services: not weighed, not shipped.
     requires_shipping: NotRequired[bool]
 
+    #: SKU of the variant; optional.
     sku: NotRequired[str]
 
+    #: Id of the product variant.
     variant_id: str
 
     #: Weight of one item, grams.
     weight_grams: NotRequired[int | None]
 
+    #: Width of one item in millimetres.
     width_mm: NotRequired[int | None]
 
 

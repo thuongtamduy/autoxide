@@ -160,21 +160,6 @@ impl SearchQuery {
         query
     }
 
-    /// Scope condition for the node column `column` of the source table; `None` for `Accessible`.
-    pub fn scope_condition<Col: sea_orm::ColumnTrait>(
-        &self,
-        tenant: &TenantContext,
-        column: Col,
-    ) -> Option<sea_orm::Condition> {
-        match self.scope {
-            SearchScope::Accessible => None,
-            SearchScope::Node(org) => Some(sea_orm::Condition::all().add(column.eq(org.as_uuid()))),
-            SearchScope::Subtree(org) => {
-                Some(crate::tenancy::OrgTree::subtree_condition(tenant.id(), &[org], column))
-            }
-        }
-    }
-
     /// Whether kind `kind` (`<module>.<kind>`) is matched by `is:` / `-is:`.
     pub fn wants(&self, kind: &str) -> bool {
         let short = kind.rsplit('.').next().unwrap_or(kind);

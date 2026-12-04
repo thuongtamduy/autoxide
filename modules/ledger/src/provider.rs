@@ -95,6 +95,10 @@ impl Ledger for Provider {
         self.0.create_payment(tenant, actor, payment).await
     }
 
+    async fn check_return_url(&self, tenant: &TenantContext, url: &str) -> Result<(), Error> {
+        self.0.check_return_url(tenant, url).await
+    }
+
     async fn refund(
         &self,
         tenant: &TenantContext,
@@ -134,6 +138,10 @@ impl Ledger for Provider {
         reason: &str,
     ) -> Result<(), Error> {
         self.0.cancel_payments(tenant, source_module, source_id, reason).await
+    }
+
+    async fn cancel_at_partner(&self, tenant: &TenantContext, payment: Uuid) -> Result<(), Error> {
+        self.0.cancel_at_partner(tenant, payment).await
     }
 
     async fn payment(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<Payment>, Error> {

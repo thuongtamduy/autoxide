@@ -517,5 +517,6 @@
   "field:must not be in the past": "không được ở quá khứ",
   "field:must not be negative": "không được âm",
   "field:must be at least {hours} hours from now when raising a threshold": "phải cách bây giờ ít nhất {hours} giờ khi nâng ngưỡng",
-  "text:A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, `effective_from`).": "Ngưỡng của một lệnh cần người thứ hai vừa được đặt (`command`, `currency`, `amount_minor`, `effective_from`)."
+  "text:A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, `effective_from`).": "Ngưỡng của một lệnh cần người thứ hai vừa được đặt (`command`, `currency`, `amount_minor`, `effective_from`).",
+  "text:An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.": "Người vận hành gắn các dòng của một bảng đang trỏ vào đơn vị ngoài cây tổ chức về một đơn vị trong cây."
 }

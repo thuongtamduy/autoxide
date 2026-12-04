@@ -1,18 +1,18 @@
 //! Luật `mcp-principal`: tool MCP không được rộng tay hơn REST (luật
 //! kiến trúc 8). Lỗi tái phát mà đợt rà soát bảo mật tháng 11/2026 tìm thấy: REST giới hạn danh
-//! sách vào phạm vi permission của người gọi (`principal.scope_condition(&P, …)` hay
+//! sách vào phạm vi permission của người gọi (`principal.scope(&P, …)` hay
 //! `principal.require_at(…, &P, …)`), còn tool MCP cùng permission `P` bỏ qua `principal`
 //! (`_principal: Principal` hay không dùng tới) nên thấy cả khách.
 //!
 //! Cách kiểm, trong mỗi crate (code đã che comment/chuỗi/test — xem `source.rs`):
 //!
 //! 1. Permission "theo phạm vi" = hằng `P` xuất hiện dạng `&P` trong đối số của một lời gọi
-//!    `scope_condition(` hay `require_at(` ở bất kỳ đâu trong crate.
+//!    `.scope(` (cách hiện hành), `scope_condition(` hay `require_at(` ở bất kỳ đâu trong crate.
 //! 2. Mỗi `Tool::new(…)` có closure nhận tham số kiểu `Principal`; tham số đó tên bắt đầu bằng `_`
 //!    hay không được nhắc trong thân closure, mà `.requires(…)` của tool có permission theo phạm vi
 //!    → vi phạm.
 //!
-//! Giới hạn: permission truyền qua biến (`scope_condition(permission, …)`) không được nhận ra;
+//! Giới hạn: permission truyền qua biến (`.scope(permission, …)`) không được nhận ra;
 //! handler là hàm đặt tên riêng (không phải closure) không được kiểm; dùng `principal` ở đâu đó
 //! trong closure là đủ, luật không xét có truyền đúng chỗ không. Tool cố ý xem cả khách (dữ liệu
 //! không gắn nút tổ chức…) ghi `// mcp-principal: <lý do>` ngay trên `Tool::new`.
@@ -26,7 +26,7 @@ use crate::workspace::{Role, Workspace};
 pub const RULE: &str = "mcp-principal";
 /// Chú thích miễn trừ cho một tool.
 pub const MARKER: &str = "mcp-principal:";
-const SCOPE_CALLS: &[&str] = &["scope_condition(", "require_at("];
+const SCOPE_CALLS: &[&str] = &[".scope(", "scope_condition(", "require_at("];
 
 pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
@@ -73,7 +73,7 @@ pub fn check_crate(files: &[(String, Source)]) -> Vec<Violation> {
                 location: format!("{path}:{line}"),
                 message: format!(
                     "MCP tool `{}` requires `{permission}`, which this crate limits to the \
-                     caller's org scope (`scope_condition` / `require_at`), but the tool ignores \
+                     caller's org scope (`.scope` / `require_at`), but the tool ignores \
                      `principal`: pass `&principal` to the service method that applies the scope, \
                      as the REST handler does; if the tool really sees the whole tenant, write \
                      `// {MARKER} <why>` above `Tool::new`",
@@ -253,6 +253,34 @@ mod tests {
             ("shop/src/tools.rs".to_owned(), Source::new(tools_rs)),
         ];
         check_crate(&files)
+    }
+
+    #[test]
+    fn cach_moi_scope_cung_duoc_nhan_ra() {
+        // Dịch vụ chỉ dùng `.scope(&P, …)` (cách hiện hành), không có `scope_condition(` / `require_at(`.
+        let service = "impl Service {
+    fn list(&self, principal: &Principal) {
+        let scope = principal.scope(&PRODUCTS_READ, Row::ORG_ID, None::<Col<Row, Uuid>>)?;
+    }
+}
+";
+        let ignored = "move |tenant: TenantContext, _principal: Principal, _input: EmptyInput| {
+                async move { service.list_all(&tenant).await }
+            }";
+        let files = [
+            ("shop/src/service.rs".to_owned(), Source::new(service)),
+            ("shop/src/tools.rs".to_owned(), Source::new(&tool(ignored, "PRODUCTS_READ"))),
+        ];
+        let found = check_crate(&files);
+        assert_eq!(found.len(), 1, "{found:?}");
+        // Hàm tên `scope(` không có dấu chấm trước (khai báo) không làm permission thành "theo phạm vi".
+        let declared =
+            "fn scope(&self, permission: &Permission) {}\nconst X: u8 = scope(&PRODUCTS_READ);";
+        let files = [
+            ("shop/src/service.rs".to_owned(), Source::new(declared)),
+            ("shop/src/tools.rs".to_owned(), Source::new(&tool(ignored, "PRODUCTS_READ"))),
+        ];
+        assert!(check_crate(&files).is_empty());
     }
 
     #[test]

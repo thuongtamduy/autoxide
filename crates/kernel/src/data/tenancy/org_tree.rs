@@ -11,7 +11,7 @@
 //!
 //! The **meaning** of a node (name, kind, status, address, settings) belongs to the `organizations` module.
 //! The structure lives in the kernel because other modules filter their data by branch with one subquery on
-//! `kernel_org_closure` ([`OrgTree::subtree_condition`]); a module must not read another module's tables
+//! `kernel_org_closure` ([`OrgTree::subtree_condition_on`]); a module must not read another module's tables
 //! (architecture rule 1), but the kernel may.
 //!
 //! The root node of a tenant has an ID equal to the tenant's ID: tenant-level data carries
@@ -450,7 +450,7 @@ impl OrgTree {
     /// Every node in the branch of one of `roots` (including those nodes themselves), without duplicates; for
     /// places that must filter by branch in a database OTHER than the one holding the tree (e.g. a combined
     /// reporting store in the root tenant's database, step 38), where the subquery of
-    /// [`subtree_condition`](Self::subtree_condition) cannot run.
+    /// [`subtree_condition_on`](Self::subtree_condition_on) cannot run.
     pub async fn descendants<C: crate::db::Executor>(
         connection: &C,
         tenant: TenantId,
@@ -472,19 +472,8 @@ impl OrgTree {
         Ok(rows.into_iter().map(OrgId::from_uuid).collect())
     }
 
-    /// SeaORM condition "column `column` is a node in the branch of one of `roots`": `column IN
-    /// (SELECT descendant_id FROM kernel_org_closure WHERE tenant_id = … AND ancestor_id IN …)`.
-    /// One indexed subquery, without pouring the ID list into memory.
-    pub(crate) fn subtree_condition<Col: ColumnTrait>(
-        tenant: TenantId,
-        roots: &[OrgId],
-        column: Col,
-    ) -> Condition {
-        Self::subtree_condition_on(tenant, roots, Expr::col((column.entity_name(), column)))
-    }
-
     /// The `db` layer's condition "column `column` is a node in the branch of one of `roots`", the same subquery
-    /// as [`subtree_condition`](Self::subtree_condition): `query.filter(OrgTree::subtree(&tenant, &roots,
+    /// as [`subtree_condition_on`](Self::subtree_condition_on): `query.filter(OrgTree::subtree(&tenant, &roots,
     /// Row::ORG_ID))`. It carries `tenant`: a query of another tenant's handle refuses it.
     pub fn subtree<R: crate::db::Record>(
         tenant: &super::TenantContext,
@@ -499,7 +488,9 @@ impl OrgTree {
         column.in_kernel_sub(descendants, tenant)
     }
 
-    /// [`subtree_condition`](Self::subtree_condition) on a column given as an expression (the `db` layer).
+    /// SeaORM condition "column is a node in the branch of one of `roots`": `column IN (SELECT descendant_id FROM
+    /// kernel_org_closure WHERE tenant_id = … AND ancestor_id IN …)` — one indexed subquery, without pouring the ID list
+    /// into memory. `column` is given as an expression (the `db` layer).
     pub(crate) fn subtree_condition_on(
         tenant: TenantId,
         roots: &[OrgId],

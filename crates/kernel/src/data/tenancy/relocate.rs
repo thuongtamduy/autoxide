@@ -81,6 +81,10 @@ pub(crate) const RELOCATION_FAILED: EventInfo = EventInfo::of::<steps::Failed>(
     "A split or merge of tenants stopped before changing anything; the tenant works again.",
 );
 
+pub(crate) const STRAY_UNITS_ATTACHED: EventInfo = EventInfo::of::<stray::StrayUnitsAttached>(
+    "An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.",
+);
+
 /// Waits until the tenant's due outbox / jobs are empty before copying.
 pub const DRAIN_SECONDS: Setting = Setting::new(
     "AUTOXIDE_RELOCATION_DRAIN_SECONDS",

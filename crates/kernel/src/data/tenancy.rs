@@ -51,7 +51,6 @@ mod sample;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod sandbox;
 pub(crate) mod schema;
-mod scope;
 pub(crate) mod settings;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub(crate) mod site;
@@ -112,7 +111,6 @@ pub(crate) use sample::SampleSeed;
 pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ};
 // Kết quả của `TenantContext::kind` (hạng ổn định), dù khai ở `sandbox`.
 pub use sandbox::TenantKind;
-pub(crate) use scope::{ScopeExt, TenantScoped};
 pub use settings::{
     BUSINESS_MODEL, BUSINESS_MODELS, CONNECTION_GROUP, DOMAIN_GROUP, EffectiveOrgSetting,
     LINK_GROUP, OrgSettingStore, PUBLIC_URL, SETTINGS_MANAGE, SettingCheck, SettingRule,

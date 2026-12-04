@@ -1,0 +1,1 @@
+- MCP tools: every nested input field (`lines[]`, `prices[]`, `items[]`, `create`, `update`) now has a description, and `cargo xtask check` (rule `mcp-tool-contract`) fails when one is missing.
