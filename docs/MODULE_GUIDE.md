@@ -934,6 +934,9 @@ prefix, no foreign key to another module, `tenant_id` first in every index — i
 of the test kit (`schema_ownership_violations`, `schema_tenancy_violations`, `leak_check`): keep
 them, and run your tests on both databases.
 
+A module written against 0.21 moves to the 1.0 contract with `cargo autoxide upgrade [<dir>]`, which makes the
+mechanical changes and lists the rest; [`docs/UPGRADING-1.0.md`](UPGRADING-1.0.md) explains every step.
+
 ## Stability of the module contract
 
 What a module builds on is the **module contract**: the public items of

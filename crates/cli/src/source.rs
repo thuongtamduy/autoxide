@@ -57,7 +57,7 @@ impl Source {
 }
 
 /// Thay comment, chuỗi (kể cả `r#"…"#`, `b"…"`) và ký tự đơn bằng dấu cách, giữ xuống dòng.
-fn mask(raw: &str) -> String {
+pub fn mask(raw: &str) -> String {
     let bytes = raw.as_bytes();
     let mut out = bytes.to_vec();
     let blank = |out: &mut [u8], from: usize, to: usize| {

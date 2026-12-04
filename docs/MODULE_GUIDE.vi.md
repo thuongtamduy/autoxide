@@ -906,6 +906,9 @@ truy vấn lọc theo khách. Thứ nằm trong database — tiền tố bảng,
 khác, `tenant_id` đứng đầu mọi index — do test của testkit kiểm (`schema_ownership_violations`,
 `schema_tenancy_violations`, `leak_check`): hãy giữ chúng, và chạy test trên cả hai database.
 
+Module viết cho 0.21 chuyển sang hợp đồng 1.0 bằng `cargo autoxide upgrade [<thư mục>]`: lệnh làm phần sửa máy móc
+và liệt kê phần còn lại; [`docs/UPGRADING-1.0.vi.md`](UPGRADING-1.0.vi.md) giải thích từng bước.
+
 ## Độ ổn định của hợp đồng module
 
 Thứ module dựa vào là **hợp đồng module**: các thứ công khai của `autoxide-kernel` và
