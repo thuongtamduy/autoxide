@@ -15,8 +15,8 @@ use async_graphql::parser::types::{
     DocumentOperations, ExecutableDocument, FragmentDefinition, Selection, SelectionSet,
 };
 
-/// Document chỉ còn operation sẽ chạy và fragment nó với tới. `None` khi không chọn được operation (nhiều operation
-/// mà không nêu `operationName`, hay không có operation mang tên đó): endpoint từ chối trước khi kiểm.
+// Document chỉ còn operation sẽ chạy và fragment nó với tới. `None` khi không chọn được operation (nhiều operation
+// mà không nêu `operationName`, hay không có operation mang tên đó): endpoint từ chối trước khi kiểm.
 pub(crate) fn prune(
     document: &ExecutableDocument,
     operation_name: Option<&str>,
@@ -64,9 +64,9 @@ fn spreads<'a>(set: &'a SelectionSet, found: &mut impl FnMut(&'a str)) {
     }
 }
 
-/// Số bước rule gộp field của thư viện sẽ làm (mỗi field gom được một bước, mỗi lần so field trùng tên `2 + số đối số`
-/// của field đầu — số lỗi tối đa nó có thể báo), trên mọi selection set của operation và của mọi fragment còn lại,
-/// cộng bão hoà tới `cap`.
+// Số bước rule gộp field của thư viện sẽ làm (mỗi field gom được một bước, mỗi lần so field trùng tên `2 + số đối số`
+// của field đầu — số lỗi tối đa nó có thể báo), trên mọi selection set của operation và của mọi fragment còn lại,
+// cộng bão hoà tới `cap`.
 pub(crate) fn merge_cost(document: &ExecutableDocument, cap: usize) -> usize {
     let mut total = 0usize;
     let roots = document
@@ -155,9 +155,9 @@ impl<'a> Conflicts<'a> {
     }
 }
 
-/// Số tham chiếu biến (`$x`) trong một giá trị đối số, kể cả trong list và object (mỗi tham chiếu có thể là một lỗi
-/// "biến chưa khai báo" hay "sai vị trí"). Đếm dấu `$` trong dạng chữ GraphQL của giá trị: kiểu giá trị chưa hằng của
-/// parser không được thư viện xuất ra để khớp mẫu; `$` trong chuỗi cũng tính (đếm thừa vô hại).
+// Số tham chiếu biến (`$x`) trong một giá trị đối số, kể cả trong list và object (mỗi tham chiếu có thể là một lỗi
+// "biến chưa khai báo" hay "sai vị trí"). Đếm dấu `$` trong dạng chữ GraphQL của giá trị: kiểu giá trị chưa hằng của
+// parser không được thư viện xuất ra để khớp mẫu; `$` trong chuỗi cũng tính (đếm thừa vô hại).
 pub(crate) fn variables_in(value: &impl std::fmt::Display) -> usize {
     value.to_string().bytes().filter(|byte| *byte == b'$').count()
 }
