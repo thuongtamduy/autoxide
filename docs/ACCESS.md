@@ -102,8 +102,9 @@ and depth as the owner). If the owner loses a permission the key loses it on the
   (409 `kernel.approval_invalid` otherwise). The approved run reaches no further than the agent did when it asked:
   if its owner was given a wider scope meanwhile, the command's permissions keep the scope that was approved. A
   command that also needs a second person answers 202 again with that second request: once it is approved, repeat
-  the request naming both, comma-separated (`Autoxide-Approval: <agent request>, <second-person request>`); the
-  agent's approval is not used up while the command waits. MCP tools marked this way answer 403
+  the request naming both, comma-separated (`Autoxide-Approval: <agent request>, <second-person request>`, at most
+  4 ids read); the agent's approval is not used up while the command waits, and resending before the second person
+  decides answers 202 with the same request. MCP tools marked this way answer 403
   `approval_required`: call REST.
 
 ### AI agents and MCP
@@ -211,8 +212,9 @@ the requester (403 `kernel.approval_out_of_scope` otherwise) — one grant cover
 several `unit` / `subtree` grants covering every unit of its branch together; `subtree` at the tenant's root covers
 the whole tenant; an `own` grant means the agent owner's records at every unit, so only the same person's `own`
 at that unit, or a reach over the whole tree, covers it. Module-raised requests (role activation, two-person,
-support access) need a person of the same tenant, entered directly, with step-up; the module checks the decider
-with the permissions they held when deciding (guardrail and membership conditions of that request applied).
+support access) need a person of the same tenant, entered directly, with step-up; a role activation is checked
+against the permissions the approver held when deciding (guardrail and membership conditions of that request
+applied).
 
 ## 3. Platform staff entering a tenant's data
 

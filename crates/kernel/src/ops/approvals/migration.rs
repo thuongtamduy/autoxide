@@ -22,7 +22,8 @@ impl crate::migration::Migration for AddApprovalRequester {
 }
 
 /// Migration that adds `decider` (the reach of the person who decided a request a module raised, a `PrincipalSnapshot`
-/// as JSON, as it was when they decided) to `kernel_approval_requests`.
+/// as JSON, as it was when they decided) to `kernel_approval_requests`, and an index to find a module's request by its
+/// `reference` (a two-person run still waiting is answered again, not raised twice).
 pub(crate) struct AddApprovalDecider;
 
 impl crate::migration::Migration for AddApprovalDecider {
@@ -31,11 +32,16 @@ impl crate::migration::Migration for AddApprovalDecider {
     }
 
     fn up(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table(TABLE).add_column(schema::text_null("decider")));
+        plan.alter_table(Alter::table(TABLE).add_column(schema::text_null("decider")))
+            .create_index(
+                Index::new("kernel_approval_requests_reference_idx")
+                    .on(TABLE, ["tenant_id", "kind", "reference", "status"]),
+            );
     }
 
     fn down(&self, plan: &mut Plan) {
-        plan.alter_table(Alter::table(TABLE).drop_column("decider"));
+        plan.drop_index("kernel_approval_requests_reference_idx", TABLE)
+            .alter_table(Alter::table(TABLE).drop_column("decider"));
     }
 }
 

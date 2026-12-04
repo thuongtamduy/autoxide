@@ -123,7 +123,11 @@ pub(crate) struct Pending(pub(crate) Uuid);
 #[derive(Debug, Clone, Copy)]
 struct UsedByGate(Uuid);
 
-/// Every request id the header `Autoxide-Approval` names (comma-separated; what is not an id is skipped).
+/// At most this many requests are read from `Autoxide-Approval` (an agent's and a second person's are enough).
+const MAX_NAMED: usize = 4;
+
+/// The request ids the header `Autoxide-Approval` names (comma-separated; what is not an id is skipped; at most
+/// [`MAX_NAMED`], so a long header does not turn into many updates).
 fn named_in(headers: &axum::http::HeaderMap) -> Vec<Uuid> {
     headers
         .get_all(&APPROVAL_HEADER)
@@ -131,6 +135,7 @@ fn named_in(headers: &axum::http::HeaderMap) -> Vec<Uuid> {
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(','))
         .filter_map(|raw| raw.trim().parse::<Uuid>().ok())
+        .take(MAX_NAMED)
         .collect()
 }
 
@@ -157,9 +162,9 @@ impl<S: Send + Sync> FromRequestParts<S> for NamedApprovals {
 /// The answer of a command that waits for approval request `id` (e.g. [`SecondPerson::Pending`]): `202` with the
 /// request, as the approval layer answers an agent. The idempotency layer does not keep it, and an agent's approval
 /// used for this request is given back, so the caller resends the same request (same `Idempotency-Key`) naming the
-/// approvals once decided.
+/// approvals once decided. Answer it only when the command changed nothing: the agent's approval can run it again.
 pub async fn waiting(tenant: &TenantContext, id: Uuid) -> Result<Response, Error> {
-    let view = find_view(tenant, id).await?;
+    let view = find_view_latest(tenant, id).await?;
     let mut response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
     response.extensions_mut().insert(Pending(id));
     Ok(response)

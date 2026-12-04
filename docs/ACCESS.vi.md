@@ -94,8 +94,9 @@ chủ). Chủ mất permission thì key mất ngay ở request kế.
   duyệt = một lần chạy, hiệu lực 24 giờ, chỉ cho đúng credential đã xin (sai → 409 `kernel.approval_invalid`). Lần chạy
   đã duyệt không với xa hơn lúc agent xin: chủ key được nới phạm vi trong lúc chờ thì permission của lệnh vẫn giữ phạm vi
   đã được duyệt. Lệnh còn cần người thứ hai thì trả 202 lần nữa kèm yêu cầu thứ hai: khi nó được duyệt, gửi lại request
-  nêu cả hai, cách nhau dấu phẩy (`Autoxide-Approval: <yêu cầu của agent>, <yêu cầu người thứ hai>`); bản duyệt agent
-  không bị dùng mất trong lúc lệnh chờ. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
+  nêu cả hai, cách nhau dấu phẩy (`Autoxide-Approval: <yêu cầu của agent>, <yêu cầu người thứ hai>`, đọc tối đa 4 ID);
+  bản duyệt agent không bị dùng mất trong lúc lệnh chờ, gửi lại khi người thứ hai chưa quyết thì nhận 202 với đúng yêu
+  cầu đó. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
 
 ### AI agent và MCP
 
@@ -190,8 +191,8 @@ có cảnh báo `conflicts` (chỉ tính permission role cấp, không tính per
 thì 403 `kernel.approval_out_of_scope`) — một grant phủ từng grant của agent, hay nhiều grant `unit` / `subtree` cùng phủ
 mọi nút của nhánh; `subtree` ở gốc khách phủ cả khách; grant `own` là bản ghi của chủ agent ở mọi đơn vị, nên chỉ `own`
 của cùng người ở cùng nút, hay phạm vi phủ cả cây, mới phủ được nó. Yêu cầu do module tạo (kích hoạt role, hai người,
-vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up; module kiểm người duyệt theo quyền họ có lúc quyết
-(đã áp rào khách và điều kiện membership của request đó).
+vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up; kích hoạt role kiểm người duyệt theo quyền họ có lúc
+quyết (đã áp rào khách và điều kiện membership của request đó).
 
 ## 3. Nhân sự nền tảng vào dữ liệu của khách
 

@@ -152,6 +152,23 @@ pub async fn second_person<E: crate::db::Executor + ?Sized>(
             return Ok(SecondPerson::Approved);
         }
     }
+    // Yêu cầu của đúng lần chạy này còn chờ: trả nó, không tạo thêm (gửi lại nhiều lần không làm ngập hộp duyệt; gửi
+    // lại sớm khi người thứ hai chưa duyệt vẫn là "chờ", không phải lỗi).
+    let waiting = SqlQuery::select()
+        .column(Alias::new("id"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("kind")).eq(KIND))
+        .and_where(Expr::col(Alias::new("reference")).eq(reference.clone()))
+        .and_where(Expr::col(Alias::new("requested_by")).eq(principal.user_id()))
+        .and_where(Expr::col(Alias::new("status")).eq("pending"))
+        .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
+        .order_by(Alias::new("id"), Order::Asc)
+        .limit(1)
+        .to_owned();
+    if let Some(row) = via.query_one(&waiting).await? {
+        return Ok(SecondPerson::Pending(row.try_get::<Uuid>("", "id")?));
+    }
     if !check.approvals.is_empty() {
         return Err(Error::conflict(
             "kernel.approval_invalid",

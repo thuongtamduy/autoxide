@@ -127,6 +127,14 @@ async fn agent_goi_lenh_hai_nguoi_khong_ket() {
         assert_ne!(dual_id, agent_id);
         assert_eq!(second.json()["data"]["kind"], "kernel.dual_control", "{}", second.text());
         assert_eq!(RUNS.load(Ordering::SeqCst), 0);
+        // Gửi lại nhiều lần (chỉ bản duyệt agent, hay cả hai khi người thứ hai chưa duyệt): vẫn đúng một yêu cầu chờ,
+        // bản duyệt agent không mất.
+        for approvals in [agent_id.clone(), format!("{agent_id}, {dual_id}")] {
+            let again = send(Some(approvals)).await;
+            assert_eq!(again.status_code(), StatusCode::ACCEPTED, "{}", again.text());
+            assert_eq!(again.json()["data"]["id"], dual_id.as_str(), "{}", again.text());
+        }
+        assert_eq!(RUNS.load(Ordering::SeqCst), 0);
         approve("checker", &dual_id).await;
         // 3. Gửi lại nêu cả hai: chạy đúng một lần.
         let third = send(Some(format!("{agent_id}, {dual_id}"))).await;
