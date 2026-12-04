@@ -10,8 +10,8 @@
 //! 3. `report(token)` (`POST /api/v1/auth/email-change/report`, không cần đăng nhập), một
 //!    transaction: dùng token, khoá dòng người dùng, trả email về địa chỉ cũ khi chưa ai lấy,
 //!    khoá tài khoản (`UserService::lock_out_since_in`: bỏ mật khẩu, thu hồi phiên, API key,
-//!    passkey, TOTP bật từ lúc đổi email, token đang chờ — TOTP có trước lần đổi giữ lại: gỡ nó thì người giữ hộp
-//!    thư cũ đặt lại mật khẩu rồi vào thẳng, không cần mã), ghi event `auth.email_change_reported`, rồi — khi email đã về địa
+//!    passkey, token đang chờ — KHÔNG gỡ TOTP: gỡ thì người giữ hộp thư cũ báo, đặt lại mật khẩu rồi vào thẳng,
+//!    không cần mã), ghi event `auth.email_change_reported`, rồi — khi email đã về địa
 //!    chỉ cũ — xếp job gửi mail đặt lại mật khẩu tới đó. Địa chỉ cũ đã bị người khác lấy
 //!    thì tài khoản vẫn bị khoá, nhưng không gửi mail đặt lại nào (mail đó sẽ tới tay người
 //!    khác, hay tới kẻ chiếm): chủ tài khoản nhờ quản trị viên.
@@ -46,7 +46,7 @@ struct ReportData {
 
 impl ReportData {
     /// Token phát trước khi `data` mang lúc đổi chỉ có địa chỉ cũ: lấy mốc sớm nhất lần đổi có thể xảy ra
-    /// (token sống [`REPORT_DAYS`] ngày) — TOTP bật trước mốc đó chắc chắn có trước lần đổi.
+    /// (token sống [`REPORT_DAYS`] ngày) — passkey thêm trước mốc đó chắc chắn có trước lần đổi.
     fn parse(data: &str) -> Self {
         serde_json::from_str(data).unwrap_or_else(|_| Self {
             old_email: data.to_owned(),
@@ -454,7 +454,7 @@ mod tests {
             let page = PageRequest::first(10, Order::Asc);
             assert!(services.api_keys.list(&tenant, ada, &page).await.unwrap().data.is_empty());
             assert!(services.passkeys.list(&tenant, ada, &page).await.unwrap().data.is_empty());
-            // TOTP bật trước lần đổi email giữ lại: báo "không phải tôi" không phải đường gỡ MFA.
+            // TOTP giữ lại: báo "không phải tôi" không phải đường gỡ MFA.
             assert!(services.mfa.status(&tenant, ada).await.unwrap().totp_enabled);
             let resets = take_jobs(&services, crate::reset::SEND_RESET).await;
             assert_eq!(resets.len(), 1);
@@ -474,9 +474,10 @@ mod tests {
         .unwrap();
     }
 
-    /// TOTP bật SAU lần đổi email (kẻ chiếm bật) bị gỡ khi báo; TOTP có trước thì giữ (test trên).
+    /// TOTP bật SAU lần đổi email cũng giữ: người giữ hộp thư cũ báo được trong 7 ngày, gỡ TOTP chủ vừa bật thì
+    /// người đó đặt lại mật khẩu rồi vào không cần mã.
     #[tokio::test]
-    async fn bao_khong_phai_toi_go_totp_bat_sau_khi_doi_email() {
+    async fn bao_khong_phai_toi_giu_totp_bat_sau_khi_doi_email() {
         TestDatabase::run(async |test| {
             let (services, ada) = setup(test).await;
             let tenant = services.tenant.clone();
@@ -487,8 +488,8 @@ mod tests {
             services.mfa.confirm_totp(&tenant, ada, &code).await.unwrap();
             services.verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
             let status = services.mfa.status(&tenant, ada).await.unwrap();
-            assert!(!status.totp_enabled);
-            assert_eq!(status.recovery_codes_remaining, 0);
+            assert!(status.totp_enabled);
+            assert_eq!(status.recovery_codes_remaining, 10);
         })
         .await
         .unwrap();

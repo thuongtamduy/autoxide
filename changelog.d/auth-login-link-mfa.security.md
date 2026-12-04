@@ -3,8 +3,8 @@
   the code (`202` with `mfa_token`); with only a passkey the link is refused (`403`
   `auth.login_link_passkey_required`) and nothing is removed. When the link does take over an unverified account, it
   now also revokes its pending tokens (such as a pending email change).
-- Auth: reporting an email change (`POST /api/v1/auth/email-change/report`) keeps two-step sign-in (TOTP) that was
-  turned on before the change (and an older passkey that is the only second step of a role requiring two-step
-  sign-in); only what was added since the change is removed.
+- Auth: reporting an email change (`POST /api/v1/auth/email-change/report`) no longer turns off two-step sign-in
+  (TOTP), and keeps a passkey older than the change when it is the only second step of a role requiring two-step
+  sign-in.
 - Auth: resetting a password by email no longer removes the passkeys of an account whose only second step for a
   role requiring two-step sign-in is a passkey; the account still signs in with its passkey.

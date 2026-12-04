@@ -19,7 +19,7 @@ khoản qua `/api/v1/auth/users`. Người dùng chỉ tự tạo được tài 
 ghi trên key, và được gửi như access token (`Authorization: Bearer axk1_…`; key ghi sẵn
 khách của nó nên không cần header nào khác). Tạo key,
 cũng như thêm passkey, phải nhập lại mật khẩu hiện tại; đặt lại mật khẩu thì mọi key và
-passkey của tài khoản bị xoá. Người
+passkey của tài khoản bị xoá (trừ passkey là bước thứ hai duy nhất của role đòi xác thực hai bước). Người
 dùng có thể bật đăng nhập hai bước bằng ứng dụng authenticator (TOTP) kèm recovery
 code dùng một lần (`/api/v1/auth/me/mfa`). Mọi thay đổi được giữ trong audit log chỉ
 thêm — ai, làm gì, bản ghi nào, lúc nào, trước và sau — xem tại `/api/v1/audit` với
@@ -153,7 +153,7 @@ Tài khoản mới nhận một mail đề nghị xác nhận địa chỉ; toke
 `POST /api/v1/auth/me/email` kèm địa chỉ mới và mật khẩu: email chỉ đổi khi địa chỉ
 mới được xác nhận theo cùng cách. Khi đó địa chỉ cũ nhận một mail báo, kèm token (hạn 7
 ngày) để báo một lần đổi mà chủ tài khoản không làm: `POST /api/v1/auth/email-change/report`
-đăng xuất tài khoản ở mọi nơi, bỏ mật khẩu, passkey, API key và xác thực hai bước bật sau lần
-đổi (bật từ trước thì giữ, cả passkey cũ là bước thứ hai duy nhất của role đòi xác thực hai bước), trả lại địa chỉ cũ khi nó còn trống, rồi gửi mail đặt lại mật khẩu tới đó. Đặt
+đăng xuất tài khoản ở mọi nơi, bỏ mật khẩu, passkey, API key (xác thực hai bước bằng TOTP giữ nguyên, cả passkey có
+trước lần đổi mà là bước thứ hai duy nhất của role đòi xác thực hai bước), trả lại địa chỉ cũ khi nó còn trống, rồi gửi mail đặt lại mật khẩu tới đó. Đặt
 `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL` và `AUTOXIDE_AUTH_EMAIL_CHANGE_REPORT_URL` để các mail
 này dẫn tới trang của bạn.

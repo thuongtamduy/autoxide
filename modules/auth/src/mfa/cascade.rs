@@ -5,7 +5,6 @@ use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use super::entity::TotpRow;
@@ -31,23 +30,6 @@ pub(crate) async fn remove_in(
             .await?;
     }
     Ok(())
-}
-
-/// Như [`remove_in`] nhưng giữ TOTP đã bật TRƯỚC `since` (khoá tài khoản sau báo "không phải tôi": TOTP có trước
-/// lần đổi email là của chủ). Giữ TOTP thì chỉ xoá recovery code sinh từ `since` trở đi (bộ mã kẻ chiếm sinh lại).
-pub(crate) async fn remove_added_since_in(
-    transaction: &TenantTx,
-    tenant: &TenantContext,
-    outbox: &Outbox,
-    actor: Actor,
-    user_id: Uuid,
-    since: Timestamp,
-) -> Result<(), Error> {
-    let row = transaction.find::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).one().await?;
-    if row.and_then(|row| row.confirmed_at).is_some_and(|at| at < since) {
-        return super::recovery::remove_created_since(transaction, user_id, since).await;
-    }
-    remove_in(transaction, tenant, outbox, actor, user_id, false).await
 }
 
 /// `user_id` đã bật TOTP (đã xác nhận mã đầu tiên) chưa, đọc trong `transaction` của bên gọi. TOTP đang bật dở

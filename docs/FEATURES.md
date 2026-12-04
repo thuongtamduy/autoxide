@@ -22,7 +22,8 @@ user who created it, limited to the permissions listed on it, and is sent like a
 access token (`Authorization: Bearer axk1_…`; the key names its tenant, so no other header
 is needed). Creating a key, like adding a passkey, asks
 for the user's current password, and resetting a password removes every key and passkey
-of that account. Users can turn on two-step sign-in
+of that account (except passkeys that are the only second step of a role requiring two-step
+sign-in). Users can turn on two-step sign-in
 with an authenticator app (TOTP) and get one-time recovery codes
 (`/api/v1/auth/me/mfa`). Every change is kept in an append-only audit log — who,
 what, which record, when, before and after — readable at `/api/v1/audit` with the
@@ -159,8 +160,7 @@ New accounts receive a mail asking to confirm their address; the token in it (va
 changes only once the new address is confirmed the same way. The old address then gets a
 mail saying so, with a token (valid 7 days) to report a change the owner did not make:
 `POST /api/v1/auth/email-change/report` signs the account out everywhere, removes its
-password, passkeys, API keys and the two-step sign-in turned on after the change (one
-turned on before it stays, and so does an older passkey that is the only second step of a role
-requiring two-step sign-in), gives the old address back when it is still free, and sends a password-reset mail there. Set
+password, passkeys and API keys (two-step sign-in with TOTP stays, and so does a passkey
+older than the change that is the only second step of a role requiring two-step sign-in), gives the old address back when it is still free, and sends a password-reset mail there. Set
 `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL` and `AUTOXIDE_AUTH_EMAIL_CHANGE_REPORT_URL` to link
 these mails to your own pages.
