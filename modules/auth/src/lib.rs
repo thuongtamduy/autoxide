@@ -539,7 +539,9 @@ impl AuthModule {
                 databases: administrator.databases.clone(),
             }),
         ))?;
-        for subscription in role::activation::subscriptions(state.roles.clone()) {
+        for subscription in
+            role::activation::subscriptions(state.roles.clone(), state.guardrails.clone())
+        {
             context.subscribe(subscription)?;
         }
         // Khách duyệt từng lần khi nhân sự nền tảng xin vào (bước 54 P12).

@@ -15,6 +15,10 @@ use autoxide_kernel::unstable::approvals::{ApprovalDecided, NewApproval};
 
 use super::*;
 
+// Nghe kết quả duyệt và job quét hết hạn (tách file, chỉ di chuyển code).
+mod jobs;
+pub(crate) use jobs::{ActivationSweep, SWEEP, subscriptions, sweep_schedule};
+
 /// Trạng thái của một lần kích hoạt.
 pub(crate) const PENDING: &str = "pending";
 pub(crate) const ACTIVE: &str = "active";
@@ -526,6 +530,7 @@ impl RoleService {
         &self,
         tenant: &TenantContext,
         decision: &ApprovalDecided,
+        guardrails: &crate::guardrail::GuardrailService,
     ) -> Result<(), Error> {
         let Some(id) = decision.reference.as_deref().and_then(|raw| raw.parse::<Uuid>().ok())
         else {
@@ -548,12 +553,30 @@ impl RoleService {
         let mut approved = decision.status == "approved";
         row.decided_by = decision.decided_by;
         // Người duyệt phải cấp được đúng role đó ở đúng nút (như gán role): quản lý một chi nhánh không mở được admin
-        // ở nút gốc. Không cấp được → coi như từ chối (kernel không biết role nào đang được xin).
+        // ở nút gốc. Không cấp được → coi như từ chối (kernel không biết role nào đang được xin). Quyền của người duyệt
+        // là quyền LÚC BẤM DUYỆT, kernel giữ lại (đã qua rào của khách cha, điều kiện membership của request đó) — không
+        // dựng lại ở đây, ngoài request (điều kiện IP coi như thoả, không có rào). Yêu cầu quyết trước khi kernel giữ:
+        // dựng như một request không biết địa chỉ (điều kiện IP không thoả — phía chặt), rồi áp rào.
         let mut out_of_scope = false;
         if approved {
-            let decider = match decision.decided_by {
-                Some(id) => self.user_principal(tenant, id).await?.map(|(_, principal)| principal),
-                None => None,
+            let kept = autoxide_kernel::unstable::approvals::decider(
+                &transaction,
+                tenant,
+                APPROVAL_KIND,
+                decision.approval_id,
+            )
+            .await?;
+            let decider = match (kept, decision.decided_by) {
+                (Some(kept), Some(id)) if kept.user_id() == id => Some(kept),
+                (Some(_), _) => None,
+                (None, Some(id)) => {
+                    let facts = crate::role::conditions::RequestFacts::new(None);
+                    match self.user_principal_at(tenant, id, &facts).await? {
+                        Some((_, principal)) => Some(guardrails.apply(principal).await?),
+                        None => None,
+                    }
+                }
+                (None, None) => None,
             };
             let pair = [(row.org_id, row.role_id)];
             let allowed = match &decider {
@@ -768,82 +791,4 @@ pub(super) fn self_activates(
             *wanted_org == org && roles.contains(&row.role_id) && !eligible.contains(&row.role_id)
         })
     })
-}
-
-/// Nghe `kernel.approval_decided`: lần kích hoạt cần duyệt.
-pub(crate) struct ActivationDecisions(pub Arc<RoleService>);
-
-#[autoxide_kernel::async_trait]
-impl EventHandler for ActivationDecisions {
-    async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        let Ok(decision) = serde_json::from_value::<ApprovalDecided>(event.payload.clone()) else {
-            return Ok(());
-        };
-        if decision.kind.as_deref() != Some(APPROVAL_KIND) {
-            return Ok(());
-        }
-        self.0.decided(&event.tenant, &decision).await
-    }
-}
-
-/// Đăng ký nghe kết quả duyệt.
-pub(crate) fn subscriptions(roles: Arc<RoleService>) -> Vec<Subscription> {
-    vec![Subscription::new("kernel.approval_decided", Arc::new(ActivationDecisions(roles)))]
-}
-
-/// Loại job (cũng là tên lịch) ghi `expired` cho lần kích hoạt hết hạn.
-pub(crate) const SWEEP: &str = "auth.role_activation_sweep";
-
-/// Chạy 5 phút một lần.
-pub(crate) fn sweep_schedule() -> Schedule {
-    Schedule::new(SWEEP, SWEEP, std::time::Duration::from_secs(300))
-}
-
-/// Quét mọi khách trên một database (index `auth_role_activations_sweep_idx`), rồi ghi từng lần ở khách của nó.
-pub(crate) struct ActivationSweep {
-    pub roles: Arc<RoleService>,
-    pub databases: DatabaseRegistry,
-}
-
-/// Số lần kích hoạt tối đa mỗi lượt quét; còn thì lượt sau.
-const SWEEP_LIMIT: u64 = 500;
-
-#[autoxide_kernel::async_trait]
-impl JobHandler for ActivationSweep {
-    async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let sweep: AllTenants<'_> = job.all_tenants("expired role activations of every tenant");
-        // tenant-scope: job định kỳ của cả database, ghi từng dòng ở đúng khách của nó.
-        let now = now();
-        let mut due = sweep
-            .read()
-            .find::<ActivationRow>()
-            .filter(ActivationRow::STATUS.eq(ACTIVE.to_owned()))
-            .filter(ActivationRow::EXPIRES_AT.lte(Some(now)))
-            .limit(SWEEP_LIMIT)
-            .all()
-            .await?;
-        // Chờ duyệt quá hạn: hết hạn như yêu cầu duyệt của kernel.
-        due.extend(
-            sweep
-                .read()
-                .find::<ActivationRow>()
-                .filter(ActivationRow::STATUS.eq(PENDING.to_owned()))
-                .filter(ActivationRow::CREATED_AT.lte(now - Duration::from_hours(PENDING_HOURS)))
-                .limit(SWEEP_LIMIT)
-                .all()
-                .await?,
-        );
-        let mut by_tenant: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-        for row in due {
-            by_tenant.entry(row.tenant_id.as_uuid()).or_default().push(row.id);
-        }
-        for (tenant, ids) in by_tenant {
-            let tenant = self
-                .databases
-                .tenant(autoxide_kernel::tenancy::TenantId::from_uuid(tenant))
-                .await?;
-            self.roles.expire(&tenant, &ids).await?;
-        }
-        Ok(())
-    }
 }

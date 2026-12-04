@@ -158,6 +158,11 @@ pub(super) async fn decide(
         principal.require_fresh_named(name)?;
     }
     let reason_text = reason.clone();
+    let decider = if approval.kind.is_some() {
+        Some(serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?)
+    } else {
+        None
+    };
     let transaction = tenant.database().begin_write().await?;
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
@@ -165,6 +170,9 @@ pub(super) async fn decide(
         .value(Alias::new("decided_by"), principal.user_id())
         .value(Alias::new("decided_at"), now())
         .value(Alias::new("reason"), reason)
+        // Yêu cầu do module tạo: giữ quyền của người quyết LÚC NÀY (đã qua rào của khách, điều kiện membership của
+        // request này) — module kiểm lại theo đúng quyền đó (`decider`), không dựng lại ngoài request.
+        .value(Alias::new("decider"), decider)
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))

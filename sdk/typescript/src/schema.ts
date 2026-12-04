@@ -4811,7 +4811,7 @@ export type ConfirmedList = {
 /** Two permissions one person should not hold together. */
 export type ConflictResponse = {
   first: string;
-  /** Why one person should not hold both. */
+  /** Why one person should not hold both, in the language of `Accept-Language`. */
   reason: string;
   second: string;
 };
