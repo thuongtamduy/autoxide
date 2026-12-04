@@ -210,11 +210,12 @@ fn size<'a>(
     total
 }
 
-// Số directive và đối số viết trong query (cả đối số của directive, cả trong định nghĩa fragment — mỗi chỗ viết tính
-// một, không mở fragment), cộng bão hoà tới `cap`. Bước kiểm hợp lệ của `async-graphql` báo một lỗi cho MỖI directive /
-// đối số sai: một query 64 KiB lặp `@x` cho ra hàng chục nghìn lỗi (vài MB) mà rate limit chỉ tính một request
-// (PT2-L2). Chặn trước bước đó, như `expanded_size` chặn fragment bomb.
-pub(crate) fn directives_and_arguments(document: &ExecutableDocument, cap: usize) -> usize {
+// Số phần VIẾT RA trong query: field, fragment spread, inline fragment, biến, directive, đối số — trong mọi operation
+// và mọi định nghĩa fragment (kể cả fragment không dùng; không mở fragment), cộng bão hoà tới `cap`. Bước kiểm hợp lệ
+// của `async-graphql` báo một lỗi cho MỖI phần sai (field lạ, spread tới fragment không có, directive lạ…) và giữ hết
+// trong bộ nhớ: một query 64 KiB cho ra hàng chục nghìn lỗi mà rate limit chỉ tính một request (PT2-L2). Chặn trước
+// bước đó; `expanded_size` thì đếm theo đường operation mở fragment ra (fragment bomb).
+pub(crate) fn written_parts(document: &ExecutableDocument, cap: usize) -> usize {
     let mut total = 0usize;
     for (_, operation) in document.operations.iter() {
         let operation = &operation.node;
@@ -246,15 +247,16 @@ fn parts(set: &SelectionSet, cap: usize) -> usize {
     let mut total = 0usize;
     for selection in &set.items {
         let part = match &selection.node {
-            Selection::Field(field) => field
-                .node
-                .arguments
-                .len()
+            Selection::Field(field) => 1usize
+                .saturating_add(field.node.arguments.len())
                 .saturating_add(directives(&field.node.directives))
                 .saturating_add(parts(&field.node.selection_set.node, cap)),
-            Selection::InlineFragment(fragment) => directives(&fragment.node.directives)
+            Selection::InlineFragment(fragment) => 1usize
+                .saturating_add(directives(&fragment.node.directives))
                 .saturating_add(parts(&fragment.node.selection_set.node, cap)),
-            Selection::FragmentSpread(spread) => directives(&spread.node.directives),
+            Selection::FragmentSpread(spread) => {
+                1usize.saturating_add(directives(&spread.node.directives))
+            }
         };
         total = total.saturating_add(part);
         if total > cap {
@@ -419,18 +421,25 @@ mod tests {
     }
 
     #[test]
-    fn dem_directive_va_doi_so() {
+    fn dem_moi_phan_viet_ra() {
         let document = async_graphql::parser::parse_query(
             "query Q($v: Int @a) @b(x: 1) { f(a: 1, b: 2) @c @d(y: 2) { g @e } ...F ... @h { i } } \
              fragment F on Query @k { j(z: 3) }",
         )
         .unwrap();
-        // $v (1) + $v@a (1) + @b(x) (2) + f(a, b) (2) + @c (1) + @d(y) (2) + @e (1) + ...F (0) + @h (1) + @k (1) +
-        // j(z) (1).
-        assert_eq!(directives_and_arguments(&document, 1000), 13);
+        // $v (1) + $v@a (1) + @b(x) (2) + f (1) + f(a, b) (2) + @c (1) + @d(y) (2) + g (1) + @e (1) + ...F (1) +
+        // ... (1) + @h (1) + i (1) + @k (1) + j (1) + j(z) (1).
+        assert_eq!(written_parts(&document, 1000), 19);
         let repeated = format!("{{ a {} }}", "@skip(if: true) ".repeat(4000));
         let document = async_graphql::parser::parse_query(&repeated).unwrap();
-        assert!(directives_and_arguments(&document, 1000) > 1000);
+        assert!(written_parts(&document, 1000) > 1000);
+        // Fragment không dùng và spread tới fragment không có cũng tính (kiểm độc lập).
+        let unused = format!("{{ __typename }} fragment F on Query {{ {} }}", "a ".repeat(3000));
+        let document = async_graphql::parser::parse_query(&unused).unwrap();
+        assert!(written_parts(&document, 1000) > 1000);
+        let missing = format!("{{ __typename {} }}", "...A ".repeat(3000));
+        let document = async_graphql::parser::parse_query(&missing).unwrap();
+        assert!(written_parts(&document, 1000) > 1000);
     }
 
     #[test]

@@ -341,17 +341,18 @@ async fn graphql(
                 "Query is too complex.",
             )));
         }
-        // Mỗi directive / đối số sai là một lỗi kiểm hợp lệ: chặn trước khi kiểm (PT2-L2). Cùng trần với số field.
-        if crate::graphql::directives_and_arguments(document, state.config.max_complexity)
-            > state.config.max_complexity
-        {
+        // Mỗi phần viết sai (field, spread, directive, đối số, biến) là một lỗi kiểm hợp lệ: chặn trước khi kiểm (PT2-L2).
+        // Trần gấp đôi số field cho phép: một query hợp lệ viết thêm đối số, directive bên cạnh mỗi field.
+        let max_parts = state.config.max_complexity.saturating_mul(2);
+        if crate::graphql::written_parts(document, max_parts) > max_parts {
             return Ok(refuse(
                 Error::new(
                     ErrorKind::BadRequest,
-                    "graphql_too_many_arguments",
-                    "The query writes more than {max} directives and arguments; split it into several requests.",
+                    "graphql_too_many_parts",
+                    "The query writes more than {max} fields, fragments, variables, directives and arguments; split \
+                     it into several requests.",
                 )
-                .with_param("max", state.config.max_complexity),
+                .with_param("max", max_parts),
             ));
         }
     }

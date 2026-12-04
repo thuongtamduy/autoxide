@@ -740,7 +740,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let body = response.text();
         assert!(body.len() < 4096, "trả {} byte", body.len());
         let answer: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(first_code(&answer), "graphql_too_many_arguments", "{answer}");
+        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
 
         // Tên operation dài lặp trong mỗi lỗi "biến không dùng" (kiểm độc lập): tên dài bị từ chối trước khi parse;
         // tên ngắn mà nhiều biến thì biến được đếm như đối số.
@@ -754,7 +754,18 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         assert_eq!(answer["errors"].as_array().unwrap().len(), 1);
         let many = format!("query Q({variables}) {{ kernel_list_tags {{ nodes {{ id }} }} }}");
         let answer = graphql(&app, "", &many, json!({})).await;
-        assert_eq!(first_code(&answer), "graphql_too_many_arguments", "{answer}");
+        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+
+        // Fragment không dùng chứa hàng nghìn field lạ, hay hàng nghìn spread tới fragment không có (kiểm độc lập): bị chặn
+        // trước bước kiểm hợp lệ, một lỗi.
+        for query in [
+            format!("{{ __typename }} fragment F on Query {{ {} }}", "a ".repeat(30_000)),
+            format!("{{ __typename {} }}", "...A ".repeat(12_000)),
+        ] {
+            let answer = graphql(&app, "", &query, json!({})).await;
+            assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+            assert_eq!(answer["errors"].as_array().unwrap().len(), 1, "{answer}");
+        }
 
         // Dưới trần nhưng mỗi directive lạ là một lỗi: chỉ 50 lỗi đầu, rồi một lỗi báo phần bị lược.
         let unknown =
