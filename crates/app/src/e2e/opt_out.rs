@@ -11,7 +11,7 @@ use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeMailer, FakeSmsSender, TestApp, TestDatabase};
-use serde_json::{Value, json};
+use serde_json::json;
 use uuid::Uuid;
 
 struct Fixture {

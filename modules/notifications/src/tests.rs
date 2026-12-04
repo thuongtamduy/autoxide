@@ -181,6 +181,7 @@ async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])
+        .user("settings", 4, &["kernel.settings.manage"])
         .user("staff", 3, &["notifications.platform_notices.send"])
         .provide::<dyn Users>(users)
         .provide::<dyn TenantAdmins>(admins)
@@ -495,6 +496,53 @@ async fn ngoai_khung_gio_thi_hoan_qua_24_gio_thi_bo() {
         let text = fx.sms.last_text("+84912345678").unwrap();
         assert!(text.starts_with("[QC] Sale 10% Opt out: https://shop.example/unsubscribe?token="), "{text}");
         assert!(text.chars().count() <= 480, "{text}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn sms_quang_cao_dung_chu_tu_choi_cua_khach() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.ledger.allow(
+            ConsentSubject::Phone("+84912345678".to_owned()),
+            ConsentKey::new("marketing", "", "sms"),
+        );
+        let promo = |key: &str| {
+            Notification::new(
+                PROMO.key(),
+                Recipient::Phone("0912 345 678".to_owned()),
+                json!({"percent": 10}),
+                key,
+            )
+        };
+        // Khách đặt chữ từ chối riêng: đứng cuối tin, không có link huỷ.
+        let set = fx
+            .app
+            .put("/api/v1/kernel/settings/notifications.sms.opt_out_text")
+            .token("settings")
+            .json(json!({"value": "Tu choi: soan TC gui 8099"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(set.status_code(), StatusCode::OK, "{}", set.text());
+        fx.notifier.notify(DEFAULT_TENANT, promo("own-1")).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert_eq!(
+            fx.sms.last_text("+84912345678").unwrap(),
+            "[QC] Sale 10% Tu choi: soan TC gui 8099"
+        );
+        // Chữ quá 160 ký tự bị từ chối ngay lúc đặt.
+        let long = fx
+            .app
+            .put("/api/v1/kernel/settings/notifications.sms.opt_out_text")
+            .token("settings")
+            .json(json!({"value": "x".repeat(161)}))
+            .send()
+            .await
+            .unwrap();
+        assert!(long.status_code().is_client_error(), "{}", long.text());
     })
     .await
     .unwrap();
