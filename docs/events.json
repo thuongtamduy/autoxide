@@ -623,6 +623,36 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "A customer made a code that lets support view their account read-only (`after`: user, expiry); never the code.",
+      "module": "auth",
+      "name": "auth.view_as_consent_issued",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A view-as session ended (`after.ended_by`: `actor`, `target` when the customer withdrew consent, or `revoked`).",
+      "module": "auth",
+      "name": "auth.view_as_ended",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Someone started viewing the workspace as another user, read-only (`after`: session id, viewer, viewed user and realm, support grant, expiry).",
+      "module": "auth",
+      "name": "auth.view_as_started",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "An automation rule was created, changed, enabled, disabled or deleted.",
       "module": "automations",
       "name": "automations.rule_changed",
