@@ -278,6 +278,28 @@ async fn duyet_api_key_doi_xac_thuc_lai() {
         let old = Timestamp::now() - Duration::from_mins(20);
         let stale = renewed_with(&app, &tenant, &tokens, old, "pwd").await;
         let stale_bearer = format!("Bearer {}", stale["access_token"].as_str().unwrap());
+        // Phiên cũ không tắt được bước duyệt key (đổi hay xoá cấu hình).
+        let answer = app
+            .request(
+                autoxide_testkit::http::Method::PUT,
+                "/api/v1/kernel/settings/auth.api_keys.require_approval",
+            )
+            .header("authorization", &stale_bearer)
+            .json(json!({"value": "false"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::UNAUTHORIZED, "{answer:?}");
+        let answer = app
+            .request(
+                autoxide_testkit::http::Method::DELETE,
+                "/api/v1/kernel/settings/auth.api_keys.require_approval",
+            )
+            .header("authorization", &stale_bearer)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::UNAUTHORIZED, "{answer:?}");
         // Xem hộp key chờ duyệt: không bị hỏi.
         let (status, _, inbox) =
             call(&app, "GET", "/all-api-keys?status=pending", Some(&stale_bearer), None).await;

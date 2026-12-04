@@ -577,10 +577,17 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
         };
         let rule = Principal::new(Uuid::from_u128(1), [MOVE.to_owned()])
             .with_access(AccessPath::Automation(Uuid::now_v7()));
+        const SHARE: &str = "kernel.views.share";
+        let old = StepUp::new(Some(Timestamp::now() - SignedDuration::from_mins(20)), window);
+        let sharer = |step_up: StepUp| {
+            Principal::new(Uuid::from_u128(2), [SHARE.to_owned()]).with_step_up(step_up)
+        };
         let app = TestApp::builder(test)
             .principal("stale", person(Timestamp::now() - SignedDuration::from_mins(20)))
             .principal("fresh", person(Timestamp::now()))
             .principal("rule", rule)
+            .principal("sharer", sharer(old.clone()))
+            .principal("marked", sharer(old.with_marked([SHARE.to_owned()])))
             .build()
             .await
             .unwrap();
@@ -614,6 +621,24 @@ async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
             .unwrap();
         assert_eq!(approved.structured_content.unwrap()["data"]["status"], "approved");
         fresh.cancel().await.unwrap();
+
+        // Lệnh rủi ro thấp: phiên cũ duyệt được, trừ khi khách đánh dấu permission đó.
+        let decide = |who: &'static str, id: String| {
+            let app = &app;
+            async move {
+                app.post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+                    .token(who)
+                    .send()
+                    .await
+                    .unwrap()
+            }
+        };
+        let low = insert_request(&app, 9, SHARE, "pending").await;
+        let refused = decide("marked", low.clone()).await;
+        assert_eq!(refused.status_code(), StatusCode::UNAUTHORIZED, "{}", refused.json());
+        assert_eq!(refused.json()["code"], "step_up_required");
+        let approved = decide("sharer", low).await;
+        assert_eq!(approved.status_code(), StatusCode::OK, "{}", approved.json());
     })
     .await
     .unwrap();

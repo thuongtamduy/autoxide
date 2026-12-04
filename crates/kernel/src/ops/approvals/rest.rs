@@ -146,22 +146,24 @@ pub(super) async fn decide(
         principal.require_fresh_named(permission)?;
     }
     // Lệnh của agent: duyệt là cho lệnh chạy, nên lệnh rủi ro cao (permission `destructive` / `money` hay khách đánh
-    // dấu) đòi người duyệt vừa xác nhận lại, như khi tự làm lệnh đó. Từ chối không mở gì nên không đòi.
-    if approval.kind.is_none()
-        && status == "approved"
-        && let Some(catalog) = &state.permissions
-        && let Some(permission) = catalog.iter().find(|permission| {
-            approval.permissions.iter().any(|name| name == permission.name())
-                && principal.allows(permission.name())
-                && (matches!(
-                    permission.risk(),
-                    crate::access::Risk::Destructive | crate::access::Risk::Money
-                ) || principal
-                    .step_up()
-                    .is_some_and(|step_up| step_up.is_marked(permission.name())))
-        })
-    {
-        principal.require_fresh(permission)?;
+    // dấu) đòi người duyệt vừa xác nhận lại, như khi tự làm lệnh đó. Rủi ro tính theo MỌI permission của lệnh, không
+    // chỉ cái người duyệt giữ; không có danh mục permission thì chọn chặt hơn (đòi). Từ chối không mở gì nên không đòi.
+    if approval.kind.is_none() && status == "approved" {
+        let risky = |name: &String| match &state.permissions {
+            Some(catalog) => {
+                catalog.iter().any(|permission| {
+                    permission.name() == name.as_str()
+                        && matches!(
+                            permission.risk(),
+                            crate::access::Risk::Destructive | crate::access::Risk::Money
+                        )
+                }) || principal.step_up().is_some_and(|step_up| step_up.is_marked(name))
+            }
+            None => true,
+        };
+        if let Some(name) = approval.permissions.iter().find(|name| risky(name)) {
+            principal.require_fresh_named(name)?;
+        }
     }
     let reason_text = reason.clone();
     let transaction = tenant.database().begin_write().await?;

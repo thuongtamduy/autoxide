@@ -212607,7 +212607,7 @@
     },
     "/api/v1/kernel/dual-control/thresholds": {
       "put": {
-        "description": "Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect\nat `effective_from` (a raise takes effect 24 hours later at the earliest); earlier values stay for the past. The\nchange is kept with its author and records the event `kernel.dual_control_threshold_set` (audit).",
+        "description": "Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect\nat `effective_from` (a raise needs `effective_from` at least 24 hours ahead, otherwise 422); earlier values stay for the past. The\nchange is kept with its author and records the event `kernel.dual_control_threshold_set` (audit).",
         "operationId": "kernel_set_dual_control_threshold",
         "parameters": [
           {

@@ -15674,7 +15674,7 @@ class Operations:
         """`PUT /api/v1/kernel/dual-control/thresholds`: Set the threshold of a dual-control command for a currency.
 
         Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect
-        at `effective_from` (a raise takes effect 24 hours later at the earliest); earlier values stay for the past. The
+        at `effective_from` (a raise needs `effective_from` at least 24 hours ahead, otherwise 422); earlier values stay for the past. The
         change is kept with its author and records the event `kernel.dual_control_threshold_set` (audit).
         """
         return cast(
