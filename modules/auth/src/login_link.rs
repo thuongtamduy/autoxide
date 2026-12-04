@@ -643,4 +643,43 @@ mod tests {
         .await
         .unwrap();
     }
+
+    /// Bật TOTP đồng thời với link nhận tài khoản chưa xác minh: hoặc TOTP bật trước và link hỏi mã, hoặc link
+    /// nhận trước và việc bật TOTP thất bại — không bao giờ mở phiên không hỏi mã trong khi TOTP vẫn bật, hay gỡ
+    /// TOTP vừa bật.
+    #[tokio::test]
+    async fn bat_totp_dong_thoi_voi_link_nhan_tai_khoan() {
+        TestDatabase::run(async |test| {
+            let services = services(test).await;
+            let tenant = &services.tenant;
+            let links = links(&services, true);
+            for round in 0..5 {
+                let email = format!("user{round}@example.com");
+                let input = NewUser {
+                    email: email.clone(),
+                    name: "User".to_owned(),
+                    password: Some(PASSWORD.to_owned()),
+                };
+                let id = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
+                let setup = services.mfa.start_totp(tenant, id, &email).await.unwrap();
+                links.request(tenant, &email, Realm::Staff, false, Language::En).await.unwrap();
+                send(&services, &links).await;
+                let token = last_token(&services);
+                let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
+                let code = crate::mfa::service::tests::code_at(&setup.secret, now);
+                let (enabled, opened) = tokio::join!(
+                    services.mfa.confirm_totp(tenant, id, &code),
+                    links.confirm(Some(tenant), &token, None, None),
+                );
+                let (_, outcome) = opened.unwrap();
+                let on = services.mfa.status(tenant, id).await.unwrap().totp_enabled;
+                assert_eq!(on, enabled.is_ok(), "{enabled:?}");
+                if on {
+                    assert!(matches!(outcome, LoginOutcome::MfaRequired { .. }), "vòng {round}");
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
 }
