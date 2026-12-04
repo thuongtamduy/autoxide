@@ -11004,6 +11004,14 @@
             ],
             "x-autoxide-untrusted": true
           },
+          "user_id": {
+            "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "withdrawn_at": {
             "format": "date-time",
             "type": [
@@ -24161,6 +24169,14 @@
                   "null"
                 ],
                 "x-autoxide-untrusted": true
+              },
+              "user_id": {
+                "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "withdrawn_at": {
                 "format": "date-time",
@@ -70569,6 +70585,14 @@
                     "null"
                   ],
                   "x-autoxide-untrusted": true
+                },
+                "user_id": {
+                  "description": "The account, when the consent belongs to a user (`null` for an email or phone number, or after erasure).",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "withdrawn_at": {
                   "format": "date-time",
@@ -117339,7 +117363,7 @@
     },
     "/api/v1/auth/email-change/report": {
       "post": {
-        "description": "Needs no sign-in: the token comes from the mail sent to the old address after the\naccount's email changed. The account is then locked against whoever changed it: signed\nout everywhere, its password removed (sign-in with a password stops working), its API\nkeys, passkeys, two-step sign-in and pending tokens removed. When no other account took\nthe old address meanwhile, the email goes back to it and a mail to choose a new password\nis sent there (in the language of `Accept-Language`); otherwise ask an administrator.\nNeeds no tenant header: the token names its tenant.",
+        "description": "Needs no sign-in: the token comes from the mail sent to the old address after the\naccount's email changed. The account is then locked against whoever changed it: signed\nout everywhere, its password removed (sign-in with a password stops working), its API\nkeys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so does a\npasskey older than the change that is the only second step of a role requiring two-step\nsign-in: the password-reset mail alone does not get past them. If one is not yours, ask an\nadministrator (TOTP) or sign in with your own passkey and remove it. When no other account took\nthe old address meanwhile, the email goes back to it and a mail to choose a new password\nis sent there (in the language of `Accept-Language`); otherwise ask an administrator.\nNeeds no tenant header: the token names its tenant.",
         "operationId": "auth_report_email_change",
         "parameters": [
           {
@@ -118945,7 +118969,7 @@
                 }
               }
             },
-            "description": "The account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`)."
+            "description": "The account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and it has a passkey)."
           },
           "404": {
             "content": {

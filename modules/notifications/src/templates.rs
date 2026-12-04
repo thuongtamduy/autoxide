@@ -58,9 +58,13 @@ impl NotificationsService {
     ) -> Result<Rendered, Error> {
         // Mẫu khách tự soạn đang dùng (ngoài transaction). Lỗi dựng → mẫu mặc định, không bỏ tin.
         let mut fallback = false;
-        if let Some(content) =
+        // Tin xác nhận từ chối quảng cáo luôn dùng mẫu mặc định: mẫu của khách có thể chèn quảng cáo.
+        let own = if kind.key() == crate::registry::OPT_OUT_CONFIRMED.template.key {
+            None
+        } else {
             self.live_content(tenant, &row.kind, &row.channel, &row.locale).await?
-        {
+        };
+        if let Some(content) = own {
             let context = crate::custom::send_context(&row.params, row.link.as_deref());
             match self.render_parts(&content, &row.locale, &context) {
                 Ok(rendered) => return Ok(rendered),

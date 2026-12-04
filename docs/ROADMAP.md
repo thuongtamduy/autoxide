@@ -162,9 +162,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             còn dùng; `xtask/time-legacy-baseline.txt`)
       - [x] (04/12/2026, 30cdc0e0; ~342 chỗ / 96 file) Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
             chuyển sang handle của `db` rồi gỡ hàm đó
-- [ ] Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
+- [x] (04/12, 199b41cc + 71b7cb45: gỡ hẳn `TenantScoped` / `ScopeExt`, gate `mcp-principal` nhận thêm `.scope(`, `scope_on(`, `require_on(`…; `record_promotion` một lệnh upsert) Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
       ghép) và `sandbox/copy.rs` — chuyển sang `Record` rồi gỡ; xoá `FindQuery::scope_condition` không ai gọi
       (`ops/find.rs`); gate `mcp-principal` (`crates/cli/src/mcp_principal.rs`) nhận thêm `.scope(`
+- [ ] (Không chặn 1.0) File xuất dữ liệu khách mồ côi: worker mất lease vẫn ghi nốt file sau khi lượt đã `failed` và file đã xoá;
+      lượt dọn không quét lại lượt failed cũ — thêm dọn theo quét thư mục kho so với bảng exports (kiểm độc lập 04/12)
 - [x] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026) — xong phần nâng được: `mrml` 7, `rust_xlsxwriter` 0.105,
       `metrics` 0.25 + `metrics-exporter-prometheus` 0.19 (f238dd7c)
   - [ ] **(Không chặn 1.0, chờ thượng nguồn)** `matchit` 0.9 và `tokio-tungstenite` 0.30 chờ `axum` bản mới (giữ một bản
@@ -311,7 +313,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
-- [x] (04/12, đo trên f63678f7: endpoint 1367/1367, tool MCP 318/318; job CI `gate / api coverage` bật bằng `API_COVERAGE_GATE`) `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
+- [ ] (04/12: cục bộ 1367/1367 endpoint, 318/318 tool trên f63678f7; CI trên main 8e738266 đỏ 1354/1367 vì tên file ghi độ phủ trùng pid giữa shard — sửa ở 2d7749c8, chờ CI main xanh mới đánh dấu; job `gate / api coverage` bật bằng `API_COVERAGE_GATE`) `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
       đạt thì gate chặn endpoint / tool mới không có test
   - [x] `coverage-api --check` + job `api coverage` (bật bằng biến repo `API_COVERAGE_GATE`); test cho 14 mục thiếu
         (b08b00ce, 3796e30b)
@@ -403,7 +405,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r2/`, do AI rà 04/12, không phải ý kiến pháp lý;
 đã sửa: nhãn SMS `[QC]`, tối đa 3 SMS / 3 email mỗi 24 giờ, thứ tự chân thư newsletter, tài liệu EN+VI):
 
-- [ ] **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
+- [x] (04/12, 08ab7ebd: hướng dẫn từ chối trong SMS quảng cáo, tin xác nhận khi rút đồng ý; còn theo sau: chỉ xác nhận khi trước đó đang đồng ý, chặn mẫu tự soạn cho kind xác nhận) **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
       nhận (không quảng cáo, nêu lúc nhận yêu cầu và lúc ngừng gửi) — NĐ 91/2020 Đ16, Đ20; `notifications` +
       `newsletter` nghe `compliance.consent_withdrawn`, test cả hai database
 - Nên sửa (trước 1.0 nếu kịp, còn lại sau 1.0):
@@ -520,24 +522,24 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         cửa hàng trong sandbox; `shop.md` và `PROMOTIONS.md` thêm bước còn thiếu (phí ship thủ công, hồ sơ thuế, dãy hoá
         đơn, tạo mã, tỉnh thông báo, luật giá tham chiếu, Order-Token của khách vãng lai) — #594; 03/12 chạy lại trọn luồng
         trên binary + SQLite, sửa Idempotency-Key thiếu và bước `return_origins` / giao tay / mã SMS (cadba44f)
-    - [ ] Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
+    - [x] (04/12, 9ae24c89: 422 `orders.return_url_*` trước mọi lệnh ghi) Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
           `return_origins` xong phải gọi `payment-link` để tạo lại thanh toán — xét đổi thành lỗi 4xx rõ ràng (đổi hợp đồng)
   - [x] UT-5: tool MCP đủ để agent làm việc nhiều bước: mô tả cho mọi tham số (gate kiểm), `catalog.list_price_lists`,
         kiểm `tax_category`, giá trị lọc sai (`readiness`, `module`, `subject`) báo lỗi, `version` nhận cả hai dạng, thông
         báo `precondition_failed` riêng cho MCP, ẩn tool luôn lỗi với API key, cách idempotency của MCP ghi trong `mcp.md`,
         lỗi `Idempotency-Key` trùng thành lỗi tool, gom lỗi của `invoices.create_draft`, tên key trong audit
         — xong (f42bfe87, kiểm độc lập đã sửa); tên key trong audit: sửa tài liệu (dòng audit mang `actor_api_key_id`)
-    - [ ] Fingerprint idempotency của `/mcp` băm cả `id` JSON-RPC (client đánh id mới mỗi lần thử nhận
+    - [x] (04/12, 9ae24c89) Fingerprint idempotency của `/mcp` băm cả `id` JSON-RPC (client đánh id mới mỗi lần thử nhận
           `idempotency_key_reused`): chuẩn hoá `id` khi băm; lỗi đó qua MCP luôn tiếng Anh
-    - [ ] Test e2e: `tools/list` ẩn `create_api_key` với API key, idempotency trùng qua `/mcp`, `precondition_failed` MCP
+    - [x] (04/12, 9ae24c89: `crates/app/src/e2e/mcp_trial.rs`) Test e2e: `tools/list` ẩn `create_api_key` với API key, idempotency trùng qua `/mcp`, `precondition_failed` MCP
           en/vi; gate mô tả tham số kiểm cả trường lồng (`lines[]`, `prices[]`)
   - [x] UT-6: `payment_id` của checkout / `payment-link` dùng được ở API ledger; header `Idempotent-Replayed` cho checkout
         và huỷ đơn khách; `payment-link` gọi lại sau lần lỗi; cách gỡ khoản `needs_review` — thêm `ledger_payment_id`,
         header ở mọi thao tác vãng lai gửi lại, lần thử mới (`superseded`) và hoàn lượt cũ thu muộn qua đối tác, tài liệu
         gỡ `needs_review`
-    - [ ] Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
+    - [x] (04/12, 9ae24c89: `PaymentGateway::cancel_payment`, `Ledger::cancel_at_partner`) Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
-  - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
+  - [x] (04/12, 9ae24c89: số đo trong writing-a-module.md) UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
         bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
     - Hướng dẫn đã nêu con số ~30 phút debug / 4 lõi và cách giữ cache (57bb8e3d); còn: đo lại trên máy rảnh cho G9, thử
       bản release và `sccache`

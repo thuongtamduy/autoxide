@@ -12,50 +12,34 @@
 //!   version.
 
 use crate::time::Timestamp;
-use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, Set};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
 use crate::access::Principal;
+use crate::db::{Queries as _, TenantKey};
 use crate::error::Error;
-use crate::tenancy::{ScopeExt, TenantContext, TenantScoped};
+use crate::tenancy::TenantContext;
 
-pub(crate) mod entity {
-    //! The `kernel_sandbox_links` table (migration `m0038_create_sandbox_tables`).
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_sandbox_links")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        /// The sandbox that owns the row.
-        pub tenant_id: Uuid,
-        /// Record kind `<module>.<kind>`.
-        pub kind: String,
-        /// The record in the sandbox.
-        pub record_id: Uuid,
-        /// The original record at the real tenant it was copied from; `None`: created new in the sandbox.
-        pub source_id: Option<Uuid>,
-        /// The record at the real tenant that the most recent push created / edited.
-        pub promoted_id: Option<Uuid>,
-        /// Content fingerprint of the most recent push (pushing the same content again → `unchanged`).
-        pub promoted_fingerprint: Option<String>,
-        pub created_at: Timestamp,
-        pub updated_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-impl TenantScoped for entity::Entity {
-    fn tenant_column() -> Self::Column {
-        entity::Column::TenantId
-    }
+/// A row of the table `kernel_sandbox_links` (migration `m0038_create_sandbox_tables`).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_sandbox_links", scope = tenant)]
+pub(crate) struct LinkRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    /// The sandbox that owns the row.
+    pub tenant_id: TenantKey,
+    /// Record kind `<module>.<kind>`.
+    pub kind: String,
+    /// The record in the sandbox.
+    pub record_id: Uuid,
+    /// The original record at the real tenant it was copied from; `None`: created new in the sandbox.
+    pub source_id: Option<Uuid>,
+    /// The record at the real tenant that the most recent push created / edited.
+    pub promoted_id: Option<Uuid>,
+    /// Content fingerprint of the most recent push (pushing the same content again → `unchanged`).
+    pub promoted_fingerprint: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
 /// Options when creating a sandbox.
@@ -196,29 +180,28 @@ pub async fn link_copy(
     source_id: Uuid,
 ) -> Result<(), Error> {
     let at = now();
-    let row = entity::ActiveModel {
-        id: Set(Uuid::now_v7()),
-        tenant_id: Set(sandbox.id().as_uuid()),
-        kind: Set(kind.to_owned()),
-        record_id: Set(record_id),
-        source_id: Set(Some(source_id)),
-        promoted_id: Set(None),
-        promoted_fingerprint: Set(None),
-        created_at: Set(at),
-        updated_at: Set(at),
+    let row = LinkRow {
+        id: Uuid::now_v7(),
+        tenant_id: TenantKey::new(sandbox.id()),
+        kind: kind.to_owned(),
+        record_id,
+        source_id: Some(source_id),
+        promoted_id: None,
+        promoted_fingerprint: None,
+        created_at: at,
+        updated_at: at,
     };
-    entity::Entity::insert(row)
-        .on_conflict(
-            OnConflict::columns([
-                entity::Column::TenantId,
-                entity::Column::Kind,
-                entity::Column::RecordId,
-            ])
-            .do_nothing()
-            .to_owned(),
-        )
-        .exec_without_returning(sandbox.database().write())
+    let write = sandbox.db().begin_write().await?;
+    write
+        .insert(row)
+        .on_conflict_do_nothing([
+            LinkRow::TENANT_ID.key(),
+            LinkRow::KIND.key(),
+            LinkRow::RECORD_ID.key(),
+        ])
+        .exec()
         .await?;
+    write.commit().await?;
     Ok(())
 }
 
@@ -228,11 +211,13 @@ pub async fn copied(
     kind: &str,
     source_id: Uuid,
 ) -> Result<Option<Uuid>, Error> {
-    Ok(entity::Entity::find()
-        .filter(entity::Column::Kind.eq(kind))
-        .filter(entity::Column::SourceId.eq(source_id))
-        .scoped(sandbox)
-        .one(sandbox.database().read())
+    Ok(sandbox
+        .db()
+        .read()
+        .find::<LinkRow>()
+        .filter(LinkRow::KIND.eq(kind.to_owned()))
+        .filter(LinkRow::SOURCE_ID.eq(Some(source_id)))
+        .one()
         .await?
         .map(|row| row.record_id))
 }
@@ -250,13 +235,15 @@ pub(crate) async fn link_of(
     sandbox: &TenantContext,
     kind: &str,
     record_id: Uuid,
-) -> Result<Option<entity::Model>, Error> {
-    Ok(entity::Entity::find()
-        .filter(entity::Column::Kind.eq(kind))
-        .filter(entity::Column::RecordId.eq(record_id))
-        .scoped(sandbox)
-        .one(sandbox.database().read())
-        .await?)
+) -> Result<Option<LinkRow>, Error> {
+    sandbox
+        .db()
+        .read()
+        .find::<LinkRow>()
+        .filter(LinkRow::KIND.eq(kind.to_owned()))
+        .filter(LinkRow::RECORD_ID.eq(record_id))
+        .one()
+        .await
 }
 
 /// Records the result of pushing `record_id` (the record at the real tenant, the content fingerprint).
@@ -268,31 +255,31 @@ pub(crate) async fn record_promotion(
     fingerprint: Option<String>,
 ) -> Result<(), Error> {
     let at = now();
-    match link_of(sandbox, kind, record_id).await? {
-        Some(row) => {
-            entity::Entity::update_many()
-                .col_expr(entity::Column::PromotedId, Expr::value(Some(promoted_id)))
-                .col_expr(entity::Column::PromotedFingerprint, Expr::value(fingerprint))
-                .col_expr(entity::Column::UpdatedAt, Expr::value(at))
-                .filter(entity::Column::Id.eq(row.id))
-                .exec(sandbox.database().write())
-                .await?;
-        }
-        None => {
-            entity::Entity::insert(entity::ActiveModel {
-                id: Set(Uuid::now_v7()),
-                tenant_id: Set(sandbox.id().as_uuid()),
-                kind: Set(kind.to_owned()),
-                record_id: Set(record_id),
-                source_id: Set(None),
-                promoted_id: Set(Some(promoted_id)),
-                promoted_fingerprint: Set(fingerprint),
-                created_at: Set(at),
-                updated_at: Set(at),
-            })
-            .exec(sandbox.database().write())
-            .await?;
-        }
-    }
+    // Một lệnh upsert (không "đọc rồi ghi"): hai lượt promote cùng bản ghi đồng thời không đụng khoá duy nhất (500);
+    // dòng đã có thì chỉ cập nhật kết quả của lần đẩy, dòng chưa có thì tạo mới (không có bản gốc: tạo ở sandbox).
+    let write = sandbox.db().begin_write().await?;
+    write
+        .insert(LinkRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(sandbox.id()),
+            kind: kind.to_owned(),
+            record_id,
+            source_id: None,
+            promoted_id: Some(promoted_id),
+            promoted_fingerprint: fingerprint,
+            created_at: at,
+            updated_at: at,
+        })
+        .on_conflict_update(
+            [LinkRow::TENANT_ID.key(), LinkRow::KIND.key(), LinkRow::RECORD_ID.key()],
+            [
+                LinkRow::PROMOTED_ID.updated(),
+                LinkRow::PROMOTED_FINGERPRINT.updated(),
+                LinkRow::UPDATED_AT.updated(),
+            ],
+        )
+        .exec()
+        .await?;
+    write.commit().await?;
     Ok(())
 }

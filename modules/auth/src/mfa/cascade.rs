@@ -1,7 +1,7 @@
 //! MFA trong transaction của bên gọi: khoá tài khoản, đặt lại mật khẩu, link đăng nhập, báo "không phải tôi" khi đổi
 //! email.
 
-use autoxide_kernel::db::TenantTx;
+use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
@@ -30,6 +30,13 @@ pub(crate) async fn remove_in(
             .await?;
     }
     Ok(())
+}
+
+/// `user_id` đã bật TOTP (đã xác nhận mã đầu tiên) chưa, đọc trong `transaction` của bên gọi. TOTP đang bật dở
+/// (chưa xác nhận) không tính.
+pub(crate) async fn totp_enabled_in(transaction: &TenantTx, user_id: Uuid) -> Result<bool, Error> {
+    let row = transaction.find::<TotpRow>().filter(TotpRow::USER_ID.eq(user_id)).one().await?;
+    Ok(row.is_some_and(|row| row.confirmed_at.is_some()))
 }
 
 /// Event `auth.mfa_disabled`.

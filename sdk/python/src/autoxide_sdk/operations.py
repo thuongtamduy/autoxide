@@ -2400,7 +2400,10 @@ class Operations:
         Needs no sign-in: the token comes from the mail sent to the old address after the
         account's email changed. The account is then locked against whoever changed it: signed
         out everywhere, its password removed (sign-in with a password stops working), its API
-        keys, passkeys, two-step sign-in and pending tokens removed. When no other account took
+        keys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so does a
+        passkey older than the change that is the only second step of a role requiring two-step
+        sign-in: the password-reset mail alone does not get past them. If one is not yours, ask an
+        administrator (TOTP) or sign in with your own passkey and remove it. When no other account took
         the old address meanwhile, the email goes back to it and a mail to choose a new password
         is sent there (in the language of `Accept-Language`); otherwise ask an administrator.
         Needs no tenant header: the token names its tenant.

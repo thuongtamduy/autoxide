@@ -27631,6 +27631,51 @@
     {
       "audience": false,
       "deprecation": null,
+      "description": "An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.",
+      "module": "kernel",
+      "name": "kernel.stray_units_attached",
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `kernel.stray_units_attached`: an operator attached the rows of one table to a unit.",
+        "properties": {
+          "column": {
+            "description": "The column naming the unit.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "org_id": {
+            "description": "The unit the rows were attached to.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "rows": {
+            "description": "How many rows named a unit outside the tree before the change.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "table": {
+            "description": "The table.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "table",
+          "column",
+          "org_id",
+          "rows"
+        ],
+        "title": "StrayUnitsAttached",
+        "type": "object"
+      },
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
       "description": "A tenant was created and is ready to use.",
       "module": "kernel",
       "name": "kernel.tenant_created",

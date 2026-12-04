@@ -320,6 +320,9 @@ async fn within_requested(
         serde_json::from_str(requester).map_err(Error::internal)?;
     let asked = snapshot.restore();
     let Some(asked) = asked.grant_map() else { return Ok(principal) };
+    // Chưa đặt catalog: catalog rỗng — `bounded_by` coi tên lạ là theo phạm vi, tức mọi permission đều bị cắt theo bản
+    // chụp (đúng doc `Extras::permissions`). Người có mọi quyền không liệt kê hết được tên nên chỉ còn các permission
+    // của lệnh (cắt theo bản chụp): thà hẹp còn hơn rộng.
     let empty;
     let catalog = match catalog {
         Some(catalog) => catalog,

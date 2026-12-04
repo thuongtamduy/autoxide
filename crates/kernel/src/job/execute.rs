@@ -9,7 +9,7 @@ use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query};
 use std::collections::HashMap;
 use std::panic::AssertUnwindSafe;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use uuid::Uuid;
 
@@ -177,6 +177,7 @@ async fn finished(
 /// `keep_source`) - it is not run, and is marked permanently failed. Everything a job needs to run: the
 /// database registry (to find the tenant), the per-kind runner, the plan condition.
 pub(super) struct JobEnv<'a> {
+    pub(super) bounces: &'a Bounces,
     pub(super) registry: &'a DatabaseRegistry,
     pub(super) handlers: &'a HashMap<&'static str, Arc<dyn JobHandler>>,
     pub(super) timeouts: &'a HashMap<&'static str, Duration>,
@@ -192,7 +193,7 @@ pub(super) async fn run_job(
     worker: &str,
     job: ClaimedJob,
 ) -> Result<(), Error> {
-    let JobEnv { registry, handlers, timeouts, gate, lease } = env;
+    let JobEnv { registry, handlers, timeouts, gate, lease, bounces } = env;
     // Khách của job (`NO_TENANT`: job của cả database). Khách không còn: một lần lỗi như mọi lỗi.
     let tenant = if job.tenant == NO_TENANT {
         Ok(None)
@@ -201,8 +202,16 @@ pub(super) async fn run_job(
     };
     if let Ok(Some(tenant)) = &tenant {
         if tenant.status() == TenantStatus::Moving {
-            return put_back(database, table, worker, &job).await;
+            let (delay, times) = bounces.bump(job.id);
+            if times == MOVING_WARN_AT {
+                tracing::warn!(
+                    job_id = %job.id, kind = %job.kind, tenant_id = %job.tenant, times,
+                    "a job keeps waiting for its tenant, which stays `moving`: check the tenant's move or split run"
+                );
+            }
+            return put_back_after(database, table, worker, &job, delay).await;
         }
+        bounces.forget(job.id);
         if tenant.placement() != placement {
             return left_over(database, table, worker, &job, tenant.placement()).await;
         }
@@ -284,7 +293,8 @@ pub(super) async fn run_job(
                     // Khách mà job làm việc trên đó đang dời (job của cả database ghi vào khách): chưa chạy
                     // được, không phải lỗi của job — trả về hàng đợi như job của khách đang dời.
                     Some(Ok(Ok(Err(error)))) if error.code() == "tenant_moving" => {
-                        return put_back(database, table, worker, &job).await;
+                        let (delay, _) = bounces.bump(job.id);
+                        return put_back_after(database, table, worker, &job, delay).await;
                     }
                     Some(Ok(Ok(Err(error)))) => Err(describe(&error)),
                     Some(Ok(Err(_))) => Err("the job handler panicked".to_owned()),
@@ -293,6 +303,8 @@ pub(super) async fn run_job(
             }
         },
     };
+    // Tới đây job không bị trả về vì khách đang dời: bỏ bộ đếm (kể cả job của cả database, không qua nhánh khách).
+    bounces.forget(job.id);
     let now = now();
     let mut update = Query::update();
     update
@@ -388,20 +400,47 @@ async fn keep_claim(
     }
 }
 
-/// A tenant being moved: wait this long before taking the tenant's jobs again.
+/// A tenant being moved: wait this long before taking the tenant's jobs again (the first time; see [`Bounces`]).
 const MOVING_DELAY: SignedDuration = SignedDuration::from_secs(30);
 
 /// A plan-blocked job: wait this long (when the program does not set otherwise).
 const BLOCKED_DELAY: SignedDuration = SignedDuration::from_secs(3600);
 
-/// Returns the just-claimed job to the queue (the tenant is being moved), not counting this run.
-async fn put_back(
-    database: &Database,
-    table: &str,
-    worker: &str,
-    job: &ClaimedJob,
-) -> Result<(), Error> {
-    put_back_after(database, table, worker, job, MOVING_DELAY).await
+/// Jobs put back because their tenant is being moved: how many times each, so the wait grows (a tenant stuck in
+/// `moving` does not bring the job back every 30 seconds forever). In memory, per worker: a restart starts again from
+/// the shortest wait, which is only a few extra cheap claims.
+#[derive(Default)]
+pub(super) struct Bounces(Mutex<HashMap<Uuid, u32>>);
+
+/// More jobs than this are tracked: the map is cleared (the waits start again from the shortest).
+const BOUNCES_MAX: usize = 10_000;
+/// The longest wait for a tenant being moved.
+const MOVING_DELAY_MAX: SignedDuration = SignedDuration::from_mins(15);
+/// A job put back this many times logs a warning once.
+const MOVING_WARN_AT: u32 = 20;
+
+impl Bounces {
+    /// Counts one more put-back of job `id`: the wait before it runs again and how many times it was put back.
+    fn bump(&self, id: Uuid) -> (SignedDuration, u32) {
+        let mut map = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if map.len() >= BOUNCES_MAX && !map.contains_key(&id) {
+            map.clear();
+        }
+        let times = map.entry(id).and_modify(|times| *times = times.saturating_add(1)).or_insert(1);
+        (moving_delay(*times), *times)
+    }
+
+    /// The job ran (or ended): its count is no longer needed.
+    fn forget(&self, id: Uuid) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
+    }
+}
+
+/// Wait before the `times`-th return of a job of a tenant being moved: 30 s, doubling, up to 15 minutes.
+fn moving_delay(times: u32) -> SignedDuration {
+    let doublings = Ord::min(times.saturating_sub(1), 10);
+    let delay = MOVING_DELAY.saturating_mul(1_i32 << doublings);
+    Ord::min(delay, MOVING_DELAY_MAX)
 }
 
 /// Returns the just-claimed job to the queue, to run again after `delay`, not counting this run.
@@ -463,5 +502,28 @@ fn describe(error: &Error) -> String {
     match std::error::Error::source(error) {
         Some(source) => format!("{}: {source}", error.code()),
         None => format!("{}: {}", error.code(), error.message()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cho_tang_dan_roi_dung_o_muc_tran() {
+        let waits: Vec<i64> = (1..=8).map(|times| moving_delay(times).as_secs()).collect();
+        assert_eq!(waits, [30, 60, 120, 240, 480, 900, 900, 900]);
+        assert_eq!(moving_delay(u32::MAX).as_secs(), 900);
+    }
+
+    #[test]
+    fn dem_theo_tung_job_va_quen_khi_job_chay() {
+        let bounces = Bounces::default();
+        let (a, b) = (Uuid::from_u128(1), Uuid::from_u128(2));
+        assert_eq!(bounces.bump(a).1, 1);
+        assert_eq!(bounces.bump(a).1, 2);
+        assert_eq!(bounces.bump(b).1, 1);
+        bounces.forget(a);
+        assert_eq!(bounces.bump(a).1, 1, "a job that ran starts again");
     }
 }

@@ -1,5 +1,6 @@
 //! Luật `tenant-scope`: truy vấn trên entity cấp khách hàng phải lọc
-//! theo khách bằng `.scoped(&tenant)` (`autoxide_kernel::tenancy::ScopeExt`). Quên lọc là
+//! theo khách (kernel nay lọc qua `tenant.db()` + `#[derive(Record)]`; luật này còn bắt module ngoài dùng
+//! kiểu cũ `.scoped(&tenant)`). Quên lọc là
 //! lộ dữ liệu giữa các khách — lỗi đợt rà soát bảo mật tháng 11/2026 tìm thấy nhiều lần.
 //!
 //! Cách kiểm (theo văn bản, trên code đã che comment/chuỗi/test — xem `source.rs`):
@@ -95,7 +96,7 @@ pub fn check_crate(files: &[File]) -> Vec<Violation> {
                 location: format!("{}:{line}", file.path),
                 message: format!(
                     "`{}::{}(…)` on tenant-level entity `{entity}` is not filtered by tenant: add \
-                     `.scoped(&tenant)` to the query (autoxide_kernel::tenancy::ScopeExt), or, if \
+                     `.scoped(&tenant)` to the query, or (better) move the record to `#[derive(Record)]` and query through `tenant.db()`, or, if \
                      it deliberately spans tenants, write `// {MARKER} <why>` above the statement",
                     query.path, query.method
                 ),

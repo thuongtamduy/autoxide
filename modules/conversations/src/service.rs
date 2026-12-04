@@ -3,7 +3,7 @@
 //! service — hai đường cho cùng kết quả.
 //!
 //! Cuộc trò chuyện thuộc một khách (`tenant_id`) và một nút (`org_id`, bước 34). Nhân viên đọc / ghi
-//! theo phạm vi permission ở nút của cuộc trò chuyện (`scope_condition`, `require_at`); ngoài phạm vi
+//! theo phạm vi permission ở nút của cuộc trò chuyện (`scope`, `require_at`); ngoài phạm vi
 //! báo như không có (404). Người mua chỉ chạm cuộc trò chuyện của chính mình.
 
 use autoxide_kernel::time::Timestamp;
