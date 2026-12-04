@@ -49248,6 +49248,28 @@
         ],
         "type": "object"
       },
+      "EventDeprecation": {
+        "description": "The deprecation of an event kind.",
+        "properties": {
+          "since": {
+            "description": "The day it was deprecated (`YYYY-MM-DD`, UTC).",
+            "example": "2027-01-15",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "successor": {
+            "description": "The event that replaces it.",
+            "example": "orders.order_placed_v2",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "since",
+          "successor"
+        ],
+        "type": "object"
+      },
       "EventTriggerInfo": {
         "description": "An event that can trigger a rule.",
         "properties": {
@@ -49311,6 +49333,17 @@
       "EventTypeResponse": {
         "description": "A kind of event that endpoints can subscribe to.",
         "properties": {
+          "deprecated": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventDeprecation",
+                "description": "Set when the event is deprecated: it is still sent, but subscribe to `successor` instead."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "description": {
             "type": "string",
             "x-autoxide-untrusted": true
@@ -73926,6 +73959,17 @@
             "items": {
               "description": "A kind of event that endpoints can subscribe to.",
               "properties": {
+                "deprecated": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/EventDeprecation",
+                      "description": "Set when the event is deprecated: it is still sent, but subscribe to `successor` instead."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "description": {
                   "type": "string",
                   "x-autoxide-untrusted": true

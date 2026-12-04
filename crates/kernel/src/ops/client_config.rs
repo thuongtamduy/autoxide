@@ -56,11 +56,15 @@ impl ClientSection {
     /// A section from `value`. `T` should only have simple fields (strings, numbers, flags, lists of them):
     /// its schema is copied verbatim into the OpenAPI documentation. Each field carries a `///` description (in
     /// English) and holds only values anyone may see — the endpoint needs no login.
-    pub fn new<T: Serialize + ToSchema>(value: &T) -> Result<Self, Error> {
+    pub fn new<T: Serialize + crate::http::Schema>(value: &T) -> Result<Self, Error> {
         let value = serde_json::to_value(value).map_err(|error| {
             Error::internal(format!("client config does not serialize: {error}"))
         })?;
-        Ok(ClientSection { value, schema: T::schema(), tenant: None })
+        Ok(ClientSection {
+            value,
+            schema: <T::__Described as utoipa::PartialSchema>::schema(),
+            tenant: None,
+        })
     }
 
     /// The same section, with the fields the tenant sets itself taken from `tenant` (the request identifies

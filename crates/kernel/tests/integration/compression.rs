@@ -65,8 +65,12 @@ fn app(compression: bool) -> Router {
         .route("/image", axum::routing::get(image))
         .route("/events", axum::routing::get(events))
         .route("/part", axum::routing::get(part));
-    let Api { router, .. } =
-        http::build(&config, OpenApiRouter::new(), vec![("x", routes)], http::Extras::default());
+    let Api { router, .. } = http::build(
+        &config,
+        autoxide_kernel::http::Routes::new(),
+        vec![("x", routes.into())],
+        http::Extras::default(),
+    );
     router.into_axum()
 }
 

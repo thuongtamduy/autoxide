@@ -12,7 +12,9 @@ use crate::error::Error;
 
 /// A handle to the trait `T` (a `dyn Trait` type) that some module publishes with `provide`, including a
 /// module registered after the holder. If nobody publishes it (module disabled, not installed),
-/// [`get`](Self::get) returns `None`: the holder treats that as "feature not available".
+/// [`get`](Self::get) returns `Ok(None)`: the holder treats that as "feature not available". Once the program that
+/// published it has been dropped it returns the error `shutting_down` instead: work that runs that late (a job, a
+/// rebuild) must stop, not go on as if the feature were missing.
 //
 // `Arc<OnceLock<…>>`: kernel (bên điền) và module (bên đọc) giữ cùng một ô; `OnceLock` cho điền đúng
 // một lần mà không cần khoá khi đọc. `T: ?Sized` cho phép `T = dyn Trait`.
@@ -61,12 +63,14 @@ impl<T: ?Sized> Later<T> {
         Later { slot: Arc::new(slot) }
     }
 
-    /// The published trait, if any. Always `None` before every module has finished starting, and after the
-    /// program that published it has been dropped.
-    pub fn get(&self) -> Option<Arc<T>> {
-        match self.slot.get()?.as_ref()? {
-            Held::Owned(api) => Some(Arc::clone(api)),
-            Held::Published(api) => api.upgrade(),
+    /// The published trait: `Ok(None)` when nobody publishes it, and always before every module has finished
+    /// starting. The error `shutting_down` (503) when it was published but the program that owned it has been
+    /// dropped: do not treat that as "not available".
+    pub fn get(&self) -> Result<Option<Arc<T>>, Error> {
+        match self.slot.get() {
+            None | Some(None) => Ok(None),
+            Some(Some(Held::Owned(api))) => Ok(Some(Arc::clone(api))),
+            Some(Some(Held::Published(api))) => api.upgrade().map(Some).ok_or_else(stopped),
         }
     }
 
@@ -142,17 +146,25 @@ mod tests {
     fn chua_dien_thi_none_dien_mot_lan() {
         let later: Later<dyn Greeter> = Later::empty();
         let copy = later.clone();
-        assert!(later.get().is_none());
+        assert!(matches!(later.get(), Ok(None)));
         let english: Arc<dyn Greeter> = Arc::new(English);
         later.fill(Some(english.clone()));
-        assert_eq!(copy.get().map(|api| api.hello()), Some("hello"));
+        assert_eq!(copy.get().ok().flatten().map(|api| api.hello()), Some("hello"));
         // Điền lần hai không đổi gì.
         later.fill(None);
-        assert!(copy.get().is_some());
+        assert!(matches!(copy.get(), Ok(Some(_))));
         assert!(format!("{later:?}").contains("filled"));
-        // Ô không giữ trait sống: chủ (sổ module) bỏ thì ô thành `None`, không giữ vòng tham chiếu.
+        // Ô không giữ trait sống: chủ (sổ module) bỏ thì ô báo `shutting_down` — không lẫn với "không ai công bố" —
+        // và không giữ vòng tham chiếu.
         drop(english);
-        assert!(copy.get().is_none());
+        assert_eq!(
+            copy.get().err().map(|error| error.code().to_owned()).as_deref(),
+            Some("shutting_down")
+        );
+        // Không ai công bố: `None`, không phải lỗi.
+        let nobody: Later<dyn Greeter> = Later::empty();
+        nobody.fill(None);
+        assert!(matches!(nobody.get(), Ok(None)));
     }
 
     #[test]
@@ -174,6 +186,6 @@ mod tests {
     #[test]
     fn ready_dung_ngay() {
         let later: Later<dyn Greeter> = Later::ready(None);
-        assert!(later.get().is_none());
+        assert!(matches!(later.get(), Ok(None)));
     }
 }

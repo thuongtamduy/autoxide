@@ -187,7 +187,7 @@ impl PhoneSignIn {
         user_agent: Option<&str>,
     ) -> Result<LoginOutcome, Error> {
         let name = check_name(name)?;
-        let tokens = self.tokens.get().ok_or_else(signup_unavailable)?;
+        let tokens = self.tokens.get()?.ok_or_else(signup_unavailable)?;
         // Đếm TRƯỚC khi hỏi token: dò token cũng bị giới hạn.
         if let Some(ip) = ip {
             let hour = std::time::Duration::from_secs(3600);

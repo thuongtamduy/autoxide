@@ -12,16 +12,16 @@
 use crate::time::Timestamp;
 use std::sync::Arc;
 
+use crate::db::Queries as _;
 use crate::http::Validate;
 use crate::migration::schema;
 use crate::migration::{Alter, Index, Plan, Table};
 use axum::extract::{Path, Query, State};
-use sea_orm::entity::prelude::*;
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
+use uuid::Uuid;
 
 use super::DatabaseRegistry;
 use crate::access::Principal;
@@ -34,42 +34,25 @@ use crate::response::{Created, Data, Problem};
 /// Job that runs one migrate run (a job of the control database).
 pub(crate) const MIGRATE_PLACEMENTS: &str = "kernel.migrate_placements";
 
-mod entity {
-    //! The `kernel_migration_runs` table (control plane).
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_migration_runs")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        /// Placement name; `None`: every placement.
-        pub placement: Option<String>,
-        /// `pending`, `running`, `done`, `failed`.
-        pub status: String,
-        pub requested_by: Option<Uuid>,
-        /// JSON `[{"placement": …, "applied": ["module/m0001_…", …]}]`.
-        pub result: String,
-        pub error: Option<String>,
-        pub created_at: Timestamp,
-        pub updated_at: Timestamp,
-        /// `active` while the run is unfinished (`pending` / `running`), empty once finished; unique, so only
-        /// one run at a time (m0039).
-        pub active_key: Option<String>,
-        /// `placements`, `rollback` (m0043).
-        pub kind: String,
-        /// Release the run goes from / to (rollback, upgrade).
-        pub from_version: Option<String>,
-        pub to_version: Option<String>,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
+/// A row of the table `kernel_migration_runs` (control plane). The column `backup` (m0045) is written by hand in
+/// `claim.rs`, so the run book still works on a database rolled back past m0045.
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_migration_runs", scope = global)]
+pub(crate) struct RunRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub placement: Option<String>,
+    pub status: String,
+    pub requested_by: Option<Uuid>,
+    pub result: String,
+    pub error: Option<String>,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+    pub active_key: Option<String>,
+    pub kind: String,
+    pub from_version: Option<String>,
+    pub to_version: Option<String>,
 }
-
-use entity::{Column, Entity, Model};
 
 pub(crate) mod claim;
 pub(crate) mod kind;
@@ -220,8 +203,8 @@ pub struct MigrationRun {
     pub updated_at: Timestamp,
 }
 
-impl From<Model> for MigrationRun {
-    fn from(row: Model) -> Self {
+impl From<RunRow> for MigrationRun {
+    fn from(row: RunRow) -> Self {
         MigrationRun {
             id: row.id,
             placement: row.placement,
@@ -293,38 +276,34 @@ impl MigrationRuns {
             super::placements::release(lock).await;
             recovered?;
         }
-        let transaction = self.control().begin_write().await?;
+        let control = crate::db::ControlPlane::new(self.control().clone(), "kernel");
+        let transaction = control.begin_write().await?;
         let at = now();
         // Chèn kèm `active_key`: lượt chưa xong khác (kể cả lượt đang được chèn song song) giữ khoá
         // đó → vướng unique → 409. Postgres chờ bên kia commit rồi mới báo trùng.
-        let inserted = entity::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            placement: Set(placement),
-            status: Set("pending".to_owned()),
-            requested_by: Set(actor.user_id),
-            result: Set("[]".to_owned()),
-            error: Set(None),
-            created_at: Set(at),
-            updated_at: Set(at),
-            active_key: Set(Some(ACTIVE.to_owned())),
-            kind: Set(kind::PLACEMENTS.to_owned()),
-            from_version: Set(None),
-            to_version: Set(None),
-        }
-        .insert(&transaction)
-        .await;
-        let row = match inserted {
-            Ok(row) => row,
-            Err(error)
-                if matches!(
-                    error.sql_err(),
-                    Some(sea_orm::SqlErr::UniqueConstraintViolation(_))
-                ) =>
-            {
+        let row = RunRow {
+            id: Uuid::now_v7(),
+            placement,
+            status: "pending".to_owned(),
+            requested_by: actor.user_id,
+            result: "[]".to_owned(),
+            error: None,
+            created_at: at,
+            updated_at: at,
+            active_key: Some(ACTIVE.to_owned()),
+            kind: kind::PLACEMENTS.to_owned(),
+            from_version: None,
+            to_version: None,
+        };
+        match transaction.insert(row.clone()).exec().await {
+            Ok(_) => {}
+            Err(error) if crate::db::is_unique_violation(&error) => {
                 drop(transaction);
-                let busy = Entity::find()
-                    .filter(Column::ActiveKey.eq(ACTIVE))
-                    .one(self.control().write())
+                let busy = control
+                    .read_latest()
+                    .find::<RunRow>()
+                    .filter(RunRow::ACTIVE_KEY.eq(Some(ACTIVE.to_owned())))
+                    .one()
                     .await?;
                 let mut conflict = Error::conflict(
                     "kernel.migration_run_busy",
@@ -336,18 +315,14 @@ impl MigrationRuns {
                 );
                 return Err(conflict);
             }
-            Err(error) => return Err(error.into()),
-        };
+            Err(error) => return Err(error),
+        }
         // Migration hỏng không làm job hỏng (lượt ghi `failed`, sửa rồi chạy lượt mới); job chỉ hỏng khi chưa lấy
         // được khoá migration hay database điều khiển lỗi — khi đó thử lại.
         let options =
             EnqueueOptions { max_attempts: Some(RUN_ATTEMPTS), ..EnqueueOptions::default() };
         self.jobs
-            .enqueue_database(
-                &crate::db::Raw::of(&transaction),
-                &MigratePlacements { run_id: row.id },
-                options,
-            )
+            .enqueue_database(&transaction, &MigratePlacements { run_id: row.id }, options)
             .await?;
         transaction.commit().await?;
         tracing::info!(run_id = %row.id, placement = ?row.placement, "placement migration run requested");
@@ -355,7 +330,9 @@ impl MigrationRuns {
     }
 
     async fn get(&self, id: Uuid) -> Result<MigrationRun, Error> {
-        Entity::find_by_id(id).one(self.control().read()).await?.map(Into::into).ok_or_else(|| {
+        let control = crate::db::ControlPlane::new(self.control().clone(), "kernel");
+        let found = control.read().find::<RunRow>().filter(RunRow::ID.eq(id)).one().await?;
+        found.map(Into::into).ok_or_else(|| {
             Error::not_found("kernel.migration_run_not_found", "There is no migration run `{run}`.")
                 .with_param("run", id)
         })
@@ -366,14 +343,8 @@ impl MigrationRuns {
         &self,
         page: &crate::pagination::PageRequest,
     ) -> Result<crate::pagination::Page<MigrationRun>, Error> {
-        let rows = crate::pagination::fetch_page(
-            Entity::find(),
-            Column::Id,
-            |row| row.id,
-            page,
-            self.control().read(),
-        )
-        .await?;
+        let control = crate::db::ControlPlane::new(self.control().clone(), "kernel");
+        let rows = control.read().find::<RunRow>().page(RunRow::ID, page).await?;
         Ok(rows.map(Into::into))
     }
 
@@ -397,7 +368,7 @@ impl MigrationRuns {
         let Some(id) = claim::claim(self.control(), claim::Claim::Queued(id)).await? else {
             return Ok(());
         };
-        let Some(row) = Entity::find_by_id(id).one(self.control().write()).await? else {
+        let Some(row) = claim::find(self.control(), id).await? else {
             return Ok(());
         };
         let mut applied = Vec::new();

@@ -24,8 +24,7 @@
 //!
 //! Spans and the civil calendar have kernel types too: [`Duration`]
 //! (signed, microseconds), [`TimeZone`], [`TimeOfDay`], [`Weekday`], [`DateTime`]. Module code uses these, not
-//! `jiff`: the library stays inside the kernel. The re-export [`SignedDuration`] is the old path, kept until the test
-//! kit and the remaining tests have moved to [`Duration`].
+//! `jiff`: the library stays inside the kernel.
 //!
 //! `chrono` / `chrono-tz` have been removed entirely; tests compare against `chrono` values recorded in `time/golden.json`.
 
@@ -44,8 +43,6 @@ use std::fmt;
 pub use civil::{DateTime, TimeOfDay, TimeZone, Weekday, Zone};
 pub use date::Date;
 pub use duration::Duration;
-/// Old path: `jiff`'s signed duration. Use [`Duration`]; kept until the last module has moved.
-pub use jiff::SignedDuration;
 pub use timestamp::Timestamp;
 
 /// Number of fractional digits of the seconds when writing RFC 3339 (like `chrono::SecondsFormat`).

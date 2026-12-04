@@ -99,9 +99,45 @@ months ahead. A tool never needs a broader permission than before.
 
 ### Events and webhooks
 
-Event names and the fields of their payloads (what modules receive and what webhooks deliver) may
-gain fields in a minor release, but never lose or retype one. An event that has to change shape is
-published under a new name, and the old one keeps being published until the next major release.
+The contract is `docs/events.json`, printed by `autoxide events-manifest` and generated from what the modules
+declare (`Manifest::events`): every event's name, the module that publishes it, its scope (`unit`: the payload
+states `org_id`; `tenant`: it does not), the permission needed to receive it, whether its module is experimental,
+and its deprecation. Modules listen to events by name, and webhooks send the name in the `type` field.
+
+- An event keeps its name and its scope. Its payload may gain fields in a minor release, but never loses or
+  retypes one. Receivers must ignore fields they do not know.
+- An event that has to change (another name, a field removed or retyped, another scope) is published under a
+  **new name** with a version suffix (`orders.order_placed_v2`), next to the old one. The old event is declared
+  deprecated in the module (`EventInfo::deprecated(since, successor)`) and keeps being published, with the same
+  payload, until the next major release. `docs/events.json` and `GET /api/v1/webhooks/events` show the deprecation
+  and the successor; subscribe to the successor.
+- The webhook request itself (the `webhooks` section of `docs/openapi.json`: the signed body with `type`,
+  `timestamp`, `sandbox`, `data`, and the `webhook-*` headers) follows the rules of a response: fields and headers
+  may be added, never removed, made optional or retyped.
+- `cargo xtask api-diff` compares `docs/events.json` and the `webhooks` section with the last release: a removed
+  event (deprecated or not), a changed scope, a removed or retyped field of the webhook body, or a removed header is
+  a break. Before 1.0 it only reports; from 1.0 a break fails the gate.
+- The fields inside an event's own payload (`data.payload` of a webhook) are not described by a schema yet: the
+  rule above holds, but it is kept by review, not by `api-diff`.
+
+### OpenAPI extensions
+
+Besides the schemas, programs rely on these extensions of an operation in `docs/openapi.json`, and `api-diff` checks
+them like the rest of the operation:
+
+| Extension | Meaning | Break |
+| --------- | ------- | ----- |
+| `x-public: true` | Callable without signing in | Removing it |
+| `x-buyers: true` | Callable by a signed-in buyer | Removing it |
+| `x-approval` | An AI agent's call waits for a person's approval | Adding it |
+| `x-idempotency: "required"` | The `Idempotency-Key` header is required | Adding it |
+| `x-stability: "experimental"` | Not covered by this policy | Adding it to a stable operation |
+| `x-permissions` | The permissions that allow the call | Any change is reported for review |
+| `x-sunset` | The sunset date of a deprecated operation | — |
+
+`x-autoxide-filters` and `x-autoxide-list` repeat the query parameters (checked as parameters); `x-data-class` and
+`x-autoxide-untrusted` label data for people and agents and are not a contract. Changes to an experimental
+operation, tool or event are reported as warnings only.
 
 ### Command line
 

@@ -123,8 +123,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
                     // Chỉ gửi qua OTLP: không mở `/metrics`.
                 } else if config.http.metrics_address.is_some() {
                     // Port riêng: số đo không có xác thực, nên không để chung port công khai.
-                    let (router, _) = metrics::routes(metrics).split_for_parts();
-                    metrics_router = Some(router);
+                    metrics_router = Some(metrics::router(metrics));
                 } else {
                     tracing::warn!(
                         "AUTOXIDE_HTTP_METRICS is on without AUTOXIDE_HTTP_METRICS_ADDRESS: /metrics \

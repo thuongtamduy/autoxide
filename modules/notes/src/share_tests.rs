@@ -99,12 +99,10 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         .build()
         .await
         .unwrap();
-    let write = app.database().begin_write().await.unwrap();
-    let executor = autoxide_kernel::db::executor_for_tests(&write);
-    let root = OrgTree::insert_root(&executor, DEFAULT_TENANT).await.unwrap();
-    OrgTree::insert(&executor, DEFAULT_TENANT, tree.a, root, 8).await.unwrap();
-    OrgTree::insert(&executor, DEFAULT_TENANT, tree.b, root, 8).await.unwrap();
-    drop(executor);
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, root, 8).await.unwrap();
     write.commit().await.unwrap();
     (app, tree)
 }

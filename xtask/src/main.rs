@@ -88,7 +88,6 @@ mod semver;
 mod site_links;
 mod stable_signatures;
 mod test_shards;
-mod time_legacy;
 mod toolchain;
 mod upgrade;
 
@@ -403,13 +402,6 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(layer.violations);
-        // Đường cũ của `autoxide_kernel::time` (nhận / trả kiểu `jiff`): chỗ cũ ở `time-legacy-baseline.txt`, chỉ giảm.
-        let time = time_legacy::check(&workspace)?;
-        let time = baseline::apply_file(&workspace.root, time_legacy::BASELINE, time)?;
-        for warning in &time.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(time.violations);
         // Migration viết theo đường cũ (`MigrationTrait` + `SchemaManager`): chỗ cũ ở `migration-legacy-baseline.txt`,
         // chỉ giảm (lộ trình G2: chuyển sang `Plan`).
         let legacy = migration_legacy::check(&workspace)?;

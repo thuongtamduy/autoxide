@@ -50,7 +50,7 @@ pub(super) async fn log_requests(
     let health = request.uri().path().starts_with("/health/");
     let request_id = request
         .headers()
-        .get(&REQUEST_ID_HEADER)
+        .get(REQUEST_ID_HEADER)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_owned();

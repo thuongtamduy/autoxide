@@ -11341,6 +11341,20 @@ input EventBatchInput {
 }
 
 """
+The deprecation of an event kind.
+"""
+type EventDeprecation {
+	"""
+	The day it was deprecated (`YYYY-MM-DD`, UTC).
+	"""
+	since: String
+	"""
+	The event that replaces it.
+	"""
+	successor: String
+}
+
+"""
 An event that can trigger a rule.
 """
 type EventTriggerInfo {
@@ -11400,6 +11414,7 @@ type EventTypeInfoEdge {
 A kind of event that endpoints can subscribe to.
 """
 type EventTypeResponse {
+	deprecated: EventDeprecation
 	description: String
 	name: String
 }

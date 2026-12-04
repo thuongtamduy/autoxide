@@ -8,7 +8,6 @@ use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
-use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::ExprTrait as _;
 use serde_json::{Value, json};
@@ -221,7 +220,9 @@ async fn lifecycle(dedicated: bool) {
             .table(sea_orm::sea_query::Alias::new("kernel_tenants"))
             .value(
                 sea_orm::sea_query::Alias::new("sandbox_expires_at"),
-                sea_orm::Value::from(Timestamp::now() - SignedDuration::from_hours(1)),
+                sea_orm::Value::from(
+                    Timestamp::now() - autoxide_kernel::time::Duration::from_hours(1),
+                ),
             )
             .and_where(
                 sea_orm::sea_query::Expr::col(sea_orm::sea_query::Alias::new("id"))

@@ -66,19 +66,14 @@ async fn job_hong_hien_failed_va_chay_lai_duoc() {
         let jobs = queue.lock().unwrap().clone().unwrap();
         let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone())
             .default_tenant();
-        let transaction = tenant.database().begin_write().await.unwrap();
+        let transaction = tenant.db().begin_write().await.unwrap();
         let id = jobs
-            .enqueue(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
-                &tenant,
-                &Boom,
-                EnqueueOptions::default().max_attempts(1),
-            )
+            .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default().max_attempts(1))
             .await
             .unwrap()
             .unwrap();
         autoxide_kernel::job::runs::track(
-            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &transaction,
             &tenant,
             "demo",
             id,
@@ -152,21 +147,16 @@ async fn danh_sach_job_phan_trang_theo_con_tro() {
             .default_tenant();
         let mut ids = Vec::new();
         for index in 0..5u128 {
-            let transaction = tenant.database().begin_write().await.unwrap();
+            let transaction = tenant.db().begin_write().await.unwrap();
             let id = jobs
-                .enqueue(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
-                    &tenant,
-                    &Boom,
-                    EnqueueOptions::default(),
-                )
+                .enqueue(&transaction, &tenant, &Boom, EnqueueOptions::default())
                 .await
                 .unwrap()
                 .unwrap();
             // Hai job đầu do `clerk` (user 2) yêu cầu, còn lại của người khác.
             let by = if index < 2 { 2 } else { 3 };
             autoxide_kernel::job::runs::track(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &transaction,
                 &tenant,
                 "demo",
                 id,

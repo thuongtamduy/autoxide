@@ -249,13 +249,13 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
 
     /// Declares a request this module sends out (a webhook) with body type `T` (a type with `#[derive(Schema)]`): it
     /// appears in the OpenAPI document's `webhooks` section.
-    pub fn webhook<T: utoipa::ToSchema>(mut self, webhook: super::Webhook) -> Self {
+    pub fn webhook<T: super::Schema>(mut self, webhook: super::Webhook) -> Self {
         let document = self.router.get_openapi_mut();
         if document.webhooks.as_ref().is_some_and(|known| known.paths.contains_key(webhook.name()))
         {
             self.repeated_webhooks.push(webhook.name().to_owned());
         }
-        webhook.document::<T>(document);
+        webhook.document::<T::__Described>(document);
         self
     }
 
@@ -277,6 +277,11 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
             router: self.router.layer(axum::middleware::map_response(no_store_response)),
             ..self
         }
+    }
+
+    /// The OpenAPI description of these routes (a copy): their paths, the schemas they use, their webhooks.
+    pub fn openapi(&self) -> super::OpenApiDocument {
+        super::OpenApiDocument(self.router.get_openapi().clone())
     }
 
     /// Gives the handlers their state (`State<T>`, where `T` is `state`'s type).
@@ -411,6 +416,21 @@ impl Routes {
 
     pub(crate) fn as_router(&self) -> &OpenApiRouter {
         &self.router
+    }
+
+    pub(crate) fn document_mut(&mut self) -> &mut utoipa::openapi::OpenApi {
+        self.router.get_openapi_mut()
+    }
+}
+
+// Hạng thử nghiệm (feature `unstable`), như `AppRouter::from_axum`: test của kernel dựng route bằng `#[utoipa::path]`
+// viết tay — kể cả tài liệu cố ý sai mà `#[endpoint]` không cho viết, để kiểm `lint`. Bản dựng mặc định không có,
+// nên chữ ký ổn định không nhắc thư viện sinh tài liệu.
+#[cfg(feature = "unstable")]
+impl<S> From<OpenApiRouter<S>> for Routes<S> {
+    /// Routes written with the documentation library directly (experimental tier: feature `unstable`), for tests.
+    fn from(router: OpenApiRouter<S>) -> Self {
+        Routes { router, repeated_webhooks: Vec::new() }
     }
 }
 

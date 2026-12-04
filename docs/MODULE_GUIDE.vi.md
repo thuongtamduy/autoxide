@@ -467,6 +467,10 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
   tool mới (vd `create_note_v2`) và khai tool cũ bằng
   `Deprecation::tool("create_note", "YYYY-MM-DD").sunset(…).successor("create_note_v2")`
   trong `Manifest::deprecations`: agent thấy điều đó trong `tools/list` và trong mọi kết quả.
+- Event cũng là hợp đồng, nằm ở `docs/events.json` (`cargo xtask regen`). Muốn đổi tên, phạm vi
+  hay một trường payload của event thì phát event mới (vd `notes.note_created_v2`) song song và
+  khai event cũ bằng `EventInfo::new(…).deprecated("YYYY-MM-DD", "notes.note_created_v2")`; vẫn
+  phát event cũ tới bản major kế tiếp. Thêm trường payload thì không cần gì.
 
 ### 6. Event và audit log
 

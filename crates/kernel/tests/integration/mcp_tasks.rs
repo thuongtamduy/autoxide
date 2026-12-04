@@ -147,7 +147,9 @@ async fn router(test: &TestDatabase, board: Board) -> axum::Router {
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
+    http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras)
+        .router
+        .into_axum()
 }
 
 fn with_tasks(client: McpClient) -> McpClient {

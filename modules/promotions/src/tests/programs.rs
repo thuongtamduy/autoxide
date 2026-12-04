@@ -566,14 +566,16 @@ async fn nhac_khi_flash_sale_bat_dau_gui_mot_lan_kem_dong_y_rieng() {
             write.commit().await.unwrap();
         }
         for _ in 0..2 {
+            let write_tx = autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
             autoxide_kernel::job::JobQueue::new("promotions")
                 .enqueue_database(
-                    &autoxide_kernel::db::executor_for_tests(setup.app.database().write()),
+                    &write_tx,
                     &SendRemindersNow {},
                     autoxide_kernel::job::EnqueueOptions::default(),
                 )
                 .await
                 .unwrap();
+            write_tx.commit().await.unwrap();
             super::drain(&setup.app).await;
         }
         let sent = setup.notifier.sent();

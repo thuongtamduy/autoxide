@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 /// The part of `openapi` that belongs to module `module`: its paths (`/api/v1/<module>…`) and every schema they reach
 /// through `$ref`, as JSON with keys sorted by name (the order `autoxide openapi` writes, stable between runs).
-pub fn module_openapi(openapi: &utoipa::openapi::OpenApi, module: &str) -> Value {
+pub fn module_openapi(openapi: &autoxide_kernel::http::OpenApiDocument, module: &str) -> Value {
     let document = serde_json::to_value(openapi).unwrap_or_default();
     let prefix = format!("/api/v1/{module}");
     let mut paths = Map::new();

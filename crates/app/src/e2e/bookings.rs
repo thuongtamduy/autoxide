@@ -2,8 +2,8 @@
 //! thanh toán giả (webhook ký đúng), khách huỷ muộn thì `ledger` hoàn đúng phần theo chính sách,
 //! nhắc lịch đi qua `notifications` thật và không gửi hai lần.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Scope;
@@ -98,15 +98,15 @@ async fn coc_qua_ledger_huy_muon_hoan_theo_chinh_sach() {
         let service = service["data"]["id"].as_str().unwrap().to_owned();
 
         // Ngày mai 10:00 giờ VN (03:00 UTC).
-        let day = (Timestamp::now() + SignedDuration::from_hours(24 * 2)).date_utc();
-        let start = day.start_of_day_utc() + SignedDuration::from_hours(3);
+        let day = (Timestamp::now() + Duration::from_hours(24 * 2)).date_utc();
+        let start = day.start_of_day_utc() + Duration::from_hours(3);
         let (status, availability) = call(
             &app,
             "GET",
             &format!(
                 "/bookings/public/availability?service_id={service}&from={}&to={}",
-                (start - SignedDuration::from_hours(1)).format("%Y-%m-%dT%H:%M:%SZ"),
-                (start + SignedDuration::from_hours(1)).format("%Y-%m-%dT%H:%M:%SZ")
+                (start - Duration::from_hours(1)).format("%Y-%m-%dT%H:%M:%SZ"),
+                (start + Duration::from_hours(1)).format("%Y-%m-%dT%H:%M:%SZ")
             ),
             "ann",
             None,
@@ -155,15 +155,17 @@ async fn coc_qua_ledger_huy_muon_hoan_theo_chinh_sach() {
         let free = json!({"name": "Consultation", "duration_minutes": 30, "price": {"amount": "0", "currency": "VND"}, "performers": [night]});
         let free = ok(&app, "POST", "/bookings/services", free, StatusCode::CREATED).await;
         let free = free["data"]["id"].as_str().unwrap().to_owned();
-        let soon = Timestamp::now() + SignedDuration::from_mins(90);
+        let soon = Timestamp::now() + Duration::from_mins(90);
         let soon = Timestamp::from_unix_seconds(soon.as_unix_seconds().div_euclid(300) * 300).unwrap();
         let body = json!({"service_id": free, "starts_at": soon, "customer": {"name": "Binh", "email": "binh@example.com"}});
         ok(&app, "POST", "/bookings/bookings", body, StatusCode::CREATED).await;
         for _ in 0..2 {
+            let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
             autoxide_kernel::job::JobQueue::new("bookings")
-                .enqueue_database(&autoxide_kernel::db::executor_for_tests(app.database().write()), &RemindNow {}, autoxide_kernel::job::EnqueueOptions::default())
+                .enqueue_database(&write, &RemindNow {}, autoxide_kernel::job::EnqueueOptions::default())
                 .await
                 .unwrap();
+            write.commit().await.unwrap();
             drain(&app).await;
         }
         let write = app.database().read();

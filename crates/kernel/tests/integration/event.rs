@@ -140,11 +140,11 @@ async fn setup(test: &TestDatabase, listener: Listener) -> Setup {
 async fn record(setup: &Setup, title: &str) {
     let actor = Actor::user(Uuid::nil());
     let event = NoteCreated { title: title.to_owned() };
-    let transaction = setup.database.begin_write().await.unwrap();
+    let transaction = autoxide_testkit::all_tenants(&setup.database).begin_write().await.unwrap();
     setup
         .outbox
         .record(
-            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &transaction,
             &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
             actor,
             Some(format!("notes.note:{title}")),
@@ -163,12 +163,13 @@ async fn event_chi_ton_tai_khi_transaction_commit_roi_duoc_giao_mot_lan() {
         let setup = setup(test, listener).await;
 
         // Transaction bị huỷ: không có event nào.
-        let transaction = setup.database.begin_write().await.unwrap();
+        let transaction =
+            autoxide_testkit::all_tenants(&setup.database).begin_write().await.unwrap();
         let event = NoteCreated { title: "draft".to_owned() };
         setup
             .outbox
             .record(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
+                &transaction,
                 &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
                 Actor::system(),
                 None,
@@ -203,12 +204,13 @@ async fn nguoi_la_khac_he_thong() {
         let listener = Listener { event: "notes.note_created", recorder: recorder.clone() };
         let setup = setup(test, listener).await;
         for actor in [Actor::public(), Actor::system()] {
-            let transaction = setup.database.begin_write().await.unwrap();
+            let transaction =
+                autoxide_testkit::all_tenants(&setup.database).begin_write().await.unwrap();
             let event = NoteCreated { title: actor.kind().to_owned() };
             setup
                 .outbox
                 .record(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
+                    &transaction,
                     &autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone()),
                     actor,
                     None,
@@ -391,16 +393,8 @@ async fn khai_sai_thi_bao_ro() {
         impl Event for Foreign {
             const NAME: &'static str = "tags.tag_created";
         }
-        let error = setup
-            .outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(setup.database.write()),
-                &tenant,
-                Actor::system(),
-                None,
-                &Foreign,
-            )
-            .await;
+        let write_tx = tenant.db().begin_write().await.unwrap();
+        let error = setup.outbox.record(&write_tx, &tenant, Actor::system(), None, &Foreign).await;
         assert_eq!(error.unwrap_err().code(), "internal_error");
     })
     .await
@@ -511,9 +505,10 @@ async fn subscription_optional_khong_loi_khoi_dong() {
 
         let dispatcher = modules.dispatcher().unwrap();
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+        let write_tx = tenant.db().begin_write().await.unwrap();
         outbox
             .record(
-                &autoxide_kernel::db::executor_for_tests(database.write()),
+                &write_tx,
                 &tenant,
                 Actor::system(),
                 None,
@@ -521,6 +516,7 @@ async fn subscription_optional_khong_loi_khoi_dong() {
             )
             .await
             .unwrap();
+        write_tx.commit().await.unwrap();
         assert_eq!(dispatcher.run_once().await.unwrap(), 1);
         assert_eq!(recorder.seen.lock().unwrap().len(), 1);
     })
@@ -563,16 +559,15 @@ async fn event_theo_don_vi_phai_neu_org_id() {
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone());
         let org = Uuid::now_v7().to_string();
         let attempt = async |payload: serde_json::Value| {
-            setup
+            let write_tx = tenant.db().begin_write().await?;
+            let recorded = setup
                 .outbox
-                .record(
-                    &autoxide_kernel::db::executor_for_tests(setup.database.write()),
-                    &tenant,
-                    Actor::system(),
-                    None,
-                    &NoteMoved(payload),
-                )
-                .await
+                .record(&write_tx, &tenant, Actor::system(), None, &NoteMoved(payload))
+                .await;
+            if recorded.is_ok() {
+                write_tx.commit().await?;
+            }
+            recorded
         };
         for good in [
             serde_json::json!({"org_id": org}),

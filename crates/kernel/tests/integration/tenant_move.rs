@@ -214,26 +214,13 @@ impl World {
         }
         let queue = JobQueue::new("shop");
         let ship = Ship { item: "kettle".to_owned() };
-        queue
-            .enqueue(
-                &autoxide_kernel::db::executor_for_tests(a.database().write()),
-                &a,
-                &ship,
-                EnqueueOptions::default(),
-            )
-            .await
-            .unwrap();
+        let write_tx = a.db().begin_write().await.unwrap();
+        queue.enqueue(&write_tx, &a, &ship, EnqueueOptions::default()).await.unwrap();
+        write_tx.commit().await.unwrap();
         let made = Made { name: "kettle".to_owned() };
-        self.outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(a.database().write()),
-                &a,
-                Actor::system(),
-                None,
-                &made,
-            )
-            .await
-            .unwrap();
+        let write_tx = a.db().begin_write().await.unwrap();
+        self.outbox.record(&write_tx, &a, Actor::system(), None, &made).await.unwrap();
+        write_tx.commit().await.unwrap();
         let b = self.tenant("b").await;
         for name in ["plate", "fork"] {
             insert_item(&b, name).await;
@@ -648,6 +635,60 @@ async fn job_doi_khach_het_luot_thu_danh_dau_bo_cuoc() {
         let done = moves.run(id, "test").await.unwrap();
         assert_eq!(done.state, "done");
         assert!(!done.gave_up);
+    })
+    .await
+    .unwrap();
+}
+
+/// Worker chết giữa lượt thử cuối của job dời khách (vẫn giữ lease của lượt dời, không ghi được kết quả): lượt dọn của
+/// hàng đợi đưa job vào dead-letter queue và đánh dấu `gave_up` qua cùng móc với lượt thử cuối bị lỗi. Trước bản vá chỉ
+/// lỗi trả về mới đánh dấu, worker chết thì lượt dời `working` mãi.
+#[tokio::test]
+async fn worker_chet_o_luot_thu_cuoi_cua_job_doi_khach_danh_dau_bo_cuoc() {
+    TestDatabase::run(async |test| {
+        let world = world(test).await;
+        world.seed().await;
+        let answer = world
+            .app
+            .post("/api/v1/kernel/tenants/a/move")
+            .token("platform")
+            .json(json!({"to": "spare", "dry_run": false}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), 201);
+        let status_path = answer.header("location").to_owned();
+        let id: Uuid = answer.json()["data"]["id"].as_str().unwrap().parse().unwrap();
+        let control = world.app.database().write();
+        let select = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("kernel_jobs"))
+            .and_where(Expr::col(Alias::new("kind")).eq("kernel.move_tenant"))
+            .to_owned();
+        let job: Uuid =
+            control.query_one(&select).await.unwrap().unwrap().try_get("", "id").unwrap();
+        // Như worker đã lấy lượt thử cuối, giành lease của lượt dời, rồi chết.
+        let crashed = Query::update()
+            .table(Alias::new("kernel_jobs"))
+            .value(Alias::new("attempts"), Expr::col(Alias::new("max_attempts")))
+            .value(Alias::new("claimed_by"), "dead-worker")
+            .value(Alias::new("claimed_until"), Timestamp::now() - SignedDuration::from_secs(1))
+            .and_where(Expr::col(Alias::new("id")).eq(job))
+            .to_owned();
+        control.execute(&crashed).await.unwrap();
+        let leased = Query::update()
+            .table(Alias::new("kernel_tenant_moves"))
+            .value(Alias::new("runner"), format!("job-{job}"))
+            .value(Alias::new("runner_until"), Timestamp::now() + SignedDuration::from_hours(1))
+            .and_where(Expr::col(Alias::new("id")).eq(id))
+            .to_owned();
+        control.execute(&leased).await.unwrap();
+
+        let worker = world.app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let read = world.app.get(&status_path).token("platform").send().await.unwrap().json();
+        assert_eq!(read["data"]["gave_up"], json!(true), "{read}");
+        assert_eq!(read["data"]["state"], json!("copying"), "{read}");
     })
     .await
     .unwrap();

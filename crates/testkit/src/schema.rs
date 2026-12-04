@@ -56,11 +56,11 @@ impl SchemaSnapshot {
     }
 }
 
-/// Snapshots the schema of `connection` (SQLite or Postgres).
+/// Snapshots the schema of `database` (its write connection; SQLite or Postgres).
 pub async fn schema_snapshot(
-    connection: &DatabaseConnection,
+    database: &autoxide_kernel::database::Database,
 ) -> Result<SchemaSnapshot, TestDatabaseError> {
-    snapshot_where(connection, |_| true).await
+    snapshot_where(database.write(), |_| true).await
 }
 
 /// Like [`schema_snapshot`], on `database` (its write connection), only the tables whose name `keep` accepts (e.g.
@@ -281,7 +281,8 @@ mod tests {
     #[tokio::test]
     async fn schema_snapshot_doc_bang_cot_index_tren_ca_hai_database() {
         TestDatabase::run(async |test| {
-            let connection = sea_orm::Database::connect(test.url()).await.unwrap();
+            let database = test.connect().await.unwrap();
+            let connection = database.write();
             for sql in [
                 "CREATE TABLE demo_items (id varchar(36) PRIMARY KEY, name varchar(50) NOT NULL, \
                  note text, rank integer DEFAULT 0)",
@@ -297,7 +298,7 @@ mod tests {
                     .await
                     .unwrap();
             }
-            let snapshot = schema_snapshot(&connection).await.unwrap();
+            let snapshot = schema_snapshot(&database).await.unwrap();
             assert_eq!(snapshot.table_names(), ["demo_items"]);
             let table = &snapshot.tables[0];
             let columns: Vec<(&str, bool)> = table
@@ -317,8 +318,8 @@ mod tests {
                 table.indexes.iter().find(|index| index.name == "demo_items_note_idx").unwrap();
             assert!(!plain.unique);
             // Chụp lại: y hệt.
-            assert_eq!(schema_snapshot(&connection).await.unwrap(), snapshot);
-            connection.close().await.unwrap();
+            assert_eq!(schema_snapshot(&database).await.unwrap(), snapshot);
+            database.close().await.unwrap();
         })
         .await
         .unwrap();

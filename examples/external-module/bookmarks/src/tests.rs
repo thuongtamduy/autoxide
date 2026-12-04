@@ -235,7 +235,7 @@ async fn tables_follow_the_rules() {
                 .unwrap();
         assert_eq!(ownership, Vec::<String>::new());
 
-        let snapshot = autoxide_testkit::schema_snapshot(app.database().write()).await.unwrap();
+        let snapshot = autoxide_testkit::schema_snapshot(app.database()).await.unwrap();
         let control_plane = app.modules().control_plane_tables();
         let tenancy = autoxide_testkit::schema_tenancy_violations(&snapshot, &control_plane);
         assert_eq!(tenancy, Vec::<String>::new());

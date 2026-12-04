@@ -91,8 +91,8 @@ impl McpResource {
     /// The JSON Schema of type `T` - "the schema of a record kind", generated from the same type OpenAPI uses
     /// so it cannot drift. Child types are embedded in `$defs` (`$ref` points to `#/$defs/<name>`), so an
     /// agent reading just this resource has everything it needs.
-    pub fn schema<T: ToSchema>(path: &'static str, description: &'static str) -> Self {
-        let name = T::name().into_owned();
+    pub fn schema<T: crate::http::Schema>(path: &'static str, description: &'static str) -> Self {
+        let name = <T::__Described as ToSchema>::name().into_owned();
         let document = schema_document::<T>();
         let text = serde_json::to_string_pretty(&document).unwrap_or_default();
         let mut resource = McpResource::new(path, "", description, SCHEMA_MIME, move |_, _| {
@@ -205,7 +205,11 @@ impl McpResource {
 }
 
 /// A standalone JSON Schema of `T`: the schema of `T`, plus `title`, with child types in `$defs`.
-pub fn schema_document<T: ToSchema>() -> Value {
+pub fn schema_document<T: crate::http::Schema>() -> Value {
+    document_of::<T::__Described>()
+}
+
+fn document_of<T: ToSchema>() -> Value {
     let mut nested: Vec<(String, RefOr<Schema>)> = Vec::new();
     T::schemas(&mut nested);
     let mut document = serde_json::to_value(T::schema()).unwrap_or(Value::Null);
