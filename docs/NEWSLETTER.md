@@ -264,10 +264,15 @@ original legal texts — check them for your case before you rely on them.**
   a label at the start of the subject of advertising mail; at most 3 advertising mails to one
   address in 24 hours unless the person agreed otherwise; sender details and a way to refuse
   more. The module's defaults follow this reading: mark a campaign `advertising: true`, and set
-  `AUTOXIDE_NEWSLETTER_ADVERTISING_LABEL` (default `[QC]`; some sources say `[ADV]`),
+  `AUTOXIDE_NEWSLETTER_ADVERTISING_LABEL` (default `[QC]`; Article 18 allows `[QC]` or `[AD]`),
   `AUTOXIDE_NEWSLETTER_ADVERTISING_MAX_PER_DAY` (default `3`) and
-  `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`. Whether an editorial newsletter counts as advertising is
-  for you to decide. A decree replacing 91/2020 was in draft at the time of writing.
+  `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`. Article 19 wants the sender's name, phone number, email address,
+  postal address and website right before the refusal part: put them all in the postal address setting.
+  Article 20 wants refusal through the website, by email and by phone, and a one-time confirmation without
+  advertising right after a refusal (when it was received, when sending stopped) — the module does not send
+  that confirmation yet. Whether an editorial newsletter counts as advertising is for you to decide. A decree
+  replacing 91/2020 was still a draft on 2026-12-04 (planned for 2027-01-01); the articles above were read
+  in the signed text of 91/2020 by AI on that day.
 - **Vietnam, Personal Data Protection Law 91/2025/QH15 and Decree 356/2025:** consent must be
   freely given, clear and provable, silence is not consent, withdrawing must be as easy as
   giving, and people may ask for their data to be erased. The module keeps the consent text,

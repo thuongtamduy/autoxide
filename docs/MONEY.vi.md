@@ -95,7 +95,8 @@ rồi đề nghị người mua trả lại bằng tiền của đơn, hoặc hu
 - **Hoá đơn điện tử** gửi tới nhà cung cấp (`EInvoiceProvider`, kể cả hoá đơn từ máy tính tiền) trong
   job nền; bị từ chối thì sửa rồi gửi lại cùng số. Chứng từ đã phát hành chỉ sửa bằng chứng từ điều
   chỉnh, thay thế, hay huỷ. Hoá đơn điện tử đã gửi cơ quan thuế không huỷ được khi luật của vùng thuế người
-  bán cấm (Việt Nam từ 01/6/2025, NĐ 70/2025/NĐ-CP; quy tắc gói thuế `einvoice.cancel_after_submission`): `409
+  bán cấm (Việt Nam từ 01/6/2025, NĐ 70/2025/NĐ-CP, và từ 01/7/2026 TT 91/2026/TT-BTC Điều 10; quy tắc gói thuế
+  `einvoice.cancel_after_submission`): `409
   invoices.einvoice_not_cancellable` kèm căn cứ — lập hoá đơn điều chỉnh (`direction: decrease`) hay thay thế.
   Hoá đơn bị cơ quan thuế từ chối thì huỷ tại chỗ. Autoxide không gửi thông báo sai sót mẫu 04/SS; khi cần thì
   nộp ở cổng của nhà cung cấp hay cơ quan thuế.

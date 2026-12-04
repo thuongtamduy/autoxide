@@ -261,25 +261,34 @@ not handle yet. Until they are done, the deployer covers them:
   and the daily sweep will pause their goods from that day — have a reviewer record them first (list verified
   profiles with `GET /api/v1/compliance/kyc/profiles?status=verified` and look at the new fields). Still open: livestream
   and affiliate flows (no module yet). Check the originals before relying on this.
-- **Personal data of children.** Law 91/2025/QH15 sets special rules for children and persons under guardianship
-  (consent of a parent or guardian; from age 7 also the child's — the article and ages need checking). Core has no
+- **Personal data of children.** Law 91/2025/QH15 Article 24 sets special rules for children (under 16, Law on
+  Children 2016): the legal representative exercises the data subject's rights for the child, and publishing or
+  disclosing the private life or personal secrets of a child aged 7 or more needs the consent of both the child
+  and the representative (secondary sources read by AI on 2026-12-04 — check the original). Core has no
   birth date, age check or guardian consent: a service aimed at children must collect and keep the guardian's
   consent itself. Planned after 1.0: a per-tenant setting, self-declared age at sign-up and consent given on
   someone's behalf in the consent ledger.
 - **Data sent abroad by providers.** The AI providers of module `ai`, mail, SMS and file storage may process
   personal data outside Vietnam; they are not added to the processing register by themselves. Add each provider
   as a recipient (name, country) of the purposes that use it (`POST /purposes`, `PATCH /purposes/{key}`), and
-  prepare the impact assessment for transfers abroad (Decree 356/2025/ND-CP — form and exemptions for small
-  businesses need checking). Planned after 1.0: modules declare their processors (`Module::processors`) and
+  prepare the impact assessment for transfers abroad within 60 days of the first transfer (Law 91/2025/QH15
+  Article 20; Decree 356/2025/ND-CP Article 18, Form 09). The exemption for small businesses, start-ups and
+  household businesses (Law Article 38, Decree Article 41) covers the processing impact assessment, its updates
+  and the data protection staff, **not** this transfer assessment, and does not apply to anyone processing
+  sensitive data or the data of 100,000 people or more (secondary sources read by AI on 2026-12-04 — check
+  the original). Planned after 1.0: modules declare their processors (`Module::processors`) and
   `autoxide doctor` warns about recipients abroad.
 
 ### Data residency
 
-A tenant can be required to keep its data in one country (Cybersecurity Law 116/2025/QH15, in force 1 July
-2026, replacing the Cybersecurity Law 2018 and the Network Information Security Law 2015 — secondary sources,
-to check; its implementing
-decree, reported as Decree 333/2026/ND-CP, replaces Decree 53/2022/ND-CP — not confirmed. Who must keep data in
-Vietnam needs a legal check):
+A tenant can be required to keep its data in one country. In Vietnam (Cybersecurity Law 116/2025/QH15, in force
+1 July 2026, Article 25; Decree 333/2026/ND-CP of 19 August 2026 guiding it, which carries on most of Decree
+53/2022/ND-CP — secondary sources read by AI on 2026-12-04, check the originals): a **Vietnamese enterprise**
+that offers services on cyberspace in Vietnam and collects its users' personal data or data they create must
+store it in Vietnam without waiting for a request (Decree Article 19 clause 2); a foreign enterprise only after a
+decision of the Minister of Public Security. The Decree also mentions keeping system logs and IP logs at least 12
+months (Articles 20, 22) — check whether this applies to you before you shorten log retention. A Vietnamese
+operator should set `VN` for its tenants:
 
 ```bash
 autoxide placement country main VN          # record where a placement's servers are
@@ -299,7 +308,12 @@ not met.
 ### Personal data breaches: the 72-hour runbook
 
 The report to the authority is due **72 hours after detection** (legal rule `privacy.incident`, data with an
-effective date). Do this as soon as a breach is suspected:
+effective date). In Vietnam it goes to the personal data protection agency of the Ministry of Public Security,
+on Form 08 through the national personal data protection portal, when the breach may harm national defence,
+security or public order, or the life, health, honour or property of the people concerned (Law 91/2025/QH15
+Article 23 clause 1; Decree 356/2025/ND-CP Article 28); the people themselves are told within 72 hours too when
+location or biometric data (Decree Article 29) or bank data (Article 8 clause 3) leaked — secondary sources
+read by AI on 2026-12-04, check the originals. Do this as soon as a breach is suspected:
 
 1. **Record it at once** — `POST /incidents` with `title`, `severity` (`low`…`critical`) and `detected_at`
    (when it was detected, not when it started). The answer gives `report_due_at`. Needs

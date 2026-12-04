@@ -103,7 +103,8 @@ then ask the buyer to pay again in the order's currency, or cancel the order.
   background job; a refused invoice is fixed and sent again with the same number. Issued documents
   are corrected only by an adjustment or a replacement, or cancelled. An e-invoice already sent to the tax
   authority cannot be cancelled where the seller's tax jurisdiction forbids it (Vietnam since 2025-06-01,
-  Decree 70/2025/ND-CP; tax pack rule `einvoice.cancel_after_submission`): `409
+  Decree 70/2025/ND-CP, and from 2026-07-01 Circular 91/2026/TT-BTC Article 10; tax pack rule
+  `einvoice.cancel_after_submission`): `409
   invoices.einvoice_not_cancellable` with the legal basis — issue an adjustment (`direction: decrease`) or a
   replacement. One the tax authority rejected is cancelled locally. Autoxide does not send the error notice
   form 04/SS; lodge it at the provider's or tax authority's portal when it is required.
