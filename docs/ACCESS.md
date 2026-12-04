@@ -97,7 +97,9 @@ and depth as the owner). If the owner loses a permission the key loses it on the
   run for an agent key: it answers **202** with an approval request. A person holding one of the command's
   permissions approves it (`POST /api/v1/kernel/approvals/{id}/approve`); the agent then repeats the identical
   request with `Autoxide-Approval: <id>`. One approval = one run, valid 24 hours, for that credential only
-  (409 `kernel.approval_invalid` otherwise). MCP tools marked this way answer 403 `approval_required`: call REST.
+  (409 `kernel.approval_invalid` otherwise). The approved run reaches no further than the agent did when it asked:
+  if its owner was given a wider scope meanwhile, the command's permissions keep the scope that was approved. MCP
+  tools marked this way answer 403 `approval_required`: call REST.
 
 ### AI agents and MCP
 

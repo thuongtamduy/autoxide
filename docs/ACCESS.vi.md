@@ -89,8 +89,9 @@ chủ). Chủ mất permission thì key mất ngay ở request kế.
 - Key có `kind`: `human` (mặc định), `service` hay `agent`. Endpoint đánh dấu `x-approval: agent` không chạy với key
   agent: trả **202** kèm một yêu cầu duyệt. Người giữ một trong các permission của lệnh duyệt bằng
   `POST /api/v1/kernel/approvals/{id}/approve`; agent gửi lại đúng y request kèm `Autoxide-Approval: <id>`. Một lần
-  duyệt = một lần chạy, hiệu lực 24 giờ, chỉ cho đúng credential đã xin (sai → 409 `kernel.approval_invalid`). Tool MCP
-  đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
+  duyệt = một lần chạy, hiệu lực 24 giờ, chỉ cho đúng credential đã xin (sai → 409 `kernel.approval_invalid`). Lần chạy
+  đã duyệt không với xa hơn lúc agent xin: chủ key được nới phạm vi trong lúc chờ thì permission của lệnh vẫn giữ phạm vi
+  đã được duyệt. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
 
 ### AI agent và MCP
 
