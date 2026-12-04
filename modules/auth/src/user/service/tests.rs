@@ -12,7 +12,8 @@ const PASSWORD: &str = "correct horse battery staple";
 
 async fn service(test: &TestDatabase) -> (UserService, TenantContext) {
     let database = crate::testing::database(test).await;
-    let users = UserService::new(Passwords::new(), Outbox::standalone("auth"));
+    let users =
+        UserService::new(Passwords::new(), Outbox::standalone("auth", crate::events::all()));
     (users, TenantContext::default_on(database))
 }
 

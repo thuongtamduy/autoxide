@@ -232,7 +232,7 @@ pub(crate) async fn announce(tenant: &TenantContext, id: Uuid, failed: bool) -> 
         requested_by,
     };
     // Outbox của kernel ghi thẳng vào bảng event của kernel; bộ phát đọc nó ở lượt hỏi kế tiếp.
-    let outbox = crate::event::Outbox::standalone(crate::builtin::NAME);
+    let outbox = crate::event::Outbox::of_kernel();
     let transaction = tenant.database().begin_write().await?;
     outbox
         .record(

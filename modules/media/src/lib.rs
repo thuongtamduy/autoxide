@@ -361,7 +361,7 @@ pub(crate) mod testing {
         };
         let service = MediaService::new(
             storage.clone(),
-            Outbox::standalone("media"),
+            Outbox::standalone("media", crate::events::all()),
             autoxide_kernel::job::JobQueue::new("media"),
             ai,
             config,

@@ -603,3 +603,43 @@ async fn event_theo_don_vi_phai_neu_org_id() {
     .await
     .unwrap();
 }
+
+/// `Outbox::standalone` (test của module tự dựng service) kiểm `org_id` như Outbox của chương trình thật: event
+/// khai `about_unit` trong danh sách truyền vào mà payload thiếu `org_id` thì bị từ chối; event khác ghi được.
+#[tokio::test]
+async fn outbox_standalone_kiem_org_id_nhu_chuong_trinh_that() {
+    TestDatabase::run(async |test| {
+        let setup =
+            setup(test, Listener { event: "notes.note_moved", recorder: Arc::default() }).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone());
+        let outbox = Outbox::standalone("notes", [NOTE_CREATED, NOTE_MOVED]);
+        let write_tx = tenant.db().begin_write().await.unwrap();
+        let error = outbox
+            .record(
+                &write_tx,
+                &tenant,
+                Actor::system(),
+                None,
+                &NoteMoved(serde_json::json!({"title": "x"})),
+            )
+            .await
+            .expect_err("thiếu org_id phải bị từ chối");
+        assert_eq!(error.code(), "internal_error");
+        outbox
+            .record(
+                &write_tx,
+                &tenant,
+                Actor::system(),
+                None,
+                &NoteMoved(serde_json::json!({"org_id": Uuid::now_v7()})),
+            )
+            .await
+            .unwrap();
+        outbox
+            .record(&write_tx, &tenant, Actor::system(), None, &NoteCreated { title: "x".into() })
+            .await
+            .unwrap();
+    })
+    .await
+    .unwrap();
+}

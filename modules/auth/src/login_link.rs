@@ -328,7 +328,7 @@ mod tests {
             sessions: services.sessions.clone(),
             mailer: services.mails.clone(),
             translations: autoxide_kernel::i18n::Translations::default(),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             links: Default::default(),
             url: None,
             minutes: 15,
