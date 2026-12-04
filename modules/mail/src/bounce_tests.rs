@@ -12,7 +12,14 @@ use crate::bounces::{Bounces, address_of};
 use crate::tests::{fake_smtp_answering, setup_with_database};
 
 fn bounces(limit: u32) -> Bounces {
-    Bounces { hard_limit: limit, retention_days: 365, outbox: Outbox::standalone("mail") }
+    Bounces {
+        hard_limit: limit,
+        retention_days: 365,
+        outbox: Outbox::standalone(
+            "mail",
+            [crate::bounces::ADDRESS_SUPPRESSED, crate::bounces::SUPPRESSION_RELEASED],
+        ),
+    }
 }
 
 /// Ghi một lần dội cứng của `address` cho `tenant`, như job gửi làm.

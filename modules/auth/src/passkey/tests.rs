@@ -308,7 +308,7 @@ async fn chua_cau_hinh_thi_passkey_tat() {
         let off = PasskeyService::new(
             services.users.clone(),
             services.sessions.clone(),
-            autoxide_kernel::event::Outbox::standalone("auth"),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             None,
         )
         .unwrap();

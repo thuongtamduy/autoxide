@@ -21,6 +21,7 @@ use sea_orm::{ConnectionTrait, DbBackend, DbErr, TransactionTrait};
 use super::super::{Entry, ModuleMigrations, Plan, history};
 use super::{LostData, RollbackStep};
 use crate::database::Database;
+use crate::error::Error;
 
 /// How the dry run of a rollback measures. On Postgres it runs the schema `down`s inside a transaction that is
 /// rolled back, on the live database, bounded by the two timeouts. On SQLite it works on a private copy of the
@@ -276,7 +277,8 @@ async fn run_downs(
             let mut plan = Plan::new(crate::db::backend_of(nested.get_database_backend()));
             migration.down(&mut plan);
             plan.run(&nested).await?;
-            history::forget(&nested, &set.history_table(), migration.name()).await
+            history::forget(&nested, &set.history_table(), migration.name()).await?;
+            Ok::<(), Error>(())
         }
         .await;
         match outcome {
@@ -295,7 +297,13 @@ async fn run_downs(
                 blocked.push(set.module);
                 skip(set, entry, &mut unmeasured);
             }
-            Err(error) => return Err(error),
+            // `DbErr` gốc nếu lỗi do database (bước dữ liệu giữ nó làm nguyên nhân), không thì mô tả bằng chữ.
+            Err(error) => {
+                return Err(match database_error(&error) {
+                    Some(db) => db.clone(),
+                    None => DbErr::Custom(error.to_string()),
+                });
+            }
         }
     }
     let after = shape(connection).await?;
@@ -449,10 +457,24 @@ fn is_volatile(default: &str) -> bool {
         .any(|call| lower.contains(call))
 }
 
+// Lỗi của database nằm dưới `error` (một bước dữ liệu bọc nó làm nguyên nhân, `Error::from` cũng vậy).
+fn database_error(error: &Error) -> Option<&DbErr> {
+    let mut source = std::error::Error::source(error);
+    while let Some(current) = source {
+        if let Some(db) = current.downcast_ref::<DbErr>() {
+            return Some(db);
+        }
+        source = current.source();
+    }
+    None
+}
+
 // Lỗi do DỮ LIỆU (không phải do schema): Postgres SQLSTATE lớp 22 (data exception: giá trị quá dài, sai kiểu) và 23 (vi
 // phạm ràng buộc: trùng khoá, NOT NULL, CHECK); SQLite nhóm `SQLITE_CONSTRAINT` (19, kể cả mã mở rộng: mã % 256 = 19).
-fn about_data(error: &DbErr) -> bool {
-    let Some(code) = crate::database::database_code(error) else { return false };
+fn about_data(error: &Error) -> bool {
+    let Some(code) = database_error(error).and_then(crate::database::database_code) else {
+        return false;
+    };
     if code.starts_with("22") || code.starts_with("23") {
         return code.len() == 5;
     }

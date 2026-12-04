@@ -802,6 +802,30 @@
     {
       "arguments": [
         {
+          "multiple": false,
+          "name": "--attach-to",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "multiple": true,
+          "name": "--table",
+          "required": false,
+          "takes_value": true
+        },
+        {
+          "index": 1,
+          "multiple": false,
+          "name": "<tenant>",
+          "required": true,
+          "takes_value": true
+        }
+      ],
+      "path": "tenant stray-units"
+    },
+    {
+      "arguments": [
+        {
           "index": 1,
           "multiple": false,
           "name": "<tenant>",

@@ -184,7 +184,7 @@ mod tests {
         config.image_widths = widths.to_vec();
         MediaService::new(
             media.storage.clone(),
-            Outbox::standalone("media"),
+            Outbox::standalone("media", crate::events::all()),
             JobQueue::new("media"),
             media.ai.clone(),
             config,

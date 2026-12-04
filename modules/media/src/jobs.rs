@@ -22,6 +22,7 @@ use std::sync::Arc;
 use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
+use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, FileStore, TenantId};
 use uuid::Uuid;
 
@@ -82,79 +83,106 @@ impl MediaService {
         databases: &DatabaseRegistry,
         now: Timestamp,
     ) -> Result<u64, Error> {
-        let mut removed = 0;
-        for store in databases.file_stores(self.storage.clone()).await? {
-            removed += self.clean_store(databases, &store, now).await?;
-        }
-        if removed > 0 {
-            tracing::info!(keys = removed, "orphaned media content removed");
-        }
-        Ok(removed)
+        clean_orphans(self.storage.clone(), databases, now).await
     }
+}
 
-    /// Như [`clean_orphans`](Self::clean_orphans), ở một nơi lưu.
-    async fn clean_store(
-        &self,
-        databases: &DatabaseRegistry,
-        store: &FileStore,
-        now: Timestamp,
-    ) -> Result<u64, Error> {
-        let storage = &store.storage;
-        let cutoff = now - Duration::from_hours(ORPHAN_GRACE_HOURS);
-        // Khoá thật ở nơi lưu (không qua tiền tố khách): của khách mặc định và của mọi khách khác.
-        let mut keys = storage.keys_with_prefix(KEY_PREFIX).await?;
-        keys.extend(
-            storage
-                .keys_with_prefix("tenants/")
-                .await?
-                .into_iter()
-                .filter(|key| key.contains("/media/")),
-        );
-        // Theo khách: (khoá, item, phiên bản) của nội dung đủ cũ.
-        let mut by_tenant: BTreeMap<TenantId, Vec<(String, Uuid, Uuid)>> = BTreeMap::new();
-        for key in keys {
-            match parse_key(&key) {
-                Some((tenant, item, version))
-                    if created_at(version).is_some_and(|time| time < cutoff) =>
-                {
-                    by_tenant.entry(tenant).or_default().push((key, item, version));
-                }
-                Some(_) => {}
-                None => tracing::warn!(key, "unexpected key under media/; left alone"),
-            }
-        }
-        let mut removed = 0;
-        for (tenant_id, candidates) in by_tenant {
-            let Ok(tenant) = databases.tenant(tenant_id).await else {
-                // Khách không còn trong sổ (hay chưa mở được database của nó): không đoán.
-                continue;
-            };
-            if !store.serves(&tenant) {
-                continue;
-            }
-            for chunk in candidates.chunks(BATCH) {
-                let ids: Vec<Uuid> = chunk.iter().map(|(_, item, _)| *item).collect();
-                // Kết nối ghi: dòng vừa lưu chưa tới read replica thì vẫn thấy.
-                let transaction = tenant.db().begin_write().await?;
-                let rows: Vec<(Uuid, Uuid)> = transaction
-                    .find::<Item>()
-                    .filter(Item::ID.is_in(ids))
-                    .select((Item::ID, Item::VERSION_ID))
-                    .all()
-                    .await?;
-                transaction.commit().await?;
-                let current: HashMap<Uuid, Uuid> = rows.into_iter().collect();
-                for (key, item, version) in chunk {
-                    if current.get(item) == Some(version) {
-                        continue;
-                    }
-                    storage.delete(key).await?;
-                    removed += 1;
-                }
-            }
-        }
-        Ok(removed)
+/// Job dọn nội dung mồ côi khi module đang tắt (bước 70 P9): xoá item thất bại ở bước xoá file (dòng đã xoá, file
+/// còn) thì file nằm lại mãi nếu job này không chạy. Không có service: kho file đọc lúc chạy từ sổ database (kho
+/// của `files` đang bật hay `files` "nghỉ"), như [`DormantPurgeTrash`](crate::trash::DormantPurgeTrash).
+pub(crate) struct DormantCleanOrphans {
+    pub databases: DatabaseRegistry,
+}
+
+#[autoxide_kernel::async_trait]
+impl JobHandler for DormantCleanOrphans {
+    async fn run(&self, _: &JobContext) -> Result<(), Error> {
+        // Không có kho file nào thì cũng không có nội dung nào để dọn.
+        let Some(storage) = self.databases.shared_storage() else {
+            return Ok(());
+        };
+        clean_orphans(storage, &self.databases, now()).await.map(|_| ())
     }
+}
+
+/// Xoá nội dung mồ côi (của mọi khách) cũ hơn `now - ORPHAN_GRACE_HOURS` ở nơi lưu chung `shared` và nơi lưu riêng
+/// của mọi placement. Trả số khoá đã xoá.
+pub(crate) async fn clean_orphans(
+    shared: Arc<dyn Storage>,
+    databases: &DatabaseRegistry,
+    now: Timestamp,
+) -> Result<u64, Error> {
+    let mut removed = 0;
+    for store in databases.file_stores(shared).await? {
+        removed += clean_store(databases, &store, now).await?;
+    }
+    if removed > 0 {
+        tracing::info!(keys = removed, "orphaned media content removed");
+    }
+    Ok(removed)
+}
+
+/// Như [`clean_orphans`], ở một nơi lưu.
+async fn clean_store(
+    databases: &DatabaseRegistry,
+    store: &FileStore,
+    now: Timestamp,
+) -> Result<u64, Error> {
+    let storage = &store.storage;
+    let cutoff = now - Duration::from_hours(ORPHAN_GRACE_HOURS);
+    // Khoá thật ở nơi lưu (không qua tiền tố khách): của khách mặc định và của mọi khách khác.
+    let mut keys = storage.keys_with_prefix(KEY_PREFIX).await?;
+    keys.extend(
+        storage
+            .keys_with_prefix("tenants/")
+            .await?
+            .into_iter()
+            .filter(|key| key.contains("/media/")),
+    );
+    // Theo khách: (khoá, item, phiên bản) của nội dung đủ cũ.
+    let mut by_tenant: BTreeMap<TenantId, Vec<(String, Uuid, Uuid)>> = BTreeMap::new();
+    for key in keys {
+        match parse_key(&key) {
+            Some((tenant, item, version))
+                if created_at(version).is_some_and(|time| time < cutoff) =>
+            {
+                by_tenant.entry(tenant).or_default().push((key, item, version));
+            }
+            Some(_) => {}
+            None => tracing::warn!(key, "unexpected key under media/; left alone"),
+        }
+    }
+    let mut removed = 0;
+    for (tenant_id, candidates) in by_tenant {
+        let Ok(tenant) = databases.tenant(tenant_id).await else {
+            // Khách không còn trong sổ (hay chưa mở được database của nó): không đoán.
+            continue;
+        };
+        if !store.serves(&tenant) {
+            continue;
+        }
+        for chunk in candidates.chunks(BATCH) {
+            let ids: Vec<Uuid> = chunk.iter().map(|(_, item, _)| *item).collect();
+            // Kết nối ghi: dòng vừa lưu chưa tới read replica thì vẫn thấy.
+            let transaction = tenant.db().begin_write().await?;
+            let rows: Vec<(Uuid, Uuid)> = transaction
+                .find::<Item>()
+                .filter(Item::ID.is_in(ids))
+                .select((Item::ID, Item::VERSION_ID))
+                .all()
+                .await?;
+            transaction.commit().await?;
+            let current: HashMap<Uuid, Uuid> = rows.into_iter().collect();
+            for (key, item, version) in chunk {
+                if current.get(item) == Some(version) {
+                    continue;
+                }
+                storage.delete(key).await?;
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
 }
 
 /// Khoá thật ở nơi lưu chung → khách, ID item và phiên bản. Khoá của khách mặc định:

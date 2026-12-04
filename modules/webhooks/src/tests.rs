@@ -129,7 +129,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
     let secrets = autoxide_kernel::secret::SecretKey::new(database.clone(), None);
     let service = Arc::new(WebhookService::new(
         secrets.clone(),
-        Outbox::standalone("webhooks"),
+        Outbox::standalone("webhooks", crate::events::all()),
         catalog,
         allow_http,
         // Máy nhận trong test chạy trên 127.0.0.1.

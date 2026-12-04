@@ -220,7 +220,7 @@ impl Sweep<'_> {
     }
 
     /// Phần dọn của khách `tenant`: bài quá hạn giữ của từng form, bản xuất quá hạn.
-    async fn cleanup_tenant(
+    pub(crate) async fn cleanup_tenant(
         &self,
         tenant: &TenantContext,
         now: Timestamp,
@@ -248,7 +248,9 @@ impl Sweep<'_> {
         }
         let expired = crate::submissions::exports::expired_exports(tenant, now).await?;
         if !expired.is_empty() {
-            let storage = self.storage.clone().ok_or_else(|| {
+            // Kho riêng của placement trước (`TenantStorage::new` cũng chọn nó), không thì kho chung: module tắt mà
+            // bản cài không có kho chung vẫn xoá được file ở kho riêng của placement.
+            let storage = tenant.own_storage().cloned().or_else(|| self.storage.clone()).ok_or_else(|| {
                 Error::internal(
                     "module `forms` is turned off and no file storage is available (module `files` and \
                      AUTOXIDE_FILES_*): expired CSV exports cannot be deleted yet",

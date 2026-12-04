@@ -316,7 +316,11 @@ impl KernelModule {
         if let Some(registry) = &self.registry {
             jobs.push(crate::job::JobRegistration::new(
                 crate::tenancy::dormant_seeds::SEED_DORMANT,
-                crate::tenancy::dormant_seeds::runner(registry.clone(), self.seeds.clone()),
+                crate::tenancy::dormant_seeds::runner(
+                    registry.clone(),
+                    self.seeds.clone(),
+                    self.request_timeout,
+                ),
             ));
         }
         if let Some(domains) = &self.domains {

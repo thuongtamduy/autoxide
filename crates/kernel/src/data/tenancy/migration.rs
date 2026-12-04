@@ -124,7 +124,7 @@ impl TenantTable {
 
 /// Migration `name` that adds the index `<table>_tenant_list_idx (tenant_id, id)` for each table in `tables`.
 ///
-/// A tenant's list sorted by `id` (`fetch_page` with `.scoped(&tenant)`) needs this index: without it, SQLite
+/// A tenant's list sorted by `id` (`Find::page` on `tenant.db()`) needs this index: without it, SQLite
 /// reads every row of the tenant and sorts them in a temporary structure, and Postgres scans the primary key
 /// skipping other tenants' rows, getting slower as the table grows (measured in step 33 C). A table
 /// with such a list and no index starting with `(tenant_id, id)` yet gets it through this helper.

@@ -170,8 +170,11 @@ pub(crate) async fn harness(test: &TestDatabase) -> Harness {
         orgs: None,
         settings: None,
     };
-    let service =
-        MenuService::new(Outbox::standalone("menus"), dependencies, MenusConfig::default());
+    let service = MenuService::new(
+        Outbox::standalone("menus", crate::events::all()),
+        dependencies,
+        MenusConfig::default(),
+    );
     let tenant = TenantContext::default_on(database.clone());
     Harness { service: Arc::new(service), database, tenant }
 }

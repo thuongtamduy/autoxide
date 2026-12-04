@@ -126,7 +126,7 @@ Postgres; vòng kiểm thử bảo mật kiểu bên ngoài cuối cùng không 
 Đã xong (xem `docs/roadmap/done.md`, mục "G2"): lớp HTTP và `db` của kernel, 39 module chuyển xong, `Executor` niêm
 phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 
-- [ ] Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
+- [x] (04/12/2026, a823c465; baseline trống, kiểm độc lập đạt) Làm lớp của kernel; chữ ký công khai hạng ổn định của kernel và testkit không còn kiểu của SeaORM, sea-query, axum,
       utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
       - [x] Migration `schema.rs` (03/12/2026, a4cd272e): bộ dựng cột trả `schema::Column` của kernel, schema sinh ra
             không đổi (ảnh chụp hai database giữ nguyên)
@@ -141,7 +141,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         - [x] (04/12/2026, 0b45b1f8, kiểm độc lập đạt; ảnh chụp schema không đổi hai database) Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
-        - [ ] Theo sau: `plan.rs` gói lỗi `DataStep` thành `DbErr::Custom` (mất mã lỗi database — chạy thử rollback sẽ
+        - [x] (a823c465) Theo sau: `plan.rs` gói lỗi `DataStep` thành `DbErr::Custom` (mất mã lỗi database — chạy thử rollback sẽ
               từ chối thay vì "không đo được"); tài liệu `DataStep` ghi `db.sql` coi mọi `:tên` là tham số kể cả trong
               chuỗi có nháy và `:tenant` là tên giữ riêng; kernel còn `use sea_orm::sea_query::*` glob; `migration-safety`
               từng bị mù với migration `Plan` (đã sửa) — rà cảnh báo mới ở migration chưa phát hành
@@ -156,12 +156,15 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             cần feature `unstable` của kernel — thêm dev-dep); `crates/testkit/src/app.rs` 1027 dòng chưa tách
       - [x] SeaORM còn lại (04/12/2026, fd423227): `TenantScoped` thành `pub(crate)`, `job::Claim` / testkit nhận
             `Database` của kernel; baseline bớt 7 dòng
-        - [ ] Còn: `security/access/decision.rs` (`scope_condition`, vùng bước 54); `TenantScoped` còn dùng nội bộ ở
+        - [x] (a823c465: `scope_condition` gỡ, `Principal::scope`; shares / exports sang `Record`) Còn: `security/access/decision.rs` (`scope_condition`, vùng bước 54); `TenantScoped` còn dùng nội bộ ở
               shares, settings, sandbox/copy, search — gỡ khi các bảng đó chuyển sang `Record`
       - [x] (04/12/2026, fd423227; luật `time-legacy` gỡ hẳn) `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
             còn dùng; `xtask/time-legacy-baseline.txt`)
       - [x] (04/12/2026, 30cdc0e0; ~342 chỗ / 96 file) Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
             chuyển sang handle của `db` rồi gỡ hàm đó
+- [ ] Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
+      ghép) và `sandbox/copy.rs` — chuyển sang `Record` rồi gỡ; xoá `FindQuery::scope_condition` không ai gọi
+      (`ops/find.rs`); gate `mcp-principal` (`crates/cli/src/mcp_principal.rs`) nhận thêm `.scope(`
 - [x] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026) — xong phần nâng được: `mrml` 7, `rust_xlsxwriter` 0.105,
       `metrics` 0.25 + `metrics-exporter-prometheus` 0.19 (f238dd7c)
   - [ ] **(Không chặn 1.0, chờ thượng nguồn)** `matchit` 0.9 và `tokio-tungstenite` 0.30 chờ `axum` bản mới (giữ một bản
@@ -308,7 +311,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
-- [ ] `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
+- [x] (04/12, đo trên f63678f7: endpoint 1367/1367, tool MCP 318/318; job CI `gate / api coverage` bật bằng `API_COVERAGE_GATE`) `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
       đạt thì gate chặn endpoint / tool mới không có test
   - [x] `coverage-api --check` + job `api coverage` (bật bằng biến repo `API_COVERAGE_GATE`); test cho 14 mục thiếu
         (b08b00ce, 3796e30b)
@@ -354,7 +357,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       chốt `Find::page*` cho code mới đã xong (1c3652ad, kiểm độc lập migration + test backfill 4f78f1a4); múi giờ: một
       cách = IANA từ `organizations.timezone` của nút, `support` / `conversations` đã chuyển (47102896). Ngoại lệ có chủ
       đích: độ lệch cố định trong quy tắc pháp lý (`compliance` rules `vn`), `customers` / `notifications` (DECISIONS)
-- [ ] Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
+- [x] (04/12/2026, a823c465; `pagination/sea.rs` gỡ) Gỡ `fetch_page*` còn 12 chỗ gọi trong kernel (ops/{views,user_flags,request_log,pins}, tenancy/{sandbox,domains,
       exports,migration_runs,admin/*}, search/database): chuyển các bảng control-plane sang `Record` (cùng đợt G1)
   - [x] 7/12 chỗ (04/12/2026, 41d2aa4f, kiểm độc lập): user_flags, pins, request_log, sandbox_messages, migration_runs,
         saved_views, phía sandbox của kernel_tenants; `fetch_page*` thành `pub(crate)`
@@ -388,6 +391,14 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       chủ chạy trong chính phiên đó): vòng 1 sau khi phần code lớn của G1–G4 đã merge (lớp kernel mới, OAuth, nâng cấp),
       vòng cuối trên bản RC; lỗi cao trở lên báo kín, công bố sau khi
       sửa; sau 1.0 cân nhắc chương trình thưởng báo lỗi bảo mật
+  - [x] Vòng 2 (04/12, `docs/security/pentest-2026-12/`, f6fa3490): Cao 1 (PT2-H1, báo kín), Trung bình 3, Thấp 6,
+        Thông tin 6; chủ yếu chạy SQLite. Còn vòng cuối trên RC
+  - [ ] **(Chặn 1.0)** PT2-H1 (báo kín): đang sửa ở `claude/auth-login-link-mfa`; xong thì kiểm độc lập, chạy lại
+        `scripts/area-a/*.py` trên cả SQLite và Postgres, công bố chi tiết vào README của vòng 2
+  - [ ] Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
+        chỉ theo /64 — thêm ngân sách theo khách và khối rộng hơn), PT2-L1 (sandbox nhận `role_id` của khách khác), PT2-L2
+        (GraphQL khuếch đại lỗi kiểm), PT2-L3 (`customers.phone_taken` nêu id hồ sơ nhánh khác); PT2-M2 nằm trong rủi ro
+        Trung bình #1 (webhook theo nhánh); L4–L6 đã biết; xét I1–I6 (I5: bật TOTP không kết thúc phiên cũ; I6 chưa tái hiện)
 
 Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r2/`, do AI rà 04/12, không phải ý kiến pháp lý;
 đã sửa: nhãn SMS `[QC]`, tối đa 3 SMS / 3 email mỗi 24 giờ, thứ tự chân thư newsletter, tài liệu EN+VI):
@@ -592,7 +603,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       (chủ dự án thêm secret). Đã xong: người duyệt phải phủ phạm vi của agent, `approve` gắn duyệt, `mcp-approval`
       đối chiếu tool ↔ endpoint, 5 tool trả kiểu có schema, chống prompt injection, `Problem.type` URI,
       `Idempotency-Key` bắt buộc, khung eval agent
-  - [ ] Rủi ro nhỏ chưa sửa (kiểm độc lập G4): gửi lại lệnh đã duyệt không so phạm vi hiện tại của agent với bản chụp
+  - [ ] (một phần, 04/12 a2c1c234: `bounded_by` theo requester xong; còn grant `own`, phủ phạm vi) Rủi ro nhỏ chưa sửa (kiểm độc lập G4): gửi lại lệnh đã duyệt không so phạm vi hiện tại của agent với bản chụp
         lúc xin (chủ key được nới quyền trong 24 giờ thì lệnh "mọi thứ tôi thấy" chạy rộng hơn lúc duyệt — cần
         `bounded_by` theo `requester` khi gửi lại); grant `own` so theo đơn vị, không theo chủ bản ghi; phủ phạm vi chưa
         nhận `subtree` ở gốc khách = cả khách, hay hợp nhiều grant hẹp phủ một grant rộng (từ chối thừa, phía an toàn);
@@ -790,18 +801,18 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
     - [x] Rà các module khác có hạn lưu: thêm `retention_job` cho analytics, comments, newsletter, notifications, media,
           customers, orders, mail, webhooks, automations, compliance; module tắt mà cấu hình hỏng thì bỏ qua kèm cảnh
           báo, không dọn theo hạn mặc định; kiểm độc lập (f625bbff)
-      - [ ] Còn: media tắt — xoá file lỗi sau khi xoá dòng thì file mồ côi nằm lại (`media.clean_orphans` không chạy khi
+      - [x] (04/12, 3cafc9b0) Còn: media tắt — xoá file lỗi sau khi xoá dòng thì file mồ côi nằm lại (`media.clean_orphans` không chạy khi
             tắt); compliance tắt chưa dọn bằng chứng đồng ý cookie (hạn theo kho quy tắc vùng); audit / invoices / ledger
             chưa có `dormant` (xuất / xoá dữ liệu cá nhân khi tắt)
     - [x] Rút hàng đợi khi tách / gộp chỉ đếm kind dọn theo hạn của module tắt; job / event còn lại của khách nguồn vào
           dead-letter, kế hoạch cảnh báo `relocation_dormant_queue` (2432d2b3)
-    - [ ] Rủi ro thấp (P9b): bảng module tắt có dòng mà không có lịch sử migration bị copy / backup bỏ qua im lặng;
+    - [x] (04/12, 7d4281ff) Rủi ro thấp (P9b): bảng module tắt có dòng mà không có lịch sử migration bị copy / backup bỏ qua im lặng;
           restore database chính lỗi giữa chừng không gỡ đích; tách đưa mọi việc tồn của module tắt vào dead-letter kể
           cả phần ở lại (gộp có thể chuyển theo khách); thiếu test nhánh outbox của module tắt; điều kiện `expired`
           OR / IS NULL có thể không dùng index
     - [x] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt — bảng `kernel_dormant_seeds` ghi
           từng khách, job `kernel.seed_dormant` gieo đúng một lần khi module bật lại; kiểm độc lập 2 lượt (46f9fde2)
-      - [ ] Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
+      - [ ] (một phần, 04/12 2ad5d9b5: lượt gieo có hạn; còn đưa vào job cấp khách) Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
             trạng thái khách để đỡ tải SQLite; máy cấu hình lệch xoá nhầm dòng; xoá khách không dọn dòng; module bật
             lần đầu không gieo cho khách có từ trước; đường gieo khách đích khi tách chưa có test riêng
     - [x] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (2432d2b3; cả backup theo lịch, kho
@@ -820,7 +831,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
     - [x] Test chiều ngược cho tách / gộp, test lệch phiên bản migration của module tắt giữa hai database
     - [x] Test dry run dời khách không tạo bảng ở đích (2e044e10; kèm sửa `relocate::set_state` gán `error` hai lần làm
           Postgres không ghi được `failed`)
-    - [ ] Rủi ro thấp (P9): kho riêng của placement chưa dùng cho dọn CSV khi tắt; bia mộ xoá khách chưa cập nhật có điều
+    - [x] (04/12, a8037396 + 7b640545) Rủi ro thấp (P9): kho riêng của placement chưa dùng cho dọn CSV khi tắt; bia mộ xoá khách chưa cập nhật có điều
           kiện `status = suspended`; chưa test hook của module đang bật qua luồng xoá của kernel; `fetch_recording`
           đang chạy có thể ghi file sau khi xoá khách
   - [x] Mẫu câu OTP khách tự sửa cho khớp template đã đăng ký với nhà mạng (đang viết cứng ở `compliance`, `orders`,
@@ -869,7 +880,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
   - [x] Event mang `org_id` ở mọi module có dữ liệu theo đơn vị (hệ quả của L-8, danh sách trong): tới lúc đó luật tự động hoá của nút con không chạy với các event đó.
         Xong (32598bc6): `EventInfo::about_unit()` / `about_tenant()`, Outbox từ chối event theo đơn vị thiếu `org_id`,
         test chặn event chưa phân loại; mọi module đã thêm `org_id`; kiểm độc lập 2 lượt đã sửa
-    - [ ] Test của module dựng `Outbox::standalone` không kiểm `org_id` (chỉ qua `TestApp` / `StartContext`)
+    - [x] (04/12, 5d80d1b6) Test của module dựng `Outbox::standalone` không kiểm `org_id` (chỉ qua `TestApp` / `StartContext`)
   - [x] L-11: `return_url` của xác minh danh tính (`compliance`, `POST /api/v1/compliance/kyc`) chưa qua danh sách
         địa chỉ hợp lệ như thanh toán (P-5) — phát hiện khi sửa P-5, để cho lượt rà soát luồng xác minh danh tính.
         Xong: kiểm chung ở kernel (`tenancy::check_return_url`), cấu hình `compliance.kyc.return_origins`
@@ -949,7 +960,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         (tenant_id, supplier_id)
   - [x] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` — xong (32598bc6), cả trả hàng NCC (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
         của nhà cung cấp)
-  - [ ] Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
+  - [x] (04/12, 0fd9b0a6 + 92cd6320: lệnh `autoxide tenant stray-units`, `--attach-to`) Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
         khách nhưng mở / sửa / xoá theo ID bị 404 / 403 — cần lệnh báo cáo và dọn (gắn về nút gốc hay nút đúng).
         Đã chọn thiết kế, chưa làm.
   - [x] `orders.payment_currency_mismatch` bỏ qua kiểm khi `PosPayment.currencies` rỗng (chỉ REST điền) — thêm
@@ -1064,7 +1075,7 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         của khách quyết yêu cầu duyệt do module tạo) (4bb9cc1e)
   - [ ] Rủi ro thấp (2b): agent gọi lệnh vừa `x-approval: agent` vừa hai người sẽ kẹt (chung header
         `Autoxide-Approval`); cảnh báo `conflicts` không trừ `denies`; `reason` chỉ tiếng Anh
-  - [ ] Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
+  - [ ] (một phần, 04/12 245c6d47, a8399b8c, 24241407: báo admin, gỡ membership / luật / xoá role kết thúc kích hoạt, huỷ rút yêu cầu duyệt xong; còn người duyệt qua guardrail, SCIM) Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
         luật không kết thúc lần kích hoạt đang chạy; 
         huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
         người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)

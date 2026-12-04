@@ -19,6 +19,7 @@ use axum::Extension;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use sea_orm::ConnectionTrait;
+use sea_orm::sea_query::ExprTrait as _;
 use sea_orm::sea_query::{Alias, Expr, OnConflict, Query as SqlQuery};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -35,7 +36,6 @@ use crate::migration::{Index, Plan, Table};
 use crate::ops::work::WorkSources;
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
-use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_work_states";
 /// Snooze for at most this many days.

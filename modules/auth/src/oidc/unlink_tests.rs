@@ -18,12 +18,15 @@ fn service(services: &Services) -> OidcService {
     let secrets = SecretKey::new(services.database.clone(), None);
     OidcService {
         enabled: true,
-        providers: ProviderService { secrets: secrets.clone(), outbox: Outbox::standalone("auth") },
+        providers: ProviderService {
+            secrets: secrets.clone(),
+            outbox: Outbox::standalone("auth", crate::events::all()),
+        },
         client: OidcClient::new(false).unwrap(),
         users: services.users.clone(),
         roles: services.roles.clone(),
         sessions: services.sessions.clone(),
-        outbox: Outbox::standalone("auth"),
+        outbox: Outbox::standalone("auth", crate::events::all()),
         secrets,
         databases: DatabaseRegistry::single(services.database.clone()),
         orgs: None,

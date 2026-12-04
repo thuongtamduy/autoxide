@@ -45,7 +45,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Arc<AddressService>) {
     let service = Arc::new(AddressService {
         control: autoxide_testkit::control_plane(databases.control(), "address"),
         databases,
-        outbox: autoxide_kernel::event::Outbox::standalone("address"),
+        outbox: autoxide_kernel::event::Outbox::standalone("address", crate::events::all()),
     });
     (app, service)
 }

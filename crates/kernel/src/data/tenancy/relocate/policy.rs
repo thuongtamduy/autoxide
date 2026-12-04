@@ -54,6 +54,8 @@ pub(crate) struct Policies {
     tables: HashMap<&'static str, TablePolicy>,
     sealed: Vec<SealedColumn>,
     switch_hooks: Vec<std::sync::Arc<dyn super::SwitchHook>>,
+    /// Tables whose unit decides access ([`Relocation::access_scoped`]): never re-attached in bulk.
+    access: HashSet<&'static str>,
     /// Job queues and outboxes of turned-off modules (dormant mode), with the job kinds that still run there (their
     /// retention jobs): the drain step counts only those (see [`pending`](Self::pending)).
     dormant_queues: HashMap<String, Vec<&'static str>>,
@@ -74,6 +76,15 @@ impl Policies {
                 } else if policies.tables.insert(table, policy.clone()).is_some() {
                     problems.push(format!("table `{table}` has two relocation policies"));
                 }
+            }
+            for table in relocation.access_tables() {
+                if !table.starts_with(&format!("{module}_")) {
+                    problems.push(format!(
+                        "module `{module}` declares `{table}` access-scoped, which is not one of its tables \
+                         (`{module}_…`)"
+                    ));
+                }
+                policies.access.insert(table);
             }
             for sealed in relocation.sealed_columns() {
                 if !sealed.table.starts_with(&format!("{module}_")) {
@@ -170,6 +181,23 @@ impl Policies {
             .filter(|name| tables.kind(name) == TableKind::Data && !self.tables.contains_key(name))
             .map(str::to_owned)
             .collect()
+    }
+
+    /// The UUID column naming the organization unit of the rows of `table`: the column of a
+    /// [`TablePolicy::ByOrg`] policy, else `org_id` when the table has one; `None` for a queue, a table
+    /// mirroring the tree itself, a table whose unit decides access ([`Relocation::access_scoped`]), or a table
+    /// with no unit.
+    pub(crate) fn unit_column(&self, tables: &TenantTables, table: &str) -> Option<&'static str> {
+        // Bảng mà đơn vị quyết định quyền (membership, rào của API key…): gắn lại về nút khác là cấp quyền — không xét.
+        if tables.kind(table) != TableKind::Data || self.access.contains(table) {
+            return None;
+        }
+        let column = match self.policy(tables, table).0 {
+            TablePolicy::ByOrg { column } => column,
+            TablePolicy::OrgTree { .. } => return None,
+            _ => "org_id",
+        };
+        tables.is_uuid_column(table, column).then_some(column)
     }
 
     /// Policy of `table`: declared, or inferred from the columns.

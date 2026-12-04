@@ -116,9 +116,19 @@ pub(crate) struct Pending(pub(crate) Uuid);
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Rules {
     commands: Vec<(Method, String, Vec<String>)>,
+    /// Permission catalog of every module: which permissions are scoped, when narrowing a resent command.
+    catalog: Option<crate::access::PermissionCatalog>,
 }
 
 impl Rules {
+    pub(crate) fn with_catalog(
+        mut self,
+        catalog: Option<crate::access::PermissionCatalog>,
+    ) -> Self {
+        self.catalog = catalog;
+        self
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.commands.is_empty()
     }
@@ -183,7 +193,7 @@ pub(crate) fn rules(module: &str, openapi: &mut OpenApi) -> Rules {
             ));
         }
     }
-    Rules { commands }
+    Rules { commands, catalog: None }
 }
 
 /// Layer in front of commands that need approval (see the top of the file). Not an agent, or a command that is not marked: passes through.
@@ -196,7 +206,7 @@ pub(crate) async fn gate(rules: Arc<Rules>, request: Request, next: Next) -> Res
     else {
         return next.run(request).await;
     };
-    match checked(permissions, request, next).await {
+    match checked(permissions, rules.catalog.as_ref(), request, next).await {
         Ok(response) => response,
         Err(error) => error.into_response(),
     }
@@ -204,6 +214,7 @@ pub(crate) async fn gate(rules: Arc<Rules>, request: Request, next: Next) -> Res
 
 async fn checked(
     permissions: Vec<String>,
+    catalog: Option<&crate::access::PermissionCatalog>,
     request: Request,
     next: Next,
 ) -> Result<Response, Error> {
@@ -235,16 +246,21 @@ async fn checked(
         let id = approval.to_str().ok().and_then(|raw| raw.parse::<Uuid>().ok());
         let used = match id {
             Some(id) => consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
-            None => false,
+            None => None,
         };
-        if !used {
+        let Some(requester) = used else {
             return Err(Error::conflict(
                 "kernel.approval_invalid",
                 "The `Autoxide-Approval` header names no approved request for exactly this \
                  command (same method, address and body) by you: it may be pending, rejected, \
                  expired, already used, or for another command.",
             ));
-        }
+        };
+        // Lệnh chạy trong phạm vi agent có LÚC XIN (người duyệt đã xét đúng phạm vi đó): chủ key được nới quyền trong
+        // lúc chờ duyệt thì lần gửi lại không rộng hơn. Handler đọc `Principal` đã xác thực từ extension của request.
+        let bounded =
+            within_requested(&tenant, principal, &requester, &permissions, catalog).await?;
+        parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
         return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
     }
     let id = Uuid::now_v7();
@@ -287,15 +303,74 @@ async fn checked(
     Ok(response)
 }
 
+/// `principal` (the agent resending an approved command) narrowed, for the command's `permissions`, to the reach it
+/// had when it asked (`requester`, see [`requester_snapshot`]); its other permissions stay as they are. A request
+/// recorded before the reach was kept (`requester` empty): unchanged.
+async fn within_requested(
+    tenant: &TenantContext,
+    principal: Principal,
+    requester: &str,
+    permissions: &[String],
+    catalog: Option<&crate::access::PermissionCatalog>,
+) -> Result<Principal, Error> {
+    if requester.is_empty() || permissions.is_empty() {
+        return Ok(principal);
+    }
+    let snapshot: crate::access::PrincipalSnapshot =
+        serde_json::from_str(requester).map_err(Error::internal)?;
+    let asked = snapshot.restore();
+    let Some(asked) = asked.grant_map() else { return Ok(principal) };
+    let empty;
+    let catalog = match catalog {
+        Some(catalog) => catalog,
+        None => {
+            empty = crate::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
+                Error::internal(format!("empty permission catalog: {problems:?}"))
+            })?;
+            &empty
+        }
+    };
+    let command = |name: &str| permissions.iter().any(|permission| permission == name);
+    // Giới hạn: permission của lệnh theo bản chụp lúc xin (thiếu trong bản chụp = lúc xin không có = bỏ); mọi permission
+    // khác theo hiện tại (giữ nguyên).
+    let mut limit: Vec<(String, crate::access::Grant)> = asked
+        .iter()
+        .filter(|(name, _)| command(name))
+        .flat_map(|(name, grants)| grants.iter().map(move |grant| (name.clone(), *grant)))
+        .collect();
+    match principal.grant_map() {
+        Some(now) => limit.extend(
+            now.iter()
+                .filter(|(name, _)| !command(name))
+                .flat_map(|(name, grants)| grants.iter().map(move |grant| (name.clone(), *grant))),
+        ),
+        None => {
+            let everywhere = crate::access::Grant::new(
+                crate::tenancy::root_of(principal.tenant_id()),
+                crate::access::Scope::Tenant,
+            );
+            limit.extend(
+                catalog
+                    .iter()
+                    .filter(|permission| !command(permission.name()))
+                    .map(|permission| (permission.name().to_owned(), everywhere)),
+            );
+        }
+    }
+    let limit = Principal::with_grants(principal.user_id(), limit).in_tenant(principal.tenant_id());
+    principal.bounded_by(tenant, &limit, catalog).await
+}
+
 /// Uses approval `id` for the command with hash `hash` of `user_id` through `credential`: once, within the
-/// deadline. `true` when it could be used (a conditional update: of two simultaneous sends only one gets through).
+/// deadline. The agent's reach kept when it asked (`requester`, empty for an older request) when it could be used
+/// (a conditional update: of two simultaneous sends only one gets through).
 async fn consume(
     tenant: &TenantContext,
     id: Uuid,
     user_id: Uuid,
     credential: Option<Uuid>,
     hash: &str,
-) -> Result<bool, Error> {
+) -> Result<Option<String>, Error> {
     // Chỉ đúng credential đã xin (API key / grant OAuth): key agent khác của cùng người không dùng được bản đã duyệt.
     let same_credential = match credential {
         Some(id) => Expr::col(Alias::new("api_key_id")).eq(id),
@@ -312,7 +387,21 @@ async fn consume(
         .and_where(Expr::col(Alias::new("status")).eq("approved"))
         .and_where(Expr::col(Alias::new("expires_at")).gt(now()))
         .to_owned();
-    Ok(tenant.database().write().execute(&update).await?.rows_affected() == 1)
+    if tenant.database().write().execute(&update).await?.rows_affected() != 1 {
+        return Ok(None);
+    }
+    let select = SqlQuery::select()
+        .column(Alias::new("requester"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    let row = tenant.database().write().query_one(&select).await?;
+    let requester = match row {
+        Some(row) => row.try_get::<Option<String>>("", "requester")?,
+        None => None,
+    };
+    Ok(Some(requester.unwrap_or_default()))
 }
 
 fn now() -> Timestamp {

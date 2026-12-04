@@ -398,7 +398,7 @@ pub(crate) mod testing {
         .unwrap();
         let resources = ResourceDirectory::default();
         let parts = Parts {
-            outbox: Outbox::standalone("newsletter"),
+            outbox: Outbox::standalone("newsletter", crate::events::all()),
             guard,
             secret,
             mailer: mailer.clone(),

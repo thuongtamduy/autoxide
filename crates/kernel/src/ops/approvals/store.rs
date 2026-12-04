@@ -137,7 +137,7 @@ pub(crate) async fn page_for(
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .to_owned();
-    // `expired` không lưu: là `pending` đã quá hạn (xem `view`).
+    // `expired`: `pending` đã quá hạn (xem `view`), hay yêu cầu module đã rút (`withdraw` lưu `expired`).
     match status {
         Some("pending") => {
             select
@@ -145,9 +145,15 @@ pub(crate) async fn page_for(
                 .and_where(Expr::col(Alias::new("expires_at")).gt(now()));
         }
         Some("expired") => {
-            select
-                .and_where(Expr::col(Alias::new("status")).eq("pending"))
-                .and_where(Expr::col(Alias::new("expires_at")).lte(now()));
+            select.cond_where(
+                sea_orm::sea_query::Condition::any()
+                    .add(Expr::col(Alias::new("status")).eq("expired"))
+                    .add(
+                        sea_orm::sea_query::Condition::all()
+                            .add(Expr::col(Alias::new("status")).eq("pending"))
+                            .add(Expr::col(Alias::new("expires_at")).lte(now())),
+                    ),
+            );
         }
         Some(status) => {
             select.and_where(Expr::col(Alias::new("status")).eq(status));
