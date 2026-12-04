@@ -12,7 +12,7 @@ use utoipa_axum::router::OpenApiRouter;
 use crate::access::Permission;
 use crate::config::{ConfigReader, Invalid};
 use crate::error::Error;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Plan, Table};
 use crate::module::{Module, StartContext};
 use crate::module_catalog::{self, CatalogState, ModuleCatalog};
@@ -556,7 +556,7 @@ fn navigation() -> crate::module::navigation::Navigation {
 }
 
 /// The kernel module's migrations, in order.
-pub(crate) fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
     vec![
         Box::new(CreateSecrets),
         Box::new(user_flags::CreateUserFlags),

@@ -10,6 +10,8 @@
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
+use sea_orm::ConnectionTrait as _;
+use sea_orm::sea_query::ExprTrait as _;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::error::Error;

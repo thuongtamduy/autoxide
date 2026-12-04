@@ -30,11 +30,12 @@ use uuid::Uuid;
 use crate::access::{OrgTarget, Permission, Principal};
 use crate::error::{Error, FieldError};
 use crate::http::ValidJson;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest, fetch_page};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::{OrgId, ScopeExt, TenantContext};
+use sea_orm::sea_query::*;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
 
 mod entity;

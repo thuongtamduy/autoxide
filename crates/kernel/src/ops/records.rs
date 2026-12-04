@@ -30,7 +30,7 @@ use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
 use crate::i18n::Language;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{
     NaturalOrderPageQuery, Page, PageQuery, PageRequest, Pagination, fetch_statement_page,
@@ -39,6 +39,7 @@ use crate::pagination::{
 use crate::resource::{RecordHistory, ResourceDirectory};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
+use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_record_notes";
 /// A note is at most this many characters long.

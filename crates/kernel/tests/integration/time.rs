@@ -1,7 +1,10 @@
 //! Kiểu thời gian mới (`autoxide_kernel::time`) trên database đang chọn: đi một vòng
 //! không lệch, đọc được dòng `chrono` đã ghi (dữ liệu cũ), sắp xếp và lọc đúng khi dòng cũ và mới trộn nhau.
 
+use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_testkit::TestDatabase;
 use jiff::SignedDuration;
@@ -33,18 +36,39 @@ mod probe {
     impl ActiveModelBehavior for ActiveModel {}
 }
 
-async fn create_table(db: &DatabaseConnection) {
-    SchemaManager::new(db)
-        .create_table(
-            Table::create()
-                .table("time_probe")
-                .col(schema::pk_uuid("id"))
-                .col(schema::timestamp_with_time_zone("at"))
-                .col(schema::timestamp_with_time_zone_null("maybe_at"))
-                .col(schema::date("day"))
-                .col(schema::date_null("maybe_day"))
-                .to_owned(),
-        )
+struct CreateProbe;
+
+impl Migration for CreateProbe {
+    fn name(&self) -> &'static str {
+        "m0001_create_time_probe"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("time_probe")
+                .column(schema::pk_uuid("id"))
+                .column(schema::timestamp_with_time_zone("at"))
+                .column(schema::timestamp_with_time_zone_null("maybe_at"))
+                .column(schema::date("day"))
+                .column(schema::date_null("maybe_day")),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("time_probe");
+    }
+}
+
+/// Tạo bảng thử bằng bộ chạy migration của kernel (cùng kiểu cột module dùng).
+async fn create_table(test: &TestDatabase) {
+    let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    let mut reader = ConfigReader::new(&source);
+    let config = DatabaseConfig::read(&mut reader);
+    let database = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
+    let migrations: Vec<Box<dyn Migration>> = vec![Box::new(CreateProbe)];
+    Migrator::new(vec![ModuleMigrations::new("time", migrations)])
+        .unwrap()
+        .up(&database)
         .await
         .unwrap();
 }
@@ -115,7 +139,7 @@ async fn stored_text(db: &DatabaseConnection, id: Uuid) -> String {
 async fn di_mot_vong_khong_lech_va_null() {
     TestDatabase::run(async |database| {
         let db = database.connect().await.unwrap();
-        create_table(&db).await;
+        create_table(database).await;
 
         let now = Timestamp::now();
         let id = insert(&db, now, None, day("2024-02-29")).await;
@@ -156,7 +180,7 @@ async fn di_mot_vong_khong_lech_va_null() {
 async fn dong_chrono_va_dong_moi_doc_cheo_va_luu_giong_nhau() {
     TestDatabase::run(async |database| {
         let db = database.connect().await.unwrap();
-        create_table(&db).await;
+        create_table(database).await;
 
         // Mỗi giá trị có độ chính xác micro giây (điều Postgres giữ được) với số chữ số lẻ khác nhau.
         for text in
@@ -185,7 +209,7 @@ async fn dong_chrono_va_dong_moi_doc_cheo_va_luu_giong_nhau() {
 async fn sap_xep_va_loc_dung_khi_tron_dong_cu_dong_moi() {
     TestDatabase::run(async |database| {
         let db = database.connect().await.unwrap();
-        create_table(&db).await;
+        create_table(database).await;
 
         // Cố ý chọn những giá trị mà chuỗi cắt số 0 (`.12Z`, `.125Z`) sẽ sắp sai.
         let texts = [
@@ -251,7 +275,7 @@ async fn sap_xep_va_loc_dung_khi_tron_dong_cu_dong_moi() {
 async fn doc_gia_tri_database_tu_ghi() {
     TestDatabase::run(async |database| {
         let db = database.connect().await.unwrap();
-        create_table(&db).await;
+        create_table(database).await;
         let id = insert(&db, ts("2000-01-01T00:00:00Z"), None, day("2000-01-01")).await;
 
         // `CURRENT_TIMESTAMP` / `CURRENT_DATE`: SQLite ghi `YYYY-MM-DD HH:MM:SS` (không độ lệch), Postgres ghi
@@ -289,7 +313,7 @@ async fn cau_viet_tay_ghi_va_loc_duoc_cot_thoi_gian() {
     use autoxide_kernel::database::statement;
     TestDatabase::run(async |database| {
         let db = database.connect().await.unwrap();
-        create_table(&db).await;
+        create_table(database).await;
         let backend = db.get_database_backend();
         let id = Uuid::now_v7();
         let at = ts("2026-11-21T10:00:00.123456Z");

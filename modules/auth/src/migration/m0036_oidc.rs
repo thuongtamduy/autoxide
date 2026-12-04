@@ -3,100 +3,68 @@
 //! liên kết xoá cùng tài khoản / nhà cung cấp trong transaction của lệnh xoá.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0036_oidc"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("auth_oidc_provider")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::string_len("slug", 64))
-                    .col(schema::string_len("kind", 16))
-                    .col(schema::string_len("name", 100))
-                    .col(schema::string_len_null("issuer", 255))
-                    .col(schema::string_len("client_id", 255))
-                    // `sealed:v1:<key_id>:…` (AEAD); rỗng khi client công khai.
-                    .col(schema::text("client_secret"))
-                    .col(schema::string_len("scopes", 255))
-                    // JSON: mảng chuỗi.
-                    .col(schema::text("redirect_uris"))
-                    .col(schema::text_null("allowed_email_domains"))
-                    .col(schema::boolean("allow_signup"))
-                    .col(schema::string_len("realm", 16))
-                    .col(schema::uuid_null("default_org_id"))
-                    .col(schema::uuid_null("default_role_id"))
-                    .col(schema::boolean("enabled"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("auth_oidc_provider_slug_unique")
-                    .table("auth_oidc_provider")
-                    .col("tenant_id")
-                    .col("slug")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("auth_identity")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::uuid("provider_id"))
-                    .col(schema::string_len("subject", 255))
-                    .col(schema::string_len_null("email", 320))
-                    .col(schema::boolean("email_verified"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone_null("last_login_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("auth_identity_subject_unique")
-                    .table("auth_identity")
-                    .col("tenant_id")
-                    .col("provider_id")
-                    .col("subject")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("auth_identity_user_idx")
-                    .table("auth_identity")
-                    .col("tenant_id")
-                    .col("user_id")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("auth_oidc_provider")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::string_len("slug", 64))
+                .column(schema::string_len("kind", 16))
+                .column(schema::string_len("name", 100))
+                .column(schema::string_len_null("issuer", 255))
+                .column(schema::string_len("client_id", 255))
+                // `sealed:v1:<key_id>:…` (AEAD); rỗng khi client công khai.
+                .column(schema::text("client_secret"))
+                .column(schema::string_len("scopes", 255))
+                // JSON: mảng chuỗi.
+                .column(schema::text("redirect_uris"))
+                .column(schema::text_null("allowed_email_domains"))
+                .column(schema::boolean("allow_signup"))
+                .column(schema::string_len("realm", 16))
+                .column(schema::uuid_null("default_org_id"))
+                .column(schema::uuid_null("default_role_id"))
+                .column(schema::boolean("enabled"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
+        plan.create_index(
+            Index::unique("auth_oidc_provider_slug_unique")
+                .on("auth_oidc_provider", ["tenant_id", "slug"]),
+        );
+        plan.create_table(
+            Table::new("auth_identity")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::uuid("provider_id"))
+                .column(schema::string_len("subject", 255))
+                .column(schema::string_len_null("email", 320))
+                .column(schema::boolean("email_verified"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone_null("last_login_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
+        plan.create_index(
+            Index::unique("auth_identity_subject_unique")
+                .on("auth_identity", ["tenant_id", "provider_id", "subject"]),
+        );
+        plan.create_index(
+            Index::new("auth_identity_user_idx").on("auth_identity", ["tenant_id", "user_id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("auth_identity").to_owned()).await?;
-        manager.drop_table(Table::drop().table("auth_oidc_provider").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("auth_identity");
+        plan.drop_table("auth_oidc_provider");
     }
 }

@@ -410,14 +410,8 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(time.violations);
-        // Migration viết theo đường cũ (`MigrationTrait` + `SchemaManager`): chỗ cũ ở `migration-legacy-baseline.txt`,
-        // chỉ giảm (lộ trình G2: chuyển sang `Plan`).
-        let legacy = migration_legacy::check(&workspace)?;
-        let legacy = baseline::apply_file(&workspace.root, migration_legacy::BASELINE, legacy)?;
-        for warning in &legacy.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(legacy.violations);
+        // Đường viết migration cũ (`MigrationTrait` + `SchemaManager`) đã gỡ: chặn nó quay lại, không có chỗ cũ.
+        violations.extend(migration_legacy::check(&workspace)?);
         // Ba hạng của phần công khai: `api` của module ổn định không lộ `unstable::`.
         // Chỗ cũ chờ sửa ở `module-api-tier-baseline.txt`, chỉ giảm.
         let tiers = contract_tiers::check(&workspace)?;

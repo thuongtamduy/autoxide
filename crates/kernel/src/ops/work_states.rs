@@ -30,11 +30,12 @@ use crate::access::{Authenticator, Principal};
 use crate::entitlement::EntitlementsHandle;
 use crate::error::{Error, FieldError};
 use crate::http::ValidJson;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::ops::work::WorkSources;
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
+use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_work_states";
 /// Snooze for at most this many days.

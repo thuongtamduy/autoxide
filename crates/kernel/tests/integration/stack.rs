@@ -39,70 +39,57 @@ use uuid::Uuid;
 
 /// Migration tạo bảng `stack_probe`.
 mod migration {
+    use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+    use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::migration::schema::{
         big_integer, pk_uuid, string, timestamp_with_time_zone,
     };
+    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_testkit::TestDatabase;
 
     pub struct CreateProbe;
 
-    impl MigrationName for CreateProbe {
-        fn name(&self) -> &str {
-            "m20261111_000001_create_stack_probe"
+    impl Migration for CreateProbe {
+        fn name(&self) -> &'static str {
+            "m0001_create_stack_probe"
+        }
+
+        fn up(&self, plan: &mut Plan) {
+            plan.create_table(
+                Table::new("stack_probe")
+                    .column(pk_uuid("id"))
+                    .column(string("name"))
+                    .column(big_integer("amount_minor"))
+                    .column(timestamp_with_time_zone("created_at")),
+            );
+            plan.create_index(Index::unique("stack_probe_name_unique").on("stack_probe", ["name"]));
+        }
+
+        fn down(&self, plan: &mut Plan) {
+            plan.drop_table("stack_probe");
         }
     }
 
-    // `async fn` trong trait dùng qua `dyn` (ở đây `Box<dyn MigrationTrait>`) chưa
-    // được Rust hỗ trợ trực tiếp; macro `async_trait` của thư viện lo việc đó.
-    #[async_trait::async_trait]
-    impl MigrationTrait for CreateProbe {
-        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager
-                .create_table(
-                    Table::create()
-                        .table("stack_probe")
-                        .col(pk_uuid("id"))
-                        .col(string("name"))
-                        .col(big_integer("amount_minor"))
-                        .col(timestamp_with_time_zone("created_at"))
-                        .to_owned(),
-                )
-                .await?;
-            manager
-                .create_index(
-                    Index::create()
-                        .name("stack_probe_name_unique")
-                        .table("stack_probe")
-                        .col("name")
-                        .unique()
-                        .to_owned(),
-                )
-                .await
-        }
-
-        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager.drop_table(Table::drop().table("stack_probe").to_owned()).await
-        }
+    fn migrator() -> Migrator {
+        Migrator::new(vec![ModuleMigrations::new("stack", vec![Box::new(CreateProbe)])]).unwrap()
     }
 
-    /// Chạy `up` / `down` của migration thử thẳng trên kết nối (không qua bảng lịch sử: file này chỉ kiểm thư
-    /// viện nền; bộ chạy migration có test riêng ở `migration.rs`).
-    pub struct Migrator;
+    async fn connect(test: &TestDatabase) -> Database {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = DatabaseConfig::read(&mut reader);
+        Database::connect(&reader.finish(config).unwrap().0).await.unwrap()
+    }
 
-    impl Migrator {
-        pub async fn up(
-            db: &sea_orm::DatabaseConnection,
-            _steps: Option<u32>,
-        ) -> Result<(), DbErr> {
-            CreateProbe.up(&SchemaManager::new(db)).await
-        }
+    /// Chạy `up` của migration thử bằng bộ chạy migration của kernel.
+    pub async fn up(test: &TestDatabase) {
+        migrator().up(&connect(test).await).await.unwrap();
+    }
 
-        pub async fn down(
-            db: &sea_orm::DatabaseConnection,
-            _steps: Option<u32>,
-        ) -> Result<(), DbErr> {
-            CreateProbe.down(&SchemaManager::new(db)).await
-        }
+    /// Chạy `down` của migration thử.
+    pub async fn down(test: &TestDatabase) {
+        migrator().down(&connect(test).await, "stack", 1).await.unwrap();
     }
 }
 
@@ -152,7 +139,7 @@ fn now_in_database_precision() -> Timestamp {
 async fn migration_va_entity_cho_cung_ket_qua_tren_database_dang_chon() {
     TestDatabase::run(async |database| {
         let db = database.connect().await.unwrap();
-        migration::Migrator::up(&db, None).await.unwrap();
+        migration::up(database).await;
 
         let created_at = now_in_database_precision();
         let mut inserted_ids = Vec::new();
@@ -180,7 +167,7 @@ async fn migration_va_entity_cho_cung_ket_qua_tren_database_dang_chon() {
         );
 
         // `down` gỡ được những gì `up` đã tạo.
-        migration::Migrator::down(&db, None).await.unwrap();
+        migration::down(database).await;
         assert!(probe::Entity::find().all(&db).await.is_err());
     })
     .await
@@ -260,7 +247,7 @@ async fn body_bytes(response: axum::response::Response) -> Vec<u8> {
 async fn http_validate_va_openapi_chay_cung_nhau() {
     TestDatabase::run(async |database| {
         let db = database.connect().await.unwrap();
-        migration::Migrator::up(&db, None).await.unwrap();
+        migration::up(database).await;
         let (router, openapi) = app(db);
 
         // Request hợp lệ: 201, body JSON đọc lại được, có request id.

@@ -7,7 +7,7 @@
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Index, Plan, Table};
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateAddress),
         // Bảng `address_events` (transactional outbox): event `address.dataset_imported`.

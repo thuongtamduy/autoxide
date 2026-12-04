@@ -18,7 +18,7 @@ use uuid::Uuid;
 use super::SANDBOXES_READ;
 use crate::access::Principal;
 use crate::error::Error;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageRequest, fetch_page};
 use crate::tenancy::{ScopeExt, TenantContext, TenantScoped};

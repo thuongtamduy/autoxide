@@ -10,7 +10,7 @@ use autoxide_kernel::migration::{Alter, Index, Plan};
 mod line_releases;
 mod restock_alerts;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateStock),
         // Bảng `inventory_events` (transactional outbox) và `inventory_jobs`, định nghĩa ở kernel.

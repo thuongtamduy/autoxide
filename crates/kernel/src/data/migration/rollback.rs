@@ -61,7 +61,7 @@ impl RollbackPlan {
 /// The dry run of a rollback of `database` to the applied migrations `keep(module, name)` says to keep.
 /// Changes nothing. Refuses when a module would keep a migration that runs after one it reverts (the
 /// target release cannot be reached by reverting the newest ones), or when a migration to revert declares
-/// itself irreversible ([`MigrationTrait::irreversible`](super::MigrationTrait::irreversible)).
+/// itself irreversible ([`Migration::irreversible`](super::Migration::irreversible)).
 // Hàm tự do, không phải phương thức của `Migrator` (kiểu ổn định): gọi được chỉ bằng đường nội bộ
 // `autoxide_kernel::host::migration::rollback_plan`, nên luật `host-tier` bắt được bên ngoài nào gọi nó.
 pub async fn rollback_plan(

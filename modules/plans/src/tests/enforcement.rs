@@ -13,7 +13,7 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::mcp::{NoInput, Tool};
-use autoxide_kernel::migration::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::TenantContext;
@@ -110,7 +110,7 @@ struct Gated {
     counters: Arc<Counters>,
 }
 
-fn gated_migrations() -> Vec<Box<dyn MigrationTrait>> {
+fn gated_migrations() -> Vec<Box<dyn Migration>> {
     vec![
         autoxide_kernel::event::outbox_migration("m0001_create_events", "gated"),
         autoxide_kernel::event::outbox_actor_migration("m0002_add_event_actor", "gated"),

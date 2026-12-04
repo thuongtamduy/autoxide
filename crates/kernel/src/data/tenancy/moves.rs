@@ -60,7 +60,7 @@ use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::i18n::{Language, Translations};
 use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use crate::migration::Migrator;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::storage::Storage;
 use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_database};
 

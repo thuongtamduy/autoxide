@@ -8,10 +8,11 @@
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::Plan;
+use autoxide_kernel::db::MigrationDb;
+use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{MigrationState, Migrator, ModuleMigrations};
-use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{TestDatabase, schema_snapshot_where};
 
 /// Migration tạo một bảng chỉ có cột `id`; `down` xoá bảng đó.
 struct CreateTable {
@@ -19,15 +20,13 @@ struct CreateTable {
     table: &'static str,
 }
 
-impl autoxide_kernel::migration::Migration for CreateTable {
+impl Migration for CreateTable {
     fn name(&self) -> &'static str {
         self.name
     }
 
     fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            autoxide_kernel::migration::Table::new(self.table).column(schema::pk_uuid("id")),
-        );
+        plan.create_table(Table::new(self.table).column(schema::pk_uuid("id")));
     }
 
     fn down(&self, plan: &mut Plan) {
@@ -38,40 +37,45 @@ impl autoxide_kernel::migration::Migration for CreateTable {
 /// Migration tạo được một bảng rồi hỏng.
 struct FailsHalfway;
 
-impl MigrationName for FailsHalfway {
-    fn name(&self) -> &str {
+impl Migration for FailsHalfway {
+    fn name(&self) -> &'static str {
         "m0001_fails_halfway"
     }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new("broken_partial").column(schema::pk_uuid("id")));
+        plan.data(Fail);
+    }
+
+    fn down(&self, _plan: &mut Plan) {}
 }
 
+/// Bước dữ liệu luôn hỏng.
+struct Fail;
+
 #[async_trait::async_trait]
-impl MigrationTrait for FailsHalfway {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create().table("broken_partial").col(schema::pk_uuid("id")).to_owned(),
-            )
-            .await?;
-        Err(DbErr::Migration("deliberate failure".to_owned()))
+impl DataStep for Fail {
+    async fn run(&self, _db: &MigrationDb<'_>) -> Result<(), Error> {
+        Err(Error::internal("deliberate failure"))
     }
 }
 
-fn notes() -> Vec<Box<dyn MigrationTrait>> {
+fn notes() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateTable { name: "m0001_create_note", table: "notes_note" }),
         Box::new(CreateTable { name: "m0002_create_draft", table: "notes_draft" }),
     ]
 }
 
-fn notes_first_only() -> Vec<Box<dyn MigrationTrait>> {
+fn notes_first_only() -> Vec<Box<dyn Migration>> {
     vec![Box::new(CreateTable { name: "m0001_create_note", table: "notes_note" })]
 }
 
-fn tags() -> Vec<Box<dyn MigrationTrait>> {
+fn tags() -> Vec<Box<dyn Migration>> {
     vec![Box::new(CreateTable { name: "m0001_create_tag", table: "tags_tag" })]
 }
 
-fn broken() -> Vec<Box<dyn MigrationTrait>> {
+fn broken() -> Vec<Box<dyn Migration>> {
     vec![Box::new(FailsHalfway)]
 }
 
@@ -91,7 +95,7 @@ async fn connect(database: &TestDatabase) -> Database {
 }
 
 async fn has_table(database: &Database, table: &str) -> bool {
-    SchemaManager::new(database.read()).has_table(table).await.unwrap()
+    !schema_snapshot_where(database, |name| name == table).await.unwrap().tables.is_empty()
 }
 
 /// Rút gọn danh sách trạng thái thành `["module/tên", …]` để so sánh cho gọn.

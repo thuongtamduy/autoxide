@@ -101,8 +101,6 @@ impl DataStep for FillIds {
 mod tests {
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
-    use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
-    use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
     use autoxide_kernel::time::Duration as Span;
     use autoxide_kernel::time::Timestamp;
@@ -113,25 +111,22 @@ mod tests {
     // `id` đặt tên rõ bằng `AS`: SQLite đặt tên cột kết quả của `SELECT "id"` (cột thêm bằng `ALTER TABLE`)
     // là `"id"` kèm ngoặc kép. Dòng còn `NULL` kiểm riêng ở [`nulls`].
     async fn ids(database: &Database) -> Vec<(Uuid, Uuid)> {
-        let select = Query::select()
-            .expr_as(Expr::col("id"), Alias::new("id"))
-            .column("product_id")
-            .from(TABLE)
-            .order_by("added_at", Order::Asc)
-            .to_owned();
-        let rows = database.read().query_all(&select).await.unwrap();
-        rows.iter()
-            .map(|row| (row.try_get("", "id").unwrap(), row.try_get("", "product_id").unwrap()))
-            .collect()
+        autoxide_testkit::all_tenants(database)
+            .read()
+            .sql(&format!("SELECT id, product_id FROM {TABLE} ORDER BY added_at ASC"))
+            .all::<(Uuid, Uuid)>()
+            .await
+            .unwrap()
     }
 
     async fn nulls(database: &Database) -> usize {
-        let select = Query::select()
-            .column("product_id")
-            .from(TABLE)
-            .and_where(Expr::col("id").is_null())
-            .to_owned();
-        database.read().query_all(&select).await.unwrap().len()
+        autoxide_testkit::all_tenants(database)
+            .read()
+            .sql(&format!("SELECT product_id FROM {TABLE} WHERE id IS NULL"))
+            .all::<(Uuid,)>()
+            .await
+            .unwrap()
+            .len()
     }
 
     /// Dòng có sẵn (hơn một lô) được cấp ID khác nhau, thứ tự ID đúng thứ tự `added_at`; cột duy nhất trong
@@ -163,21 +158,19 @@ mod tests {
                 let product = Uuid::now_v7();
                 let added = start + Span::from_secs(<i64 as TryFrom<u64>>::try_from(step).unwrap());
                 products.push((added, product));
-                let insert = Query::insert()
-                    .into_table(Alias::new(TABLE))
-                    .columns(
-                        ["tenant_id", "profile_id", "product_id", "variant_key", "added_at"]
-                            .map(Alias::new),
-                    )
-                    .values_panic([
-                        tenant.into(),
-                        profile.into(),
-                        product.into(),
-                        "".into(),
-                        added.into(),
-                    ])
-                    .to_owned();
-                database.write().execute(&insert).await.unwrap();
+                let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+                tx.sql(&format!(
+                    "INSERT INTO {TABLE} (tenant_id, profile_id, product_id, variant_key, added_at) \
+                     VALUES (:tenant, :profile, :product, '', :added)"
+                ))
+                .bind("tenant", tenant)
+                .bind("profile", profile)
+                .bind("product", product)
+                .bind("added", added)
+                .execute()
+                .await
+                .unwrap();
+                tx.commit().await.unwrap();
             }
             Migrator::new(vec![ModuleMigrations::new("customers", crate::migration::all())])
                 .unwrap()
@@ -199,25 +192,27 @@ mod tests {
 
             // Dòng mới nhận ID của ứng dụng; trùng ID trong cùng khách bị chặn.
             let fresh = Uuid::now_v7();
-            let insert = |id: Uuid, product: Uuid| {
-                Query::insert()
-                    .into_table(Alias::new(TABLE))
-                    .columns(
-                        ["id", "tenant_id", "profile_id", "product_id", "variant_key", "added_at"]
-                            .map(Alias::new),
-                    )
-                    .values_panic([
-                        id.into(),
-                        tenant.into(),
-                        profile.into(),
-                        product.into(),
-                        "".into(),
-                        Timestamp::now().into(),
-                    ])
-                    .to_owned()
+            let insert = async |id: Uuid, product: Uuid| {
+                let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+                let outcome = tx
+                    .sql(&format!(
+                        "INSERT INTO {TABLE} (id, tenant_id, profile_id, product_id, variant_key, added_at) \
+                         VALUES (:id, :tenant, :profile, :product, '', :added)"
+                    ))
+                    .bind("id", id)
+                    .bind("tenant", tenant)
+                    .bind("profile", profile)
+                    .bind("product", product)
+                    .bind("added", Timestamp::now())
+                    .execute()
+                    .await;
+                if outcome.is_ok() {
+                    tx.commit().await.unwrap();
+                }
+                outcome
             };
-            database.write().execute(&insert(fresh, Uuid::now_v7())).await.unwrap();
-            assert!(database.write().execute(&insert(fresh, Uuid::now_v7())).await.is_err());
+            insert(fresh, Uuid::now_v7()).await.unwrap();
+            assert!(insert(fresh, Uuid::now_v7()).await.is_err());
             assert_eq!(ids(&database).await.last().unwrap().0, fresh);
 
             let migrator =
@@ -229,8 +224,13 @@ mod tests {
                 .down(&database, "customers", <u32 as TryFrom<usize>>::try_from(steps).unwrap())
                 .await
                 .unwrap();
-            let select = Query::select().column("product_id").from(TABLE).to_owned();
-            assert_eq!(database.read().query_all(&select).await.unwrap().len() as u64, count + 1);
+            let rows = autoxide_testkit::all_tenants(&database)
+                .read()
+                .sql(&format!("SELECT product_id FROM {TABLE}"))
+                .all::<(Uuid,)>()
+                .await
+                .unwrap();
+            assert_eq!(rows.len() as u64, count + 1);
         })
         .await
         .unwrap();

@@ -1,6 +1,5 @@
 //! Migration that creates the event table of a module.
 
-use crate::migration::prelude::*;
 use crate::migration::schema;
 use crate::migration::{Alter, Index, Plan, Table};
 
@@ -8,14 +7,17 @@ use crate::migration::{Alter, Index, Plan, Table};
 /// of migrations, at a fixed position like every other migration:
 ///
 /// ```ignore
-/// fn migrations(&self) -> Vec<Box<dyn MigrationTrait>> {
+/// fn migrations(&self) -> Vec<Box<dyn Migration>> {
 ///     vec![
 ///         Box::new(m0001_create_note::Migration),
 ///         autoxide_kernel::event::outbox_migration("m0002_create_events", "notes"),
 ///     ]
 /// }
 /// ```
-pub fn outbox_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn outbox_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(OutboxMigration { name, module })
 }
 
@@ -67,7 +69,10 @@ impl crate::migration::Migration for OutboxMigration {
 /// system events. A module that emits events adds it RIGHT AFTER [`outbox_migration`] (new module)
 /// or as the next migration (existing module). An old row has no value: it reads as `system` / `user` by
 /// `actor_user_id`.
-pub fn outbox_actor_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn outbox_actor_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(ActorKindMigration { name, module })
 }
 
@@ -121,7 +126,7 @@ pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {
 pub fn outbox_access_migration(
     name: &'static str,
     module: &'static str,
-) -> Box<dyn MigrationTrait> {
+) -> Box<dyn crate::migration::Migration> {
     Box::new(AccessMigration { name, module })
 }
 
