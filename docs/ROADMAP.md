@@ -1290,8 +1290,8 @@ Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này
 
 Repo đã công khai; CI, kiểm bảo mật, báo lỗ hổng riêng tư và workflow phát hành đã chạy (bản `v0.21.0`).
 
-- [ ] Chủ dự án xem trong Settings → Code security đã bật secret scanning, push protection, Dependabot alerts chưa
-      (token của agent không đọc được cài đặt này)
+- [x] Chủ dự án bật secret scanning, push protection, Dependabot alerts trong Settings → Code security (chủ dự án xác
+      nhận 04/12/2026)
 - [ ] Bản phát hành kế tiếp: xác nhận image `ghcr.io` để Public và `gh attestation verify` đọc được chứng thực nguồn gốc,
       SBOM
 
