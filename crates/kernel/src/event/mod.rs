@@ -153,10 +153,8 @@ impl EventInfo {
     /// assert!(NOTE_CREATED.payload_schema().is_some());
     /// ```
     pub const fn of<E: Event + crate::http::Schema>(description: &'static str) -> Self {
-        let mut info = EventInfo::new(E::NAME, description);
-        info.payload =
-            Some(PayloadType { schema: payload_schema::<E>, type_name: std::any::type_name::<E> });
-        info
+        let payload = PayloadType { schema: payload_schema::<E>, type_name: std::any::type_name::<E> };
+        EventInfo { payload: Some(payload), ..Self::new(E::NAME, description) }
     }
 
     /// The JSON Schema of the payload (a standalone document: child types under `$defs`), when the event is declared

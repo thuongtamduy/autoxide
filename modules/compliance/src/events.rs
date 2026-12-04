@@ -7,7 +7,6 @@
 use autoxide_kernel::event::{Event, EventInfo};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::unstable::moderation;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -63,8 +62,8 @@ events! {
     CASE_UPDATED, CaseUpdated, about_tenant, "compliance.case_updated", "A case changed: note, answer of the reported party, restriction, closing (`case_id`, `kind`, `status`, `previous_status`, `target`, `restricted`).";
     CASE_DECIDED, CaseDecided, about_tenant, "compliance.case_decided", "A case was decided (`case_id`, `kind`, `status`, `decision`, `target`, `restricted`).";
     CASE_OVERDUE, CaseOverdue, about_tenant, "compliance.case_overdue", "An open case passed its deadline to acknowledge (`step` = `ack`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).";
-    TARGET_RESTRICTED, TargetRestricted, about_tenant, moderation::TARGET_RESTRICTED, "The target of a case must be hidden by the module that owns it (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).";
-    TARGET_RESTORED, TargetRestored, about_tenant, moderation::TARGET_RESTORED, "The target of a case may be shown again (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).";
+    TARGET_RESTRICTED, TargetRestricted, about_tenant, "compliance.target_restricted", "The target of a case must be hidden by the module that owns it (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).";
+    TARGET_RESTORED, TargetRestored, about_tenant, "compliance.target_restored", "The target of a case may be shown again (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).";
     DISCLOSURE_RECORDED, DisclosureRecorded, about_tenant, "compliance.disclosure_recorded", "Information about a seller or user was given to a competent authority (`disclosure_id`, `case_id`, `subject`, `fields` — names only, no values).";
     RULES_IMPORTED, RulesImported, about_tenant, "compliance.rules_imported", "Legal rules were imported (`jurisdiction`, `rules`).";
 }
@@ -488,6 +487,14 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    // Hai event này là hợp đồng với kernel (`unstable::moderation`): tên phải khớp hằng ở đó.
+    #[test]
+    fn ten_event_kiem_duyet_khop_kernel() {
+        use autoxide_kernel::unstable::moderation;
+        assert_eq!(TARGET_RESTRICTED.name(), moderation::TARGET_RESTRICTED);
+        assert_eq!(TARGET_RESTORED.name(), moderation::TARGET_RESTORED);
+    }
+
     fn case() -> CaseSnapshot {
         CaseSnapshot {
             case_id: Uuid::nil(),
@@ -545,7 +552,7 @@ mod tests {
             target: "content.entry:7".into(),
             case_kind: "other".into(),
         });
-        let kernel = moderation::Restriction::new(id, "content.entry:7", "other");
+        let kernel = autoxide_kernel::unstable::moderation::Restriction::new(id, "content.entry:7", "other");
         assert_eq!(serde_json::to_value(&notice).unwrap(), serde_json::to_value(&kernel).unwrap());
 
         // Website: `page_kind` vắng thì không có khoá, có thì có.
