@@ -358,9 +358,16 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       exports,migration_runs,admin/*}, search/database): chuyển các bảng control-plane sang `Record` (cùng đợt G1)
   - [x] 7/12 chỗ (04/12/2026, 41d2aa4f, kiểm độc lập): user_flags, pins, request_log, sandbox_messages, migration_runs,
         saved_views, phía sandbox của kernel_tenants; `fetch_page*` thành `pub(crate)`
-  - [ ] Còn: `admin/list.rs`, `admin/placement_list.rs` (chuyển cả sổ khách `kernel_tenants` / `kernel_placements`, 14
-        file), `domains.rs` (854 dòng, tách trước), `search/database.rs` (cần lối lọc chỉ mục trigram và
-        `OrgTree::subtree_condition` cho `Record`), `exports.rs`, `ops/shares.rs`
+  - [x] admin/list, admin/placement_list, domains (tách 854→474), search/database (`Find::narrow_contains`,
+        `Find::page_tiers`), cả sổ khách `kernel_tenants` / `kernel_placements` sang `Record`; gỡ `fetch_page_by`,
+        `fetch_page_tiers` (5e783915, ba vòng kiểm độc lập)
+  - [ ] Còn: `fetch_page` ở `tenancy/exports.rs`, `ops/shares.rs` rồi gỡ hẳn `sea.rs` (`fetch_page`, `total_of`);
+        `TenantScoped` ở `tenancy/settings.rs`, `sandbox/copy.rs`, `security/access/share.rs`; sea-query thô trên
+        `kernel_tenant_domains` (`erasure.rs`, `registry.rs` `domain_site`, `verified_domains.rs`) và `kernel_tenants`
+        (`registry` `tenant_select` / `context_of`); đo lại `do_tim_kiem_100k` sau khi đổi search
+  - [ ] Ghi nhận: pool `autoxide-latest` (đọc bản vừa commit khi có bản sao đọc) thêm tới min(đọc, ghi) kết nối vào
+        database chính cho mỗi database có `read_url` — cân nhắc khi gần `max_connections`; chốt `db.sql` chặn cả
+        `SET LOCAL` (dùng `within()` cho timeout cục bộ)
   - [ ] `request_log::prune` mở handle cho từng khách mỗi giờ (số đo `kernel_all_tenant_queries` tăng theo số khách);
         test `trace_context::module_chua_co_cot_traceparent_van_chay` đỏ khi chạy chung bộ lọc với
         placements / tenancy_jobs / upgrade (chạy riêng xanh; nghi trạng thái tracing toàn cục)
@@ -679,13 +686,14 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [ ] **(Sau 1.0, 03/12)** Hoá đơn thương mại điện tử cho người xuất khẩu đủ điều kiện chuyển dữ liệu điện tử (NĐ 123/2020 Điều 8 khoản 2a
       thêm bởi NĐ 70/2025, hiệu lực 01/6/2025): engine luôn khuyên hoá đơn GTGT cho người bán `vat_credit`, kể cả dòng
       `vat.zero` — cần đối chiếu là bắt buộc hay tuỳ chọn rồi mới thêm loại hoá đơn
-- [ ] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
+- [x] Còn dùng `Statement::from_string` (phần test đã chuyển sang `autoxide_kernel::database::statement(backend, sql, [])`):
       test của các module phiên khác đang sửa — `crates/app/src/e2e/bookings.rs`, `crates/app/src/e2e/plans.rs`,
       `crates/app/src/commands/rollback/tests.rs`; mã không phải test (đổi cùng đợt kernel): `crates/kernel/src/data/`
       (`database.rs`, `db/bounded.rs`, `db/write.rs`, `transfer.rs`, `migration/rollback/loss.rs`,
       `tenancy/migration.rs`) và các migration `m00xx` của `auth`, `content`, `media`, `menus`, `notes` — các chỗ này
       chưa có tham số nên đổi sang `statement(backend, sql, [])` là đủ (kiểm thêm: migration đã phát hành không sửa,
-      đổi chỉ khi lúc sửa migration khác)
+      đổi chỉ khi lúc sửa migration khác) — xong phần không phải migration (5e783915); còn trong migration `m00xx` đã
+      phát hành, không sửa
 - [ ] Hiệu năng (đo 29/11 trên `main` db820ccb, máy cloud 4 CPU dùng chung; không N+1, không lỗi; phần đã xong ở
       [`roadmap/done.md`](roadmap/done.md) mục G16):
   - [x] Mỗi request đã đăng nhập tốn ~2 ms CPU — **xong qua #691** (SQLite build với QPSG; `auth/me`
