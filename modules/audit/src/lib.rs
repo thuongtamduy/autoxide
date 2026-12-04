@@ -6,6 +6,8 @@
 //! một dòng. Thêm module mới không phải sửa audit. Các dòng nối thành chuỗi băm;
 //! `autoxide doctor` báo dòng đầu tiên bị sửa.
 
+#[cfg(test)]
+mod activity_tests;
 mod anchor;
 pub mod api;
 mod chain;

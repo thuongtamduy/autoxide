@@ -7,6 +7,7 @@ mod m0003_add_module_index;
 mod m0004_add_hash_chain;
 mod m0007_actor_kind_index;
 mod m0008_keyed_chain;
+mod m0011_activity_org;
 mod u0001_sign_chain_heads;
 
 use autoxide_kernel::migration::Migration;
@@ -52,6 +53,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
             "audit",
             &[autoxide_kernel::migration::HelperTable::Jobs],
         ),
+        // Nút tổ chức của mỗi dòng: "hoạt động gần đây" lọc theo phạm vi đọc của người gọi.
+        Box::new(m0011_activity_org::Migration),
     ]
 }
 

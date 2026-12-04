@@ -9,6 +9,7 @@ pub(crate) mod analytics;
 pub(crate) mod automations;
 pub(crate) mod bearer_only;
 pub(crate) mod billing;
+pub(crate) mod branch_disclosure;
 pub(crate) mod bookings;
 pub(crate) mod cases;
 pub(crate) mod catalog;

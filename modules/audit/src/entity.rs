@@ -18,6 +18,9 @@ pub(crate) struct AuditEntry {
     pub actor_api_key_id: Option<Uuid>,
     pub actor_kind: Option<String>,
     pub subject: Option<String>,
+    /// Nút tổ chức của bản ghi event nói tới (`org_id` của payload; không có: nút gốc của khách). "Hoạt động gần đây"
+    /// lọc theo cột này bằng quy tắc phạm vi của permission đọc. Trống ở dòng ghi trước migration `m0011`.
+    pub org_id: Option<Uuid>,
     pub before: Option<String>,
     pub after: Option<String>,
     pub details: Option<String>,
