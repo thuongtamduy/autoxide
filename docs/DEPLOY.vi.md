@@ -46,7 +46,10 @@ chmod 600 .env
 - `AUTOXIDE_SECRET_KEY` ký các token sống ngắn (biểu mẫu, chống spam), làm khoá băm địa chỉ
   IP của người lạ và mã hoá các secret máy chủ giữ (đăng nhập hai bước, secret ký webhook). Để
   ngoài database thì bản sao database (bản backup) không làm lộ các địa chỉ đó, cũng không làm
-  lộ các secret đó.
+  lộ các secret đó. **Bắt buộc khi chạy thật (production)**: máy chủ từ chối khởi động khi thiếu nó
+  mà `AUTOXIDE_HTTP_PUBLIC_URL` bắt đầu bằng `https://` (hay có `AUTOXIDE_TENANCY_MODE=multi`), và lỗi
+  nói cách tạo (`openssl rand -base64 48`). Máy phát triển (không đặt URL công khai, hay URL `http://`)
+  vẫn chạy được khi không có.
 - Muốn đổi `AUTOXIDE_SECRET_KEY` về sau: đặt giá trị mới vào nó, giá trị cũ vào
   `AUTOXIDE_SECRET_KEY_PREVIOUS`, khởi động lại, chạy `autoxide secrets reseal`, rồi bỏ
   `AUTOXIDE_SECRET_KEY_PREVIOUS`. Lần đầu đặt biến này trên máy chủ đã chạy mà chưa có nó thì
@@ -170,8 +173,8 @@ Biến này thay cho `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT`. Autoxide chỉ đọc 
 từ một trong các địa chỉ đó, và lấy địa chỉ cuối cùng trong header không thuộc danh sách. CDN
 công bố dải địa chỉ của họ; nhớ cập nhật danh sách khi dải đổi.
 
-Log lúc khởi động cũng cảnh báo khi chưa đặt `AUTOXIDE_SECRET_KEY` (xem bảng dưới): hãy đặt nó
-trước khi chạy thật.
+Thiếu `AUTOXIDE_SECRET_KEY` thì máy chủ không khởi động khi chạy thật (URL công khai `https://`); ở
+máy phát triển, log lúc khởi động và `autoxide doctor` chỉ cảnh báo (xem bảng dưới).
 
 Các biến cấu hình khác thêm cùng cách: mọi biến được liệt kê kèm giá trị mặc định trong
 [`.env.example`](../.env.example). Biến nào `compose.yml` chưa chuyển vào thì thêm dưới
@@ -549,7 +552,7 @@ database mới.
 | `DATABASE_URL` | `sqlite://data/autoxide.sqlite` (mặc định) hoặc `postgres://user:password@host:5432/db` |
 | `AUTOXIDE_MODULES` | Module nào chạy: `official` (mặc định), `core`, `all`, tên để thêm, `-tên` để bỏ. Module thử nghiệm phải nêu tên. Xem [MODULES.vi.md](MODULES.vi.md) |
 | `AUTOXIDE_AUTH_TOKEN_SECRET` | Ký access token; nên đặt ở production (không đặt thì mỗi lần khởi động tạo khoá ngẫu nhiên và token hết hiệu lực khi khởi động lại), giống nhau trên mọi máy chủ |
-| `AUTOXIDE_SECRET_KEY` | Ký các token sống ngắn của mọi module và làm khoá băm địa chỉ IP của người lạ; không bắt buộc: không đặt thì máy chủ sinh một lần và lưu trong database. Khi chạy thật nên đặt (ngoài database, giống nhau trên mọi máy chủ): khoá nằm trong database thì ai có bản backup database cũng mở được các secret đã mã hoá và tính ngược được khối IP từ các bản băm đã lưu |
+| `AUTOXIDE_SECRET_KEY` | Ký các token sống ngắn của mọi module, làm khoá băm địa chỉ IP của người lạ và khoá đếm hạn mức, mã hoá secret đã lưu. **Bắt buộc khi chạy thật** — khi `AUTOXIDE_HTTP_PUBLIC_URL` bắt đầu bằng `https://`, và ở `AUTOXIDE_TENANCY_MODE=multi` — thiếu thì máy chủ từ chối khởi động. Tạo bằng `openssl rand -base64 48`, đặt cùng giá trị trên mọi máy chủ, giữ một bản tách khỏi database và bản sao lưu. Chỉ máy phát triển (không đặt URL công khai, hay URL `http://`) mới được bỏ trống: khi đó máy chủ sinh một khoá và lưu trong database, nên ai có bản backup database cũng mở được các secret đã mã hoá và tính ngược được khối IP từ các bản băm đã lưu |
 | `AUTOXIDE_SECRET_KEY_PREVIOUS` | Các giá trị cũ của `AUTOXIDE_SECRET_KEY`, cách nhau dấu phẩy, trong lúc xoay khoá; bỏ đi sau khi chạy `autoxide secrets reseal` |
 | `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` | Các giá trị cũ của `AUTOXIDE_AUTH_TOKEN_SECRET`, cách nhau dấu phẩy, trong lúc xoay khoá; chỉ dùng để kiểm token, bỏ đi sau thời gian sống của access token |
 | `AUTOXIDE_HTTP_CLIENT_IP_HEADER` | Sau reverse proxy: header chứa địa chỉ client |

@@ -209,6 +209,17 @@ pub fn sandbox_nested() -> Error {
     )
 }
 
+/// `tenancy.sandbox_role_not_found` (422): the `role_id` chosen for a new sandbox is not a role of the tenant.
+pub fn sandbox_role_not_found(role: uuid::Uuid) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "tenancy.sandbox_role_not_found",
+        "Your tenant has no role `{role}`: choose one from `GET /api/v1/auth/roles`, or leave `role_id` out to let \
+         the `admin` role in.",
+    )
+    .with_param("role", role)
+}
+
 /// `tenancy.sandbox_needs_tenant_access` (403): platform staff create a sandbox (copying configuration,
 /// products) of another tenant without having entered that tenant through a support-access grant.
 pub fn sandbox_needs_tenant_access(tenant: uuid::Uuid) -> Error {

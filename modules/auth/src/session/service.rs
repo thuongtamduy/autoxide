@@ -485,13 +485,15 @@ impl SessionService {
         let still_valid = match &proof {
             Proof::Password(hash) => lock_grant(&transaction, user_id, Some(hash)).await?,
             Proof::Active => lock_grant(&transaction, user_id, None).await?,
+            // Khoá dòng người dùng TRƯỚC dòng con (lượt chờ mã, passkey), cùng thứ tự với khoá tài khoản / link
+            // đăng nhập nhận tài khoản: khoá ngược thứ tự thì hai bên chờ nhau (deadlock) trên Postgres.
             Proof::Challenge(id) => {
-                challenge::consume(&transaction, *id).await?
-                    && lock_grant(&transaction, user_id, None).await?
+                let granted = lock_grant(&transaction, user_id, None).await?;
+                challenge::consume(&transaction, *id).await? && granted
             }
             Proof::Passkey(id) => {
-                crate::passkey::still_registered_in(&transaction, *id, user_id).await?
-                    && lock_grant(&transaction, user_id, None).await?
+                lock_grant(&transaction, user_id, None).await?
+                    && crate::passkey::still_registered_in(&transaction, *id, user_id).await?
             }
         };
         if !still_valid {

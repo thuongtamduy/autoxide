@@ -255,25 +255,52 @@ async fn sandbox_vong_doi_database_rieng() {
     lifecycle(true).await;
 }
 
-/// PT-8: sandbox tạo với `role_id` không có ở khách (ID bịa) không uỷ quyền gì — trước đây rơi về role `admin`
-/// của khách gốc.
+/// PT-8 / PT2-L1: `role_id` không phải role của khách (ID bịa, role của khách khác) bị từ chối rõ (422
+/// `tenancy.sandbox_role_not_found`) qua cả REST lẫn tool MCP — trước đây sandbox vẫn được tạo mà không ai vào được.
+/// Role của chính khách thì tạo được.
 #[tokio::test]
-async fn sandbox_voi_role_la_khong_uy_quyen_admin() {
+async fn sandbox_voi_role_la_bi_tu_choi() {
     TestDatabase::run(async |test| {
         let app = app(test, false).await;
         let shop = app.tenant("shop").await.unwrap();
         let token = owner(&app, "shop").await;
+        let stranger = owner(&app, "other").await;
+        let role = |name: &str| json!({"name": name, "permissions": ["kernel.sandboxes.read"]});
+        let (status, foreign, _) =
+            call(&app, Method::POST, "/auth/roles", &stranger, "other", Some(role("visitor")))
+                .await;
+        assert_eq!(status, StatusCode::CREATED, "{foreign}");
+        let foreign = foreign["data"]["id"].as_str().unwrap().to_owned();
         let path = format!("/kernel/tenants/{}/sandboxes", shop.id());
-        let body = json!({"name": "Unknown role", "role_id": uuid::Uuid::now_v7()});
+        for role_id in [uuid::Uuid::now_v7().to_string(), foreign.clone()] {
+            let body = json!({"name": "Unknown role", "role_id": role_id});
+            let (status, refused, _) =
+                call(&app, Method::POST, &path, &token, "shop", Some(body)).await;
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+            assert_eq!(refused["code"], "tenancy.sandbox_role_not_found", "{refused}");
+        }
+        let client = app.mcp(&token).await.unwrap();
+        let arguments = json!({"name": "Unknown role", "role_id": foreign});
+        let answer = client
+            .call_tool(autoxide_testkit::tool("kernel.create_sandbox", arguments))
+            .await
+            .unwrap();
+        assert_eq!(answer.is_error, Some(true), "{answer:?}");
+        assert!(format!("{answer:?}").contains("tenancy.sandbox_role_not_found"), "{answer:?}");
+        let (_, listed, _) = call(&app, Method::GET, &path, &token, "shop", None).await;
+        assert!(
+            listed["data"].as_array().unwrap().is_empty(),
+            "không sandbox nào được tạo: {listed}"
+        );
+
+        let (status, own, _) =
+            call(&app, Method::POST, "/auth/roles", &token, "shop", Some(role("tester"))).await;
+        assert_eq!(status, StatusCode::CREATED, "{own}");
+        let body = json!({"name": "Own role", "role_id": own["data"]["id"]});
         let (status, created, _) =
             call(&app, Method::POST, &path, &token, "shop", Some(body)).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
-        let id = created["data"]["id"].as_str().unwrap().to_owned();
-        settle(&app).await;
-        assert_eq!(sandbox_status(&app, &id).await, "active");
-        let (status, refused, _) =
-            call(&app, Method::GET, "/kernel/tenant", &token, &id, None).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "không có uỷ quyền vào sandbox: {refused}");
+        assert_eq!(created["data"]["role_id"], own["data"]["id"]);
     })
     .await
     .unwrap();

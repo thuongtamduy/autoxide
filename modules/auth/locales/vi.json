@@ -36,7 +36,7 @@
   "auth.last_admin": "Thay đổi này sẽ không còn người dùng nào đang hoạt động có role `admin`, và không ai quản lý được hệ thống nữa. Hãy cấp role `admin` cho người khác trước.",
   "auth.login_link_disabled": "Máy chủ này chưa bật đăng nhập bằng link (AUTOXIDE_AUTH_LOGIN_LINK).",
   "auth.login_link_invalid": "Link đăng nhập sai, đã dùng hoặc đã hết hạn; hãy xin link mới.",
-  "auth.login_link_passkey_required": "Tài khoản này có passkey mà email chưa được xác minh: hãy đăng nhập bằng passkey.",
+  "auth.login_link_passkey_required": "Email của tài khoản này chưa được xác minh và passkey là bước thứ hai duy nhất cho một role bắt buộc xác thực hai bước: hãy đăng nhập bằng passkey.",
   "auth.login_throttled": "Email này đã đăng nhập sai quá nhiều lần. Hãy chờ {seconds} giây rồi thử lại.",
   "auth.mail.email_changed_code.subject": "Địa chỉ email của tài khoản đã đổi",
   "auth.mail.email_changed_code.text": "Tài khoản dùng {old_email} giờ đăng nhập bằng {new_email} (đổi lúc {at} UTC). Mail này gửi tới địa chỉ cũ để bạn biết.\n\nNếu chính bạn đổi thì không cần làm gì.\n\nNếu KHÔNG phải bạn, hãy gửi mã này tới `POST /api/v1/auth/email-change/report` trong {days} ngày:\n\n{token}\n\nKhi đó tài khoản bị đăng xuất ở mọi nơi, địa chỉ {old_email} được trả lại cho tài khoản, và một mail để chọn mật khẩu mới được gửi tới đây.",

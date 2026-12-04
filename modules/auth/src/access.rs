@@ -189,6 +189,28 @@ impl Authenticator for RequestAuthenticator {
             None => Ok(None),
         }
     }
+
+    // API key thu hồi thì dòng bị xoá: còn dòng key là chưa thu hồi; không thấy thì xem bảng grant OAuth; không thấy
+    // cả hai: đã thu hồi. Hết hạn không tính là thu hồi (như luật tự động hoá vẫn chạy khi grant chỉ hết hạn).
+    async fn credential_active(
+        &self,
+        tenant: &TenantContext,
+        credential: uuid::Uuid,
+    ) -> Result<bool, Error> {
+        if api_key::exists(tenant, credential).await? {
+            return Ok(true);
+        }
+        Ok(crate::oauth::grant_active(tenant, credential).await?.unwrap_or(false))
+    }
+
+    // Role của khách: đọc qua handle của khách (tự lọc `tenant_id`), nên ID bịa hay role của khách khác là `false`.
+    async fn role_exists(
+        &self,
+        tenant: &TenantContext,
+        role: uuid::Uuid,
+    ) -> Result<Option<bool>, Error> {
+        Ok(Some(crate::role::role_grants(tenant, &[role]).await?.contains_key(&role)))
+    }
 }
 
 impl RequestAuthenticator {

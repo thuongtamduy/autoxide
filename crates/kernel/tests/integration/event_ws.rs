@@ -142,7 +142,7 @@ async fn server(test: &TestDatabase) -> Server {
     let app = TestApp::builder(test)
         .setting("AUTOXIDE_EVENTS_STREAM", "true")
         .setting("AUTOXIDE_EVENTS_STREAM_POLL_MS", "100")
-        .setting("AUTOXIDE_EVENTS_WS_RECHECK_SECONDS", "1")
+        .setting("AUTOXIDE_EVENTS_RECHECK_SECONDS", "1")
         .provide::<dyn Authenticator>(tokens.clone())
         .module(Notes(slot.clone()))
         .build()
@@ -334,6 +334,41 @@ async fn token_het_han_thi_dong_4401() {
     .unwrap();
 }
 
+/// Gỡ quyền giữa chừng: lần xét lại kế tiếp dựng lại bộ lọc (event bí mật không tới nữa, event thường vẫn tới);
+/// mất hết quyền của các event đã đăng ký thì đóng 4403.
+#[tokio::test]
+async fn go_quyen_thi_doi_bo_loc_mat_het_thi_dong_4403() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut ada = server.connect("ada", "names=notes.*").await.unwrap();
+        let narrowed = Principal::new(Uuid::from_u128(0xada), ["notes.read".to_owned()])
+            .in_tenant(DEFAULT_TENANT);
+        server.tokens.0.lock().unwrap().insert("ada".to_owned(), narrowed);
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        server.record(&SecretCreated { title: "secret".into() }).await;
+        server.note("plain").await;
+        assert_eq!(titles(&mut ada, SHORT * 2).await, ["plain"]);
+
+        let nothing =
+            Principal::new(Uuid::from_u128(0xada), Vec::<String>::new()).in_tenant(DEFAULT_TENANT);
+        server.tokens.0.lock().unwrap().insert("ada".to_owned(), nothing);
+        let closed = tokio::time::timeout(LONG, async {
+            loop {
+                match ada.next().await {
+                    Some(Ok(Message::Close(Some(frame)))) => return frame,
+                    Some(Ok(_)) => {}
+                    other => panic!("expected a close frame, got {other:?}"),
+                }
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(u16::from(closed.code), 4403);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn khong_ghi_duoc_du_lieu_qua_websocket() {
     TestDatabase::run(async |test| {
@@ -471,6 +506,38 @@ async fn origin_la_khong_mo_duoc_websocket() {
             let response = request.send().await.unwrap();
             assert_eq!(response.status_code().as_u16(), 422, "{origin:?}: {}", response.text());
         }
+    })
+    .await
+    .unwrap();
+}
+
+/// Quyền vào chủ đề tín hiệu được xét lại định kỳ như luồng event: người mất quyền bị đưa ra khỏi chủ đề (lỗi rồi
+/// `left`), người khác thấy `offline` và không còn gửi tín hiệu tới họ.
+#[tokio::test]
+async fn mat_quyen_thi_roi_chu_de_tin_hieu() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut ada = server.connect("ada", "names=notes.*").await.unwrap();
+        let mut bob = server.connect("bob", "names=notes.*").await.unwrap();
+        let ada_id = Uuid::from_u128(0xada).to_string();
+        send(&mut ada, json!({"type": "join", "topic": "notes.room:open"})).await;
+        assert_eq!(next(&mut ada, LONG).await.unwrap()["type"], "joined");
+        send(&mut bob, json!({"type": "join", "topic": "notes.room:open"})).await;
+        assert_eq!(next(&mut bob, LONG).await.unwrap()["type"], "joined");
+        assert_eq!(next(&mut ada, LONG).await.unwrap()["signal"], "online");
+
+        // Ada mất `notes.read` (còn quyền đọc ghi chú bí mật nên luồng event không đóng).
+        let narrowed = Principal::new(Uuid::from_u128(0xada), ["notes.secrets_read".to_owned()])
+            .in_tenant(DEFAULT_TENANT);
+        server.tokens.0.lock().unwrap().insert("ada".to_owned(), narrowed);
+        let denied = next(&mut ada, LONG).await.unwrap();
+        assert_eq!(denied["code"], "kernel.ws_topic_denied", "{denied}");
+        assert_eq!(next(&mut ada, LONG).await.unwrap(), json!({"type": "left", "topic": "notes.room:open"}));
+        let gone = next(&mut bob, LONG).await.unwrap();
+        assert_eq!(gone, json!({"type": "signal", "topic": "notes.room:open", "user_id": ada_id, "signal": "offline"}));
+        // Bob gõ: Ada không còn nhận.
+        send(&mut bob, json!({"type": "typing", "topic": "notes.room:open"})).await;
+        assert!(next(&mut ada, SHORT).await.is_none());
     })
     .await
     .unwrap();

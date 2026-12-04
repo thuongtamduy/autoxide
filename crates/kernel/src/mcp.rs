@@ -497,7 +497,12 @@ impl Tool {
         {
             return principal.require(&alternative);
         }
-        principal.require(&permission)
+        // Thiếu cả hai: cùng lỗi như lớp kiểm của REST (một trong hai chỉ chờ bật MFA thì nói thẳng điều đó).
+        let names = [permission.name().to_owned()]
+            .into_iter()
+            .chain(self.alternative.map(|alternative| alternative.name().to_owned()))
+            .collect::<Vec<_>>();
+        principal.require_any_named(&names)
     }
 
     /// Calls the tool (no permission check - the caller checks with [`allows`](Self::allows)).

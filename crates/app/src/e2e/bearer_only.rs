@@ -33,6 +33,8 @@ async fn thao_tac_chi_bearer_tu_choi_api_key() {
             .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
             // Bật OAuth để các operation duyệt client MCP tới bước kiểm key (tắt thì chúng trả 404 trước).
             .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
+            // URL `https`: production, khoá gốc bắt buộc.
+            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
             .setting(
                 "AUTOXIDE_AUTH_OAUTH_CONSENT_URL",
                 "https://app.example.com/connect?request={token}",

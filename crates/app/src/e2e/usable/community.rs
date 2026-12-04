@@ -35,6 +35,7 @@ async fn ban_tin_danh_sach_nguoi_dang_ky_va_chien_dich() {
         // Thư có link huỷ đăng ký cần địa chỉ công khai của API, như bản cài thật.
         let app = app_with(test, |builder| builder
                 .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
+                .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
                 .setting("AUTOXIDE_NEWSLETTER_PREFERENCES_URL", "https://www.example.com/newsletter?token={token}")).await;
         let list = json!({"key": "tin-moi", "name": {"vi": "Tin mới", "en": "News"}, "double_opt_in": false});
         let list = id(&expect(&app, "POST", "/api/v1/newsletter/lists", ADMIN, Some(list), 201).await);

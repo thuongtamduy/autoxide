@@ -231,3 +231,10 @@ pub(super) fn revoked_event(id: Uuid, reason: &'static str) -> events::OauthRevo
         after: events::RevokedOauthGrant { grant_id: id, reason: reason.to_owned() },
     }
 }
+
+/// Grant `id` chưa bị thu hồi (hết hạn không tính); `None`: không có grant này. Đọc bản commit mới nhất.
+pub(crate) async fn grant_active(tenant: &TenantContext, id: Uuid) -> Result<Option<bool>, Error> {
+    let row =
+        tenant.db().read_latest().find::<GrantRow>().filter(GrantRow::ID.eq(id)).one().await?;
+    Ok(row.map(|row| row.revoked_at.is_none()))
+}

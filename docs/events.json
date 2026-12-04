@@ -12946,13 +12946,18 @@
                 "description": "What the consent covers.",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "was_granted": {
+                "description": "Whether the consent was in force just before this change (a withdrawal of a consent that was never granted\nor already withdrawn has `false`).",
+                "type": "boolean"
               }
             },
             "required": [
               "consent_id",
               "purpose",
               "scope",
-              "channel"
+              "channel",
+              "was_granted"
             ],
             "type": "object"
           }
@@ -12994,13 +12999,18 @@
                 "description": "What the consent covers.",
                 "type": "string",
                 "x-autoxide-untrusted": true
+              },
+              "was_granted": {
+                "description": "Whether the consent was in force just before this change (a withdrawal of a consent that was never granted\nor already withdrawn has `false`).",
+                "type": "boolean"
               }
             },
             "required": [
               "consent_id",
               "purpose",
               "scope",
-              "channel"
+              "channel",
+              "was_granted"
             ],
             "type": "object"
           }
@@ -51510,6 +51520,14 @@
                     ],
                     "x-autoxide-untrusted": true
                   },
+                  "org_id": {
+                    "description": "The unit of the delivery's endpoint; `null`: an endpoint of the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "status": {
                     "description": "The delivery's status (`pending` after it was sent again).",
                     "type": "string",
@@ -51537,6 +51555,14 @@
                     ],
                     "x-autoxide-untrusted": true
                   },
+                  "org_id": {
+                    "description": "The unit of the delivery's endpoint; `null`: an endpoint of the whole tenant.",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "status": {
                     "description": "The delivery's status (`pending` after it was sent again).",
                     "type": "string",
@@ -51558,7 +51584,7 @@
         "description": "Payload of `webhooks.delivery_redelivered`: the delivery before and after it was queued again.",
         "title": "DeliveryRedelivered"
       },
-      "scope": null,
+      "scope": "unit",
       "stability": "official",
       "stream_permission": null
     },
@@ -51591,6 +51617,22 @@
                     },
                     "type": "array"
                   },
+                  "org_id": {
+                    "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "paused_reason": {
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "url": {
                     "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
                     "type": "string",
@@ -51623,6 +51665,22 @@
                     },
                     "type": "array"
                   },
+                  "org_id": {
+                    "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "paused_reason": {
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "url": {
                     "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
                     "type": "string",
@@ -51646,7 +51704,7 @@
         "description": "Payload of `webhooks.endpoint_created`: `after` is the new endpoint.",
         "title": "EndpointCreated"
       },
-      "scope": null,
+      "scope": "unit",
       "stability": "official",
       "stream_permission": null
     },
@@ -51679,6 +51737,22 @@
                     },
                     "type": "array"
                   },
+                  "org_id": {
+                    "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "paused_reason": {
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "url": {
                     "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
                     "type": "string",
@@ -51711,6 +51785,22 @@
                     },
                     "type": "array"
                   },
+                  "org_id": {
+                    "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "paused_reason": {
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
                   "url": {
                     "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
                     "type": "string",
@@ -51734,7 +51824,127 @@
         "description": "Payload of `webhooks.endpoint_deleted`: `before` is the deleted endpoint.",
         "title": "EndpointDeleted"
       },
-      "scope": null,
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The server turned a unit's webhook endpoint off because the person who answers for it can no longer receive its events (`after.paused_reason`); a person with `webhooks.manage` turns it on again.",
+      "module": "webhooks",
+      "name": "webhooks.endpoint_paused",
+      "payload": {
+        "$defs": {
+          "Change_EndpointSnapshot": {
+            "description": "A record before and after a change: `before` is absent when the record was created, `after` when it was\ndeleted.",
+            "properties": {
+              "after": {
+                "description": "A webhook endpoint, as events tell it (never its secret).",
+                "properties": {
+                  "description": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "disabled": {
+                    "type": "boolean"
+                  },
+                  "events": {
+                    "description": "The event names it receives (`*`: every event).",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
+                  },
+                  "org_id": {
+                    "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "paused_reason": {
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
+                  "url": {
+                    "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "url",
+                  "description",
+                  "events",
+                  "disabled"
+                ],
+                "type": "object"
+              },
+              "before": {
+                "description": "A webhook endpoint, as events tell it (never its secret).",
+                "properties": {
+                  "description": {
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  },
+                  "disabled": {
+                    "type": "boolean"
+                  },
+                  "events": {
+                    "description": "The event names it receives (`*`: every event).",
+                    "items": {
+                      "type": "string",
+                      "x-autoxide-untrusted": true
+                    },
+                    "type": "array"
+                  },
+                  "org_id": {
+                    "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
+                    "format": "uuid",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "paused_reason": {
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "x-autoxide-untrusted": true
+                  },
+                  "url": {
+                    "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
+                    "type": "string",
+                    "x-autoxide-untrusted": true
+                  }
+                },
+                "required": [
+                  "url",
+                  "description",
+                  "events",
+                  "disabled"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
+          }
+        },
+        "$ref": "#/$defs/Change_EndpointSnapshot",
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `webhooks.endpoint_paused`: the endpoint before and after the server turned it off.",
+        "title": "EndpointPaused"
+      },
+      "scope": "unit",
       "stability": "official",
       "stream_permission": null
     },
@@ -51796,6 +52006,22 @@
                 },
                 "type": "array"
               },
+              "org_id": {
+                "description": "The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paused_reason": {
+                "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
+              },
               "url": {
                 "description": "The address's origin only (`scheme://host[:port]`), without path, query or credentials.",
                 "type": "string",
@@ -51813,6 +52039,14 @@
           "SecretReplaced": {
             "description": "The endpoint's secret was replaced; the secret itself is never in an event.",
             "properties": {
+              "org_id": {
+                "description": "The endpoint's unit; `null`: an endpoint of the whole tenant.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "secret_replaced": {
                 "description": "Always `true`.",
                 "type": "boolean"
@@ -51829,7 +52063,7 @@
         "description": "Payload of `webhooks.endpoint_updated`: the endpoint before and after, or `after.secret_replaced` alone.",
         "title": "EndpointUpdated"
       },
-      "scope": null,
+      "scope": "unit",
       "stability": "official",
       "stream_permission": null
     }

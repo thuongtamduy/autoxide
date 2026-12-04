@@ -458,6 +458,11 @@ impl Automations {
         rule: &Rule,
         actions: &[Action],
     ) -> Result<Result<Principal, Error>, Error> {
+        // Credential của người lưu luật hết hiệu lực (kể cả khi event thu hồi chưa tới): lý do riêng.
+        if self.credential_revoked_for(tenant, rule).await? {
+            self.pause_now(tenant, rule, "credential_revoked").await?;
+            return Ok(Err(credential_revoked()));
+        }
         let principal = self.rule_principal(tenant, rule).await?;
         let Some(principal) = principal else {
             self.pause_now(tenant, rule, "owner_unavailable").await?;
@@ -688,6 +693,14 @@ fn rule_changed() -> Error {
         "The rule was changed or enabled again after this run started, so the run stopped: it would \
          otherwise finish the old actions under the new person responsible. Run the rule again if \
          needed.",
+    )
+}
+
+fn credential_revoked() -> Error {
+    Error::forbidden(
+        "automations.credential_revoked",
+        "The API key or app approval this rule was saved with was revoked; the rule is paused. A \
+         person with `automations.manage` can enable it again to run it as themselves.",
     )
 }
 
