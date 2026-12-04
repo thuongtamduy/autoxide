@@ -147,6 +147,8 @@ pub(crate) struct SandboxCatalog(Arc<OnceLock<CatalogInner>>);
 struct CatalogInner {
     copies: Vec<(&'static str, Arc<dyn SandboxCopy>)>,
     promotables: Vec<(&'static str, Promotable)>,
+    /// The published authenticator: says whether a chosen `role_id` is a role of the tenant.
+    authenticator: Option<Arc<dyn crate::access::Authenticator>>,
 }
 
 impl SandboxCatalog {
@@ -154,8 +156,13 @@ impl SandboxCatalog {
         &self,
         copies: Vec<(&'static str, Arc<dyn SandboxCopy>)>,
         promotables: Vec<(&'static str, Promotable)>,
+        authenticator: Option<Arc<dyn crate::access::Authenticator>>,
     ) {
-        let _ = self.0.set(CatalogInner { copies, promotables });
+        let _ = self.0.set(CatalogInner { copies, promotables, authenticator });
+    }
+
+    pub(crate) fn authenticator(&self) -> Option<Arc<dyn crate::access::Authenticator>> {
+        self.0.get().and_then(|inner| inner.authenticator.clone())
     }
 
     pub(crate) fn copies(&self) -> Vec<(&'static str, Arc<dyn SandboxCopy>)> {

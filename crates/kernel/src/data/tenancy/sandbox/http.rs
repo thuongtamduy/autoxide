@@ -85,7 +85,7 @@ async fn list_sandboxes(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `kernel.sandboxes.manage` (`permission_denied`), the tenant already keeps as many sandboxes as its plan allows (`limit_exceeded`, 1 when the plan does not say), the platform tenant (`tenancy.sandbox_forbidden`), or platform staff naming a tenant they have not entered (`tenancy.sandbox_needs_tenant_access`).", body = Problem),
         (status = 404, description = "Not your tenant; code `tenant_not_found`.", body = Problem),
-        (status = 422, description = "A value is invalid (`validation_failed`, see `errors`), or the tenant is itself a sandbox (`tenancy.sandbox_nested`).", body = Problem),
+        (status = 422, description = "A value is invalid (`validation_failed`, see `errors`), `role_id` is not a role of your tenant (`tenancy.sandbox_role_not_found`), or the tenant is itself a sandbox (`tenancy.sandbox_nested`).", body = Problem),
     )
 )]
 async fn create_sandbox(

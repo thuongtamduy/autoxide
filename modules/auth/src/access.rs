@@ -202,6 +202,15 @@ impl Authenticator for RequestAuthenticator {
         }
         Ok(crate::oauth::grant_active(tenant, credential).await?.unwrap_or(false))
     }
+
+    // Role của khách: đọc qua handle của khách (tự lọc `tenant_id`), nên ID bịa hay role của khách khác là `false`.
+    async fn role_exists(
+        &self,
+        tenant: &TenantContext,
+        role: uuid::Uuid,
+    ) -> Result<Option<bool>, Error> {
+        Ok(Some(crate::role::role_grants(tenant, &[role]).await?.contains_key(&role)))
+    }
 }
 
 impl RequestAuthenticator {

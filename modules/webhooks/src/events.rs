@@ -35,8 +35,8 @@ pub(crate) struct EndpointSnapshot {
     pub disabled: bool,
     /// The unit whose events it receives; `null`: every unit (an endpoint of the whole tenant).
     pub org_id: Option<Uuid>,
-    /// Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`); absent when a
-    /// person did, or while it is on.
+    /// Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,
+    /// `review_after_upgrade`); absent when a person did, or while it is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub paused_reason: Option<String>,
 }
