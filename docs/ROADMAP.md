@@ -141,13 +141,15 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         - [ ] Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
-      - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
+      - [x] utoipa ở lớp HTTP / MCP (04/12/2026, cd0591fa; `http::OpenApiDocument`, trait `http::Schema`): `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
             kiểu tài liệu OpenAPI của kernel
-      - [ ] Kiểu của `http` / `axum`: `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
+      - [x] Kiểu của `http` / `axum` (04/12/2026, cd0591fa; `http::Headers`, header là `&str`): `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
             `body_limit.rs`, `deprecation.rs`, `request_id.rs`, `ops/telemetry.rs`; testkit `provider.rs` (`HeaderMap`,
             `Method`, `HeaderName`) — cần `http::Headers` / `Method` của kernel dùng ở chữ ký
+      - [ ] Theo sau lớp HTTP: `cargo test -p autoxide-host` chạy riêng không biên dịch (test dùng `AppRouter::into_axum`
+            cần feature `unstable` của kernel — thêm dev-dep); `crates/testkit/src/app.rs` 1027 dòng chưa tách
       - [ ] SeaORM còn lại: `tenancy/scope.rs` (`TenantScoped`), `security/access/decision.rs` (`scope_condition`),
             `job/claim.rs`; testkit `lib.rs` (`connect`, `backend`), `bench_seed.rs`, `ownership.rs`, `schema.rs`
       - [ ] `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
