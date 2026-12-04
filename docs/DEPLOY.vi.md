@@ -15,6 +15,10 @@ backup. Chọn một trong hai cách chạy (cách thứ ba, một container v�
 Bạn có thể bắt đầu với SQLite rồi chuyển sang PostgreSQL về sau mà không mất dữ liệu
 (xem [Chuyển từ SQLite sang PostgreSQL](#chuyển-từ-sqlite-sang-postgresql)).
 
+Một số lớp bảo vệ dựa vào bạn chứ không nằm trong máy chủ: TLS ở reverse proxy, cấu hình secret và khoá, bản sao
+lưu mã hoá trước khi chép ra ngoài, database chỉ máy chủ với tới. Danh sách, và mỗi bước chặn mối đe doạ nào, ở mục
+[Trách nhiệm của người vận hành](THREAT_MODEL.vi.md#trách-nhiệm-của-người-vận-hành) của mô hình mối đe doạ.
+
 ## A. Docker Compose với PostgreSQL
 
 ### 1. Lấy mã nguồn và đặt secret

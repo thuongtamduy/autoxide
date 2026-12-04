@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ActiveModelTrait, EntityTrait, Set};
+use sea_orm::EntityTrait;
 use uuid::Uuid;
 
 use super::{mark, row, run};
@@ -14,7 +14,7 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::migration::{Migrator, ModuleMigrations};
 use crate::tenancy::TenantId;
-use crate::tenancy::admin::{Seeds, tenant};
+use crate::tenancy::admin::{Seeds, TenantRow, plane};
 use crate::tenancy::{
     DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantSeed,
 };
@@ -56,6 +56,8 @@ async fn registry(test: &TestDatabase) -> DatabaseRegistry {
     let config = Config::read(&mut reader);
     let (config, _) = reader.finish(config).unwrap();
     let database = Database::connect(&config.database).await.unwrap();
+    // Sổ khách là bảng control-plane của kernel (trong app thật do `Modules` đăng ký từ manifest của `kernel`).
+    crate::db::register_control_plane(["kernel_tenants"]);
     Migrator::new(vec![ModuleMigrations::new("kernel", crate::ops::builtin::migrations())])
         .unwrap()
         .up(&database)
@@ -76,33 +78,37 @@ fn seeds(seed: &Arc<Counting>) -> Seeds {
 async fn add_tenant(registry: &DatabaseRegistry, slug: &str, status: &str) -> Uuid {
     let id = Uuid::now_v7();
     let at = Timestamp::now();
-    tenant::ActiveModel {
-        id: Set(id),
-        slug: Set(slug.to_owned()),
-        name: Set(slug.to_owned()),
-        status: Set(status.to_owned()),
-        parent_id: Set(None),
-        placement_id: Set(MAIN_PLACEMENT.as_uuid()),
-        created_at: Set(at),
-        updated_at: Set(at),
-        read_only: Set(false),
-        data_residency: Set(None),
-    }
-    .insert(registry.control().write())
+    let plane = plane(registry.control());
+    let tx = plane.begin_write().await.unwrap();
+    tx.insert(TenantRow {
+        id,
+        slug: slug.to_owned(),
+        name: slug.to_owned(),
+        status: status.to_owned(),
+        parent_id: None,
+        placement_id: MAIN_PLACEMENT.as_uuid(),
+        created_at: at,
+        updated_at: at,
+        read_only: false,
+        data_residency: None,
+    })
+    .exec()
     .await
     .unwrap();
+    tx.commit().await.unwrap();
     id
 }
 
 async fn set_status(registry: &DatabaseRegistry, id: Uuid, status: &str) {
-    let mut active: tenant::ActiveModel = tenant::Entity::find_by_id(id)
-        .one(registry.control().write())
+    let plane = plane(registry.control());
+    let tx = plane.begin_write().await.unwrap();
+    tx.update::<TenantRow>()
+        .set(TenantRow::STATUS, status.to_owned())
+        .filter(TenantRow::ID.eq(id))
+        .exec()
         .await
-        .unwrap()
-        .unwrap()
-        .into();
-    active.status = Set(status.to_owned());
-    active.update(registry.control().write()).await.unwrap();
+        .unwrap();
+    tx.commit().await.unwrap();
     registry.invalidate(crate::tenancy::TenantId::from_uuid(id));
 }
 

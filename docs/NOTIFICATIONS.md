@@ -55,8 +55,16 @@ Skipped channels are listed in the result (`skipped`) and in the send log with a
   module recording one through `ConsentLedger`).
 - Allowed hours and labels are **legal rules with effective dates** in `compliance`, not code:
   `notifications.send_windows` (SMS and ZNS 07:00–22:00 Vietnam time, `utc_offset_minutes: 420`) and
-  `notifications.marketing_labels` (`QC ` before SMS, `[QC] ` before email subjects and push titles).
-  Platform staff import new versions with `POST /api/v1/compliance/rules`.
+  `notifications.marketing_labels` (`[QC] ` before SMS texts, email subjects and push titles — Decree
+  91/2020/ND-CP Articles 15 and 18 allow `[QC]` or `[AD]` in first position). Platform staff import new
+  versions with `POST /api/v1/compliance/rules`.
+- Decree 91/2020/ND-CP also asks, and Autoxide does **not** do yet (write it into your templates and
+  processes): at most 3 advertising SMS and 3 advertising emails to one recipient in 24 hours unless agreed
+  otherwise (Article 13 clause 5; the rule records the numbers, nothing enforces them here — `newsletter`
+  enforces its own); refusal instructions at the end of every advertising SMS, by SMS and by phone (Article
+  16); and a one-time confirmation without advertising, right after a refusal, stating when the refusal was
+  received and when sending stopped (Article 16 clauses 3–4, Article 20 clauses 3–4). A decree replacing
+  91/2020 was in draft on 2026-12-04 (planned for 2027-01-01); when it is issued, new rule versions follow.
 - Every advertising email carries a `List-Unsubscribe` header and a footer with a link to your
   website's page `AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL` (with `{token}`). That page sends the token to
   `POST /api/v1/notifications/public/unsubscribe` (no sign-in): the consent is withdrawn and waiting

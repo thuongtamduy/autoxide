@@ -210,6 +210,24 @@ impl UserService {
     /// Đổi tên và/hoặc khoá, mở khoá người dùng `id`. Khoá thì đăng xuất người đó ở
     /// mọi nơi; không khoá được admin cuối cùng còn hoạt động.
     /// `expected`: phiên bản (`updated_at`) người gọi đã đọc; khác thì lỗi 412.
+    /// Mở lại tài khoản đang bị khoá (`disabled: false`) là trả cửa vào cho ai giữ credential của nó (có thể là quản trị
+    /// viên đã nghỉ): người mở vừa xác nhận lại (step-up, bước 54 P5). Khoá, đổi tên, hay gửi lại `false` cho tài khoản
+    /// đang mở thì không đòi. REST và tool MCP gọi chung.
+    pub(crate) async fn require_fresh_to_enable(
+        &self,
+        tenant: &TenantContext,
+        principal: &autoxide_kernel::access::Principal,
+        id: Uuid,
+        disabled: Option<bool>,
+    ) -> Result<(), Error> {
+        if disabled == Some(false)
+            && self.get(tenant, id).await?.is_some_and(|user| !user.is_active())
+        {
+            principal.require_fresh(&crate::permissions::USERS_MANAGE)?;
+        }
+        Ok(())
+    }
+
     pub(crate) async fn update(
         &self,
         tenant: &TenantContext,

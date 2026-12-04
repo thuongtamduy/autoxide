@@ -209,8 +209,15 @@ duyệt, họ gửi `{"ai_reviewed": true}` tới `POST /entries/{id}/publish`; 
 duyệt và lúc nào. Endpoint công khai trả `ai_generated` và `ai_reviewed`, để website hiện thông
 báo khi luật yêu cầu — ví dụ Điều 50 của EU AI Act, áp dụng từ 2/8/2026 cho văn bản do AI tạo,
 đăng để thông tin cho công chúng về việc công ích; ngoại lệ cho văn bản đã qua người duyệt và
-có người chịu trách nhiệm biên tập được hiểu hẹp. Autoxide chỉ ghi lại sự thật, không đưa ra
-lời khuyên pháp lý.
+có người chịu trách nhiệm biên tập được hiểu hẹp. Ở Việt Nam, Luật Trí tuệ nhân tạo 134/2025/QH15
+(hiệu lực 01/3/2026) Điều 11 đòi nhà cung cấp cho người dùng biết họ đang tương tác với hệ thống AI (trả
+lời tự động của `support` mang `auto_reply: true` cho việc này), bên triển khai thông báo khi công bố văn
+bản hay media do AI tạo có thể gây nhầm lẫn về sự kiện, nhân vật có thật, và nhãn rõ ràng trên âm thanh,
+hình ảnh, video mô phỏng người thật hay sự kiện thật; Nghị định 142/2026/NĐ-CP Điều 18 khoản 4 (nguồn
+thứ cấp) không đòi nhãn cho văn bản AI chỉ sửa lỗi, tóm tắt, diễn đạt lại hay dịch mà không đổi nội dung,
+hay nội dung chưa công bố. Hệ thống AI đã dùng trước 01/3/2026 phải tuân thủ trước 01/3/2027 (Điều 35). Do
+AI đọc ngày 04/12/2026 — cần người có chuyên môn pháp lý xác nhận. Autoxide chỉ ghi lại sự thật, không đưa
+ra lời khuyên pháp lý.
 
 ## Khi có lỗi
 

@@ -1,0 +1,1 @@
+- Copyright notice now names the project owner, thuongtamduy, instead of "The Autoxide Authors" (`LICENSE-MIT`, `REUSE.toml`). The license is unchanged: `MIT OR Apache-2.0`.

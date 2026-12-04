@@ -216,6 +216,19 @@ async fn rut_dong_y_huy_tin_quang_cao_dang_cho() {
         assert_eq!(rule.body["utc_offset_minutes"], 420);
         assert_eq!(rule.body["marketing"]["sms"]["from"], "07:00");
         assert!(rule.legal_basis.contains("91/2020"));
+        // Rà pháp lý vòng 2: bản 2 thắng bản 1 cùng ngày — 3 tin / 3 thư trong 24 giờ (NĐ 91/2020 Điều 13
+        // khoản 5), nhãn SMS dạng `[QC]` (Điều 15 khoản 3).
+        assert_eq!(rule.version, 2);
+        assert_eq!(rule.body["max_marketing_per_day"]["sms"], 3);
+        assert_eq!(rule.body["max_marketing_per_day"]["email"], 3);
+        let labels = rules
+            .effective(DEFAULT_TENANT, "notifications.marketing_labels", Timestamp::now())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(labels.version, 2);
+        assert_eq!(labels.body["sms"]["prefix"], "[QC] ");
+        assert_eq!(labels.body["email"]["subject_prefix"], "[QC] ");
     })
     .await
     .unwrap();

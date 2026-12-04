@@ -65,29 +65,31 @@ impl TenantMoves {
         };
         // Khách thành `moving` và lượt dời được ghi cùng lúc (cùng database điều khiển): hai lệnh dời
         // cùng lúc thì điều kiện `status = active` chỉ cho một bên qua.
-        let transaction = self.control().begin_write().await?;
-        let updated = tenant::Entity::update_many()
-            .col_expr(tenant::Column::Status, Expr::value(TenantStatus::Moving.as_str()))
-            .col_expr(tenant::Column::UpdatedAt, Expr::value(at))
-            .filter(tenant::Column::Id.eq(row.id))
-            .filter(tenant::Column::Status.eq(TenantStatus::Active.as_str()))
-            .filter(tenant::Column::PlacementId.eq(row.placement_id))
-            .exec(&transaction)
+        let control = self.begin_control().await?;
+        let transaction = &control.transaction;
+        let updated = control
+            .update::<TenantRow>()
+            .set(TenantRow::STATUS, TenantStatus::Moving.as_str().to_owned())
+            .set(TenantRow::UPDATED_AT, at)
+            .filter(TenantRow::ID.eq(row.id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Active.as_str().to_owned()))
+            .filter(TenantRow::PLACEMENT_ID.eq(row.placement_id))
+            .exec()
             .await?;
-        if updated.rows_affected != 1 {
+        if updated != 1 {
             return Err(errors::tenant_move_not_active(TenantStatus::Moving.as_str()));
         }
-        let moving = model.insert(&transaction).await?;
+        let moving = model.insert(transaction).await?;
         if enqueue {
             self.jobs
                 .enqueue_database(
-                    &crate::db::Raw::of(&transaction),
+                    &crate::db::Raw::of(transaction),
                     &MoveTenant { move_id: moving.id },
                     EnqueueOptions::default(),
                 )
                 .await?;
         }
-        transaction.commit().await?;
+        control.commit().await?;
         self.registry.invalidate(TenantId::from_uuid(row.id));
         tracing::info!(
             move_id = %moving.id,
@@ -264,9 +266,12 @@ impl TenantMoves {
         }
     }
 
-    pub(super) async fn placement(&self, id: Uuid) -> Result<placement::Model, Error> {
-        placement::Entity::find_by_id(id)
-            .one(self.control().write())
+    pub(super) async fn placement(&self, id: Uuid) -> Result<PlacementRow, Error> {
+        plane(self.control())
+            .read_latest()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::ID.eq(id))
+            .one()
             .await?
             .ok_or_else(|| errors::tenant_placement_not_found(&id.to_string()))
     }

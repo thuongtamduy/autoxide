@@ -47,7 +47,9 @@ pub(crate) const SECOND_PERSON: OrgSetting = OrgSetting::new(
     "Bulk price changes must be approved by someone other than the person who made them.",
 )
 .with_default("false")
-.with_schema(r#"{"type":"boolean"}"#);
+.with_schema(r#"{"type":"boolean"}"#)
+// Tắt là bỏ kiểm soát hai người với giá bán: phiên bị lấy cắp không được tắt trước rồi tự duyệt.
+.needs_step_up();
 
 #[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct ApplyChange {

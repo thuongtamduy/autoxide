@@ -119,6 +119,10 @@ pub fn generate_external(
                 if path == "Cargo.toml" {
                     text = external_manifest(&text, core)?;
                 }
+                // Khuôn `hello` không được chép sang, nên `check.sh` không được `-p` tới nó (cargo báo "not a member").
+                if path == "check.sh" {
+                    text = text.replace(&format!(" -p acme-{MINIMAL_MODULE}"), "");
+                }
                 fs::write(&destination, text)
                     .map_err(|error| format!("cannot write {}: {error}", destination.display()))?;
                 // `check.sh` chạy được ngay.
@@ -384,6 +388,8 @@ mod tests {
             "{manifest}"
         );
         assert!(!manifest.contains("path = \"../../crates"), "{manifest}");
+        let check = fs::read_to_string(target.join("check.sh")).unwrap();
+        assert!(!check.contains("acme-hello"), "{check}");
         let readme = fs::read_to_string(target.join("README.md")).unwrap();
         assert!(
             readme.contains("--tag v1.2.3 autoxide-cli") && !readme.contains("vX.Y.Z"),

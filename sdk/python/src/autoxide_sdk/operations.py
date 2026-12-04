@@ -2538,7 +2538,7 @@ class Operations:
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/users/{id}/mfa`: Turn off two-step sign-in for a user who lost their device.
 
-        Requires `auth.users.manage`. The user signs in with the password alone and can
+        Requires `auth.users.manage` and a recent sign-in (step-up). The user signs in with the password alone and can
         set up a new device. Check who is asking before using this.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -3046,7 +3046,7 @@ class Operations:
     ) -> dict[str, Any] | None:
         """`PUT /api/v1/auth/users/{id}/password`: Set the password of an account created without one.
 
-        Requires `auth.users.manage`. Only for an account that has no password yet: an
+        Requires `auth.users.manage` and a recent sign-in (step-up). Only for an account that has no password yet: an
         administrator cannot replace someone else's password. Its owner changes it with
         `POST /api/v1/auth/me/password` or resets it by email.
 
@@ -14025,8 +14025,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/approve`: Approve an agent's command.
 
-        A person holding one of the command's permissions, at least as widely as the agent that asked; a command
-        whose permission is `destructive`, `money` or marked by the tenant also needs a recent sign-in (step-up).
+        A person holding one of the command's permissions, at least as widely as the agent that asked, signed in
+        recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
         The agent may then send the command again,
         once, before `expires_at`. Emits `kernel.approval_decided`.
         """
@@ -25008,8 +25008,8 @@ class Operations:
     ) -> CreatedEndpointResponse:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
-        Requires `webhooks.manage`, and for each subscribed event its `stream_permission` (`*`: all of
-        them), as for the event stream. From now on, every event it subscribes to is sent to
+        Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its
+        `stream_permission` (`*`: all of them), as for the event stream. From now on, every event it subscribes to is sent to
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
@@ -25166,7 +25166,7 @@ class Operations:
     ) -> EndpointResponse:
         """`PATCH /api/v1/webhooks/{id}`: Change a webhook endpoint, or turn it off and on.
 
-        Requires `webhooks.manage`.
+        Requires `webhooks.manage`; changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up).
         """
         return cast(
             'EndpointResponse',

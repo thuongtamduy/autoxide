@@ -26,8 +26,9 @@ use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use uuid::Uuid;
 
-use super::admin::{NamedSeed, Seeds, tenant};
+use super::admin::{NamedSeed, Seeds, TenantRow, plane};
 use super::{DatabaseRegistry, TenantId, TenantStatus};
+use crate::db::Queries as _;
 use crate::error::Error;
 use crate::job::{JobContext, JobHandler};
 use crate::migration::schema;
@@ -243,8 +244,11 @@ async fn seed_one(
     }
     let mine = || key(module, tenant).add(row::Column::ClaimedBy.eq(run));
     // Trạng thái đọc lại ngay trước khi gieo, từ kết nối ghi (không replica, không cache của registry).
-    let status = tenant::Entity::find_by_id(tenant)
-        .one(registry.control().write())
+    let status = plane(registry.control())
+        .read_latest()
+        .find::<TenantRow>()
+        .filter(TenantRow::ID.eq(tenant))
+        .one()
         .await?
         .map(|row| TenantStatus::parse(&row.status));
     match status {

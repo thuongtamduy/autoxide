@@ -82,6 +82,17 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
             "conditional",
             member(7, tree.a, &full).with_temporary_access(None, true, [], [tree.a.as_uuid()]),
         )
+        // Phiên cũ ở khách đánh dấu `notes.read` là nhạy cảm (`auth.step_up_permissions`): chia `viewer` là trao nó.
+        .principal(
+            "stale",
+            member(10, tree.a, &full).with_step_up(
+                autoxide_kernel::access::StepUp::new(
+                    None,
+                    autoxide_kernel::time::Duration::from_mins(15),
+                )
+                .with_marked([READ.to_owned()]),
+            ),
+        )
         // Không có permission nào của `notes`: chia sẻ không cho thêm quyền.
         .principal("nobody", member(4, tree.b, &[]))
         // Ghi được cả nhánh A nhưng không đọc: quản lý chia sẻ được, không chia `viewer` được.
@@ -597,6 +608,30 @@ async fn quyen_tam_khong_tu_chia_se_cho_minh_lau_hon() {
         let (status, other) =
             share(&app, "conditional", &note, "user", Uuid::from_u128(3), "viewer").await;
         assert_eq!(status, StatusCode::CREATED, "{other}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Chia sẻ trao permission nhạy cảm (`destructive` / `money` / khách đánh dấu) đòi người chia vừa xác nhận lại (step-up,
+/// bước 54 P5): phiên cũ ở khách đánh dấu `notes.read` không chia `viewer` được, dù quản lý được chia sẻ của ghi chú.
+#[tokio::test]
+async fn chia_se_quyen_nhay_cam_doi_xac_nhan_lai() {
+    TestDatabase::run(async |test| {
+        let (app, tree) = app(test).await;
+        let note = create(&app, "stale", "mine", tree.a).await;
+        let (status, refused) =
+            share(&app, "stale", &note, "user", Uuid::from_u128(2), "viewer").await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("step_up_required")),
+            "{refused}"
+        );
+        // Cùng ghi chú, người không bị đánh dấu chia được.
+        let other = create(&app, "north", "theirs", tree.a).await;
+        let (status, created) =
+            share(&app, "north", &other, "user", Uuid::from_u128(2), "viewer").await;
+        assert_eq!(status, StatusCode::CREATED, "{created}");
     })
     .await
     .unwrap();

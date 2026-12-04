@@ -51,8 +51,16 @@ Kênh bị bỏ qua có trong kết quả (`skipped`) và trong nhật ký gửi
   ghi qua `ConsentLedger`).
 - Khung giờ và nhãn là **quy tắc pháp lý có ngày hiệu lực** trong `compliance`, không nằm trong code:
   `notifications.send_windows` (SMS và ZNS 07:00–22:00 giờ Việt Nam, `utc_offset_minutes: 420`) và
-  `notifications.marketing_labels` (`QC ` trước SMS, `[QC] ` trước tiêu đề email và thông báo đẩy). Nhân
-  sự nền tảng nhập bản mới bằng `POST /api/v1/compliance/rules`.
+  `notifications.marketing_labels` (`[QC] ` trước nội dung SMS, tiêu đề email và thông báo đẩy — Nghị định
+  91/2020/NĐ-CP Điều 15, 18 cho dạng `[QC]` hoặc `[AD]` ở vị trí đầu tiên). Nhân sự nền tảng nhập bản mới
+  bằng `POST /api/v1/compliance/rules`.
+- Nghị định 91/2020/NĐ-CP còn đòi những việc Autoxide **chưa** làm (hãy đưa vào mẫu tin và quy trình của
+  bạn): tối đa 3 SMS và 3 email quảng cáo tới một người nhận trong 24 giờ trừ khi đã thoả thuận khác (Điều 13
+  khoản 5; quy tắc ghi con số, ở đây chưa có gì chặn — `newsletter` tự chặn phần của nó); hướng dẫn từ chối ở
+  cuối mọi SMS quảng cáo, bằng tin nhắn và bằng gọi điện (Điều 16); và một tin xác nhận, gửi một lần, không
+  chứa quảng cáo, ngay sau khi người nhận từ chối, nêu lúc nhận yêu cầu từ chối và lúc ngừng gửi (Điều 16
+  khoản 3–4, Điều 20 khoản 3–4). Ngày 04/12/2026, nghị định thay 91/2020 còn là dự thảo (dự kiến hiệu lực
+  01/01/2027); khi ban hành sẽ có bản quy tắc mới.
 - Mỗi email quảng cáo mang header `List-Unsubscribe` và chân thư có link tới trang
   `AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL` (có `{token}`) của website. Trang đó gửi token tới
   `POST /api/v1/notifications/public/unsubscribe` (không cần đăng nhập): đồng ý bị rút, tin quảng cáo đang

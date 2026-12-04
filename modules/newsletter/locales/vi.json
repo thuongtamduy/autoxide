@@ -35,7 +35,7 @@
   "newsletter.mail.confirm.subject": "Xác nhận đăng ký nhận bản tin",
   "newsletter.mail.confirm.text": "Có người, có lẽ là bạn, đã xin nhận các bản tin sau ở địa chỉ này:\n\n{lists}\n\nĐể xác nhận, hãy mở link này trong vòng {hours} giờ:\n{link}\n\nNếu bạn không xin, hãy bỏ qua mail này: bạn sẽ không nhận gì cả.\n",
   "newsletter.mail.footer.subject": "Bản tin",
-  "newsletter.mail.footer.text": "Bạn nhận mail này vì đã đăng ký \"{list}\".\nHuỷ đăng ký hoặc chọn bản tin: {link}\n{address}",
+  "newsletter.mail.footer.text": "Bạn nhận mail này vì đã đăng ký \"{list}\".\n{address}\nHuỷ đăng ký hoặc chọn bản tin: {link}",
   "newsletter.mail.new_post.subject": "{title}",
   "newsletter.mail.new_post.text": "{summary}\n\nĐọc bài tại: {url}\n",
   "newsletter.postal_address_missing": "Thư quảng cáo phải ghi địa chỉ bưu điện của người gửi: đặt cấu hình khách `newsletter.postal_address`, điền địa chỉ chủ sở hữu trong hồ sơ pháp lý của khách, hoặc đặt biến AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS của máy chủ.",

@@ -15,6 +15,10 @@ is in [section C](#c-one-container-with-sqlite)):
 You can start with SQLite and move to PostgreSQL later without losing data (see
 [Moving from SQLite to PostgreSQL](#moving-from-sqlite-to-postgresql)).
 
+Some protections depend on you rather than on the server: TLS at a reverse proxy, the secret and key
+settings, encrypted off-site backups, a database reachable only by the server. The list, and which threats each step
+covers, is in [Operator responsibilities](THREAT_MODEL.md#operator-responsibilities) of the threat model.
+
 ## A. Docker Compose with PostgreSQL
 
 ### 1. Get the code and set the secrets

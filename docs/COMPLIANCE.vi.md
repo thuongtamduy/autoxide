@@ -249,21 +249,31 @@ chưa xử lý. Trong lúc chờ, người triển khai tự bù:
   ghi mục trước (liệt kê hồ sơ đã định danh bằng `GET /api/v1/compliance/kyc/profiles?status=verified` và xem các
   trường mới). Còn mở: luồng livestream và tiếp thị liên kết (chưa có module). Cần đối chiếu văn
   bản gốc trước khi dựa vào.
-- **Dữ liệu cá nhân của trẻ em.** Luật 91/2025/QH15 có quy định riêng cho trẻ em và người được giám hộ (đồng ý của
-  cha mẹ / người giám hộ; từ đủ 7 tuổi thêm đồng ý của trẻ — điều luật và độ tuổi cần đối chiếu). Core không có ngày
+- **Dữ liệu cá nhân của trẻ em.** Luật 91/2025/QH15 Điều 24 có quy định riêng cho trẻ em (dưới 16 tuổi, Luật Trẻ em
+  2016): người đại diện theo pháp luật thực hiện quyền của chủ thể dữ liệu thay trẻ; công bố, tiết lộ đời sống riêng
+  tư, bí mật cá nhân của trẻ từ đủ 7 tuổi cần đồng ý của cả trẻ và người đại diện (nguồn thứ cấp, do AI đọc ngày
+  04/12/2026 — cần đối chiếu văn bản gốc). Core không có ngày
   sinh, kiểm tuổi hay đồng ý của người giám hộ: dịch vụ hướng tới trẻ em phải tự thu và lưu đồng ý của người giám hộ.
   Sau 1.0: cấu hình theo khách, tự khai tuổi khi đăng ký và sổ đồng ý ghi người đồng ý thay.
 - **Dữ liệu gửi ra nước ngoài qua nhà cung cấp.** Nhà cung cấp AI của module `ai`, mail, SMS và nơi lưu file có thể
   xử lý dữ liệu cá nhân ngoài Việt Nam; họ không tự vào sổ xử lý. Thêm từng nhà cung cấp làm bên nhận (tên, nước) của
   mục đích dùng nó (`POST /purposes`, `PATCH /purposes/{key}`) và lập hồ sơ đánh giá tác động chuyển dữ liệu ra nước
-  ngoài (NĐ 356/2025/NĐ-CP — mẫu và miễn trừ cho doanh nghiệp nhỏ cần đối chiếu). Sau 1.0: module khai bên xử lý
+  ngoài trong 60 ngày kể từ lần chuyển đầu (Luật 91/2025/QH15 Điều 20; NĐ 356/2025/NĐ-CP Điều 18, Mẫu 09). Miễn trừ
+  cho doanh nghiệp nhỏ, khởi nghiệp, hộ kinh doanh (Luật Điều 38, Nghị định Điều 41) chỉ gồm hồ sơ đánh giá tác động
+  xử lý, việc cập nhật hồ sơ và nhân sự bảo vệ dữ liệu, **không** gồm hồ sơ chuyển dữ liệu này, và không áp cho bên
+  xử lý dữ liệu nhạy cảm hay dữ liệu của từ 100.000 người (nguồn thứ cấp, do AI đọc ngày 04/12/2026 — cần đối chiếu
+  văn bản gốc). Sau 1.0: module khai bên xử lý
   (`Module::processors`) và `autoxide doctor` cảnh báo bên nhận ở nước ngoài.
 
 ### Nơi lưu dữ liệu
 
-Có thể buộc một khách lưu dữ liệu ở một nước (Luật An ninh mạng 116/2025/QH15, hiệu lực 01/7/2026, thay Luật
-An ninh mạng 2018 và Luật An toàn thông tin mạng 2015 — nguồn thứ cấp, cần đối chiếu; nghị định hướng dẫn, theo nguồn thứ cấp là NĐ 333/2026/NĐ-CP,
-thay NĐ 53/2022/NĐ-CP — chưa xác nhận. Ai bắt buộc lưu tại Việt Nam cần đối chiếu pháp lý):
+Có thể buộc một khách lưu dữ liệu ở một nước. Ở Việt Nam (Luật An ninh mạng 116/2025/QH15, hiệu lực 01/7/2026,
+Điều 25; NĐ 333/2026/NĐ-CP ngày 19/8/2026 hướng dẫn, kế thừa phần lớn NĐ 53/2022/NĐ-CP — nguồn thứ cấp, do AI đọc
+ngày 04/12/2026, cần đối chiếu văn bản gốc): **doanh nghiệp Việt Nam** cung cấp dịch vụ trên không gian mạng tại Việt
+Nam có thu thập dữ liệu cá nhân hay dữ liệu do người dùng tạo ra phải lưu tại Việt Nam, không chờ yêu cầu (Nghị định
+Điều 19 khoản 2); doanh nghiệp nước ngoài chỉ phải lưu khi có quyết định của Bộ trưởng Bộ Công an. Nghị định còn nêu
+giữ log hệ thống và log IP ít nhất 12 tháng (Điều 20, 22) — kiểm việc này có áp cho bạn không trước khi rút ngắn hạn
+lưu log. Người vận hành ở Việt Nam nên đặt `VN` cho khách của mình:
 
 ```bash
 autoxide placement country main VN          # ghi nước đặt máy chủ của một vị trí dữ liệu
@@ -282,6 +292,11 @@ doctor` cảnh báo (`compliance.data_residency`) khách nào chưa đáp ứng.
 ### Sự cố dữ liệu cá nhân: sổ tay 72 giờ
 
 Báo cáo gửi cơ quan có hạn **72 giờ kể từ khi phát hiện** (quy tắc `privacy.incident`, dữ liệu có ngày hiệu lực).
+Ở Việt Nam, báo cáo gửi cơ quan chuyên trách bảo vệ dữ liệu cá nhân thuộc Bộ Công an, theo Mẫu 08 qua cổng thông
+tin quốc gia về bảo vệ dữ liệu cá nhân, khi vi phạm có thể gây hại cho quốc phòng, an ninh, trật tự, hay tính mạng,
+sức khoẻ, danh dự, tài sản của chủ thể (Luật 91/2025/QH15 Điều 23 khoản 1; NĐ 356/2025/NĐ-CP Điều 28); lộ dữ liệu
+vị trí, sinh trắc học (Nghị định Điều 29) hay dữ liệu ngân hàng (Điều 8 khoản 3) thì báo cả chủ thể trong 72 giờ —
+nguồn thứ cấp, do AI đọc ngày 04/12/2026, cần đối chiếu văn bản gốc.
 Làm ngay khi nghi có sự cố:
 
 1. **Ghi ngay** — `POST /incidents` với `title`, `severity` (`low`…`critical`) và `detected_at` (lúc phát hiện,

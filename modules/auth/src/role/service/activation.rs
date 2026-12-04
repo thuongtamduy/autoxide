@@ -184,6 +184,12 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
+        // Đổi luật kích hoạt của role rủi ro cao (vd bỏ "cần duyệt") là nới quyền cho mọi người đủ điều kiện: người đặt
+        // vừa xác nhận lại (step-up).
+        if let Err(error) = self.require_fresh_grant(&transaction, actor, [role_id], []).await {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         let before = transaction
             .find::<ActivationRuleRow>()
             .filter(ActivationRuleRow::ROLE_ID.eq(role_id))

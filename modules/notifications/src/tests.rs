@@ -155,7 +155,7 @@ async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
     let rules = Arc::new(Rules(Mutex::new(HashMap::from([
         (
             "notifications.marketing_labels".to_owned(),
-            json!({"sms": {"prefix": "QC "}, "email": {"subject_prefix": "[QC] "}}),
+            json!({"sms": {"prefix": "[QC] "}, "email": {"subject_prefix": "[QC] "}}),
         ),
         (
             "notifications.send_windows".to_owned(),
@@ -491,7 +491,7 @@ async fn ngoai_khung_gio_thi_hoan_qua_24_gio_thi_bo() {
         );
         fx.notifier.notify(DEFAULT_TENANT, promo("late-2")).await.unwrap();
         run_jobs(&fx.app).await;
-        assert_eq!(fx.sms.last_text("+84912345678").as_deref(), Some("QC Sale 10%"));
+        assert_eq!(fx.sms.last_text("+84912345678").as_deref(), Some("[QC] Sale 10%"));
     })
     .await
     .unwrap();

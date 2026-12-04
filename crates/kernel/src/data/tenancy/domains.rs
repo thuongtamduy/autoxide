@@ -33,16 +33,13 @@ mod checks;
 mod claims;
 mod dns;
 mod http;
+mod service;
 
 pub(crate) use checks::{VerifyDomains, schedule};
 pub(crate) use claims::ShareClaims;
 
 use crate::time::Timestamp;
 use jiff::SignedDuration;
-use sea_orm::sea_query::Expr;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
-};
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -58,12 +55,13 @@ use super::{
 };
 use crate::access::Permission;
 use crate::database::Database;
+use crate::db::{Cond, ControlPlane, Queries as _, TenantDb, TenantKey, is_unique_violation};
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{JobContext, JobHandler, Schedule};
 use crate::migration::schema;
 use crate::migration::{Alter, Plan};
-use crate::pagination::{Page, PageRequest, fetch_page};
+use crate::pagination::{Page, PageRequest};
 
 pub(crate) use http::{routes, tools};
 
@@ -193,44 +191,40 @@ pub(crate) fn host_of_url(url: &str) -> Option<String> {
     normalize_domain(host)
 }
 
-pub(super) mod entity {
-    //! The `kernel_tenant_domains` table (control plane).
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_tenant_domains")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub org_id: Option<Uuid>,
-        pub domain: String,
-        pub status: String,
-        pub verification_token: String,
-        pub verified_at: Option<Timestamp>,
-        pub last_checked_at: Option<Timestamp>,
-        pub check_error: Option<String>,
-        /// Number of consecutive rechecks that did not find the record (`verified` domain).
-        pub check_failures: i32,
-        pub created_at: Timestamp,
-        pub updated_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
+/// A row of `kernel_tenant_domains`: a control-plane table that carries `tenant_id` (one row per tenant and
+/// domain), read and written through the kernel's control-plane handles — of the row's tenant
+/// (`ControlPlane::tenant`) or, to see every tenant's claim on a domain, of every tenant (`all_tenants`).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_tenant_domains", scope = tenant)]
+pub(crate) struct DomainRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub org_id: Option<Uuid>,
+    pub domain: String,
+    pub status: String,
+    pub verification_token: String,
+    pub verified_at: Option<Timestamp>,
+    pub last_checked_at: Option<Timestamp>,
+    pub check_error: Option<String>,
+    /// Number of consecutive rechecks that did not find the record (`verified` domain).
+    pub check_failures: i32,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
 }
 
-use entity::{Column, Entity, Model};
+// Handle control-plane của kernel trên database điều khiển `database` (job chạy trên database của nó).
+fn plane(database: &Database) -> ControlPlane {
+    ControlPlane::new(database.clone(), "kernel")
+}
+
+// Handle của khách giữ dòng `row` trên database điều khiển: lệnh ghi theo dòng đã đọc lọc đúng khách đó.
+fn owner<'p>(plane: &'p ControlPlane, row: &DomainRow) -> TenantDb<'p> {
+    plane.tenant(TenantId::from_uuid(row.tenant_id.as_uuid()))
+}
 
 // Lý do ghi ở `check_error` khi khách khác xác minh tên miền trước (P-4).
 const TAKEN_BY_ANOTHER: &str = "Another tenant verified this domain first.";
-
-// Lỗi vi phạm unique index (cả SQLite và Postgres, qua `sql_err` của SeaORM).
-fn is_unique_violation(error: &sea_orm::DbErr) -> bool {
-    matches!(error.sql_err(), Some(sea_orm::SqlErr::UniqueConstraintViolation(_)))
-}
 
 const PENDING: &str = "pending";
 const VERIFIED: &str = "verified";
@@ -350,7 +344,7 @@ fn now() -> Timestamp {
     Timestamp::now()
 }
 
-fn describe(row: Model) -> TenantDomain {
+fn describe(row: DomainRow) -> TenantDomain {
     TenantDomain {
         record: DomainRecord {
             record_type: "TXT".to_owned(),
@@ -396,388 +390,7 @@ impl std::fmt::Debug for TenantDomains {
     }
 }
 
-impl TenantDomains {
-    pub(crate) fn new(
-        registry: DatabaseRegistry,
-        outbox: Outbox,
-        dns: DnsSlot,
-        orgs: OrgSlot,
-        platform_host: Option<String>,
-    ) -> Self {
-        TenantDomains { registry, outbox, dns, orgs, platform_host }
-    }
-
-    /// The installation runs in multi-tenant mode (the only case where own domains take effect).
-    pub(crate) fn multi_tenant(&self) -> bool {
-        self.registry.mode() == TenancyMode::Multi
-    }
-
-    fn control(&self) -> &Database {
-        self.registry.control()
-    }
-
-    /// The domain the tenant submitted, normalized; if not usable: `tenant_domain_invalid`.
-    fn checked(&self, raw: &str) -> Result<String, Error> {
-        let domain = normalize_domain(raw).ok_or_else(|| tenant_domain_invalid(raw))?;
-        if self.platform_host.as_deref() == Some(domain.as_str()) {
-            return Err(tenant_domain_invalid(raw));
-        }
-        Ok(domain)
-    }
-
-    /// One page of the domains of tenant `tenant` (excluding revoked domains), newest first unless
-    /// `order=asc`.
-    pub async fn list(
-        &self,
-        tenant: &TenantContext,
-        page: &PageRequest,
-    ) -> Result<Page<TenantDomain>, Error> {
-        let select = Entity::find()
-            .filter(Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(Column::Status.ne(REVOKED));
-        let rows =
-            fetch_page(select, Column::Id, |row| row.id, page, self.control().read()).await?;
-        Ok(rows.map(describe))
-    }
-
-    /// Host names of tenant `tenant`'s verified domains (e.g. `shop.example`), at most 1,000 - for checking
-    /// addresses a buyer's browser is sent back to (`return_url` of a payment). Always empty in
-    /// single-tenant mode, where a tenant cannot add domains.
-    pub async fn verified_hosts(&self, tenant: &TenantContext) -> Result<Vec<String>, Error> {
-        let rows = Entity::find()
-            .filter(Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(Column::Status.eq(VERIFIED))
-            .order_by_asc(Column::Id)
-            .limit(1000)
-            .all(self.control().read())
-            .await?;
-        Ok(rows.into_iter().map(|row| row.domain).collect())
-    }
-
-    /// Adds domain `raw` for tenant `tenant` (status `pending`, new verification token). Resubmitting
-    /// a domain the tenant already has (`pending` / `verified`) returns it unchanged. A domain another tenant
-    /// has verified: `tenant_domain_taken`; another tenant merely waiting on it does not block - whoever
-    /// verifies first gets it.
-    pub async fn add(
-        &self,
-        actor: Actor,
-        tenant: &TenantContext,
-        raw: &str,
-    ) -> Result<TenantDomain, Error> {
-        if self.registry.mode() == TenancyMode::Single {
-            return Err(errors::tenant_single_mode());
-        }
-        let domain = self.checked(raw)?;
-        let token = crate::secret::random_token(24)?;
-        // Mọi dòng của tên miền này (mỗi khách tối đa một dòng): đã có khách xác minh thì từ chối; khách khác
-        // chỉ đang chờ thì không chặn (P-4).
-        let claims = self.claims(&domain).await?;
-        let me = tenant.id().as_uuid();
-        if let Some(own) = claims
-            .iter()
-            .find(|row| row.tenant_id == me && (row.status == PENDING || row.status == VERIFIED))
-        {
-            return Ok(describe(own.clone()));
-        }
-        if claims.iter().any(|row| row.status == VERIFIED) {
-            return Err(tenant_domain_taken(&domain));
-        }
-        let row = match claims.into_iter().find(|row| row.tenant_id == me) {
-            None => {
-                let now = now();
-                let row = entity::ActiveModel {
-                    id: Set(Uuid::now_v7()),
-                    tenant_id: Set(me),
-                    org_id: Set(None),
-                    domain: Set(domain.clone()),
-                    status: Set(PENDING.to_owned()),
-                    verification_token: Set(token),
-                    verified_at: Set(None),
-                    last_checked_at: Set(None),
-                    check_error: Set(None),
-                    check_failures: Set(0),
-                    created_at: Set(now),
-                    updated_at: Set(now),
-                };
-                // Cùng khách gửi hai lần cùng lúc: unique index `(domain, tenant_id)` chặn bên sau.
-                match row.insert(self.control().write()).await {
-                    Ok(row) => row,
-                    Err(error) if is_unique_violation(&error) => {
-                        return self.add_again(tenant, &domain).await;
-                    }
-                    Err(error) => return Err(Error::from(error)),
-                }
-            }
-            Some(row) => {
-                // Dòng `failed` / `revoked` của chính khách này: nhận lại từ đầu, mã xác minh mới.
-                let now = now();
-                let updated = Entity::update_many()
-                    .col_expr(Column::OrgId, Expr::value(Option::<Uuid>::None))
-                    .col_expr(Column::Status, Expr::value(PENDING))
-                    .col_expr(Column::VerificationToken, Expr::value(token))
-                    .col_expr(Column::VerifiedAt, Expr::value(Option::<Timestamp>::None))
-                    .col_expr(Column::LastCheckedAt, Expr::value(Option::<Timestamp>::None))
-                    .col_expr(Column::CheckError, Expr::value(Option::<String>::None))
-                    .col_expr(Column::CheckFailures, Expr::value(0))
-                    .col_expr(Column::CreatedAt, Expr::value(now))
-                    .col_expr(Column::UpdatedAt, Expr::value(now))
-                    .filter(Column::Id.eq(row.id))
-                    .filter(Column::TenantId.eq(me))
-                    .filter(Column::Status.eq(row.status.as_str()))
-                    .filter(Column::UpdatedAt.eq(row.updated_at))
-                    .exec(self.control().write())
-                    .await?;
-                if updated.rows_affected == 0 {
-                    // Lệnh khác của chính khách này vừa đổi dòng (vừa nhận lại cùng lúc).
-                    return self.add_again(tenant, &domain).await;
-                }
-                self.find(row.id).await?
-            }
-        };
-        self.registry.invalidate_domain(&domain);
-        let event = DomainAdded(changed(&row));
-        self.record(tenant, actor, &row, &event).await?;
-        tracing::info!(tenant_id = %tenant.id(), domain = %row.domain, "tenant domain added");
-        Ok(describe(row))
-    }
-
-    /// Looks up the TXT record of domain `id` of tenant `tenant` right now and returns the new status. A
-    /// `failed` domain can be verified again; an already verified domain is returned as it was, unless the
-    /// most recent daily recheck did not find the record: then it is rechecked at once (after fixing the
-    /// record, the count restarts from 0).
-    pub async fn verify(
-        &self,
-        actor: Actor,
-        tenant: &TenantContext,
-        id: Uuid,
-    ) -> Result<TenantDomain, Error> {
-        let row = self.owned(tenant, id).await?;
-        if row.status == VERIFIED {
-            if row.check_failures == 0 {
-                return Ok(describe(row));
-            }
-            let database = self.control().clone();
-            return self.recheck(&database, row).await.map(describe);
-        }
-        let row = self.check(actor, row).await?;
-        Ok(describe(row))
-    }
-
-    /// Revokes domain `id` of tenant `tenant` (`revoked`): requests to that domain no longer reach
-    /// the tenant. Revoking an already revoked domain changes nothing.
-    pub async fn revoke(
-        &self,
-        actor: Actor,
-        tenant: &TenantContext,
-        id: Uuid,
-    ) -> Result<(), Error> {
-        let row = self.find_owned(tenant, id).await?;
-        if row.status == REVOKED {
-            return Ok(());
-        }
-        let now = now();
-        let updated = Entity::update_many()
-            .col_expr(Column::Status, Expr::value(REVOKED))
-            .col_expr(Column::UpdatedAt, Expr::value(now))
-            .filter(Column::Id.eq(row.id))
-            .filter(Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(Column::Status.ne(REVOKED))
-            .exec(self.control().write())
-            .await?;
-        self.registry.invalidate_domain(&row.domain);
-        if updated.rows_affected > 0 {
-            let row = Model { status: REVOKED.to_owned(), updated_at: now, ..row };
-            let event = DomainRevoked(changed(&row));
-            self.record(tenant, actor, &row, &event).await?;
-            tracing::info!(tenant_id = %tenant.id(), domain = %row.domain, "tenant domain revoked");
-        }
-        Ok(())
-    }
-
-    /// Attaches domain `id` of tenant `tenant` to node `org` of the tenant's organization tree (`None`:
-    /// detach, the domain belongs to the whole tenant). The node must belong to the tenant, asked of
-    /// [`OrgNodes`]; if no module publishes an organization tree, only `None` is accepted. A revoked
-    /// domain: `tenant_domain_revoked`. Attaching again to the node it is already attached to changes
-    /// nothing and writes no event. Does not change the status or `updated_at` (the 7-day deadline of a
-    /// `pending` domain counts from it). Two concurrent attach commands: the later write wins.
-    pub async fn assign_org(
-        &self,
-        actor: Actor,
-        tenant: &TenantContext,
-        id: Uuid,
-        org: Option<OrgId>,
-    ) -> Result<TenantDomain, Error> {
-        let row = self.find_owned(tenant, id).await?;
-        if row.status == REVOKED {
-            return Err(tenant_domain_revoked());
-        }
-        let org_id = org.map(|org| org.as_uuid());
-        if row.org_id == org_id {
-            return Ok(describe(row));
-        }
-        if let Some(org) = org {
-            // Hỏi cây tổ chức NGOÀI mọi lệnh ghi: module khác có thể đọc database của nó.
-            let problem = match self.orgs.get() {
-                Some(nodes) if nodes.has_node(tenant, org).await? => None,
-                Some(_) => Some(FieldError::new(
-                    "org_id",
-                    "not_found",
-                    "is not a node of this tenant's organization tree; send `null` to attach the \
-                     domain to the tenant as a whole",
-                )),
-                None => Some(FieldError::new(
-                    "org_id",
-                    "unsupported",
-                    "cannot name a node: no installed module keeps an organization tree; send \
-                     `null`",
-                )),
-            };
-            if let Some(problem) = problem {
-                return Err(Error::validation(vec![problem]));
-            }
-        }
-        let updated = Entity::update_many()
-            .col_expr(Column::OrgId, Expr::value(org_id))
-            .filter(Column::Id.eq(row.id))
-            .filter(Column::TenantId.eq(tenant.id().as_uuid()))
-            .filter(Column::Status.ne(REVOKED))
-            .exec(self.control().write())
-            .await?;
-        if updated.rows_affected == 0 {
-            // Vừa bị thu hồi (hay nhận lại bởi khách khác) giữa lúc đọc và lúc ghi.
-            return Err(tenant_domain_revoked());
-        }
-        // Cache của sổ database giữ tên miền → (khách, nút) (`domain_site`): quên dòng này để website
-        // thấy nút mới ngay ở máy này (máy khác thấy khi cache hết hạn).
-        self.registry.invalidate_domain(&row.domain);
-        let after = self.find(row.id).await?;
-        let event = DomainUpdated {
-            id: after.id,
-            domain: after.domain.clone(),
-            status: after.status.clone(),
-            org_id: after.org_id,
-            previous_org_id: row.org_id,
-        };
-        self.record(tenant, actor, &after, &event).await?;
-        tracing::info!(
-            tenant_id = %tenant.id(),
-            domain = %after.domain,
-            org_id = ?after.org_id,
-            "tenant domain attached to an organization node"
-        );
-        Ok(describe(after))
-    }
-
-    /// Whether domain `raw` is verified and its tenant is active: for Caddy's `ask` query
-    /// (on-demand TLS certificate issuance). Goes through the database registry's cache.
-    pub async fn allowed(&self, raw: &str) -> Result<bool, Error> {
-        let Some(domain) = normalize_domain(raw) else {
-            return Ok(false);
-        };
-        match self.registry.tenant_by_domain(&domain).await {
-            Ok(Some(tenant)) => Ok(tenant.status() == TenantStatus::Active),
-            Ok(None) => Ok(false),
-            // Dòng tên miền trỏ khách đã mất: coi như không có.
-            Err(error) if error.kind() == ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error),
-        }
-    }
-
-    /// Every row of `domain` (one per tenant at most), read on the write connection: `add` decides from it.
-    // tenant-scope: một tên miền thuộc cả nền tảng; phải thấy dòng của mọi khách để biết đã có ai xác minh chưa.
-    async fn claims(&self, domain: &str) -> Result<Vec<Model>, Error> {
-        Ok(Entity::find().filter(Column::Domain.eq(domain)).all(self.control().write()).await?)
-    }
-
-    /// Whether another tenant holds `row`'s domain as `verified`.
-    // tenant-scope: tên miền thuộc cả nền tảng; hỏi dòng `verified` của khách KHÁC.
-    async fn verified_elsewhere(&self, database: &Database, row: &Model) -> Result<bool, Error> {
-        let other = Entity::find()
-            .filter(Column::Domain.eq(row.domain.as_str()))
-            .filter(Column::Status.eq(VERIFIED))
-            .filter(Column::TenantId.ne(row.tenant_id))
-            .one(database.write())
-            .await?;
-        Ok(other.is_some())
-    }
-
-    /// The tenant's own row for `domain` after a concurrent `add` of the same tenant won the race.
-    async fn add_again(&self, tenant: &TenantContext, domain: &str) -> Result<TenantDomain, Error> {
-        let claims = self.claims(domain).await?;
-        claims
-            .into_iter()
-            .find(|row| row.tenant_id == tenant.id().as_uuid() && row.status == PENDING)
-            .map(describe)
-            .ok_or_else(|| tenant_domain_taken(domain))
-    }
-
-    /// `row` proved ownership but another tenant verified the domain first: the claim becomes `failed` with
-    /// the reason (no event: nothing the tenant could use changed).
-    async fn lost_race(
-        &self,
-        database: &Database,
-        row: Model,
-        now: Timestamp,
-    ) -> Result<Model, Error> {
-        Entity::update_many()
-            .col_expr(Column::Status, Expr::value(FAILED))
-            .col_expr(Column::LastCheckedAt, Expr::value(now))
-            .col_expr(Column::CheckError, Expr::value(TAKEN_BY_ANOTHER))
-            .col_expr(Column::UpdatedAt, Expr::value(now))
-            .filter(Column::Id.eq(row.id))
-            .filter(Column::Status.eq(row.status.as_str()))
-            .exec(database.write())
-            .await?;
-        tracing::info!(domain = %row.domain, "tenant domain claim lost: verified by another tenant first");
-        self.find_in(database, row.id).await
-    }
-
-    async fn find(&self, id: Uuid) -> Result<Model, Error> {
-        self.find_in(self.control(), id).await
-    }
-
-    async fn find_in(&self, database: &Database, id: Uuid) -> Result<Model, Error> {
-        // Đọc qua kết nối ghi: dòng vừa ghi (read replica có thể chưa kịp có).
-        Entity::find_by_id(id).one(database.write()).await?.ok_or_else(tenant_domain_not_found)
-    }
-
-    /// Row `id` of tenant `tenant` (including revoked ones); a row of another tenant counts as "not found".
-    async fn find_owned(&self, tenant: &TenantContext, id: Uuid) -> Result<Model, Error> {
-        Entity::find_by_id(id)
-            .filter(Column::TenantId.eq(tenant.id().as_uuid()))
-            .one(self.control().read())
-            .await?
-            .ok_or_else(tenant_domain_not_found)
-    }
-
-    /// Like [`find_owned`](Self::find_owned), not counting revoked domains.
-    async fn owned(&self, tenant: &TenantContext, id: Uuid) -> Result<Model, Error> {
-        let row = self.find_owned(tenant, id).await?;
-        if row.status == REVOKED { Err(tenant_domain_not_found()) } else { Ok(row) }
-    }
-
-    /// Writes `event` of domain `row` to the `kernel` outbox in the tenant's database.
-    async fn record<E: Event>(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        row: &Model,
-        event: &E,
-    ) -> Result<(), Error> {
-        let subject = format!("kernel.domain:{}", row.id);
-        self.outbox
-            .record(
-                &crate::db::Raw::of(tenant.database().write()),
-                tenant,
-                actor,
-                Some(subject),
-                event,
-            )
-            .await
-    }
-}
-
-fn changed(row: &Model) -> DomainChanged {
+fn changed(row: &DomainRow) -> DomainChanged {
     DomainChanged { id: row.id, domain: row.domain.clone(), status: row.status.clone() }
 }
 
