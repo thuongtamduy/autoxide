@@ -95,10 +95,16 @@ nguồn sự thật; điều kiện SQL được sinh từ cùng mô tả luật
 
 ### P5 — Xác thực lại cho việc nhạy cảm (step-up)
 
-- Permission có `risk` `destructive` / `money` / `sensitive_data`, hay do khách đánh dấu, đòi phiên đã xác
-  thực mạnh (passkey hay MFA) trong `AUTOXIDE_ACCESS_STEP_UP_MINUTES` (mặc định 15). Thiếu → 401
-  `step_up_required` kèm header `WWW-Authenticate` theo RFC 9470 (`acr_values`, `max_age`); giao diện hỏi
-  passkey / mã MFA rồi gọi lại.
+- Permission có `risk` `destructive` / `money`, hay do khách đánh dấu (`auth.step_up_permissions`), đòi phiên đã
+  xác thực trong `AUTOXIDE_AUTH_STEP_UP_MINUTES` (mặc định 15, 1–120); khách đặt `auth.step_up = multi_factor`
+  thì lần đó phải có passkey hay TOTP. Thiếu → 401 `step_up_required` kèm header `WWW-Authenticate` theo RFC 9470
+  (`max_age`, thêm `acr_values` khi đòi yếu tố hai); giao diện gọi `POST /auth/me/reauth` rồi gọi lại.
+- `risk = sensitive_data` không tự đòi: phần lớn là quyền XEM dữ liệu cá nhân (người làm cả ngày; client OAuth
+  không bao giờ có lần xác thực gần nên sẽ mất hẳn quyền đọc). Việc dưới permission `sensitive_data` mà trao quyền
+  vào cho người hay máy khác thì service đòi rõ (`Principal::require_fresh`): duyệt API key
+  (`auth.api_keys.approve`), duyệt yêu cầu vào hỗ trợ, đổi chế độ hỗ trợ, mở phiên "xem như".
+- Việc đòi rõ không làm được qua luật tự động (403 `step_up_not_automatable`). Duyệt lệnh của agent có permission
+  `destructive` / `money` / khách đánh dấu đòi người duyệt step-up; luật tự động không quyết yêu cầu duyệt.
 - API key không có step-up: việc nhạy cảm qua key của agent đi đường duyệt của P12 bước 51.
 - Điều kiện theo ngữ cảnh trên gán role (tuỳ chọn): dải IP, khung giờ làm việc theo múi giờ của nút.
 
@@ -181,8 +187,7 @@ Nền là quyền vào hỗ trợ của bước 34 (`auth_support_grant`, `POST 
   `auth.support_access` ở nút gốc qua API cài đặt theo cây của bước 34 — `true` → `standing`, `false` →
   `disabled` — để nâng cấp không đổi ngầm hành vi; khoá cũ thôi khai, CHANGELOG ghi.
 - **Đổi chế độ:** chỉ chủ khách — người có `auth.support_access.manage` ở độ sâu `tenant` (mặc định chỉ role `admin`
-  dựng sẵn); permission có `risk = sensitive_data` nên đòi xác nhận lại danh tính (P5, token `/me/reauth` của bước
-  34); event `auth.support_access_mode_changed {from, to}` (audit). Không đổi qua `PUT /units/{id}/settings` của
+  dựng sẵn); đòi xác nhận lại danh tính (P5, service gọi `require_fresh` — `risk = sensitive_data` không tự đòi); event `auth.support_access_mode_changed {from, to}` (audit). Không đổi qua `PUT /units/{id}/settings` của
   `organizations` (đường đó không đòi chủ khách, không step-up). Chuyển sang `disabled`: thu hồi mọi lần cấp
   `support` còn hạn và huỷ yêu cầu đang chờ của khách đó (job `auth.revoke_support_access`, vì lần cấp nằm ở
   database mặt điều khiển).
@@ -202,8 +207,9 @@ Nền là quyền vào hỗ trợ của bước 34 (`auth_support_grant`, `POST 
      mục trong hộp việc (yêu cầu duyệt đang chờ của P12 bước 51).
   4. Duyệt / từ chối bằng `POST /api/v1/kernel/approvals/{id}/approve|reject` của bước 51. Người duyệt cần
      `auth.support_access.approve` ở độ sâu `tenant` (loại `support_access` khai permission duyệt riêng, vì người
-     xin là nhân sự ở khách vận hành, không có permission ở khách này); permission này `risk = sensitive_data` nên
-     đòi step-up — vì thế không duyệt được bằng API key hay tool MCP `decide_approval` (P5).
+     xin là nhân sự ở khách vận hành, không có permission ở khách này); bước duyệt kernel đòi step-up cho mọi yêu
+     cầu do module tạo (P5). API key và client OAuth không quyết được yêu cầu duyệt; tool MCP `decide_approval`
+     gọi bằng token phiên vừa xác nhận lại thì duyệt được như REST (cùng service).
   5. `auth` nghe `kernel.approval_decided`: duyệt → trong một transaction ở mặt điều khiển tạo `auth_support_grant`
      (`basis = support`, `scope` và giờ đúng như đã duyệt, `starts_at` = lúc duyệt, `request_id` unique — nhận lại
      event không tạo lần cấp thứ hai) và đổi yêu cầu sang `approved`; event `auth.support_access_granted` ghi vào
@@ -257,7 +263,7 @@ quyền và hiển thị: người có `auth.view_as` thấy giao diện / dữ 
   | Người mua (`realm = customer`) | Chỉ khi người mua đã cấp phép từ tài khoản của họ ("Cho phép hỗ trợ xem tài khoản"): mã 6 chữ số, hiệu lực 30 phút, dùng một lần — dữ liệu cá nhân |
   | Bất kỳ ai, người xem là nhân sự nền tảng | Chỉ khi đang có lần cấp `basis = support` còn hạn ở khách đó (P12; ở `per_request` là lần đã được duyệt) và role của lần cấp có `auth.view_as`; rồi theo đúng hai dòng trên. Lần cấp `legal_request` không mở được phiên xem như |
 
-  Không xem như chính mình (`auth.view_as_self`). `auth.view_as` có `risk = sensitive_data` nên mở phiên đòi step-up
+  Không xem như chính mình (`auth.view_as_self`). `auth.view_as` có `risk = sensitive_data`; service đòi rõ step-up khi mở phiên
   (P5); khi lọc lần cấp hỗ trợ phạm vi `read` (P12), `auth.view_as` vẫn giữ vì phiên luôn chỉ đọc.
 - **Cấp phép của người mua:** `POST /api/v1/auth/me/view-as-consent` (đăng nhập, `realm = customer`) trả `{code,
   expires_at}`; mã lưu băm trong kho token dùng một lần `OneTimeTokens` của `auth` (mục đích
@@ -321,7 +327,7 @@ P12, P13: `auth.support_access.manage` (đổi chế độ; `sensitive_data`, ch
 
 ## Mã lỗi (kèm bản dịch `vi`)
 
-`step_up_required` (401), `permission_denied` (403, đã có — thêm `reason`: `missing` / `denied_by_role` /
+`step_up_required` (401), `step_up_not_automatable` (403), `permission_denied` (403, đã có — thêm `reason`: `missing` / `denied_by_role` /
 `outside_guardrail` / `outside_key_scope` / `ip_not_allowed` / `outside_hours`), `auth.activation_required`
 (403, có role đủ điều kiện nhưng chưa kích hoạt), `auth.dual_control_self_approval` (409),
 `auth.api_key_expiry_required` (422), `auth.api_key_pending` (401), `kernel.share_escalation` (403 — chia

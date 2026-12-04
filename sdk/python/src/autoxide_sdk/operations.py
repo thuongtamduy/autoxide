@@ -517,7 +517,8 @@ class Operations:
     ) -> ApiKeyResponse:
         """`POST /api/v1/auth/all-api-keys/{id}/approve`: Approve an API key that waits for approval.
 
-        Requires `auth.api_keys.approve`, from a signed-in session (an API key cannot approve keys).
+        Requires `auth.api_keys.approve`, from a signed-in session (an API key cannot approve keys) that
+        confirmed it is you recently (step-up, `POST /api/v1/auth/me/reauth`).
         The key works from now on; the audit log records who approved it. To refuse a key, revoke it
         with `DELETE /api/v1/auth/all-api-keys/{id}`.
         """
@@ -14023,7 +14024,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/approve`: Approve an agent's command.
 
-        A person holding one of the command's permissions, at least as widely as the agent that asked.
+        A person holding one of the command's permissions, at least as widely as the agent that asked; a command
+        whose permission is `destructive`, `money` or marked by the tenant also needs a recent sign-in (step-up).
         The agent may then send the command again,
         once, before `expires_at`. Emits `kernel.approval_decided`.
         """
@@ -15672,7 +15674,8 @@ class Operations:
         """`PUT /api/v1/kernel/dual-control/thresholds`: Set the threshold of a dual-control command for a currency.
 
         Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect
-        at `effective_from`; earlier values stay for the past. Emits nothing else: the change is kept with its author.
+        at `effective_from` (a raise needs `effective_from` at least 24 hours ahead, otherwise 422); earlier values stay for the past. The
+        change is kept with its author and records the event `kernel.dual_control_threshold_set` (audit).
         """
         return cast(
             'DualControlView | dict[str, Any]',

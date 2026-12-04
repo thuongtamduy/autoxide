@@ -213,7 +213,8 @@ impl From<ApiKey> for ApiKeyResponse {
 
 /// Approve an API key that waits for approval.
 ///
-/// Requires `auth.api_keys.approve`, from a signed-in session (an API key cannot approve keys).
+/// Requires `auth.api_keys.approve`, from a signed-in session (an API key cannot approve keys) that
+/// confirmed it is you recently (step-up, `POST /api/v1/auth/me/reauth`).
 /// The key works from now on; the audit log records who approved it. To refuse a key, revoke it
 /// with `DELETE /api/v1/auth/all-api-keys/{id}`.
 #[endpoint(
@@ -224,7 +225,7 @@ impl From<ApiKey> for ApiKeyResponse {
     params(("id" = Uuid, Path, description = "Id of the key.")),
     responses(
         (status = 200, description = "The key, now `active`.", body = Data<ApiKeyResponse>),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent enough: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.api_keys.approve` (code `permission_denied`), or the request used an API key (code `auth.api_key_cannot_approve_keys`).", body = Problem),
         (status = 404, description = "No key has this id; code `auth.api_key_not_found`.", body = Problem),
         (status = 409, description = "The key does not wait for approval; code `auth.api_key_not_pending`.", body = Problem),
