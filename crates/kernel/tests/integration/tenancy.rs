@@ -297,8 +297,8 @@ mod request {
         let authenticator: Arc<dyn Authenticator> = Arc::new(Tokens(tokens));
         http::build(
             &config,
-            OpenApiRouter::new(),
-            vec![("probe", routes)],
+            autoxide_kernel::http::Routes::new(),
+            vec![("probe", routes.into())],
             http::Extras::default().authenticator(Some(authenticator)).tenancy(registry),
         )
         .router

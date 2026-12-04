@@ -69,11 +69,13 @@ pub(crate) struct ForwardedHost(pub(crate) String);
 const X_FORWARDED_HOST: HeaderName = HeaderName::from_static("x-forwarded-host");
 
 impl ClientAddress {
+    /// `header`: name already checked when the configuration was read (`HttpConfig::client_ip_header`).
     pub(super) fn new(
-        header: Option<HeaderName>,
+        header: Option<&str>,
         trusted_proxies: usize,
         trusted_ranges: Vec<IpRange>,
     ) -> Self {
+        let header = header.and_then(|name| HeaderName::try_from(name).ok());
         ClientAddress { header, trusted_proxies: trusted_proxies.max(1), trusted_ranges }
     }
 
@@ -261,7 +263,7 @@ mod tests {
     }
 
     fn proxies(count: usize) -> ClientAddress {
-        ClientAddress::new(Some(HeaderName::from_static("x-forwarded-for")), count, Vec::new())
+        ClientAddress::new(Some("x-forwarded-for"), count, Vec::new())
     }
 
     #[test]
@@ -334,7 +336,7 @@ mod tests {
         let config = crate::config::HttpConfig::read(&mut reader);
         let (config, _) = reader.finish(config).unwrap();
         ClientAddress::new(
-            config.client_ip_header,
+            config.client_ip_header.as_deref(),
             config.trusted_proxy_count,
             config.trusted_proxies,
         )

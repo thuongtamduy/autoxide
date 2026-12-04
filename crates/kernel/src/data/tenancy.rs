@@ -586,14 +586,13 @@ pub fn ensure_serving(tenant: &TenantContext) -> Result<(), Error> {
 }
 
 /// Marks a route that can still write when the tenant is read-only: login, refresh / end session, password
-/// reset, links in email (confirm, unsubscribe: withdrawing consent must always work), data export. Attach
-/// it with [`allowed_while_read_only`] on the sub-router that holds exactly those routes.
+/// reset, links in email (confirm, unsubscribe: withdrawing consent must always work), data export. A module
+/// attaches it with `Routes::allowed_while_read_only` on the routes that hold exactly those endpoints.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct AllowedWhileReadOnly;
+pub(crate) struct AllowedWhileReadOnly;
 
-/// Layer that attaches [`AllowedWhileReadOnly`] to the routes added to the router before it:
-/// `OpenApiRouter::new().routes(routes!(login)).layer(allowed_while_read_only())`.
-pub fn allowed_while_read_only() -> axum::Extension<AllowedWhileReadOnly> {
+/// Layer that attaches [`AllowedWhileReadOnly`] to the routes added to the router before it.
+pub(crate) fn allowed_while_read_only() -> axum::Extension<AllowedWhileReadOnly> {
     axum::Extension(AllowedWhileReadOnly)
 }
 
@@ -601,7 +600,7 @@ pub fn allowed_while_read_only() -> axum::Extension<AllowedWhileReadOnly> {
 /// only `GET`, `HEAD`, `OPTIONS`, and routes marked [`AllowedWhileReadOnly`]; anything else gets
 /// `tenant_read_only`. The kernel calls it where the request's tenant is resolved (extractors
 /// `TenantContext`, `OptionalTenant`); MCP tools check by the tool's `read_only` flag.
-pub fn ensure_writable(
+pub(crate) fn ensure_writable(
     tenant: &TenantContext,
     method: &axum::http::Method,
     extensions: &axum::http::Extensions,

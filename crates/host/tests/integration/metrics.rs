@@ -9,16 +9,13 @@
 use autoxide_host::metrics::{self as host_metrics, Metrics};
 use autoxide_kernel::config::{ConfigReader, ConfigSource, HttpConfig};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http;
+use autoxide_kernel::http::{self, Path, endpoint};
 use axum::body::Body;
-use axum::extract::Path;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 /// Get one note.
-#[utoipa::path(get, path = "/{id}", extensions(("x-public" = json!(true))), responses((status = 200, description = "The note.")))]
+#[endpoint(get, path = "/{id}", public, responses((status = 200, description = "The note.")))]
 async fn get_note(Path(id): Path<u32>) -> Result<String, Error> {
     if id == 404 {
         return Err(Error::not_found("notes.note_not_found", "No such note."));
@@ -40,7 +37,7 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
     let mut reader = ConfigReader::new(&source);
     let config = HttpConfig::read(&mut reader);
     let config = reader.finish(config).unwrap().0;
-    let notes = OpenApiRouter::new().routes(routes!(get_note));
+    let notes = autoxide_kernel::routes![get_note];
     let api = http::build(
         &config,
         host_metrics::routes(metrics),
@@ -98,6 +95,6 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
     assert!(text.contains(r#"http_request_duration_seconds_bucket{method="GET",route="/api/v1/notes/{id}",le="0.005"}"#));
 
     // `/metrics` có trong tài liệu OpenAPI và đủ mô tả.
-    assert!(api.openapi.paths.paths.contains_key("/metrics"));
+    assert!(api.openapi.has_path("/metrics"));
     assert_eq!(http::lint(&api.openapi), Vec::<String>::new());
 }

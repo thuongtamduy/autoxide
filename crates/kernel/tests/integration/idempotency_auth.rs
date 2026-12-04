@@ -97,8 +97,8 @@ fn app_with(
     let authenticator: Arc<dyn Authenticator> = authenticator;
     http::build(
         &config,
-        OpenApiRouter::new(),
-        vec![("notes", routes)],
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", routes.into())],
         http::Extras::default()
             .authenticator(Some(authenticator))
             .idempotency(Some(Arc::new(autoxide_testkit::MemoryIdempotencyStore::default())))

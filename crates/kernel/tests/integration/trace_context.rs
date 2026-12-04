@@ -5,6 +5,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
@@ -22,7 +23,6 @@ use autoxide_kernel::module::{Module, Modules, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_testkit::TestDatabase;
-use axum::http::{HeaderMap, HeaderValue};
 use opentelemetry::trace::TracerProvider as _;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use opentelemetry_sdk::trace::SdkTracerProvider;
@@ -47,19 +47,24 @@ fn traced() -> tracing::subscriber::DefaultGuard {
 
 /// Span của một request đến mang `traceparent` của bên gọi.
 fn request_span() -> tracing::Span {
-    let mut headers = HeaderMap::new();
-    let value = format!("00-{TRACE_ID}-00f067aa0ba902b7-01");
-    headers.insert("traceparent", HeaderValue::from_str(&value).unwrap());
+    // Đọc như lớp HTTP của kernel đọc request đến: bằng bộ đọc toàn tiến trình.
+    let carrier: HashMap<String, String> =
+        [("traceparent".to_owned(), format!("00-{TRACE_ID}-00f067aa0ba902b7-01"))].into();
+    let remote =
+        opentelemetry::global::get_text_map_propagator(|propagator| propagator.extract(&carrier));
     let span = tracing::info_span!("request");
-    span.set_parent(autoxide_kernel::telemetry::remote_context(&headers)).unwrap();
+    span.set_parent(remote).unwrap();
     span
 }
 
 /// `traceparent` của span đang chạy (cái một lời gọi ra ngoài sẽ mang).
 fn current_traceparent() -> String {
-    let mut headers = HeaderMap::new();
-    autoxide_kernel::telemetry::inject(&mut headers);
-    headers["traceparent"].to_str().unwrap().to_owned()
+    let mut carrier: HashMap<String, String> = HashMap::new();
+    let context = tracing::Span::current().context();
+    opentelemetry::global::get_text_map_propagator(|propagator| {
+        propagator.inject_context(&context, &mut carrier);
+    });
+    carrier.remove("traceparent").unwrap()
 }
 
 #[derive(Serialize)]

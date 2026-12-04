@@ -363,7 +363,7 @@ async fn endpoint_lay_token() {
         let http = reader.finish(config).unwrap().0;
         let api = autoxide_kernel::http::build(
             &http,
-            utoipa_axum::router::OpenApiRouter::new(),
+            autoxide_kernel::http::Routes::new(),
             modules.routes(),
             autoxide_kernel::http::Extras::default().tenancy(modules.tenancy().unwrap()),
         );
