@@ -248,7 +248,7 @@ enum Claim {
     Unchanged,
     /// Người mở link nhận tài khoản: email đã xác minh, mọi cửa vào cũ bị gỡ.
     Claimed,
-    /// Chưa xác minh, có passkey mà chưa bật TOTP: link không mở phiên.
+    /// Chưa xác minh, passkey là yếu tố thứ hai duy nhất của role đòi MFA: link không mở phiên.
     PasskeyOnly,
 }
 
@@ -259,12 +259,13 @@ impl LoginLinks {
     /// token đang chờ như đổi email) — vì có thể do người khác đăng ký trước bằng email này đặt.
     /// Tài khoản đã xác minh: không đổi gì.
     ///
-    /// Tài khoản đã có yếu tố thứ hai (TOTP đã bật, hay passkey): KHÔNG nhận, không đổi gì — giữ
-    /// hộp thư không đủ để gỡ yếu tố thứ hai, nếu không link đăng nhập thành đường vượt MFA (gỡ
-    /// TOTP rồi `login_verified` mở phiên không hỏi mã). Bật TOTP: link đăng nhập như tài khoản đã
-    /// xác minh (hỏi mã). Chỉ có passkey: [`Claim::PasskeyOnly`], bên gọi từ chối — link không phải
-    /// yếu tố thứ hai, mở phiên thì người mở dùng chung tài khoản với người đã đặt mật khẩu, passkey
-    /// trước đó. Tài khoản bị khoá: không đổi gì (`login_verified` từ chối).
+    /// Tài khoản đã có yếu tố thứ hai: KHÔNG nhận, không đổi gì — giữ hộp thư không đủ để gỡ yếu tố
+    /// thứ hai, nếu không link đăng nhập thành đường vượt MFA (gỡ TOTP rồi `login_verified` mở phiên
+    /// không hỏi mã). Bật TOTP: link đăng nhập như tài khoản đã xác minh (hỏi mã). Passkey là yếu tố
+    /// thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`, cùng điều kiện đặt lại mật
+    /// khẩu qua mail giữ passkey): [`Claim::PasskeyOnly`], bên gọi từ chối như `login_verified`.
+    /// Passkey của tài khoản không giữ role đó không phải yếu tố thứ hai (đặt lại mật khẩu cũng gỡ
+    /// nó): nhận như thường. Tài khoản bị khoá: không đổi gì (`login_verified` từ chối).
     async fn claim_unverified(
         &self,
         transaction: &TenantTx,
@@ -291,8 +292,8 @@ impl LoginLinks {
             tracing::info!(%user_id, "unverified account kept: it has TOTP");
             return Ok(Claim::Unchanged);
         }
-        if crate::passkey::any_in(transaction, user_id).await? {
-            tracing::info!(%user_id, "unverified account kept: it has a passkey");
+        if crate::role::passkey_required_on(transaction, user_id).await? {
+            tracing::info!(%user_id, "unverified account kept: its passkey is a required second factor");
             return Ok(Claim::PasskeyOnly);
         }
         let now = now();
@@ -579,30 +580,15 @@ mod tests {
         .unwrap();
     }
 
-    /// Tài khoản chưa xác minh email mà đã có passkey (chưa bật TOTP): link không gỡ passkey hay mật
-    /// khẩu, và không mở phiên (`auth.login_link_passkey_required`).
+    /// Tài khoản chưa xác minh email, giữ role đòi MFA và passkey là yếu tố thứ hai duy nhất: link không
+    /// gỡ passkey hay mật khẩu, và không mở phiên (`auth.login_link_passkey_required`).
     #[tokio::test]
     async fn link_tren_tai_khoan_chua_xac_minh_co_passkey_giu_nguyen() {
         TestDatabase::run(async |test| {
             let services = services(test).await;
             let tenant = &services.tenant;
             let id = ada(&services).await;
-            let transaction = tenant.db().begin_write().await.unwrap();
-            let row = crate::passkey::Passkey {
-                id: uuid::Uuid::now_v7(),
-                tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
-                user_id: id,
-                credential_id: vec![1, 2, 3],
-                user_handle: vec![4, 5, 6],
-                static_state: vec![7],
-                dynamic_state: vec![8],
-                name: "laptop".to_owned(),
-                created_at: Timestamp::now(),
-                last_used_at: None,
-                aaguid: None,
-            };
-            transaction.insert(row).exec().await.unwrap();
-            transaction.commit().await.unwrap();
+            crate::session::grant_mfa_role_and_passkey(&services, id).await;
             let links = links(&services, true);
             links
                 .request(tenant, "ada@example.com", Realm::Staff, false, Language::En)
@@ -611,13 +597,41 @@ mod tests {
             send(&services, &links).await;
             let refused = links.confirm(Some(tenant), &last_token(&services), None, None).await;
             assert_eq!(refused.unwrap_err().code(), "auth.login_link_passkey_required");
-            let transaction = tenant.db().begin_write().await.unwrap();
-            assert!(crate::passkey::any_in(&transaction, id).await.unwrap(), "passkey còn");
-            transaction.rollback().await.unwrap();
+            assert!(crate::role::passkey_required(tenant, id).await.unwrap(), "passkey còn");
             let user = services.users.get(tenant, id).await.unwrap().unwrap();
             assert!(user.email_verified_at.is_none(), "không nhận tài khoản");
             let again = services.sessions.login(tenant, "ada@example.com", PASSWORD, None).await;
-            assert!(again.is_ok(), "mật khẩu còn");
+            assert_eq!(again.unwrap_err().code(), "auth.passkey_required", "mật khẩu còn");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Passkey của tài khoản không giữ role đòi MFA không phải yếu tố thứ hai (đặt lại mật khẩu qua mail
+    /// cũng gỡ nó): link nhận tài khoản chưa xác minh như thường.
+    #[tokio::test]
+    async fn link_nhan_tai_khoan_chua_xac_minh_co_passkey_khong_role_mfa() {
+        TestDatabase::run(async |test| {
+            let services = services(test).await;
+            let tenant = &services.tenant;
+            let id = ada(&services).await;
+            let mut device = crate::passkey::testing::SoftAuthenticator::new(3);
+            let ceremony =
+                services.passkeys.start_registration(tenant, id, PASSWORD).await.unwrap();
+            let credential = device.register(&ceremony.options);
+            services
+                .passkeys
+                .finish_registration(tenant, id, ceremony.id, "Laptop", &credential)
+                .await
+                .unwrap();
+            let links = links(&services, true);
+            let outcome = open_link(&services, &links).await;
+            assert!(matches!(outcome, LoginOutcome::Tokens(_)));
+            let user = services.users.get(tenant, id).await.unwrap().unwrap();
+            assert!(user.email_verified_at.is_some(), "đã nhận tài khoản");
+            let transaction = tenant.db().begin_write().await.unwrap();
+            assert!(!crate::passkey::any_in(&transaction, id).await.unwrap(), "passkey bị gỡ");
+            transaction.rollback().await.unwrap();
         })
         .await
         .unwrap();
@@ -644,38 +658,127 @@ mod tests {
         .unwrap();
     }
 
-    /// Bật TOTP đồng thời với link nhận tài khoản chưa xác minh: hoặc TOTP bật trước và link hỏi mã, hoặc link
-    /// nhận trước và việc bật TOTP thất bại — không bao giờ mở phiên không hỏi mã trong khi TOTP vẫn bật, hay gỡ
-    /// TOTP vừa bật.
-    #[tokio::test]
+    /// Tài khoản mới chưa xác minh `email`, mật khẩu [`PASSWORD`], và token link đăng nhập của nó.
+    async fn fresh_with_link(
+        services: &Services,
+        links: &LoginLinks,
+        email: &str,
+    ) -> (uuid::Uuid, String) {
+        let tenant = &services.tenant;
+        let input = NewUser {
+            email: email.to_owned(),
+            name: "User".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let id = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
+        links.request(tenant, email, Realm::Staff, false, Language::En).await.unwrap();
+        send(services, links).await;
+        (id, last_token(services))
+    }
+
+    /// Bật TOTP đồng thời với link nhận tài khoản chưa xác minh (hai task riêng, xuất phát cùng lúc qua
+    /// barrier): hoặc TOTP bật trước và link hỏi mã, hoặc link nhận trước và việc bật TOTP thất bại —
+    /// không bao giờ mở phiên không hỏi mã trong khi TOTP vẫn bật, hay gỡ TOTP vừa bật.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn bat_totp_dong_thoi_voi_link_nhan_tai_khoan() {
         TestDatabase::run(async |test| {
             let services = services(test).await;
-            let tenant = &services.tenant;
-            let links = links(&services, true);
-            for round in 0..5 {
+            let links = Arc::new(links(&services, true));
+            for round in 0..8 {
                 let email = format!("user{round}@example.com");
-                let input = NewUser {
-                    email: email.clone(),
-                    name: "User".to_owned(),
-                    password: Some(PASSWORD.to_owned()),
-                };
-                let id = services.users.create(tenant, Actor::system(), input).await.unwrap().id;
-                let setup = services.mfa.start_totp(tenant, id, &email).await.unwrap();
-                links.request(tenant, &email, Realm::Staff, false, Language::En).await.unwrap();
-                send(&services, &links).await;
-                let token = last_token(&services);
+                let (id, token) = fresh_with_link(&services, &links, &email).await;
+                let tenant = services.tenant.clone();
+                let setup = services.mfa.start_totp(&tenant, id, &email).await.unwrap();
                 let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
                 let code = crate::mfa::service::tests::code_at(&setup.secret, now);
-                let (enabled, opened) = tokio::join!(
-                    services.mfa.confirm_totp(tenant, id, &code),
-                    links.confirm(Some(tenant), &token, None, None),
-                );
-                let (_, outcome) = opened.unwrap();
-                let on = services.mfa.status(tenant, id).await.unwrap().totp_enabled;
-                assert_eq!(on, enabled.is_ok(), "{enabled:?}");
+                let barrier = Arc::new(tokio::sync::Barrier::new(2));
+                let enable = tokio::spawn({
+                    let (mfa, tenant, barrier) =
+                        (services.mfa.clone(), tenant.clone(), barrier.clone());
+                    async move {
+                        barrier.wait().await;
+                        mfa.confirm_totp(&tenant, id, &code).await.is_ok()
+                    }
+                });
+                let open = tokio::spawn({
+                    let (links, tenant, barrier) = (links.clone(), tenant.clone(), barrier);
+                    async move {
+                        barrier.wait().await;
+                        links.confirm(Some(&tenant), &token, None, None).await.map(|(_, o)| o)
+                    }
+                });
+                let (enabled, outcome) = (enable.await.unwrap(), open.await.unwrap().unwrap());
+                let on = services.mfa.status(&tenant, id).await.unwrap().totp_enabled;
+                assert_eq!(on, enabled, "vòng {round}");
                 if on {
                     assert!(matches!(outcome, LoginOutcome::MfaRequired { .. }), "vòng {round}");
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Thêm passkey (yếu tố thứ hai của role đòi MFA) đồng thời với link nhận tài khoản chưa xác minh: hoặc
+    /// passkey vào trước và link bị từ chối, passkey còn; hoặc link nhận trước và việc thêm passkey thất bại.
+    /// Không bao giờ link mở phiên mà passkey vẫn còn, hay passkey vừa thêm bị gỡ âm thầm.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn them_passkey_dong_thoi_voi_link_nhan_tai_khoan() {
+        TestDatabase::run(async |test| {
+            let services = services(test).await;
+            let links = Arc::new(links(&services, true));
+            let role = crate::role::RoleInput {
+                denies: Vec::new(),
+                requires_mfa: true,
+                name: "treasurer".to_owned(),
+                description: String::new(),
+                permissions: vec!["auth.users.read".to_owned()],
+                grants: Vec::new(),
+            };
+            let role =
+                services.roles.create(&services.tenant, Actor::system(), role).await.unwrap();
+            for round in 0..8u8 {
+                let email = format!("user{round}@example.com");
+                let (id, token) = fresh_with_link(&services, &links, &email).await;
+                let tenant = services.tenant.clone();
+                services
+                    .roles
+                    .set_user_roles(&tenant, Actor::system(), id, vec![role.id])
+                    .await
+                    .unwrap();
+                let mut device = crate::passkey::testing::SoftAuthenticator::new(round + 1);
+                let ceremony =
+                    services.passkeys.start_registration(&tenant, id, PASSWORD).await.unwrap();
+                let credential = device.register(&ceremony.options);
+                let barrier = Arc::new(tokio::sync::Barrier::new(2));
+                let add = tokio::spawn({
+                    let (passkeys, tenant, barrier) =
+                        (services.passkeys.clone(), tenant.clone(), barrier.clone());
+                    async move {
+                        barrier.wait().await;
+                        passkeys
+                            .finish_registration(&tenant, id, ceremony.id, "Laptop", &credential)
+                            .await
+                            .is_ok()
+                    }
+                });
+                let open = tokio::spawn({
+                    let (links, tenant, barrier) = (links.clone(), tenant.clone(), barrier);
+                    async move {
+                        barrier.wait().await;
+                        links.confirm(Some(&tenant), &token, None, None).await.map(|(_, o)| o)
+                    }
+                });
+                let (added, opened) = (add.await.unwrap(), open.await.unwrap());
+                let transaction = tenant.db().begin_write().await.unwrap();
+                let present = crate::passkey::any_in(&transaction, id).await.unwrap();
+                transaction.rollback().await.unwrap();
+                assert_eq!(present, added, "vòng {round}");
+                if present {
+                    let code = opened.err().map(|error| error.code().to_owned());
+                    assert_eq!(code.as_deref(), Some("auth.login_link_passkey_required"));
+                } else {
+                    assert!(matches!(opened.unwrap(), LoginOutcome::Tokens(_)), "vòng {round}");
                 }
             }
         })

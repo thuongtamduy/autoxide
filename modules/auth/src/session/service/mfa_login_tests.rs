@@ -216,34 +216,39 @@ async fn role_doi_mfa_chi_co_passkey_thi_khong_dang_nhap_bang_mat_khau() {
     .unwrap();
 }
 
-/// Bob giữ role đòi MFA, yếu tố thứ hai duy nhất là passkey. Trả service và id của Bob.
+/// Bob giữ role đòi MFA, yếu tố thứ hai duy nhất là passkey. Trả id của Bob.
 pub(crate) async fn passkey_only_treasurer(services: &crate::testing::Services) -> Uuid {
-    let tenant = &services.tenant;
     let input = NewUser {
         email: "bob@example.com".to_owned(),
         name: "Bob".to_owned(),
         password: Some(PASSWORD.to_owned()),
     };
-    let bob = services.users.create(tenant, Actor::system(), input).await.unwrap();
+    let bob = services.users.create(&services.tenant, Actor::system(), input).await.unwrap();
+    grant_mfa_role_and_passkey(services, bob.id).await;
+    bob.id
+}
+
+/// Cấp cho `user` một role đòi MFA rồi thêm passkey (qua `finish_registration`; mật khẩu [`PASSWORD`]).
+pub(crate) async fn grant_mfa_role_and_passkey(services: &crate::testing::Services, user: Uuid) {
+    let tenant = &services.tenant;
     let role = crate::role::RoleInput {
         denies: Vec::new(),
         requires_mfa: true,
-        name: "treasurer".to_owned(),
+        name: format!("treasurer-{}", user.simple()),
         description: String::new(),
         permissions: vec!["auth.users.read".to_owned()],
         grants: Vec::new(),
     };
     let role = services.roles.create(tenant, Actor::system(), role).await.unwrap();
-    services.roles.set_user_roles(tenant, Actor::system(), bob.id, vec![role.id]).await.unwrap();
-    let mut device = crate::passkey::testing::SoftAuthenticator::new(9);
-    let ceremony = services.passkeys.start_registration(tenant, bob.id, PASSWORD).await.unwrap();
+    services.roles.set_user_roles(tenant, Actor::system(), user, vec![role.id]).await.unwrap();
+    let mut device = crate::passkey::testing::SoftAuthenticator::new(user.as_bytes()[15]);
+    let ceremony = services.passkeys.start_registration(tenant, user, PASSWORD).await.unwrap();
     let credential = device.register(&ceremony.options);
     services
         .passkeys
-        .finish_registration(tenant, bob.id, ceremony.id, "Laptop", &credential)
+        .finish_registration(tenant, user, ceremony.id, "Laptop", &credential)
         .await
         .unwrap();
-    bob.id
 }
 
 /// Đặt lại mật khẩu qua mail trên tài khoản mà passkey là yếu tố thứ hai duy nhất của role đòi MFA:
