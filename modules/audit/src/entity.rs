@@ -36,7 +36,8 @@ pub(crate) struct AuditEntry {
 
 /// Các cột của `audit_entry` mà chuỗi băm dùng (mọi cột trừ `org_id`), cố định theo schema sau `m0008_keyed_chain`.
 /// Kiểm chuỗi và data upgrade `u0001_sign_chain_heads` đọc qua Record này: upgrade chạy (cả `down`) ở đúng schema đó,
-/// nên Record đầy đủ ([`AuditEntry`]) có cột thêm về sau sẽ hỏng. Không thêm cột vào đây.
+/// nên Record đầy đủ ([`AuditEntry`]) có cột thêm về sau sẽ hỏng. Không thêm cột vào đây; chỉ đọc và cập nhật cột
+/// chuỗi, không insert qua nó (dòng mới thiếu `org_id`).
 #[derive(Record, Clone, Debug, PartialEq, Eq)]
 #[record(table = "audit_entry", scope = tenant)]
 pub(crate) struct ChainedEntry {
