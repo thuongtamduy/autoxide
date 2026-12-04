@@ -441,9 +441,12 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
   - [x] `docs/events.json` sinh từ `EventCatalog` (`EventInfo::deprecated`), api-diff so event / webhook / phần mở rộng
         `x-*`, hợp đồng thử nghiệm phá vỡ chỉ cảnh báo; `COMPATIBILITY.md` EN + VI (d824a0a6)
-  - [ ] Còn: payload riêng của từng event (`data.payload`, đa số `{before, after}` kiểu `Value`) chưa có schema nên api-diff
-        chưa so — cần payload có kiểu cho từng event (mục lớn, hiện giữ bằng rà soát; phiên riêng đang làm); test HTTP cho trường
-        `deprecated` của `GET /webhooks/events` đã có (40d942f3)
+  - [x] Payload riêng của từng event có schema: `EventInfo::of::<P>`, `event::Change<T>`, `docs/events.json` có `payload`,
+        `GET /webhooks/events` trả `payload_schema`, api-diff so payload theo chiều người nhận; luật `event-payload` (core +
+        official) và `event-payload-experimental` (baseline chỉ giảm); 223 event chuyển sang kiểu; kiểm độc lập (a31ef9c5)
+    - [ ] Còn: 211 event của 16 module thử nghiệm chưa có kiểu (`xtask/event-payload-baseline.txt`); `GET /webhooks/events`
+          sinh schema mỗi request (chưa cache, đo khi cần); `content/src/publishing.rs` 811 dòng (>800); bổ sung mục events
+          của `docs/UPGRADING-1.0(.vi).md` theo `EventInfo::of` / `Change<T>`
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
       module, người nối AI agent qua MCP, người vận hành, chủ cửa hàng dùng API) dùng thử theo tài liệu công khai, vài vòng
       (dùng thử → sửa → vòng sau); vẫn mở kênh phản hồi cho người ngoài thật; tiêu chí chốt
@@ -509,8 +512,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `api-diff` so khác CLI; restore đọc mọi định dạng cũ, báo rõ bản mới hơn; fixture `backup-v1` và
       `tenant-export-v1` có test hai database; `docs/COMPATIBILITY.md` (28904c59)
   - [ ] `docs/cli.json` chưa ghi ArgGroup; so khác CLI chỉ có hiệu lực từ bản phát hành đầu có `docs/cli.json`
-- [ ] Đường chuyển từ 0.x lên 1.0 cho người viết module: hướng dẫn từng bước (EN + VI) và công cụ tự sửa code cũ sang hợp
-      đồng mới (dùng chính nó để chuyển module trong repo); chạy thử trên `examples/external-module`
+- [x] Đường chuyển từ 0.x lên 1.0 cho người viết module: hướng dẫn từng bước (EN + VI) và công cụ tự sửa code cũ sang hợp
+      đồng mới (dùng chính nó để chuyển module trong repo); chạy thử trên `examples/external-module` — xong:
+      `docs/UPGRADING-1.0.md` + `.vi.md`, `cargo autoxide upgrade [--dry-run]`; chạy thử từ v0.21.0 xanh hai database; dry-run
+      trên mọi module trong repo: 0 đề xuất (1839e463). Công cụ đọc văn bản, không đọc kiểu: Module trait / Record / thân
+      migration vẫn sửa tay theo tài liệu
 
 ### G15 — Việc theo sau v0.20.0 (đánh giá ngày 27/11/2026)
 
