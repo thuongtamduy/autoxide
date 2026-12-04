@@ -29,7 +29,8 @@ dưới đây cùng thứ tự, tên tiếng Anh ghi trong ngoặc.
    `file:dòng: [upgrade:<mục>] …`, kèm đường dẫn tới mục giải thích của hướng dẫn này.
 4. `cargo check --workspace --all-targets`, rồi sửa phần còn lại theo từng mục. Lỗi biên dịch bạn sẽ thấy được
    trích trong từng mục.
-5. Chạy lại `cargo autoxide upgrade` tới khi nó không liệt kê gì, rồi `cargo autoxide check` (luật mã nguồn của
+5. Chạy lại `cargo autoxide upgrade` tới khi nó không liệt kê gì (lần chạy sau khi đã viết lại entity cũng bỏ
+   `sea-orm` khỏi `Cargo.toml`), rồi `cargo autoxide check` (luật mã nguồn của
    core) và test trên **cả** SQLite lẫn PostgreSQL (`./check.sh` của repo sinh ra).
 
 Thứ tự các mục là thứ tự giữ cho lỗi biên dịch ngắn: phụ thuộc, rồi cách module khai báo mình, rồi HTTP, rồi
@@ -60,7 +61,7 @@ database.
 | `Cargo.toml` của crate module | thêm `[package.metadata.autoxide] module = "<tên>"` |
 | Không có `.cargo/config.toml` | tạo, với cờ build SQLite |
 
-Mọi thứ khác ở các mục dưới. Công cụ đọc văn bản, không đọc kiểu: chạy xong thì trình biên dịch là trọng tài. Nếu
+Mọi thứ khác ở các mục dưới. Công cụ đọc văn bản, không đọc kiểu: chạy xong thì trình biên dịch là trọng tài. Import nó thêm là mỗi đường dẫn một câu `use`; muốn gom thì gom tay (`cargo fmt` không gom). Nếu
 nó đổi sai, `git diff` cho thấy và `git checkout -- <file>` hoàn lại — và xin mở issue kèm đoạn code.
 
 ## Phụ thuộc (dependencies)

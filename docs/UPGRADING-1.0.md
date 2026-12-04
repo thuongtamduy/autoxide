@@ -29,7 +29,8 @@ Vietnamese: [`UPGRADING-1.0.vi.md`](UPGRADING-1.0.vi.md). For later releases the
    guide that explains it.
 4. `cargo check --workspace --all-targets`, and fix what is left section by section. The compiler messages you
    will see are quoted in each section.
-5. Run `cargo autoxide upgrade` again until it lists nothing, then `cargo autoxide check` (the source rules of
+5. Run `cargo autoxide upgrade` again until it lists nothing (a run after you rewrote the entities also removes
+   `sea-orm` from `Cargo.toml`), then `cargo autoxide check` (the source rules of
    the core) and your tests on **both** SQLite and PostgreSQL (`./check.sh` of a generated repository).
 
 The order of the sections is the order that keeps the compiler output short: dependencies, then how the module
@@ -61,7 +62,8 @@ declares itself, then HTTP, then the database.
 | No `.cargo/config.toml` | created with the SQLite build flag |
 
 Everything else is in the sections below. The tool reads text, not types: after it runs, the compiler is the
-judge. If it changed something wrongly, `git diff` shows it and `git checkout -- <file>` undoes it — and please
+judge. Imports it adds are one `use` per path; group them by hand if you like (`cargo fmt` does not). If it changed
+something wrongly, `git diff` shows it and `git checkout -- <file>` undoes it — and please
 open an issue with the snippet.
 
 ## Dependencies
