@@ -158,6 +158,16 @@ pub(crate) struct Authenticated(pub(crate) Principal);
 #[derive(Clone)]
 pub(crate) struct AuthenticationFailed(Arc<Error>);
 
+/// Authenticates the request of `parts` again, ignoring the result kept from before — an open event stream
+/// re-checking its caller (token revoked, account locked, roles or membership conditions changed).
+pub(crate) async fn authenticate_again(parts: &Parts) -> Result<Principal, Error> {
+    use axum::extract::FromRequestParts as _;
+    let mut parts = parts.clone();
+    parts.extensions.remove::<Authenticated>();
+    parts.extensions.remove::<AuthenticationFailed>();
+    Principal::from_request_parts(&mut parts, &()).await
+}
+
 /// Authenticates the request with `authenticator` then checks the tenant (`multi` mode). The result, success or
 /// failure, is kept in the request's extensions.
 pub(crate) async fn authenticate(

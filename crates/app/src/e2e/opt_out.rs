@@ -6,11 +6,12 @@
 use std::sync::Arc;
 
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentLedger, ConsentSubject};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::http::{Method, StatusCode};
-use autoxide_testkit::{FakeMailer, FakeSmsSender, TestApp, TestDatabase};
+use autoxide_testkit::{FakeMailer, FakeSmsSender, TestApp, TestDatabase, all_tenants};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -187,6 +188,47 @@ async fn huy_ban_tin_qua_so_dong_y_chi_mot_thu_xac_nhan() {
         let mails = fx.mails.to("reader@example.com");
         assert_eq!(mails.len(), 1, "{mails:?}");
         assert!(mails[0].text.contains("received your request"));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn rut_dong_y_chua_tung_cap_thi_khong_gui_xac_nhan() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        // Không có "yêu cầu của bạn" để xác nhận: chưa từng đồng ý (nhập sai, quản trị viên huỷ).
+        let subject = ConsentSubject::Email("stranger@example.com".to_owned());
+        let key = ConsentKey::new("marketing", "", "email");
+        fx.ledger.withdraw(DEFAULT_TENANT, subject, key, "web", "e2e:never-granted").await.unwrap();
+        settle(&fx.app).await;
+        assert!(fx.mails.sent().is_empty(), "{:?}", fx.mails.sent());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn event_giao_lai_van_chi_mot_thu_xac_nhan() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let subject = ConsentSubject::Email("reader@example.com".to_owned());
+        let key = ConsentKey::new("marketing", "", "email");
+        grant(&fx, &subject, &key, "e2e:grant").await;
+        fx.ledger.withdraw(DEFAULT_TENANT, subject, key, "web", "e2e:withdraw").await.unwrap();
+        settle(&fx.app).await;
+        assert_eq!(fx.mails.to("reader@example.com").len(), 1);
+
+        // Giả lập giao lại: đặt mọi lượt giao về chưa giao rồi chạy lại.
+        let transaction = all_tenants(fx.app.database()).begin_write().await.unwrap();
+        transaction
+            .sql("UPDATE kernel_event_deliveries SET delivered_at = NULL, next_attempt_at = created_at")
+            .execute()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        settle(&fx.app).await;
+        assert_eq!(fx.mails.to("reader@example.com").len(), 1, "giao lại không gửi trùng");
     })
     .await
     .unwrap();

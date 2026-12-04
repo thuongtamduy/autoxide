@@ -57,6 +57,7 @@ mod headers;
 mod health;
 mod home;
 mod idempotency;
+mod inner_call;
 mod input;
 mod json_schema;
 mod language;
@@ -151,6 +152,7 @@ pub use extras::Extras;
 pub use graphql::GRAPHQL_PATH;
 pub use headers::Headers;
 pub use health::{Draining, Health, health_routes};
+pub(crate) use inner_call::kept_extensions;
 pub use input::{Body, Path, Query, State, Validate};
 pub use json_schema::JsonSchema;
 pub use llms::LLMS_PATH;
@@ -510,13 +512,14 @@ pub fn build(
             resources: protected.clone(),
         })
     });
+    let limiter = rate_limit::RateLimiter::new(config.rate_limit).map(Arc::new);
     let _ = sync_state.router.set(sync::sync_router(
         sync_routes,
         body_limits.clone(),
         translations.clone(),
         idempotency.clone(),
+        limiter.clone(),
     ));
-    let limiter = rate_limit::RateLimiter::new(config.rate_limit).map(Arc::new);
     let _ = graphql_state.router.set(graphql::sub_router(
         graphql_routes,
         body_limits.clone(),

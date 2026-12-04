@@ -395,9 +395,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       sửa; sau 1.0 cân nhắc chương trình thưởng báo lỗi bảo mật
   - [x] Vòng 2 (04/12, `docs/security/pentest-2026-12/`, f6fa3490): Cao 1 (PT2-H1, báo kín), Trung bình 3, Thấp 6,
         Thông tin 6; chủ yếu chạy SQLite. Còn vòng cuối trên RC
-  - [ ] **(Chặn 1.0)** PT2-H1 (báo kín): đang sửa ở `claude/auth-login-link-mfa`; xong thì kiểm độc lập, chạy lại
+  - [x] (04/12: kiểm lại vùng A đạt hết trên SQLite sau 2821ad11; Postgres chỉ qua test tự động; còn chờ chủ dự án quyết công bố) **(Chặn 1.0)** PT2-H1 (báo kín): bản sửa vào develop 2821ad11 (kiểm độc lập 7 vòng); kiểm độc lập, chạy lại
         `scripts/area-a/*.py` trên cả SQLite và Postgres, công bố chi tiết vào README của vòng 2
-  - [ ] Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
+  - [ ] (04/12: L1, L2 xong ở eb548cc6; M1+L3, M3+I2+I5 đang làm) Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
         chỉ theo /64 — thêm ngân sách theo khách và khối rộng hơn), PT2-L1 (sandbox nhận `role_id` của khách khác), PT2-L2
         (GraphQL khuếch đại lỗi kiểm), PT2-L3 (`customers.phone_taken` nêu id hồ sơ nhánh khác); PT2-M2 nằm trong rủi ro
         Trung bình #1 (webhook theo nhánh); L4–L6 đã biết; xét I1–I6 (I5: bật TOTP không kết thúc phiên cũ; I6 chưa tái hiện)
@@ -405,7 +405,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r2/`, do AI rà 04/12, không phải ý kiến pháp lý;
 đã sửa: nhãn SMS `[QC]`, tối đa 3 SMS / 3 email mỗi 24 giờ, thứ tự chân thư newsletter, tài liệu EN+VI):
 
-- [x] (04/12, 08ab7ebd: hướng dẫn từ chối trong SMS quảng cáo, tin xác nhận khi rút đồng ý; còn theo sau: chỉ xác nhận khi trước đó đang đồng ý, chặn mẫu tự soạn cho kind xác nhận) **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
+- [x] (04/12, 08ab7ebd: hướng dẫn từ chối trong SMS quảng cáo, tin xác nhận khi rút đồng ý; theo sau xong ở d9111622: chỉ xác nhận khi trước đó đang đồng ý, chặn mẫu tự soạn; chưa đọc được bản gốc NĐ 91/2020 trên vbpl.vn vì mạng phiên chặn) **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
       nhận (không quảng cáo, nêu lúc nhận yêu cầu và lúc ngừng gửi) — NĐ 91/2020 Đ16, Đ20; `notifications` +
       `newsletter` nghe `compliance.consent_withdrawn`, test cả hai database
 - Nên sửa (trước 1.0 nếu kịp, còn lại sau 1.0):
@@ -496,7 +496,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         `GET /webhooks/events` trả `payload_schema`, api-diff so payload theo chiều người nhận; luật `event-payload` (core +
         official) và `event-payload-experimental` (baseline chỉ giảm); 223 event chuyển sang kiểu; kiểm độc lập (a31ef9c5)
     - [x] (04/12, d02455ef) 155 event của 12 module thử nghiệm có kiểu payload (`EventInfo::of`), JSON giữ nguyên
-    - [ ] Còn: 56 event của orders, automations, newsletter chưa có kiểu (`xtask/event-payload-baseline.txt`); chuẩn hoá
+    - [x] (04/12, cf64f81b: baseline đã xoá; theo sau: `orders.stock_shortage` chưa có chỗ phát, tách `modules/orders/src/events.rs` 1174 dòng) Còn: 56 event của orders, automations, newsletter chưa có kiểu (`xtask/event-payload-baseline.txt`); chuẩn hoá
           payload lệch hình dạng giữa các chỗ phát (ledger.payment_created `provider_ref`, ledger.exception_resolved
           `resolved_by`, promotions.promotion_updated/started, catalog.category/collection_changed, comments.comment_deleted); `GET /webhooks/events`
           sinh schema mỗi request (chưa cache, đo khi cần); `content/src/publishing.rs` 811 dòng (>800); bổ sung mục events
@@ -561,7 +561,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       — thiết kế: [`docs/research/g13-field-encryption-audit.md`](research/g13-field-encryption-audit.md) (code sau G1 PR 2–5)
   - [x] `docs/THREAT_MODEL.md` + `.vi.md` viết lại theo code 04/12: 9 ranh giới, STRIDE có rủi ro còn lại và mức, trách
         nhiệm người vận hành, trọng tâm kiểm thử bên ngoài; hai vòng kiểm độc lập (f66b9e4c). Không có rủi ro mức Cao
-  - [ ] **(Trước 1.0)** Rủi ro mức Trung bình chưa có biện pháp đủ (mô hình mối đe doạ 04/12):
+  - [x] (04/12, 3d528661: gate nhanh xanh, kiểm độc lập ba vòng + kiểm của điều phối không lỗi chặn) **(Trước 1.0)** Rủi ro mức Trung bình chưa có biện pháp đủ (mô hình mối đe doạ 04/12):
         1. Webhook ra (`modules/webhooks`): tạo chỉ cần permission ở bất kỳ nhánh nào, giao không lọc `org_id`, không kiểm
            lại quyền người tạo — nhân sự giới hạn theo nhánh nhận event của mọi nhánh (cách ly nhánh)
         2. `auth.api_key_revoked` / `auth.oauth_revoked` không trong `NEVER_GIVE_UP`; automations không kiểm lại key / grant
@@ -571,6 +571,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         5. Bảng `<module>_throttle` của orders, compliance, customers, notifications, inventory, promotions, support,
            bookings không được dọn (`Throttle::purge`); khoá hạn mức (IPv4, /64, số điện thoại) băm SHA-256 không khoá
         6. `AUTOXIDE_SECRET_KEY` không bắt buộc ở production (khoá gốc nằm trong database, đi theo bản sao lưu)
+  - [x] (04/12, eb548cc6: webhook cũ tạm dừng chờ rà, org_id chỉ theo `about_unit`, WS xét lại chủ đề tín hiệu, chủ endpoint khác khách bị từ chối, sửa mô tả không đòi trao lại; khoá gốc sau proxy giữ nguyên — lý do ở DECISIONS) (Trước 1.0) Theo sau 6 rủi ro (kiểm độc lập 04/12): endpoint webhook có từ trước m0009 thành endpoint cả khách
+        không chủ — gán chủ / tạm dừng chờ rà thay vì chỉ ghi chú nâng cấp; nút của event lấy `/org_id` của mọi payload, kể
+        cả event không khai `about_unit`; topic tín hiệu WebSocket (đang gõ, online) không xét lại quyền định kỳ; endpoint
+        nhánh do nhân sự nền tảng / người được uỷ quyền tạo tự dừng ngay; sửa mô tả endpoint nhánh đòi đủ `stream_permission`;
+        production sau proxy không đặt `AUTOXIDE_HTTP_PUBLIC_URL` vẫn chạy không cần `AUTOXIDE_SECRET_KEY`
   - [ ] Rủi ro Trung bình xếp sau 1.0 / đã có mục: chuỗi băm sổ cái (`modules/ledger/src/chain.rs`) SHA-256 trơn không khoá,
         không checkpoint; neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
         (sau 1.0), máy chủ không mã hoá bản sao lưu
@@ -817,7 +822,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
           OR / IS NULL có thể không dùng index
     - [x] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt — bảng `kernel_dormant_seeds` ghi
           từng khách, job `kernel.seed_dormant` gieo đúng một lần khi module bật lại; kiểm độc lập 2 lượt (46f9fde2)
-      - [ ] (một phần, 04/12 2ad5d9b5: lượt gieo có hạn; còn đưa vào job cấp khách) Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
+      - [x] (04/12 2ad5d9b5 + fca13068: lượt gieo là job của khách `kernel.seed_dormant_tenant`, khoá theo khách/module/giờ, test 2 worker đồng thời) Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
             trạng thái khách để đỡ tải SQLite; máy cấu hình lệch xoá nhầm dòng; xoá khách không dọn dòng; module bật
             lần đầu không gieo cho khách có từ trước; đường gieo khách đích khi tách chưa có test riêng
     - [x] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (2432d2b3; cả backup theo lịch, kho
@@ -1398,7 +1403,7 @@ biến chung vẫn là mặc định. Mỗi PR một cụm.
       (module `auth`); hiện xoá theo địa chỉ (`DELETE /mail/bounces/{id}`) và theo thời hạn giữ
 - [ ] **(Sau 1.0, 03/12)** Passkey đăng ký trên RP của máy chủ dùng song song với RP của khách (lưu RP vào từng passkey): hiện đổi RP làm
       passkey cũ hết dùng được
-- [ ] MCP `resources/read` và `prompts/get` chưa tính hạn mức `kernel.api_requests` và giới hạn request theo khách
+- [x] (04/12, fca13068: chung đường `admit` / `charge_quota` với `tools/call`) MCP `resources/read` và `prompts/get` chưa tính hạn mức `kernel.api_requests` và giới hạn request theo khách
       (chỉ `tools/call` tính)
 
 Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này; mỗi mục là việc nên làm, chưa có quyết định):

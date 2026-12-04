@@ -53,7 +53,7 @@ A `: ping` comment comes every 15 seconds so proxies keep the connection open.
 
 Delivery is **at least once**. When the connection drops, reconnect with the `Last-Event-ID` header set to the last `id` you received — the browser's `EventSource` does this for you — or with `last_event_id=` in the query when you cannot set headers. You then receive what you missed, and possibly a few events again: skip ids you already have.
 
-Events are kept 7 days. When your last id is older, the stream sends `event: reset` first: reload your data over REST, then keep listening. The server also closes each stream after 30 minutes (so a removed permission takes effect) and when it shuts down; reconnect the same way. Several servers behind a load balancer are fine: every server reads events from the database, so you may reconnect to any of them.
+Events are kept 7 days. When your last id is older, the stream sends `event: reset` first: reload your data over REST, then keep listening. Every 10 seconds (`AUTOXIDE_EVENTS_RECHECK_SECONDS`) the server checks your credentials and permissions again: when your token was revoked or your account locked, or you may receive none of the named events any more, it closes the stream (reconnecting then answers 401 or 403); when your permissions narrowed, it simply stops sending what you may no longer see. It also closes each stream after 30 minutes and when it shuts down; reconnect the same way. Several servers behind a load balancer are fine: every server reads events from the database, so you may reconnect to any of them.
 
 ## Two-way: WebSocket
 

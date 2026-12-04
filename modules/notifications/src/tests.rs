@@ -146,6 +146,11 @@ struct Fixture {
 }
 
 async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
+    fixture_full(test, per_hour, true).await
+}
+
+/// `unsubscribe_page`: có đặt trang huỷ nhận ở cấu hình máy chủ hay không.
+async fn fixture_full(test: &TestDatabase, per_hour: &str, unsubscribe_page: bool) -> Fixture {
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
         (Uuid::from_u128(2), user(2, "alice@example.com")),
@@ -173,11 +178,14 @@ async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
     let sender: Arc<dyn SmsSender> = sms.clone();
     let browser: Arc<dyn WebPushSender> = web_push.clone();
     let mobile: Arc<dyn MobilePushSender> = mobile_push.clone();
-    let app = TestApp::builder(test)
-        .setting(
+    let mut builder = TestApp::builder(test);
+    if unsubscribe_page {
+        builder = builder.setting(
             "AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL",
             "https://shop.example/unsubscribe?token={token}",
-        )
+        );
+    }
+    let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])
@@ -546,6 +554,53 @@ async fn sms_quang_cao_dung_chu_tu_choi_cua_khach() {
             .await
             .unwrap();
         assert!(long.status_code().is_client_error(), "{}", long.text());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn sms_quang_cao_thieu_huong_dan_tu_choi_thi_chan_gui() {
+    TestDatabase::run(async |test| {
+        // Không có chữ từ chối của khách lẫn trang huỷ nhận: tin quảng cáo không được gửi.
+        let fx = fixture_full(test, "20", false).await;
+        fx.ledger.allow(
+            ConsentSubject::Phone("+84912345678".to_owned()),
+            ConsentKey::new("marketing", "", "sms"),
+        );
+        let promo = Notification::new(
+            PROMO.key(),
+            Recipient::Phone("0912 345 678".to_owned()),
+            json!({"percent": 10}),
+            "no-optout-1",
+        );
+        fx.notifier.notify(DEFAULT_TENANT, promo).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert!(fx.sms.sent.lock().unwrap().is_empty());
+        let (_, page) = call(&fx.app, "GET", "/messages?status=failed", "admin", None).await;
+        let row = &page["data"][0];
+        assert_eq!(row["channel"], "sms", "{page}");
+        assert_eq!(row["error_code"], "opt_out_missing", "{page}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn mau_cua_tin_xac_nhan_tu_choi_khong_luu_duoc() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let body = json!({"subject": "Hi", "body_text": "Hi {received_at}"});
+        let (status, problem) = call(
+            &fx.app,
+            "PUT",
+            "/templates/notifications.marketing_opt_out_confirmed/email/en/draft",
+            "admin",
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["code"], "notifications.template_locked", "{problem}");
     })
     .await
     .unwrap();

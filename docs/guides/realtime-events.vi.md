@@ -53,7 +53,7 @@ Cứ 15 giây có một dòng chú thích `: ping` để proxy giữ kết nối
 
 Event được giao **ít nhất một lần**. Khi mất kết nối, nối lại với header `Last-Event-ID` là `id` cuối cùng bạn nhận — `EventSource` của trình duyệt tự làm việc này — hay với `last_event_id=` trong query khi không đặt được header. Bạn nhận phần đã lỡ, và có thể nhận lại vài event: bỏ qua `id` đã có.
 
-Event được giữ 7 ngày. Khi `id` cuối cũ hơn, stream gửi `event: reset` trước: tải lại dữ liệu qua REST rồi nghe tiếp. Máy chủ cũng đóng mỗi stream sau 30 phút (để permission bị thu hồi có hiệu lực) và khi tắt; nối lại cùng cách. Nhiều máy chủ sau bộ cân bằng tải vẫn đúng: máy chủ nào cũng đọc event từ database, nên nối lại vào máy nào cũng được.
+Event được giữ 7 ngày. Khi `id` cuối cũ hơn, stream gửi `event: reset` trước: tải lại dữ liệu qua REST rồi nghe tiếp. Cứ 10 giây (`AUTOXIDE_EVENTS_RECHECK_SECONDS`) máy chủ xét lại thông tin đăng nhập và permission của bạn: token bị thu hồi, tài khoản bị khoá, hay không còn được nhận event nào đã xin thì máy chủ đóng stream (nối lại sẽ nhận 401 hay 403); permission hẹp đi thì máy chủ chỉ thôi gửi phần bạn không còn được xem. Máy chủ cũng đóng mỗi stream sau 30 phút và khi tắt; nối lại cùng cách. Nhiều máy chủ sau bộ cân bằng tải vẫn đúng: máy chủ nào cũng đọc event từ database, nên nối lại vào máy nào cũng được.
 
 ## Hai chiều: WebSocket
 
