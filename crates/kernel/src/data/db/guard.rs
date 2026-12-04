@@ -143,7 +143,7 @@ pub(crate) fn check_control_plane(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Token {
+pub(super) enum Token {
     // Tên (bảng, cột, từ khoá), chữ thường; tên trong ngoặc kép giữ nguyên chữ.
     Name(String),
     Dot,
@@ -153,12 +153,14 @@ enum Token {
     Open,
     Close,
     Comma,
+    // `;`: hết một câu (chốt câu đổi trạng thái phiên đọc từ khoá đầu của MỖI câu, `super::sql`).
+    Semicolon,
     Other,
 }
 
 // Tách câu thành token, bỏ chuỗi '…' và comment. `?` là tham số trên SQLite, `$n` trên Postgres (cả hai do
 // sea-query / `db.sql` sinh). Không phải bộ phân tích SQL: chỉ đủ để thấy tên bảng và `tenant_id = <tham số>`.
-fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
+pub(super) fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
     let characters: Vec<char> = sql.chars().collect();
     let mut tokens = Vec::new();
     let mut question_marks = 0;
@@ -189,13 +191,21 @@ fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                 }
             }
             '/' if next == Some('*') => {
+                // Postgres lồng comment (`/* /* */ … */` là một comment); SQLite dừng ở `*/` đầu tiên.
                 index += 2;
-                while index + 1 < characters.len()
-                    && !(characters[index] == '*' && characters[index + 1] == '/')
-                {
-                    index += 1;
+                let mut depth = 1_usize;
+                while index < characters.len() && depth > 0 {
+                    let pair = (characters[index], characters.get(index + 1).copied());
+                    if pair == ('*', Some('/')) {
+                        depth -= 1;
+                        index += 2;
+                    } else if pair == ('/', Some('*')) && backend == DbBackend::Postgres {
+                        depth += 1;
+                        index += 2;
+                    } else {
+                        index += 1;
+                    }
                 }
-                index += 2;
             }
             '"' => {
                 let mut name = String::new();
@@ -238,6 +248,16 @@ fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                 question_marks += 1;
                 index += 1;
             }
+            '$' if backend == DbBackend::Postgres && dollar_tag(&characters, index).is_some() => {
+                // Chuỗi dollar-quote của Postgres (`$$…$$`, `$tag$…$tag$`): nội dung là dữ liệu, bỏ cả khối.
+                let tag = dollar_tag(&characters, index).unwrap_or_default();
+                index += tag.len();
+                while index < characters.len() && !characters[index..].starts_with(&tag) {
+                    index += 1;
+                }
+                index += tag.len();
+                tokens.push(Token::Other);
+            }
             '$' if backend == DbBackend::Postgres && next.is_some_and(|c| c.is_ascii_digit()) => {
                 index += 1;
                 let mut number = 0_usize;
@@ -257,6 +277,24 @@ fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
                         break;
                     }
                 }
+                // Chuỗi `E'…'` của Postgres: `\` thoát ký tự kế tiếp (cả `\'`), không phải tên.
+                if backend == DbBackend::Postgres
+                    && name == "e"
+                    && characters.get(index) == Some(&'\'')
+                {
+                    index += 1;
+                    while index < characters.len() {
+                        match characters[index] {
+                            '\\' => index += 2,
+                            '\'' if characters.get(index + 1) == Some(&'\'') => index += 2,
+                            '\'' => break,
+                            _ => index += 1,
+                        }
+                    }
+                    index += 1;
+                    tokens.push(Token::Other);
+                    continue;
+                }
                 tokens.push(Token::Name(name));
             }
             c if c.is_whitespace() => index += 1,
@@ -270,6 +308,10 @@ fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
             }
             ',' => {
                 tokens.push(Token::Comma);
+                index += 1;
+            }
+            ';' => {
+                tokens.push(Token::Semicolon);
                 index += 1;
             }
             _ => {
@@ -288,6 +330,23 @@ fn tokens(sql: &str, backend: DbBackend) -> Vec<Token> {
         }
     }
     tokens
+}
+
+// Dấu mở dollar-quote ở `start` (`$$` hay `$tag$`, tag là chữ / số / `_`, không bắt đầu bằng số): các ký tự của
+// nó; `None` khi không phải (tham số `$1`, `$` lẻ).
+fn dollar_tag(characters: &[char], start: usize) -> Option<Vec<char>> {
+    let mut end = start + 1;
+    while let Some(&c) = characters.get(end) {
+        if c == '$' {
+            return Some(characters[start..=end].to_vec());
+        }
+        let first = end == start + 1;
+        if !(c.is_alphabetic() || c == '_' || (!first && c.is_ascii_digit())) {
+            return None;
+        }
+        end += 1;
+    }
+    None
 }
 
 // Từ không bao giờ là alias của bảng (từ khoá có thể đứng ngay sau tên bảng).

@@ -13,7 +13,7 @@ use autoxide_kernel::unstable::payment::PaymentGateway;
 use autoxide_ledger::api::Ledger;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakePaymentGateway, TestApp, TestDatabase};
-use sea_orm::{ConnectionTrait, Statement};
+use sea_orm::ConnectionTrait;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -171,9 +171,10 @@ async fn coc_qua_ledger_huy_muon_hoan_theo_chinh_sach() {
         let write = app.database().read();
         let backend = write.get_database_backend();
         let rows = write
-            .query_all_raw(Statement::from_string(
+            .query_all_raw(autoxide_kernel::database::statement(
                 backend,
-                "SELECT COUNT(*) AS n FROM notifications_messages WHERE kind = 'bookings.reminder' AND channel = 'email'".to_owned(),
+                "SELECT COUNT(*) AS n FROM notifications_messages WHERE kind = 'bookings.reminder' AND channel = 'email'",
+                [],
             ))
             .await
             .unwrap();

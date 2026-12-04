@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use sea_orm::{ConnectionTrait, DbBackend, DbErr, Statement, TransactionTrait};
+use sea_orm::{ConnectionTrait, DbBackend, DbErr, TransactionTrait};
 
 use super::super::manager::{self, SchemaManager};
 use super::super::{Entry, ModuleMigrations};
@@ -171,9 +171,10 @@ impl PrivateCopy {
     async fn create(database: &Database) -> Result<Self, DbErr> {
         let row = database
             .read()
-            .query_one_raw(Statement::from_string(
+            .query_one_raw(crate::database::statement(
                 DbBackend::Sqlite,
                 "SELECT file FROM pragma_database_list WHERE name = 'main'",
+                [],
             ))
             .await?;
         let main: String = match row {
@@ -337,7 +338,7 @@ async fn oids(connection: &sea_orm::DatabaseTransaction) -> Result<BTreeMap<Stri
     }
     let sql = "SELECT c.relname::text, c.oid::bigint FROM pg_class c \
                WHERE c.relkind = 'r' AND c.relnamespace = current_schema()::regnamespace";
-    let rows = connection.query_all_raw(Statement::from_string(backend, sql)).await?;
+    let rows = connection.query_all_raw(crate::database::statement(backend, sql, [])).await?;
     let mut found = BTreeMap::new();
     for row in rows {
         found.insert(row.try_get_by_index::<String>(0)?, row.try_get_by_index::<i64>(1)?);
@@ -358,7 +359,7 @@ async fn touched(
     let sql = "SELECT relname::text FROM pg_stat_xact_user_tables \
                WHERE schemaname = current_schema() AND n_tup_del > 0";
     let mut touched: Vec<String> = connection
-        .query_all_raw(Statement::from_string(backend, sql))
+        .query_all_raw(crate::database::statement(backend, sql, []))
         .await?
         .iter()
         .map(|row| row.try_get_by_index::<String>(0))
@@ -393,7 +394,7 @@ async fn shape<C: ConnectionTrait>(connection: &C) -> Result<Shape, DbErr> {
             .to_owned()
         }
     };
-    let rows = connection.query_all_raw(Statement::from_string(backend, sql)).await?;
+    let rows = connection.query_all_raw(crate::database::statement(backend, sql, [])).await?;
     let mut shape = Shape::new();
     for row in rows {
         let table: String = row.try_get_by_index(0)?;
@@ -431,7 +432,7 @@ async fn count<C: ConnectionTrait>(
             )
         }
     };
-    let row = connection.query_one_raw(Statement::from_string(backend, sql)).await?;
+    let row = connection.query_one_raw(crate::database::statement(backend, sql, [])).await?;
     let rows: i64 = match row {
         Some(row) => row.try_get_by_index(0)?,
         None => 0,
@@ -475,7 +476,11 @@ mod tests {
                 DbBackend::Sqlite => "CREATE VIRTUAL TABLE tmod_notes_text USING fts5(body)",
                 _ => "CREATE TABLE tmod_notes_text (body TEXT)",
             };
-            database.write().execute_raw(Statement::from_string(backend, notes)).await.unwrap();
+            database
+                .write()
+                .execute_raw(crate::database::statement(backend, notes, []))
+                .await
+                .unwrap();
             let shape = shape(database.write()).await.unwrap();
             assert!(
                 shape.contains_key("tmod_notes_text"),

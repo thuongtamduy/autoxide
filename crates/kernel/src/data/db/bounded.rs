@@ -74,9 +74,10 @@ async fn postgres(
     // nó (sqlx không tự huỷ khi future bị drop; không huỷ thì câu chạy tới trần). Giờ bắt đầu để lệnh huỷ đến trễ
     // không trúng câu của người khác khi kết nối đã về pool và được dùng lại.
     let row = transaction
-        .query_one_raw(Statement::from_string(
+        .query_one_raw(crate::database::statement(
             DbBackend::Postgres,
             format!("SELECT pg_backend_pid(), {XACT_START_MICROS}"),
+            [],
         ))
         .await
         // Câu phụ này đã chạy dưới trần: máy bận (mở transaction chậm) thì nó cũng có thể bị dừng — vẫn là hết trần.

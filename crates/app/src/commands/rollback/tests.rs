@@ -564,7 +564,7 @@ async fn execute_sql(database: &Database, sql: &str) {
     let backend = database.write().get_database_backend();
     sea_orm::ConnectionTrait::execute_raw(
         database.write(),
-        sea_orm::Statement::from_string(backend, sql),
+        autoxide_kernel::database::statement(backend, sql, []),
     )
     .await
     .unwrap();

@@ -7,7 +7,8 @@
 //!   "database is locked" errors. The read side uses many connections; thanks to WAL, reads are not blocked
 //!   by writes.
 //! - **Postgres** uses the same calls: the write side is a pool to the main database, the read side is
-//!   another pool that can point at a read replica.
+//!   another pool that can point at a read replica. With a replica, a third read-only pool on the main database
+//!   serves the reads that must see the latest commit (`db::Latest`), so they never take a write connection.
 //!
 //! Read connections are forbidden to write on BOTH databases (SQLite opens read-only; Postgres sets
 //! `default_transaction_read_only`). A write through [`Database::read`] fails immediately in tests, on either
@@ -21,7 +22,7 @@ use std::time::Duration;
 use sea_orm::sqlx::sqlite::{SqliteJournalMode, SqliteSynchronous};
 use sea_orm::{
     AccessMode, ConnectOptions, ConnectionTrait, DatabaseConnection, DatabaseConnectionType,
-    DatabaseTransaction, DbErr, IsolationLevel, RuntimeErr, SqliteTransactionMode, Statement,
+    DatabaseTransaction, DbErr, IsolationLevel, RuntimeErr, SqliteTransactionMode,
     TransactionOptions, TransactionTrait,
 };
 
@@ -59,16 +60,20 @@ impl fmt::Display for DatabaseError {
 
 impl std::error::Error for DatabaseError {}
 
-/// The two connection pools to the database: one for reading, one for writing.
+/// The connection pools to the database: one for reading, one for writing (and, on Postgres with a read replica, a
+/// read-only pool on the main database for reads that must see the latest commit).
 ///
 /// `Clone` is cheap: inside is a reference-counted pointer to the pools, no new connection is opened.
 #[derive(Debug, Clone)]
 pub struct Database {
     read: DatabaseConnection,
     write: DatabaseConnection,
+    // Kết nối thấy mọi commit mà không lấy quyền ghi (`db::Latest`, đọc để chép dữ liệu khách). Không có bản sao
+    // đọc: chính pool đọc (`clone` chỉ tăng bộ đếm tham chiếu, cùng pool). Postgres có bản sao đọc
+    // (`DATABASE_READ_URL`, có thể trễ): pool riêng trỏ vào database chính, mọi transaction mặc định chỉ đọc như pool
+    // đọc — mỗi câu một lượt khứ hồi, không phải bọc `BEGIN` / `SET TRANSACTION READ ONLY` / `COMMIT` trên pool ghi.
+    latest: DatabaseConnection,
     backend: DatabaseBackend,
-    // Pool đọc trỏ tới bản sao đọc (`DATABASE_READ_URL`, Postgres): đọc qua đó có thể thấy dữ liệu trễ.
-    replica: bool,
 }
 
 impl Database {
@@ -93,9 +98,19 @@ impl Database {
         // phía đọc (read-only) không làm được hai việc đó.
         let write = open(write_options(config), &config.url).await?;
         let read_url = config.read_url.as_ref().unwrap_or(&config.url);
-        let read = open(read_options(config, read_url), read_url).await?;
+        let read = open(read_options(config, read_url, "autoxide-read"), read_url).await?;
+        let latest = match &config.read_url {
+            Some(_) => {
+                // Trần như pool ghi khi nhỏ hơn: trước đây các câu này mượn kết nối của pool ghi, nên database chính
+                // không phải mở thêm nhiều hơn chừng đó.
+                let mut options = read_options(config, &config.url, "autoxide-latest");
+                options.max_connections(config.read_connections.min(config.write_connections));
+                open(options, &config.url).await?
+            }
+            None => read.clone(),
+        };
 
-        Ok(Database { read, write, backend, replica: config.read_url.is_some() })
+        Ok(Database { read, write, latest, backend })
     }
 
     /// A database that connects nowhere: every query fails. Only for kernel unit tests that need a
@@ -105,21 +120,24 @@ impl Database {
         Database {
             read: DatabaseConnection::default(),
             write: DatabaseConnection::default(),
+            latest: DatabaseConnection::default(),
             backend: DatabaseBackend::Sqlite,
-            replica: false,
         }
     }
 
-    /// Calls `observer` with the SQL of every statement run through the two pools (including inside a
+    /// Calls `observer` with the SQL of every statement run through the pools (including inside a
     /// transaction), after the statement has run. Used to count SQL statements per request in tests and
     /// benchmarks; do not enable it on a real server.
     ///
     /// Must be called BEFORE cloning `Database` for anyone else: each clone keeps the observer it had when
     /// cloned.
     pub fn observe_statements(&mut self, observer: Arc<dyn Fn(&str) + Send + Sync>) {
-        // `move` + clone `Arc`: mỗi pool giữ một con trỏ tới cùng một observer.
+        // `move` + clone `Arc`: mỗi pool giữ một con trỏ tới cùng một observer. Hàm gọi lại gắn với từng giá trị
+        // `DatabaseConnection` (không với pool): `latest` là bản `clone` của pool đọc thì vẫn phải gắn riêng.
         let read = Arc::clone(&observer);
         self.read.set_metric_callback(move |info| read(&info.statement.sql));
+        let latest = Arc::clone(&observer);
+        self.latest.set_metric_callback(move |info| latest(&info.statement.sql));
         self.write.set_metric_callback(move |info| observer(&info.statement.sql));
     }
 
@@ -249,23 +267,12 @@ impl Database {
         }
     }
 
-    // Kết nối luôn thấy mọi thay đổi đã commit, KHÔNG lấy từ pool ghi khi tránh được.
-    // SQLite: pool đọc (cùng file, WAL; pool ghi chỉ có một kết nối). Postgres không có bản sao đọc: pool đọc trỏ vào
-    // chính database chính. Postgres có bản sao đọc: buộc dùng pool ghi (bản sao có thể trễ); việc tách / gộp khách
-    // không bao giờ chạy trên cùng một database (`tenancy.relocation_same_database`), nên transaction ở đích không
-    // giữ kết nối của pool ghi này.
+    // Kết nối luôn thấy mọi thay đổi đã commit, chỉ đọc (database từ chối câu ghi), không bao giờ lấy từ pool ghi:
+    // handle `db::Latest`, đọc dữ liệu khách để chép. SQLite: pool đọc (cùng file, WAL; không đụng kết nối ghi duy
+    // nhất). Postgres không có bản sao đọc: pool đọc trỏ vào chính database chính. Postgres có bản sao đọc: pool
+    // `latest` trên database chính (bản sao có thể trễ).
     pub(crate) fn fresh_connection(&self) -> &DatabaseConnection {
-        match (self.backend, self.replica) {
-            (DatabaseBackend::Postgres, true) => &self.write,
-            _ => &self.read,
-        }
-    }
-
-    // Kết nối của handle `db::Latest` (thấy mọi commit, không lấy quyền ghi) và cờ "kết nối không tự cấm ghi": chỉ
-    // pool ghi của Postgres khi pool đọc trỏ vào bản sao đọc. SQLite: pool đọc, không đụng kết nối ghi duy nhất.
-    pub(crate) fn latest_connection(&self) -> (&DatabaseConnection, bool) {
-        let connection = self.fresh_connection();
-        (connection, std::ptr::eq(connection, &self.write))
+        &self.latest
     }
 
     // Như `begin_snapshot`, trên `fresh_connection`: thấy mọi thay đổi đã commit, chỉ đọc (Postgres `REPEATABLE READ
@@ -292,6 +299,7 @@ impl Database {
     /// Checks that both sides still answer. Used for health checks.
     pub async fn ping(&self) -> Result<(), Error> {
         self.write.ping().await?;
+        self.latest.ping().await?;
         Ok(self.read.ping().await?)
     }
 
@@ -304,7 +312,7 @@ impl Database {
             DatabaseBackend::Sqlite => "SELECT sqlite_version() AS version",
         };
         let backend = self.read.get_database_backend();
-        let row = self.read.query_one_raw(Statement::from_string(backend, sql)).await?;
+        let row = self.read.query_one_raw(crate::database::statement(backend, sql, [])).await?;
         let row = row.ok_or_else(|| DbErr::RecordNotFound("the database version".to_owned()))?;
         Ok(row.try_get("", "version")?)
     }
@@ -326,11 +334,13 @@ impl Database {
         Ok(Some(used == 1))
     }
 
-    /// Closes both pools and waits for the connections to close fully. Call on graceful shutdown.
+    /// Closes the pools and waits for the connections to close fully. Call on graceful shutdown.
     pub async fn close(self) -> Result<(), Error> {
         // Đóng phía đọc trước: trên SQLite, kết nối ĐÓNG CUỐI CÙNG là kết nối gộp
-        // file WAL vào file chính, và việc đó cần quyền ghi.
+        // file WAL vào file chính, và việc đó cần quyền ghi. `latest` là bản clone của pool đọc khi không có bản sao
+        // đọc: đóng lần hai một pool đã đóng không làm gì.
         self.read.close().await?;
+        self.latest.close().await?;
         Ok(self.write.close().await?)
     }
 }
@@ -575,7 +585,13 @@ fn write_options(config: &DatabaseConfig) -> ConnectOptions {
     options
 }
 
-fn read_options(config: &DatabaseConfig, url: &DatabaseUrl) -> ConnectOptions {
+// Pool chỉ đọc trên `url`: pool đọc (`autoxide-read`, có thể là bản sao đọc), hay pool đọc bản mới nhất trên
+// database chính khi có bản sao (`autoxide-latest`). `application_name` giúp nhận ra pool trong `pg_stat_activity`.
+fn read_options(
+    config: &DatabaseConfig,
+    url: &DatabaseUrl,
+    application_name: &'static str,
+) -> ConnectOptions {
     let mut options = base_options(config, url);
     options.max_connections(config.read_connections);
     let wait = config.wait;
@@ -586,9 +602,9 @@ fn read_options(config: &DatabaseConfig, url: &DatabaseUrl) -> ConnectOptions {
             });
         }
         DatabaseBackend::Postgres => {
-            options.map_sqlx_postgres_opts(|postgres| {
+            options.map_sqlx_postgres_opts(move |postgres| {
                 postgres
-                    .application_name("autoxide-read")
+                    .application_name(application_name)
                     // Mọi transaction trên kết nối này mặc định chỉ đọc.
                     .options([("default_transaction_read_only", "on")])
             });
