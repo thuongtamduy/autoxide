@@ -93,7 +93,8 @@ async fn hoat_dong_theo_pham_vi_cua_permission_doc() {
         // Độ sâu `own`: chỉ dòng do chính mình làm.
         assert_eq!(sentences(&app, "mine").await, vec![line("n-mine"), line("s-mine")]);
 
-        // Dòng không có nút (ghi trước migration mà không điền được): chỉ người có quyền toàn khách thấy.
+        // Dòng không có nút (ví dụ bản cũ của chương trình ghi trong lúc nâng cấp cuốn chiếu): chỉ người có quyền toàn
+        // khách thấy.
         let tenant = app.default_tenant();
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction
