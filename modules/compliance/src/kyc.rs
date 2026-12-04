@@ -100,11 +100,8 @@ pub(crate) fn document_fingerprint(number: &str) -> (String, String) {
     (autoxide_kernel::secret::sha256(&format!("compliance-document|{normalized}")), last4)
 }
 
-fn profile_payload(row: &Profile) -> Value {
-    json!({
-        "profile_id": row.id, "subject_kind": row.subject_kind, "subject_id": row.subject_id,
-        "status": row.status, "reason_code": row.reason_code, "expires_at": row.expires_at,
-    })
+fn profile_payload(row: &Profile) -> events::KycProfileSnapshot {
+    events::KycProfileSnapshot::of(row)
 }
 
 fn subject_of(row: &Profile) -> Option<String> {
@@ -1068,9 +1065,10 @@ impl ComplianceService {
                 .exec()
                 .await?;
             // Audit như các thao tác KYC khác: chỉ tên mục, không giá trị (dữ liệu cá nhân).
-            let mut payload = profile_payload(&saved);
-            payload["fields"] = json!(input.names());
-            let event = events::KycDetailsRecorded(payload);
+            let event = events::KycDetailsRecorded {
+                profile: profile_payload(&saved),
+                fields: input.names().into_iter().map(str::to_owned).collect(),
+            };
             outbox
                 .record(&transaction, tenant, Actor::user(reviewer), subject_of(&saved), &event)
                 .await?;

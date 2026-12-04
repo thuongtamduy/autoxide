@@ -1,6 +1,7 @@
 //! Ngoại lệ quyền dùng theo khách và tính quyền dùng gộp (gói + add-on + ngoại lệ).
 
 use super::*;
+use crate::events::OverrideSnapshot;
 use autoxide_kernel::time::Timestamp;
 
 impl PlansService {
@@ -133,9 +134,9 @@ impl PlansService {
         let actor = Actor::from(principal);
         let subject = format!("plans.subscription:{tenant}");
         let event =
-            events::OverrideSet(json!({ "tenant_id": tenant, "override": override_json(&row) }));
+            events::OverrideSet { tenant_id: tenant.as_uuid(), grant: OverrideSnapshot::of(&row) };
         self.record(&transaction, actor, subject.clone(), &event).await?;
-        let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+        let event = events::EntitlementsChanged { tenant_id: tenant.as_uuid() };
         self.record(&transaction, actor, subject, &event).await?;
         transaction.commit().await?;
         self.cache.forget(tenant);
@@ -163,11 +164,12 @@ impl PlansService {
             .exec()
             .await?;
         let subject = format!("plans.subscription:{tenant}");
-        let event = events::OverrideRemoved(
-            json!({ "tenant_id": tenant, "override": override_json(&row) }),
-        );
+        let event = events::OverrideRemoved {
+            tenant_id: tenant.as_uuid(),
+            grant: OverrideSnapshot::of(&row),
+        };
         self.record(&transaction, actor, subject.clone(), &event).await?;
-        let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+        let event = events::EntitlementsChanged { tenant_id: tenant.as_uuid() };
         self.record(&transaction, actor, subject, &event).await?;
         transaction.commit().await?;
         self.cache.forget(tenant);
@@ -271,16 +273,4 @@ impl PlansService {
             .collect();
         Ok(merge::merge(Some(&base), &extras, &overrides, access, now))
     }
-}
-
-pub(super) fn override_json(row: &grant::Model) -> Value {
-    json!({
-        "id": row.id,
-        "kind": row.kind,
-        "key": row.key,
-        "enabled": row.enabled,
-        "max_value": row.max_value,
-        "reason": row.reason,
-        "expires_at": row.expires_at,
-    })
 }

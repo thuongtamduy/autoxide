@@ -17,14 +17,13 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantChanges, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{addon, billing_period, plan, price, subscription};
-use crate::events;
+use crate::events::{self, SubscriptionSnapshot};
 use crate::service::{
     PlansService, invalid_transition, key, now, period_end, plan_not_active, plan_not_found,
-    price_not_found, saved_subscription, subscription_json, subscription_not_found,
+    price_not_found, saved_subscription, subscription_not_found,
 };
 
 mod proration;
@@ -390,10 +389,14 @@ impl PlansService {
             if amount > 0 {
                 self.enqueue_invoice(connection, period_id).await?;
             }
-            let event = events::BillingPeriodOpened(json!({
-                "tenant_id": sub.tenant_id.as_uuid(), "kind": kind, "reference": reference,
-                "amount": amount.to_string(), "currency": currency, "due_at": due,
-            }));
+            let event = events::BillingPeriodOpened {
+                tenant_id: sub.tenant_id.as_uuid(),
+                kind: kind.to_owned(),
+                reference,
+                amount: amount.to_string(),
+                currency: currency.to_owned(),
+                due_at: due,
+            };
             self.record_event(connection, Actor::system(), sub.tenant_id.as_uuid(), &event).await?;
         }
         Ok(())
@@ -426,11 +429,13 @@ impl PlansService {
                 .await?,
         )?;
         if from != to {
-            let event = events::SubscriptionStatusChanged(
-                json!({ "tenant_id": tenant, "from": from, "to": to }),
-            );
+            let event = events::SubscriptionStatusChanged {
+                tenant_id: tenant,
+                from: from.clone(),
+                to: to.to_owned(),
+            };
             self.record_event(connection, Actor::system(), tenant, &event).await?;
-            let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+            let event = events::EntitlementsChanged { tenant_id: tenant };
             self.record_event(connection, Actor::system(), tenant, &event).await?;
             tracing::info!(tenant_id = %tenant, from = %from, to, "subscription status changed");
         }
@@ -623,9 +628,12 @@ impl PlansService {
                 .await?,
             id,
         )?;
-        let event = events::BillingPeriodPaid(
-            json!({ "tenant_id": tenant, "reference": paid.reference, "amount": paid.amount_minor.to_string(), "currency": paid.amount_currency }),
-        );
+        let event = events::BillingPeriodPaid {
+            tenant_id: tenant.as_uuid(),
+            reference: paid.reference.clone(),
+            amount: paid.amount_minor.to_string(),
+            currency: paid.amount_currency.clone(),
+        };
         self.record_event(&transaction, actor, tenant.as_uuid(), &event).await?;
         if let Some(sub) = lock_subscription(&transaction, tenant).await?
             && ["past_due", "suspended"].contains(&sub.status.as_str())
@@ -663,7 +671,7 @@ impl PlansService {
                 renewal_owed = !found.is_some_and(|row| row.status == "paid");
                 let plan_changed = next_plan != sub.plan_id || next_price_id != sub.price_id;
                 if renewal_owed && plan_changed {
-                    let before = subscription_json(&sub);
+                    let before = SubscriptionSnapshot::of(&sub);
                     let after = saved_subscription(
                         transaction
                             .update::<subscription::Model>()
@@ -678,11 +686,15 @@ impl PlansService {
                             .await?,
                     )?;
                     let tenant = sub.tenant_id.as_uuid();
-                    let event = events::SubscriptionPlanChanged(json!({
-                        "tenant_id": tenant, "before": before, "after": subscription_json(&after), "scheduled": false,
-                    }));
+                    let event = events::SubscriptionPlanChanged {
+                        tenant_id: tenant,
+                        before,
+                        after: SubscriptionSnapshot::of(&after),
+                        store: None,
+                        scheduled: Some(false),
+                    };
                     self.record_event(&transaction, Actor::system(), tenant, &event).await?;
-                    let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+                    let event = events::EntitlementsChanged { tenant_id: tenant };
                     self.record_event(&transaction, Actor::system(), tenant, &event).await?;
                 }
             }
@@ -787,9 +799,8 @@ impl PlansService {
                 .await?,
             id,
         )?;
-        let event = events::BillingPeriodVoided(
-            json!({ "tenant_id": tenant, "reference": voided.reference }),
-        );
+        let event =
+            events::BillingPeriodVoided { tenant_id: tenant, reference: voided.reference.clone() };
         self.record_event(&transaction, actor, tenant, &event).await?;
         if voided.invoice_id.is_some() {
             // Cùng transaction: hoá đơn của kỳ chắc chắn được xử lý (job thử lại khi lỗi).

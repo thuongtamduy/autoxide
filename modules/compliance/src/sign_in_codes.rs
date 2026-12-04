@@ -21,7 +21,6 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, sms_disabled};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{account_verification, phone_challenge};
@@ -392,7 +391,7 @@ impl ComplianceService {
                 tenant,
                 Actor::user(user_id),
                 Some(format!("compliance.account:{user_id}")),
-                &events::PhoneVerified(json!({"user_id": user_id})),
+                &events::PhoneVerified { user_id },
             )
             .await?;
         transaction.commit().await?;

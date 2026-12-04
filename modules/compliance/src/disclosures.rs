@@ -177,10 +177,12 @@ impl ComplianceService {
             };
             transaction.insert(line).exec().await?;
         }
-        let event = events::DisclosureRecorded(json!({
-            "disclosure_id": saved.id, "case_id": saved.case_id, "subject": saved.subject,
-            "fields": fields,
-        }));
+        let event = events::DisclosureRecorded {
+            disclosure_id: saved.id,
+            case_id: saved.case_id,
+            subject: saved.subject.clone(),
+            fields,
+        };
         self.outbox
             .record(
                 &transaction,

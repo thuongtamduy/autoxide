@@ -31,7 +31,6 @@ use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::throttle::Throttle;
-use autoxide_kernel::unstable::moderation::Restriction;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -362,14 +361,6 @@ pub(crate) fn parse_target(target: &str) -> Option<(&str, &str)> {
     (word(module) && word(name) && id_ok).then_some((kind, id))
 }
 
-fn payload(row: &case::Model) -> Value {
-    json!({
-        "case_id": row.id, "kind": row.kind, "status": row.status, "target": row.target,
-        "reporter_kind": row.reporter_kind, "restricted": row.restricted, "decision": row.decision,
-        "respondent_org_id": row.respondent_org_id,
-    })
-}
-
 fn entry(
     tenant: &TenantContext,
     case_id: Uuid,
@@ -548,11 +539,11 @@ impl ComplianceService {
             .exec()
             .await?;
         let subject = Some(format!("compliance.case:{}", saved.id));
-        let mut opened = payload(&saved);
-        opened["respondent_user_ids"] = json!(seen);
-        self.outbox
-            .record(&transaction, tenant, actor, subject.clone(), &events::CaseOpened(opened))
-            .await?;
+        let opened = events::CaseOpened {
+            case: events::CaseSnapshot::of(&saved),
+            respondent_user_ids: seen.into_iter().collect(),
+        };
+        self.outbox.record(&transaction, tenant, actor, subject.clone(), &opened).await?;
         if restrict {
             let line = entry(
                 tenant,
@@ -568,16 +559,8 @@ impl ComplianceService {
                 &[],
             );
             transaction.insert(line).exec().await?;
-            let notice = Restriction::new(saved.id, saved.target.clone(), saved.kind.clone());
-            self.outbox
-                .record(
-                    &transaction,
-                    tenant,
-                    actor,
-                    subject,
-                    &events::TargetRestricted(json!(notice)),
-                )
-                .await?;
+            let notice = events::TargetRestricted(events::RestrictionNotice::of(&saved));
+            self.outbox.record(&transaction, tenant, actor, subject, &notice).await?;
         }
         transaction.commit().await?;
         Ok(Some(Opened { case: saved, token }))
@@ -787,7 +770,7 @@ impl ComplianceService {
             transaction.insert(item).exec().await?;
         }
         let subject = Some(format!("compliance.case:{}", after.id));
-        let notice = Restriction::new(after.id, after.target.clone(), after.kind.clone());
+        let notice = events::RestrictionNotice::of(&after);
         match restriction {
             Some(true) => {
                 self.outbox
@@ -796,7 +779,7 @@ impl ComplianceService {
                         tenant,
                         actor,
                         subject.clone(),
-                        &events::TargetRestricted(json!(notice)),
+                        &events::TargetRestricted(notice),
                     )
                     .await?;
             }
@@ -807,22 +790,20 @@ impl ComplianceService {
                         tenant,
                         actor,
                         subject.clone(),
-                        &events::TargetRestored(json!(notice)),
+                        &events::TargetRestored(notice),
                     )
                     .await?;
             }
             _ => {}
         }
-        let mut change = payload(&after);
-        change["previous_status"] = json!(before.status);
+        let case = events::CaseSnapshot::of(&after);
+        let previous_status = before.status.clone();
         if decided {
-            self.outbox
-                .record(&transaction, tenant, actor, subject, &events::CaseDecided(change))
-                .await?;
+            let event = events::CaseDecided { case, previous_status };
+            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         } else {
-            self.outbox
-                .record(&transaction, tenant, actor, subject, &events::CaseUpdated(change))
-                .await?;
+            let event = events::CaseUpdated { case, previous_status };
+            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
         transaction.commit().await?;
         Ok(after)
