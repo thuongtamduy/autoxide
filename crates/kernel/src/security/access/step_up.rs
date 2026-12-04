@@ -1,14 +1,20 @@
 //! Re-confirming identity for sensitive actions (step 54 P5, "sudo mode" like GitHub; RFC 9470).
 //!
-//! A permission with `risk` of `destructive` or `money` (high-risk WRITE actions)
+//! A permission with `risk` of `destructive` or `money` (high-risk WRITE actions), or one the tenant marked,
 //! can be used only when the session's most recent authentication (sign-in, or `POST /api/v1/auth/me/reauth`)
 //! is still within the window. The authenticator (module `auth`) attaches that time and the window to the
 //! `Principal` with [`Principal::with_step_up`]; a caller without it (API key, job, test, another
 //! authenticator) is not asked.
+//!
+//! `risk = sensitive_data` alone does not ask: most such permissions are for SEEING personal data (user lists,
+//! form answers), which a person does all day and an OAuth client (which never has a recent authentication)
+//! must still be able to do. The actions under such a permission that hand access to someone else (approving
+//! an API key, a support access request, changing the support access mode, viewing as a user) ask explicitly
+//! with [`Principal::require_fresh`].
 
 use std::sync::Arc;
 
-use super::{Permission, Principal, Risk};
+use super::{AccessPath, Permission, Principal, Risk};
 use crate::error::Error;
 use crate::time::{Duration, Timestamp};
 
@@ -133,15 +139,17 @@ impl Principal {
         if !marked && !matches!(permission.risk(), Risk::Destructive | Risk::Money) {
             return Ok(());
         }
-        self.require_fresh(permission)
+        self.fresh_named(permission.name())
     }
 
     /// Requires re-confirmation for ONE specific action even though its `permission` is not high-risk, e.g.
     /// setting a provider account (changes where money goes) under `kernel.settings.manage`.
     /// A caller without [`StepUp`] attached (API key, job) is not asked,
-    /// like [`require`](Self::require).
+    /// like [`require`](Self::require). An action of an automation rule is refused (403
+    /// `step_up_not_automatable`): the rule was checked against the permissions its tools declare when it was
+    /// saved, not against this check inside the service, so it must not become a way around it.
     pub fn require_fresh(&self, permission: &Permission) -> Result<(), Error> {
-        self.fresh_named(permission.name())
+        self.require_fresh_named(permission.name())
     }
 
     /// `Ok` unless the tenant marked the permission `name` as sensitive and the authentication is not recent (or
@@ -157,6 +165,17 @@ impl Principal {
     /// Like [`require_fresh`](Self::require_fresh), by name: for an action that is not a permission (e.g.
     /// activating an eligible role, `auth.role_activation`), the name shown in the error.
     pub fn require_fresh_named(&self, name: &str) -> Result<(), Error> {
+        // Luật tự động chạy bằng `Principal` không gắn `StepUp` (như job) và lúc lưu luật chỉ kiểm permission khai
+        // trên tool: việc service đòi xác nhận lại riêng (đổi cấu hình nhạy cảm, trao quyền vào) không bao giờ
+        // làm được qua luật, không thì phiên cũ tạo luật là đi vòng được.
+        if matches!(self.access, AccessPath::Automation(_)) {
+            return Err(Error::forbidden(
+                "step_up_not_automatable",
+                "`{permission}` needs a person who confirmed it is them a moment ago; an automation rule \
+                 cannot do it. Do it yourself over REST or MCP.",
+            )
+            .with_param("permission", name));
+        }
         self.fresh_named(name)
     }
 
@@ -227,6 +246,24 @@ mod tests {
         // Thiếu permission vẫn là `permission_denied`, không phải đòi xác nhận lại.
         let none = Principal::new(uuid::Uuid::now_v7(), []).with_step_up(StepUp::new(None, window));
         assert_eq!(none.require(&DROP).unwrap_err().code(), "permission_denied");
+    }
+
+    #[test]
+    fn luat_tu_dong_khong_lam_viec_doi_xac_nhan_rieng() {
+        let window = Duration::from_mins(15);
+        let rule = Principal::with_all_permissions(uuid::Uuid::now_v7())
+            .with_access(AccessPath::Automation(uuid::Uuid::now_v7()));
+        let error = rule.require_fresh(&READ).unwrap_err();
+        assert_eq!(error.code(), "step_up_not_automatable");
+        assert_eq!(error.kind(), crate::error::ErrorKind::Forbidden);
+        assert!(rule.require_fresh_named("demo.thing").is_err());
+        // Việc rủi ro cao theo permission vẫn như job: đã kiểm lúc lưu luật.
+        assert!(rule.require(&DROP).is_ok());
+        // Kể cả khi có gắn lần xác thực mới.
+        let fresh = rule.with_step_up(StepUp::new(Some(Timestamp::now()), window));
+        assert!(fresh.require_fresh(&READ).is_err());
+        // Người gọi thường không gắn gì (API key, job): không đòi.
+        assert!(Principal::with_all_permissions(uuid::Uuid::now_v7()).require_fresh(&READ).is_ok());
     }
 
     #[test]

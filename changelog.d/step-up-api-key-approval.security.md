@@ -1,0 +1,4 @@
+- Approving an API key (`POST /api/v1/auth/all-api-keys/{id}/approve`) now needs a recent sign-in: a session older than `AUTOXIDE_AUTH_STEP_UP_MINUTES` gets 401 `step_up_required`; confirm with `POST /api/v1/auth/me/reauth` and retry. Seeing the keys that wait for approval does not ask.
+- An automation rule can no longer do actions that ask for a fresh re-confirmation inside the service (sensitive tenant settings such as `auth.step_up`, provider connections, deciding approvals): the run fails with 403 `step_up_not_automatable`. Automation rules no longer decide approval requests at all.
+- Approving an agent's command whose permission is `destructive`, `money` or marked by the tenant now needs a recent sign-in (`step_up_required`), over REST and the MCP tool `kernel.decide_approval` alike.
+- Changing or removing `auth.api_keys.require_approval` now needs a recent sign-in.
