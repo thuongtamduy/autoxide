@@ -130,7 +130,9 @@ async fn router(test: &TestDatabase) -> axum::Router {
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, axum::Router::new().into(), Vec::new(), extras).router.into_axum()
+    http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras)
+        .router
+        .into_axum()
 }
 
 /// Router của app và đường dẫn MCP (`url.at("/notes")`: endpoint riêng của một module). Client của
@@ -858,7 +860,8 @@ async fn tools_list_phan_trang_bang_cursor() {
             .authenticator(Some(Arc::new(FakeAuthenticator)))
             .tools(modules.tools().unwrap())
             .tenancy(DatabaseRegistry::single(database));
-        let router = http::build(&config, axum::Router::new().into(), Vec::new(), extras).router;
+        let router =
+            http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras).router;
         let mcp = McpClient::new(router, "/mcp/many", Some("reader"));
 
         let (first, next) = mcp.list_page("tools/list", "tools", None).await.unwrap();

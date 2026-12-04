@@ -47,11 +47,10 @@ async fn has_legacy(database: &Database) -> bool {
 async fn org_tree(app: &TestApp) -> (OrgId, OrgId) {
     let a = app.tenant("a").await.unwrap();
     let north = OrgId::from_uuid(Uuid::now_v7());
-    let write = a.database().begin_write().await.unwrap();
+    let write = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
     let root = {
-        let executor = autoxide_kernel::db::executor_for_tests(&write);
-        let root = OrgTree::insert_root(&executor, a.id()).await.unwrap();
-        OrgTree::insert(&executor, a.id(), north, root, 8).await.unwrap();
+        let root = OrgTree::insert_root(&write, a.id()).await.unwrap();
+        OrgTree::insert(&write, a.id(), north, root, 8).await.unwrap();
         root
     };
     write.commit().await.unwrap();

@@ -301,14 +301,16 @@ async fn go_needs_review_sau_han_thi_don_da_huy_va_tien_tu_hoan() {
         // Hạn của đơn (và của lượt thu, cùng một hạn) trôi qua; job huỷ đơn quá hạn chạy.
         past(&app, "ledger_payments", "expires_at", &payment.to_string()).await;
         past(&app, "orders_orders", "payment_due_at", &order).await;
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         autoxide_kernel::job::JobQueue::new("orders")
             .enqueue_database(
-                &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                &write,
                 &ExpireUnpaidNow {},
                 autoxide_kernel::job::EnqueueOptions::default(),
             )
             .await
             .unwrap();
+        write.commit().await.unwrap();
         drain(&app).await;
         assert_eq!(order_state(&app, &order).await["status"], "cancelled");
 

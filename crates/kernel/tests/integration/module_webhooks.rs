@@ -119,8 +119,9 @@ async fn webhook_trung_ten_trong_mot_bo_route_hay_giua_hai_module_thi_khong_khoi
         modules.start(&db).unwrap();
         let routes = modules.routes();
         let (_, router) = routes.iter().find(|(name, _)| *name == "nesting").unwrap();
-        let webhooks = router.get_openapi().webhooks.as_ref().unwrap();
-        assert_eq!(webhooks.paths.keys().collect::<Vec<_>>(), ["event"]);
+        let document = serde_json::to_value(router.openapi()).unwrap();
+        let webhooks = document["webhooks"].as_object().unwrap();
+        assert_eq!(webhooks.keys().collect::<Vec<_>>(), ["event"]);
     })
     .await
     .unwrap();

@@ -10,7 +10,10 @@ use tower_http::request_id::{MakeRequestId, RequestId};
 use uuid::Uuid;
 
 /// Name of the header carrying the request ID, on both request and response.
-pub const REQUEST_ID_HEADER: HeaderName = HeaderName::from_static("x-request-id");
+pub const REQUEST_ID_HEADER: &str = "x-request-id";
+
+/// [`REQUEST_ID_HEADER`] as the HTTP library's header name (for the layers that set and copy it).
+pub(super) const REQUEST_ID: HeaderName = HeaderName::from_static(REQUEST_ID_HEADER);
 
 /// A client-sent ID longer than this is dropped.
 const MAX_CLIENT_ID_LENGTH: usize = 128;
@@ -29,14 +32,14 @@ impl MakeRequestId for MakeUuidV7 {
 /// letters, digits and `-_.:`. This ID goes into the log; clients must not be able to inject arbitrary
 /// content. The next layer generates a new ID for that request.
 pub(super) async fn drop_untrusted(mut request: Request, next: Next) -> Response {
-    let trusted = request.headers().get(&REQUEST_ID_HEADER).is_none_or(|value| {
+    let trusted = request.headers().get(REQUEST_ID_HEADER).is_none_or(|value| {
         let bytes = value.as_bytes();
         !bytes.is_empty()
             && bytes.len() <= MAX_CLIENT_ID_LENGTH
             && bytes.iter().all(|byte| byte.is_ascii_alphanumeric() || b"-_.:".contains(byte))
     });
     if !trusted {
-        request.headers_mut().remove(&REQUEST_ID_HEADER);
+        request.headers_mut().remove(REQUEST_ID_HEADER);
     }
     next.run(request).await
 }

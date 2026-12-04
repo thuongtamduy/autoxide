@@ -45,7 +45,7 @@ use autoxide_kernel::setup::SetupStep;
 use autoxide_kernel::slug::{MAX_LENGTH, from_title, is_valid, with_suffix};
 use autoxide_kernel::storage::Storage;
 use autoxide_kernel::task::TaskArgument;
-use autoxide_kernel::telemetry::remote_context;
+use autoxide_kernel::telemetry::propagate;
 use autoxide_kernel::template::TemplateEngine;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Outcome;

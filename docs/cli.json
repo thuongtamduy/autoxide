@@ -103,6 +103,10 @@
     },
     {
       "arguments": [],
+      "path": "events-manifest"
+    },
+    {
+      "arguments": [],
       "path": "graphql-schema"
     },
     {

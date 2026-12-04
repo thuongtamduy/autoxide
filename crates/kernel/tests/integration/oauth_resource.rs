@@ -145,7 +145,12 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
             .authorization_server(Some(Arc::new(FakeServer)));
     }
     let notes = OpenApiRouter::new().routes(routes!(write_note));
-    let api = http::build(&config, axum::Router::new().into(), vec![("notes", notes)], extras);
+    let api = http::build(
+        &config,
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", notes.into())],
+        extras,
+    );
     if oauth {
         // Để `get` ghi nhận lời gọi cho `cargo xtask coverage-api` (router thô không đi qua `TestRequest`).
         let _ = OPENAPI.set(api.openapi.clone());
@@ -154,7 +159,8 @@ async fn router(test: &TestDatabase, oauth: bool) -> axum::Router {
 }
 
 /// Hợp đồng của app có OAuth, để ghi độ phủ endpoint khám phá.
-static OPENAPI: std::sync::OnceLock<utoipa::openapi::OpenApi> = std::sync::OnceLock::new();
+static OPENAPI: std::sync::OnceLock<autoxide_kernel::http::OpenApiDocument> =
+    std::sync::OnceLock::new();
 
 struct Answer {
     status: StatusCode,

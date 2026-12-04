@@ -12,7 +12,7 @@
 //! path as a label.
 //!
 //! Until [`Metrics::install`] is called, the macros above do nothing. [`routes`] serves what was collected at
-//! `/metrics`; the kernel's HTTP layer records `http_requests_total` and `http_request_duration_seconds`. When
+//! `/metrics` on the API's port ([`router`] on a port of its own); the kernel's HTTP layer records `http_requests_total` and `http_request_duration_seconds`. When
 //! given an OpenTelemetry meter, the same measurements are also exported over OTLP.
 
 mod otlp;
@@ -20,13 +20,11 @@ mod otlp;
 use std::fmt;
 use std::time::Duration;
 
-use axum::extract::State;
+use autoxide_kernel::http::{Routes, State, endpoint};
 use axum::http::header;
 use axum::response::IntoResponse;
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
 use opentelemetry::metrics::Meter;
-use utoipa_axum::router::OpenApiRouter;
-use utoipa_axum::routes;
 
 /// Content type of the Prometheus text format.
 const PROMETHEUS_CONTENT_TYPE: &str = "text/plain; version=0.0.4; charset=utf-8";
@@ -100,24 +98,32 @@ impl fmt::Debug for Metrics {
     }
 }
 
-/// The `/metrics` route, mounted at the root (outside `/api/v1`).
-pub fn routes(metrics: Metrics) -> OpenApiRouter {
-    OpenApiRouter::new().routes(routes!(scrape)).with_state(metrics)
+/// The `/metrics` route, mounted at the root (outside `/api/v1`) of the API's port.
+pub fn routes(metrics: Metrics) -> Routes {
+    autoxide_kernel::routes![scrape].with_state(metrics)
+}
+
+/// The `/metrics` route alone, for a port of its own (`AUTOXIDE_HTTP_METRICS_ADDRESS`): nothing else is served there,
+/// so it carries no API documentation and none of the API's layers.
+pub fn router(metrics: Metrics) -> axum::Router {
+    axum::Router::new().route("/metrics", axum::routing::get(scrape)).with_state(metrics)
 }
 
 /// Metrics in the Prometheus text format.
 ///
 /// Includes `http_requests_total` (by method, route and status) and
 /// `http_request_duration_seconds`. Served only when enabled in the configuration.
-#[utoipa::path(
+#[endpoint(
     get,
     path = "/metrics",
     // Không đăng nhập: máy thu số đo gọi; chỉ có khi bật `AUTOXIDE_HTTP_METRICS`.
-    extensions(("x-public" = json!(true))),
+    public,
     tag = "health",
     operation_id = "metrics",
     responses((status = 200, description = "Current metrics.", body = String, content_type = "text/plain"))
 )]
-async fn scrape(State(metrics): State<Metrics>) -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, PROMETHEUS_CONTENT_TYPE)], metrics.render())
+// Kiểu trả về ghi rõ `Response` thay vì `impl IntoResponse`: Rust 1.99 (MSRV) không suy ra được kiểu khi
+// handler đi qua macro `#[endpoint]`.
+async fn scrape(State(metrics): State<Metrics>) -> axum::response::Response {
+    ([(header::CONTENT_TYPE, PROMETHEUS_CONTENT_TYPE)], metrics.render()).into_response()
 }

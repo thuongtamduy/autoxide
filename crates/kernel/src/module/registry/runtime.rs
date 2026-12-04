@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use utoipa_axum::router::OpenApiRouter;
+use crate::http::Routes;
 
 use crate::event::{Dispatcher, EventCatalog, Subscription};
 use crate::i18n::Translations;
@@ -501,20 +501,17 @@ impl Modules {
     /// Routes of each module with the module name, in registration order. Call after [`start`](Self::start).
     /// Besides each module's routes there is also `("me", ...)`: the "mine" endpoint served by the kernel
     /// under `/api/v1/me` (per-user flags) - `me` is a reserved name, no module uses it.
-    pub fn routes(&self) -> Vec<(&'static str, OpenApiRouter)> {
-        let mut routes: Vec<(&'static str, OpenApiRouter)> = self
+    pub fn routes(&self) -> Vec<(&'static str, Routes)> {
+        let mut routes: Vec<(&'static str, Routes)> = self
             .modules
             .iter()
-            .map(|module| {
-                let merged = module.registered().routes.clone().unwrap_or_default().into_router();
-                (module.name(), merged)
-            })
+            .map(|module| (module.name(), module.registered().routes.clone().unwrap_or_default()))
             .collect();
         // Schema bộ lọc (P7): sinh từ tham số của từng endpoint danh sách, gắn vào OpenAPI và giữ
         // lại để kiểm view đã lưu.
         let mut lists = Vec::new();
         for (name, router) in &mut routes {
-            lists.extend(crate::ops::views::annotate(name, router.get_openapi_mut()));
+            lists.extend(crate::ops::views::annotate(name, router.document_mut()));
         }
         if let Some(flags) = self.user_flags.get() {
             let mine = crate::ops::my_permissions::MyPermissions {
@@ -539,7 +536,7 @@ impl Modules {
                     sources: self.catalog.work_sources(),
                     entitlements: self.entitlements.clone(),
                 }));
-            routes.push((crate::user_flags::ME, me));
+            routes.push((crate::user_flags::ME, Routes::from_router(me)));
         }
         routes
     }

@@ -100,15 +100,9 @@ async fn setup(test: &TestDatabase) -> (Database, Modules, Outbox) {
 
 async fn enqueue(database: &Database, options: EnqueueOptions) {
     let tenant = TenantContext::default_on(database.clone());
-    JobQueue::new("reports")
-        .enqueue(
-            &autoxide_kernel::db::executor_for_tests(database.write()),
-            &tenant,
-            &SendReport,
-            options,
-        )
-        .await
-        .unwrap();
+    let write_tx = tenant.db().begin_write().await.unwrap();
+    JobQueue::new("reports").enqueue(&write_tx, &tenant, &SendReport, options).await.unwrap();
+    write_tx.commit().await.unwrap();
 }
 
 async fn execute(database: &Database, sql: &str) {
@@ -182,18 +176,9 @@ async fn ton_dong_dem_event_chua_giao() {
     TestDatabase::run(async |test| {
         let (database, _modules, outbox) = setup(test).await;
         for _ in 0..2 {
-            let transaction = database.begin_write().await.unwrap();
+            let transaction = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
             let tenant = TenantContext::default_on(database.clone());
-            outbox
-                .record(
-                    &autoxide_kernel::db::executor_for_tests(&transaction),
-                    &tenant,
-                    Actor::system(),
-                    None,
-                    &ReportSent,
-                )
-                .await
-                .unwrap();
+            outbox.record(&transaction, &tenant, Actor::system(), None, &ReportSent).await.unwrap();
             transaction.commit().await.unwrap();
         }
         execute(

@@ -141,11 +141,11 @@ async fn setup(test: &TestDatabase, alpha: Arc<Recorder>, beta: Arc<Recorder>) -
 }
 
 async fn record(setup: &Setup, title: &str) {
-    let transaction = setup.database.begin_write().await.unwrap();
+    let transaction = autoxide_testkit::all_tenants(&setup.database).begin_write().await.unwrap();
     setup
         .outbox
         .record(
-            &autoxide_kernel::db::executor_for_tests(&transaction),
+            &transaction,
             &TenantContext::default_on(setup.database.clone()),
             Actor::system(),
             None,

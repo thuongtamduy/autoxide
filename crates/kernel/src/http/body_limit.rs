@@ -22,15 +22,15 @@ use crate::error::{Error, ErrorKind};
 ///
 /// ```
 /// use autoxide_kernel::http::BodyLimit;
-/// use axum::http::Method;
 ///
 /// // `POST /api/v1/files` accepts up to 25 MiB.
-/// let limit = BodyLimit::new(Method::POST, "/", 25 * 1024 * 1024);
+/// let limit = BodyLimit::post("/", 25 * 1024 * 1024);
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct BodyLimit {
-    pub method: Method,
+    // Method của thư viện HTTP: chỉ trong kernel; module chọn method bằng `post` / `put` / `patch`.
+    pub(crate) method: Method,
     /// Path within the module, as when declaring the route (`/`, `/{id}`).
     pub path: &'static str,
     /// Maximum number of bytes of the request body.
@@ -38,11 +38,11 @@ pub struct BodyLimit {
 }
 
 impl BodyLimit {
-    pub fn new(method: Method, path: &'static str, max_bytes: usize) -> Self {
+    fn new(method: Method, path: &'static str, max_bytes: usize) -> Self {
         BodyLimit { method, path, max_bytes }
     }
 
-    /// `POST path` accepts up to `max_bytes` (without naming the `http` crate's `Method`).
+    /// `POST path` accepts up to `max_bytes`.
     pub fn post(path: &'static str, max_bytes: usize) -> Self {
         BodyLimit::new(Method::POST, path, max_bytes)
     }

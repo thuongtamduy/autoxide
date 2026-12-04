@@ -18,6 +18,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use autoxide_kernel::http::Headers;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
@@ -32,14 +33,14 @@ pub struct ProviderRequest {
     pub path: String,
     /// Raw query string (without the `?`), empty when absent.
     pub query: String,
-    pub headers: HeaderMap,
+    pub headers: Headers,
     pub body: Bytes,
 }
 
 impl ProviderRequest {
     /// Value of header `name` (case-insensitive).
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(name).and_then(|value| value.to_str().ok())
+        self.headers.get(name)
     }
 
     /// Body read as JSON; `Value::Null` when it is not JSON.
@@ -186,11 +187,19 @@ async fn answer(
     body: Bytes,
 ) -> Response {
     let key = (method.as_str().to_owned(), uri.path().to_owned());
+    // Sang `Headers` của kernel (test của module không gọi tên thư viện HTTP); giá trị không phải chữ thì bỏ, như
+    // `header` vẫn đọc ra "không có".
+    let mut text_headers = Headers::new();
+    for (name, value) in &headers {
+        if let Ok(value) = value.to_str() {
+            text_headers.insert(name.as_str(), value);
+        }
+    }
     let request = ProviderRequest {
         method: key.0.clone(),
         path: key.1.clone(),
         query: uri.query().unwrap_or_default().to_owned(),
-        headers,
+        headers: text_headers,
         body,
     };
     let responder = shared.responder.lock().unwrap_or_else(PoisonError::into_inner).clone();

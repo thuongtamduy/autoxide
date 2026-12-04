@@ -78,7 +78,12 @@ pub(crate) fn tool(name: &str) {
 /// stream, a WebSocket over a real port), like `TestRequest::send` does: `path` is the concrete path (no
 /// query); it counts when `status` is below 400 and `path` matches an operation of `openapi`. Does nothing
 /// unless [`TEST_API_COVERAGE`] is set.
-pub fn record_response(openapi: &utoipa::openapi::OpenApi, method: &str, path: &str, status: u16) {
+pub fn record_response(
+    openapi: &autoxide_kernel::http::OpenApiDocument,
+    method: &str,
+    path: &str,
+    status: u16,
+) {
     if status >= 400 || recorder().is_none() {
         return;
     }

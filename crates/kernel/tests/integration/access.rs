@@ -54,8 +54,8 @@ fn app(authenticator: Option<Arc<dyn Authenticator>>) -> Router {
     let routes = OpenApiRouter::new().routes(routes!(write));
     http::build(
         &config,
-        OpenApiRouter::new(),
-        vec![("notes", routes)],
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", routes.into())],
         http::Extras::default().authenticator(authenticator),
     )
     .router

@@ -19,10 +19,8 @@ async fn record_rate(app: &TestApp, token: &str, base: &str, rate: &str) {
 
 /// Ghi doanh thu `amount` ở khách `tenant` (nút gốc).
 async fn sell(ledger: &dyn Ledger, tenant: &TenantContext, reference: &str, amount: Money) {
-    let write = tenant.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), tenant.id())
-        .await
-        .unwrap();
+    let write = tenant.db().begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, tenant.id()).await.unwrap();
     write.commit().await.unwrap();
     let key = |purpose: &str| LineAccount::Key(AccountKey::new(root, purpose, amount.currency()));
     let entry = NewEntry::new(

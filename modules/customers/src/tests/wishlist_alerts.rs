@@ -232,14 +232,17 @@ async fn hai_luot_gom_dong_thoi_chi_gui_mot_tin() {
         // Hai job cùng chờ; worker chạy song song (4 luồng).
         let queue = autoxide_kernel::job::JobQueue::new("customers");
         for _ in 0..2 {
+            let write_tx =
+                autoxide_testkit::all_tenants(shop.database()).begin_write().await.unwrap();
             queue
                 .enqueue_database(
-                    &autoxide_kernel::db::executor_for_tests(shop.database().write()),
+                    &write_tx,
                     &super::WishlistAlertsNow {},
                     autoxide_kernel::job::EnqueueOptions::default(),
                 )
                 .await
                 .unwrap();
+            write_tx.commit().await.unwrap();
         }
         drain(&shop).await;
         shop.rules.close();

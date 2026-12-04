@@ -131,6 +131,12 @@ enum Command {
     /// Connects to the database (modules build their services) but does not need migrations.
     McpManifest,
 
+    /// Print the catalog of events (name, module, scope, deprecation) as JSON.
+    ///
+    /// Kept in `docs/events.json`; `cargo xtask api-diff` refuses breaking changes to it.
+    /// Connects to the database (modules build their services) but does not need migrations.
+    EventsManifest,
+
     /// Print the contract of the command line (commands, options, exit codes) as JSON.
     ///
     /// Kept in `docs/cli.json`; `cargo xtask api-diff` refuses breaking changes to it. Needs no
@@ -344,6 +350,7 @@ fn dispatch(command: Command) -> ExitCode {
         Command::Modules(arguments) => commands::modules::run(&arguments),
         Command::Openapi => commands::openapi::run(),
         Command::McpManifest => commands::mcp_manifest::run(),
+        Command::EventsManifest => commands::events_manifest::run(),
         Command::CliManifest => commands::cli_manifest::run(cli_command()),
         Command::GraphqlSchema => commands::graphql_schema::run(),
         Command::Placement(arguments) => commands::placement::run(&arguments),

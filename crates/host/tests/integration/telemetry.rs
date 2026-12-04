@@ -6,22 +6,30 @@
 // Trong `src/` thì KHÔNG được khai dòng này (`cargo xtask check` chặn).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use autoxide_host::logging;
 use autoxide_host::telemetry::{self, OtlpExport};
 use autoxide_kernel::config::{LogConfig, LogFormat, LogLevel, TraceConfig};
-use autoxide_kernel::telemetry::remote_context;
 use axum::Router;
 use axum::body::Bytes;
 use axum::extract::State;
-use axum::http::{HeaderMap, HeaderValue};
+use opentelemetry::Context;
 use opentelemetry::trace::TraceContextExt;
 
 type Received = Arc<Mutex<Vec<Vec<u8>>>>;
 
 async fn collect(State(received): State<Received>, body: Bytes) {
     received.lock().unwrap().push(body.to_vec());
+}
+
+/// Trace context của bên gọi đọc từ header `headers`, bằng bộ đọc toàn tiến trình mà `OtlpExport::start` cài (như lớp
+/// HTTP của kernel đọc request đến).
+fn remote_context(headers: &[(&str, String)]) -> Context {
+    let carrier: HashMap<String, String> =
+        headers.iter().map(|(name, value)| ((*name).to_owned(), value.clone())).collect();
+    opentelemetry::global::get_text_map_propagator(|propagator| propagator.extract(&carrier))
 }
 
 /// Vị trí của `needle` trong `haystack` (dữ liệu nhị phân).
@@ -79,15 +87,15 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
 
     // Request đến mang `traceparent` của bên gọi (chuẩn W3C Trace Context).
     let trace_id = "4bf92f3577b34da6a3ce929d0e0e4736";
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        "traceparent",
-        HeaderValue::from_str(&format!("00-{trace_id}-00f067aa0ba902b7-01")).unwrap(),
-    );
-    let remote = remote_context(&headers);
+    let remote = remote_context(&[("traceparent", format!("00-{trace_id}-00f067aa0ba902b7-01"))]);
     assert_eq!(remote.span().span_context().trace_id().to_string(), trace_id);
     // Request không mang header đó thì không có trace nào để nối vào.
-    assert!(!remote_context(&HeaderMap::new()).span().span_context().is_valid());
+    assert!(!remote_context(&[]).span().span_context().is_valid());
+    let client = autoxide_kernel::provider::http_client(
+        std::time::Duration::from_secs(5),
+        autoxide_kernel::provider::Target::Fixed,
+    )
+    .unwrap();
 
     let outgoing = tracing::subscriber::with_default(subscriber, || {
         use tracing_opentelemetry::OpenTelemetrySpanExt;
@@ -100,11 +108,9 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
         let _inside = span.enter();
         tracing::info!(order_count = 1, "inside the span");
         // Gọi ra ngoài trong span này: `traceparent` mang cùng trace id, cha là span đang chạy.
-        let mut outgoing = HeaderMap::new();
-        autoxide_kernel::telemetry::inject(&mut outgoing);
-        outgoing
+        autoxide_kernel::telemetry::propagate(client.get("http://127.0.0.1/")).build().unwrap()
     });
-    let traceparent = outgoing["traceparent"].to_str().unwrap();
+    let traceparent = outgoing.headers()["traceparent"].to_str().unwrap();
     assert!(traceparent.starts_with(&format!("00-{trace_id}-")), "{traceparent}");
     assert!(!traceparent.contains("00f067aa0ba902b7"), "parent is our span, not the caller's");
 

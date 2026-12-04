@@ -50,6 +50,7 @@ use autoxide_kernel::access::{Authenticator, Grant, Principal};
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http::OpenApiDocument;
 use autoxide_kernel::http::{self, Extras};
 use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::module::{Module, Modules, Selection, StartContext};
@@ -63,7 +64,6 @@ use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Request, header};
 use serde_json::Value;
 use tower::ServiceExt as _;
-use utoipa::openapi::OpenApi;
 use uuid::Uuid;
 
 use crate::TestDatabase;
@@ -96,7 +96,7 @@ pub struct TestApp {
     router: Router,
     /// The tasks requests left running (see [`TestApp::detached`]).
     detached: autoxide_kernel::http::DetachedTasks,
-    openapi: OpenApi,
+    openapi: OpenApiDocument,
     /// `openapi` as JSON, for the contract-based response checker.
     contract: Value,
     // Giữ module sống cùng app: chúng sở hữu service của mình.
@@ -284,7 +284,7 @@ impl TestApp {
     }
 
     /// The app's OpenAPI document.
-    pub fn openapi(&self) -> &OpenApi {
+    pub fn openapi(&self) -> &OpenApiDocument {
         &self.openapi
     }
 

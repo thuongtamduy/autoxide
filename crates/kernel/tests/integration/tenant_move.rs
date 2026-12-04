@@ -214,26 +214,13 @@ impl World {
         }
         let queue = JobQueue::new("shop");
         let ship = Ship { item: "kettle".to_owned() };
-        queue
-            .enqueue(
-                &autoxide_kernel::db::executor_for_tests(a.database().write()),
-                &a,
-                &ship,
-                EnqueueOptions::default(),
-            )
-            .await
-            .unwrap();
+        let write_tx = a.db().begin_write().await.unwrap();
+        queue.enqueue(&write_tx, &a, &ship, EnqueueOptions::default()).await.unwrap();
+        write_tx.commit().await.unwrap();
         let made = Made { name: "kettle".to_owned() };
-        self.outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(a.database().write()),
-                &a,
-                Actor::system(),
-                None,
-                &made,
-            )
-            .await
-            .unwrap();
+        let write_tx = a.db().begin_write().await.unwrap();
+        self.outbox.record(&write_tx, &a, Actor::system(), None, &made).await.unwrap();
+        write_tx.commit().await.unwrap();
         let b = self.tenant("b").await;
         for name in ["plate", "fork"] {
             insert_item(&b, name).await;
