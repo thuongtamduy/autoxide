@@ -97,8 +97,8 @@ impl TenantExports {
         Ok(changed > 0)
     }
 
-    /// Deletes the (partial) file of a cancelled export; a failure is only logged.
-    async fn discard_file(&self, tenant: TenantId, id: Uuid) {
+    /// Deletes the (partial) file of a cancelled or failed export; a failure is only logged.
+    pub(super) async fn discard_file(&self, tenant: TenantId, id: Uuid) {
         let deleted = match self.registry.tenant(tenant).await {
             Ok(context) => match self.store(&context) {
                 Ok(store) => store.delete(&key(id)).await,
@@ -107,7 +107,7 @@ impl TenantExports {
             Err(error) => Err(error),
         };
         if let Err(error) = deleted {
-            tracing::warn!(export_id = %id, error = %error, "file of a cancelled export not deleted");
+            tracing::warn!(export_id = %id, error = %error, "file of a cancelled or failed export not deleted");
         }
     }
 
@@ -240,6 +240,13 @@ impl TenantExports {
             Err(error) => {
                 tracing::warn!(export_id = %id, %error, "tenant export not marked as failed")
             }
+        }
+        // Lượt thất bại có thể để lại file dở (worker mất lease giữa lúc ghi, lượt thử cuối hết giờ): xoá, không ai
+        // tải được file của lượt `failed`. Xoá thứ không có cũng không sao; lỗi chỉ ghi log (lượt dọn không quét lại).
+        if let Ok(Some(row)) = self.find_any(id).await
+            && row.status == "failed"
+        {
+            self.discard_file(TenantId::from_uuid(row.tenant_id.as_uuid()), id).await;
         }
     }
 
