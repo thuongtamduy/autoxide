@@ -1,16 +1,16 @@
-//! `kernel_tenants` seen from the sandbox side: the shared columns plus the four sandbox columns
-//! (`m0037_tenant_sandbox`). The table's other columns (`read_only`, `data_residency`) have defaults / NULL so
-//! they need no declaration here.
+//! `kernel_tenants` seen from the sandbox side, as a record of the `db` layer: the shared columns plus the four
+//! sandbox columns (`m0037_tenant_sandbox`). The table's other columns (`data_residency`) are NULL for a sandbox,
+//! so they need no field here.
+
+use uuid::Uuid;
 
 use crate::time::Timestamp;
-use sea_orm::entity::prelude::*;
 
-#[sea_orm::model]
-#[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-#[sea_orm(table_name = "kernel_tenants")]
-#[non_exhaustive]
-pub struct Model {
-    #[sea_orm(primary_key, auto_increment = false)]
+/// A tenant row, with its sandbox columns (control plane).
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_tenants", scope = global)]
+pub(crate) struct SandboxRow {
+    #[record(primary_key)]
     pub id: Uuid,
     pub slug: String,
     pub name: String,
@@ -28,5 +28,3 @@ pub struct Model {
     /// JSON `SandboxOptions` (`products`, `role_id`).
     pub sandbox_options: Option<String>,
 }
-
-impl ActiveModelBehavior for ActiveModel {}

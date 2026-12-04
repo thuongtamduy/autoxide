@@ -2,33 +2,31 @@
 //! and MCP tools both call into it.
 
 use crate::time::Timestamp;
-use jiff::SignedDuration;
-use sea_orm::{
-    ActiveModelTrait, ColumnTrait, EntityTrait, IntoActiveModel, PaginatorTrait, QueryFilter, Set,
-};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::sync::Arc;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::entity;
+use super::entity::SandboxRow;
 use super::{
     EXPIRE_SANDBOXES, SANDBOX_COPY, SANDBOX_DAYS, SANDBOX_MAX_PRODUCTS, SANDBOXES_LIMIT,
     SANDBOXES_MANAGE, SANDBOXES_READ, TenantKind, sandbox_nested, sandbox_not_found,
 };
 use crate::access::Principal;
 use crate::config::{ConfigReader, Invalid};
+use crate::db::{ControlPlane, Queries as _};
 use crate::entitlement::EntitlementsHandle;
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, Outbox};
 use crate::job::{EnqueueOptions, JobContext, JobHandler, JobQueue, JobRegistration, Schedule};
 use crate::module::StartContext;
-use crate::pagination::{Page, PageRequest, fetch_page};
+use crate::pagination::{Page, PageRequest};
 use crate::tenancy::{
     DatabaseRegistry, TENANTS_MANAGE, TenantAdmin, TenantChanges, TenantContext, TenantId,
     TenantStatus, errors, require_platform,
 };
+use crate::time::Duration;
 
 pub(super) fn now() -> Timestamp {
     Timestamp::now()
@@ -90,14 +88,14 @@ struct Options {
     role_id: Option<Uuid>,
 }
 
-fn options_of(row: &entity::Model) -> Options {
+fn options_of(row: &SandboxRow) -> Options {
     row.sandbox_options
         .as_deref()
         .and_then(|raw| serde_json::from_str(raw).ok())
         .unwrap_or_default()
 }
 
-fn describe(row: &entity::Model) -> Sandbox {
+fn describe(row: &SandboxRow) -> Sandbox {
     let options = options_of(row);
     Sandbox {
         id: row.id,
@@ -137,7 +135,7 @@ event!(SandboxCreatedEvent, "kernel.sandbox_created");
 event!(SandboxExtended, "kernel.sandbox_extended");
 event!(SandboxDeleted, "kernel.sandbox_deleted");
 
-fn changed(row: &entity::Model) -> SandboxChanged {
+fn changed(row: &SandboxRow) -> SandboxChanged {
     SandboxChanged {
         sandbox_id: row.id,
         sandbox_of: row.sandbox_of.unwrap_or_default(),
@@ -164,6 +162,11 @@ impl TenantSandboxes {
         self.registry.control()
     }
 
+    // Handle control-plane của kernel: bảng `kernel_tenants` qua lớp `db`.
+    fn plane(&self) -> ControlPlane {
+        ControlPlane::new(self.control().clone(), "kernel")
+    }
+
     /// The source tenant `id` whose sandboxes the caller (at tenant `tenant`) may manage: their own tenant, or
     /// platform staff with `kernel.tenants.manage`. Otherwise: `tenant_not_found` (the tenant is not revealed).
     async fn source(
@@ -187,11 +190,15 @@ impl TenantSandboxes {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-    ) -> Result<entity::Model, Error> {
-        let row = entity::Entity::find_by_id(id)
-            .filter(entity::Column::Kind.eq(TenantKind::Sandbox.as_str()))
-            .filter(entity::Column::Status.ne(TenantStatus::Deleted.as_str()))
-            .one(self.control().read())
+    ) -> Result<SandboxRow, Error> {
+        let row = self
+            .plane()
+            .read()
+            .find::<SandboxRow>()
+            .filter(SandboxRow::ID.eq(id))
+            .filter(SandboxRow::KIND.eq(TenantKind::Sandbox.as_str().to_owned()))
+            .filter(SandboxRow::STATUS.ne(TenantStatus::Deleted.as_str().to_owned()))
+            .one()
             .await?
             .ok_or_else(|| sandbox_not_found(id))?;
         let mine = row.sandbox_of == Some(tenant.id().as_uuid());
@@ -209,13 +216,15 @@ impl TenantSandboxes {
     ) -> Result<Page<Sandbox>, Error> {
         principal.require(&SANDBOXES_READ)?;
         let source = self.source(tenant, principal, source_id).await?;
-        let select = entity::Entity::find()
-            .filter(entity::Column::Kind.eq(TenantKind::Sandbox.as_str()))
-            .filter(entity::Column::SandboxOf.eq(source.id().as_uuid()))
-            .filter(entity::Column::Status.ne(TenantStatus::Deleted.as_str()));
-        let page =
-            fetch_page(select, entity::Column::Id, |row| row.id, page, self.control().read())
-                .await?;
+        let plane = self.plane();
+        let page = plane
+            .read()
+            .find::<SandboxRow>()
+            .filter(SandboxRow::KIND.eq(TenantKind::Sandbox.as_str().to_owned()))
+            .filter(SandboxRow::SANDBOX_OF.eq(Some(source.id().as_uuid())))
+            .filter(SandboxRow::STATUS.ne(TenantStatus::Deleted.as_str().to_owned()))
+            .page(SandboxRow::ID, page)
+            .await?;
         Ok(page.map(|row| describe(&row)))
     }
 
@@ -275,13 +284,15 @@ impl TenantSandboxes {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        let used = entity::Entity::find()
-            .filter(entity::Column::Kind.eq(TenantKind::Sandbox.as_str()))
-            .filter(entity::Column::SandboxOf.eq(source.id().as_uuid()))
-            .filter(entity::Column::Status.ne(TenantStatus::Deleted.as_str()))
-            .count(self.control().read())
+        let plane = self.plane();
+        let used = plane
+            .read()
+            .find::<SandboxRow>()
+            .filter(SandboxRow::KIND.eq(TenantKind::Sandbox.as_str().to_owned()))
+            .filter(SandboxRow::SANDBOX_OF.eq(Some(source.id().as_uuid())))
+            .filter(SandboxRow::STATUS.ne(TenantStatus::Deleted.as_str().to_owned()))
+            .count()
             .await?;
-        let used = i64::try_from(used).unwrap_or(i64::MAX);
         if let Some(max) = self.allowed(source.id()).await?
             && used >= max
         {
@@ -293,23 +304,24 @@ impl TenantSandboxes {
         let prefix: String = source.slug().chars().take(40).collect();
         let slug = format!("{}-sandbox-{}", prefix.trim_end_matches('-'), &simple[24..]);
         let options = Options { products, role_id: input.role_id };
-        let row = entity::ActiveModel {
-            id: Set(id),
-            slug: Set(slug),
-            name: Set(name),
-            status: Set(TenantStatus::Provisioning.as_str().to_owned()),
-            parent_id: Set(None),
-            placement_id: Set(source.placement().as_uuid()),
-            created_at: Set(now),
-            updated_at: Set(now),
-            read_only: Set(false),
-            kind: Set(TenantKind::Sandbox.as_str().to_owned()),
-            sandbox_of: Set(Some(source.id().as_uuid())),
-            sandbox_expires_at: Set(Some(now + SignedDuration::from_hours(24 * self.days))),
-            sandbox_options: Set(Some(serde_json::to_string(&options).map_err(Error::internal)?)),
-        }
-        .insert(self.control().write())
-        .await?;
+        let row = SandboxRow {
+            id,
+            slug,
+            name,
+            status: TenantStatus::Provisioning.as_str().to_owned(),
+            parent_id: None,
+            placement_id: source.placement().as_uuid(),
+            created_at: now,
+            updated_at: now,
+            read_only: false,
+            kind: TenantKind::Sandbox.as_str().to_owned(),
+            sandbox_of: Some(source.id().as_uuid()),
+            sandbox_expires_at: Some(now + Duration::from_days(self.days)),
+            sandbox_options: Some(serde_json::to_string(&options).map_err(Error::internal)?),
+        };
+        let write = plane.begin_write().await?;
+        write.insert(row.clone()).exec().await?;
+        write.commit().await?;
         let job_id = self.enqueue_copy(&source, principal, &row).await?;
         tracing::info!(sandbox_id = %row.id, tenant_id = %source.id(), "sandbox created; copying");
         Ok(SandboxCreated { sandbox: describe(&row), job_id })
@@ -320,7 +332,7 @@ impl TenantSandboxes {
         &self,
         source: &TenantContext,
         principal: &Principal,
-        row: &entity::Model,
+        row: &SandboxRow,
     ) -> Result<Option<Uuid>, Error> {
         let transaction = source.database().begin_write().await?;
         let options = EnqueueOptions::default().unique_key(format!("sandbox_copy:{}", row.id));
@@ -352,8 +364,14 @@ impl TenantSandboxes {
     /// activates, records `kernel.sandbox_created` at the source tenant. Re-runnable (event listeners
     /// tolerate redelivery).
     async fn copy(&self, sandbox_id: Uuid) -> Result<(), Error> {
-        let Some(row) = entity::Entity::find_by_id(sandbox_id).one(self.control().read()).await?
-        else {
+        let found = self
+            .plane()
+            .read()
+            .find::<SandboxRow>()
+            .filter(SandboxRow::ID.eq(sandbox_id))
+            .one()
+            .await?;
+        let Some(row) = found else {
             return Ok(());
         };
         if row.status == TenantStatus::Deleted.as_str() {
@@ -395,11 +413,18 @@ impl TenantSandboxes {
         id: Uuid,
     ) -> Result<Sandbox, Error> {
         principal.require(&SANDBOXES_MANAGE)?;
-        let row = self.owned(tenant, principal, id).await?;
-        let mut active = row.into_active_model();
-        active.sandbox_expires_at = Set(Some(now() + SignedDuration::from_hours(24 * self.days)));
-        active.updated_at = Set(now());
-        let row = active.update(self.control().write()).await?;
+        self.owned(tenant, principal, id).await?;
+        let plane = self.plane();
+        let write = plane.begin_write().await?;
+        let updated = write
+            .update::<SandboxRow>()
+            .set(SandboxRow::SANDBOX_EXPIRES_AT, Some(now() + Duration::from_days(self.days)))
+            .set(SandboxRow::UPDATED_AT, now())
+            .filter(SandboxRow::ID.eq(id))
+            .returning()
+            .await?;
+        write.commit().await?;
+        let row = updated.into_iter().next().ok_or_else(|| sandbox_not_found(id))?;
         self.registry.invalidate(TenantId::from_uuid(id));
         let source = self.registry.tenant(TenantId::from_uuid(row.sandbox_of.unwrap_or_default()));
         self.record(&source.await?, Actor::from(principal), id, &SandboxExtended(changed(&row)))
@@ -419,7 +444,7 @@ impl TenantSandboxes {
         self.remove(row, Actor::from(principal), "Sandbox deleted").await
     }
 
-    async fn remove(&self, row: entity::Model, actor: Actor, reason: &str) -> Result<(), Error> {
+    async fn remove(&self, row: SandboxRow, actor: Actor, reason: &str) -> Result<(), Error> {
         let id = row.id;
         if row.status != TenantStatus::Suspended.as_str() {
             let changes = TenantChanges {
@@ -448,18 +473,23 @@ impl TenantSandboxes {
     /// directly).
     pub async fn expire_due(&self) -> Result<u64, Error> {
         let now = now();
-        let rows = entity::Entity::find()
-            .filter(entity::Column::Kind.eq(TenantKind::Sandbox.as_str()))
-            .filter(entity::Column::Status.ne(TenantStatus::Deleted.as_str()))
-            .all(self.control().read())
+        let plane = self.plane();
+        let read = plane.read();
+        let rows = read
+            .find::<SandboxRow>()
+            .filter(SandboxRow::KIND.eq(TenantKind::Sandbox.as_str().to_owned()))
+            .filter(SandboxRow::STATUS.ne(TenantStatus::Deleted.as_str().to_owned()))
+            .all()
             .await?;
         let mut removed = 0;
         for row in rows {
             let expired = row.sandbox_expires_at.is_some_and(|at| at <= now);
             let orphan = match row.sandbox_of {
                 None => true,
-                Some(source) => entity::Entity::find_by_id(source)
-                    .one(self.control().read())
+                Some(source) => read
+                    .find::<SandboxRow>()
+                    .filter(SandboxRow::ID.eq(source))
+                    .one()
                     .await?
                     .is_none_or(|source| {
                         source.status == TenantStatus::Deleted.as_str()
