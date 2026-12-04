@@ -16666,6 +16666,14 @@
             },
             "type": "array"
           },
+          "org_id": {
+            "description": "The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`\nand the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole\ntenant, otherwise the only unit where you do (required when there are several). Events that name no unit\nreach only endpoints of the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "url": {
             "description": "Where to send events: an `https://` address, up to 2048 characters.",
             "example": "https://example.com/hooks/autoxide",
@@ -28219,6 +28227,22 @@
                     "type": "null"
                   }
                 ]
+              },
+              "org_id": {
+                "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paused_reason": {
+                "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval they used was revoked or expired). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               },
               "updated_at": {
                 "format": "date-time",
@@ -48681,6 +48705,22 @@
                 "type": "null"
               }
             ]
+          },
+          "org_id": {
+            "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paused_reason": {
+            "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval they used was revoked or expired). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
           },
           "updated_at": {
             "format": "date-time",
@@ -73598,6 +73638,22 @@
                       "type": "null"
                     }
                   ]
+                },
+                "org_id": {
+                  "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "paused_reason": {
+                  "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval they used was revoked or expired). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "updated_at": {
                   "format": "date-time",
@@ -285649,7 +285705,7 @@
         ]
       },
       "post": {
-        "description": "Requires `webhooks.manage`, and for each subscribed event its `stream_permission` (`*`: all of\nthem), as for the event stream. From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "Requires `webhooks.manage`, and for each subscribed event its `stream_permission` (`*`: all of\nthem), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an endpoint of the\nwhole tenant). An endpoint of one unit receives only events of that unit and the units below it, and only while\nyou can still see them: if you lose the permissions, your account or the credential you used, the server turns\nit off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -285725,7 +285781,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`); code `permission_denied`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`."
           },
           "422": {
             "content": {
@@ -285735,7 +285791,7 @@
                 }
               }
             },
-            "description": "A value is invalid — e.g. the address is not `https://` or an event name is unknown; `errors` lists every problem."
+            "description": "A value is invalid — e.g. the address is not `https://`, an event name is unknown, or `org_id` is missing while you manage webhooks in several units; `errors` lists every problem."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -285763,7 +285819,7 @@
     },
     "/api/v1/webhooks/deliveries": {
       "get": {
-        "description": "Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.",
+        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for\n30 days.",
         "operationId": "webhooks_list_all_webhook_deliveries",
         "parameters": [
           {
@@ -286011,7 +286067,7 @@
                 }
               }
             },
-            "description": "No delivery has this id; code `webhooks.delivery_not_found`."
+            "description": "No delivery to an endpoint you manage has this id; code `webhooks.delivery_not_found`."
           },
           "409": {
             "content": {
@@ -286258,7 +286314,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -286357,7 +286413,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -286383,7 +286439,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `webhooks.manage`.",
+        "description": "Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there. For\nan endpoint of one unit, whoever changes it (or turns it on again after the server paused it) becomes the person\nwho answers for it: all its events are checked against their permissions.",
         "operationId": "webhooks_update_webhook_endpoint",
         "parameters": [
           {
@@ -286481,7 +286537,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`); code `permission_denied`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`."
           },
           "404": {
             "content": {
@@ -286491,7 +286547,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "412": {
             "content": {
@@ -286650,7 +286706,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "422": {
             "content": {
@@ -286775,7 +286831,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

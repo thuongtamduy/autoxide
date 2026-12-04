@@ -5389,6 +5389,13 @@ export type CreateEndpointRequest = {
    * event.
    */
   events: string[];
+  /**
+   * The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`
+   * and the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole
+   * tenant, otherwise the only unit where you do (required when there are several). Events that name no unit
+   * reach only endpoints of the whole tenant.
+   */
+  org_id?: string | null;
   /** Where to send events: an `https://` address, up to 2048 characters. */
   url: string;
 };
@@ -9019,6 +9026,18 @@ export type Data_EndpointResponse = {
     events: string[];
     id: string;
     last_delivery?: LastDelivery | null;
+    /**
+     * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+     * whole tenant, receiving every unit's events.
+     */
+    org_id?: string | null;
+    /**
+     * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+     * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+     * (the API key or app approval they used was revoked or expired). `null` when a person turned it off, or
+     * while it is on. Turning it on again makes you the person who answers for it.
+     */
+    paused_reason?: string | null;
     updated_at: string;
     url: string;
   };
@@ -15465,6 +15484,18 @@ export type EndpointResponse = {
   events: string[];
   id: string;
   last_delivery?: LastDelivery | null;
+  /**
+   * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+   * whole tenant, receiving every unit's events.
+   */
+  org_id?: string | null;
+  /**
+   * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+   * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+   * (the API key or app approval they used was revoked or expired). `null` when a person turned it off, or
+   * while it is on. Turning it on again makes you the person who answers for it.
+   */
+  paused_reason?: string | null;
   updated_at: string;
   url: string;
 };
@@ -23242,6 +23273,18 @@ export type Page_EndpointResponse = {
     events: string[];
     id: string;
     last_delivery?: LastDelivery | null;
+    /**
+     * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+     * whole tenant, receiving every unit's events.
+     */
+    org_id?: string | null;
+    /**
+     * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+     * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+     * (the API key or app approval they used was revoked or expired). `null` when a person turned it off, or
+     * while it is on. Turning it on again makes you the person who answers for it.
+     */
+    paused_reason?: string | null;
     updated_at: string;
     url: string;
   }[];

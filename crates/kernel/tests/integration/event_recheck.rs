@@ -1,0 +1,200 @@
+//! Stream event đang mở xét lại người gọi mỗi `AUTOXIDE_EVENTS_RECHECK_SECONDS` (mô hình mối đe doạ 04/12): gỡ quyền
+//! thì SSE thôi gửi event không còn được xem trong vài giây, thu hồi token thì SSE đóng — không đợi hết 30 phút đời
+//! kết nối. Chạy trên cả SQLite và Postgres.
+
+// File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use autoxide_kernel::access::{Authenticator, Permission, Principal};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantHint};
+use autoxide_testkit::{TestApp, TestDatabase};
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt as _;
+use serde::Serialize;
+use tower::ServiceExt as _;
+use uuid::Uuid;
+
+const NOTES_READ: Permission = Permission::new("notes.read", "Read notes.");
+const SECRETS_READ: Permission = Permission::new("notes.secrets_read", "Read secret notes.");
+
+#[derive(Serialize)]
+struct NoteCreated {
+    title: String,
+}
+
+impl Event for NoteCreated {
+    const NAME: &'static str = "notes.note_created";
+}
+
+#[derive(Serialize)]
+struct SecretCreated {
+    title: String,
+}
+
+impl Event for SecretCreated {
+    const NAME: &'static str = "notes.secret_created";
+}
+
+struct Notes(Arc<Mutex<Option<Outbox>>>);
+
+impl Module for Notes {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("notes", "")
+            .migrations(|| {
+                autoxide_kernel::migration::helper_tables(
+                    "notes",
+                    &[autoxide_kernel::migration::HelperTable::Events],
+                )
+            })
+            .permissions([NOTES_READ, SECRETS_READ])
+            .events([
+                EventInfo::new("notes.note_created", "A note was created.").streamable(NOTES_READ),
+                EventInfo::new("notes.secret_created", "A secret note was created.")
+                    .streamable(SECRETS_READ),
+            ])
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        *self.0.lock().unwrap() = Some(context.kernel::<Outbox>()?);
+        Ok(())
+    }
+}
+
+/// Bộ xác thực đổi được giữa chừng: token → người gọi (gỡ token = thu hồi, thay người gọi = đổi quyền).
+#[derive(Default)]
+struct Tokens(Mutex<HashMap<String, Principal>>);
+
+impl Tokens {
+    fn set(&self, token: &str, permissions: &[&str]) {
+        let principal = Principal::new(
+            Uuid::from_u128(0xada),
+            permissions.iter().map(|permission| (*permission).to_owned()),
+        )
+        .in_tenant(DEFAULT_TENANT);
+        self.0.lock().unwrap().insert(token.to_owned(), principal);
+    }
+}
+
+#[async_trait::async_trait]
+impl Authenticator for Tokens {
+    async fn authenticate(
+        &self,
+        authorization: Option<&str>,
+        _: &TenantHint,
+    ) -> Result<Principal, Error> {
+        let token = authorization.and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
+        self.0.lock().unwrap().get(token).cloned().ok_or_else(|| {
+            Error::unauthenticated("token_revoked", "The access token was revoked. Sign in again.")
+        })
+    }
+}
+
+struct Server {
+    app: TestApp,
+    outbox: Outbox,
+    tokens: Arc<Tokens>,
+}
+
+async fn server(test: &TestDatabase) -> Server {
+    let slot = Arc::new(Mutex::new(None));
+    let tokens = Arc::new(Tokens::default());
+    tokens.set("ada", &["notes.read", "notes.secrets_read"]);
+    let app = TestApp::builder(test)
+        .setting("AUTOXIDE_EVENTS_STREAM", "true")
+        .setting("AUTOXIDE_EVENTS_STREAM_POLL_MS", "100")
+        .setting("AUTOXIDE_EVENTS_RECHECK_SECONDS", "1")
+        .provide::<dyn Authenticator>(tokens.clone())
+        .module(Notes(slot.clone()))
+        .build()
+        .await
+        .unwrap();
+    let outbox = slot.lock().unwrap().clone().unwrap();
+    Server { app, outbox, tokens }
+}
+
+impl Server {
+    async fn record<E: Event>(&self, event: &E) {
+        let tenant = self.app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        let actor = Actor::user(Uuid::from_u128(0xb0b));
+        self.outbox.record(&transaction, &tenant, actor, None, event).await.unwrap();
+        transaction.commit().await.unwrap();
+    }
+
+    async fn open(&self, token: &str) -> Body {
+        let request = Request::get("/api/v1/kernel/events/stream?names=notes.*")
+            .header("authorization", format!("Bearer {token}"));
+        let response = self.app.router().into_axum().oneshot(request.body(Body::empty()).unwrap());
+        let response = response.await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        response.into_body()
+    }
+}
+
+/// Tên các event (theo `event:`) đọc được trong `wait`, và stream đã đóng chưa.
+async fn read(body: &mut Body, wait: Duration) -> (Vec<String>, bool) {
+    let deadline = tokio::time::Instant::now() + wait;
+    let mut text = String::new();
+    let closed = loop {
+        match tokio::time::timeout_at(deadline, body.frame()).await {
+            Err(_) => break false,
+            Ok(None) => break true,
+            Ok(Some(frame)) => {
+                if let Ok(data) = frame.unwrap().into_data() {
+                    text.push_str(&String::from_utf8_lossy(&data));
+                }
+            }
+        }
+    };
+    let names =
+        text.lines().filter_map(|line| line.strip_prefix("event: ")).map(str::to_owned).collect();
+    (names, closed)
+}
+
+#[tokio::test]
+async fn sse_go_quyen_thi_thoi_gui_thu_hoi_token_thi_dong() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut stream = server.open("ada").await;
+        server.record(&SecretCreated { title: "before".into() }).await;
+        let (names, closed) = read(&mut stream, Duration::from_millis(1500)).await;
+        assert_eq!((names, closed), (vec!["notes.secret_created".to_owned()], false));
+
+        // Gỡ `notes.secrets_read`: sau một chu kỳ xét lại, event bí mật không tới nữa, event thường vẫn tới.
+        server.tokens.set("ada", &["notes.read"]);
+        tokio::time::sleep(Duration::from_millis(2500)).await;
+        server.record(&SecretCreated { title: "after".into() }).await;
+        server.record(&NoteCreated { title: "plain".into() }).await;
+        let (names, closed) = read(&mut stream, Duration::from_millis(1500)).await;
+        assert_eq!((names, closed), (vec!["notes.note_created".to_owned()], false));
+
+        // Thu hồi token: stream đóng trong vài giây (nối lại thì 401).
+        server.tokens.0.lock().unwrap().remove("ada");
+        let (_, closed) = read(&mut stream, Duration::from_secs(5)).await;
+        assert!(closed, "the stream closes once the token is revoked");
+    })
+    .await
+    .unwrap();
+}
+
+/// Mất mọi permission của các event đã xin: stream đóng (mở lại thì 403).
+#[tokio::test]
+async fn sse_mat_het_quyen_thi_dong() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut stream = server.open("ada").await;
+        server.tokens.set("ada", &[]);
+        let (_, closed) = read(&mut stream, Duration::from_secs(5)).await;
+        assert!(closed);
+    })
+    .await
+    .unwrap();
+}

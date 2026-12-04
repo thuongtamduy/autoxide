@@ -47,7 +47,10 @@ chmod 600 .env
 - `AUTOXIDE_SECRET_KEY` signs short-lived tokens (forms, anti-spam), keys the hashes of
   visitors' IP addresses and encrypts the secrets the server keeps (two-step sign-in, webhook
   signing secrets). Kept outside the database, a copy of the database (a backup) reveals
-  neither those addresses nor those secrets.
+  neither those addresses nor those secrets. **It is required in production**: the server refuses
+  to start without it when `AUTOXIDE_HTTP_PUBLIC_URL` starts with `https://` (or with
+  `AUTOXIDE_TENANCY_MODE=multi`), and the error says how to make one (`openssl rand -base64 48`).
+  A development server (no public URL, or an `http://` one) still runs without it.
 - To change `AUTOXIDE_SECRET_KEY` later: put the new value in it and the old one in
   `AUTOXIDE_SECRET_KEY_PREVIOUS`, restart, run `autoxide secrets reseal`, then remove
   `AUTOXIDE_SECRET_KEY_PREVIOUS`. Setting it for the first time on a server that ran without it
@@ -173,8 +176,8 @@ the connection comes from one of these addresses, and takes the last address in 
 that is not one of them. Your CDN publishes its address ranges; keep the list up to date when
 they change.
 
-The startup log also warns when `AUTOXIDE_SECRET_KEY` is not set (see the table below): set it
-before going live.
+Without `AUTOXIDE_SECRET_KEY` the server does not start in production (an `https://` public URL);
+on a development server the startup log and `autoxide doctor` warn instead (see the table below).
 
 Add other settings the same way: every setting is listed, with its default, in
 [`.env.example`](../.env.example). Settings `compose.yml` does not pass on yet go under
@@ -561,7 +564,7 @@ into a new database.
 | `DATABASE_URL` | `sqlite://data/autoxide.sqlite` (default) or `postgres://user:password@host:5432/db` |
 | `AUTOXIDE_MODULES` | Which modules run: `official` (default), `core`, `all`, names to add, `-name` to leave out. Experimental modules must be named. See [MODULES.md](MODULES.md) |
 | `AUTOXIDE_AUTH_TOKEN_SECRET` | Signs access tokens; recommended in production (without it a random key is made at start and tokens stop working after a restart), the same on every server |
-| `AUTOXIDE_SECRET_KEY` | Signs short-lived tokens of every module and keys the hashes of visitors' IP addresses; optional: when unset, one is generated once and kept in the database. Set it (outside the database, the same on every server) in production: with the key in the database, anyone holding a database backup can open the secrets stored encrypted and work the IP blocks back out of the stored hashes |
+| `AUTOXIDE_SECRET_KEY` | Signs short-lived tokens of every module, keys the hashes of visitors' IP addresses and of limiter keys, and encrypts stored secrets. **Required in production** — when `AUTOXIDE_HTTP_PUBLIC_URL` starts with `https://`, and with `AUTOXIDE_TENANCY_MODE=multi` — the server refuses to start without it. Make one with `openssl rand -base64 48`, set the same value on every server, and keep a copy apart from the database and its backups. Only a development server (no public URL, or an `http://` one) may leave it unset: one is then generated once and kept in the database, so anyone holding a database backup can open the secrets stored encrypted and work the IP blocks back out of the stored hashes |
 | `AUTOXIDE_SECRET_KEY_PREVIOUS` | Old values of `AUTOXIDE_SECRET_KEY`, separated by commas, while rotating the key; remove them after `autoxide secrets reseal` |
 | `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` | Old values of `AUTOXIDE_AUTH_TOKEN_SECRET`, separated by commas, while rotating it; only used to check tokens, remove after the access token lifetime |
 | `AUTOXIDE_HTTP_CLIENT_IP_HEADER` | Behind a reverse proxy: the header with the client address |

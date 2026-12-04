@@ -254,6 +254,14 @@ impl Authenticator for ApiKeyLimited {
     ) -> Result<Option<Principal>, Error> {
         self.inner.principal_of(tenant, user_id).await
     }
+
+    async fn credential_active(
+        &self,
+        tenant: &crate::tenancy::TenantContext,
+        credential: Uuid,
+    ) -> Result<bool, Error> {
+        self.inner.credential_active(tenant, credential).await
+    }
 }
 
 /// The HTTP layer: rejects with 429 `rate_limited` and `Retry-After`; every counted response carries the

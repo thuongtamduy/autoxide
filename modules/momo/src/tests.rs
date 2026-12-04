@@ -42,6 +42,7 @@ async fn setup(test: &TestDatabase) -> Setup {
         .setting("AUTOXIDE_MOMO_API_URL", momo.url())
         .setting("AUTOXIDE_MOMO_SANDBOX_API_URL", sandbox.url())
         .setting("AUTOXIDE_HTTP_PUBLIC_URL", PUBLIC)
+        .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
         .tenant("one")
         .tenant("two")
         .user_in("one", "one", 1, &ALL)

@@ -361,7 +361,11 @@ fn probe_secret_key(modules: &Modules) -> Finding {
              encrypted (two-step sign-in, webhook signing secrets) and work visitors' IP blocks \
              back out of stored hashes.",
         )
-        .with_hint("Set AUTOXIDE_SECRET_KEY (the same on every server) before going live."),
+        .with_hint(
+            "Set AUTOXIDE_SECRET_KEY (`openssl rand -base64 48`, the same on every server) before going live: \
+             the server refuses to start without it once AUTOXIDE_HTTP_PUBLIC_URL is `https://` or \
+             AUTOXIDE_TENANCY_MODE=multi.",
+        ),
         _ => Finding::ok("The signing key is configured outside the database."),
     }
 }
@@ -411,7 +415,9 @@ mod tests {
     #[test]
     fn nhac_hsts_khi_url_cong_khai_la_https() {
         let probe = |pairs: &[(&str, &str)]| {
-            let source = ConfigSource::from_pairs(pairs.iter().copied());
+            // URL `https` là production: khoá gốc bắt buộc, đặt sẵn cho mọi trường hợp.
+            let key = ("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123");
+            let source = ConfigSource::from_pairs(pairs.iter().copied().chain([key]));
             let settings = crate::settings::read(&source).unwrap();
             probe_hsts(&settings.values, &settings.config.http).map(|finding| finding.status)
         };

@@ -351,6 +351,9 @@ struct Inner {
     sandbox: Option<(TenantId, Option<Timestamp>)>,
     /// The request came from a page on this tenant's own verified domain (CORS).
     from_page_origin: bool,
+    /// The server's root key, shared with the database registry that built the context (it fills the cell when the
+    /// `kernel` module starts); `None` for a context built by hand (tests, tools).
+    secret: Option<Arc<std::sync::OnceLock<crate::secret::SecretKey>>>,
 }
 
 impl TenantContext {
@@ -376,6 +379,7 @@ impl TenantContext {
             read_only: false,
             sandbox: None,
             from_page_origin: false,
+            secret: None,
         }))
     }
 
@@ -398,6 +402,22 @@ impl TenantContext {
     /// tenants of the store being scanned.
     pub fn storage_placement(&self) -> Option<PlacementId> {
         self.0.storage.as_ref().map(|_| self.0.placement)
+    }
+
+    /// Same tenant, with the server's root key cell of the database registry (filled at startup).
+    #[must_use]
+    pub(crate) fn with_secret(
+        self,
+        secret: Arc<std::sync::OnceLock<crate::secret::SecretKey>>,
+    ) -> Self {
+        let inner = Arc::unwrap_or_clone(self.0);
+        TenantContext(Arc::new(Inner { secret: Some(secret), ..inner }))
+    }
+
+    /// The server's root key, when the context comes from the database registry of a started server; `None` for a
+    /// context built by hand. Kernel helpers that key what they store (limiter keys) use it.
+    pub(crate) fn secret(&self) -> Option<&crate::secret::SecretKey> {
+        self.0.secret.as_ref().and_then(|cell| cell.get())
     }
 
     /// Same tenant, marked as reached from a page on its own verified domain.

@@ -25008,7 +25008,10 @@ class Operations:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
         Requires `webhooks.manage`, and for each subscribed event its `stream_permission` (`*`: all of
-        them), as for the event stream. From now on, every event it subscribes to is sent to
+        them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an endpoint of the
+        whole tenant). An endpoint of one unit receives only events of that unit and the units below it, and only while
+        you can still see them: if you lose the permissions, your account or the credential you used, the server turns
+        it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
@@ -25060,7 +25063,8 @@ class Operations:
     ) -> Page_DeliveryResponse:
         """`GET /api/v1/webhooks/deliveries`: List the deliveries of every endpoint, e.g. the failed ones.
 
-        Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.
+        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
+        30 days.
         """
         return cast(
             'Page_DeliveryResponse',
@@ -25165,7 +25169,9 @@ class Operations:
     ) -> EndpointResponse:
         """`PATCH /api/v1/webhooks/{id}`: Change a webhook endpoint, or turn it off and on.
 
-        Requires `webhooks.manage`.
+        Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there. For
+        an endpoint of one unit, whoever changes it (or turns it on again after the server paused it) becomes the person
+        who answers for it: all its events are checked against their permissions.
         """
         return cast(
             'EndpointResponse',

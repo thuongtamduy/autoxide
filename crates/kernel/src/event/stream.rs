@@ -35,6 +35,11 @@ use crate::database::Database;
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::tenancy::{PlacementId, TenantContext, TenantId};
 
+mod connection;
+
+use connection::Connection;
+pub(crate) use connection::Recheck;
+
 pub(crate) const STREAM: Setting = Setting::new(
     "AUTOXIDE_EVENTS_STREAM",
     "`true`: serve `GET /api/v1/kernel/events/stream`, a Server-Sent Events stream of the events \
@@ -68,13 +73,18 @@ pub(crate) const MAX_PER_USER: Setting = Setting::new(
 )
 .with_default("5");
 
-pub(crate) const WS_RECHECK_SECONDS: Setting = Setting::new(
-    "AUTOXIDE_EVENTS_WS_RECHECK_SECONDS",
-    "How often (seconds, 1 to 3600) an open WebSocket of `GET /api/v1/kernel/events/ws` checks \
-     its credentials again; when they no longer hold (token expired, account locked) the server \
-     closes it with code 4401.",
+pub(crate) const RECHECK_SECONDS: Setting = Setting::new(
+    "AUTOXIDE_EVENTS_RECHECK_SECONDS",
+    "How often (seconds, 1 to 3600) an open event stream (SSE `GET /api/v1/kernel/events/stream` \
+     and WebSocket `GET /api/v1/kernel/events/ws`) checks its credentials and permissions again: a \
+     revoked or expired token, a locked account, a role or permission taken away or a membership \
+     condition that stops holding takes effect within this time. Credentials that no longer hold \
+     close the stream (WebSocket: code 4401; 4403 when no named event may be received any more); \
+     narrower permissions stop the events no longer allowed. Each check authenticates the caller \
+     once (about one database read per open stream), so 1000 open streams at 10 seconds cost about \
+     100 reads per second.",
 )
-.with_default("60");
+.with_default("10");
 
 /// Look back this far on each poll (see the top of the file): write transactions must be short (data rules), so
 /// 5 seconds between writing the event and committing is more than enough.
@@ -83,8 +93,7 @@ pub(crate) const GRACE: Duration = Duration::from_secs(5);
 /// with an older ID makes the client receive `reset` (reload state) instead of a backfill.
 const RETENTION: SignedDuration = SignedDuration::from_hours(24 * 7);
 /// A connection lives at most this long and then the server closes it; the client reconnects with
-/// `Last-Event-ID` and permissions are re-evaluated (a revoked permission does not keep a stream open
-/// forever).
+/// `Last-Event-ID`. Credentials and permissions are re-evaluated far more often (`AUTOXIDE_EVENTS_RECHECK_SECONDS`).
 pub(crate) const LIFETIME: Duration = Duration::from_secs(30 * 60);
 /// Backfills at most this many events; beyond that, `reset` is sent.
 const BACKFILL_MAX: usize = 10_000;
@@ -104,8 +113,8 @@ pub(crate) struct StreamConfig {
     pub max_connections: usize,
     pub max_per_tenant: usize,
     pub max_per_user: usize,
-    /// The WebSocket re-evaluates credentials every this interval (step 69 P3).
-    pub ws_recheck: Duration,
+    /// Open streams (SSE and WebSocket) re-evaluate credentials and permissions every this interval.
+    pub recheck: Duration,
 }
 
 impl Default for StreamConfig {
@@ -116,7 +125,7 @@ impl Default for StreamConfig {
             max_connections: 1000,
             max_per_tenant: 200,
             max_per_user: 5,
-            ws_recheck: Duration::from_secs(60),
+            recheck: Duration::from_secs(10),
         }
     }
 }
@@ -128,14 +137,14 @@ impl StreamConfig {
         let total = reader.get_with(&MAX_CONNECTIONS, |raw| parse_in_range(raw, 1usize, 100_000));
         let tenant = reader.get_with(&MAX_PER_TENANT, |raw| parse_in_range(raw, 1usize, 100_000));
         let user = reader.get_with(&MAX_PER_USER, |raw| parse_in_range(raw, 1usize, 1000));
-        let recheck = reader.get_with(&WS_RECHECK_SECONDS, |raw| parse_in_range(raw, 1u64, 3600));
+        let recheck = reader.get_with(&RECHECK_SECONDS, |raw| parse_in_range(raw, 1u64, 3600));
         Ok(StreamConfig {
             enabled: enabled?,
             poll: Duration::from_millis(poll?),
             max_connections: total?,
             max_per_tenant: tenant?,
             max_per_user: user?,
-            ws_recheck: Duration::from_secs(recheck?),
+            recheck: Duration::from_secs(recheck?),
         })
     }
 }
@@ -215,6 +224,7 @@ enum Reach {
 }
 
 /// A connection's filter.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct StreamFilter {
     tenant: Uuid,
     user: Uuid,
@@ -271,9 +281,9 @@ impl StreamHub {
         self.0.config.enabled
     }
 
-    /// The interval at which the WebSocket re-evaluates credentials.
-    pub(crate) fn ws_recheck(&self) -> Duration {
-        self.0.config.ws_recheck
+    /// The interval at which open streams re-evaluate credentials and permissions.
+    pub(crate) fn recheck(&self) -> Duration {
+        self.0.config.recheck
     }
 
     /// Number of streams open in this process.
@@ -353,14 +363,21 @@ impl StreamHub {
     /// Opens a stream: frames come out through the returned channel, until the client disconnects, the hub
     /// closes or [`LIFETIME`] runs out. `last_event_id`: backfill from after that event. Exceeding the
     /// connection limit -> 429.
+    ///
+    /// `recheck` runs every [`recheck`](Self::recheck) interval (SSE: authenticates the request again and rebuilds
+    /// the filter): its filter replaces the connection's, and an error (credentials no longer hold, nothing may be
+    /// received any more) closes the stream.
     pub(crate) fn open(
         &self,
         tenant: &TenantContext,
         filter: StreamFilter,
         last_event_id: Option<Uuid>,
+        recheck: Recheck,
     ) -> Result<mpsc::Receiver<Frame>, Error> {
         let ticket = self.session(tenant, filter.user)?;
-        Ok(self.connect(tenant, filter, last_event_id, Some(ticket)))
+        let receiver =
+            self.attach_stream(tenant, filter, last_event_id, Some(ticket), Some(recheck));
+        Ok(receiver)
     }
 
     /// Reserves a connection slot for a whole session (WebSocket, step 69 P3): a session changes its filter
@@ -390,6 +407,17 @@ impl StreamHub {
         last_event_id: Option<Uuid>,
         ticket: Option<Ticket>,
     ) -> mpsc::Receiver<Frame> {
+        self.attach_stream(tenant, filter, last_event_id, ticket, None)
+    }
+
+    fn attach_stream(
+        &self,
+        tenant: &TenantContext,
+        filter: StreamFilter,
+        last_event_id: Option<Uuid>,
+        ticket: Option<Ticket>,
+        recheck: Option<Recheck>,
+    ) -> mpsc::Receiver<Frame> {
         let source = self.attach(tenant);
         // Đăng ký nhận TRƯỚC khi đọc bù: event phát trong lúc đọc bù không lọt giữa hai bên.
         let live = self.0.sender.subscribe();
@@ -407,6 +435,7 @@ impl StreamHub {
             sender,
             delivered,
             last: last_event_id,
+            recheck,
             _ticket: ticket,
             _source: source,
         };
@@ -607,104 +636,6 @@ fn streamed(row: &sea_orm::QueryResult) -> Result<StreamedEvent, Error> {
         actor_user_id,
         audience,
     })
-}
-
-/// An open connection.
-struct Connection {
-    hub: StreamHub,
-    database: Database,
-    filter: StreamFilter,
-    live: broadcast::Receiver<Arc<StreamedEvent>>,
-    sender: mpsc::Sender<Frame>,
-    /// IDs sent recently -> their timestamps (de-duplication between backfill and live broadcast).
-    delivered: HashMap<Uuid, Timestamp>,
-    /// The last ID sent (or reported by the client through `Last-Event-ID`).
-    last: Option<Uuid>,
-    _ticket: Option<Ticket>,
-    _source: Attachment,
-}
-
-impl Connection {
-    async fn run(mut self) {
-        let mut closed = self.hub.0.closed.subscribe();
-        let deadline = tokio::time::sleep(LIFETIME);
-        tokio::pin!(deadline);
-        if let Some(last) = self.last
-            && !self.backfill(last).await
-        {
-            return;
-        }
-        loop {
-            let received = tokio::select! {
-                _ = closed.wait_for(|closed| *closed) => return,
-                () = &mut deadline => return,
-                () = self.sender.closed() => return,
-                received = self.live.recv() => received,
-            };
-            let keep_going = match received {
-                Ok(event) => self.deliver(event).await,
-                // Tụt hậu: phần bị bỏ đọc bù thẳng từ database.
-                Err(broadcast::error::RecvError::Lagged(_)) => match self.last {
-                    Some(last) => self.backfill(last).await,
-                    None => self.send(Frame::Reset).await,
-                },
-                Err(broadcast::error::RecvError::Closed) => false,
-            };
-            if !keep_going {
-                return;
-            }
-        }
-    }
-
-    /// Backfills from after `last` (looking back `GRACE`). `false`: the client has disconnected.
-    async fn backfill(&mut self, last: Uuid) -> bool {
-        let Some(at) = time_of(last) else {
-            return self.send(Frame::Reset).await;
-        };
-        if at < Timestamp::now() - RETENTION {
-            return self.send(Frame::Reset).await;
-        }
-        let names: Vec<&'static str> = self.filter.names.keys().copied().collect();
-        let read = self
-            .hub
-            .read(&self.database, Some(self.filter.tenant), &names, at - grace(), Some(last))
-            .await;
-        let events = match read {
-            Ok(events) => events,
-            Err(error) => {
-                tracing::warn!(error = %error, "cannot read missed events for a stream");
-                return self.send(Frame::Reset).await;
-            }
-        };
-        if events.len() > BACKFILL_MAX {
-            return self.send(Frame::Reset).await;
-        }
-        for event in events {
-            if !self.deliver(Arc::new(event)).await {
-                return false;
-            }
-        }
-        true
-    }
-
-    /// Sends `event` if the caller may see it and it has not been sent. `false`: the client has disconnected.
-    async fn deliver(&mut self, event: Arc<StreamedEvent>) -> bool {
-        if !self.filter.admits(&event) || self.delivered.contains_key(&event.id) {
-            return true;
-        }
-        let at = event.occurred_at;
-        self.delivered.insert(event.id, at);
-        if self.delivered.len() > 2 * BACKFILL_MAX {
-            let keep_after = at - grace() - grace();
-            self.delivered.retain(|_, seen| *seen >= keep_after);
-        }
-        self.last = Some(event.id);
-        self.send(Frame::Event(event)).await
-    }
-
-    async fn send(&self, frame: Frame) -> bool {
-        self.sender.send(frame).await.is_ok()
-    }
 }
 
 /// A slot reserved within the connection limit; dropping it returns the slot.

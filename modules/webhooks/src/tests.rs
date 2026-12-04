@@ -25,6 +25,8 @@ use crate::entity::{DeliveryRow, EndpointRow};
 type Headers = HashMap<String, String>;
 use crate::service::{EndpointChanges, NewEndpoint, WebhookService};
 
+mod scope;
+
 const DEMO_EVENT: &str = "demo.thing_happened";
 /// Event có `stream_permission`: chỉ người có `demo.read` được xem qua luồng event.
 const PRIVATE_EVENT: &str = "demo.secret_noted";
@@ -130,12 +132,22 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
     let service = Arc::new(WebhookService::new(
         secrets.clone(),
         Outbox::standalone("webhooks"),
-        catalog,
+        catalog.clone(),
         allow_http,
         // Máy nhận trong test chạy trên 127.0.0.1.
         allow_http,
     ));
-    let fanout = Fanout { jobs: JobQueue::new("webhooks") };
+    let owners = crate::scope::Owners::new(
+        None,
+        autoxide_kernel::access::PermissionCatalog::new(vec![
+            ("demo", vec![DEMO_READ]),
+            ("webhooks", crate::permissions::all()),
+        ])
+        .unwrap(),
+        &catalog,
+    );
+    let fanout =
+        Fanout { jobs: JobQueue::new("webhooks"), owners, outbox: Outbox::standalone("webhooks") };
     let client = Sender::client(std::time::Duration::from_secs(5), allow_http).unwrap();
     let settings = Arc::new(autoxide_testkit::FakeTenantSettings::default());
     let sender =
@@ -173,6 +185,11 @@ async fn count_rows(database: &Database, sql: &str) -> i64 {
     rows[0].0
 }
 
+/// Quản trị viên của cả khách (mọi permission): endpoint của cả khách như trước khi có endpoint theo nhánh.
+fn admin() -> autoxide_kernel::access::Principal {
+    autoxide_kernel::access::Principal::with_all_permissions(Uuid::from_u128(1))
+}
+
 fn job(database: &Database, delivery_id: Uuid, attempt: i32) -> JobContext {
     JobContext::for_tenant(
         autoxide_kernel::tenancy::TenantContext::default_on(database.clone()),
@@ -190,11 +207,12 @@ async fn gui_co_chu_ky_thu_lai_khi_loi_va_khong_gui_trung() {
         receiver.answers.lock().unwrap().push(500);
         let url = receiver.start().await;
         let input = NewEndpoint {
+            org_id: None,
             url,
             description: "test".to_owned(),
             events: vec![DEMO_EVENT.to_owned()],
         };
-        let created = setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
+        let created = setup.service.create(&setup.tenant, &admin(), input).await.unwrap();
 
         // Event không ai đăng ký: không gửi. Event được giao hai lần: chỉ một lần gửi.
         setup.fanout.handle(&event(&setup.database, "webhooks.endpoint_created")).await.unwrap();
@@ -254,11 +272,12 @@ async fn giao_dong_thoi_khong_gui_trung() {
     TestDatabase::run(async |test| {
         let setup = setup(test, false).await;
         let input = NewEndpoint {
+            org_id: None,
             url: "https://example.com/hook".to_owned(),
             description: String::new(),
             events: vec![DEMO_EVENT.to_owned()],
         };
-        setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
+        setup.service.create(&setup.tenant, &admin(), input).await.unwrap();
         let fanout = Arc::new(setup.fanout);
         let happened = event(&setup.database, DEMO_EVENT);
         let handles: Vec<_> = (0..6)
@@ -285,9 +304,13 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
         let receiver = Receiver::default();
         receiver.answers.lock().unwrap().push(502);
         let url = receiver.start().await;
-        let input = NewEndpoint { url, description: String::new(), events: vec!["*".to_owned()] };
-        let endpoint =
-            setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap().endpoint;
+        let input = NewEndpoint {
+            org_id: None,
+            url,
+            description: String::new(),
+            events: vec!["*".to_owned()],
+        };
+        let endpoint = setup.service.create(&setup.tenant, &admin(), input).await.unwrap().endpoint;
 
         setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
         setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
@@ -310,7 +333,7 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
 
         // Endpoint bị tắt: lần gửi còn chờ thất bại, không gửi đi.
         let off = EndpointChanges { disabled: Some(true), ..Default::default() };
-        setup.service.update(&setup.tenant, Actor::system(), endpoint.id, off, None).await.unwrap();
+        setup.service.update(&setup.tenant, &admin(), endpoint.id, off, None).await.unwrap();
         setup.sender.run(&job(&setup.database, rows[1].id, 1)).await.unwrap();
         let skipped = find_delivery(&setup.database, rows[1].id).await;
         assert_eq!(skipped.unwrap().unwrap().status, "failed");
@@ -330,12 +353,12 @@ async fn khong_gui_vao_mang_rieng() {
     TestDatabase::run(async |test| {
         let setup = setup(test, false).await;
         let input = NewEndpoint {
+            org_id: None,
             url: "https://example.com/hook".to_owned(),
             description: String::new(),
             events: vec!["*".to_owned()],
         };
-        let endpoint =
-            setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap().endpoint;
+        let endpoint = setup.service.create(&setup.tenant, &admin(), input).await.unwrap().endpoint;
         // Ghi thẳng bảng (như dữ liệu lưu từ trước), bỏ qua kiểm địa chỉ của service.
         let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
         transaction
@@ -364,30 +387,26 @@ async fn kiem_dia_chi_va_ten_event() {
     TestDatabase::run(async |test| {
         let setup = setup(test, false).await;
         let new = |url: &str, event: &str| NewEndpoint {
+            org_id: None,
             url: url.to_owned(),
             description: String::new(),
             events: vec![event.to_owned()],
         };
-        let insecure = setup.service.create(
-            &setup.tenant,
-            Actor::system(),
-            new("http://example.com/h", DEMO_EVENT),
-        );
+        let boss = admin();
+        let insecure =
+            setup.service.create(&setup.tenant, &boss, new("http://example.com/h", DEMO_EVENT));
         assert_eq!(insecure.await.unwrap_err().fields()[0].field, "url");
-        let unknown = setup.service.create(
-            &setup.tenant,
-            Actor::system(),
-            new("https://example.com/h", "x.y"),
-        );
+        let unknown =
+            setup.service.create(&setup.tenant, &boss, new("https://example.com/h", "x.y"));
         assert_eq!(unknown.await.unwrap_err().fields()[0].field, "events[0]");
         // Mọi lỗi cùng một lần.
         let all_wrong = NewEndpoint {
+            org_id: None,
             url: "http://example.com/h".to_owned(),
             description: "x".repeat(201),
             events: vec!["x.y".to_owned()],
         };
-        let error =
-            setup.service.create(&setup.tenant, Actor::system(), all_wrong).await.unwrap_err();
+        let error = setup.service.create(&setup.tenant, &admin(), all_wrong).await.unwrap_err();
         let fields: Vec<&str> = error.fields().iter().map(|field| field.field.as_str()).collect();
         assert_eq!(fields, ["url", "description", "events[0]"]);
         // Mạng riêng hay máy này: từ chối ngay (SSRF) — kể cả IP viết kiểu khác.
@@ -400,42 +419,37 @@ async fn kiem_dia_chi_va_ten_event() {
             "https://2130706433/h",
             "https://[::ffff:192.168.1.1]/h",
         ] {
-            let refused = setup
-                .service
-                .create(&setup.tenant, Actor::system(), new(private, DEMO_EVENT))
-                .await;
+            let refused =
+                setup.service.create(&setup.tenant, &admin(), new(private, DEMO_EVENT)).await;
             let error = refused.unwrap_err();
             assert_eq!(error.fields()[0].field, "url", "{private}");
             assert!(error.fields()[0].message.contains("private"), "{private}");
         }
         for bad in ["not a url", "https://user:pass@example.com/h", "ftp://example.com"] {
             assert!(
-                setup
-                    .service
-                    .create(&setup.tenant, Actor::system(), new(bad, DEMO_EVENT))
-                    .await
-                    .is_err(),
+                setup.service.create(&setup.tenant, &admin(), new(bad, DEMO_EVENT)).await.is_err(),
                 "{bad}"
             );
         }
         let none = NewEndpoint {
+            org_id: None,
             url: "https://example.com/h".to_owned(),
             description: String::new(),
             events: vec![],
         };
         assert_eq!(
-            setup.service.create(&setup.tenant, Actor::system(), none).await.unwrap_err().code(),
+            setup.service.create(&setup.tenant, &admin(), none).await.unwrap_err().code(),
             "validation_failed"
         );
         let ok = setup
             .service
-            .create(&setup.tenant, Actor::system(), new("https://example.com/h", DEMO_EVENT))
+            .create(&setup.tenant, &admin(), new("https://example.com/h", DEMO_EVENT))
             .await;
         let created = ok.unwrap();
         assert!(created.secret.starts_with("whsec_"));
         let rotated = setup
             .service
-            .rotate_secret(&setup.tenant, Actor::system(), created.endpoint.id)
+            .rotate_secret(&setup.tenant, &admin(), created.endpoint.id)
             .await
             .unwrap();
         assert_ne!(rotated, created.secret);
@@ -649,7 +663,16 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
         assert!(mine[0].secret.starts_with("sealed:v1:"), "the signing secret is stored encrypted");
 
         let event = Delivered::new(a.clone(), "demo", DEMO_EVENT.to_owned(), json!({"after": {}}));
-        let fanout = Fanout { jobs: JobQueue::new("webhooks") };
+        let owners = crate::scope::Owners::new(
+            None,
+            autoxide_kernel::access::PermissionCatalog::default(),
+            &EventCatalog::default(),
+        );
+        let fanout = Fanout {
+            jobs: JobQueue::new("webhooks"),
+            owners,
+            outbox: Outbox::standalone("webhooks"),
+        };
         fanout.handle(&event).await.unwrap();
         let in_a = deliveries(a.database()).await;
         let in_a: Vec<_> = in_a.into_iter().filter(|row| row.tenant_id == TenantKey::new(a.id())).collect();
@@ -674,13 +697,18 @@ async fn gui_lai_lan_giao_da_hong() {
         let receiver = Receiver::default();
         receiver.answers.lock().unwrap().push(502);
         let url = receiver.start().await;
-        let input = NewEndpoint { url, description: String::new(), events: vec!["*".to_owned()] };
-        setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
+        let input = NewEndpoint {
+            org_id: None,
+            url,
+            description: String::new(),
+            events: vec!["*".to_owned()],
+        };
+        setup.service.create(&setup.tenant, &admin(), input).await.unwrap();
         setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
         let id = deliveries(&setup.database).await[0].id;
 
         // Đang chờ: không gửi lại được.
-        let busy = setup.service.redeliver(&setup.tenant, Actor::system(), id).await.unwrap_err();
+        let busy = setup.service.redeliver(&setup.tenant, &admin(), id).await.unwrap_err();
         assert_eq!(busy.code(), "webhooks.delivery_in_progress");
 
         let last = crate::delivery::MAX_ATTEMPTS;
@@ -689,23 +717,30 @@ async fn gui_lai_lan_giao_da_hong() {
             autoxide_kernel::pagination::PageQuery::default(),
         )
         .unwrap();
-        let failed =
-            setup.service.all_deliveries(&setup.tenant, Some("failed"), None, &page).await.unwrap();
+        let failed = setup
+            .service
+            .all_deliveries(&setup.tenant, &admin(), Some("failed"), None, &page)
+            .await
+            .unwrap();
         assert_eq!(failed.data.len(), 1);
         assert!(
             setup
                 .service
-                .all_deliveries(&setup.tenant, Some("succeeded"), None, &page)
+                .all_deliveries(&setup.tenant, &admin(), Some("succeeded"), None, &page)
                 .await
                 .unwrap()
                 .data
                 .is_empty()
         );
         assert!(
-            setup.service.all_deliveries(&setup.tenant, Some("lost"), None, &page).await.is_err()
+            setup
+                .service
+                .all_deliveries(&setup.tenant, &admin(), Some("lost"), None, &page)
+                .await
+                .is_err()
         );
 
-        let again = setup.service.redeliver(&setup.tenant, Actor::system(), id).await.unwrap();
+        let again = setup.service.redeliver(&setup.tenant, &admin(), id).await.unwrap();
         assert_eq!(again.status, "pending");
         // Job mới đã xếp: hai job (lần đầu và lần gửi lại).
         let jobs = count_rows(&setup.database, "SELECT COUNT(*) AS n FROM webhooks_jobs").await;
@@ -718,11 +753,8 @@ async fn gui_lai_lan_giao_da_hong() {
         assert_eq!(requests[0].0["webhook-id"], requests[1].0["webhook-id"]);
         assert_eq!(requests[0].1, requests[1].1, "cùng thân");
 
-        let missing = setup
-            .service
-            .redeliver(&setup.tenant, Actor::system(), Uuid::now_v7())
-            .await
-            .unwrap_err();
+        let missing =
+            setup.service.redeliver(&setup.tenant, &admin(), Uuid::now_v7()).await.unwrap_err();
         assert_eq!(missing.code(), "webhooks.delivery_not_found");
     })
     .await
@@ -738,11 +770,12 @@ async fn sandbox_chi_gui_toi_url_duoc_phep() {
         let receiver = Receiver::default();
         let url = receiver.start().await;
         let input = NewEndpoint {
+            org_id: None,
             url: url.clone(),
             description: "test".to_owned(),
             events: vec![DEMO_EVENT.to_owned()],
         };
-        let created = setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
+        let created = setup.service.create(&setup.tenant, &admin(), input).await.unwrap();
         // Ngữ cảnh sandbox của cùng khách (test dựng tay, không qua sổ khách).
         let sandbox = setup
             .tenant
@@ -814,11 +847,12 @@ async fn dong_giao_cu_thieu_sandbox_duoc_them_co_qua_sender() {
         let receiver = Receiver::default();
         let url = receiver.start().await;
         let input = NewEndpoint {
+            org_id: None,
             url: url.clone(),
             description: "test".to_owned(),
             events: vec![DEMO_EVENT.to_owned()],
         };
-        let created = setup.service.create(&setup.tenant, Actor::system(), input).await.unwrap();
+        let created = setup.service.create(&setup.tenant, &admin(), input).await.unwrap();
         let sandbox = setup
             .tenant
             .clone()
@@ -903,15 +937,22 @@ async fn dang_ky_event_can_quyen_xem_event() {
                 }),
             )
         };
+        let new = |events: Vec<String>| NewEndpoint {
+            org_id: None,
+            url: "https://example.com/h".to_owned(),
+            description: String::new(),
+            events,
+        };
         let manager = person(&["webhooks.manage"]);
         let reader = person(&["webhooks.manage", "demo.read"]);
         for events in [vec![PRIVATE_EVENT.to_owned()], vec!["*".to_owned()]] {
-            let error = service.require_event_permissions(&manager, &events).unwrap_err();
+            let error =
+                service.create(&setup.tenant, &manager, new(events.clone())).await.unwrap_err();
             assert_eq!(error.code(), "permission_denied", "{events:?}");
-            service.require_event_permissions(&reader, &events).unwrap();
+            service.create(&setup.tenant, &reader, new(events)).await.unwrap();
         }
         // Event không có `stream_permission`: như trước.
-        service.require_event_permissions(&manager, &[DEMO_EVENT.to_owned()]).unwrap();
+        service.create(&setup.tenant, &manager, new(vec![DEMO_EVENT.to_owned()])).await.unwrap();
     })
     .await
     .unwrap();
@@ -936,6 +977,11 @@ async fn nang_cap_ma_hoa_secret_chay_lai_duoc_va_dao_nguoc() {
             disabled_at: None,
             created_at: Timestamp::now(),
             updated_at: Timestamp::now(),
+            org_id: None,
+            owner_id: None,
+            owner_credential: None,
+            owner_limit: None,
+            paused_reason: None,
         };
         let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
         transaction.insert(row).exec().await.unwrap();
@@ -1058,6 +1104,11 @@ async fn module_tat_van_don_lich_su_gui_theo_han() {
             disabled_at: None,
             created_at: now,
             updated_at: now,
+            org_id: None,
+            owner_id: None,
+            owner_credential: None,
+            owner_limit: None,
+            paused_reason: None,
         };
         let delivery = |status: &str, at: Timestamp| DeliveryRow {
             id: Uuid::now_v7(),

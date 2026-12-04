@@ -15,6 +15,7 @@ mod migration;
 mod network;
 mod payload;
 mod permissions;
+mod scope;
 mod service;
 mod signature;
 
@@ -119,7 +120,13 @@ impl Module for WebhooksModule {
             allow_private_networks: config.allow_private_networks,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
         });
-        context.subscribe(Subscription::new(Subscription::ALL, delivery::fanout()))?;
+        let owners = scope::Owners::new(
+            context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
+            context.permissions().clone(),
+            context.events(),
+        );
+        let fanout = delivery::fanout(owners, context.kernel()?);
+        context.subscribe(Subscription::new(Subscription::ALL, fanout))?;
         context.job(JobRegistration::new(SEND_KIND, sender))?;
         context.job(JobRegistration::new(CLEANUP_KIND, Arc::new(Cleanup)))?;
         context.tools(http::tools(service.clone()))?;
