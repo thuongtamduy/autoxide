@@ -1047,6 +1047,16 @@ pub trait Ledger: Send + Sync {
         payment: NewPayment,
     ) -> Result<Submitted<Payment>, Error>;
 
+    /// Checks a `return_url` the way [`Ledger::create_payment`] will, without creating anything: `Ok` when
+    /// the address is an http(s) URL on one of the tenant's own addresses (a verified domain, or an origin
+    /// listed in the tenant setting `ledger.payments.return_origins`), otherwise a validation error with the
+    /// field `return_url` (code `format` or `ledger.return_url_not_allowed`). A source module calls it before
+    /// it records anything that a later refused collection would leave behind (an order, a held stock).
+    /// Reads; do not call inside a write transaction. The default accepts every address.
+    async fn check_return_url(&self, _tenant: &TenantContext, _url: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
     /// Refunds (part of) a collected payment; not more than what remains.
     async fn refund(
         &self,
@@ -1094,6 +1104,17 @@ pub trait Ledger: Send + Sync {
     ) -> Result<(), Error> {
         // Mặc định không làm gì: giữ tương thích cho bên ngoài tự cài `Ledger` (thêm hàm không phá vỡ).
         let _ = (tenant, source_module, source_id, reason);
+        Ok(())
+    }
+
+    /// Asks the payment partner to close the collection of `payment`, which is no longer `pending` (`failed` or
+    /// `expired`) and which the source module replaces with a new attempt: the buyer can then no longer pay the
+    /// old link. Does nothing for a payment in another status, one without a collection at the partner, or a
+    /// partner without a cancel command; money that still arrives is late (see `cancel_payments`). Calling it
+    /// again is harmless. Calls the partner: do not call inside a write transaction.
+    async fn cancel_at_partner(&self, tenant: &TenantContext, payment: Uuid) -> Result<(), Error> {
+        // Mặc định không làm gì: giữ tương thích cho bên ngoài tự cài `Ledger` (thêm hàm không phá vỡ).
+        let _ = (tenant, payment);
         Ok(())
     }
 

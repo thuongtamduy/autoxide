@@ -56,11 +56,13 @@ pub(crate) struct DocumentId {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LineInput {
+    /// What is sold or bought, as printed on the line.
     description: String,
     /// Decimal string, default `"1"`.
     quantity: Option<String>,
     /// Decimal string in the document currency, e.g. `"150000"`.
     unit_price: String,
+    /// Unit of measure printed on the line, e.g. `piece`.
     unit: Option<String>,
     /// Tax category, required on sales documents, e.g. `vat.standard`.
     tax_category: Option<String>,

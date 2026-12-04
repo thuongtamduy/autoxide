@@ -348,6 +348,19 @@ async fn card_checkout(
     return_url: &str,
     key: &str,
 ) -> Value {
+    let (status, placed) = card_checkout_status(app, variant, buyer, return_url, key).await;
+    assert_eq!(status, 201, "{placed}");
+    placed
+}
+
+/// Như `card_checkout` nhưng trả cả mã trạng thái, để test lỗi của checkout.
+async fn card_checkout_status(
+    app: &TestApp,
+    variant: &str,
+    buyer: Option<&str>,
+    return_url: &str,
+    key: &str,
+) -> (u16, Value) {
     let who = buyer.unwrap_or(ANONYMOUS);
     let cart = expect(app, "POST", "/api/v1/orders/carts", who, Some(json!({})), 201).await;
     let cart_token = cart["data"]["cart_token"].as_str().map(str::to_owned);
@@ -383,14 +396,13 @@ async fn card_checkout(
         .send()
         .await
         .unwrap();
-    let placed = answer.json();
-    assert_eq!(answer.status_code(), 201, "{placed}");
-    placed
+    (u16::from(answer.status_code()), answer.json())
 }
 
-/// P-5 (pentest 2026-11): `return_url` không thuộc cửa hàng bị từ chối — qua checkout (đơn vẫn đặt, lý do ở
-/// `payment_actions[0].error` là `orders.return_url_not_allowed`, không bị gộp thành "phương thức không dùng được")
-/// và qua link thanh toán của khách vãng lai lẫn người mua đã đăng nhập; địa chỉ của cửa hàng thì mở được.
+/// P-5 (pentest 2026-11): `return_url` không thuộc cửa hàng bị từ chối — qua checkout (422 trước khi tạo đơn, mã
+/// `orders.return_url_not_allowed`, không bị gộp thành "phương thức không dùng được"; sai dạng là
+/// `orders.return_url_invalid`) và qua link thanh toán của khách vãng lai lẫn người mua đã đăng nhập; địa chỉ của
+/// cửa hàng thì mở được.
 #[tokio::test]
 async fn return_url_la_bi_tu_choi_qua_checkout_va_link_thanh_toan() {
     TestDatabase::run(async |test| {
@@ -409,15 +421,33 @@ async fn return_url_la_bi_tu_choi_qua_checkout_va_link_thanh_toan() {
             200,
             json!({"CodeResult": "100", "CountRegenerate": 0, "SMSID": "sms-1"}),
         );
-        let refused = |action: &Value| {
-            assert_eq!(action["kind"], "none", "{action}");
-            assert_eq!(action["error"]["code"], "orders.return_url_not_allowed", "{action}");
-        };
+        // Checkout với trang lạ hay sai dạng: 422 rõ lý do, không có đơn nào được tạo.
+        for (url, code) in [
+            ("https://evil.example/done", "orders.return_url_not_allowed"),
+            ("ftp://shop.example/done", "orders.return_url_invalid"),
+        ] {
+            let (status, body) =
+                card_checkout_status(&app, &variant, None, url, "guest-evil").await;
+            assert_eq!(status, 422, "{body}");
+            assert_eq!(body["code"], code, "{body}");
+        }
+        let (status, body) = card_checkout_status(
+            &app,
+            &variant,
+            Some(BUYER),
+            "http://shop.example:8080/done",
+            "buyer-evil",
+        )
+        .await;
+        assert_eq!(status, 422, "{body}");
+        assert_eq!(body["code"], "orders.return_url_not_allowed", "{body}");
+        let orders = get(&app, "/api/v1/orders?limit=10").await;
+        assert!(orders["data"].as_array().unwrap().is_empty(), "{orders}");
 
-        // Khách vãng lai: checkout với trang lạ → đơn đặt, chưa có lượt thu, lý do rõ.
+        // Khách vãng lai: địa chỉ của cửa hàng → đơn đặt, lượt thu mở.
         let placed =
-            card_checkout(&app, &variant, None, "https://evil.example/done", "guest-evil").await;
-        refused(&placed["data"]["payment_actions"][0]);
+            card_checkout(&app, &variant, None, "https://shop.example/done", "guest-ok").await;
+        assert_eq!(placed["data"]["payment_actions"][0]["kind"], "redirect", "{placed}");
         let order = placed["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
         let number = placed["data"]["orders"][0]["number"].clone();
         drain(&app).await;
@@ -466,15 +496,10 @@ async fn return_url_la_bi_tu_choi_qua_checkout_va_link_thanh_toan() {
         assert_eq!(answer.json()["data"][0]["kind"], "redirect");
 
         // Người mua đã đăng nhập: cùng như vậy qua `me/orders/{id}/payment-link`.
-        let placed = card_checkout(
-            &app,
-            &variant,
-            Some(BUYER),
-            "http://shop.example:8080/done",
-            "buyer-evil",
-        )
-        .await;
-        refused(&placed["data"]["payment_actions"][0]);
+        let placed =
+            card_checkout(&app, &variant, Some(BUYER), "https://shop.example/done", "buyer-ok")
+                .await;
+        assert_eq!(placed["data"]["payment_actions"][0]["kind"], "redirect", "{placed}");
         let order = placed["data"]["orders"][0]["id"].as_str().unwrap().to_owned();
         let path = format!("/api/v1/orders/me/orders/{order}/payment-link");
         let link = |url: &str, key: &str| {

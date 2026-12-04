@@ -139,7 +139,36 @@ impl StartFailure {
     }
 }
 
+/// Ô `return_url` bị ledger từ chối: giữ đúng lý do — sai định dạng hay không thuộc cửa hàng.
+/// `None`: lỗi không phải của ô này.
+fn refused_return_url(error: &Error) -> Option<Error> {
+    if error.code() != "validation_failed" {
+        return None;
+    }
+    let field = error.fields().iter().find(|field| field.field == "return_url")?;
+    Some(if field.code == "format" {
+        errors::return_url_invalid()
+    } else {
+        errors::return_url_not_allowed()
+    })
+}
+
 impl OrdersService {
+    /// Kiểm `return_url` ở `ledger` mà không tạo gì: `orders.return_url_invalid` /
+    /// `orders.return_url_not_allowed` nếu bị từ chối. Không có `ledger`: không kiểm được, coi như không dùng được.
+    pub(crate) async fn check_return_url(
+        &self,
+        tenant: &TenantContext,
+        url: &str,
+    ) -> Result<(), Error> {
+        let ledger =
+            self.ledger.clone().ok_or_else(|| errors::payment_method_unavailable("gateway"))?;
+        ledger
+            .check_return_url(tenant, url)
+            .await
+            .map_err(|error| refused_return_url(&error).unwrap_or(error))
+    }
+
     /// Tạo lượt thu ở `ledger` cho khoản `pending` của đơn; ghi hạn thật của `ledger` làm
     /// `payment_due_at` và việc người mua phải làm. Gọi lại khi đã có lượt thu: không làm gì.
     pub(crate) async fn start_payment(
@@ -222,16 +251,8 @@ impl OrdersService {
                 Method::Cod => return Ok(()),
             }
             .map_err(|error| {
-                // Ô `return_url` bị ledger từ chối: giữ đúng lý do — sai định dạng hay không thuộc cửa hàng.
-                let return_url = error.fields().iter().find(|field| field.field == "return_url");
-                if error.code() == "validation_failed"
-                    && let Some(field) = return_url
-                {
-                    if field.code == "format" {
-                        errors::return_url_invalid()
-                    } else {
-                        errors::return_url_not_allowed()
-                    }
+                if let Some(refused) = refused_return_url(&error) {
+                    refused
                 } else if error.code() == "validation_failed" {
                     errors::payment_method_unavailable(&row.method)
                 } else {

@@ -37,6 +37,8 @@ pub struct FakePaymentGateway {
     pub payments: Mutex<HashMap<Uuid, (String, Money)>>,
     /// Refunds received, in order.
     pub refunds: Mutex<Vec<RefundIntent>>,
+    /// Codes at the partner of the collections `cancel_payment` closed, in order of the calls.
+    pub cancelled: Mutex<Vec<String>>,
     /// Number of upcoming `create_payment` / `refund` calls that return `payment.provider_unavailable`.
     unavailable: AtomicUsize,
     /// A refund returns `Pending` (the partner reports the result later via webhook) instead of finishing at once.
@@ -220,6 +222,14 @@ impl PaymentGateway for FakePaymentGateway {
             RefundStatus::Succeeded
         };
         Ok(GatewayRefund::new(format!("fake_refund_{}", intent.refund_id.simple()), status))
+    }
+
+    async fn cancel_payment(&self, _tenant: TenantId, provider_ref: &str) -> Result<(), Error> {
+        self.take_failure()?;
+        if let Ok(mut cancelled) = self.cancelled.lock() {
+            cancelled.push(provider_ref.to_owned());
+        }
+        Ok(())
     }
 
     async fn payment_status(

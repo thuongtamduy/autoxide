@@ -32,6 +32,7 @@ pub(crate) mod media;
 pub(crate) mod migration_schema;
 pub(crate) mod migrations;
 pub(crate) mod module_selection;
+pub(crate) mod mcp_trial;
 pub(crate) mod moit;
 pub(crate) mod momo;
 pub(crate) mod notifications;

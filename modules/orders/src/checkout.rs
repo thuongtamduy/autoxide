@@ -361,6 +361,13 @@ impl OrdersService {
         if method != Method::Cod && self.ledger.is_none() {
             return Err(errors::payment_method_unavailable(&input.payment_method));
         }
+        // `return_url` sai hay không thuộc cửa hàng: từ chối ngay (4xx) — trước khi ghi lượt đặt, giữ chỗ và
+        // tạo đơn, để người gọi sửa rồi gửi lại cùng khoá mà không để lại đơn kẹt không có lượt thu.
+        if method != Method::Cod
+            && let Some(url) = input.return_url.as_deref()
+        {
+            self.check_return_url(tenant, url).await?;
+        }
         // Trả trước một phần cho hàng đặt trước: chỉ khi trả online (COD thu khi giao). Tính trước
         // khi ghi lượt đặt và giữ chỗ: điều khoản lỗi (vd `orders.advance_currency_mismatch`) không để
         // lại chỗ giữ nào.

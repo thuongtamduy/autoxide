@@ -140,7 +140,9 @@ pub(crate) struct TextRequest {
     /// minimal Markdown. HTML is not interpreted.
     #[serde(default)]
     pub description: String,
+    /// Page title for search engines (SEO). Optional.
     pub meta_title: Option<String>,
+    /// Page description for search engines (SEO). Optional.
     pub meta_description: Option<String>,
 }
 
@@ -193,10 +195,14 @@ pub(crate) struct VariantRequest {
     /// Net content, with `net_unit` (e.g. 500 and `g`): public pages show the price per base unit
     /// (per kg, l, m or piece). Give both or neither.
     pub net_quantity: Option<i64>,
+    /// Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither.
     #[schema(inline)]
     pub net_unit: Option<NetUnitDto>,
+    /// Package length in millimetres (used to quote shipping).
     pub length_mm: Option<i64>,
+    /// Package width in millimetres (used to quote shipping).
     pub width_mm: Option<i64>,
+    /// Package height in millimetres (used to quote shipping).
     pub height_mm: Option<i64>,
     /// Main image of the variant (public media).
     pub image_media_id: Option<Uuid>,
