@@ -747,9 +747,7 @@ fn request_timeout(reader: &ConfigReader<'_>) -> Option<u64> {
 /// The server runs in production: its public URL (`AUTOXIDE_HTTP_PUBLIC_URL`) is `https://` — the same test that turns
 /// HSTS on by default. A development machine has no public URL or an `http://` one.
 fn production(reader: &ConfigReader<'_>) -> bool {
-    reader
-        .configured(&crate::public_url::PUBLIC_URL)
-        .is_some_and(|url| crate::public_url::is_https(&url))
+    reader.configured(&crate::public_url::PUBLIC_URL).is_some_and(crate::public_url::is_https)
 }
 
 /// The kernel settings (read before modules) set `AUTOXIDE_TENANCY_MODE=multi`.

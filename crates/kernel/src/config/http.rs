@@ -486,7 +486,7 @@ impl HttpConfig {
             .map(|seconds| {
                 seconds.unwrap_or_else(|| {
                     let public = reader.configured(&crate::public_url::PUBLIC_URL);
-                    if public.is_some_and(|url| crate::public_url::is_https(&url)) {
+                    if public.is_some_and(crate::public_url::is_https) {
                         HSTS_DEFAULT_SECONDS
                     } else {
                         0
