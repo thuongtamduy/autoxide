@@ -495,7 +495,10 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [x] Payload riêng của từng event có schema: `EventInfo::of::<P>`, `event::Change<T>`, `docs/events.json` có `payload`,
         `GET /webhooks/events` trả `payload_schema`, api-diff so payload theo chiều người nhận; luật `event-payload` (core +
         official) và `event-payload-experimental` (baseline chỉ giảm); 223 event chuyển sang kiểu; kiểm độc lập (a31ef9c5)
-    - [ ] Còn: 211 event của 16 module thử nghiệm chưa có kiểu (`xtask/event-payload-baseline.txt`); `GET /webhooks/events`
+    - [x] (04/12, d02455ef) 155 event của 12 module thử nghiệm có kiểu payload (`EventInfo::of`), JSON giữ nguyên
+    - [ ] Còn: 56 event của orders, automations, newsletter chưa có kiểu (`xtask/event-payload-baseline.txt`); chuẩn hoá
+          payload lệch hình dạng giữa các chỗ phát (ledger.payment_created `provider_ref`, ledger.exception_resolved
+          `resolved_by`, promotions.promotion_updated/started, catalog.category/collection_changed, comments.comment_deleted); `GET /webhooks/events`
           sinh schema mỗi request (chưa cache, đo khi cần); `content/src/publishing.rs` 811 dòng (>800); bổ sung mục events
           của `docs/UPGRADING-1.0(.vi).md` theo `EventInfo::of` / `Change<T>`
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
