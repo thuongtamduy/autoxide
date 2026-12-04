@@ -50,6 +50,14 @@ pub(crate) fn not_published() -> Error {
     )
 }
 
+pub(crate) fn template_locked() -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "notifications.template_locked",
+        "The opt-out confirmation text is fixed by law and cannot be replaced with a custom template.",
+    )
+}
+
 pub(crate) fn test_send_unsupported() -> Error {
     Error::new(
         ErrorKind::Validation,
@@ -257,6 +265,10 @@ impl NotificationsService {
         channel: Channel,
         content: &Content,
     ) -> Result<(), Error> {
+        // Tin xác nhận từ chối quảng cáo luôn dùng mẫu mặc định (xem `templates.rs`): chặn ngay lúc lưu / xuất bản.
+        if kind.template.key == crate::registry::OPT_OUT_CONFIRMED.template.key {
+            return Err(template_locked());
+        }
         let mut problems = Vec::new();
         // Trường bắt buộc theo kênh: email và hộp thư cần tiêu đề + chữ; SMS / ZNS cần tin ngắn;
         // đẩy cần tiêu đề + tin ngắn.

@@ -395,7 +395,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       sửa; sau 1.0 cân nhắc chương trình thưởng báo lỗi bảo mật
   - [x] Vòng 2 (04/12, `docs/security/pentest-2026-12/`, f6fa3490): Cao 1 (PT2-H1, báo kín), Trung bình 3, Thấp 6,
         Thông tin 6; chủ yếu chạy SQLite. Còn vòng cuối trên RC
-  - [ ] **(Chặn 1.0)** PT2-H1 (báo kín): đang sửa ở `claude/auth-login-link-mfa`; xong thì kiểm độc lập, chạy lại
+  - [ ] **(Chặn 1.0)** PT2-H1 (báo kín): bản sửa vào develop 2821ad11 (kiểm độc lập 7 vòng); đang kiểm độc lập, chạy lại
         `scripts/area-a/*.py` trên cả SQLite và Postgres, công bố chi tiết vào README của vòng 2
   - [ ] Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
         chỉ theo /64 — thêm ngân sách theo khách và khối rộng hơn), PT2-L1 (sandbox nhận `role_id` của khách khác), PT2-L2
@@ -405,7 +405,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r2/`, do AI rà 04/12, không phải ý kiến pháp lý;
 đã sửa: nhãn SMS `[QC]`, tối đa 3 SMS / 3 email mỗi 24 giờ, thứ tự chân thư newsletter, tài liệu EN+VI):
 
-- [x] (04/12, 08ab7ebd: hướng dẫn từ chối trong SMS quảng cáo, tin xác nhận khi rút đồng ý; còn theo sau: chỉ xác nhận khi trước đó đang đồng ý, chặn mẫu tự soạn cho kind xác nhận) **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
+- [x] (04/12, 08ab7ebd: hướng dẫn từ chối trong SMS quảng cáo, tin xác nhận khi rút đồng ý; theo sau xong ở d9111622: chỉ xác nhận khi trước đó đang đồng ý, chặn mẫu tự soạn; chưa đọc được bản gốc NĐ 91/2020 trên vbpl.vn vì mạng phiên chặn) **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
       nhận (không quảng cáo, nêu lúc nhận yêu cầu và lúc ngừng gửi) — NĐ 91/2020 Đ16, Đ20; `notifications` +
       `newsletter` nghe `compliance.consent_withdrawn`, test cả hai database
 - Nên sửa (trước 1.0 nếu kịp, còn lại sau 1.0):

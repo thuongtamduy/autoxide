@@ -803,8 +803,12 @@ impl EventHandler for ConsentWithdrawnListener {
         self.0.cancel_withdrawn(&event.tenant, purpose, channel).await?;
         // Rồi báo đã nhận yêu cầu (một tin, không quảng cáo): chạy lại không gửi thêm.
         let consent_id = event.payload.get("consent_id").and_then(Value::as_str);
+        // Event cũ chưa có `was_granted`: coi như đang đồng ý (giữ hành vi cũ).
+        let was_granted = event.payload.get("was_granted").and_then(Value::as_bool).unwrap_or(true);
         match consent_id.and_then(|raw| raw.parse().ok()) {
-            Some(consent_id) => self.0.confirm_opt_out(&event.tenant, consent_id, purpose).await,
+            Some(consent_id) => {
+                self.0.confirm_opt_out(&event.tenant, consent_id, purpose, was_granted).await
+            }
             None => Ok(()),
         }
     }
