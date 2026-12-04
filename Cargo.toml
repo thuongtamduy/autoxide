@@ -256,10 +256,10 @@ tracing = "0.1"
 # Không bật `ansi` (màu) và `tracing-log`: log đi vào file hoặc máy thu gom.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "registry", "std"] }
 
-metrics = "0.24"
+metrics = "0.25"
 # Không bật máy chủ HTTP riêng và push gateway của thư viện: `/metrics` do máy chủ
 # của Autoxide phục vụ.
-metrics-exporter-prometheus = { version = "0.18", default-features = false }
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
 
 # Trace, metrics và log xuất theo OTLP qua HTTP (metrics và log chỉ khi bật cấu hình); TLS dùng rustls.
 opentelemetry = { version = "0.33", default-features = false, features = ["logs", "metrics", "trace"] }

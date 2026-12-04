@@ -127,7 +127,7 @@ cảnh báo binary thiếu cờ.
 | Việc     | Thư viện                                              | Phiên bản     | Ghi chú                                         |
 | -------- | ----------------------------------------------------- | ------------- | ----------------------------------------------- |
 | Log      | `tracing` + `tracing-subscriber`                      | 0.1 / 0.3     | Ra stderr; dạng chữ hoặc JSON (`AUTOXIDE_LOG_FORMAT`) |
-| Metrics  | `metrics` + `metrics-exporter-prometheus`             | 0.24 / 0.18   | Endpoint `/metrics`, bật bằng `AUTOXIDE_HTTP_METRICS`; gửi thêm qua OTLP (`AUTOXIDE_OTEL_METRICS`) bằng cầu nối tự viết `metrics` → OpenTelemetry (`crates/host/src/metrics/otlp.rs`) |
+| Metrics  | `metrics` + `metrics-exporter-prometheus`             | 0.25 / 0.19   | Endpoint `/metrics`, bật bằng `AUTOXIDE_HTTP_METRICS`; gửi thêm qua OTLP (`AUTOXIDE_OTEL_METRICS`) bằng cầu nối tự viết `metrics` → OpenTelemetry (`crates/host/src/metrics/otlp.rs`) |
 | Tracing  | `opentelemetry` + `opentelemetry_sdk` + `opentelemetry-otlp` + `tracing-opentelemetry` | 0.33 / 0.34 | Xuất OTLP qua HTTP; tắt khi không đặt `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | Log qua OTLP | `opentelemetry-appender-tracing`                  | 0.33          | Cầu nối chính thức sự kiện `tracing` → bản ghi log OTLP (kèm trace id); chỉ khi `AUTOXIDE_OTEL_LOGS=true` |
 
