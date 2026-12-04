@@ -5,7 +5,7 @@
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, Index, Plan, Table};
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateAutomations),
         autoxide_kernel::event::outbox_migration("m0002_create_events", "automations"),

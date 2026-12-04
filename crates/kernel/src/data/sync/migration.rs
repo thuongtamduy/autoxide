@@ -1,6 +1,5 @@
 //! Migration that creates a module's change-feed table `<module>_changes`.
 
-use crate::migration::prelude::*;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 
@@ -10,7 +9,10 @@ use crate::migration::{Index, Plan, Table};
 /// ```ignore
 /// autoxide_kernel::unstable::sync::changes_migration("m0007_create_changes", "notes"),
 /// ```
-pub fn changes_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn changes_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(ChangesMigration { name, module })
 }
 

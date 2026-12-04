@@ -2,24 +2,20 @@
 //! (trường nào không có thì bỏ): audit log lấy "trước / sau" từ đó.
 //!
 //! Không bao giờ đặt mật khẩu, hash, secret TOTP, token hay API key vào event.
+//!
+//! Mỗi event có kiểu payload riêng (`EventInfo::of`): schema của nó là hợp đồng với bên nhận
+//! (`docs/events.json`). Ảnh chụp một loại bản ghi (người dùng, role, API key…) là một kiểu
+//! `…Snapshot` dùng chung, bọc trong `Change<…>` của kernel; event có hình dạng riêng thì có struct
+//! riêng với `before` / `after` đúng kiểu. JSON trên dây giữ y như khi còn dựng bằng `json!`:
+//! `Option` không `skip` vẫn ghi `null`, `Option` có `skip` thì vắng khoá.
 
 use autoxide_kernel::event::{Event, EventInfo};
-use serde::Serialize;
-use serde_json::Value;
 
-/// Khai một event: hằng `EventInfo` (cho `Manifest::events`) và kiểu dữ liệu của nó.
+/// Khai một event: hằng `EventInfo` (cho `Manifest::events`) từ kiểu payload của nó (`accounts`, `access`).
 macro_rules! events {
     ($($info:ident, $kind:ident, $scope:ident, $name:literal, $description:literal;)*) => {
         $(
-            pub(crate) const $info: EventInfo = EventInfo::new($name, $description).$scope();
-
-            #[derive(Debug, Default, Serialize)]
-            pub(crate) struct $kind {
-                #[serde(skip_serializing_if = "Option::is_none")]
-                pub before: Option<Value>,
-                #[serde(skip_serializing_if = "Option::is_none")]
-                pub after: Option<Value>,
-            }
+            pub(crate) const $info: EventInfo = EventInfo::of::<$kind>($description).$scope();
 
             impl Event for $kind {
                 const NAME: &'static str = $name;
@@ -92,7 +88,7 @@ events! {
     SCIM_GROUP_MAPPED, ScimGroupMapped, about_unit, "auth.scim_group_mapped", "A rule now gives the members of a SCIM group a role at a unit (`after`: rule id, group, unit, role).";
     SCIM_GROUP_UNMAPPED, ScimGroupUnmapped, about_unit, "auth.scim_group_unmapped", "A rule from a SCIM group to a role at a unit was removed (`before`: rule id, group, unit, role).";
     OIDC_PROVIDER_DELETED, OidcProviderDeleted, about_tenant, "auth.oidc_provider_deleted", "A sign-in provider was removed from the tenant, with every account link to it.";
-    ROLE_ACTIVATION_RULE_SET, RoleActivationRuleSet, about_tenant, "auth.role_activation_rule_set", "How an eligible role is activated changed (`after`: role, max_minutes, requires_approval; `null` after: the role can no longer be activated).";
+    ROLE_ACTIVATION_RULE_SET, RoleActivationRuleSet, about_tenant, "auth.role_activation_rule_set", "How an eligible role is activated changed (`after`: role, max_minutes, requires_approval; no `after`: the role can no longer be activated).";
     ROLE_ACTIVATION_REQUESTED, RoleActivationRequested, about_tenant, "auth.role_activation_requested", "A user asked to activate an eligible role and waits for approval (`after`: activation, role, unit, minutes, reason, approval).";
     ROLE_ACTIVATED, RoleActivated, about_tenant, "auth.role_activated", "An eligible role of a user took effect until `after.expires_at` (`after`: activation, role, unit, minutes, reason, approved_by).";
     ROLE_ACTIVATION_ENDED, RoleActivationEnded, about_tenant, "auth.role_activation_ended", "An activation of an eligible role ended (`after.status`: `ended` by the user, `expired`, `rejected`, `cancelled`).";
@@ -100,17 +96,15 @@ events! {
     EMERGENCY_SIGN_IN, EmergencySignIn, about_tenant, "auth.emergency_sign_in", "An emergency (break-glass) account signed in: every administrator should be told and check why.";
 }
 
+mod access;
+mod accounts;
+#[cfg(test)]
+mod tests;
+
+pub(crate) use access::*;
+pub(crate) use accounts::*;
+
 /// Chủ thể (subject) của event về người dùng `id`.
 pub(crate) fn user_subject(id: uuid::Uuid) -> Option<String> {
     Some(format!("auth.user:{id}"))
-}
-
-#[cfg(test)]
-mod tests {
-    /// Tên event xoá người dùng là hợp đồng với mọi module (kernel giữ hằng của nó).
-    #[test]
-    fn ten_event_xoa_nguoi_dung_khop_kernel() {
-        assert_eq!(super::USER_DELETED.name(), autoxide_kernel::privacy::USER_DELETED);
-        assert_eq!(super::ACCESS_REVOKED.name(), autoxide_kernel::accounts::ACCESS_REVOKED);
-    }
 }

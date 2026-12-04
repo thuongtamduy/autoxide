@@ -12210,6 +12210,10 @@ class EventTypeResponse(TypedDict):
 
     name: str
 
+    #: The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of
+    #: an experimental module whose payload has no contract yet.
+    payload_schema: NotRequired[Any]
+
 
 class ExportResponse(TypedDict):
     """A CSV export made in the background."""
@@ -30519,7 +30523,8 @@ class WebhookEventData(TypedDict):
     #: The module that emitted it.
     module: str
 
-    #: The event's own data (usually an object); its fields depend on `type`.
+    #: The event's own data (usually an object); its fields depend on `type`. The JSON Schema of each event's payload
+    #: is `payload_schema` in `GET /api/v1/webhooks/events` (and `payload` in `docs/events.json`).
     payload: Any
 
     #: The changed record, `<kind>:<id>`, if any.

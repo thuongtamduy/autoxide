@@ -20,7 +20,7 @@ mod suggestions;
 mod transfers;
 mod variant_attributes;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateCatalog),
         // Bảng `catalog_events` (transactional outbox) và `catalog_jobs`, định nghĩa ở kernel.

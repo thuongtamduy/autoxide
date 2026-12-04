@@ -42,7 +42,7 @@ use autoxide_kernel::unstable::tenancy::link_token;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -330,8 +330,7 @@ impl OidcService {
             return Err(identity::not_found(id));
         }
         let event = events::IdentityUnlinked {
-            before: Some(json!({"identity_id": id, "provider_id": target.provider_id})),
-            after: None,
+            before: events::IdentityLink { identity_id: id, provider_id: target.provider_id },
         };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
@@ -692,13 +691,12 @@ impl OidcService {
         reason: &str,
     ) -> Result<(), Error> {
         let event = events::IdentityLinked {
-            before: None,
-            after: Some(json!({
-                "identity_id": row.id,
-                "provider_id": provider.id,
-                "provider": provider.slug,
-                "reason": reason,
-            })),
+            after: events::LinkedIdentity {
+                identity_id: row.id,
+                provider_id: provider.id,
+                provider: provider.slug.clone(),
+                reason: reason.to_owned(),
+            },
         };
         let subject = events::user_subject(user_id);
         self.outbox.record(transaction, tenant, Actor::user(user_id), subject, &event).await

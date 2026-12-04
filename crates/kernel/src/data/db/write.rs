@@ -299,9 +299,10 @@ impl<A: Access, R: Record> Insert<'_, A, R> {
             // những dòng nó đã ghi): bọc savepoint.
             chunks => {
                 let savepoint = |verb: &str| {
-                    connection.execute(sea_orm::Statement::from_string(
+                    connection.execute(crate::database::statement(
                         connection.backend(),
                         format!("{verb} {INSERT_SAVEPOINT}"),
+                        [],
                     ))
                 };
                 savepoint("SAVEPOINT").await?;

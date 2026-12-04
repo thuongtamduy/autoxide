@@ -21,34 +21,54 @@ pub struct Outbox {
     wake: Arc<Notify>,
     /// Events of the module declared `EventInfo::about_unit`: their payload must state `org_id`.
     unit_events: Arc<[&'static str]>,
+    /// Events of the module declared `EventInfo::of`: (name, Rust type of the payload).
+    payload_types: Arc<[(&'static str, &'static str)]>,
 }
 
 impl Outbox {
     pub(crate) fn with_wake(module: &'static str, wake: Arc<Notify>) -> Self {
-        Outbox { module, table: table_name(module).into(), wake, unit_events: Arc::new([]) }
+        Outbox {
+            module,
+            table: table_name(module).into(),
+            wake,
+            unit_events: Arc::new([]),
+            payload_types: Arc::new([]),
+        }
     }
 
     // Danh sách event "theo đơn vị" của module (lấy từ danh mục event lúc khởi động): `insert` từ chối payload
-    // thiếu `org_id` của các event này. `standalone` (test của module) kiểm cùng luật từ danh sách event truyền vào.
-    pub(crate) fn checking(mut self, unit_events: Arc<[&'static str]>) -> Self {
+    // thiếu `org_id` của các event này. Cùng lúc đó: kiểu payload đã khai (`EventInfo::of`) — `insert` từ chối ghi
+    // event đó bằng kiểu khác. `standalone` (test của module) kiểm cùng hai luật từ danh sách event truyền vào.
+    pub(crate) fn checking(
+        mut self,
+        unit_events: Arc<[&'static str]>,
+        payload_types: Arc<[(&'static str, &'static str)]>,
+    ) -> Self {
         self.unit_events = unit_events;
+        self.payload_types = payload_types;
         self
     }
 
     /// A standalone `Outbox`, not connected to the program's dispatcher - for a module's tests. `events` are the
     /// events the module declares in `Manifest::events`: like in the real program, recording an event declared
-    /// [`EventInfo::about_unit`](super::EventInfo::about_unit) whose payload states no `org_id` fails. In the real
-    /// program, obtain it with `StartContext::kernel::<Outbox>()`.
+    /// [`EventInfo::about_unit`](super::EventInfo::about_unit) whose payload states no `org_id`, or an event declared
+    /// with [`EventInfo::of`](super::EventInfo::of) with another payload type, fails. In the real program, obtain it
+    /// with `StartContext::kernel::<Outbox>()`.
     pub fn standalone(
         module: &'static str,
         events: impl IntoIterator<Item = super::EventInfo>,
     ) -> Self {
+        let events: Vec<super::EventInfo> = events.into_iter().collect();
         let unit_events = events
-            .into_iter()
+            .iter()
             .filter(|event| event.scope() == Some(super::EventScope::Unit))
             .map(|event| event.name())
             .collect();
-        Outbox::with_wake(module, Arc::new(Notify::new())).checking(unit_events)
+        let payload_types = events
+            .iter()
+            .filter_map(|event| event.payload_type_name().map(|kind| (event.name(), kind)))
+            .collect();
+        Outbox::with_wake(module, Arc::new(Notify::new())).checking(unit_events, payload_types)
     }
 
     // Outbox của kernel ngoài chương trình đang chạy (job, ghi nhận đọc dữ liệu nhạy cảm): event của kernel không
@@ -118,6 +138,17 @@ impl Outbox {
                 self.module,
                 E::NAME,
                 self.module
+            )));
+        }
+        // Lỗi của người viết module như trên: event khai kiểu payload (`EventInfo::of`) mà ghi bằng kiểu khác thì
+        // schema trong hợp đồng (`docs/events.json`) không còn tả thứ thật sự gửi đi.
+        if let Some((_, declared)) = self.payload_types.iter().find(|(name, _)| *name == E::NAME)
+            && *declared != std::any::type_name::<E>()
+        {
+            return Err(Error::internal(format!(
+                "event `{}` is declared with the payload type `{declared}` but recorded with `{}`",
+                E::NAME,
+                std::any::type_name::<E>()
             )));
         }
         let payload = serde_json::to_string(event).map_err(Error::internal)?;

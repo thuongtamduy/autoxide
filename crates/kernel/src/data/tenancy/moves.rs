@@ -60,7 +60,7 @@ use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::i18n::{Language, Translations};
 use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use crate::migration::Migrator;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::storage::Storage;
 use crate::transfer::{CopiedTable, TableKind, TenantTables, TransferError, same_database};
 
@@ -84,10 +84,8 @@ pub const TENANTS_MOVE: Permission = Permission::new(
 )
 .with_risk(Risk::Destructive);
 
-pub(crate) const TENANT_MOVED: EventInfo = EventInfo::new(
-    "kernel.tenant_moved",
-    "The tenant's data was moved to another placement (database).",
-);
+pub(crate) const TENANT_MOVED: EventInfo =
+    EventInfo::of::<TenantMoved>("The tenant's data was moved to another placement (database).");
 
 /// Kind of job that runs a move started through REST / MCP.
 pub(crate) const MOVE_TENANT: &str = "kernel.move_tenant";
@@ -234,7 +232,8 @@ pub struct TenantMove {
     pub finished_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.tenant_moved`: the placements (`from`, `to`) and how many rows moved.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct TenantMoved {
     tenant_id: Uuid,
     from: String,

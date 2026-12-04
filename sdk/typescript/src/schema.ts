@@ -15716,6 +15716,11 @@ export type EventTypeResponse = {
   deprecated?: EventDeprecation | null;
   description: string;
   name: string;
+  /**
+   * The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of
+   * an experimental module whose payload has no contract yet.
+   */
+  payload_schema?: unknown;
 };
 
 /** A CSV export made in the background. */
@@ -23373,6 +23378,11 @@ export type Page_EventTypeResponse = {
     deprecated?: EventDeprecation | null;
     description: string;
     name: string;
+    /**
+     * The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of
+     * an experimental module whose payload has no contract yet.
+     */
+    payload_schema?: unknown;
   }[];
   pagination: Pagination;
 };
@@ -35142,7 +35152,10 @@ export type WebhookEventData = {
   id: string;
   /** The module that emitted it. */
   module: string;
-  /** The event's own data (usually an object); its fields depend on `type`. */
+  /**
+   * The event's own data (usually an object); its fields depend on `type`. The JSON Schema of each event's payload
+   * is `payload_schema` in `GET /api/v1/webhooks/events` (and `payload` in `docs/events.json`).
+   */
   payload: unknown;
   /** The changed record, `<kind>:<id>`, if any. */
   subject?: string | null;

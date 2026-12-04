@@ -12,10 +12,10 @@ mod m0014_alt_ai_assisted;
 #[cfg(test)]
 mod tests;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 use autoxide_kernel::tenancy::migration::TenantTable;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_media::Migration),
         // Bảng `media_events` (transactional outbox), định nghĩa ở kernel.

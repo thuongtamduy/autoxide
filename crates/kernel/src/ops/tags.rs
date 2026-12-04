@@ -31,12 +31,13 @@ use crate::access::{Permission, Principal, Realm};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::resource::ResourceDirectory;
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
 use crate::tenancy::settings::{TenantSetting, TenantSettings};
+use sea_orm::sea_query::*;
 
 const TAGS: &str = "kernel_tags";
 const RECORD_TAGS: &str = "kernel_record_tags";
@@ -60,9 +61,10 @@ pub const TAGS_RESTRICTED: TenantSetting = TenantSetting::new(
 
 /// Event: a record's tags changed (automations, step 58).
 pub(crate) const RECORD_TAGS_CHANGED: EventInfo =
-    EventInfo::new("kernel.record_tags_changed", "The internal tags of a record changed.");
+    EventInfo::of::<RecordTagsChanged>("The internal tags of a record changed.");
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.record_tags_changed`: the record (`kind`, `id`) and the tags added and removed.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct RecordTagsChanged {
     kind: String,
     id: String,

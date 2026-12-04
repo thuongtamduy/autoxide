@@ -6,7 +6,7 @@
 //! [`helper_tables`] and gets exactly that chain under fixed names. Existing modules keep their own list;
 //! an applied migration is never renamed.
 
-use super::MigrationTrait;
+use super::Migration;
 
 /// A kernel helper table inside a module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,9 +32,9 @@ pub enum HelperTable {
 /// Each table has its own chain of migrations with fixed names (`k_events_…`, `k_jobs_…`), so a
 /// module that needs another helper table later adds a second call at the end of its list with
 /// only the new table. The order of `tables` does not matter; a table named twice counts once.
-pub fn helper_tables(module: &'static str, tables: &[HelperTable]) -> Vec<Box<dyn MigrationTrait>> {
+pub fn helper_tables(module: &'static str, tables: &[HelperTable]) -> Vec<Box<dyn Migration>> {
     use crate::tenancy::migration::adopt;
-    let mut migrations: Vec<Box<dyn MigrationTrait>> = Vec::new();
+    let mut migrations: Vec<Box<dyn Migration>> = Vec::new();
     // Thứ tự cố định, không theo thứ tự của `tables`: cùng một module luôn ra cùng một danh sách.
     if tables.contains(&HelperTable::Events) {
         migrations.push(crate::event::outbox_migration("k_events_1_create", module));

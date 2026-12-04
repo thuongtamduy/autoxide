@@ -40,7 +40,6 @@ use crate::mfa::MfaService;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
 use autoxide_kernel::unstable::tenancy::link_token;
-use serde_json::json;
 
 mod devices;
 mod refresh;
@@ -511,7 +510,7 @@ impl SessionService {
             .filter(crate::user::entity::UserRow::ID.eq(user_id))
             .exec()
             .await?;
-        let event = events::SignedIn { before: None, after: Some(json!({"method": method})) };
+        let event = events::SignedIn { after: events::SignInMethod { method: method.to_owned() } };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
         // Tài khoản khẩn cấp (bước 54 P6): mỗi lần đăng nhập có event riêng để báo mọi quản trị viên.

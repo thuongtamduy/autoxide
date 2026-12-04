@@ -37,9 +37,10 @@ use crate::access::{ActorKind, Principal};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
+use sea_orm::sea_query::*;
 
 mod dual;
 mod migration;
@@ -73,14 +74,13 @@ const MAX_BODY: usize = 1024 * 1024;
 pub const APPROVAL_HEADER: HeaderName = HeaderName::from_static("autoxide-approval");
 
 /// Event: an approval request was approved or rejected (the agent learns the outcome without polling forever).
-pub(crate) const APPROVAL_DECIDED: EventInfo = EventInfo::new(
-    "kernel.approval_decided",
+pub(crate) const APPROVAL_DECIDED: EventInfo = EventInfo::of::<ApprovalDecided>(
     "A person approved or rejected a command an agent asked to run.",
 );
 
 /// Payload of `kernel.approval_decided`. A module that raised a request ([`raise`]) subscribes to the event and acts
 /// on the requests of its own `kind`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[non_exhaustive]
 pub struct ApprovalDecided {
     /// The request.

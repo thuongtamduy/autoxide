@@ -7,6 +7,9 @@ to adapt. Running the new server (backups, migrations, Docker Compose, Kubernete
 
 Vietnamese: [`upgrading-modules.vi.md`](upgrading-modules.vi.md).
 
+Coming from **0.21**? The contract was reshaped once before 1.0: follow
+[`docs/UPGRADING-1.0.md`](../UPGRADING-1.0.md) and let `cargo autoxide upgrade` make the mechanical changes.
+
 ## What can change
 
 Your module compiles against the **module contract**: `autoxide-kernel`, `autoxide-testkit`, `autoxide::Autoxide`

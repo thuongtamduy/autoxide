@@ -352,35 +352,28 @@ mod tests {
         table: &'static str,
     }
 
-    impl MigrationName for CreateTable {
-        fn name(&self) -> &str {
+    impl Migration for CreateTable {
+        fn name(&self) -> &'static str {
             self.name
         }
-    }
 
-    #[async_trait::async_trait]
-    impl MigrationTrait for CreateTable {
-        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager
-                .create_table(
-                    Table::create().table(self.table).col(schema::pk_uuid("id")).to_owned(),
-                )
-                .await
+        fn up(&self, plan: &mut Plan) {
+            plan.create_table(Table::new(self.table).column(schema::pk_uuid("id")));
         }
 
-        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager.drop_table(Table::drop().table(self.table).to_owned()).await
+        fn down(&self, plan: &mut Plan) {
+            plan.drop_table(self.table);
         }
     }
 
-    fn notes() -> Vec<Box<dyn MigrationTrait>> {
+    fn notes() -> Vec<Box<dyn Migration>> {
         vec![
             Box::new(CreateTable { name: "m0001_create_note", table: "notes_note" }),
             Box::new(CreateTable { name: "m0002_create_draft", table: "notes_draft" }),
         ]
     }
 
-    fn tags() -> Vec<Box<dyn MigrationTrait>> {
+    fn tags() -> Vec<Box<dyn Migration>> {
         vec![Box::new(CreateTable { name: "m0001_create_tag", table: "tags_tag" })]
     }
 
@@ -512,8 +505,7 @@ mod tests {
     /// cách làm tiếp; `execute_all` thành `Err` để chỗ gọi biết lệnh chưa trọn.
     #[tokio::test]
     async fn up_all_lam_tiep_qua_placement_hong() {
-        use autoxide_kernel::migration::prelude::{SchemaManager, Table};
-        use autoxide_kernel::migration::schema;
+        use sea_orm::ConnectionTrait as _;
 
         TestDatabase::run(async |test| {
             let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
@@ -543,8 +535,7 @@ mod tests {
                 Database::connect(&crate::settings::read(&source).unwrap().config.database)
                     .await
                     .unwrap();
-            let blocker = Table::create().table("auth_user").col(schema::pk_uuid("id")).to_owned();
-            SchemaManager::new(blocked.write()).create_table(blocker).await.unwrap();
+            blocked.write().execute_unprepared("CREATE TABLE auth_user (id TEXT)").await.unwrap();
 
             let lock = placements.lock_main(LOCK_WAIT).await.unwrap();
             let report = report_all(&up_all, &placements, Some(&lock)).await.unwrap();

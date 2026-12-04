@@ -18,9 +18,8 @@ use super::entity::{KeyPermissionRow, KeyRow};
 use crate::events;
 use crate::role::RoleService;
 use crate::token;
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId, root_of};
-use serde_json::json;
 use uuid::fmt::Simple;
 
 /// Mọi API key bắt đầu bằng chuỗi này: nhìn là biết đây là API key (không phải access
@@ -352,22 +351,31 @@ impl ApiKeyService {
                 .exec()
                 .await?;
         }
-        let after = json!({
-            "user_id": user_id,
-            "name": name,
-            "prefix": prefix,
-            "permissions": permissions,
-            "org_id": org_id,
-            "expires_at": expires_at,
-            "allowed_ips": allowed_ips,
-            "kind": input.kind.key_name(),
-            "rotated_from": replacing.as_ref().map(|replacing| replacing.id),
-            "status": status,
-            "records": input.records.iter().flatten().map(|(kind, record, relation)| {
-                json!({"kind": kind, "id": record, "relation": relation})
-            }).collect::<Vec<_>>(),
-        });
-        let event = events::ApiKeyCreated { before: None, after: Some(after) };
+        let after = events::IssuedApiKey {
+            key: events::ApiKeySnapshot {
+                user_id,
+                org_id: Some(org_id),
+                name: name.clone(),
+                prefix: prefix.clone(),
+            },
+            permissions: permissions.clone(),
+            expires_at,
+            allowed_ips: allowed_ips.clone(),
+            kind: input.kind.key_name().to_owned(),
+            rotated_from: replacing.as_ref().map(|replacing| replacing.id),
+            status: status.to_owned(),
+            records: input
+                .records
+                .iter()
+                .flatten()
+                .map(|(kind, record, relation)| events::ApiKeyRecord {
+                    kind: kind.clone(),
+                    id: *record,
+                    relation: relation.clone(),
+                })
+                .collect(),
+        };
+        let event = events::ApiKeyCreated { after };
         self.outbox
             .record(&transaction, tenant, Actor::from(creator), key_subject(id), &event)
             .await?;
@@ -480,8 +488,13 @@ impl ApiKeyService {
         let row = find.one().await?.ok_or_else(|| api_key_not_found(id))?;
         let user_id = row.user_id;
         delete_key(&transaction, tenant, id).await?;
-        let before = json!({"user_id": user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
-        let event = events::ApiKeyRevoked { before: Some(before), after: None };
+        let before = events::ApiKeySnapshot {
+            user_id,
+            org_id: row.org_id,
+            name: row.name.clone(),
+            prefix: row.prefix.clone(),
+        };
+        let event = events::ApiKeyRevoked(Change::deleted(before));
         self.outbox
             .record(&transaction, tenant, Actor::from(caller), key_subject(id), &event)
             .await?;
@@ -808,8 +821,13 @@ pub(crate) async fn revoke_all_in(
     let rows = transaction.find::<KeyRow>().filter(KeyRow::USER_ID.eq(user_id)).all().await?;
     for row in &rows {
         delete_key(transaction, tenant, row.id).await?;
-        let before = json!({"user_id": user_id, "org_id": row.org_id, "name": row.name, "prefix": row.prefix});
-        let event = events::ApiKeyRevoked { before: Some(before), after: None };
+        let before = events::ApiKeySnapshot {
+            user_id,
+            org_id: row.org_id,
+            name: row.name.clone(),
+            prefix: row.prefix.clone(),
+        };
+        let event = events::ApiKeyRevoked(Change::deleted(before));
         outbox.record(transaction, tenant, actor, key_subject(row.id), &event).await?;
     }
     Ok(rows.len() as u64)

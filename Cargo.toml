@@ -125,6 +125,15 @@ sea-orm = { version = "2.0", default-features = false, features = [
   "with-json",
   "with-uuid",
 ] }
+# Cầu giá trị sea-query → sqlx mà SeaORM dùng bên trong (cùng bản): kernel chạy thẳng trên sqlx các câu đọc một
+# câu — `read_latest()` trong `BEGIN READ ONLY` (SeaORM gửi thêm `SET TRANSACTION` riêng), đọc có trần thời gian.
+# Feature khai đủ kiểu giá trị kernel gắn (uuid, JSON), không dựa vào feature SeaORM bật hộ.
+sea-query-sqlx = { version = "0.9", default-features = false, features = [
+  "sqlx-postgres",
+  "sqlx-sqlite",
+  "with-json",
+  "with-uuid",
+] }
 # `jiff_0_2`: `utoipa` nhận kiểu theo TÊN lúc biên dịch (`Timestamp` → `date-time`, `Date` → `date`), không kéo crate
 # `jiff` 0.2 nào — để kiểu của `autoxide_kernel::time` cho cùng OpenAPI như `chrono`.
 utoipa = { version = "6.0", features = ["axum_extras", "jiff_0_2", "uuid"] }
@@ -148,7 +157,7 @@ minijinja = { version = "3.1.0", default-features = false, features = ["builtins
 # Khung mail HTML của mẫu thông báo do khách soạn: MJML viết bằng Rust, chạy đúng trên
 # Outlook, Gmail, điện thoại. Chỉ `parse` + `render`: không loader (không `mj-include` đọc file hay mạng),
 # không `json` / `print`.
-mrml = { version = "6.0.1", default-features = false, features = ["parse", "render"] }
+mrml = { version = "7.0.0", default-features = false, features = ["parse", "render"] }
 # PDF của mẫu in chứng từ: thuần Rust, nhúng (tập con) font TrueType có dấu tiếng Việt. Không bật
 # feature nào: không ảnh raster, không `simple-text` (kéo `rustybuzz` / `ttf-parser` đã ngừng bảo trì) —
 # glyph dựng bằng `skrifa`.
@@ -156,7 +165,7 @@ krilla = { version = "0.8.2", default-features = false }
 # Tra glyph và đo bề rộng chữ cho PDF (cùng phiên bản krilla đã kéo vào).
 skrifa = "0.50"
 # File Excel (.xlsx) của bản xuất kế toán. Không bật feature nào (không serde, không polars).
-rust_xlsxwriter = { version = "0.104.0", default-features = false }
+rust_xlsxwriter = { version = "0.105.0", default-features = false }
 # Thời gian thay `chrono` / `chrono-tz` (đã ngừng bảo trì, đã gỡ): lớp `autoxide_kernel::time`
 # dựng trên `jiff`. Bỏ `tz-system` / `tzdb-zoneinfo` (đọc `/usr/share/zoneinfo` của máy): cơ sở dữ liệu múi giờ
 # luôn nhúng vào binary (`tzdb-bundle-always`) như `chrono-tz`, để mọi máy (kể cả image không có zoneinfo) tính
@@ -256,10 +265,10 @@ tracing = "0.1"
 # Không bật `ansi` (màu) và `tracing-log`: log đi vào file hoặc máy thu gom.
 tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "json", "registry", "std"] }
 
-metrics = "0.24"
+metrics = "0.25"
 # Không bật máy chủ HTTP riêng và push gateway của thư viện: `/metrics` do máy chủ
 # của Autoxide phục vụ.
-metrics-exporter-prometheus = { version = "0.18", default-features = false }
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
 
 # Trace, metrics và log xuất theo OTLP qua HTTP (metrics và log chỉ khi bật cấu hình); TLS dùng rustls.
 opentelemetry = { version = "0.33", default-features = false, features = ["logs", "metrics", "trace"] }

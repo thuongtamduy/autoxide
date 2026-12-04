@@ -1,80 +1,74 @@
 //! Token đặt lại mật khẩu và xác minh email chuyển sang bảng chung của kernel (`auth_tokens`). Token còn hạn, chưa dùng được chép sang (link trong mail đã gửi vẫn dùng được); hai
 //! bảng cũ bị bỏ.
 
-use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{DataStep, Plan};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::tokens::tokens_migration;
 use uuid::Uuid;
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0019_move_tokens"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        tokens_migration("m0019_move_tokens", "auth").up(plan);
+        plan.data(CopyTokens);
+        plan.drop_table("auth_password_reset");
+        plan.drop_table("auth_email_verification");
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        // Dựng lại hai bảng cũ đúng như m0011, m0013 (+ cột của m0012 không chạm hai bảng
+        // này); token đang chờ không được chép ngược — người dùng xin mail mới.
+        super::m0011_create_password_reset::Migration.up(plan);
+        super::m0013_create_email_verification::Migration.up(plan);
+        tokens_migration("m0019_move_tokens", "auth").down(plan);
     }
 }
 
+/// Chép token còn hạn, chưa dùng của hai bảng cũ sang `auth_tokens`.
+struct CopyTokens;
+
+// `#[async_trait]`: `DataStep` được gọi qua `dyn` (Rust chưa hỗ trợ trực tiếp hàm `async` trong trait như vậy).
 #[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        tokens_migration("m0019_move_tokens", "auth").up(manager).await?;
-        let connection = manager.get_connection();
+impl DataStep for CopyTokens {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
         let now = Timestamp::now();
         for (table, purpose, email) in [
-            ("auth_password_reset", "password_reset", false),
-            ("auth_email_verification", "email_verification", true),
+            ("auth_password_reset", "password_reset", "CAST(NULL AS TEXT)"),
+            ("auth_email_verification", "email_verification", "email"),
         ] {
-            let mut columns = vec!["id", "user_id", "token_hash", "expires_at", "created_at"];
-            if email {
-                columns.push("email");
+            // tenant-scope: migration chép mọi dòng của bảng cũ, chưa có `tenant_id` ở thời migration này.
+            let rows = db
+                .sql(&format!(
+                    "SELECT id, user_id, {email}, token_hash, expires_at, created_at FROM {table} \
+                     WHERE used_at IS NULL AND expires_at > :now"
+                ))
+                .bind("now", now)
+                .all::<(Uuid, Uuid, Option<String>, String, Timestamp, Timestamp)>()
+                .await?;
+            for (id, user_id, data, token_hash, expires_at, created_at) in rows {
+                db.sql(
+                    "INSERT INTO auth_tokens (id, purpose, subject, data, token_hash, expires_at, created_at) \
+                     VALUES (:id, :purpose, :subject, :data, :token_hash, :expires_at, :created_at)",
+                )
+                .bind("id", id)
+                .bind("purpose", purpose.to_owned())
+                .bind("subject", user_id.to_string())
+                .bind("data", data)
+                .bind("token_hash", token_hash)
+                .bind("expires_at", expires_at)
+                .bind("created_at", created_at)
+                .execute()
+                .await?;
             }
-            let select = Query::select()
-                .columns(columns.iter().map(|column| Alias::new(*column)))
-                .from(Alias::new(table))
-                .and_where(Expr::col(Alias::new("used_at")).is_null())
-                .and_where(Expr::col(Alias::new("expires_at")).gt(now))
-                .to_owned();
-            for row in connection.query_all(&select).await? {
-                let data: Option<String> =
-                    if email { Some(row.try_get("", "email")?) } else { None };
-                let insert = Query::insert()
-                    .into_table(Alias::new("auth_tokens"))
-                    .columns(
-                        [
-                            "id",
-                            "purpose",
-                            "subject",
-                            "data",
-                            "token_hash",
-                            "expires_at",
-                            "created_at",
-                        ]
-                        .map(Alias::new),
-                    )
-                    .values_panic([
-                        row.try_get::<Uuid>("", "id")?.into(),
-                        purpose.into(),
-                        row.try_get::<Uuid>("", "user_id")?.to_string().into(),
-                        data.into(),
-                        row.try_get::<String>("", "token_hash")?.into(),
-                        row.try_get::<Timestamp>("", "expires_at")?.into(),
-                        row.try_get::<Timestamp>("", "created_at")?.into(),
-                    ])
-                    .to_owned();
-                connection.execute(&insert).await?;
-            }
-            manager.drop_table(Table::drop().table(Alias::new(table)).to_owned()).await?;
         }
         Ok(())
-    }
-
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Dựng lại hai bảng cũ đúng như m0011, m0013 (+ cột của m0012 không chạm hai bảng
-        // này); token đang chờ không được chép ngược — người dùng xin mail mới.
-        super::m0011_create_password_reset::Migration.up(manager).await?;
-        super::m0013_create_email_verification::Migration.up(manager).await?;
-        tokens_migration("m0019_move_tokens", "auth").down(manager).await
     }
 }
 
@@ -108,79 +102,46 @@ mod tests {
                 .unwrap();
             let user = Uuid::now_v7();
             let now = Timestamp::now();
-            let insert_user = Query::insert()
-                .into_table(Alias::new("auth_user"))
-                .columns(
-                    ["id", "email", "name", "created_at", "updated_at", "search_text"]
-                        .map(Alias::new),
-                )
-                .values_panic([
-                    user.into(),
-                    "ada@example.com".into(),
-                    "Ada".into(),
-                    now.into(),
-                    now.into(),
-                    "ada".into(),
-                ])
-                .to_owned();
-            database.write().execute(&insert_user).await.unwrap();
             let later = now + Duration::from_hours(1);
-            let rows: [(&str, Vec<&str>, Vec<autoxide_kernel::migration::prelude::sea_orm::Value>);
-                3] = [
-                (
-                    "auth_password_reset",
-                    vec!["id", "user_id", "token_hash", "expires_at", "used_at", "created_at"],
-                    vec![
-                        Uuid::now_v7().into(),
-                        user.into(),
-                        sha256("reset-live").into(),
-                        later.into(),
-                        Option::<Timestamp>::None.into(),
-                        now.into(),
-                    ],
-                ),
-                (
-                    "auth_password_reset",
-                    vec!["id", "user_id", "token_hash", "expires_at", "used_at", "created_at"],
-                    vec![
-                        Uuid::now_v7().into(),
-                        user.into(),
-                        sha256("reset-used").into(),
-                        later.into(),
-                        Some(now).into(),
-                        now.into(),
-                    ],
-                ),
-                (
-                    "auth_email_verification",
-                    vec![
-                        "id",
-                        "user_id",
-                        "email",
-                        "token_hash",
-                        "expires_at",
-                        "used_at",
-                        "created_at",
-                    ],
-                    vec![
-                        Uuid::now_v7().into(),
-                        user.into(),
-                        "ada@example.com".into(),
-                        sha256("verify-live").into(),
-                        later.into(),
-                        Option::<Timestamp>::None.into(),
-                        now.into(),
-                    ],
-                ),
-            ];
-            for (table, columns, values) in rows {
-                let insert = Query::insert()
-                    .into_table(Alias::new(table))
-                    .columns(columns.into_iter().map(Alias::new))
-                    .values_panic(values.into_iter().map(Into::into))
-                    .to_owned();
-                database.write().execute(&insert).await.unwrap();
+            let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            tx.sql(
+                "INSERT INTO auth_user (id, email, name, created_at, updated_at, search_text) \
+                 VALUES (:id, 'ada@example.com', 'Ada', :now, :now, 'ada')",
+            )
+            .bind("id", user)
+            .bind("now", now)
+            .execute()
+            .await
+            .unwrap();
+            for (token, used_at) in [("reset-live", None), ("reset-used", Some(now))] {
+                tx.sql(
+                    "INSERT INTO auth_password_reset (id, user_id, token_hash, expires_at, used_at, created_at) \
+                     VALUES (:id, :user, :hash, :later, :used_at, :now)",
+                )
+                .bind("id", Uuid::now_v7())
+                .bind("user", user)
+                .bind("hash", sha256(token))
+                .bind("later", later)
+                .bind("used_at", used_at)
+                .bind("now", now)
+                .execute()
+                .await
+                .unwrap();
             }
+            tx.sql(
+                "INSERT INTO auth_email_verification \
+                 (id, user_id, email, token_hash, expires_at, used_at, created_at) \
+                 VALUES (:id, :user, 'ada@example.com', :hash, :later, NULL, :now)",
+            )
+            .bind("id", Uuid::now_v7())
+            .bind("user", user)
+            .bind("hash", sha256("verify-live"))
+            .bind("later", later)
+            .bind("now", now)
+            .execute()
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
 
             Migrator::new(vec![ModuleMigrations::new("auth", crate::migration::all())])
                 .unwrap()

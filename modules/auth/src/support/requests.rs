@@ -13,14 +13,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, Schedule};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::approvals::{ApprovalDecided, NewApproval};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use super::policy::Mode;
@@ -229,10 +228,7 @@ impl SupportService {
         let transaction = target.db().begin_write().await?;
         let approval_id =
             autoxide_kernel::unstable::approvals::raise(&transaction, &target, approval).await?;
-        let event = events::SupportAccessRequested {
-            before: None,
-            after: Some(describe_request(&row, &staff)),
-        };
+        let event = events::SupportAccessRequested { after: describe_request(&row, &staff) };
         let actor = Actor::user(row.staff_user_id);
         // Chạy lại sau khi đã ghi `approval_id`: không làm gì. Chạy lại giữa hai transaction: yêu cầu duyệt đã có
         // (cùng id), event có thể ghi lần hai — bên nhận chịu được nhận lại.
@@ -443,7 +439,7 @@ impl SupportService {
             .exec()
             .await?;
         let actor = decision.decided_by.map_or_else(Actor::system, Actor::user);
-        let event = events::SupportAccessGranted { before: None, after: Some(describe(&grant)) };
+        let event = events::SupportAccessGranted(Change::created(describe(&grant)));
         self.outbox.record(&transaction, &platform, actor, subject(grant.id), &event).await?;
         transaction.commit().await?;
         self.record_at_target(tenant, actor, grant.id, &event).await?;
@@ -505,10 +501,8 @@ impl SupportService {
                 revoked_by_tenant: true,
                 ..grant.clone()
             };
-            let event = events::SupportAccessRevoked {
-                before: Some(describe(&grant)),
-                after: Some(describe(&after)),
-            };
+            let event =
+                events::SupportAccessRevoked(Change::updated(describe(&grant), describe(&after)));
             self.outbox
                 .record(&write, target, Actor::from(principal), subject(grant.id), &event)
                 .await?;
@@ -555,8 +549,7 @@ impl SupportService {
                 continue;
             }
             let target = self.databases.tenant(TenantId::from_uuid(grant.target_tenant_id)).await?;
-            let event =
-                events::SupportAccessExpired { before: None, after: Some(describe(&grant)) };
+            let event = events::SupportAccessExpired(Change::created(describe(&grant)));
             self.record_at_target(&target, Actor::system(), grant.id, &event).await?;
         }
         Ok(())
@@ -639,18 +632,18 @@ fn request_subject(id: Uuid) -> Option<String> {
     Some(format!("auth.support_request:{id}"))
 }
 
-fn describe_request(row: &SupportRequestRow, staff_name: &str) -> serde_json::Value {
-    json!({
-        "request_id": row.id,
-        "staff_user_id": row.staff_user_id,
-        "staff_name": staff_name,
-        "role_id": row.role_id,
-        "scope": row.scope,
-        "hours": row.hours,
-        "reason": row.reason,
-        "ticket_reference": row.ticket_reference,
-        "expires_at": row.expires_at,
-    })
+fn describe_request(row: &SupportRequestRow, staff_name: &str) -> events::SupportRequestSnapshot {
+    events::SupportRequestSnapshot {
+        request_id: row.id,
+        staff_user_id: row.staff_user_id,
+        staff_name: staff_name.to_owned(),
+        role_id: row.role_id,
+        scope: row.scope.clone(),
+        hours: row.hours,
+        reason: row.reason.clone(),
+        ticket_reference: row.ticket_reference.clone(),
+        expires_at: row.expires_at,
+    }
 }
 
 pub(crate) fn request_not_found(id: Uuid) -> Error {

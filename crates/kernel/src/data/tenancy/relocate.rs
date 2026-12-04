@@ -70,16 +70,13 @@ pub const RELOCATIONS_REQUEST: Permission = Permission::new(
      tenants.",
 );
 
-pub(crate) const RELOCATION_STARTED: EventInfo = EventInfo::new(
-    "kernel.relocation_started",
+pub(crate) const RELOCATION_STARTED: EventInfo = EventInfo::of::<steps::Started>(
     "A split or merge of tenants started; the tenant answers 503 until it is done.",
 );
-pub(crate) const RELOCATION_FINISHED: EventInfo = EventInfo::new(
-    "kernel.relocation_finished",
+pub(crate) const RELOCATION_FINISHED: EventInfo = EventInfo::of::<steps::Finished>(
     "A split or merge of tenants finished: the rows moved to the target tenant.",
 );
-pub(crate) const RELOCATION_FAILED: EventInfo = EventInfo::new(
-    "kernel.relocation_failed",
+pub(crate) const RELOCATION_FAILED: EventInfo = EventInfo::of::<steps::Failed>(
     "A split or merge of tenants stopped before changing anything; the tenant works again.",
 );
 

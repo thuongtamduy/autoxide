@@ -1,35 +1,35 @@
 //! Events the module emits, in the shape every module uses: `{"before": …, "after": …}`. The
 //! official `audit` module records them; `webhooks` delivers them. An event is written in the
-//! SAME transaction as the change it describes.
+//! SAME transaction as the change it describes. Each event is declared from its payload type
+//! (`EventInfo::of`), so its JSON Schema is part of the module's contract.
 
-use autoxide_kernel::event::{Event, EventInfo};
+use autoxide_kernel::event::{Change, Event, EventInfo};
+use autoxide_kernel::http::Schema;
 use serde::Serialize;
-use serde_json::Value;
 
 pub(crate) const BOOKMARK_CREATED: EventInfo =
-    EventInfo::new("bookmarks.bookmark_created", "A bookmark was created.");
+    EventInfo::of::<BookmarkCreated>("A bookmark was created.");
 pub(crate) const BOOKMARK_DELETED: EventInfo =
-    EventInfo::new("bookmarks.bookmark_deleted", "A bookmark was deleted.");
+    EventInfo::of::<BookmarkDeleted>("A bookmark was deleted.");
 
-#[derive(Debug, Default, Serialize)]
-pub(crate) struct Change {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<Value>,
+/// A bookmark, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkSnapshot {
+    pub url: String,
+    pub title: String,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub(crate) struct BookmarkCreated(pub Change);
+/// Payload of `bookmarks.bookmark_created`: `after` is the new bookmark.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkCreated(pub Change<BookmarkSnapshot>);
 
 impl Event for BookmarkCreated {
     const NAME: &'static str = "bookmarks.bookmark_created";
 }
 
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub(crate) struct BookmarkDeleted(pub Change);
+/// Payload of `bookmarks.bookmark_deleted`: `before` is the deleted bookmark.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkDeleted(pub Change<BookmarkSnapshot>);
 
 impl Event for BookmarkDeleted {
     const NAME: &'static str = "bookmarks.bookmark_deleted";

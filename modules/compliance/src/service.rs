@@ -14,7 +14,7 @@ use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::Rule;
@@ -252,9 +252,8 @@ impl ComplianceService {
         }
         if inserted > 0 {
             let platform = self.databases.default_tenant();
-            let event = events::RulesImported(
-                json!({"jurisdiction": pack.jurisdiction, "rules": inserted}),
-            );
+            let event =
+                events::RulesImported { jurisdiction: pack.jurisdiction.clone(), rules: inserted };
             self.outbox.record(&transaction, &platform, actor, None, &event).await?;
         }
         transaction.commit().await?;
@@ -467,7 +466,7 @@ impl ComplianceService {
             )
             .exec()
             .await?;
-        let event = events::PolicyUpdated(json!({"key": key}));
+        let event = events::PolicyUpdated { key: key.to_owned() };
         self.outbox
             .record(
                 &transaction,

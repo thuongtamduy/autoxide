@@ -19,86 +19,51 @@ use uuid::Uuid;
 /// hai cột, index thời gian), bảng khoá-giá trị (khoá chính là chữ).
 struct CreateDemo;
 
-impl MigrationName for CreateDemo {
-    fn name(&self) -> &str {
+impl Migration for CreateDemo {
+    fn name(&self) -> &'static str {
         "m0001_create_demo"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateDemo {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("demo_parent")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::string_len("name", 50))
-                    .col(schema::integer("rank").default(0))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("demo_parent_name_unique")
-                    .table("demo_parent")
-                    .col("name")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("demo_child")
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("parent_id"))
-                    .col(schema::string_len("code", 20))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .foreign_key(
-                        ForeignKey::create()
-                            .from("demo_child", "parent_id")
-                            .to("demo_parent", "id")
-                            .on_delete(ForeignKeyAction::Cascade),
-                    )
-                    .to_owned(),
-            )
-            .await?;
-        for (name, columns, unique) in [
-            ("demo_child_code_unique", vec!["parent_id", "code"], true),
-            ("demo_child_created_idx", vec!["created_at"], false),
-        ] {
-            let mut index = Index::create();
-            index.name(name).table("demo_child");
-            for column in columns {
-                index.col(column);
-            }
-            if unique {
-                index.unique();
-            }
-            manager.create_index(index.to_owned()).await?;
-        }
-        manager
-            .create_table(
-                Table::create()
-                    .table("demo_kv")
-                    .col(schema::string_len("key", 64).primary_key())
-                    .col(schema::text("value"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("demo_parent")
+                .column(schema::pk_uuid("id"))
+                .column(schema::string_len("name", 50))
+                .column(schema::integer("rank").default(0)),
+        );
+        plan.create_index(Index::unique("demo_parent_name_unique").on("demo_parent", ["name"]));
+        plan.create_table(
+            Table::new("demo_child")
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("parent_id"))
+                .column(schema::string_len("code", 20))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .foreign_key(
+                    ForeignKey::new("demo_child_parent_fk")
+                        .from("demo_child", ["parent_id"])
+                        .to("demo_parent", ["id"])
+                        .on_delete(ForeignKeyAction::Cascade),
+                ),
+        );
+        plan.create_index(
+            Index::unique("demo_child_code_unique").on("demo_child", ["parent_id", "code"]),
+        );
+        plan.create_index(Index::new("demo_child_created_idx").on("demo_child", ["created_at"]));
+        plan.create_table(
+            Table::new("demo_kv")
+                .column(schema::string_len("key", 64).primary_key())
+                .column(schema::text("value")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in ["demo_kv", "demo_child", "demo_parent"] {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }
 
-fn adoption() -> Box<dyn MigrationTrait> {
+fn adoption() -> Box<dyn Migration> {
     adopt(
         "m0002_tenancy",
         vec![
@@ -113,7 +78,7 @@ fn adoption() -> Box<dyn MigrationTrait> {
     )
 }
 
-fn migrator(steps: Vec<Box<dyn MigrationTrait>>) -> Migrator {
+fn migrator(steps: Vec<Box<dyn Migration>>) -> Migrator {
     Migrator::new(vec![ModuleMigrations::new("demo", steps)]).unwrap()
 }
 

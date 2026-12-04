@@ -12,15 +12,15 @@ use std::collections::BTreeMap;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::entity::theme::ThemeRow;
-use crate::events::{self, Change};
+use crate::events::{self, ThemeSnapshot, ThemeTokens};
 use crate::permissions::CONTENT_THEMES;
 use crate::service::{ContentService, now};
 use tokens::ContrastWarning;
@@ -238,11 +238,12 @@ impl ContentService {
                 row
             }
         };
-        let event = events::ThemeChanged(Change {
-            before: before.as_ref().map(|row| json!({"org_id": row.org_id, "tokens": stored(row)})),
-            after: Some(json!({"org_id": org, "tokens": &checked})),
-            published: None,
-        });
+        let event = events::ThemeChanged(Change::new(
+            before.as_ref().map(|row| {
+                ThemeSnapshot::Tokens(ThemeTokens { org_id: row.org_id, tokens: stored(row) })
+            }),
+            Some(ThemeSnapshot::Tokens(ThemeTokens { org_id: org, tokens: checked.clone() })),
+        ));
         self.outbox
             .record(
                 &transaction,

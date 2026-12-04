@@ -8,7 +8,7 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::custom::require_read;
 use crate::entity::Branding;
@@ -140,7 +140,7 @@ impl NotificationsService {
                 tenant,
                 Actor::from(principal),
                 Some("notifications.branding".to_owned()),
-                &events::BrandingUpdated(json!({})),
+                &events::BrandingUpdated {},
             )
             .await?;
         transaction.commit().await?;

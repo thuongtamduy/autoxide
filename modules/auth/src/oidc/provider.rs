@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use autoxide_kernel::access::{Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use serde_json::json;
@@ -311,7 +311,7 @@ impl ProviderService {
             Err(error) if is_unique_violation(&error) => return Err(slug_taken(&slug)),
             Err(error) => return Err(error),
         }
-        let event = events::OidcProviderCreated { before: None, after: Some(describe(&row)) };
+        let event = events::OidcProviderCreated(Change::created(describe(&row)));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), subject(row.id), &event)
             .await?;
@@ -410,10 +410,12 @@ impl ProviderService {
             transaction.rollback().await?;
             return Err(not_found_id(id));
         };
-        let mut after = describe(&row);
-        after["secret_changed"] = json!(secret_changed);
-        let event =
-            events::OidcProviderUpdated { before: Some(describe(&before)), after: Some(after) };
+        let after = events::UpdatedOidcProvider {
+            provider: describe(&row),
+            secret_changed,
+            configured_by: None,
+        };
+        let event = events::OidcProviderUpdated { before: describe(&before), after };
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), subject(id), &event)
             .await?;
@@ -439,7 +441,7 @@ impl ProviderService {
             transaction.rollback().await?;
             return Err(not_found_id(id));
         }
-        let event = events::OidcProviderDeleted { before: Some(describe(&before)), after: None };
+        let event = events::OidcProviderDeleted(Change::deleted(describe(&before)));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), subject(id), &event)
             .await?;
@@ -695,10 +697,13 @@ pub(crate) async fn forget_configurer_in(
             .filter(ProviderRow::ID.eq(row.id))
             .exec()
             .await?;
-        let mut after = before.clone();
-        after["configured_by"] = serde_json::Value::Null;
-        after["secret_changed"] = json!(false);
-        let event = events::OidcProviderUpdated { before: Some(before), after: Some(after) };
+        // `configured_by: null`: người cấu hình vừa bị bỏ; bí mật không đổi.
+        let after = events::UpdatedOidcProvider {
+            provider: describe(&row),
+            secret_changed: false,
+            configured_by: Some(None),
+        };
+        let event = events::OidcProviderUpdated { before, after };
         outbox.record(transaction, tenant, actor, subject(row.id), &event).await?;
         tracing::info!(provider_id = %row.id, %user_id, "sign-in provider lost its configurer");
     }
@@ -710,22 +715,22 @@ fn subject(id: Uuid) -> Option<String> {
 }
 
 /// Bản mô tả cho event — không bao giờ có `client_secret`.
-fn describe(row: &Provider) -> serde_json::Value {
-    json!({
-        "slug": row.slug,
-        "kind": row.kind,
-        "name": row.name,
-        "issuer": row.issuer,
-        "client_id": row.client_id,
-        "scopes": row.scopes,
-        "redirect_uris": row.redirect_uris(),
-        "allowed_email_domains": row.allowed_email_domains(),
-        "allow_signup": row.allow_signup,
-        "realm": row.realm,
-        "default_org_id": row.default_org_id,
-        "default_role_id": row.default_role_id,
-        "enabled": row.enabled,
-    })
+fn describe(row: &Provider) -> events::OidcProviderSnapshot {
+    events::OidcProviderSnapshot {
+        slug: row.slug.clone(),
+        kind: row.kind.clone(),
+        name: row.name.clone(),
+        issuer: row.issuer.clone(),
+        client_id: row.client_id.clone(),
+        scopes: row.scopes.clone(),
+        redirect_uris: row.redirect_uris(),
+        allowed_email_domains: row.allowed_email_domains(),
+        allow_signup: row.allow_signup,
+        realm: row.realm.clone(),
+        default_org_id: row.default_org_id,
+        default_role_id: row.default_role_id,
+        enabled: row.enabled,
+    }
 }
 
 fn not_found_id(id: Uuid) -> Error {

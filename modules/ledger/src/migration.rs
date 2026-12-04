@@ -7,7 +7,7 @@ use autoxide_kernel::migration::{Alter, ForeignKey, Index, Plan, Table};
 mod m0014_refund_retry_index;
 mod m0015_exception_claims;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateLedger),
         autoxide_kernel::event::outbox_migration("m0002_create_events", "ledger"),

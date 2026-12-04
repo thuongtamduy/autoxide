@@ -343,59 +343,69 @@ fn thu_muc_sao_luu_mac_dinh() {
 
 /// Module chỉ có trong test: `m0002` hỏng khi database có bảng `trap_block` — để thử nhánh database hỏng giữa chừng.
 mod trap {
+    use autoxide_kernel::config::DatabaseBackend;
+    use autoxide_kernel::db::{MigrationDb, Queries as _};
+    use autoxide_kernel::error::Error;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::module::{Manifest, Module};
 
     struct CreateItems;
 
-    impl MigrationName for CreateItems {
-        fn name(&self) -> &str {
+    impl Migration for CreateItems {
+        fn name(&self) -> &'static str {
             "m0001_create_items"
         }
-    }
 
-    #[async_trait::async_trait]
-    impl MigrationTrait for CreateItems {
-        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager
-                .create_table(
-                    Table::create().table("trap_items").col(schema::pk_uuid("id")).to_owned(),
-                )
-                .await
+        fn up(&self, plan: &mut Plan) {
+            plan.create_table(Table::new("trap_items").column(schema::pk_uuid("id")));
         }
 
-        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager.drop_table(Table::drop().table("trap_items").to_owned()).await
+        fn down(&self, plan: &mut Plan) {
+            plan.drop_table("trap_items");
         }
     }
 
     struct Extend;
 
-    impl MigrationName for Extend {
-        fn name(&self) -> &str {
+    impl Migration for Extend {
+        fn name(&self) -> &'static str {
             "m0002_extend"
         }
+
+        fn up(&self, plan: &mut Plan) {
+            plan.data(FailWhenBlocked);
+            plan.create_table(Table::new("trap_more").column(schema::pk_uuid("id")));
+        }
+
+        fn down(&self, plan: &mut Plan) {
+            plan.drop_table("trap_more");
+        }
     }
+
+    /// Hỏng (cả migration lùi lại) khi database có bảng `trap_block`.
+    struct FailWhenBlocked;
 
     #[async_trait::async_trait]
-    impl MigrationTrait for Extend {
-        async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            if manager.has_table("trap_block").await? {
-                return Err(DbErr::Migration("deliberate failure".to_owned()));
+    impl DataStep for FailWhenBlocked {
+        async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+            let sql = match db.backend() {
+                DatabaseBackend::Postgres => {
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = CURRENT_SCHEMA() \
+                     AND table_name = 'trap_block'"
+                }
+                DatabaseBackend::Sqlite => {
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'trap_block'"
+                }
+            };
+            let found = db.sql(sql).all::<(i64,)>().await?.first().map_or(0, |(count,)| *count);
+            if found > 0 {
+                return Err(Error::internal("deliberate failure"));
             }
-            manager
-                .create_table(
-                    Table::create().table("trap_more").col(schema::pk_uuid("id")).to_owned(),
-                )
-                .await
-        }
-
-        async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-            manager.drop_table(Table::drop().table("trap_more").to_owned()).await
+            Ok(())
         }
     }
 
-    fn migrations() -> Vec<Box<dyn MigrationTrait>> {
+    fn migrations() -> Vec<Box<dyn Migration>> {
         vec![Box::new(CreateItems), Box::new(Extend)]
     }
 

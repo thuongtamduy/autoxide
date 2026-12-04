@@ -8,16 +8,15 @@ use std::collections::HashMap;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, count};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::author::AuthorRow;
 use crate::entity::entry_author::EntryAuthorRow;
 
-use crate::events::{self, Change};
+use crate::events::{self, AuthorSnapshot};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::service::{ContentService, check_length, check_url, invalid, now};
 
@@ -204,7 +203,7 @@ impl ContentService {
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await.map_err(author_slug_conflict)?;
         let saved = row;
-        let change = Change { before: None, after: Some(author_summary(&saved)), published: None };
+        let change = Change::created(author_summary(&saved));
         self.outbox
             .record(
                 &transaction,
@@ -252,11 +251,7 @@ impl ContentService {
             .into_iter()
             .next()
             .ok_or_else(autoxide_kernel::version::changed)?;
-        let change = Change {
-            before: Some(author_summary(&before)),
-            after: Some(author_summary(&after)),
-            published: None,
-        };
+        let change = Change::updated(author_summary(&before), author_summary(&after));
         self.outbox
             .record(
                 &transaction,
@@ -376,7 +371,11 @@ impl ContentService {
             &transaction,
             principal,
             &entry,
-            crate::taxonomy::terms::LinkChange { field: "author_ids", before, after: ids.clone() },
+            crate::taxonomy::terms::LinkChange {
+                field: crate::taxonomy::terms::LinkField::Authors,
+                before,
+                after: ids.clone(),
+            },
         )
         .await?;
         transaction.commit().await?;
@@ -466,14 +465,14 @@ impl ContentService {
     }
 }
 
-fn author_summary(row: &Author) -> serde_json::Value {
-    json!({
-        "user_id": row.user_id,
-        "display_name": row.display_name,
-        "slug": row.slug,
-        "avatar_media_id": row.avatar_media_id,
-        "website_url": row.website_url,
-    })
+fn author_summary(row: &Author) -> AuthorSnapshot {
+    AuthorSnapshot {
+        user_id: row.user_id,
+        display_name: row.display_name.clone(),
+        slug: row.slug.clone(),
+        avatar_media_id: row.avatar_media_id,
+        website_url: row.website_url.clone(),
+    }
 }
 
 fn author_slug_conflict(error: Error) -> Error {
@@ -512,7 +511,7 @@ pub(crate) async fn remove_author_with(
     transaction.delete::<Author>().filter(Author::ID.eq(id)).exec().await?;
     transaction.delete::<EntryAuthorRow>().filter(EntryAuthorRow::AUTHOR_ID.eq(id)).exec().await?;
     if let Some(outbox) = outbox {
-        let change = Change { before: Some(author_summary(&before)), after: None, published: None };
+        let change = Change::deleted(author_summary(&before));
         outbox
             .record(
                 &transaction,

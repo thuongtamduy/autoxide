@@ -16,7 +16,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::antispam::{self, Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::throttle::Throttle;
@@ -24,7 +24,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::entity::{form as form_row, submission};
-use crate::events::{self, Change};
+use crate::events;
 use crate::forms::fields::{self, FieldType, Locale};
 use crate::forms::{Form, FormStatus, normalize_origin};
 use crate::permissions::FORMS_SUBMIT;
@@ -224,10 +224,11 @@ impl FormsService {
         transaction.insert(row.clone()).exec().await?;
         if status == SubmissionStatus::New {
             let actor = principal.map_or_else(Actor::public, Actor::from);
-            let event = events::SubmissionReceived(Change {
-                before: None,
-                after: Some(summary(&row, &form.row.key, form.row.org_id)),
-            });
+            let event = events::SubmissionReceived(Change::created(summary(
+                &row,
+                &form.row.key,
+                form.row.org_id,
+            )));
             self.outbox
                 .record(&transaction, tenant, actor, events::submission_subject(row.id), &event)
                 .await?;

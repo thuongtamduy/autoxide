@@ -15,17 +15,17 @@ use std::collections::BTreeSet;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx, Update};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::entity::ROOT;
 use crate::entity::entry;
 use crate::entries::revisions::Reason;
-use crate::events::{self, Change};
+use crate::events::{self, EntrySnapshot};
 use crate::permissions::{self, CONTENT_READ};
 use crate::service::{ContentService, check_length, check_url, entry_not_found, invalid, now};
 
@@ -357,24 +357,27 @@ pub(crate) fn changed_columns<'t>(
 }
 
 /// Những gì audit cần biết về một mục (thân bài không chép vào audit — quá lớn — chỉ số chữ).
-pub(crate) fn summary(entry: &Entry) -> Value {
-    json!({
-        "org_id": entry.org_id,
-        "kind": entry.kind,
-        "locale": entry.locale,
-        "status": entry.status,
-        "title": entry.title,
-        "slug": entry.slug,
-        "parent_id": entry.parent_id,
-        "excerpt": entry.excerpt,
-        "word_count": entry.word_count,
-        "featured_media_id": entry.featured_media_id,
-        "meta_title": entry.meta_title,
-        "meta_description": entry.meta_description,
-        "noindex": entry.noindex,
-        "ai_generated": entry.ai_generated,
-        "ai_assisted": entry.ai_assisted,
-    })
+pub(crate) fn summary(entry: &Entry) -> EntrySnapshot {
+    EntrySnapshot {
+        org_id: entry.org_id,
+        kind: entry.kind.clone(),
+        locale: entry.locale.clone(),
+        status: entry.status.clone(),
+        title: entry.title.clone(),
+        slug: entry.slug.clone(),
+        parent_id: entry.parent_id,
+        excerpt: entry.excerpt.clone(),
+        word_count: entry.word_count,
+        featured_media_id: entry.featured_media_id,
+        meta_title: entry.meta_title.clone(),
+        meta_description: entry.meta_description.clone(),
+        noindex: entry.noindex,
+        ai_generated: entry.ai_generated,
+        ai_assisted: entry.ai_assisted,
+        translation_of: None,
+        restored_from: None,
+        review_requested_at: None,
+    }
 }
 
 /// Đơn vị của mục `id`, đọc trong `transaction` — để event nêu `org_id` (mục không còn hay không

@@ -7,7 +7,6 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{Category, Channel};
@@ -159,9 +158,8 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
-        let event = events::PreferencesUpdated(
-            json!({"user_id": principal.user_id(), "changes": changes.len()}),
-        );
+        let event =
+            events::PreferencesUpdated { user_id: principal.user_id(), changes: changes.len() };
         self.outbox
             .record(
                 &transaction,
@@ -267,9 +265,11 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
-        let event = events::PushSubscriptionAdded(
-            json!({"id": id, "user_id": principal.user_id(), "channel": Channel::WebPush.as_str()}),
-        );
+        let event = events::PushSubscriptionAdded {
+            id,
+            user_id: principal.user_id(),
+            channel: Channel::WebPush.as_str().to_owned(),
+        };
         self.outbox
             .record(
                 &transaction,
@@ -306,9 +306,12 @@ impl NotificationsService {
             .exec()
             .await?;
         if deleted > 0 {
-            let event = events::PushSubscriptionRemoved(
-                json!({"id": id, "user_id": user, "channel": Channel::WebPush.as_str(), "reason": reason}),
-            );
+            let event = events::PushSubscriptionRemoved {
+                id,
+                user_id: user,
+                channel: Channel::WebPush.as_str().to_owned(),
+                reason: reason.to_owned(),
+            };
             self.outbox
                 .record(
                     &transaction,
@@ -427,9 +430,11 @@ impl NotificationsService {
                 .exec()
                 .await?;
         }
-        let event = events::PushSubscriptionAdded(
-            json!({"id": id, "user_id": principal.user_id(), "channel": Channel::MobilePush.as_str()}),
-        );
+        let event = events::PushSubscriptionAdded {
+            id,
+            user_id: principal.user_id(),
+            channel: Channel::MobilePush.as_str().to_owned(),
+        };
         self.outbox
             .record(
                 &transaction,
@@ -483,9 +488,12 @@ impl NotificationsService {
             .exec()
             .await?;
         if deleted > 0 {
-            let event = events::PushSubscriptionRemoved(
-                json!({"id": id, "user_id": user, "channel": Channel::MobilePush.as_str(), "reason": reason}),
-            );
+            let event = events::PushSubscriptionRemoved {
+                id,
+                user_id: user,
+                channel: Channel::MobilePush.as_str().to_owned(),
+                reason: reason.to_owned(),
+            };
             self.outbox
                 .record(
                     &transaction,

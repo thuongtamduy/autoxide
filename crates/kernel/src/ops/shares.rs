@@ -26,7 +26,6 @@ use crate::access::share::{TABLE, entity};
 use crate::access::{Decision, Permission, Principal, ShareKind, ShareSubject, ShareTarget};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
-use crate::migration::prelude::*;
 use crate::pagination::{Page, PageRequest, fetch_page};
 use crate::tenancy::{OrgTree, ScopeExt, TenantContext};
 use crate::time::Timestamp;
@@ -38,15 +37,14 @@ pub(crate) use http::{routes, tools};
 use entity::{Column, Entity};
 
 /// Event: a record was shared (or an existing share got a new expiry).
-pub(crate) const SHARE_GRANTED: EventInfo = EventInfo::new(
-    "kernel.share_granted",
-    "A record was shared with a person, role, unit or API key.",
-);
+pub(crate) const SHARE_GRANTED: EventInfo =
+    EventInfo::of::<Granted>("A record was shared with a person, role, unit or API key.");
 /// Event: a share was revoked.
 pub(crate) const SHARE_REVOKED: EventInfo =
-    EventInfo::new("kernel.share_revoked", "A share of a record was revoked.");
+    EventInfo::of::<Revoked>("A share of a record was revoked.");
 
-#[derive(Debug, Serialize)]
+/// A record shared with someone, or no longer shared.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct ShareChanged {
     object_kind: String,
     object_id: Uuid,
@@ -56,11 +54,13 @@ struct ShareChanged {
     expires_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.share_granted`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(transparent)]
 struct Granted(ShareChanged);
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.share_revoked`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(transparent)]
 struct Revoked(ShareChanged);
 
@@ -786,74 +786,41 @@ async fn upsert<E: crate::db::Executor>(
 /// Table `kernel_shares` (tenant level, every data database).
 pub(crate) struct CreateShares;
 
-impl MigrationName for CreateShares {
-    fn name(&self) -> &str {
+impl crate::migration::Migration for CreateShares {
+    fn name(&self) -> &'static str {
         "k0006_create_shares"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateShares {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table(Alias::new(TABLE))
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::string_len("object_kind", 100))
-                    .col(schema::uuid("object_id"))
-                    .col(schema::string_len("subject_kind", 16))
-                    .col(schema::uuid("subject_id"))
-                    .col(schema::string_len("relation", 50))
-                    .col(schema::timestamp_with_time_zone_null("expires_at"))
-                    .col(schema::uuid("granted_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
-        let index = |name: &str, columns: &[&str], unique: bool| {
-            let mut index = Index::create();
-            index.name(name).table(Alias::new(TABLE));
-            for column in columns {
-                index.col(Alias::new(*column));
-            }
-            if unique {
-                index.unique();
-            }
-            index.to_owned()
-        };
-        manager
-            .create_index(index(
-                "kernel_shares_unique",
-                &[
-                    "tenant_id",
-                    "object_kind",
-                    "object_id",
-                    "subject_kind",
-                    "subject_id",
-                    "relation",
-                ],
-                true,
-            ))
-            .await?;
-        manager
-            .create_index(index(
-                "kernel_shares_subject_idx",
-                &["tenant_id", "subject_kind", "subject_id", "object_kind", "object_id"],
-                false,
-            ))
-            .await?;
-        manager
-            .create_index(index(
-                "kernel_shares_page_idx",
-                &["tenant_id", "object_kind", "object_id", "id"],
-                false,
-            ))
-            .await
+    fn up(&self, plan: &mut crate::migration::Plan) {
+        use crate::migration::{Index, Table, schema};
+        plan.create_table(
+            Table::new(TABLE)
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::string_len("object_kind", 100))
+                .column(schema::uuid("object_id"))
+                .column(schema::string_len("subject_kind", 16))
+                .column(schema::uuid("subject_id"))
+                .column(schema::string_len("relation", 50))
+                .column(schema::timestamp_with_time_zone_null("expires_at"))
+                .column(schema::uuid("granted_by"))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
+        plan.create_index(Index::unique("kernel_shares_unique").on(
+            TABLE,
+            ["tenant_id", "object_kind", "object_id", "subject_kind", "subject_id", "relation"],
+        ));
+        plan.create_index(
+            Index::new("kernel_shares_subject_idx")
+                .on(TABLE, ["tenant_id", "subject_kind", "subject_id", "object_kind", "object_id"]),
+        );
+        plan.create_index(
+            Index::new("kernel_shares_page_idx")
+                .on(TABLE, ["tenant_id", "object_kind", "object_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table(Alias::new(TABLE)).to_owned()).await
+    fn down(&self, plan: &mut crate::migration::Plan) {
+        plan.drop_table(TABLE);
     }
 }

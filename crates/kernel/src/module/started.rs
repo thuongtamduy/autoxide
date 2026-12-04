@@ -214,7 +214,7 @@ impl Loaded {
     }
 
     /// The module's migrations, in order.
-    pub(crate) fn migrations(&self) -> Vec<Box<dyn crate::migration::MigrationTrait>> {
+    pub(crate) fn migrations(&self) -> Vec<Box<dyn crate::migration::Migration>> {
         self.module.manifest().migrations.map(|build| build()).unwrap_or_default()
     }
 

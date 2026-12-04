@@ -23,7 +23,7 @@ use sea_orm::ConnectionTrait;
 use serde::Serialize;
 use uuid::Uuid;
 
-const NOTE_CREATED: EventInfo = EventInfo::new("notes.note_created", "A note was created.");
+const NOTE_CREATED: EventInfo = EventInfo::of::<NoteCreated>("A note was created.");
 /// Event về dữ liệu của một đơn vị: payload phải nêu `org_id`.
 const NOTE_MOVED: EventInfo =
     EventInfo::new("notes.note_moved", "A note moved to another unit.").about_unit();
@@ -35,9 +35,20 @@ impl Event for NoteMoved {
     const NAME: &'static str = "notes.note_moved";
 }
 
-#[derive(Serialize)]
+/// A note was created.
+#[derive(Serialize, autoxide_kernel::http::Schema)]
 struct NoteCreated {
     title: String,
+}
+
+/// Cùng tên event với `NoteCreated` nhưng kiểu khác: outbox phải từ chối.
+#[derive(Serialize)]
+struct NoteCreatedOtherShape {
+    heading: String,
+}
+
+impl Event for NoteCreatedOtherShape {
+    const NAME: &'static str = "notes.note_created";
 }
 
 impl Event for NoteCreated {
@@ -544,6 +555,51 @@ async fn lenh_dung_khong_doi_giao_het_ton_dong() {
         let rest = setup.modules.dispatcher().unwrap();
         while rest.run_once().await.unwrap() > 0 {}
         assert_eq!(recorder.seen.lock().unwrap().len(), 250);
+    })
+    .await
+    .unwrap();
+}
+
+/// Event khai bằng `EventInfo::of::<NoteCreated>`: ghi bằng kiểu khác cùng tên thì `Outbox::record` từ chối (schema
+/// trong hợp đồng sẽ không còn tả thứ gửi đi) và không ghi gì; đúng kiểu thì ghi được.
+#[tokio::test]
+async fn event_khai_kieu_payload_chi_ghi_dung_kieu() {
+    TestDatabase::run(async |test| {
+        let listener = Listener { event: "notes.note_created", recorder: Arc::default() };
+        let setup = setup(test, listener).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone());
+        let write_tx = tenant.db().begin_write().await.unwrap();
+        let error = setup
+            .outbox
+            .record(
+                &write_tx,
+                &tenant,
+                Actor::system(),
+                None,
+                &NoteCreatedOtherShape { heading: "x".into() },
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code(), "internal_error");
+        setup
+            .outbox
+            .record(&write_tx, &tenant, Actor::system(), None, &NoteCreated { title: "x".into() })
+            .await
+            .unwrap();
+        write_tx.commit().await.unwrap();
+        let backend = setup.database.read().get_database_backend();
+        let rows = setup
+            .database
+            .read()
+            .query_all_raw(autoxide_kernel::database::statement(
+                backend,
+                "SELECT payload FROM notes_events WHERE name = 'notes.note_created'",
+                [],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1, "chỉ bản đúng kiểu được ghi");
+        assert!(NOTE_CREATED.payload_schema().is_some());
     })
     .await
     .unwrap();

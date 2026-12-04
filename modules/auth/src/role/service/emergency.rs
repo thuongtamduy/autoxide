@@ -85,10 +85,10 @@ impl RoleService {
                 .exec()
                 .await?;
         }
-        let event = events::EmergencyAccountSet {
-            before: Some(json!({"emergency": held})),
-            after: Some(json!({"emergency": emergency})),
-        };
+        let event = events::EmergencyAccountSet(Change::updated(
+            events::EmergencyMark { emergency: held },
+            events::EmergencyMark { emergency },
+        ));
         self.outbox
             .record(&transaction, tenant, Actor::from(actor), events::user_subject(user_id), &event)
             .await?;
@@ -141,7 +141,7 @@ pub(crate) async fn record_emergency_sign_in(
     if emergency {
         tracing::warn!(user_id = %user_id, method, "emergency account signed in");
         let event =
-            events::EmergencySignIn { before: None, after: Some(json!({"method": method})) };
+            events::EmergencySignIn { after: events::SignInMethod { method: method.to_owned() } };
         outbox
             .record(
                 transaction,

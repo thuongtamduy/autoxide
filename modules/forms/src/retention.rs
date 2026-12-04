@@ -24,12 +24,11 @@ use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId, TenantSettings};
 use autoxide_kernel::throttle::Throttle;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::config::FormsConfig;
 use crate::entity::{export, form, submission};
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::{FormsService, now};
 use crate::submissions::inbox::SubmissionStatus;
 
@@ -283,11 +282,14 @@ impl Sweep<'_> {
         if count > 0
             && let Some(outbox) = self.outbox
         {
-            let change = Change {
-                before: Some(
-                    json!({"org_id": form.org_id, "form_id": form.id, "form_key": form.key, "count": count, "reason": reason}),
-                ),
-                after: None,
+            let change = events::SubmissionsExpired {
+                before: events::ExpiredSubmissions {
+                    org_id: form.org_id,
+                    form_id: form.id,
+                    form_key: form.key.clone(),
+                    count,
+                    reason: reason.to_owned(),
+                },
             };
             outbox
                 .record(
@@ -295,7 +297,7 @@ impl Sweep<'_> {
                     tenant,
                     Actor::system(),
                     events::form_subject(form.id),
-                    &events::SubmissionsExpired(change),
+                    &change,
                 )
                 .await?;
         }

@@ -7,9 +7,9 @@ mod m0008_notify_window;
 mod m0009_list_indexes;
 mod m0010_voice_line_zone;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_conversations::Migration),
         // Bảng phụ trợ của kernel: outbox event, job, throttle.

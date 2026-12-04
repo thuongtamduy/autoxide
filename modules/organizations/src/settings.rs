@@ -6,17 +6,17 @@
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{
     OrgId, OrgSetting, OrgSettingStore, SettingSystem, StoredOrgSetting, TenantContext,
 };
 use autoxide_kernel::time::{TimeZone, Timestamp};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::EffectiveSetting;
 use crate::entity::Setting;
-use crate::events::{self, Change};
+use crate::events::{self, SettingValue};
 use crate::permissions::{SETTINGS_WRITE, UNITS_READ};
 use crate::service::OrgService;
 
@@ -225,10 +225,10 @@ impl OrgService {
             }
         }
         let old = before.and_then(|row| serde_json::from_str::<Value>(&row.value).ok());
-        let change = Change {
-            before: Some(json!({"org_id": unit_id, "key": key, "value": old})),
-            after: Some(json!({"org_id": unit_id, "key": key, "value": checked})),
-        };
+        let change = Change::updated(
+            SettingValue { org_id: unit_id, key: key.to_owned(), value: old },
+            SettingValue { org_id: unit_id, key: key.to_owned(), value: checked },
+        );
         self.outbox
             .record(
                 &transaction,

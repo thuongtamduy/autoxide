@@ -6,7 +6,7 @@ use autoxide_address::api::{Address, AddressInput};
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 use crate::entity::{ProfileRow, Unit};
-use crate::events::{self, Change};
+use crate::events::{self, PublicProfileSnapshot};
 use crate::permissions::PROFILE_MANAGE;
 use crate::service::OrgService;
 
@@ -371,17 +371,15 @@ impl OrgService {
             .await?;
         let after = find_profile(&transaction, unit_id).await?;
         let describe = |row: Option<&ProfileRow>| {
-            row.map(|row| {
-                json!({
-                    "org_id": unit_id,
-                    "public": row.public,
-                    "display_name": row.display_name,
-                    "address": address_of(row),
-                    "pickup": row.pickup,
-                })
+            row.map(|row| PublicProfileSnapshot {
+                org_id: unit_id,
+                public: row.public,
+                display_name: row.display_name.clone(),
+                address: address_of(row),
+                pickup: row.pickup,
             })
         };
-        let change = Change { before: describe(before.as_ref()), after: describe(after.as_ref()) };
+        let change = Change::new(describe(before.as_ref()), describe(after.as_ref()));
         self.outbox
             .record(
                 &transaction,

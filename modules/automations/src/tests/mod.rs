@@ -8,6 +8,7 @@ mod dormant;
 mod metrics;
 mod rules;
 mod runs;
+mod step_up;
 
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::module::Manifest;
@@ -244,6 +245,7 @@ mod fixtures {
         pub flaky: AtomicU64,
         pub purged: AtomicU64,
         pub pending: AtomicU64,
+        pub reconfigured: AtomicU64,
     }
 
     #[derive(Clone, Default)]
@@ -346,8 +348,8 @@ let tag = |tag: &str| {
                 Arc::new(Pending(self.counters.clone())),
             )?;
             context.tools({
-                let (tag, place, flaky, purge) =
-                    (self.clone(), self.clone(), self.clone(), self.clone());
+                let (tag, place, flaky, purge, reconfigure) =
+                    (self.clone(), self.clone(), self.clone(), self.clone(), self.clone());
                 vec![
                     Tool::new(
                         "tag_order",
@@ -432,6 +434,20 @@ let tag = |tag: &str| {
                     )
                     .requires(SHOP_WRITE)
                     .destructive(),
+                    // Như service thật đòi xác nhận lại riêng cho một việc (đổi cấu hình nhạy cảm, trao quyền vào).
+                    Tool::new(
+                        "reconfigure",
+                        "Change a sensitive shop setting.",
+                        move |_: TenantContext, principal: Principal, _: Nothing| {
+                            let shop = reconfigure.clone();
+                            async move {
+                                principal.require_fresh(&SHOP_WRITE)?;
+                                shop.counters.reconfigured.fetch_add(1, Ordering::SeqCst);
+                                Ok::<_, Error>(json!({"reconfigured": true}))
+                            }
+                        },
+                    )
+                    .requires(SHOP_WRITE),
                     Tool::new(
                         "refund",
                         "Refund an order.",
