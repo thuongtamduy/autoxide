@@ -172,6 +172,7 @@ async fn events_ws(
         // Event cuối máy khách báo đã có: luồng mới sau khi đổi đăng ký không gửi lại nó.
         sent: last.map(|id| (id, Instant::now())).into_iter().collect(),
         topics: HashMap::new(),
+        recheck_failures: 0,
         _ticket: ticket,
     };
     Ok(upgrade.max_message_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| session.run(socket)))
@@ -245,6 +246,8 @@ struct Session {
     /// Events sent recently -> time sent: a new stream after a subscription change backfills a few seconds
     /// back, without resending events the session already sent.
     sent: HashMap<Uuid, Instant>,
+    /// Rechecks that failed for a passing reason in a row (`event::stream::transient`).
+    recheck_failures: u32,
     /// Topics joined -> time of the most recent "typing" report.
     topics: HashMap<String, Option<Instant>>,
     _ticket: Ticket,
@@ -353,9 +356,14 @@ impl Session {
     /// sent), an unchanged one keeps it.
     async fn recheck(&mut self) -> Result<(), End> {
         match self.authenticate().await {
-            Ok(()) => {}
-            // Lỗi tạm (429, database trục trặc): giữ quyền đang có, xét lại ở nhịp sau — không đóng 4401 oan.
-            Err(error) if crate::event::stream::transient(&error) => {
+            Ok(()) => self.recheck_failures = 0,
+            // Lỗi máy chủ tạm (database trục trặc): giữ quyền đang có, xét lại ở nhịp sau — không đóng 4401 oan; có
+            // trần số lần liền. 429 không phải lỗi tạm (người gọi tự gây được để giữ quyền đã bị gỡ).
+            Err(error)
+                if crate::event::stream::transient(&error)
+                    && self.recheck_failures < crate::event::stream::MAX_TRANSIENT_FAILURES =>
+            {
+                self.recheck_failures += 1;
                 tracing::warn!(
                     code = error.code(),
                     "event socket recheck failed; retried next time"

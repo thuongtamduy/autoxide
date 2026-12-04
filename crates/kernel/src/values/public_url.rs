@@ -82,3 +82,9 @@ mod tests {
         assert!(read(Some("https://x.example?a=1")).is_err());
     }
 }
+
+/// The public URL `url` is served over `https://` (scheme compared without case): the server runs in production —
+/// HSTS on by default, `AUTOXIDE_SECRET_KEY` required.
+pub(crate) fn is_https(url: &str) -> bool {
+    url.trim().get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"))
+}

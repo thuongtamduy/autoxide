@@ -25,6 +25,8 @@ pub(super) struct Connection {
     pub(super) last: Option<Uuid>,
     /// Re-evaluates the caller every `recheck` interval (SSE); `None`: the owner does it (WebSocket session).
     pub(super) recheck: Option<Recheck>,
+    /// Rechecks that failed for a passing reason in a row (see [`transient`]).
+    pub(super) recheck_failures: u32,
     pub(super) _ticket: Option<Ticket>,
     pub(super) _source: Attachment,
 }
@@ -79,11 +81,13 @@ impl Connection {
         match recheck().await {
             Ok(filter) => {
                 self.filter = filter;
+                self.recheck_failures = 0;
                 true
             }
-            // Lỗi tạm (database chậm, giới hạn theo API key vừa chạm): giữ bộ lọc cũ, xét lại ở nhịp sau — không
-            // đóng stream của mọi người khi database trục trặc một lúc.
-            Err(error) if transient(&error) => {
+            // Lỗi máy chủ tạm (database trục trặc một lúc): giữ bộ lọc cũ, xét lại ở nhịp sau — không đóng stream của
+            // mọi người — nhưng có trần: quá `MAX_TRANSIENT_FAILURES` lần liền thì đóng (client nối lại).
+            Err(error) if transient(&error) && self.recheck_failures < MAX_TRANSIENT_FAILURES => {
+                self.recheck_failures += 1;
                 tracing::warn!(
                     code = error.code(),
                     "event stream recheck failed; retried next time"
@@ -152,25 +156,33 @@ impl Connection {
     }
 }
 
-/// A failure of the periodic recheck that says nothing about the caller (rate limit, server or database trouble):
-/// the stream stays open with what it was allowed, and the next recheck tries again. Only `401` / `403` close it.
+/// Rechecks that may fail in a row for a passing reason before the stream closes anyway.
+pub(crate) const MAX_TRANSIENT_FAILURES: u32 = 2;
+
+/// A failure of the periodic recheck that comes from the server, not the caller (server or database trouble): the
+/// stream stays open with what it was allowed, and the next recheck tries again — at most
+/// [`MAX_TRANSIENT_FAILURES`] times in a row. A rate limit (`429`) is NOT passing: the caller can trigger it on
+/// purpose (spending their API key's budget) to keep permissions that were removed, so it closes the stream like
+/// `401` / `403`.
 pub(crate) fn transient(error: &crate::error::Error) -> bool {
     use crate::error::ErrorKind;
-    matches!(
-        error.kind(),
-        ErrorKind::TooManyRequests | ErrorKind::Internal | ErrorKind::Unavailable
-    )
+    matches!(error.kind(), ErrorKind::Internal | ErrorKind::Unavailable)
 }
 
 #[cfg(test)]
 mod tests {
     use crate::error::Error;
 
-    // Chỉ lỗi nói về người gọi (401 / 403) đóng stream; giới hạn, lỗi máy chủ, database chưa sẵn sàng thì giữ.
+    // Chỉ lỗi máy chủ / database (500, 503) giữ stream; 401, 403 và 429 (người gọi tự gây được bằng cách tiêu hết
+    // hạn mức key, để giữ quyền đã bị gỡ) đóng.
     #[test]
     fn loi_tam_khong_dong_stream() {
-        assert!(super::transient(&Error::too_many_requests("rate_limited", "slow down")));
+        assert!(!super::transient(&Error::too_many_requests("rate_limited", "slow down")));
         assert!(super::transient(&Error::internal("database down")));
+        assert!(super::transient(&Error::unavailable(
+            "database_unavailable",
+            "database not ready"
+        )));
         assert!(!super::transient(&Error::unauthenticated("token_revoked", "revoked")));
         assert!(!super::transient(&Error::forbidden("permission_denied", "no")));
     }

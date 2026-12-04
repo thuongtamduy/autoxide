@@ -79,7 +79,10 @@ impl Owner {
         if !is_branch(tenant, org) {
             // Endpoint cả khách không có chủ (cấu hình của khách sống qua việc người tạo nghỉ), nhưng giữ API key /
             // grant OAuth đã tạo / trỏ nó: key lộ bị thu hồi thì endpoint nó dựng cũng dừng. Phiên: không giữ gì.
-            return Ok(Owner { id: None, credential: principal.credential_id(), limit: None });
+            // Credential của khách khác (uỷ quyền, nhân sự nền tảng vào khách này) không tra được ở đây: không giữ.
+            let credential =
+                principal.credential_id().filter(|_| principal.tenant_id() == tenant.id());
+            return Ok(Owner { id: None, credential, limit: None });
         }
         let limit = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         Ok(Owner {

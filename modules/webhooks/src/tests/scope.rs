@@ -27,6 +27,8 @@ use crate::service::{EndpointChanges, NewEndpoint};
 struct Directory {
     people: Mutex<HashMap<Uuid, Principal>>,
     revoked: Mutex<HashSet<Uuid>>,
+    /// Người mà tra cứu lỗi (giả database trục trặc).
+    failing: Mutex<HashSet<Uuid>>,
 }
 
 impl Directory {
@@ -46,6 +48,9 @@ impl Authenticator for Directory {
         _: &TenantContext,
         user_id: Uuid,
     ) -> Result<Option<Principal>, Error> {
+        if self.failing.lock().unwrap().contains(&user_id) {
+            return Err(Error::internal("the directory is down"));
+        }
         Ok(self.people.lock().unwrap().get(&user_id).cloned())
     }
 
@@ -382,6 +387,33 @@ async fn endpoint_ca_khach_kiem_quyen_khi_doi_dia_chi_va_dung_khi_thu_hoi_key() 
         let paused = service.get(&setup.tenant, &boss, everything.id).await.unwrap();
         assert_eq!(paused.paused_reason.as_deref(), Some("credential_revoked"));
         assert_eq!(sent_to(&setup, everything.id).await, 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Xét chủ của một endpoint lỗi (database trục trặc): endpoint khác vẫn nhận lần gửi, bộ nhận báo lỗi để event được
+/// giao lại; lần giao lại khi hết lỗi gửi cho endpoint lỗi mà không tạo trùng cho endpoint đã có.
+#[tokio::test]
+async fn loi_mot_endpoint_khong_chan_endpoint_khac_va_duoc_giao_lai() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let north = staff(0x20, tree.a, Scope::Subtree, &[MANAGE]);
+        let other = staff(0x21, tree.a, Scope::Subtree, &[MANAGE]);
+        directory.set(&north);
+        directory.set(&other);
+        let broken =
+            service.create(&setup.tenant, &north, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        let fine =
+            service.create(&setup.tenant, &other, new(None, &[DEMO_EVENT])).await.unwrap().endpoint;
+        directory.failing.lock().unwrap().insert(north.user_id());
+        let event = event_at(&setup, DEMO_EVENT, Some(tree.a));
+        assert!(setup.fanout.handle(&event).await.is_err(), "the event is delivered again");
+        assert_eq!((sent_to(&setup, broken.id).await, sent_to(&setup, fine.id).await), (0, 1));
+        directory.failing.lock().unwrap().clear();
+        setup.fanout.handle(&event).await.unwrap();
+        assert_eq!((sent_to(&setup, broken.id).await, sent_to(&setup, fine.id).await), (1, 1));
     })
     .await
     .unwrap();

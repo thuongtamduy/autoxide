@@ -74,46 +74,66 @@ impl EventHandler for Fanout {
             .all()
             .await?;
         let mut targets = Vec::new();
+        // Lỗi khi xét một endpoint (dòng hỏng, bộ xác thực / database lỗi tạm, endpoint vừa đổi lúc tạm dừng) không
+        // chặn các endpoint khác: tạo lần gửi cho các endpoint đã xét xong, rồi báo lỗi để kernel giao lại event cho
+        // bộ nhận này — lần sau xét lại endpoint lỗi; endpoint đã có lần gửi không bị tạo trùng (unique theo
+        // event + endpoint). Không bao giờ gửi khi chưa chắc.
+        let mut failed: Option<Error> = None;
         for row in rows {
-            let endpoint = Endpoint::from_row(row)?;
-            if !endpoint.wants(&event.name) {
-                continue;
-            }
-            let verdict = if scope::is_branch(tenant, endpoint.org_id) {
-                self.owners.verdict(tenant, &endpoint, event).await
-            } else {
-                self.owners.tenant_verdict(tenant, &endpoint).await
-            };
-            // Lỗi khi xét một endpoint (bộ xác thực lỗi tạm, bản chụp hỏng, endpoint vừa đổi lúc tạm dừng) chỉ bỏ endpoint
-            // đó cho event này (đóng: không gửi khi không chắc), không chặn các endpoint khác của khách.
-            match verdict {
-                Ok(Verdict::Deliver) => targets.push(endpoint),
-                Ok(Verdict::Skip) => {}
-                Ok(Verdict::Pause(reason)) => {
-                    if let Err(error) = self.pause(tenant, &endpoint, reason).await {
-                        tracing::warn!(endpoint = %endpoint.id, error = %error, "pausing a webhook endpoint failed");
-                    }
-                }
+            let id = row.id;
+            match self.decide(tenant, row, event).await {
+                Ok(Some(endpoint)) => targets.push(endpoint),
+                Ok(None) => {}
                 Err(error) => {
-                    tracing::warn!(endpoint = %endpoint.id, error = %error, "checking a webhook endpoint's owner failed; event skipped for it");
+                    tracing::warn!(endpoint = %id, error = %error, "checking a webhook endpoint failed; the event is delivered again");
+                    failed.get_or_insert(error);
                 }
             }
         }
-        if targets.is_empty() {
-            return Ok(());
+        if !targets.is_empty() {
+            let body = body(event)?;
+            for target in targets {
+                self.create(&target, event, &body).await?;
+            }
         }
-        let body = body(event)?;
-        for target in targets {
-            self.create(&target, event, &body).await?;
+        if let Some(error) = failed {
+            return Err(error);
         }
         Ok(())
     }
 }
 
 impl Fanout {
+    /// Endpoint của dòng `row` có nhận `event` không (`Some`: gửi); tạm dừng endpoint khi người / credential đứng sau
+    /// nó không còn được.
+    async fn decide(
+        &self,
+        tenant: &TenantContext,
+        row: EndpointRow,
+        event: &Delivered,
+    ) -> Result<Option<Endpoint>, Error> {
+        let endpoint = Endpoint::from_row(row)?;
+        if !endpoint.wants(&event.name) {
+            return Ok(None);
+        }
+        let verdict = if scope::is_branch(tenant, endpoint.org_id) {
+            self.owners.verdict(tenant, &endpoint, event).await?
+        } else {
+            self.owners.tenant_verdict(tenant, &endpoint).await?
+        };
+        match verdict {
+            Verdict::Deliver => Ok(Some(endpoint)),
+            Verdict::Skip => Ok(None),
+            Verdict::Pause(reason) => {
+                self.pause(tenant, &endpoint, reason).await?;
+                Ok(None)
+            }
+        }
+    }
+
     /// Máy chủ tắt endpoint vì người / credential đứng sau nó không còn được (`reason`), cùng transaction với event
     /// `webhooks.endpoint_paused`. Chỉ khi endpoint chưa đổi từ lúc đọc: người vừa sửa / bật lại (thành chủ mới) thì
-    /// báo lỗi; bên gọi bỏ endpoint này cho event hiện tại (không gửi khi không chắc), event sau xét với chủ mới.
+    /// báo lỗi để event được giao lại và xét lại với chủ mới.
     async fn pause(
         &self,
         tenant: &TenantContext,

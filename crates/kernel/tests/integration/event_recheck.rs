@@ -70,7 +70,7 @@ impl Module for Notes {
 
 /// Bộ xác thực đổi được giữa chừng: token → người gọi (gỡ token = thu hồi, thay người gọi = đổi quyền).
 #[derive(Default)]
-struct Tokens(Mutex<HashMap<String, Principal>>);
+struct Tokens(Mutex<HashMap<String, Principal>>, Mutex<Option<u16>>);
 
 impl Tokens {
     fn set(&self, token: &str, permissions: &[&str]) {
@@ -90,6 +90,14 @@ impl Authenticator for Tokens {
         authorization: Option<&str>,
         _: &TenantHint,
     ) -> Result<Principal, Error> {
+        // Lỗi đặt sẵn (giả bộ đếm theo key cạn hay database trục trặc).
+        match *self.1.lock().unwrap() {
+            Some(429) => {
+                return Err(Error::too_many_requests("rate_limited", "Too many requests."));
+            }
+            Some(_) => return Err(Error::internal("the database is down")),
+            None => {}
+        }
         let token = authorization.and_then(|value| value.strip_prefix("Bearer ")).unwrap_or("");
         self.0.lock().unwrap().get(token).cloned().ok_or_else(|| {
             Error::unauthenticated("token_revoked", "The access token was revoked. Sign in again.")
@@ -194,6 +202,39 @@ async fn sse_mat_het_quyen_thi_dong() {
         server.tokens.set("ada", &[]);
         let (_, closed) = read(&mut stream, Duration::from_secs(5)).await;
         assert!(closed);
+    })
+    .await
+    .unwrap();
+}
+
+/// Người giữ key tự làm cạn hạn mức theo key (429 ở mỗi lần xét lại) để giữ quyền đã bị gỡ: 429 không phải lỗi tạm,
+/// stream đóng.
+#[tokio::test]
+async fn sse_xet_lai_gap_429_thi_dong() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut stream = server.open("ada").await;
+        *server.tokens.1.lock().unwrap() = Some(429);
+        let (_, closed) = read(&mut stream, Duration::from_secs(5)).await;
+        assert!(closed, "a rate-limited recheck closes the stream");
+    })
+    .await
+    .unwrap();
+}
+
+/// Database trục trặc lúc xét lại: stream giữ với quyền cũ (event vẫn tới), nhưng chỉ vài lần liền rồi đóng.
+#[tokio::test]
+async fn sse_xet_lai_loi_may_chu_giu_stream_co_tran() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut stream = server.open("ada").await;
+        *server.tokens.1.lock().unwrap() = Some(500);
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        server.record(&NoteCreated { title: "still".into() }).await;
+        let (names, closed) = read(&mut stream, Duration::from_millis(900)).await;
+        assert_eq!((names, closed), (vec!["notes.note_created".to_owned()], false));
+        let (_, closed) = read(&mut stream, Duration::from_secs(5)).await;
+        assert!(closed, "the stream closes after a few failed rechecks in a row");
     })
     .await
     .unwrap();

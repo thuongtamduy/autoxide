@@ -36,7 +36,7 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::tenancy::{PlacementId, TenantContext, TenantId};
 
 mod connection;
-pub(crate) use connection::transient;
+pub(crate) use connection::{MAX_TRANSIENT_FAILURES, transient};
 
 use connection::Connection;
 pub(crate) use connection::Recheck;
@@ -437,6 +437,7 @@ impl StreamHub {
             delivered,
             last: last_event_id,
             recheck,
+            recheck_failures: 0,
             _ticket: ticket,
             _source: source,
         };

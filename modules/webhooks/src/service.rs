@@ -326,9 +326,10 @@ impl WebhookService {
         // event endpoint nhận (như lúc tạo) và nhận trách nhiệm (endpoint nhánh: thành chủ; cả khách: credential của
         // họ). Endpoint nhánh: mọi thay đổi đều vậy.
         let branch = scope::is_branch(tenant, before.org_id);
+        // So với giá trị cũ: giao diện gửi lại đủ trường khi chỉ đổi mô tả thì không phải trao lại.
         let takes_over = branch
-            || url.is_some()
-            || events.is_some()
+            || url.as_ref().is_some_and(|url| *url != before.url)
+            || events.as_ref().is_some_and(|events| *events != before.events)
             || (changes.disabled == Some(false) && before.disabled_at.is_some());
         if takes_over {
             let wanted = events.as_deref().unwrap_or(&before.events);

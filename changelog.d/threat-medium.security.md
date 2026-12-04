@@ -23,5 +23,5 @@
 - Webhook endpoints of the whole tenant: changing the address or the events, or turning one on again, needs the
   `stream_permission` of every event it receives (as creating it does), and an endpoint created, pointed or turned
   on with an API key or an MCP client approval is turned off (`credential_revoked`) once that credential is revoked.
-- An event stream whose periodic check fails for a passing reason (`429`, server or database trouble) stays open
-  with what it was allowed and is checked again next time; only `401` / `403` close it.
+- An event stream whose periodic check fails because of server or database trouble (`500`, `503`) stays open with
+  what it was allowed and is checked again next time, at most twice in a row; `401`, `403` and `429` close it.
