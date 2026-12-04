@@ -28,6 +28,16 @@ async fn call(client: &McpClient, name: &str, arguments: Value) -> Value {
         .unwrap_or_else(|error| panic!("tool {name}: {error}"))
 }
 
+/// Nội dung bài viết hợp lệ (tài liệu `doc` có một đoạn).
+fn doc(text: &str) -> Value {
+    json!({"type": "doc", "content": [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]})
+}
+
+/// Kết quả của tool không phải lỗi.
+fn succeeded(result: &Value) {
+    assert!(result["isError"] != json!(true), "{result}");
+}
+
 /// Thân lỗi (`code`, `message`) của kết quả `isError`.
 fn failure(result: &Value) -> Value {
     assert_eq!(result["isError"], true, "{result}");
@@ -66,19 +76,19 @@ async fn tools_list_an_create_api_key_voi_api_key() {
 async fn idempotency_key_trung_qua_mcp() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
-        let draft = json!({"kind": "post", "title": "Bài đầu", "body": "Nội dung"});
+        let draft = json!({"kind": "post", "title": "Bài đầu", "body": doc("Nội dung")});
         // Cùng key, cùng nội dung, nhưng mỗi lần gửi `id` JSON-RPC khác (client đánh số lại): nhận lại đúng kết quả
         // lần đầu, bài chỉ được tạo một lần, và câu trả lời mang `id` của chính lần gửi này.
         let first_client = client(&app, ADMIN, &[("idempotency-key", "draft-1")]);
         let first = call(&first_client, "content.create_draft", draft.clone()).await;
-        assert_ne!(first["isError"], true, "{first}");
+        succeeded(&first);
         let again = call(&first_client, "content.create_draft", draft.clone()).await;
         assert_eq!(again, first);
         let entries = get(&app, "/api/v1/content/entries").await;
         assert_eq!(entries["data"].as_array().unwrap().len(), 1, "{entries}");
 
         // Cùng key, nội dung khác: lỗi tool (không phải HTTP 422), theo ngôn ngữ của client.
-        let other = json!({"kind": "post", "title": "Bài khác", "body": "Nội dung"});
+        let other = json!({"kind": "post", "title": "Bài khác", "body": doc("Nội dung")});
         let en = call(&first_client, "content.create_draft", other.clone()).await;
         let en = failure(&en);
         assert_eq!(en["code"], "idempotency_key_reused", "{en}");
@@ -103,15 +113,16 @@ async fn precondition_failed_qua_mcp_noi_ve_version() {
         let created = call(
             &admin,
             "content.create_draft",
-            json!({"kind": "post", "title": "A", "body": "Nội dung"}),
+            json!({"kind": "post", "title": "A", "body": doc("Nội dung")}),
         )
         .await;
+        succeeded(&created);
         let data = &created["structuredContent"]["data"];
         let (id, version) = (data["id"].clone(), data["version"].clone());
         let updated =
             call(&admin, "content.update", json!({"id": id, "version": version, "title": "B"}))
                 .await;
-        assert_ne!(updated["isError"], true, "{updated}");
+        succeeded(&updated);
         // `version` cũ: lỗi nói về `version` (không nhắc header `If-Match` của REST), cả hai ngôn ngữ.
         let stale = json!({"id": id, "version": version, "title": "C"});
         let en = failure(&call(&admin, "content.update", stale.clone()).await);
