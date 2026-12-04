@@ -317,55 +317,243 @@ event!(SupplierReturned, Change<SupplierReturnSnapshot>, "inventory.supplier_ret
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
-        EventInfo::of::<LevelChanged>("The stock of a variant in a warehouse changed (on hand, available).",
+        EventInfo::of::<LevelChanged>(
+            "The stock of a variant in a warehouse changed (on hand, available).",
         )
         .about_unit(),
-        EventInfo::of::<LowStock>("The available stock of a variant in a warehouse fell to its reorder point or below.",
+        EventInfo::of::<LowStock>(
+            "The available stock of a variant in a warehouse fell to its reorder point or below.",
         )
         .about_unit(),
-        EventInfo::of::<OutOfStock>("The available stock of a variant in a warehouse fell to zero or below.",
+        EventInfo::of::<OutOfStock>(
+            "The available stock of a variant in a warehouse fell to zero or below.",
         )
         .about_unit(),
-        EventInfo::of::<MovementRecorded>("A line was added to the stock movement ledger (receipt, sale, return, adjustment…).",
+        EventInfo::of::<MovementRecorded>(
+            "A line was added to the stock movement ledger (receipt, sale, return, adjustment…).",
         )
         .about_unit(),
-        EventInfo::of::<CostChanged>("The weighted average unit cost of a variant in a warehouse changed.",
+        EventInfo::of::<CostChanged>(
+            "The weighted average unit cost of a variant in a warehouse changed.",
         )
         .about_unit(),
         EventInfo::of::<ReservationHeld>("Stock was reserved for an order.").about_unit(),
-        EventInfo::of::<ReservationConfirmed>("A stock reservation was confirmed: the order was placed.",
+        EventInfo::of::<ReservationConfirmed>(
+            "A stock reservation was confirmed: the order was placed.",
         )
         .about_unit(),
-        EventInfo::of::<ReservationReleased>("A stock reservation was released (order cancelled, payment failed, released by hand).",
+        EventInfo::of::<ReservationReleased>(
+            "A stock reservation was released (order cancelled, payment failed, released by hand).",
         )
         .about_unit(),
-        EventInfo::of::<ReservationExpired>("A stock reservation expired before the order was confirmed.",
+        EventInfo::of::<ReservationExpired>(
+            "A stock reservation expired before the order was confirmed.",
         )
         .about_unit(),
-        EventInfo::of::<TransferShipped>("A stock transfer left its source warehouse and is in transit.",
+        EventInfo::of::<TransferShipped>(
+            "A stock transfer left its source warehouse and is in transit.",
         )
         .about_unit(),
-        EventInfo::of::<TransferReceived>("Goods of a stock transfer arrived at the destination (all or part).",
+        EventInfo::of::<TransferReceived>(
+            "Goods of a stock transfer arrived at the destination (all or part).",
         )
         .about_unit(),
-        EventInfo::of::<CountApplied>("A stock count was applied: its differences were written to the ledger.",
+        EventInfo::of::<CountApplied>(
+            "A stock count was applied: its differences were written to the ledger.",
         )
         .about_unit(),
-        EventInfo::of::<LotExpired>("A lot passed its expiry date and its units were written off the stock.",
+        EventInfo::of::<LotExpired>(
+            "A lot passed its expiry date and its units were written off the stock.",
         )
         .about_unit(),
-        EventInfo::of::<PreorderAllocated>("Arrived stock was allocated to a pre-order line, in the order pre-orders were placed.",
+        EventInfo::of::<PreorderAllocated>(
+            "Arrived stock was allocated to a pre-order line, in the order pre-orders were placed.",
         )
         .about_unit(),
-        EventInfo::of::<GoodsReceived>("Goods were received into a warehouse with a goods receipt.",
+        EventInfo::of::<GoodsReceived>(
+            "Goods were received into a warehouse with a goods receipt.",
         )
         .about_unit(),
-        EventInfo::of::<SupplierReturned>("Goods were returned to a supplier.")
-            .about_unit(),
+        EventInfo::of::<SupplierReturned>("Goods were returned to a supplier.").about_unit(),
     ]
 }
 
 /// Chủ thể (subject) của event về dòng tồn `id`.
 pub(crate) fn level_subject(id: uuid::Uuid) -> Option<String> {
     Some(format!("inventory.level:{id}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::money::Currency;
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    fn value<T: Serialize>(payload: &T) -> Value {
+        serde_json::to_value(payload).unwrap()
+    }
+
+    #[test]
+    fn moi_event_co_schema_payload() {
+        for event in all() {
+            assert!(event.payload_schema().is_some(), "{} has no payload schema", event.name());
+        }
+    }
+
+    /// Payload có kiểu phải cho ra đúng JSON như khi còn dựng bằng `json!` (hợp đồng với module khác).
+    #[test]
+    fn payload_giu_nguyen_json() {
+        let (level, org, variant, other) =
+            (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let snapshot = LevelSnapshot {
+            level_id: level,
+            org_id: org,
+            variant_id: variant,
+            on_hand: 10,
+            available: 7,
+            reserved: 3,
+        };
+        let snapshot_json = json!({"level_id": level, "org_id": org, "variant_id": variant,
+            "on_hand": 10, "available": 7, "reserved": 3});
+        // Đổi tồn: `before` chỉ có hai số, `after` đủ.
+        let changed = LevelChanged(LevelChange {
+            before: LevelBefore { on_hand: 8, available: 5 },
+            after: snapshot.clone(),
+        });
+        assert_eq!(
+            value(&changed),
+            json!({"before": {"on_hand": 8, "available": 5}, "after": snapshot_json})
+        );
+        assert_eq!(value(&OutOfStock(Change::created(snapshot))), json!({"after": snapshot_json}));
+        let low = LowStockSnapshot {
+            level_id: level,
+            org_id: org,
+            variant_id: variant,
+            on_hand: 10,
+            available: 7,
+            reserved: 3,
+            reorder_point: 7,
+        };
+        let mut low_json = snapshot_json;
+        low_json["reorder_point"] = json!(7);
+        assert_eq!(value(&LowStock(Change::created(low))), json!({"after": low_json}));
+        let cost = CostSnapshot {
+            org_id: org,
+            variant_id: variant,
+            unit_cost: Money::new(1200, Currency::VND),
+        };
+        assert_eq!(
+            value(&CostChanged(Change::created(cost))),
+            json!({"after": {"org_id": org, "variant_id": variant,
+                "unit_cost": {"amount": "1200", "currency": "VND"}}})
+        );
+        // Giữ hàng: `org_id` = `selling_org_id`; kết thúc kèm `reason`, phẳng trong `after`.
+        let reservation = || ReservationSnapshot {
+            id: level,
+            order_id: other,
+            org_id: org,
+            selling_org_id: org,
+            status: "released".to_owned(),
+            expires_at: None,
+            lines: vec![ReservedLineSnapshot {
+                line_key: "l1".to_owned(),
+                variant_id: variant,
+                bundle_variant_id: None,
+                warehouse_org_id: org,
+                quantity: 2,
+                fulfilled_quantity: 0,
+                released_quantity: 2,
+                backordered: false,
+                preordered: false,
+                allocated_quantity: 0,
+            }],
+        };
+        let held = value(&reservation());
+        assert_eq!(
+            held,
+            json!({"id": level, "order_id": other, "org_id": org, "selling_org_id": org,
+                "status": "released", "expires_at": null,
+                "lines": [{"line_key": "l1", "variant_id": variant, "bundle_variant_id": null,
+                    "warehouse_org_id": org, "quantity": 2, "fulfilled_quantity": 0,
+                    "released_quantity": 2, "backordered": false, "preordered": false,
+                    "allocated_quantity": 0}]})
+        );
+        let ended = ReservationReleased(Change::created(ReservationEndedSnapshot {
+            reservation: reservation(),
+            reason: "cancelled".to_owned(),
+        }));
+        let mut ended_json = held;
+        ended_json["reason"] = json!("cancelled");
+        assert_eq!(value(&ended), json!({"after": ended_json}));
+        // Đơn đặt trước không còn gắn đơn: `order_id` là `null`.
+        let preorder = PreorderSnapshot {
+            reservation_id: level,
+            order_id: None,
+            line_key: "l1".to_owned(),
+            variant_id: variant,
+            org_id: None,
+            warehouse_org_id: org,
+            quantity: 1,
+            allocated_quantity: 3,
+        };
+        assert_eq!(
+            value(&preorder),
+            json!({"reservation_id": level, "order_id": null, "line_key": "l1",
+                "variant_id": variant, "org_id": null, "warehouse_org_id": org,
+                "quantity": 1, "allocated_quantity": 3})
+        );
+        // Lô không hạn dùng: `expires_on` là `null`.
+        let lot = LotSnapshot {
+            lot_id: level,
+            lot_code: "L1".to_owned(),
+            org_id: org,
+            variant_id: variant,
+            expires_on: None,
+            quantity: 4,
+        };
+        assert_eq!(
+            value(&lot),
+            json!({"lot_id": level, "lot_code": "L1", "org_id": org, "variant_id": variant,
+                "expires_on": null, "quantity": 4})
+        );
+        let receipt = ReceiptSnapshot {
+            id: level,
+            number: "R-1".to_owned(),
+            org_id: org,
+            supplier_id: None,
+            purchase_order_id: None,
+            total: Money::new(500, Currency::VND),
+            lines: vec![ReceiptLineSnapshot { variant_id: variant, quantity: 5 }],
+        };
+        assert_eq!(
+            value(&receipt),
+            json!({"id": level, "number": "R-1", "org_id": org, "supplier_id": null,
+                "purchase_order_id": null, "total": {"amount": "500", "currency": "VND"},
+                "lines": [{"variant_id": variant, "quantity": 5}]})
+        );
+        let returned = SupplierReturnSnapshot {
+            id: level,
+            number: "S-1".to_owned(),
+            org_id: org,
+            supplier_id: other,
+            total: Money::new(500, Currency::VND),
+        };
+        assert_eq!(
+            value(&returned),
+            json!({"id": level, "number": "S-1", "org_id": org, "supplier_id": other,
+                "total": {"amount": "500", "currency": "VND"}})
+        );
+        let count = CountSnapshot {
+            id: level,
+            number: "C-1".to_owned(),
+            org_id: org,
+            differences: vec![CountDifference { variant_id: variant, difference: -2 }],
+        };
+        assert_eq!(
+            value(&count),
+            json!({"id": level, "number": "C-1", "org_id": org,
+                "differences": [{"variant_id": variant, "difference": -2}]})
+        );
+    }
 }

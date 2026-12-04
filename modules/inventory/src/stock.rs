@@ -18,8 +18,8 @@ use uuid::Uuid;
 use crate::entity::{level, movement};
 use crate::errors;
 use crate::events;
-use autoxide_kernel::event::Change;
 use crate::service::now;
+use autoxide_kernel::event::Change;
 
 /// Loại dòng của sổ biến động.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -358,7 +358,10 @@ pub(crate) async fn publish(
         }
         if delta.on_hand != 0 || delta.available != 0 {
             let change = events::LevelChange {
-                before: events::LevelBefore { on_hand: before_on_hand, available: before_available },
+                before: events::LevelBefore {
+                    on_hand: before_on_hand,
+                    available: before_available,
+                },
                 after: after.clone(),
             };
             outbox

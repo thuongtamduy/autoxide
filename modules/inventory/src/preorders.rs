@@ -23,8 +23,8 @@ use uuid::Uuid;
 use crate::api::ReservationStatus;
 use crate::entity::{level, preorder_counter, reservation, reservation_line};
 use crate::events;
-use autoxide_kernel::event::Change;
 use crate::service::{InventoryService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const ALLOCATE_PREORDERS: &str = "inventory.allocate_preorders";
 

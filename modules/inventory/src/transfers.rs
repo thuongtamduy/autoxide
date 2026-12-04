@@ -19,12 +19,12 @@ use uuid::Uuid;
 use crate::entity::{level, transfer, transfer_line};
 use crate::errors;
 use crate::events;
-use autoxide_kernel::event::Change;
 use crate::permissions::{READ, TRANSFER};
 use crate::service::{
     InventoryService, TRANSFERS_FEATURE, check_quantity, fail_if_any, now, readable, writable,
 };
 use crate::stock::{self, MovementKind, NewMovement, Touched};
+use autoxide_kernel::event::Change;
 
 /// Số dòng tối đa của một phiếu.
 pub(crate) const MAX_LINES: usize = 500;

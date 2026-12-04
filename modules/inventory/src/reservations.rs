@@ -30,9 +30,9 @@ use crate::api::{
 use crate::entity::{fulfilment, level, reservation, reservation_line, restock, settings, source};
 use crate::errors;
 use crate::events;
-use autoxide_kernel::event::Change;
 use crate::service::{InventoryService, MAX_QUANTITY, check_quantity, fail_if_any, now};
 use crate::stock::{self, MovementKind, NewMovement, Touched};
+use autoxide_kernel::event::Change;
 
 /// Số lần chọn kho lại khi số đọc đã cũ.
 const PLAN_ATTEMPTS: usize = 4;

@@ -16,12 +16,12 @@ use uuid::Uuid;
 use crate::entity::{count, count_line, level};
 use crate::errors;
 use crate::events;
-use autoxide_kernel::event::Change;
 use crate::levels::ADJUSTMENT_REASONS;
 use crate::permissions::{ADJUST, COUNT, READ};
 use crate::service::{InventoryService, MAX_QUANTITY, fail_if_any, now, readable, writable};
 use crate::stock::{self, MovementKind, NewMovement, Touched};
 use crate::transfers::{document_number, invalid_transition};
+use autoxide_kernel::event::Change;
 
 /// Số dòng tối đa mỗi lần nhập số đếm (REST hay CSV).
 pub(crate) const MAX_LINES: usize = 5000;

@@ -34,12 +34,12 @@ use crate::entity::{
     supplier_return_line,
 };
 use crate::events;
-use autoxide_kernel::event::Change;
 use crate::permissions::{PURCHASING_MANAGE, PURCHASING_READ, READ, RECEIVE};
 use crate::purchasing::{purchase_order_not_found, status as po_status, supplier_not_found};
 use crate::service::{InventoryService, check_quantity, fail_if_any, now, readable, writable};
 use crate::stock::{self, MovementKind, NewMovement, Touched};
 use crate::transfers::document_number;
+use autoxide_kernel::event::Change;
 
 /// Job ghi phiếu nhập / trả hàng vào sổ cái.
 pub(crate) const POST_RECEIPT: &str = "inventory.post_receipt_to_ledger";
@@ -341,18 +341,28 @@ impl InventoryService {
                 if po.org_id != input.org_id {
                     return Err(purchase_order_not_found(order));
                 }
-                if !(po.status == po_status::ORDERED || po.status == po_status::PARTIALLY_RECEIVED) {
-                    return Err(crate::transfers::invalid_transition(&po.status, po_status::RECEIVED));
+                if !(po.status == po_status::ORDERED || po.status == po_status::PARTIALLY_RECEIVED)
+                {
+                    return Err(crate::transfers::invalid_transition(
+                        &po.status,
+                        po_status::RECEIVED,
+                    ));
                 }
                 // Giá nhập phải cùng tiền tệ với đơn mua (P17): công nợ và giá vốn ghi theo tiền của phiếu.
                 if po.currency != currency.code() {
-                    return Err(crate::errors::purchase_order_currency_mismatch(&po.currency, currency));
+                    return Err(crate::errors::purchase_order_currency_mismatch(
+                        &po.currency,
+                        currency,
+                    ));
                 }
                 supplier_id = Some(po.supplier_id);
                 let lines = crate::purchasing::load_order(&transaction, po.clone()).await?.lines;
                 let mut received: HashMap<Uuid, i64> = HashMap::new();
                 for line in &input.lines {
-                    let po_line = lines.iter().find(|po_line| po_line.variant_id == line.variant_id).ok_or_else(over_receipt)?;
+                    let po_line = lines
+                        .iter()
+                        .find(|po_line| po_line.variant_id == line.variant_id)
+                        .ok_or_else(over_receipt)?;
                     let sum = received.entry(po_line.id).or_default();
                     *sum += line.quantity;
                     if *sum > po_line.quantity - po_line.received_quantity {
@@ -362,7 +372,12 @@ impl InventoryService {
                 let mut keyed = Vec::new();
                 for po_line in &lines {
                     if let Some(quantity) = received.get(&po_line.id) {
-                        keyed.push((stock::level_id(&transaction, tenant, po.org_id, po_line.variant_id).await?, po_line, *quantity));
+                        keyed.push((
+                            stock::level_id(&transaction, tenant, po.org_id, po_line.variant_id)
+                                .await?,
+                            po_line,
+                            *quantity,
+                        ));
                     }
                 }
                 keyed.sort_by_key(|(level, _, _)| *level);
@@ -370,13 +385,17 @@ impl InventoryService {
                     stock::move_incoming(&transaction, *level, -quantity).await?;
                     transaction
                         .update::<purchase_order_line::Model>()
-                        .set(purchase_order_line::Model::RECEIVED_QUANTITY, po_line.received_quantity + quantity)
+                        .set(
+                            purchase_order_line::Model::RECEIVED_QUANTITY,
+                            po_line.received_quantity + quantity,
+                        )
                         .filter(purchase_order_line::Model::ID.eq(po_line.id))
                         .exec()
                         .await?;
                 }
                 let done = lines.iter().all(|po_line| {
-                    po_line.received_quantity + received.get(&po_line.id).copied().unwrap_or(0) >= po_line.quantity
+                    po_line.received_quantity + received.get(&po_line.id).copied().unwrap_or(0)
+                        >= po_line.quantity
                 });
                 let next = if done { po_status::RECEIVED } else { po_status::PARTIALLY_RECEIVED };
                 transaction
@@ -399,8 +418,10 @@ impl InventoryService {
                 // Nhập trực tiếp nêu thẳng nhà cung cấp: người nhập phải được xem nhà cung cấp đó, như khi tạo đơn
                 // đặt hàng. Ngoài phạm vi → 404 (không lộ có hay không); thiếu permission → 403.
                 if input.purchase_order_id.is_none() {
-                    readable(principal, &transaction, &PURCHASING_READ, supplier.org_id, || supplier_not_found(id))
-                        .await?;
+                    readable(principal, &transaction, &PURCHASING_READ, supplier.org_id, || {
+                        supplier_not_found(id)
+                    })
+                    .await?;
                 }
                 crate::purchasing::check_supplier_currency(&supplier, currency)?;
             }
@@ -418,7 +439,12 @@ impl InventoryService {
                 posted_at: stamp,
                 total_minor: amount.minor(),
                 currency: currency.code().to_owned(),
-                ledger_status: if posts { ledger_status::PENDING } else { ledger_status::NOT_APPLICABLE }.to_owned(),
+                ledger_status: if posts {
+                    ledger_status::PENDING
+                } else {
+                    ledger_status::NOT_APPLICABLE
+                }
+                .to_owned(),
                 ledger_entry_id: None,
                 ledger_posted_at: None,
                 ledger_error_code: None,
@@ -427,7 +453,10 @@ impl InventoryService {
             transaction.insert(row.clone()).exec().await?;
             let mut ordered = Vec::with_capacity(input.lines.len());
             for line in &input.lines {
-                ordered.push((stock::level_id(&transaction, tenant, input.org_id, line.variant_id).await?, line));
+                ordered.push((
+                    stock::level_id(&transaction, tenant, input.org_id, line.variant_id).await?,
+                    line,
+                ));
             }
             ordered.sort_by_key(|(level, _)| *level);
             let mut touched = Touched::default();
@@ -462,13 +491,24 @@ impl InventoryService {
                     source_id: row.id,
                     actor: Some(principal.user_id()),
                 };
-                let lot = line.lot_code.as_deref().filter(|_| variant.is_some_and(|v| v.lot_tracked)).map(|code| (code, line.expires_on));
-                let serials: &[String] = if variant.is_some_and(|v| v.serial_tracked) { &line.serials } else { &[] };
-                crate::lots::record_in(&transaction, tenant, &mut touched, new, lot, serials).await?;
+                let lot = line
+                    .lot_code
+                    .as_deref()
+                    .filter(|_| variant.is_some_and(|v| v.lot_tracked))
+                    .map(|code| (code, line.expires_on));
+                let serials: &[String] =
+                    if variant.is_some_and(|v| v.serial_tracked) { &line.serials } else { &[] };
+                crate::lots::record_in(&transaction, tenant, &mut touched, new, lot, serials)
+                    .await?;
             }
             if posts {
                 JobQueue::new("inventory")
-                    .enqueue(&transaction, tenant, &PostReceipt { id: row.id }, EnqueueOptions::default().unique_key(format!("receipt:{}", row.id)))
+                    .enqueue(
+                        &transaction,
+                        tenant,
+                        &PostReceipt { id: row.id },
+                        EnqueueOptions::default().unique_key(format!("receipt:{}", row.id)),
+                    )
                     .await?;
             }
             let receipt = load_receipt(&transaction, row).await?;
@@ -490,7 +530,13 @@ impl InventoryService {
                     .collect(),
             };
             self.outbox
-                .record(&transaction, tenant, actor, Some(format!("inventory.receipt:{}", receipt.row.id)), &events::GoodsReceived(Change::created(after)))
+                .record(
+                    &transaction,
+                    tenant,
+                    actor,
+                    Some(format!("inventory.receipt:{}", receipt.row.id)),
+                    &events::GoodsReceived(Change::created(after)),
+                )
                 .await?;
             stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;
             transaction.commit().await?;
