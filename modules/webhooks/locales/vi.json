@@ -23,5 +23,6 @@
   "text:Webhooks": "Webhook",
   "webhooks.delivery_in_progress": "Lần gửi `{id}` vẫn đang gửi hay chờ thử lại; đợi tới khi nó thành công hay thất bại.",
   "webhooks.delivery_not_found": "Không có lần gửi webhook `{id}`.",
-  "webhooks.endpoint_not_found": "Không có webhook `{id}`."
+  "webhooks.endpoint_not_found": "Không có webhook `{id}`.",
+  "webhooks.owner_outside_tenant": "Webhook của một nút do một người của khách này chịu trách nhiệm, mà bạn vào từ khách khác. Hãy nhờ một người của khách này quản lý webhook ở nút đó tạo hay sửa nó, hoặc dùng webhook cho cả khách."
 }

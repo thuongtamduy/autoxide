@@ -510,3 +510,35 @@ async fn origin_la_khong_mo_duoc_websocket() {
     .await
     .unwrap();
 }
+
+/// Quyền vào chủ đề tín hiệu được xét lại định kỳ như luồng event: người mất quyền bị đưa ra khỏi chủ đề (lỗi rồi
+/// `left`), người khác thấy `offline` và không còn gửi tín hiệu tới họ.
+#[tokio::test]
+async fn mat_quyen_thi_roi_chu_de_tin_hieu() {
+    TestDatabase::run(async |test| {
+        let server = server(test).await;
+        let mut ada = server.connect("ada", "names=notes.*").await.unwrap();
+        let mut bob = server.connect("bob", "names=notes.*").await.unwrap();
+        let ada_id = Uuid::from_u128(0xada).to_string();
+        send(&mut ada, json!({"type": "join", "topic": "notes.room:open"})).await;
+        assert_eq!(next(&mut ada, LONG).await.unwrap()["type"], "joined");
+        send(&mut bob, json!({"type": "join", "topic": "notes.room:open"})).await;
+        assert_eq!(next(&mut bob, LONG).await.unwrap()["type"], "joined");
+        assert_eq!(next(&mut ada, LONG).await.unwrap()["signal"], "online");
+
+        // Ada mất `notes.read` (còn quyền đọc ghi chú bí mật nên luồng event không đóng).
+        let narrowed = Principal::new(Uuid::from_u128(0xada), ["notes.secrets_read".to_owned()])
+            .in_tenant(DEFAULT_TENANT);
+        server.tokens.0.lock().unwrap().insert("ada".to_owned(), narrowed);
+        let denied = next(&mut ada, LONG).await.unwrap();
+        assert_eq!(denied["code"], "kernel.ws_topic_denied", "{denied}");
+        assert_eq!(next(&mut ada, LONG).await.unwrap(), json!({"type": "left", "topic": "notes.room:open"}));
+        let gone = next(&mut bob, LONG).await.unwrap();
+        assert_eq!(gone, json!({"type": "signal", "topic": "notes.room:open", "user_id": ada_id, "signal": "offline"}));
+        // Bob gõ: Ada không còn nhận.
+        send(&mut bob, json!({"type": "typing", "topic": "notes.room:open"})).await;
+        assert!(next(&mut ada, SHORT).await.is_none());
+    })
+    .await
+    .unwrap();
+}

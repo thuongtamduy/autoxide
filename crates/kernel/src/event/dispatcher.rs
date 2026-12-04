@@ -69,6 +69,8 @@ pub struct Dispatcher {
     last_cleanup: std::sync::Mutex<Option<std::time::Instant>>,
     /// Per-tenant entitlements (step 35): subscribers in a module outside the tenant's plan are skipped.
     entitlements: crate::entitlement::EntitlementsHandle,
+    /// Names of the events declared `about_unit`: only they carry an organization node ([`Delivered::org_id`]).
+    unit_events: std::collections::HashSet<&'static str>,
 }
 
 impl Dispatcher {
@@ -85,6 +87,7 @@ impl Dispatcher {
             wake,
             last_cleanup: std::sync::Mutex::new(None),
             entitlements: crate::entitlement::EntitlementsHandle::default(),
+            unit_events: std::collections::HashSet::new(),
         }
     }
 
@@ -94,6 +97,15 @@ impl Dispatcher {
         entitlements: crate::entitlement::EntitlementsHandle,
     ) -> Self {
         self.entitlements = entitlements;
+        self
+    }
+
+    /// The events declared `about_unit` (from the catalog): only they carry an organization node when delivered.
+    pub(crate) fn with_unit_events(
+        mut self,
+        names: impl IntoIterator<Item = &'static str>,
+    ) -> Self {
+        self.unit_events = names.into_iter().collect();
         self
     }
 
@@ -430,11 +442,13 @@ impl Dispatcher {
         let tenant = self.databases.tenant(tenant).await?;
         let payload: String = row.try_get("", "payload")?;
         let actor_kind: Option<String> = row.try_get("", "actor_kind")?;
+        let name: String = row.try_get("", "name")?;
         Ok(Delivered {
             id: row.try_get("", "id")?,
             tenant,
             module,
-            name: row.try_get("", "name")?,
+            about_unit: Some(self.unit_events.contains(name.as_str())),
+            name,
             actor: Actor {
                 user_id: row.try_get("", "actor_user_id")?,
                 api_key_id: row.try_get("", "actor_api_key_id")?,

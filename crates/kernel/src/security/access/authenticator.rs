@@ -73,4 +73,13 @@ pub trait Authenticator: Send + Sync {
         let _ = (tenant, credential);
         Ok(true)
     }
+
+    /// Whether `role` is a role of tenant `tenant` (not a made-up id, nor another tenant's role): checked before
+    /// something names a role to grant access with, such as a new sandbox's `role_id`, so a wrong id is refused
+    /// with a clear error instead of granting nothing in silence. `None`: the authenticator does not keep roles,
+    /// and the caller accepts the id as before. Default: `None`.
+    async fn role_exists(&self, tenant: &TenantContext, role: Uuid) -> Result<Option<bool>, Error> {
+        let _ = (tenant, role);
+        Ok(None)
+    }
 }

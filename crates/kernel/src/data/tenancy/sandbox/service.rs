@@ -282,6 +282,27 @@ impl TenantSandboxes {
                     .with_param("max", self.max_products),
             );
         }
+        // Role không có ở khách (ID bịa, role của khách khác): từ chối rõ thay vì tạo sandbox không ai vào được.
+        // Bộ xác thực không giữ role (`None`) thì nhận như trước — module `auth` vẫn không uỷ quyền role lạ.
+        let unknown_role = match (input.role_id, self.catalog.authenticator()) {
+            (Some(role), Some(authenticator))
+                if authenticator.role_exists(&source, role).await? == Some(false) =>
+            {
+                Some(role)
+            }
+            _ => None,
+        };
+        if let Some(role) = unknown_role {
+            // Còn lỗi khác: báo chung một lần, role thành một lỗi của trường `role_id`.
+            if problems.is_empty() {
+                return Err(super::sandbox_role_not_found(role));
+            }
+            problems.push(FieldError::new(
+                "role_id",
+                "tenancy.sandbox_role_not_found",
+                "is not a role of your tenant",
+            ));
+        }
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }

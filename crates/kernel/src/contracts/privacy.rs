@@ -325,6 +325,7 @@ mod tests {
                 payload: json!({"before": {"id": id}}),
                 occurred_at: crate::time::Timestamp::now(),
                 traceparent: None,
+                about_unit: None,
             };
             assert_eq!(deleted_user(&event), Some(id));
             event.name = "auth.user_updated".to_owned();

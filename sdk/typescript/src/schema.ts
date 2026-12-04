@@ -9066,7 +9066,8 @@ export type Data_EndpointResponse = {
      * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
      * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
-     * the whole tenant). `null` when a person turned it off, or
+     * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+     * receive every unit's events, then turn it on). `null` when a person turned it off, or
      * while it is on. Turning it on again makes you the person who answers for it.
      */
     paused_reason?: string | null;
@@ -15525,7 +15526,8 @@ export type EndpointResponse = {
    * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
    * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
    * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
-   * the whole tenant). `null` when a person turned it off, or
+   * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+   * receive every unit's events, then turn it on). `null` when a person turned it off, or
    * while it is on. Turning it on again makes you the person who answers for it.
    */
   paused_reason?: string | null;
@@ -23319,7 +23321,8 @@ export type Page_EndpointResponse = {
      * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
      * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
      * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
-     * the whole tenant). `null` when a person turned it off, or
+     * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+     * receive every unit's events, then turn it on). `null` when a person turned it off, or
      * while it is on. Turning it on again makes you the person who answers for it.
      */
     paused_reason?: string | null;
