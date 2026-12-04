@@ -209,9 +209,9 @@ impl Weekday {
     }
 }
 
-// Đường cũ: đổi từ `Date::weekday()` cũ; gỡ cùng hàm đó.
-impl From<jiff::civil::Weekday> for Weekday {
-    fn from(value: jiff::civil::Weekday) -> Self {
+impl Weekday {
+    // Riêng của kernel (không `impl From` công khai): kiểu của `jiff` không lộ ra chữ ký của kernel.
+    pub(super) fn from_jiff(value: jiff::civil::Weekday) -> Self {
         Weekday::from_number_from_monday(value.to_monday_one_offset()).unwrap_or(Weekday::Monday)
     }
 }
@@ -238,7 +238,7 @@ impl DateTime {
 
     /// The day of the week of the date.
     pub fn day_of_week(self) -> Weekday {
-        Weekday::from(self.0.weekday())
+        Weekday::from_jiff(self.0.weekday())
     }
 
     pub(super) fn from_jiff(inner: jiff::civil::DateTime) -> Self {
@@ -373,7 +373,10 @@ mod tests {
             jiff::civil::Weekday::Sunday,
         ];
         for (index, day) in all.into_iter().enumerate() {
-            assert_eq!(Weekday::from(day).number_from_monday(), i8::try_from(index + 1).unwrap());
+            assert_eq!(
+                Weekday::from_jiff(day).number_from_monday(),
+                i8::try_from(index + 1).unwrap()
+            );
         }
     }
 

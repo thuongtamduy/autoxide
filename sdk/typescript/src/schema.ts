@@ -15098,6 +15098,32 @@ export type Data_VerifiedResponse = {
 };
 
 /** Envelope of a single result. */
+export type Data_ViewAsConsentResponse = {
+  /** A customer's consent code. */
+  data: {
+    /** Give it to support; it works once, for 30 minutes. */
+    code: string;
+    expires_at: string;
+  };
+};
+
+/** Envelope of a single result. */
+export type Data_ViewAsResponse = {
+  /** An open view-as session. */
+  data: {
+    /** At most 30 minutes after opening. */
+    expires_at: string;
+    session_id: string;
+    target: ViewAsTarget;
+    /**
+     * Send it as `Authorization: Bearer <token>` to see what the user sees. Every change is refused
+     * (`read_only_access`); it cannot be refreshed.
+     */
+    token: string;
+  };
+};
+
+/** Envelope of a single result. */
 export type Data_VoucherReward = {
   /** A voucher reward: a voucher promotion given on birthdays, after a purchase or for points. */
   data: {
@@ -35009,6 +35035,42 @@ export type VerifySupportTicketRequest = {
   token: string;
 };
 
+/** A customer's consent code. */
+export type ViewAsConsentResponse = {
+  /** Give it to support; it works once, for 30 minutes. */
+  code: string;
+  expires_at: string;
+};
+
+/** Whom to view as. */
+export type ViewAsRequest = {
+  /** For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`). */
+  consent_code?: string | null;
+  /** The user to view as, in this workspace. */
+  target_user_id: string;
+};
+
+/** An open view-as session. */
+export type ViewAsResponse = {
+  /** At most 30 minutes after opening. */
+  expires_at: string;
+  session_id: string;
+  target: ViewAsTarget;
+  /**
+   * Send it as `Authorization: Bearer <token>` to see what the user sees. Every change is refused
+   * (`read_only_access`); it cannot be refreshed.
+   */
+  token: string;
+};
+
+/** The viewed user. */
+export type ViewAsTarget = {
+  id: string;
+  name: string;
+  /** `staff` or `customer`. */
+  realm: string;
+};
+
 /** Changes to a saved view; omitted fields stay as they are. */
 export type ViewChanges = {
   columns?: string[] | null;
@@ -36481,6 +36543,30 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/me/view-as-consent": {
+    /** Allow support to view your account, read-only (customers). */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      responses: {
+        201: Data_ViewAsConsentResponse;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+    /** Withdraw your consent (customers). */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key"?: string }; };
+      responses: {
+        204: void;
+        401: Problem;
+        403: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
   "/api/v1/auth/memberships": {
     /** List who works in which organization unit, with which role. */
     get: {
@@ -37783,6 +37869,34 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/view-as": {
+    /** View the workspace as another user, read-only. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; };
+      requestBody: ViewAsRequest;
+      responses: {
+        201: Data_ViewAsResponse;
+        401: Problem;
+        403: Problem;
+        404: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/auth/view-as/current": {
+    /** End the view-as session of this token. */
+    delete: {
+      parameters: { header: { "Accept-Language"?: string }; };
+      responses: {
+        204: void;
+        401: Problem;
         429: Problem;
         default: Problem;
       };

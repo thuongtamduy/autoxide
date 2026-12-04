@@ -1,18 +1,15 @@
-//! `ScopeExt` (bước 33 A5): mọi kiểu truy vấn của entity cấp khách hàng chỉ chạm dòng của khách
-//! được chỉ — đọc, đọc kèm entity khác, sửa / xoá nhiều dòng, sửa / xoá một dòng. Chạy trên cả
-//! SQLite và Postgres.
+// `ScopeExt` (bước 33 A5): mọi kiểu truy vấn của entity cấp khách hàng chỉ chạm dòng của khách
+// được chỉ — đọc, đọc kèm entity khác, sửa / xoá nhiều dòng, sửa / xoá một dòng. Chạy trên cả
+// SQLite và Postgres.
 
-// File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use crate::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use crate::database::Database;
+use crate::migration::prelude::*;
+use crate::migration::{Migrator, ModuleMigrations};
+use crate::migration::{Plan, Table};
+use crate::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
-use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-use autoxide_kernel::migration::{Plan, Table};
-use autoxide_kernel::tenancy::{
-    MAIN_PLACEMENT, ScopeExt, TenantContext, TenantId, TenantScoped, TenantStatus,
-};
+use super::{ScopeExt, TenantScoped};
 use autoxide_testkit::TestDatabase;
 use sea_orm::entity::prelude::*;
 use sea_orm::{ActiveValue::Set, IntoActiveModel, QueryOrder};
@@ -84,7 +81,7 @@ impl TenantScoped for note::Entity {
 
 struct CreateDemo;
 
-impl autoxide_kernel::migration::Migration for CreateDemo {
+impl crate::migration::Migration for CreateDemo {
     fn name(&self) -> &'static str {
         "m0001_create_demo"
     }

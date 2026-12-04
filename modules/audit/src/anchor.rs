@@ -69,10 +69,12 @@ pub(crate) struct Anchors {
 }
 
 impl Anchors {
-    pub(crate) fn get(&self) -> Option<Arc<dyn AuditAnchor>> {
-        self.connector
-            .get()
-            .or_else(|| self.directory.clone().map(|anchor| anchor as Arc<dyn AuditAnchor>))
+    /// Lỗi `shutting_down` khi module bộ nối đã bị bỏ: không lặng lẽ chuyển sang thư mục.
+    pub(crate) fn get(&self) -> Result<Option<Arc<dyn AuditAnchor>>, Error> {
+        Ok(self
+            .connector
+            .get()?
+            .or_else(|| self.directory.clone().map(|anchor| anchor as Arc<dyn AuditAnchor>)))
     }
 }
 
@@ -232,7 +234,7 @@ pub(crate) struct AnchorJob {
 #[autoxide_kernel::async_trait]
 impl JobHandler for AnchorJob {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
-        let Some(anchor) = self.anchors.get() else { return Ok(()) };
+        let Some(anchor) = self.anchors.get()? else { return Ok(()) };
         // tenant-scope: lịch chạy một lần cho cả database, chỉ để biết khách nào có chuỗi; mỗi khách sau đó đọc đầu chuỗi
         // qua `tenant.db()` (đúng placement hiện tại — bản sao cũ để lại sau khi dời khách bị bỏ qua).
         let tenants: Vec<(TenantKey,)> = job

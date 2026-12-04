@@ -248,6 +248,8 @@ dùng foreign key xuyên module. Gate tự động kiểm các luật này.
   toán, tỉ giá, in chứng từ, xuất dữ liệu kế toán, lưu chứng từ 10 năm
 - [`docs/NOTIFICATIONS.vi.md`](docs/NOTIFICATIONS.vi.md) — thông báo: loại và nhóm, kênh, đồng ý và
   khung giờ của tin quảng cáo, hộp thư và tuỳ chọn, khai một loại trong module
+- [`docs/ACCESS.vi.md`](docs/ACCESS.vi.md) — phân quyền: permission, role, API key và agent, step-up,
+  nhân sự nền tảng vào hỗ trợ và xem như, cách module khai permission
 - [`docs/MODULE_GUIDE.vi.md`](docs/MODULE_GUIDE.vi.md) — cách viết một module, bắt đầu
   từ module mẫu [`modules/notes`](modules/notes) (mặc định không đăng ký)
 

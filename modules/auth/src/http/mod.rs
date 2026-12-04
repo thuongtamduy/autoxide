@@ -28,6 +28,7 @@ mod sessions;
 mod support;
 mod support_requests;
 pub(crate) mod users;
+mod view_as;
 
 use std::sync::Arc;
 
@@ -63,6 +64,7 @@ pub(crate) struct HttpState {
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     /// Quyền vào hỗ trợ của nhân sự nền tảng.
     pub support: Arc<crate::support::SupportService>,
+    pub view_as: Arc<crate::view_as::ViewAsService>,
     /// Lời mời người dùng qua email.
     pub invitations: Arc<crate::invitation::Invitations>,
     /// Đăng nhập bằng link qua email.
@@ -109,6 +111,7 @@ pub(crate) fn endpoints(state: HttpState) -> autoxide_kernel::http::Routes {
         .merge(invitations::routes())
         .merge(support::routes())
         .merge(support_requests::routes())
+        .merge(view_as::routes())
         .merge(scim::routes())
         .merge(scim_admin::routes())
         .merge(scim_groups::routes())

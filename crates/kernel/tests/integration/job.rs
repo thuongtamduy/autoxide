@@ -276,8 +276,7 @@ async fn claim_dong_thoi_tra_ve_cac_tap_roi_nhau() {
         for index in 0..30 {
             enqueue(&database, &format!("user-{index}"), EnqueueOptions::default()).await;
         }
-        let claim: Arc<dyn autoxide_kernel::job::Claim> =
-            Arc::from(claim_for(database.write().get_database_backend()));
+        let claim: Arc<dyn autoxide_kernel::job::Claim> = Arc::from(claim_for(database.backend()));
 
         let tasks: Vec<_> = (0..5)
             .map(|worker| {
@@ -287,10 +286,7 @@ async fn claim_dong_thoi_tra_ve_cac_tap_roi_nhau() {
                     let until = now + SignedDuration::from_mins(5);
                     let name = format!("w{worker}");
                     claim
-                        .claim(
-                            database.write(),
-                            &ClaimRequest::new("reports_jobs", &name, now, until, 10),
-                        )
+                        .claim(&database, &ClaimRequest::new("reports_jobs", &name, now, until, 10))
                         .await
                         .unwrap()
                 })

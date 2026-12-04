@@ -16,11 +16,9 @@
 
 use std::path::{Path, PathBuf};
 
-use sea_orm::{ActiveModelTrait, EntityTrait, Iterable};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::task::{TaskArgs, TaskArgument};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
@@ -141,31 +139,9 @@ fn rows_per_statement(columns: usize) -> usize {
     (MAX_PARAMETERS / columns.max(1)).clamp(1, ROWS_PER_TRANSACTION)
 }
 
-/// Writes `rows` into the table of `E`: one transaction per [`ROWS_PER_TRANSACTION`] rows, within which the
-/// `INSERT` statement is split by column count. Behaves the same on SQLite and Postgres.
-pub async fn insert_all<E, A>(database: &Database, rows: Vec<A>) -> Result<(), Error>
-where
-    E: EntityTrait,
-    A: ActiveModelTrait<Entity = E> + Send,
-{
-    let per_statement = rows_per_statement(E::Column::iter().count());
-    let mut rows = rows.into_iter().peekable();
-    while rows.peek().is_some() {
-        let transaction = database.begin_write().await?;
-        let mut written = 0;
-        while written < ROWS_PER_TRANSACTION && rows.peek().is_some() {
-            let take = per_statement.min(ROWS_PER_TRANSACTION - written);
-            let chunk: Vec<A> = rows.by_ref().take(take).collect();
-            written += chunk.len();
-            E::insert_many(chunk).exec_without_returning(&transaction).await?;
-        }
-        transaction.commit().await?;
-    }
-    Ok(())
-}
-
-/// Like [`insert_all`], for records of the `db` layer, in the tenant of `db`: batched inserts (as many rows per
-/// statement as both databases allow for the record's columns, a transaction every so many rows).
+/// Writes `rows` (records of the `db` layer) in the tenant of `db`: batched inserts (as many rows per statement as
+/// both databases allow for the record's columns, one transaction per [`ROWS_PER_TRANSACTION`] rows). Behaves the
+/// same on SQLite and Postgres.
 pub async fn insert_records<R>(
     db: &autoxide_kernel::db::TenantDb<'_>,
     rows: Vec<R>,

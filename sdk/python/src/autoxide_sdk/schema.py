@@ -11361,6 +11361,20 @@ class Data_VerifiedResponse(TypedDict):
     data: VerifiedResponse
 
 
+class Data_ViewAsConsentResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: A customer's consent code.
+    data: ViewAsConsentResponse
+
+
+class Data_ViewAsResponse(TypedDict):
+    """Envelope of a single result."""
+
+    #: An open view-as session.
+    data: ViewAsResponse
+
+
 class Data_VoucherReward(TypedDict):
     """Envelope of a single result."""
 
@@ -30368,6 +30382,51 @@ class VerifySupportTicketRequest(TypedDict):
 
     #: The ticket token.
     token: str
+
+
+class ViewAsConsentResponse(TypedDict):
+    """A customer's consent code."""
+
+    #: Give it to support; it works once, for 30 minutes.
+    code: str
+
+    expires_at: str
+
+
+class ViewAsRequest(TypedDict):
+    """Whom to view as."""
+
+    #: For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
+    consent_code: NotRequired[str | None]
+
+    #: The user to view as, in this workspace.
+    target_user_id: str
+
+
+class ViewAsResponse(TypedDict):
+    """An open view-as session."""
+
+    #: At most 30 minutes after opening.
+    expires_at: str
+
+    session_id: str
+
+    target: ViewAsTarget
+
+    #: Send it as `Authorization: Bearer <token>` to see what the user sees. Every change is refused
+    #: (`read_only_access`); it cannot be refreshed.
+    token: str
+
+
+class ViewAsTarget(TypedDict):
+    """The viewed user."""
+
+    id: str
+
+    name: str
+
+    #: `staff` or `customer`.
+    realm: str
 
 
 class ViewChanges(TypedDict):

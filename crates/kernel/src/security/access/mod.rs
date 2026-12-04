@@ -384,6 +384,8 @@ pub struct Principal {
     read_only: bool,
     /// Access kept from the tenant: its request log skips the caller.
     concealed: bool,
+    /// "View as" (step 54 P13): the person who looks through this caller's eyes, read-only.
+    viewer: Option<Uuid>,
     /// The OAuth grant when the request arrived with an OAuth access token (step 71 G4).
     oauth: Option<Arc<OAuthAccess>>,
 }
@@ -426,6 +428,8 @@ pub struct PrincipalSnapshot {
     read_only: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     concealed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    viewer: Option<Uuid>,
 }
 
 impl PrincipalSnapshot {
@@ -464,6 +468,7 @@ impl PrincipalSnapshot {
             sharing: self.sharing.clone(),
             read_only: self.read_only,
             concealed: self.concealed,
+            viewer: self.viewer,
             // Job không qua HTTP nên không có resource để kiểm audience: chỉ giữ loại credential.
             oauth: self.oauth.as_ref().map(|(grant, client)| {
                 Arc::new(OAuthAccess::new(*grant, client.clone(), String::new()))
@@ -510,6 +515,7 @@ impl Principal {
             sharing: self.sharing.clone(),
             read_only: self.read_only,
             concealed: self.concealed,
+            viewer: self.viewer,
         }
     }
 }
@@ -581,6 +587,7 @@ impl Principal {
             sharing: share::Sharing::default(),
             read_only: false,
             concealed: false,
+            viewer: None,
             oauth: None,
         }
     }

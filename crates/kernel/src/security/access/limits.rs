@@ -3,6 +3,8 @@
 
 use std::collections::BTreeSet;
 
+use uuid::Uuid;
+
 use super::{PermissionCatalog, Principal, Risk};
 
 /// Reason of `permission_denied`: the caller entered under a read-only grant (platform staff, step 54 P12).
@@ -62,5 +64,21 @@ impl Principal {
     /// Whether the caller's access is kept from the tenant ([`concealed`](Self::concealed)).
     pub fn is_concealed(&self) -> bool {
         self.concealed
+    }
+}
+
+impl Principal {
+    /// "View as" (step 54 P13): `viewer` sees what this caller sees, never acts — every change is refused
+    /// (`read_only_access`), the request log and events name `viewer` as the person.
+    #[must_use]
+    pub fn viewed_by(mut self, viewer: Uuid) -> Self {
+        self.read_only = true;
+        self.viewer = Some(viewer);
+        self
+    }
+
+    /// The person looking through this caller's eyes ([`viewed_by`](Self::viewed_by)).
+    pub fn viewer(&self) -> Option<Uuid> {
+        self.viewer
     }
 }

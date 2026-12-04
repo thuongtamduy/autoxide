@@ -21,7 +21,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     app_with(test, Arc::new(MemoryStorage::new())).await
 }
 
-async fn app_with(test: &TestDatabase, storage: Arc<MemoryStorage>) -> TestApp {
+pub(super) async fn app_with(test: &TestDatabase, storage: Arc<MemoryStorage>) -> TestApp {
     // Bản xuất cần nơi lưu file (ở bản thật: module `files`).
     let storage: Arc<dyn Storage> = storage;
     TestApp::builder(test)
@@ -44,7 +44,7 @@ async fn app_with(test: &TestDatabase, storage: Arc<MemoryStorage>) -> TestApp {
         .unwrap()
 }
 
-async fn call(
+pub(super) async fn call(
     app: &TestApp,
     method: Method,
     uri: &str,
@@ -61,7 +61,7 @@ async fn call(
 }
 
 /// Người làm của các event `name` trong database của khách `tenant`.
-async fn actors(tenant: &TenantContext, name: &str) -> Vec<Option<Uuid>> {
+pub(super) async fn actors(tenant: &TenantContext, name: &str) -> Vec<Option<Uuid>> {
     let select = Query::select()
         .column(Alias::new("actor_user_id"))
         .from(Alias::new("kernel_events"))

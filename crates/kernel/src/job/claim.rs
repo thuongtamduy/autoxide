@@ -10,13 +10,15 @@
 //!
 //! The gate runs the concurrent claim test on both databases, so both branches are tested.
 use crate::time::Timestamp;
+use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{
     Alias, Condition, Expr, ExprTrait as _, LockBehavior, LockType, Order, Query, SelectStatement,
     UpdateStatement,
 };
-use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection};
 use uuid::Uuid;
 
+use crate::config::DatabaseBackend;
+use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::TenantId;
 
@@ -80,10 +82,10 @@ impl<'a> ClaimRequest<'a> {
 /// How to claim jobs for one database.
 #[async_trait::async_trait]
 pub trait Claim: Send + Sync {
-    /// Claims per `request`. Each claimed job has `attempts` increased by one.
+    /// Claims per `request` on the write side of `database`. Each claimed job has `attempts` increased by one.
     async fn claim(
         &self,
-        connection: &DatabaseConnection,
+        database: &Database,
         request: &ClaimRequest<'_>,
     ) -> Result<Vec<ClaimedJob>, Error>;
 }
@@ -98,7 +100,7 @@ pub struct SqliteClaim;
 pub fn claim_for(backend: DatabaseBackend) -> Box<dyn Claim> {
     match backend {
         DatabaseBackend::Postgres => Box::new(PostgresClaim),
-        _ => Box::new(SqliteClaim),
+        DatabaseBackend::Sqlite => Box::new(SqliteClaim),
     }
 }
 
@@ -106,12 +108,12 @@ pub fn claim_for(backend: DatabaseBackend) -> Box<dyn Claim> {
 impl Claim for PostgresClaim {
     async fn claim(
         &self,
-        connection: &DatabaseConnection,
+        database: &Database,
         request: &ClaimRequest<'_>,
     ) -> Result<Vec<ClaimedJob>, Error> {
         let mut candidates = candidates(request);
         candidates.lock_with_behavior(LockType::Update, LockBehavior::SkipLocked);
-        run(connection, update(request, candidates)).await
+        run(database, update(request, candidates)).await
     }
 }
 
@@ -119,10 +121,10 @@ impl Claim for PostgresClaim {
 impl Claim for SqliteClaim {
     async fn claim(
         &self,
-        connection: &DatabaseConnection,
+        database: &Database,
         request: &ClaimRequest<'_>,
     ) -> Result<Vec<ClaimedJob>, Error> {
-        run(connection, update(request, candidates(request))).await
+        run(database, update(request, candidates(request))).await
     }
 }
 
@@ -178,7 +180,7 @@ fn update(request: &ClaimRequest<'_>, candidates: SelectStatement) -> UpdateStat
 }
 
 /// The columns a claim returns; `traceparent` only when table `table` has it.
-fn returned_columns(table: &str) -> Vec<Alias> {
+pub(super) fn returned_columns(table: &str) -> Vec<Alias> {
     let mut columns =
         ["tenant_id", "id", "kind", "payload", "attempts", "max_attempts"].map(Alias::new).to_vec();
     if crate::telemetry::carries_trace(table) {
@@ -187,10 +189,11 @@ fn returned_columns(table: &str) -> Vec<Alias> {
     columns
 }
 
-async fn run(
-    connection: &DatabaseConnection,
+pub(super) async fn run(
+    database: &Database,
     statement: UpdateStatement,
 ) -> Result<Vec<ClaimedJob>, Error> {
+    let connection = database.write();
     let backend = connection.get_database_backend();
     let rows = connection.query_all_raw(backend.build(&statement)).await?;
     rows.iter()

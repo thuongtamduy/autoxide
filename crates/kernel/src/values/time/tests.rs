@@ -105,7 +105,7 @@ fn ngay_giong_het_chrono() {
         assert_eq!(ours.to_string(), row["display"].as_str().unwrap());
         assert_eq!(serde_json::to_value(ours).unwrap(), row["json"]);
         assert_eq!(
-            i64::from(ours.weekday().to_monday_zero_offset()),
+            i64::from(ours.day_of_week().number_from_monday()) - 1,
             row["weekday0"].as_i64().unwrap()
         );
         assert_eq!(i64::from(ours.ordinal()), row["ordinal"].as_i64().unwrap());

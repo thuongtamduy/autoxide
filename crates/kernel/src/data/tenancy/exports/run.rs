@@ -84,16 +84,21 @@ impl TenantExports {
         }
     }
 
-    /// Runs export `id` (job run `attempt`, from 1): writes the file to the tenant's store, then `ready`. A failed
-    /// run keeps the export `running` with its `error` and lets the job retry; the last run marks it `failed`.
-    async fn run(&self, id: Uuid, attempt: i32, requester: Option<Actor>) -> Result<(), Error> {
+    /// Runs export `id`: writes the file to the tenant's store, then `ready`. A failed run keeps the export
+    /// `running` with its `error` and lets the job retry; when the job gives up, [`give_up`](Self::give_up) marks it
+    /// `failed`. While the tenant is being moved it does not start (`tenant_moving`: the queue puts the job back).
+    async fn run(&self, id: Uuid, requester: Option<Actor>) -> Result<(), Error> {
         let Some(row) = Entity::find_by_id(id).one(self.control().write()).await? else {
             return Ok(());
         };
         let tenant = TenantId::from_uuid(row.tenant_id);
+        if ["pending", "running"].contains(&row.status.as_str()) {
+            // Khách đang dời: ghi event hay đọc dữ liệu bây giờ là ở nguồn cũ — chờ dời xong.
+            self.tenant_not_moving(tenant).await?;
+        }
         // Job xếp trước khi payload có người xin (`None`): lần xin đã ghi event rồi.
         if let Some(requester) = requester
-            && !self.ensure_requested_event(tenant, requester, &row, attempt).await?
+            && !self.ensure_requested_event(tenant, requester, &row).await?
         {
             return Ok(());
         }
@@ -161,17 +166,11 @@ impl TenantExports {
             }
             Err(error) => {
                 let message: String = error.to_string().chars().take(2000).collect();
-                // Còn lượt thử: giữ `running` (lần chạy lại tiếp tục được), chỉ ghi lỗi để người xem thấy. Trước
-                // đây đặt `failed` ngay, nên lần chạy lại của job thấy `failed` và không làm gì dù còn 2 lượt.
-                let last = attempt >= EXPORT_ATTEMPTS;
+                // Giữ `running` (lần chạy lại tiếp tục được), chỉ ghi lỗi để người xem thấy; job hết lượt thử thì
+                // `give_up` đặt `failed` — kể cả khi worker chết giữa lượt cuối.
                 let still_running = self
                     .finish_running(id, |update| {
-                        let update = update.col_expr(Column::Error, Expr::value(Some(message)));
-                        if last {
-                            update.col_expr(Column::Status, Expr::value("failed"))
-                        } else {
-                            update
-                        }
+                        update.col_expr(Column::Error, Expr::value(Some(message)))
                     })
                     .await?;
                 // Đã bị huỷ: không phải lỗi, không chạy lại.
@@ -183,13 +182,12 @@ impl TenantExports {
     /// Makes sure `kernel.tenant_export_requested` of unfinished export `row` exists before any file is written (the
     /// request may have failed to write it): `false` when the run must stop (marked `failed`). A run whose event can
     /// no longer be written once (past [`REQUESTED_EVENT_WINDOW`]) fails instead of exporting without it; an event
-    /// that cannot be written now fails this attempt (the job retries) and, on the last one, the run.
+    /// that cannot be written now fails this attempt (the job retries; when it gives up, so does the run).
     async fn ensure_requested_event(
         &self,
         tenant: TenantId,
         requester: Actor,
         row: &Model,
-        attempt: i32,
     ) -> Result<bool, Error> {
         if !["pending", "running"].contains(&row.status.as_str()) {
             return Ok(true);
@@ -201,14 +199,40 @@ impl TenantExports {
             return Ok(false);
         }
         if let Err(error) = self.record_requested(tenant, requester, row).await {
-            let message: String = format!("the audit event could not be recorded: {error}")
-                .chars()
-                .take(2000)
-                .collect();
-            self.fail_unfinished(row.id, message, attempt >= EXPORT_ATTEMPTS).await?;
+            // Khách vừa bắt đầu dời: không phải lỗi, hàng đợi trả job về chờ.
+            if error.code() != "tenant_moving" {
+                let message: String = format!("the audit event could not be recorded: {error}")
+                    .chars()
+                    .take(2000)
+                    .collect();
+                self.fail_unfinished(row.id, message, false).await?;
+            }
             return Err(error);
         }
         Ok(true)
+    }
+
+    /// Marks unfinished export `id` `failed` with `error`, once its job has given up. A failure is only logged.
+    async fn give_up(&self, id: Uuid, error: &str) {
+        let message: String = error.chars().take(2000).collect();
+        match self.fail_unfinished(id, message, true).await {
+            Ok(()) => {
+                tracing::error!(export_id = %id, "tenant export failed: its job ran out of retries")
+            }
+            Err(error) => {
+                tracing::warn!(export_id = %id, %error, "tenant export not marked as failed")
+            }
+        }
+    }
+
+    /// Tenant `tenant`, unless it is being moved to another placement (`tenant_moving`): what is written into it now
+    /// would land at the old placement, after its data was copied.
+    pub(super) async fn tenant_not_moving(&self, tenant: TenantId) -> Result<TenantContext, Error> {
+        let context = self.registry.tenant(tenant).await?;
+        if context.status() == super::super::TenantStatus::Moving {
+            return Err(super::super::errors::tenant_moving());
+        }
+        Ok(context)
     }
 
     /// Sets `error` of unfinished export `id`, and `failed` when `last`.
@@ -282,7 +306,15 @@ impl JobHandler for ExportRunner {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let payload: ExportTenant =
             serde_json::from_value(job.payload.clone()).map_err(Error::internal)?;
-        self.0.run(payload.export_id, job.attempt, payload.requested_by.map(Into::into)).await
+        self.0.run(payload.export_id, payload.requested_by.map(Into::into)).await
+    }
+
+    /// The job ran out of retries (its last attempt failed, or the worker stopped during it): the export is
+    /// `failed`, not `running` forever.
+    async fn gave_up(&self, job: &JobContext, error: &str) {
+        if let Ok(payload) = serde_json::from_value::<ExportTenant>(job.payload.clone()) {
+            self.0.give_up(payload.export_id, error).await;
+        }
     }
 }
 

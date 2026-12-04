@@ -59,8 +59,8 @@ fn environments(
 /// Địa chỉ database của test: SQLite là file trong thư mục dữ liệu chung (container và máy cùng thấy).
 fn database_url(test: &TestDatabase) -> String {
     match test.backend() {
-        DbBackend::Sqlite => "sqlite://data/autoxide.sqlite".to_owned(),
-        _ => test.url().to_owned(),
+        DatabaseBackend::Sqlite => "sqlite://data/autoxide.sqlite".to_owned(),
+        DatabaseBackend::Postgres => test.url().to_owned(),
     }
 }
 
@@ -212,8 +212,8 @@ async fn nhieu_khach_co_database_rieng() {
         let directory = WorkDir::new();
         let database_url = database_url(test);
         let placement_url = match test.backend() {
-            DbBackend::Sqlite => "sqlite://data/p1.sqlite?mode=rwc".to_owned(),
-            _ => test.extra_database().await.unwrap(),
+            DatabaseBackend::Sqlite => "sqlite://data/p1.sqlite?mode=rwc".to_owned(),
+            DatabaseBackend::Postgres => test.extra_database().await.unwrap(),
         };
         let extra = [("AUTOXIDE_TENANCY_MODE", "multi"), ("AUTOXIDE_SECRET_KEY", SECRET_KEY)];
         let (old_environment, new_environment, old_version) =

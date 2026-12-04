@@ -1,8 +1,8 @@
 //! A fake voice provider for tests (step 61): keeps every command in memory, has no HTTP client
 //! (never touches the network), signs webhooks with a fixed key; a recording is a few fixed bytes.
 
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use jiff::SignedDuration;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -171,7 +171,7 @@ impl VoiceProvider for FakeVoiceProvider {
         lock(&self.sessions).push(request.clone());
         Ok(BrowserSession::new(
             format!("fake-webrtc-{}", Uuid::now_v7()),
-            Timestamp::now() + SignedDuration::from_mins(10),
+            Timestamp::now() + Duration::from_mins(10),
         ))
     }
 

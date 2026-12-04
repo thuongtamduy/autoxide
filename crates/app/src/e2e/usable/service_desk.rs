@@ -4,6 +4,7 @@
 //! đóng); dịch vụ và người làm, ngày nghỉ, lịch tải về; luật tự động có bước rủi ro chờ duyệt.
 
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::time::Duration;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -175,14 +176,14 @@ async fn dich_vu_nguoi_lam_ngay_nghi_lich_va_dat_lich_bang_tool() {
         get(app, admin, "/api/v1/bookings/services").await;
         get(app, admin, &format!("/api/v1/bookings/services/{service}")).await;
 
-        let day = (autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_hours(24 * 3)).date_utc();
+        let day = (autoxide_kernel::time::Timestamp::now() + Duration::from_hours(24 * 3)).date_utc();
         let off_start = day.start_of_day_utc();
         let off = json!({"resource_id": staff, "kind": "closed", "reason": "Nghỉ phép",
-                         "starts_at": off_start, "ends_at": off_start + jiff::SignedDuration::from_hours(4)});
+                         "starts_at": off_start, "ends_at": off_start + Duration::from_hours(4)});
         expect(app, "POST", "/api/v1/bookings/exceptions", admin, Some(off), 201).await;
         get(app, admin, &format!("/api/v1/bookings/exceptions?resource_id={staff}")).await;
 
-        let starts = off_start + jiff::SignedDuration::from_hours(6);
+        let starts = off_start + Duration::from_hours(6);
         let booking = json!({"service_id": service, "starts_at": starts, "customer_name": "Bình", "customer_phone": "0912345678"});
         let booked = call_tool(app, admin, "bookings.create_booking", booking).await;
         let booking = booked["booking"]["id"].as_str().unwrap_or_else(|| panic!("{booked}")).to_owned();

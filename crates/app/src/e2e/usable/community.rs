@@ -3,6 +3,7 @@
 //! chạy lại, xoá); xoá bài gửi biểu mẫu; đọc bình luận công khai và trả lời; menu bằng tool; thư mục
 //! ảnh, thùng rác.
 
+use autoxide_kernel::time::Duration;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 
@@ -63,7 +64,7 @@ async fn ban_tin_danh_sach_nguoi_dang_ky_va_chien_dich() {
         let first_id = id(&first);
         let path = format!("/api/v1/newsletter/campaigns/{first_id}");
         expect(&app, "POST", &format!("{path}/test"), ADMIN, Some(json!({"email": "editor@example.com"})), 202).await;
-        let at = (autoxide_kernel::time::Timestamp::now() + jiff::SignedDuration::from_hours(24)).to_rfc3339();
+        let at = (autoxide_kernel::time::Timestamp::now() + Duration::from_hours(24)).to_rfc3339();
         // Phiên bản để hẹn giờ bằng tool là ETag của chiến dịch.
         let read = app.get(&path).token(ADMIN).send().await.unwrap();
         let version = read.header("etag").to_owned();

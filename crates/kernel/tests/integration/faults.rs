@@ -313,7 +313,8 @@ async fn cut_connections(
 ) -> Server {
     match server.database.backend() {
         DatabaseBackend::Postgres => {
-            let admin = test.connect().await.unwrap();
+            let admin_pool = test.connect().await.unwrap();
+            let admin = admin_pool.write().clone();
             let sql = "SELECT COUNT(pg_terminate_backend(pid)) AS n FROM pg_stat_activity \
                        WHERE datname = current_database() AND pid <> pg_backend_pid()";
             let backend = admin.get_database_backend();
@@ -323,7 +324,7 @@ async fn cut_connections(
                 .unwrap();
             let cut: i64 = row.unwrap().try_get("", "n").unwrap();
             assert!(cut > 0, "the server had connections to cut");
-            admin.close().await.unwrap();
+            admin_pool.close().await.unwrap();
             server
         }
         DatabaseBackend::Sqlite => {
@@ -401,14 +402,15 @@ async fn mat_ket_noi_giua_transaction_khong_de_lai_du_lieu_do() {
                     .unwrap()
                     .try_get::<i32>("", "pid")
                     .unwrap();
-                let admin = test.connect().await.unwrap();
+                let admin_pool = test.connect().await.unwrap();
+                let admin = admin_pool.write().clone();
                 let backend = admin.get_database_backend();
                 let sql = format!("SELECT pg_terminate_backend({pid})");
                 admin
                     .execute_raw(autoxide_kernel::database::statement(backend, sql, []))
                     .await
                     .unwrap();
-                admin.close().await.unwrap();
+                admin_pool.close().await.unwrap();
                 assert!(transaction.commit().await.is_err(), "the commit cannot succeed");
             }
             DatabaseBackend::Sqlite => {
