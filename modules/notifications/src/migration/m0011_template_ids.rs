@@ -140,9 +140,9 @@ mod tests {
                         tx.sql(&format!(
                             "INSERT INTO {TABLE} \
                              (tenant_id, kind, channel, locale, title, body, short, updated_at) \
-                             VALUES (:tenant, :kind, 'email', :locale, 'T', 'B', 'S', :now)"
+                             VALUES (:owner_tenant, :kind, 'email', :locale, 'T', 'B', 'S', :now)"
                         ))
-                        .bind("tenant", tenant)
+                        .bind("owner_tenant", tenant)
                         .bind("kind", format!("shop.kind_{step:04}"))
                         .bind("locale", locale.to_owned())
                         .bind("now", Timestamp::now())
@@ -194,10 +194,10 @@ mod tests {
             let duplicate = tx
                 .sql(&format!(
                     "UPDATE {TABLE} SET id = :id \
-                     WHERE tenant_id = :tenant AND kind = 'shop.kind_0002' AND locale = 'en'"
+                     WHERE tenant_id = :owner_tenant AND kind = 'shop.kind_0002' AND locale = 'en'"
                 ))
                 .bind("id", taken)
-                .bind("tenant", tenants[0])
+                .bind("owner_tenant", tenants[0])
                 .execute()
                 .await;
             assert!(duplicate.is_err());

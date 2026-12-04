@@ -161,9 +161,9 @@ mod tests {
                 let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
                 tx.sql(&format!(
                     "INSERT INTO {TABLE} (tenant_id, profile_id, product_id, variant_key, added_at) \
-                     VALUES (:tenant, :profile, :product, '', :added)"
+                     VALUES (:owner_tenant, :profile, :product, '', :added)"
                 ))
-                .bind("tenant", tenant)
+                .bind("owner_tenant", tenant)
                 .bind("profile", profile)
                 .bind("product", product)
                 .bind("added", added)
@@ -197,10 +197,10 @@ mod tests {
                 let outcome = tx
                     .sql(&format!(
                         "INSERT INTO {TABLE} (id, tenant_id, profile_id, product_id, variant_key, added_at) \
-                         VALUES (:id, :tenant, :profile, :product, '', :added)"
+                         VALUES (:id, :owner_tenant, :profile, :product, '', :added)"
                     ))
                     .bind("id", id)
-                    .bind("tenant", tenant)
+                    .bind("owner_tenant", tenant)
                     .bind("profile", profile)
                     .bind("product", product)
                     .bind("added", Timestamp::now())

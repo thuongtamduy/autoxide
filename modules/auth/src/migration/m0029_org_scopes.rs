@@ -113,20 +113,20 @@ mod tests {
             let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
             tx.sql(
                 "INSERT INTO auth_user (id, tenant_id, email, name, created_at, updated_at) \
-                 VALUES (:id, :tenant, 'ada@example.com', 'Ada', :now, :now)",
+                 VALUES (:id, :owner_tenant, 'ada@example.com', 'Ada', :now, :now)",
             )
             .bind("id", user)
-            .bind("tenant", tenant)
+            .bind("owner_tenant", tenant)
             .bind("now", now)
             .execute()
             .await
             .unwrap();
             tx.sql(
                 "INSERT INTO auth_user_role (id, tenant_id, user_id, role_id, org_id, created_at) \
-                 SELECT :id, :tenant, :user, id, :org, :now FROM auth_role WHERE name = 'admin'",
+                 SELECT :id, :owner_tenant, :user, id, :org, :now FROM auth_role WHERE name = 'admin'",
             )
             .bind("id", Uuid::now_v7())
-            .bind("tenant", tenant)
+            .bind("owner_tenant", tenant)
             .bind("user", user)
             .bind("org", Uuid::now_v7())
             .bind("now", now)
