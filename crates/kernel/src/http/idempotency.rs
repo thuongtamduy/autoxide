@@ -123,7 +123,12 @@ async fn run(
     let tenant = databases.tenant(principal.tenant_id()).await?;
     // Khách tạm khoá / chỉ đọc: lệnh ghi bị từ chối vì một trạng thái sẽ qua (A-3.11) —
     // không lưu câu trả lời đó, để gửi lại cùng key sau khi khách mở lại thì lệnh được làm thật.
-    if tenant.read_only() || crate::tenancy::ensure_serving(&tenant).is_err() {
+    // Người gọi chỉ đọc ("xem như", lần cấp hỗ trợ `read`, bước 54): lệnh ghi luôn bị từ chối ở extractor; không đọc,
+    // không lưu gì vào phạm vi key của người bị xem.
+    if tenant.read_only()
+        || principal.is_read_only()
+        || crate::tenancy::ensure_serving(&tenant).is_err()
+    {
         return Ok(next.run(request).await);
     }
     // Người gọi trong khách: cùng tài khoản (cùng `user_id`) ở hai khách là hai phạm vi. Khách mặc

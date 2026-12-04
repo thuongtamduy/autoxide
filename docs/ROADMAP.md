@@ -988,8 +988,13 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         `auth.support_access` không chuyển (mọi khách về `per_request`)
   - [ ] Chấp nhận (thấp): kết thúc kích hoạt sớm không rút ngắn chia sẻ đã cắt; automation coi điều kiện IP / giờ là thoả;
         endpoint đọc dùng POST (AuthZEN, simulate) bị chặn khi `read_only`
-- [ ] "Xem như" người dùng chỉ đọc thay cho đăng nhập thay: người mua phải cấp phép, không xem người
-      quyền cao hơn, mọi lệnh ghi bị chặn kể cả qua MCP, không trả secret, audit hai id
+- [x] "Xem như" người dùng chỉ đọc thay cho đăng nhập thay: `POST /auth/view-as` (step-up, người xem phải bao trùm, không
+      xem admin gốc), người mua cấp mã 6 số `/me/view-as-consent`, token riêng ≤ 30 phút gắn phiên người xem, kiểm lại
+      mỗi request, `Principal::viewed_by` chỉ đọc (mọi lệnh ghi REST / MCP 403), event / nhật ký ghi người xem; kiểm độc
+      lập (c8859944)
+  - [ ] Còn: header `Autoxide-View-As` trên mọi response (lớp HTTP kernel); cột `view_as_session_id` / `view_as_target_id`
+        ở `kernel_request_log`; báo người bị xem (notifications); chặn ghi phụ trong request đọc; test quét mọi lệnh ghi
+        REST / MCP khi chỉ đọc; lần cấp hỗ trợ phạm vi `read` chưa mở được phiên xem như
 
 ## 52. Trải nghiệm quản trị nâng cao — làm trước 1.0
 

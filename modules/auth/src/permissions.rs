@@ -108,6 +108,14 @@ pub(crate) const SUPPORT_ACCESS_MANAGE: Permission = Permission::new(
 )
 .with_risk(Risk::SensitiveData);
 
+pub(crate) const VIEW_AS: Permission = Permission::new(
+    "auth.view_as",
+    "See the workspace exactly as another user sees it, read-only, to check their permissions and \
+     screens; never act as them. Not for owners (role `admin` at the root unit); a customer must \
+     allow it with a code.",
+)
+.with_risk(Risk::SensitiveData);
+
 pub(crate) const DELEGATIONS_READ: Permission = Permission::new(
     "auth.delegations.read",
     "See the delegations of this tenant: given to child tenants, and received from parents.",
@@ -177,6 +185,7 @@ pub(crate) fn all() -> Vec<Permission> {
         SUPPORT_REQUEST,
         SUPPORT_ACCESS_APPROVE,
         SUPPORT_ACCESS_MANAGE,
+        VIEW_AS,
         OIDC_READ,
         OIDC_MANAGE,
         SCIM_MANAGE,

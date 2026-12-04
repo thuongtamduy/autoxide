@@ -553,3 +553,95 @@ async fn khong_xin_vuot_quyen_va_nguoi_duyet_phai_co_quyen_o_goc() {
     .await
     .unwrap();
 }
+
+/// Nhân sự nền tảng "xem như" một người của khách (bước 54 P13): chỉ khi đang vào bằng lần cấp `support` có
+/// `auth.view_as`; thu hồi lần cấp thì phiên xem thôi dùng được ngay; lần cấp `legal_request` không mở được.
+#[tokio::test]
+async fn nhan_su_nen_tang_xem_nhu_bang_lan_cap_ho_tro() {
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        set_mode(&setup, "standing").await;
+        let platform = services.tenant.clone();
+        let role = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "support_view".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.view_as".to_owned(), "auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let role_id = services.roles.create(&platform, Actor::system(), role).await.unwrap().id;
+        let input = crate::user::NewUser {
+            email: "clerk@shop.example".to_owned(),
+            name: "Clerk".to_owned(),
+            password: Some("correct horse battery staple".to_owned()),
+        };
+        let clerk = services.users.create(&setup.shop, Actor::system(), input).await.unwrap().id;
+        let shop = setup.shop.id().as_uuid();
+        let grant = |basis: &str| {
+            json!({
+                "tenant_id": shop,
+                "staff_user_id": setup.agent_id,
+                "role_id": role_id,
+                "basis": basis,
+                "legal_reference": "45/YC-CA",
+                "reason": "Customer asked for help with their accounts",
+                "hours": 2,
+            })
+        };
+        let (status, legal) = call(
+            &setup,
+            "POST",
+            "/support-grants",
+            &setup.platform_admin,
+            None,
+            Some(grant("legal_request")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{legal}");
+        let body = json!({"target_user_id": clerk});
+        let (status, refused) =
+            call(&setup, "POST", "/view-as", &setup.agent, Some("shop"), Some(body.clone())).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "auth.view_as_legal_request");
+        let legal_id = legal["data"]["id"].as_str().unwrap().to_owned();
+        let path = format!("/support-grants/{legal_id}?tenant_id={shop}");
+        let (status, _) = call(&setup, "DELETE", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(status, StatusCode::OK);
+
+        let (status, granted) = call(
+            &setup,
+            "POST",
+            "/support-grants",
+            &setup.platform_admin,
+            None,
+            Some(grant("support")),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let (status, opened) =
+            call(&setup, "POST", "/view-as", &setup.agent, Some("shop"), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let view = opened["data"]["token"].as_str().unwrap().to_owned();
+        let (status, me) = call(&setup, "GET", "/me", &view, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{me}");
+        assert_eq!(me["data"]["id"], json!(clerk));
+
+        // Người bị xem được nâng thành chủ khách giữa phiên: phiên xem thôi dùng được ngay (kiểm lại mỗi request).
+        let write = setup.shop.db().begin_write().await.unwrap();
+        crate::role::grant_admin(&write, &setup.shop, clerk).await.unwrap();
+        write.commit().await.unwrap();
+        let (status, ended) = call(&setup, "GET", "/me", &view, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{ended}");
+        // Khách thu hồi lần cấp: phiên xem thôi dùng được ngay.
+        let id = granted["data"]["id"].as_str().unwrap().to_owned();
+        let (status, _) =
+            call(&setup, "DELETE", &format!("/support-access/{id}"), &setup.shop_admin, None, None)
+                .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, ended) = call(&setup, "GET", "/me", &view, None, None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{ended}");
+    })
+    .await
+    .unwrap();
+}
