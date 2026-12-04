@@ -225,6 +225,117 @@ async fn khach_doi_yeu_to_thu_hai_va_danh_dau_them_quyen() {
     .unwrap();
 }
 
+/// Duyệt API key (`auth.api_keys.approve`, `risk = sensitive_data`) trao quyền vào cho một chương trình: phiên cũ bị
+/// đòi xác nhận lại (dù `sensitive_data` không tự đòi), xác nhận xong thì duyệt được. Xem hộp key chờ duyệt vẫn làm
+/// được bằng phiên cũ (xem không bị hỏi).
+#[tokio::test]
+async fn duyet_api_key_doi_xac_thuc_lai() {
+    TestDatabase::run(async |test| {
+        use autoxide_kernel::event::Actor;
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let root = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        Accounts::create(services.users.as_ref(), &tenant, root).await.unwrap();
+        let staff = NewAccount {
+            email: "eve@example.com".to_owned(),
+            name: "Eve".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: false,
+        };
+        let staff = Accounts::create(services.users.as_ref(), &tenant, staff).await.unwrap();
+        let reader = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            grants: Vec::new(),
+            name: "reader".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.users.read".to_owned()],
+        };
+        let reader = services.roles.create(&tenant, Actor::system(), reader).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), staff.id, vec![reader.id])
+            .await
+            .unwrap();
+        let tokens = login(&app, "root@example.com").await;
+        let fresh = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+        set_setting(&app, &fresh, "auth.api_keys.require_approval", "true").await;
+        let staff_tokens = login(&app, "eve@example.com").await;
+        let staff_bearer = format!("Bearer {}", staff_tokens["access_token"].as_str().unwrap());
+        let body = json!({"name": "report", "permissions": ["auth.users.read"], "current_password": PASSWORD});
+        let (status, _, made) = call(&app, "POST", "/api-keys", Some(&staff_bearer), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        assert_eq!(made["data"]["status"], "pending");
+        let approve = format!("/all-api-keys/{}/approve", made["data"]["id"].as_str().unwrap());
+        let key = format!("Bearer {}", made["data"]["key"].as_str().unwrap());
+
+        // Phiên của quản trị đã 20 phút.
+        let old = Timestamp::now() - Duration::from_mins(20);
+        let stale = renewed_with(&app, &tenant, &tokens, old, "pwd").await;
+        let stale_bearer = format!("Bearer {}", stale["access_token"].as_str().unwrap());
+        // Phiên cũ không tắt được bước duyệt key (đổi hay xoá cấu hình).
+        let answer = app
+            .request(
+                autoxide_testkit::http::Method::PUT,
+                "/api/v1/kernel/settings/auth.api_keys.require_approval",
+            )
+            .header("authorization", &stale_bearer)
+            .json(json!({"value": "false"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::UNAUTHORIZED, "{answer:?}");
+        let answer = app
+            .request(
+                autoxide_testkit::http::Method::DELETE,
+                "/api/v1/kernel/settings/auth.api_keys.require_approval",
+            )
+            .header("authorization", &stale_bearer)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::UNAUTHORIZED, "{answer:?}");
+        // Xem hộp key chờ duyệt: không bị hỏi.
+        let (status, _, inbox) =
+            call(&app, "GET", "/all-api-keys?status=pending", Some(&stale_bearer), None).await;
+        assert_eq!(status, StatusCode::OK, "{inbox}");
+        assert_eq!(inbox["data"].as_array().unwrap().len(), 1);
+        // Duyệt: bị đòi xác nhận lại, key vẫn chưa dùng được.
+        let (status, headers, refused) = call(&app, "POST", &approve, Some(&stale_bearer), None).await;
+        assert_eq!(
+            (status, refused["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("step_up_required")),
+            "{refused}"
+        );
+        assert!(headers["www-authenticate"].contains("insufficient_user_authentication"));
+        assert!(refused["detail"].as_str().unwrap().contains("auth.api_keys.approve"), "{refused}");
+        let (status, _, waiting) = call(&app, "GET", "/users", Some(&key), None).await;
+        assert_eq!(
+            (status, waiting["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("auth.api_key_pending"))
+        );
+
+        // Xác nhận lại: duyệt được, key chạy.
+        let proof = json!({"method": "password", "password": PASSWORD});
+        let (status, _, confirmed) =
+            call(&app, "POST", "/me/reauth", Some(&stale_bearer), Some(proof)).await;
+        assert_eq!(status, StatusCode::OK, "{confirmed}");
+        let again = format!("Bearer {}", confirmed["data"]["access_token"].as_str().unwrap());
+        let (status, _, approved) = call(&app, "POST", &approve, Some(&again), None).await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
+        assert_eq!(approved["data"]["status"], "active");
+        let (status, _, _) = call(&app, "GET", "/users", Some(&key), None).await;
+        assert_eq!(status, StatusCode::OK);
+    })
+    .await
+    .unwrap();
+}
+
 /// Điều kiện trên membership (bước 54 P5): role chỉ có hiệu lực khi request đến từ dải IP được phép; ngoài dải thì
 /// mất quyền ngay ở request đó. API key của người đó cũng theo điều kiện (không là đường vòng). Điều kiện còn
 /// nguyên khi role ở nút đó được gán lại bằng đường cũ `PUT /users/{id}/roles`.
