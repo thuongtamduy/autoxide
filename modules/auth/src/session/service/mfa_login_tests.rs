@@ -273,3 +273,51 @@ async fn dat_lai_mat_khau_giu_passkey_cua_role_doi_mfa() {
     .await
     .unwrap();
 }
+
+/// Role đòi MFA mà chưa bật yếu tố thứ hai: quyền của role bị giữ, và lỗi nói rõ phải bật MFA
+/// (`mfa_enrollment_required`) thay vì `permission_denied` chung. Bật TOTP thì có quyền.
+#[tokio::test]
+async fn quyen_cua_role_doi_mfa_chua_bat_mfa_bao_loi_rieng() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let input = NewUser {
+            email: "bob@example.com".to_owned(),
+            name: "Bob".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let bob = services.users.create(&tenant, Actor::system(), input).await.unwrap();
+        let role = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: true,
+            name: "treasurer".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&tenant, Actor::system(), role).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), bob.id, vec![role.id])
+            .await
+            .unwrap();
+        let (_, principal) = services.roles.user_principal(&tenant, bob.id).await.unwrap().unwrap();
+        let refused = principal.require(&crate::permissions::USERS_READ).unwrap_err();
+        assert_eq!(refused.code(), "mfa_enrollment_required");
+        assert_eq!(refused.kind(), ErrorKind::Forbidden);
+        // Permission không đến từ role đòi MFA: vẫn là lỗi chung.
+        let other = principal.require(&crate::permissions::USERS_MANAGE).unwrap_err();
+        assert_eq!(other.code(), "permission_denied");
+
+        let setup = services.mfa.start_totp(&tenant, bob.id, &bob.email).await.unwrap();
+        services
+            .mfa
+            .confirm_totp(&tenant, bob.id, &code_at(&setup.secret, unix_now()))
+            .await
+            .unwrap();
+        let (_, principal) = services.roles.user_principal(&tenant, bob.id).await.unwrap().unwrap();
+        assert!(principal.require(&crate::permissions::USERS_READ).is_ok());
+    })
+    .await
+    .unwrap();
+}

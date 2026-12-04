@@ -317,7 +317,8 @@ fn now() -> Timestamp {
 fn passkey_only() -> Error {
     Error::forbidden(
         "auth.login_link_passkey_required",
-        "This account has a passkey and its email is not verified yet: sign in with the passkey.",
+        "This account's email is not verified yet and a passkey is its only second step for a role \
+         requiring two-step sign-in: sign in with the passkey.",
     )
 }
 

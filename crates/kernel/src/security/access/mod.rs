@@ -507,7 +507,13 @@ impl Principal {
             fence: self.fence.map(|fence| fence.as_uuid()),
             access: self.access,
             kind: self.kind,
-            denied: self.denied.keys().cloned().collect(),
+            // Quyền chờ MFA không phải lệnh cấm: không mang sang job (khôi phục thì thành `denied_by_role`).
+            denied: self
+                .denied
+                .iter()
+                .filter(|(_, reason)| **reason != AWAITING_MFA)
+                .map(|(name, _)| name.clone())
+                .collect(),
             oauth: self
                 .oauth
                 .as_ref()
@@ -707,8 +713,11 @@ impl Principal {
         let mut all = (*self.denied).clone();
         for name in removed {
             // Lý do đầu tiên giữ nguyên: rào áp sau role cấm, nhưng permission bị cả hai chặn
-            // thì nói lý do của role (người trong khách sửa được).
-            all.entry(name).or_insert(reason);
+            // thì nói lý do của role (người trong khách sửa được). "Chờ MFA" thì nhường: bật MFA cũng không mở được.
+            let entry = all.entry(name).or_insert(reason);
+            if *entry == AWAITING_MFA {
+                *entry = reason;
+            }
         }
         self.denied = Arc::new(all);
         self
@@ -740,7 +749,7 @@ impl Principal {
 
     /// The permission `name` is banned by a role or lies outside the tenant's guardrail.
     pub fn is_denied(&self, name: &str) -> bool {
-        self.denied.contains_key(name)
+        self.denied.get(name).is_some_and(|reason| *reason != AWAITING_MFA)
     }
 
     /// The permission `name` lies outside the tenant's guardrail (and no role of the caller bans it): nobody
@@ -749,15 +758,37 @@ impl Principal {
         self.denied.get(name) == Some(&OUTSIDE_GUARDRAIL)
     }
 
+    /// Records that the permissions `pending` come from a role requiring two-step sign-in that the caller has
+    /// not set up yet (so the role is held back). Nothing is granted or removed: a missing permission among them
+    /// is then refused with 403 `mfa_enrollment_required` instead of `permission_denied`, telling the caller to
+    /// turn on two-step sign-in. Apply after [`without`](Self::without); a ban or the guardrail still wins.
+    #[must_use]
+    pub fn awaiting_mfa(mut self, pending: impl IntoIterator<Item = String>) -> Self {
+        let mut all = (*self.denied).clone();
+        let mut changed = false;
+        for name in pending {
+            if !self.allows(&name) && !all.contains_key(&name) {
+                all.insert(name, AWAITING_MFA);
+                changed = true;
+            }
+        }
+        if changed {
+            self.denied = Arc::new(all);
+        }
+        self
+    }
+
     /// Error 403 `permission_denied` for `permission`, with the `reason` `denied_by_role`,
-    /// `outside_guardrail`, `read_only` or `missing`.
+    /// `outside_guardrail`, `read_only` or `missing`; 403 `mfa_enrollment_required` when the permission waits
+    /// for two-step sign-in ([`awaiting_mfa`](Self::awaiting_mfa)).
     fn refuse(&self, permission: &Permission) -> Error {
         let reason = self.denied.get(permission.name).copied().unwrap_or("missing");
-        oauth::challenge_scope(
-            permission_denied(permission).with_reason(reason),
-            reason,
-            permission.name,
-        )
+        let error = if reason == AWAITING_MFA {
+            mfa_enrollment_required(permission)
+        } else {
+            permission_denied(permission).with_reason(reason)
+        };
+        oauth::challenge_scope(error, reason, permission.name)
     }
 
     /// Default node for a new record when the creator does not choose one (step 34): the root node if they
@@ -909,6 +940,20 @@ fn permission_denied(permission: &Permission) -> Error {
         "permission_denied",
         "This action needs the permission `{permission}`. Ask an administrator for a role that \
          has it.",
+    )
+    .with_param("permission", permission.name)
+}
+
+/// Reason recorded by [`Principal::awaiting_mfa`]: the permission comes from a role requiring two-step sign-in
+/// that the caller has not set up yet.
+const AWAITING_MFA: &str = "awaiting_mfa";
+
+fn mfa_enrollment_required(permission: &Permission) -> Error {
+    Error::forbidden(
+        "mfa_enrollment_required",
+        "This action needs the permission `{permission}`, which comes from a role that requires \
+         two-step sign-in. Turn on two-step sign-in for your account (an authenticator app, or a \
+         passkey you then sign in with), then try again.",
     )
     .with_param("permission", permission.name)
 }

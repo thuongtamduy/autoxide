@@ -411,4 +411,28 @@ mod tests {
         assert!(banned.is_denied(WRITE.name));
         assert!(!banned.outside_guardrail(WRITE.name));
     }
+
+    #[test]
+    fn quyen_cho_mfa_bao_loi_rieng_cam_va_rao_van_thang() {
+        const READ: Permission = Permission::new("notes.read", "Read notes.");
+        const WRITE: Permission = Permission::new("notes.write", "Write notes.");
+        let catalog =
+            super::super::PermissionCatalog::new(vec![("notes", vec![READ, WRITE])]).unwrap();
+        let waiting = Principal::new(Uuid::from_u128(1), [READ.name.to_owned()])
+            .in_tenant(tenant(7))
+            .awaiting_mfa([READ.name.to_owned(), WRITE.name.to_owned()]);
+        // Có quyền từ role khác: chờ MFA không lấy mất.
+        assert!(waiting.require(&READ).is_ok());
+        let error = waiting.require(&WRITE).unwrap_err();
+        assert_eq!(error.code(), "mfa_enrollment_required");
+        assert!(!waiting.is_denied(WRITE.name), "chờ MFA không phải lệnh cấm");
+        // Role cấm thắng: bật MFA cũng không mở được, nên vẫn là `permission_denied`.
+        let banned = Principal::new(Uuid::from_u128(1), Vec::<String>::new())
+            .in_tenant(tenant(7))
+            .without([WRITE.name.to_owned()], &catalog)
+            .awaiting_mfa([WRITE.name.to_owned()]);
+        assert_eq!(banned.require(&WRITE).unwrap_err().code(), "permission_denied");
+        let fenced = waiting.within(Some(&[READ.name.to_owned()].into()), &catalog);
+        assert_eq!(fenced.require(&WRITE).unwrap_err().code(), "permission_denied");
+    }
 }
