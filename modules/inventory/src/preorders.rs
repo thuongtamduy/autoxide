@@ -18,12 +18,12 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::ReservationStatus;
 use crate::entity::{level, preorder_counter, reservation, reservation_line};
-use crate::events::{self, Change};
+use crate::events;
+use autoxide_kernel::event::Change;
 use crate::service::{InventoryService, now};
 
 pub(crate) const ALLOCATE_PREORDERS: &str = "inventory.allocate_preorders";
@@ -220,23 +220,23 @@ impl InventoryService {
                 // Đơn vị bán, như mọi event giữ hàng của đơn: luật của nhánh bán thấy hàng đặt trước đã về;
                 // kho (nhánh khác) không nhận dữ liệu đơn của nhánh bán.
                 let selling = reservation.map(|row| row.selling_org_id);
-                let after = json!({
-                    "reservation_id": line.reservation_id,
-                    "order_id": order,
-                    "line_key": line.line_key,
-                    "variant_id": line.variant_id,
-                    "org_id": selling,
-                    "warehouse_org_id": line.org_id,
-                    "quantity": part,
-                    "allocated_quantity": line.allocated_quantity + part,
-                });
+                let after = events::PreorderSnapshot {
+                    reservation_id: line.reservation_id,
+                    order_id: order,
+                    line_key: line.line_key.clone(),
+                    variant_id: line.variant_id,
+                    org_id: selling,
+                    warehouse_org_id: line.org_id,
+                    quantity: part,
+                    allocated_quantity: line.allocated_quantity + part,
+                };
                 self.outbox
                     .record(
                         &transaction,
                         tenant,
                         Actor::system(),
                         Some(format!("inventory.reservation:{}", line.reservation_id)),
-                        &events::PreorderAllocated(Change::after(after)),
+                        &events::PreorderAllocated(Change::created(after)),
                     )
                     .await?;
             }

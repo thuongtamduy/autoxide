@@ -553,14 +553,14 @@ impl crate::service::InventoryService {
                 },
             )
             .await?;
-            let after = serde_json::json!({
-                "lot_id": row.id,
-                "lot_code": row.lot_code,
-                "org_id": row.org_id,
-                "variant_id": row.variant_id,
-                "expires_on": row.expires_on,
-                "quantity": row.on_hand,
-            });
+            let after = crate::events::LotSnapshot {
+                lot_id: row.id,
+                lot_code: row.lot_code.clone(),
+                org_id: row.org_id,
+                variant_id: row.variant_id,
+                expires_on: row.expires_on,
+                quantity: row.on_hand,
+            };
             let actor = autoxide_kernel::event::Actor::system();
             self.outbox
                 .record(
@@ -568,7 +568,7 @@ impl crate::service::InventoryService {
                     tenant,
                     actor,
                     Some(format!("inventory.lot:{}", row.id)),
-                    &crate::events::LotExpired(crate::events::Change::after(after)),
+                    &crate::events::LotExpired(autoxide_kernel::event::Change::created(after)),
                 )
                 .await?;
             stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;

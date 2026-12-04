@@ -21,7 +21,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde::Serialize;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{
@@ -30,7 +29,8 @@ use crate::api::{
 };
 use crate::entity::{fulfilment, level, reservation, reservation_line, restock, settings, source};
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
+use autoxide_kernel::event::Change;
 use crate::service::{InventoryService, MAX_QUANTITY, check_quantity, fail_if_any, now};
 use crate::stock::{self, MovementKind, NewMovement, Touched};
 
@@ -149,17 +149,32 @@ fn present(
 }
 
 /// Dữ liệu chung của event về chỗ giữ.
-fn snapshot(reservation: &Reservation) -> serde_json::Value {
-    json!({
-        "id": reservation.id,
-        "order_id": reservation.order_id,
+fn snapshot(reservation: &Reservation) -> events::ReservationSnapshot {
+    events::ReservationSnapshot {
+        id: reservation.id,
+        order_id: reservation.order_id,
         // Đơn vị bán (chủ của đơn): luật tự động hoá của nhánh đó thấy event giữ hàng của đơn mình.
-        "org_id": reservation.selling_org_id,
-        "selling_org_id": reservation.selling_org_id,
-        "status": reservation.status.as_str(),
-        "expires_at": reservation.expires_at,
-        "lines": reservation.lines,
-    })
+        org_id: reservation.selling_org_id.as_uuid(),
+        selling_org_id: reservation.selling_org_id.as_uuid(),
+        status: reservation.status.as_str().to_owned(),
+        expires_at: reservation.expires_at,
+        lines: reservation
+            .lines
+            .iter()
+            .map(|line| events::ReservedLineSnapshot {
+                line_key: line.line_key.clone(),
+                variant_id: line.variant_id,
+                bundle_variant_id: line.bundle_variant_id,
+                warehouse_org_id: line.warehouse_org_id.as_uuid(),
+                quantity: line.quantity,
+                fulfilled_quantity: line.fulfilled_quantity,
+                released_quantity: line.released_quantity,
+                backordered: line.backordered,
+                preordered: line.preordered,
+                allocated_quantity: line.allocated_quantity,
+            })
+            .collect(),
+    }
 }
 
 fn subject(id: Uuid) -> Option<String> {
@@ -540,7 +555,7 @@ impl InventoryService {
                 tenant,
                 Actor::system(),
                 subject(reservation.id),
-                &events::ReservationHeld(Change::after(snapshot(&reservation))),
+                &events::ReservationHeld(Change::created(snapshot(&reservation))),
             )
             .await?;
         stock::publish(transaction, tenant, &self.outbox, &Actor::system(), touched).await?;
@@ -579,7 +594,7 @@ impl InventoryService {
                     tenant,
                     Actor::system(),
                     subject(reservation.id),
-                    &events::ReservationConfirmed(Change::after(snapshot(&reservation))),
+                    &events::ReservationConfirmed(Change::created(snapshot(&reservation))),
                 )
                 .await?;
             transaction.commit().await?;
@@ -673,9 +688,11 @@ impl InventoryService {
             .await?
             .ok_or_else(|| Error::internal("reservation vanished under its lock"))?;
         let reservation = load(transaction, row).await?;
-        let mut after = snapshot(&reservation);
-        after["reason"] = json!(reason.as_str());
-        let change = Change::after(after);
+        let after = events::ReservationEndedSnapshot {
+            reservation: snapshot(&reservation),
+            reason: reason.as_str().to_owned(),
+        };
+        let change = Change::created(after);
         if to == ReservationStatus::Expired {
             self.outbox
                 .record(
@@ -932,7 +949,7 @@ impl InventoryService {
                             tenant,
                             Actor::system(),
                             subject(reservation.id),
-                            &events::ReservationConfirmed(Change::after(snapshot(&reservation))),
+                            &events::ReservationConfirmed(Change::created(snapshot(&reservation))),
                         )
                         .await?;
                 }

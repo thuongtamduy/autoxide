@@ -2,33 +2,21 @@
 //! CÙNG transaction với thay đổi (luật kiến trúc 3). Tên event module khác hay nghe là hằng trong
 //! `api::events`.
 
-use autoxide_kernel::event::{Event, EventInfo};
+use autoxide_kernel::event::{Change, Event, EventInfo};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::money::Money;
+use autoxide_kernel::time::{Date, Timestamp};
 use serde::Serialize;
-use serde_json::Value;
+use uuid::Uuid;
 
 use crate::api::events as names;
 
-/// Dữ liệu chung của mọi event của module.
-#[derive(Debug, Default, Serialize)]
-pub(crate) struct Change {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<Value>,
-}
-
-impl Change {
-    pub(crate) fn after(after: Value) -> Self {
-        Change { before: None, after: Some(after) }
-    }
-}
-
-/// Một loại event: tên + dữ liệu `Change`.
+/// Cài `Event` cho một kiểu payload: tên + `Change<Snapshot>`.
 macro_rules! event {
-    ($kind:ident, $name:expr) => {
-        #[derive(Debug, Serialize)]
-        #[serde(transparent)]
-        pub(crate) struct $kind(pub Change);
+    ($kind:ident, $change:ty, $name:expr) => {
+        /// Payload of this event.
+        #[derive(Debug, Serialize, Schema)]
+        pub(crate) struct $kind(pub $change);
 
         impl Event for $kind {
             const NAME: &'static str = $name;
@@ -36,97 +24,343 @@ macro_rules! event {
     };
 }
 
-event!(LevelChanged, names::LEVEL_CHANGED);
-event!(LowStock, names::LOW_STOCK);
-event!(OutOfStock, names::OUT_OF_STOCK);
-event!(MovementRecorded, names::MOVEMENT_RECORDED);
-event!(CostChanged, names::COST_CHANGED);
-event!(ReservationHeld, names::RESERVATION_HELD);
-event!(ReservationConfirmed, names::RESERVATION_CONFIRMED);
-event!(ReservationReleased, names::RESERVATION_RELEASED);
-event!(ReservationExpired, names::RESERVATION_EXPIRED);
-event!(TransferShipped, "inventory.transfer_shipped");
-event!(TransferReceived, "inventory.transfer_received");
-event!(CountApplied, "inventory.count_applied");
-event!(LotExpired, "inventory.lot_expired");
-event!(PreorderAllocated, names::PREORDER_ALLOCATED);
-event!(GoodsReceived, "inventory.goods_received");
-event!(SupplierReturned, "inventory.supplier_returned");
+/// The stock of a variant in a warehouse before a change.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct LevelBefore {
+    /// Units on hand before.
+    pub on_hand: i64,
+    /// Units available (on hand minus reserved) before.
+    pub available: i64,
+}
+
+/// The stock of a variant in a warehouse.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct LevelSnapshot {
+    /// The stock level.
+    pub level_id: Uuid,
+    /// The warehouse (organization unit).
+    pub org_id: Uuid,
+    /// The variant.
+    pub variant_id: Uuid,
+    /// Units on hand.
+    pub on_hand: i64,
+    /// Units available (on hand minus reserved).
+    pub available: i64,
+    /// Units reserved.
+    pub reserved: i64,
+}
+
+/// `inventory.level_changed`: stock before and after.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct LevelChange {
+    /// The stock before the change.
+    pub before: LevelBefore,
+    /// The stock after the change.
+    pub after: LevelSnapshot,
+}
+
+/// The stock that reached its reorder point.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct LowStockSnapshot {
+    /// The stock level.
+    pub level_id: Uuid,
+    /// The warehouse (organization unit).
+    pub org_id: Uuid,
+    /// The variant.
+    pub variant_id: Uuid,
+    /// Units on hand.
+    pub on_hand: i64,
+    /// Units available (on hand minus reserved).
+    pub available: i64,
+    /// Units reserved.
+    pub reserved: i64,
+    /// The reorder point the available stock fell to or below.
+    pub reorder_point: i64,
+}
+
+/// A line of the stock movement ledger.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct MovementSnapshot {
+    /// The ledger line.
+    pub id: Uuid,
+    /// The stock level it moved.
+    pub level_id: Uuid,
+    /// The warehouse (organization unit).
+    pub org_id: Uuid,
+    /// The variant.
+    pub variant_id: Uuid,
+    /// The kind of movement (receipt, sale, return, adjustment…).
+    pub kind: String,
+    /// Units moved; negative when stock left.
+    pub quantity: i64,
+    /// The kind of record that caused the movement.
+    pub source_type: String,
+    /// The record that caused the movement.
+    pub source_id: Uuid,
+}
+
+/// The new weighted average cost of a variant in a warehouse.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct CostSnapshot {
+    /// The warehouse (organization unit).
+    pub org_id: Uuid,
+    /// The variant.
+    pub variant_id: Uuid,
+    /// The new weighted average unit cost.
+    pub unit_cost: Money,
+}
+
+/// A part of an order line held at one warehouse.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ReservedLineSnapshot {
+    /// The order line.
+    pub line_key: String,
+    /// The real variant deducted (the component, when the line is a combo).
+    pub variant_id: Uuid,
+    /// The combo variant of the order line, when the line is a combo.
+    pub bundle_variant_id: Option<Uuid>,
+    /// The warehouse (organization unit).
+    pub warehouse_org_id: Uuid,
+    /// Units held.
+    pub quantity: i64,
+    /// Units already issued.
+    pub fulfilled_quantity: i64,
+    /// Units already released.
+    pub released_quantity: i64,
+    /// Held although sellable stock was not enough.
+    pub backordered: bool,
+    /// Pre-order line.
+    pub preordered: bool,
+    /// Pre-order line: units of incoming stock allocated so far.
+    pub allocated_quantity: i64,
+}
+
+/// A stock hold of an order.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ReservationSnapshot {
+    /// The hold.
+    pub id: Uuid,
+    /// The order.
+    pub order_id: Uuid,
+    /// The selling organization unit (same as `selling_org_id`).
+    pub org_id: Uuid,
+    /// The selling organization unit, owner of the order.
+    pub selling_org_id: Uuid,
+    /// `held`, `confirmed`, `released`, `expired` or `fulfilled`.
+    pub status: String,
+    /// When the hold expires; `null` once confirmed or finished.
+    pub expires_at: Option<Timestamp>,
+    /// The parts held.
+    pub lines: Vec<ReservedLineSnapshot>,
+}
+
+/// A stock hold that ended, with the reason.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ReservationEndedSnapshot {
+    /// The hold, as in `inventory.reservation_held`.
+    #[serde(flatten)]
+    pub reservation: ReservationSnapshot,
+    /// Why the hold ended.
+    pub reason: String,
+}
+
+/// One line of a stock transfer.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct TransferLineSnapshot {
+    /// The variant.
+    pub variant_id: Uuid,
+    /// Units to move.
+    pub quantity: i64,
+    /// Units received so far.
+    pub received_quantity: i64,
+}
+
+/// A stock transfer between warehouses.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct TransferSnapshot {
+    /// The transfer.
+    pub id: Uuid,
+    /// The organization unit the event is about: the source when shipped, the destination when
+    /// received.
+    pub org_id: Uuid,
+    /// The transfer number.
+    pub number: String,
+    /// The source warehouse.
+    pub from_org_id: Uuid,
+    /// The destination warehouse.
+    pub to_org_id: Uuid,
+    /// The status of the transfer.
+    pub status: String,
+    /// The lines.
+    pub lines: Vec<TransferLineSnapshot>,
+}
+
+/// A difference found by a stock count.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct CountDifference {
+    /// The variant.
+    pub variant_id: Uuid,
+    /// Counted minus expected units.
+    pub difference: i64,
+}
+
+/// A stock count that was applied.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct CountSnapshot {
+    /// The count.
+    pub id: Uuid,
+    /// The count number.
+    pub number: String,
+    /// The warehouse (organization unit).
+    pub org_id: Uuid,
+    /// The differences written to the ledger.
+    pub differences: Vec<CountDifference>,
+}
+
+/// A lot that expired.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct LotSnapshot {
+    /// The lot.
+    pub lot_id: Uuid,
+    /// The lot code.
+    pub lot_code: String,
+    /// The warehouse (organization unit).
+    pub org_id: Uuid,
+    /// The variant.
+    pub variant_id: Uuid,
+    /// The expiry date.
+    pub expires_on: Option<Date>,
+    /// Units written off.
+    pub quantity: i64,
+}
+
+/// Incoming stock allocated to a pre-order line.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct PreorderSnapshot {
+    /// The hold the line belongs to.
+    pub reservation_id: Uuid,
+    /// The order; `null` when the line is no longer tied to one.
+    pub order_id: Option<Uuid>,
+    /// The order line.
+    pub line_key: String,
+    /// The variant.
+    pub variant_id: Uuid,
+    /// The selling organization unit; `null` when it is unknown.
+    pub org_id: Option<Uuid>,
+    /// The warehouse the stock arrived at.
+    pub warehouse_org_id: Uuid,
+    /// Units allocated now.
+    pub quantity: i64,
+    /// Units allocated so far, including these.
+    pub allocated_quantity: i64,
+}
+
+/// One line of a goods receipt.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ReceiptLineSnapshot {
+    /// The variant.
+    pub variant_id: Uuid,
+    /// Units received.
+    pub quantity: i64,
+}
+
+/// A goods receipt.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ReceiptSnapshot {
+    /// The receipt.
+    pub id: Uuid,
+    /// The receipt number.
+    pub number: String,
+    /// The warehouse (organization unit).
+    pub org_id: Uuid,
+    /// The supplier.
+    pub supplier_id: Option<Uuid>,
+    /// The purchase order the goods were ordered with.
+    pub purchase_order_id: Option<Uuid>,
+    /// The value of the goods.
+    pub total: Money,
+    /// The lines.
+    pub lines: Vec<ReceiptLineSnapshot>,
+}
+
+/// Goods returned to a supplier.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct SupplierReturnSnapshot {
+    /// The return.
+    pub id: Uuid,
+    /// The return number.
+    pub number: String,
+    /// The warehouse (organization unit).
+    pub org_id: Uuid,
+    /// The supplier.
+    pub supplier_id: Uuid,
+    /// The value of the goods.
+    pub total: Money,
+}
+
+event!(LevelChanged, LevelChange, names::LEVEL_CHANGED);
+event!(LowStock, Change<LowStockSnapshot>, names::LOW_STOCK);
+event!(OutOfStock, Change<LevelSnapshot>, names::OUT_OF_STOCK);
+event!(MovementRecorded, Change<MovementSnapshot>, names::MOVEMENT_RECORDED);
+event!(CostChanged, Change<CostSnapshot>, names::COST_CHANGED);
+event!(ReservationHeld, Change<ReservationSnapshot>, names::RESERVATION_HELD);
+event!(ReservationConfirmed, Change<ReservationSnapshot>, names::RESERVATION_CONFIRMED);
+event!(ReservationReleased, Change<ReservationEndedSnapshot>, names::RESERVATION_RELEASED);
+event!(ReservationExpired, Change<ReservationEndedSnapshot>, names::RESERVATION_EXPIRED);
+event!(TransferShipped, Change<TransferSnapshot>, "inventory.transfer_shipped");
+event!(TransferReceived, Change<TransferSnapshot>, "inventory.transfer_received");
+event!(CountApplied, Change<CountSnapshot>, "inventory.count_applied");
+event!(LotExpired, Change<LotSnapshot>, "inventory.lot_expired");
+event!(PreorderAllocated, Change<PreorderSnapshot>, names::PREORDER_ALLOCATED);
+event!(GoodsReceived, Change<ReceiptSnapshot>, "inventory.goods_received");
+event!(SupplierReturned, Change<SupplierReturnSnapshot>, "inventory.supplier_returned");
 
 pub(crate) fn all() -> Vec<EventInfo> {
     vec![
-        EventInfo::new(
-            names::LEVEL_CHANGED,
-            "The stock of a variant in a warehouse changed (on hand, available).",
+        EventInfo::of::<LevelChanged>("The stock of a variant in a warehouse changed (on hand, available).",
         )
         .about_unit(),
-        EventInfo::new(
-            names::LOW_STOCK,
-            "The available stock of a variant in a warehouse fell to its reorder point or below.",
+        EventInfo::of::<LowStock>("The available stock of a variant in a warehouse fell to its reorder point or below.",
         )
         .about_unit(),
-        EventInfo::new(
-            names::OUT_OF_STOCK,
-            "The available stock of a variant in a warehouse fell to zero or below.",
+        EventInfo::of::<OutOfStock>("The available stock of a variant in a warehouse fell to zero or below.",
         )
         .about_unit(),
-        EventInfo::new(
-            names::MOVEMENT_RECORDED,
-            "A line was added to the stock movement ledger (receipt, sale, return, adjustment…).",
+        EventInfo::of::<MovementRecorded>("A line was added to the stock movement ledger (receipt, sale, return, adjustment…).",
         )
         .about_unit(),
-        EventInfo::new(
-            names::COST_CHANGED,
-            "The weighted average unit cost of a variant in a warehouse changed.",
+        EventInfo::of::<CostChanged>("The weighted average unit cost of a variant in a warehouse changed.",
         )
         .about_unit(),
-        EventInfo::new(names::RESERVATION_HELD, "Stock was reserved for an order.").about_unit(),
-        EventInfo::new(
-            names::RESERVATION_CONFIRMED,
-            "A stock reservation was confirmed: the order was placed.",
+        EventInfo::of::<ReservationHeld>("Stock was reserved for an order.").about_unit(),
+        EventInfo::of::<ReservationConfirmed>("A stock reservation was confirmed: the order was placed.",
         )
         .about_unit(),
-        EventInfo::new(
-            names::RESERVATION_RELEASED,
-            "A stock reservation was released (order cancelled, payment failed, released by hand).",
+        EventInfo::of::<ReservationReleased>("A stock reservation was released (order cancelled, payment failed, released by hand).",
         )
         .about_unit(),
-        EventInfo::new(
-            names::RESERVATION_EXPIRED,
-            "A stock reservation expired before the order was confirmed.",
+        EventInfo::of::<ReservationExpired>("A stock reservation expired before the order was confirmed.",
         )
         .about_unit(),
-        EventInfo::new(
-            "inventory.transfer_shipped",
-            "A stock transfer left its source warehouse and is in transit.",
+        EventInfo::of::<TransferShipped>("A stock transfer left its source warehouse and is in transit.",
         )
         .about_unit(),
-        EventInfo::new(
-            "inventory.transfer_received",
-            "Goods of a stock transfer arrived at the destination (all or part).",
+        EventInfo::of::<TransferReceived>("Goods of a stock transfer arrived at the destination (all or part).",
         )
         .about_unit(),
-        EventInfo::new(
-            "inventory.count_applied",
-            "A stock count was applied: its differences were written to the ledger.",
+        EventInfo::of::<CountApplied>("A stock count was applied: its differences were written to the ledger.",
         )
         .about_unit(),
-        EventInfo::new(
-            "inventory.lot_expired",
-            "A lot passed its expiry date and its units were written off the stock.",
+        EventInfo::of::<LotExpired>("A lot passed its expiry date and its units were written off the stock.",
         )
         .about_unit(),
-        EventInfo::new(
-            names::PREORDER_ALLOCATED,
-            "Arrived stock was allocated to a pre-order line, in the order pre-orders were placed.",
+        EventInfo::of::<PreorderAllocated>("Arrived stock was allocated to a pre-order line, in the order pre-orders were placed.",
         )
         .about_unit(),
-        EventInfo::new(
-            "inventory.goods_received",
-            "Goods were received into a warehouse with a goods receipt.",
+        EventInfo::of::<GoodsReceived>("Goods were received into a warehouse with a goods receipt.",
         )
         .about_unit(),
-        EventInfo::new("inventory.supplier_returned", "Goods were returned to a supplier.")
+        EventInfo::of::<SupplierReturned>("Goods were returned to a supplier.")
             .about_unit(),
     ]
 }

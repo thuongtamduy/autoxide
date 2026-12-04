@@ -27,14 +27,14 @@ use autoxide_ledger::api::{
     AccountKey, Counterparty, LineAccount, NewEntry, NewLine, OpenAccount, Side,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{
     level, purchase_order, purchase_order_line, receipt, receipt_line, supplier, supplier_return,
     supplier_return_line,
 };
-use crate::events::{self, Change};
+use crate::events;
+use autoxide_kernel::event::Change;
 use crate::permissions::{PURCHASING_MANAGE, PURCHASING_READ, READ, RECEIVE};
 use crate::purchasing::{purchase_order_not_found, status as po_status, supplier_not_found};
 use crate::service::{InventoryService, check_quantity, fail_if_any, now, readable, writable};
@@ -473,17 +473,24 @@ impl InventoryService {
             }
             let receipt = load_receipt(&transaction, row).await?;
             let actor = Actor::from(principal);
-            let after = json!({
-                "id": receipt.row.id,
-                "number": receipt.row.number,
-                "org_id": receipt.row.org_id,
-                "supplier_id": receipt.row.supplier_id,
-                "purchase_order_id": receipt.row.purchase_order_id,
-                "total": amount,
-                "lines": receipt.lines.iter().map(|line| json!({"variant_id": line.variant_id, "quantity": line.quantity})).collect::<Vec<_>>(),
-            });
+            let after = events::ReceiptSnapshot {
+                id: receipt.row.id,
+                number: receipt.row.number.clone(),
+                org_id: receipt.row.org_id,
+                supplier_id: receipt.row.supplier_id,
+                purchase_order_id: receipt.row.purchase_order_id,
+                total: amount,
+                lines: receipt
+                    .lines
+                    .iter()
+                    .map(|line| events::ReceiptLineSnapshot {
+                        variant_id: line.variant_id,
+                        quantity: line.quantity,
+                    })
+                    .collect(),
+            };
             self.outbox
-                .record(&transaction, tenant, actor, Some(format!("inventory.receipt:{}", receipt.row.id)), &events::GoodsReceived(Change::after(after)))
+                .record(&transaction, tenant, actor, Some(format!("inventory.receipt:{}", receipt.row.id)), &events::GoodsReceived(Change::created(after)))
                 .await?;
             stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;
             transaction.commit().await?;
@@ -816,20 +823,20 @@ impl InventoryService {
             }
             let found = load_return(&transaction, row).await?;
             let actor = Actor::from(principal);
-            let after = json!({
-                "id": found.row.id,
-                "number": found.row.number,
-                "org_id": found.row.org_id,
-                "supplier_id": found.row.supplier_id,
-                "total": amount,
-            });
+            let after = events::SupplierReturnSnapshot {
+                id: found.row.id,
+                number: found.row.number.clone(),
+                org_id: found.row.org_id,
+                supplier_id: found.row.supplier_id,
+                total: amount,
+            };
             self.outbox
                 .record(
                     &transaction,
                     tenant,
                     actor,
                     Some(format!("inventory.supplier_return:{}", found.row.id)),
-                    &events::SupplierReturned(Change::after(after)),
+                    &events::SupplierReturned(Change::created(after)),
                 )
                 .await?;
             stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;

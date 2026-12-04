@@ -14,12 +14,12 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::numbering;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{level, transfer, transfer_line};
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
+use autoxide_kernel::event::Change;
 use crate::permissions::{READ, TRANSFER};
 use crate::service::{
     InventoryService, TRANSFERS_FEATURE, check_quantity, fail_if_any, now, readable, writable,
@@ -99,20 +99,24 @@ fn subject(id: Uuid) -> Option<String> {
 }
 
 /// `org_id`: kho của việc vừa làm — kho đi khi xuất, kho đến khi nhận.
-fn snapshot(transfer: &Transfer, org_id: Uuid) -> serde_json::Value {
-    json!({
-        "id": transfer.row.id,
-        "org_id": org_id,
-        "number": transfer.row.number,
-        "from_org_id": transfer.row.from_org_id,
-        "to_org_id": transfer.row.to_org_id,
-        "status": transfer.row.status,
-        "lines": transfer.lines.iter().map(|line| json!({
-            "variant_id": line.variant_id,
-            "quantity": line.quantity,
-            "received_quantity": line.received_quantity,
-        })).collect::<Vec<_>>(),
-    })
+fn snapshot(transfer: &Transfer, org_id: Uuid) -> events::TransferSnapshot {
+    events::TransferSnapshot {
+        id: transfer.row.id,
+        org_id,
+        number: transfer.row.number.clone(),
+        from_org_id: transfer.row.from_org_id,
+        to_org_id: transfer.row.to_org_id,
+        status: transfer.row.status.clone(),
+        lines: transfer
+            .lines
+            .iter()
+            .map(|line| events::TransferLineSnapshot {
+                variant_id: line.variant_id,
+                quantity: line.quantity,
+                received_quantity: line.received_quantity,
+            })
+            .collect(),
+    }
 }
 
 async fn load<H: Handle<Access = InTenant>>(
@@ -460,7 +464,7 @@ impl InventoryService {
                     tenant,
                     actor,
                     subject(id),
-                    &events::TransferShipped(Change::after(snapshot(
+                    &events::TransferShipped(Change::created(snapshot(
                         &transfer,
                         transfer.row.from_org_id,
                     ))),
@@ -594,7 +598,7 @@ impl InventoryService {
                     tenant,
                     actor,
                     subject(id),
-                    &events::TransferReceived(Change::after(snapshot(
+                    &events::TransferReceived(Change::created(snapshot(
                         &transfer,
                         transfer.row.to_org_id,
                     ))),
