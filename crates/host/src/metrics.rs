@@ -122,6 +122,8 @@ pub fn router(metrics: Metrics) -> axum::Router {
     operation_id = "metrics",
     responses((status = 200, description = "Current metrics.", body = String, content_type = "text/plain"))
 )]
-async fn scrape(State(metrics): State<Metrics>) -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, PROMETHEUS_CONTENT_TYPE)], metrics.render())
+// Kiểu trả về ghi rõ `Response` thay vì `impl IntoResponse`: Rust 1.99 (MSRV) không suy ra được kiểu khi
+// handler đi qua macro `#[endpoint]`.
+async fn scrape(State(metrics): State<Metrics>) -> axum::response::Response {
+    ([(header::CONTENT_TYPE, PROMETHEUS_CONTENT_TYPE)], metrics.render()).into_response()
 }

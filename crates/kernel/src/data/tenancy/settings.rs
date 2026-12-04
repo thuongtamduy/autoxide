@@ -44,7 +44,7 @@ use super::{DatabaseRegistry, ScopeExt, TenantContext, TenantId, TenantScoped, T
 use crate::access::{Permission, Principal, Risk};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Plan, Table};
 use crate::response::{Data, Problem};
 use crate::secret::SecretKey;

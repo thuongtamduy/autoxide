@@ -6,10 +6,10 @@ mod m0005_add_updated_by;
 mod m0008_org;
 mod m0009_usage_indexes;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 use autoxide_kernel::tenancy::migration::TenantTable;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_menus::Migration),
         // Bảng `menus_events` (transactional outbox), định nghĩa ở kernel.

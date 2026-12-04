@@ -9,9 +9,9 @@ mod m0011_drafts;
 mod m0012_auto_replies;
 mod m0013_list_indexes;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_support::Migration),
         // Bảng phụ trợ của kernel: outbox event, job, throttle, nonce chống spam.

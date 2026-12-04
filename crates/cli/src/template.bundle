@@ -718,93 +718,67 @@ impl Module for BookmarksModule {
     }
 }
 
-file: bookmarks/src/migration/m0001_create_bookmark.rs 2747
+file: bookmarks/src/migration/m0001_create_bookmark.rs 2037
 //! Table `bookmarks_bookmark`. Every table of the module `bookmarks` is named `bookmarks_…`.
 //!
-//! Written with the schema builder, not SQL: the same migration runs on SQLite and PostgreSQL.
+//! Written with the schema builder, not SQL: the same migration runs on SQLite and PostgreSQL. `up` and `down`
+//! only record steps in a `Plan`; the kernel runs them in one transaction.
 
 use autoxide_kernel::migration::prelude::*;
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0001_create_bookmark"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("bookmarks_bookmark")
-                    .col(schema::pk_uuid("id"))
-                    // A tenant-level table: `tenant_id`, NOT NULL, no default.
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("owner_id"))
-                    .col(schema::string_len("url", 2000))
-                    .col(schema::string_len("title", 200))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .to_owned(),
-            )
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("bookmarks_bookmark")
+                .column(schema::pk_uuid("id"))
+                // A tenant-level table: `tenant_id`, NOT NULL, no default.
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("owner_id"))
+                .column(schema::string_len("url", 2000))
+                .column(schema::string_len("title", 200))
+                .column(schema::timestamp_with_time_zone("created_at")),
+        );
         // A user keeps a link once: the database refuses the second one, also when two requests
         // arrive together. Every key and index of a tenant-level table starts with `tenant_id`.
-        manager
-            .create_index(
-                Index::create()
-                    .name("bookmarks_bookmark_owner_url_unique")
-                    .table("bookmarks_bookmark")
-                    .col("tenant_id")
-                    .col("owner_id")
-                    .col("url")
-                    .unique()
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_index(
+            Index::unique("bookmarks_bookmark_owner_url_unique")
+                .on("bookmarks_bookmark", ["tenant_id", "owner_id", "url"]),
+        );
         // The list of one user, paged by id.
-        manager
-            .create_index(
-                Index::create()
-                    .name("bookmarks_bookmark_owner_idx")
-                    .table("bookmarks_bookmark")
-                    .col("tenant_id")
-                    .col("owner_id")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await?;
+        plan.create_index(
+            Index::new("bookmarks_bookmark_owner_idx")
+                .on("bookmarks_bookmark", ["tenant_id", "owner_id", "id"]),
+        );
         // The retention job sweeps the whole database by age. An index that does not start with
         // `tenant_id` says so in its name: `…_sweep_idx`.
-        manager
-            .create_index(
-                Index::create()
-                    .name("bookmarks_bookmark_created_sweep_idx")
-                    .table("bookmarks_bookmark")
-                    .col("created_at")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new("bookmarks_bookmark_created_sweep_idx")
+                .on("bookmarks_bookmark", ["created_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("bookmarks_bookmark").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("bookmarks_bookmark");
     }
 }
 
-file: bookmarks/src/migration/mod.rs 767
+file: bookmarks/src/migration/mod.rs 743
 //! Migrations of the module, in the order they are applied. A migration that was released is
 //! never edited: add a new file and one line at the end of [`all`].
 
 mod m0001_create_bookmark;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 use autoxide_kernel::migration::{HelperTable, helper_tables};
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
-    let mut migrations: Vec<Box<dyn MigrationTrait>> =
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
+    let mut migrations: Vec<Box<dyn Migration>> =
         vec![Box::new(m0001_create_bookmark::Migration)];
     // Helper tables the kernel defines and this module owns: `bookmarks_events` (the
     // transactional outbox behind `Outbox::record`) and `bookmarks_jobs` (the job queue).
@@ -1120,7 +1094,7 @@ fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
     BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
-file: bookmarks/src/tests.rs 13785
+file: bookmarks/src/tests.rs 13777
 //! Tests of the module, on the database `TEST_DATABASE_URL` selects: unset is SQLite, a
 //! `postgres://…` URL is PostgreSQL. Run them on both — `../check.sh` does.
 //!
@@ -1358,7 +1332,7 @@ async fn tables_follow_the_rules() {
                 .unwrap();
         assert_eq!(ownership, Vec::<String>::new());
 
-        let snapshot = autoxide_testkit::schema_snapshot(app.database().write()).await.unwrap();
+        let snapshot = autoxide_testkit::schema_snapshot(app.database()).await.unwrap();
         let control_plane = app.modules().control_plane_tables();
         let tenancy = autoxide_testkit::schema_tenancy_violations(&snapshot, &control_plane);
         assert_eq!(tenancy, Vec::<String>::new());

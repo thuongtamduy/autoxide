@@ -32,10 +32,11 @@ use crate::access::{Permission, PermissionCatalog, Principal};
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::http::ValidJson;
 use crate::i18n::{Language, Translations};
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
+use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_reason_codes";
 

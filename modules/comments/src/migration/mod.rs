@@ -10,10 +10,10 @@ mod m0015_restriction;
 #[cfg(test)]
 mod tests;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 use autoxide_kernel::tenancy::migration::TenantTable;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_comments::Migration),
         // Bảng `comments_events` (transactional outbox) và cột người gây ra event (người lạ khác

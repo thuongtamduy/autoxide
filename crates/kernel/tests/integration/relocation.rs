@@ -11,11 +11,12 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::tenancy::{
     OrgId, OrgTree, RelocationInput, RelocationKind, TenantContext, TenantId, TenantRelocations,
 };
 use autoxide_testkit::{TestApp, TestDatabase};
+use sea_orm::ConnectionTrait as _;
+use sea_orm::sea_query::ExprTrait as _;
 use sea_orm::sea_query::{Alias, Expr, Query};
 use serde_json::{Value, json};
 use uuid::Uuid;

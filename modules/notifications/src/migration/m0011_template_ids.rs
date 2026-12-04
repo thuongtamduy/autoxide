@@ -99,8 +99,6 @@ impl DataStep for FillIds {
 mod tests {
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
-    use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
-    use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
     use autoxide_kernel::time::Timestamp;
     use autoxide_testkit::TestDatabase;
@@ -133,27 +131,25 @@ mod tests {
                 .await
                 .unwrap();
             let tenants = [Uuid::now_v7(), Uuid::now_v7()];
-            let columns =
-                ["tenant_id", "kind", "channel", "locale", "title", "body", "short", "updated_at"];
             let mut count = 0u64;
             for tenant in tenants {
                 for step in 0..(BATCH / 2 + 3) {
                     for locale in ["vi", "en"] {
-                        let insert = Query::insert()
-                            .into_table(Alias::new(TABLE))
-                            .columns(columns.map(Alias::new))
-                            .values_panic([
-                                tenant.into(),
-                                format!("shop.kind_{step:04}").into(),
-                                "email".into(),
-                                locale.into(),
-                                "T".into(),
-                                "B".into(),
-                                "S".into(),
-                                Timestamp::now().into(),
-                            ])
-                            .to_owned();
-                        database.write().execute(&insert).await.unwrap();
+                        let tx =
+                            autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+                        tx.sql(&format!(
+                            "INSERT INTO {TABLE} \
+                             (tenant_id, kind, channel, locale, title, body, short, updated_at) \
+                             VALUES (:owner_tenant, :kind, 'email', :locale, 'T', 'B', 'S', :now)"
+                        ))
+                        .bind("owner_tenant", tenant)
+                        .bind("kind", format!("shop.kind_{step:04}"))
+                        .bind("locale", locale.to_owned())
+                        .bind("now", Timestamp::now())
+                        .execute()
+                        .await
+                        .unwrap();
+                        tx.commit().await.unwrap();
                         count += 1;
                     }
                 }
@@ -164,24 +160,17 @@ mod tests {
                 .up(&database)
                 .await
                 .unwrap();
-            // `id` đặt tên rõ bằng `AS`: SQLite đặt tên cột kết quả của `SELECT "id"` (cột thêm bằng `ALTER
-            // TABLE`) là `"id"` kèm ngoặc kép.
-            let select = Query::select()
-                .expr_as(Expr::col("id"), Alias::new("id"))
-                .columns(["tenant_id", "kind", "locale"])
-                .from(TABLE)
-                .to_owned();
-            let rows = database.read().query_all(&select).await.unwrap();
+            let rows = autoxide_testkit::all_tenants(&database)
+                .read()
+                .sql(&format!("SELECT id, tenant_id, kind, locale FROM {TABLE}"))
+                .all::<(Option<Uuid>, Uuid, String, String)>()
+                .await
+                .unwrap();
             assert_eq!(rows.len() as u64, count);
-            let nulls = Query::select()
-                .column("kind")
-                .from(TABLE)
-                .and_where(Expr::col("id").is_null())
-                .to_owned();
-            assert!(database.read().query_all(&nulls).await.unwrap().is_empty());
+            assert!(rows.iter().all(|(id, ..)| id.is_some()), "no row is left without an id");
             let mut ids: Vec<Uuid> = Vec::new();
-            for row in &rows {
-                let id: Uuid = row.try_get("", "id").unwrap();
+            for (id, ..) in &rows {
+                let id = id.unwrap();
                 assert_eq!(id.get_version_num(), 7);
                 ids.push(id);
             }
@@ -191,32 +180,39 @@ mod tests {
             // Trong một loại của một khách: `en` (cấp trước theo thứ tự chữ) có ID nhỏ hơn `vi`.
             let id_of = |kind: &str, locale: &str| -> Uuid {
                 rows.iter()
-                    .find(|row| {
-                        row.try_get::<Uuid>("", "tenant_id").unwrap() == tenants[0]
-                            && row.try_get::<String>("", "kind").unwrap() == kind
-                            && row.try_get::<String>("", "locale").unwrap() == locale
+                    .find(|(_, tenant, row_kind, row_locale)| {
+                        *tenant == tenants[0] && row_kind == kind && row_locale == locale
                     })
-                    .map(|row| row.try_get::<Uuid>("", "id").unwrap())
+                    .and_then(|(id, ..)| *id)
                     .unwrap()
             };
             assert!(id_of("shop.kind_0001", "en") < id_of("shop.kind_0001", "vi"));
 
             // Trùng ID trong cùng khách bị chặn.
             let taken = id_of("shop.kind_0000", "en");
-            let duplicate = Query::update()
-                .table(TABLE)
-                .value("id", taken)
-                .and_where(Expr::col("tenant_id").eq(tenants[0]))
-                .and_where(Expr::col("kind").eq("shop.kind_0002"))
-                .and_where(Expr::col("locale").eq("en"))
-                .to_owned();
-            assert!(database.write().execute(&duplicate).await.is_err());
+            let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            let duplicate = tx
+                .sql(&format!(
+                    "UPDATE {TABLE} SET id = :id \
+                     WHERE tenant_id = :owner_tenant AND kind = 'shop.kind_0002' AND locale = 'en'"
+                ))
+                .bind("id", taken)
+                .bind("owner_tenant", tenants[0])
+                .execute()
+                .await;
+            assert!(duplicate.is_err());
+            drop(tx);
 
             let migrator =
                 Migrator::new(vec![ModuleMigrations::new("notifications", upto(true))]).unwrap();
             migrator.down(&database, "notifications", 1).await.unwrap();
-            let select = Query::select().column("kind").from(TABLE).to_owned();
-            assert_eq!(database.read().query_all(&select).await.unwrap().len() as u64, count);
+            let kinds = autoxide_testkit::all_tenants(&database)
+                .read()
+                .sql(&format!("SELECT kind FROM {TABLE}"))
+                .all::<(String,)>()
+                .await
+                .unwrap();
+            assert_eq!(kinds.len() as u64, count);
         })
         .await
         .unwrap();

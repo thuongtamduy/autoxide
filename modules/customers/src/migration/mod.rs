@@ -9,9 +9,9 @@ mod m0011_wishlist_alerts;
 mod m0012_list_indexes;
 mod m0013_wishlist_ids;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         // Hồ sơ, lịch sử mua, nhóm khách (bước 47 mục 1–2).
         Box::new(m0001_create_customers::Migration),
