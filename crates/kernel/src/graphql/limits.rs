@@ -3,9 +3,9 @@
 
 use std::collections::{HashMap, HashSet};
 
-use async_graphql::Positioned;
 use async_graphql::parser::types::{Directive, ExecutableDocument, Selection, SelectionSet};
 use async_graphql::{ErrorExtensionValues, ServerError};
+use async_graphql::{Name, Positioned};
 
 use super::execute::LibraryError;
 use crate::error::Error;
@@ -240,7 +240,16 @@ pub(crate) fn written_parts(document: &ExecutableDocument, cap: usize) -> usize 
 }
 
 fn directives(list: &[Positioned<Directive>]) -> usize {
-    list.iter().map(|directive| 1usize.saturating_add(directive.node.arguments.len())).sum()
+    list.iter()
+        .map(|directive| 1usize.saturating_add(arguments(&directive.node.arguments)))
+        .fold(0, usize::saturating_add)
+}
+
+// Mỗi đối số tính một, cộng mọi tham chiếu biến trong giá trị của nó (list `[$a $b …]` là nhiều lỗi tiềm năng).
+fn arguments<V: std::fmt::Display>(list: &[(Positioned<Name>, Positioned<V>)]) -> usize {
+    list.iter()
+        .map(|(_, value)| 1usize.saturating_add(super::prune::variables_in(&value.node)))
+        .fold(0, usize::saturating_add)
 }
 
 fn parts(set: &SelectionSet, cap: usize) -> usize {
@@ -248,7 +257,7 @@ fn parts(set: &SelectionSet, cap: usize) -> usize {
     for selection in &set.items {
         let part = match &selection.node {
             Selection::Field(field) => 1usize
-                .saturating_add(field.node.arguments.len())
+                .saturating_add(arguments(&field.node.arguments))
                 .saturating_add(directives(&field.node.directives))
                 .saturating_add(parts(&field.node.selection_set.node, cap)),
             Selection::InlineFragment(fragment) => 1usize

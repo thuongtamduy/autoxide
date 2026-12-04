@@ -490,6 +490,7 @@
   "graphql_batch_unsupported": "Không nhận request GraphQL gộp lô: gửi từng request (một object JSON), hoặc chọn nhiều field trong một query.",
   "graphql_too_deep": "Truy vấn GraphQL lồng quá sâu; hãy giảm số tầng field.",
   "graphql_name_too_long": "Một tên trong truy vấn dài hơn {max} ký tự; hãy dùng tên ngắn hơn.",
+  "graphql_operation_required": "Hãy nêu operation cần chạy trong `operationName`: document có nhiều operation, hoặc không có operation nào mang tên đó.",
   "graphql_too_complex": "Truy vấn GraphQL quá phức tạp; hãy chọn ít field hơn hoặc tách thành nhiều request.",
   "graphql_invalid_query": "Truy vấn GraphQL không hợp lệ: {detail}",
   "graphql_too_many_errors": "Còn {omitted} lỗi nữa bị lược bỏ; hãy sửa các lỗi ở trên rồi gửi lại truy vấn.",

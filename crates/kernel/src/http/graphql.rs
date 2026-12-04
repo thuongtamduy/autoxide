@@ -318,6 +318,26 @@ async fn graphql(
         request = request
             .variables(async_graphql::Variables::from_json(serde_json::Value::Object(variables)));
     }
+    // Chỉ giữ operation sẽ chạy và fragment nó với tới: nhiều rule kiểm hợp lệ chạy trên cả document, theo từng
+    // operation × mọi fragment, và thư viện giữ mọi lỗi trong bộ nhớ (PT2-L2).
+    let pruned = match request.parsed_query() {
+        Ok(document) => match crate::graphql::prune(document, input.operation_name.as_deref()) {
+            Some(pruned) => Some(pruned),
+            None => {
+                return Ok(refuse(Error::new(
+                    ErrorKind::BadRequest,
+                    "graphql_operation_required",
+                    "Name the operation to run in `operationName`: the document has several operations, or \
+                     none with that name.",
+                )));
+            }
+        },
+        // Lỗi cú pháp: thư viện báo một lỗi như trước.
+        Err(_) => None,
+    };
+    if let Some(pruned) = pruned {
+        request.set_parsed_query(pruned);
+    }
     if let Ok(document) = request.parsed_query() {
         if root_fields(document, input.operation_name.as_deref())
             .is_some_and(|count| count > state.config.max_root_fields)
@@ -341,10 +361,14 @@ async fn graphql(
                 "Query is too complex.",
             )));
         }
-        // Mỗi phần viết sai (field, spread, directive, đối số, biến) là một lỗi kiểm hợp lệ: chặn trước khi kiểm (PT2-L2).
-        // Trần gấp đôi số field cho phép: một query hợp lệ viết thêm đối số, directive bên cạnh mỗi field.
+        // Mỗi phần viết sai (field, spread, directive, đối số, biến) là một lỗi kiểm hợp lệ, và rule gộp field so mọi
+        // field cùng tên trả về với field đầu (mỗi đối số khác một lỗi — bình phương theo số field trùng tên, nhân số
+        // set gom lại cùng fragment): chặn trước khi kiểm (PT2-L2). Trần gấp đôi số field cho phép: một query hợp lệ
+        // viết thêm đối số, directive bên cạnh mỗi field.
         let max_parts = state.config.max_complexity.saturating_mul(2);
-        if crate::graphql::written_parts(document, max_parts) > max_parts {
+        if crate::graphql::written_parts(document, max_parts) > max_parts
+            || crate::graphql::merge_cost(document, max_parts) > max_parts
+        {
             return Ok(refuse(
                 Error::new(
                     ErrorKind::BadRequest,

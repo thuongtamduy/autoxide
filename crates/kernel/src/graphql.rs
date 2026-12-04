@@ -14,6 +14,7 @@
 mod execute;
 mod limits;
 mod project;
+mod prune;
 mod relation;
 mod settings;
 mod shape;
@@ -24,6 +25,7 @@ pub(crate) use limits::{
     written_parts,
 };
 pub(crate) use project::project;
+pub(crate) use prune::{merge_cost, prune};
 pub use relation::Relation;
 pub(crate) use settings::{GraphqlConfig, read_settings};
 

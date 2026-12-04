@@ -767,6 +767,44 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
             assert_eq!(answer["errors"].as_array().unwrap().len(), 1, "{answer}");
         }
 
+        // Kiểm độc lập lần 3. Field cùng tên trả về lặp lại (rule gộp field so từng cái với cái đầu, mỗi đối số một
+        // lỗi): bình phương; chặn trước khi kiểm.
+        let arguments = "first: 1 ".repeat(999);
+        let quadratic = format!("{{ obj {{ z: a({arguments}) {} }} }}", "z: b ".repeat(998));
+        let answer = graphql(&app, "", &quadratic, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        // Fragment không dùng nhân rule đó lên: bỏ khỏi document trước khi kiểm, không còn lỗi nào từ chúng.
+        let mut unused = format!(
+            "{{ __typename }} fragment F on Query {{ z: a({}) {} }}",
+            "first: 1 ".repeat(150),
+            "z: b ".repeat(150)
+        );
+        for index in 0..200 {
+            unused.push_str(&format!(" fragment G{index} on Query {{ ...F }}"));
+        }
+        let started = std::time::Instant::now();
+        let answer = graphql(&app, "", &unused, json!({})).await;
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(answer.get("errors").is_none(), "{answer}");
+        // Nhiều operation × biến chưa khai báo qua một fragment: không nêu operation thì từ chối; nêu thì chỉ operation
+        // đó được kiểm, và mọi tham chiếu biến được đếm.
+        let variables: String = (0..4000).map(|index| format!("$v{index} ")).collect();
+        let mut many = format!("fragment F on Query {{ ...M @include(if: [{variables}]) }}");
+        for index in 0..1000 {
+            many.push_str(&format!(" query Q{index} {{ ...F }}"));
+        }
+        let answer = graphql(&app, "", &many, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_operation_required", "{answer}");
+        let named = app
+            .post("/api/v1/graphql")
+            .without_idempotency_key()
+            .json(json!({"query": many, "operationName": "Q7"}))
+            .send()
+            .await
+            .unwrap();
+        let answer: Value = named.json();
+        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+
         // Dưới trần nhưng mỗi directive lạ là một lỗi: chỉ 50 lỗi đầu, rồi một lỗi báo phần bị lược.
         let unknown =
             format!("{{ kernel_list_tags {} {{ nodes {{ id }} }} }}", "@nope ".repeat(300));
