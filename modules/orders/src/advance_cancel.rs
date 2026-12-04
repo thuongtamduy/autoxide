@@ -11,7 +11,6 @@ use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::advance::{self, BALANCE_OVERDUE, BALANCE_REQUESTED, Terms};

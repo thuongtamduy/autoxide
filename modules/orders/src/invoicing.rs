@@ -28,7 +28,7 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_tax::api::BuyerKind;
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, events as names};

@@ -32,7 +32,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::audience::lists::List;
@@ -535,7 +534,7 @@ impl NewsletterService {
                     skipped: counts.skipped,
                 },
             };
-            let change = Change::new(Some(summary(row)), Some(after));
+            let change = events::CampaignSentChange { before: summary(row), after };
             self.outbox
                 .record(
                     &transaction,

@@ -10,7 +10,6 @@ use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::carts::{ABANDONED, ACTIVE};

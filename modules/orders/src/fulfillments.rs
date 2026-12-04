@@ -14,7 +14,7 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_shipping::api::{Address, ShipmentItem, ShipmentRequest};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;

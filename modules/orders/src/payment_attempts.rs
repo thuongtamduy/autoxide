@@ -21,7 +21,6 @@ use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_ledger::api::NewRefund;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;

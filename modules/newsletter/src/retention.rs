@@ -21,7 +21,6 @@ use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::tokens::OneTimeTokens;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::audience::subscribers::SubscriptionStatus;

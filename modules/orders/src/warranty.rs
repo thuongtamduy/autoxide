@@ -20,7 +20,7 @@ use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscriptio
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, events as names};

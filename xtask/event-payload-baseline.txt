@@ -1,6 +1,0 @@
-# Event của module thử nghiệm chưa có schema payload (luật `event-payload-experimental` của `cargo xtask check`).
-# Mỗi dòng: `<luật> <số event chưa có kiểu> <thư mục module>`. Chỉ giảm: chuyển event sang `EventInfo::of::<Kiểu>()` rồi
-# hạ số / xoá dòng. Event của kernel và module core / official không bao giờ vào đây (luật `event-payload`).
-event-payload-experimental 3 modules/automations
-event-payload-experimental 21 modules/newsletter
-event-payload-experimental 32 modules/orders

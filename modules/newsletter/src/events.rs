@@ -146,6 +146,15 @@ pub(crate) struct CampaignSentSnapshot {
     pub counts: CampaignCounts,
 }
 
+/// A campaign before it finished and after.
+#[derive(Debug, Clone, Serialize, Schema)]
+pub(crate) struct CampaignSentChange {
+    /// The campaign while it was sending.
+    pub before: CampaignSnapshot,
+    /// The campaign as it finished, with the counts.
+    pub after: CampaignSentSnapshot,
+}
+
 /// Cài `Event` cho một kiểu payload (tên + `Change<Snapshot>`) và dựng `all()` từ mô tả.
 macro_rules! events {
     ($(($kind:ident, $payload:ty, $name:literal, $description:literal)),* $(,)?) => {
@@ -186,7 +195,7 @@ events! {
     (CampaignPaused, Change<CampaignSnapshot>, "newsletter.campaign_paused", "Sending was paused."),
     (CampaignResumed, Change<CampaignSnapshot>, "newsletter.campaign_resumed", "Sending resumed with the recipients left."),
     (CampaignCancelled, Change<CampaignSnapshot>, "newsletter.campaign_cancelled", "A campaign was cancelled; mails not sent yet are skipped."),
-    (CampaignSent, Change<CampaignSentSnapshot>, "newsletter.campaign_sent", "Every recipient of a campaign was handled; counts by delivery status."),
+    (CampaignSent, CampaignSentChange, "newsletter.campaign_sent", "Every recipient of a campaign was handled; counts by delivery status."),
 }
 
 /// Chủ thể (subject) của event về danh sách `id`.
@@ -342,11 +351,16 @@ mod tests {
         sent_json["status"] = json!("sent");
         sent_json["counts"] = json!({"total": 4, "sent": 3, "failed": 1, "skipped": 0});
         assert_eq!(
-            value(&CampaignSent(Change::created(CampaignSentSnapshot {
-                campaign: campaign("sent"),
-                counts: CampaignCounts { total: 4, sent: 3, failed: 1, skipped: 0 },
-            }))),
-            json!({"after": sent_json})
+            value(&CampaignSent(CampaignSentChange {
+                before: campaign("sending"),
+                after: CampaignSentSnapshot {
+                    campaign: campaign("sent"),
+                    counts: CampaignCounts { total: 4, sent: 3, failed: 1, skipped: 0 },
+                },
+            })),
+            json!({"before": {"id": id, "list_id": list, "status": "sending",
+                "advertising": false, "scheduled_at": null, "source": null, "source_ref": null},
+                "after": sent_json})
         );
     }
 }
