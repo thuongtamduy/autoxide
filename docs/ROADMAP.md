@@ -148,7 +148,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       - [x] Kiểu của `http` / `axum` (04/12/2026, cd0591fa; `http::Headers`, header là `&str`): `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
             `body_limit.rs`, `deprecation.rs`, `request_id.rs`, `ops/telemetry.rs`; testkit `provider.rs` (`HeaderMap`,
             `Method`, `HeaderName`) — cần `http::Headers` / `Method` của kernel dùng ở chữ ký
-      - [ ] Theo sau lớp HTTP: `cargo test -p autoxide-host` chạy riêng không biên dịch (test dùng `AppRouter::into_axum`
+      - [x] (04/12/2026, 40d942f3) Theo sau lớp HTTP: `cargo test -p autoxide-host` chạy riêng không biên dịch (test dùng `AppRouter::into_axum`
             cần feature `unstable` của kernel — thêm dev-dep); `crates/testkit/src/app.rs` 1027 dòng chưa tách
       - [x] SeaORM còn lại (04/12/2026, fd423227): `TenantScoped` thành `pub(crate)`, `job::Claim` / testkit nhận
             `Database` của kernel; baseline bớt 7 dòng
@@ -438,8 +438,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [x] `docs/events.json` sinh từ `EventCatalog` (`EventInfo::deprecated`), api-diff so event / webhook / phần mở rộng
         `x-*`, hợp đồng thử nghiệm phá vỡ chỉ cảnh báo; `COMPATIBILITY.md` EN + VI (d824a0a6)
   - [ ] Còn: payload riêng của từng event (`data.payload`, đa số `{before, after}` kiểu `Value`) chưa có schema nên api-diff
-        chưa so — cần payload có kiểu cho từng event (mục lớn, hiện giữ bằng rà soát); test HTTP cho trường `deprecated`
-        của `GET /webhooks/events`
+        chưa so — cần payload có kiểu cho từng event (mục lớn, hiện giữ bằng rà soát; phiên riêng đang làm); test HTTP cho trường
+        `deprecated` của `GET /webhooks/events` đã có (40d942f3)
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
       module, người nối AI agent qua MCP, người vận hành, chủ cửa hàng dùng API) dùng thử theo tài liệu công khai, vài vòng
       (dùng thử → sửa → vòng sau); vẫn mở kênh phản hồi cho người ngoài thật; tiêu chí chốt
