@@ -11,7 +11,7 @@ pub(crate) const ENTRY_POSTED: EventInfo =
     EventInfo::of::<EntryPosted>("An entry was posted.").about_unit();
 
 pub(crate) const ENTRY_REVERSED: EventInfo = EventInfo::of::<EntryReversed>(
-    "An entry was reversed; the payload describes the reversal entry.",
+    "An entry was reversed.",
 )
 .about_unit();
 
