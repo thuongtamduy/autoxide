@@ -21,7 +21,7 @@
 use crate::time::{Date, Timestamp};
 use futures_util::TryStreamExt as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query, SimpleExpr, Value};
-use sea_orm::{ConnectionTrait, DatabaseBackend, QueryResult, Statement, StreamTrait};
+use sea_orm::{ConnectionTrait, DatabaseBackend, QueryResult, StreamTrait};
 use std::collections::HashMap;
 use uuid::Uuid;
 
@@ -179,7 +179,7 @@ pub(crate) async fn module_tables<C: ConnectionTrait>(
         }
         other => return Err(TransferError(format!("unsupported database {other:?}"))),
     };
-    let rows = connection.query_all_raw(Statement::from_string(backend, sql)).await?;
+    let rows = connection.query_all_raw(crate::database::statement(backend, sql, [])).await?;
     let mut tables = Vec::new();
     for row in rows {
         let name: String = row.try_get("", "name")?;
@@ -429,8 +429,8 @@ impl TablePlan {
 ///   is an error instead of copying the whole table.
 /// - The tenant's rows are read through a connection that always sees the latest data ([`fresh`]): the read pool
 ///   (on SQLite it does not hold the single write connection; on Postgres without a read replica it reaches the
-///   main database without taking a write connection), or the write pool when the read pool is a Postgres read
-///   replica that may lag.
+///   main database without taking a write connection), or — when the read pool is a Postgres read replica that may
+///   lag — a separate read-only pool on the main database.
 #[derive(Debug, Clone)]
 pub struct TenantTables {
     tables: Vec<TablePlan>,
@@ -676,7 +676,7 @@ async fn identity(database: &Database) -> Result<String, TransferError> {
         }
         other => return Err(TransferError(format!("unsupported database {other:?}"))),
     };
-    let row = connection.query_one_raw(Statement::from_string(backend, sql)).await?;
+    let row = connection.query_one_raw(crate::database::statement(backend, sql, [])).await?;
     let id: String = match row {
         Some(row) => row.try_get::<Option<String>>("", "id")?.unwrap_or_default(),
         None => String::new(),
@@ -712,7 +712,11 @@ mod tests {
                 _ => "CREATE TABLE tmod_notes_text (body TEXT)",
             };
             for sql in ["CREATE TABLE tmod_plain (id INTEGER)", notes] {
-                database.write().execute_raw(Statement::from_string(backend, sql)).await.unwrap();
+                database
+                    .write()
+                    .execute_raw(crate::database::statement(backend, sql, []))
+                    .await
+                    .unwrap();
             }
             let tables = module_tables(database.write(), &["tmod"]).await.unwrap();
             assert!(tables.contains(&"tmod_plain".to_owned()), "{tables:?}");
