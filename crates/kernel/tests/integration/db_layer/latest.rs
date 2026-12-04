@@ -108,7 +108,7 @@ async fn doc_moi_nhat_khong_ghi_duoc() {
         let database = open(test).await;
         let a = tenant(&database, 0xA);
         let id = seed_counter(&a, 1).await;
-        refuses_writes(&a, id).await;
+        refuses_writes(&database, &a, id).await;
     })
     .await
     .unwrap();
@@ -149,6 +149,26 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
             .await
             .unwrap();
         assert_eq!(names, vec![("autoxide-read".to_owned(),)]);
+        // Mỗi câu trong một `BEGIN READ ONLY` (chạy thẳng trên sqlx); giá trị gắn đủ kiểu qua cầu của SeaORM.
+        let at = autoxide_kernel::time::Timestamp::now();
+        let rows: Vec<(String, String, i64, Uuid)> = a
+            .db()
+            .read_latest()
+            .sql("SELECT current_setting('transaction_read_only'), :text, :number, :tenant")
+            .bind("text", "chữ".to_owned())
+            .bind("number", 42_i64)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(rows, vec![("on".to_owned(), "chữ".to_owned(), 42, a.id().as_uuid())]);
+        let seen: Vec<(autoxide_kernel::time::Timestamp,)> = all_tenants_for_tests(&database)
+            .read_latest()
+            .sql("SELECT :at")
+            .bind("at", at)
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(seen, vec![(at,)]);
         // Có trần thời gian cũng chạy được, và đúng khách.
         let rows: Vec<(Uuid,)> = a
             .db()
@@ -159,13 +179,13 @@ async fn doc_moi_nhat_khi_co_ban_sao_doc_van_thay_commit_va_khong_ghi_duoc() {
             .await
             .unwrap();
         assert_eq!(rows, vec![(a.id().as_uuid(),)]);
-        refuses_writes(&a, id).await;
+        refuses_writes(&database, &a, id).await;
     })
     .await
     .unwrap();
 }
 
-async fn refuses_writes(a: &TenantContext, id: Uuid) {
+async fn refuses_writes(database: &Database, a: &TenantContext, id: Uuid) {
     let latest = a.db().read_latest();
     let update = "UPDATE kernel_t_counter SET attempts = 9 WHERE tenant_id = :tenant";
     assert!(latest.sql(update).execute().await.is_err());
@@ -176,6 +196,21 @@ async fn refuses_writes(a: &TenantContext, id: Uuid) {
     assert!(within.is_err());
     let rows = a.db().read().find::<Counter>().filter(Counter::ID.eq(id)).all().await.unwrap();
     assert!(rows.iter().all(|row| row.attempts != 9), "{rows:?}");
+    // Câu gỡ lớp chỉ đọc của phiên, hay giữ advisory lock cấp phiên trên kết nối của pool: chốt của `db.sql` từ chối
+    // trước khi tới database, trên mọi handle.
+    for text in [
+        "SET default_transaction_read_only = off",
+        "SELECT set_config('default_transaction_read_only', 'off', false)",
+        "SELECT pg_advisory_lock(1)",
+        "PRAGMA query_only = 0",
+    ] {
+        let refused = all_tenants_for_tests(database).read_latest().sql(text).all::<(i64,)>().await;
+        assert!(refused.is_err(), "{text}");
+        assert!(
+            all_tenants_for_tests(database).read().sql(text).execute().await.is_err(),
+            "{text}"
+        );
+    }
     // Kết nối vẫn dùng lại được sau các câu bị từ chối.
     assert!(latest_attempts(a, id).await.is_some());
 }
