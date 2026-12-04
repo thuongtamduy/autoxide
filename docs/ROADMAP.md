@@ -496,7 +496,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         `GET /webhooks/events` trả `payload_schema`, api-diff so payload theo chiều người nhận; luật `event-payload` (core +
         official) và `event-payload-experimental` (baseline chỉ giảm); 223 event chuyển sang kiểu; kiểm độc lập (a31ef9c5)
     - [x] (04/12, d02455ef) 155 event của 12 module thử nghiệm có kiểu payload (`EventInfo::of`), JSON giữ nguyên
-    - [ ] Còn: 56 event của orders, automations, newsletter chưa có kiểu (`xtask/event-payload-baseline.txt`); chuẩn hoá
+    - [x] (04/12, cf64f81b: baseline đã xoá; theo sau: `orders.stock_shortage` chưa có chỗ phát, tách `modules/orders/src/events.rs` 1174 dòng) Còn: 56 event của orders, automations, newsletter chưa có kiểu (`xtask/event-payload-baseline.txt`); chuẩn hoá
           payload lệch hình dạng giữa các chỗ phát (ledger.payment_created `provider_ref`, ledger.exception_resolved
           `resolved_by`, promotions.promotion_updated/started, catalog.category/collection_changed, comments.comment_deleted); `GET /webhooks/events`
           sinh schema mỗi request (chưa cache, đo khi cần); `content/src/publishing.rs` 811 dòng (>800); bổ sung mục events
@@ -822,7 +822,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
           OR / IS NULL có thể không dùng index
     - [x] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt — bảng `kernel_dormant_seeds` ghi
           từng khách, job `kernel.seed_dormant` gieo đúng một lần khi module bật lại; kiểm độc lập 2 lượt (46f9fde2)
-      - [ ] (một phần, 04/12 2ad5d9b5: lượt gieo có hạn; còn đưa vào job cấp khách) Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
+      - [x] (04/12 2ad5d9b5 + fca13068: lượt gieo là job của khách `kernel.seed_dormant_tenant`, khoá theo khách/module/giờ, test 2 worker đồng thời) Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
             trạng thái khách để đỡ tải SQLite; máy cấu hình lệch xoá nhầm dòng; xoá khách không dọn dòng; module bật
             lần đầu không gieo cho khách có từ trước; đường gieo khách đích khi tách chưa có test riêng
     - [x] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (2432d2b3; cả backup theo lịch, kho
@@ -1403,7 +1403,7 @@ biến chung vẫn là mặc định. Mỗi PR một cụm.
       (module `auth`); hiện xoá theo địa chỉ (`DELETE /mail/bounces/{id}`) và theo thời hạn giữ
 - [ ] **(Sau 1.0, 03/12)** Passkey đăng ký trên RP của máy chủ dùng song song với RP của khách (lưu RP vào từng passkey): hiện đổi RP làm
       passkey cũ hết dùng được
-- [ ] MCP `resources/read` và `prompts/get` chưa tính hạn mức `kernel.api_requests` và giới hạn request theo khách
+- [x] (04/12, fca13068: chung đường `admit` / `charge_quota` với `tools/call`) MCP `resources/read` và `prompts/get` chưa tính hạn mức `kernel.api_requests` và giới hạn request theo khách
       (chỉ `tools/call` tính)
 
 Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này; mỗi mục là việc nên làm, chưa có quyết định):

@@ -54,6 +54,7 @@ mod job_lease;
 mod job_runs;
 mod manifest;
 mod mcp;
+mod mcp_quota;
 mod mcp_resources;
 mod mcp_tasks;
 mod me_pages;

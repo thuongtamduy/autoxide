@@ -95,3 +95,55 @@ async fn khach_tao_luc_module_tat_nhan_du_lieu_khoi_dau_khi_bat_lai() {
     .await
     .unwrap();
 }
+
+/// Hai worker chạy cùng lúc trên nhiều khách: mỗi khách được gieo đúng một lần (job của khách, giữ bằng lease
+/// của hàng đợi), mọi dấu bị xoá.
+#[tokio::test]
+async fn hai_worker_dong_thoi_gieo_moi_khach_dung_mot_lan() {
+    TestDatabase::run(async |test| {
+        let seeded = Arc::new(Mutex::new(Vec::new()));
+        let off = TestApp::builder(test)
+            .module_turned_off(Seedy(seeded.clone()))
+            .multi_tenant()
+            .user("platform", 1, &["kernel.tenants.manage", "kernel.tenants.read"])
+            .build()
+            .await
+            .unwrap();
+        let mut created = Vec::new();
+        for slug in ["one", "two", "three", "four"] {
+            let answer = off
+                .post("/api/v1/kernel/tenants")
+                .token("platform")
+                .json(json!({"slug": slug, "name": slug}))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), 201, "{}", answer.json());
+            created.push(answer.json()["data"]["id"].as_str().unwrap().parse::<Uuid>().unwrap());
+        }
+        drop(off);
+
+        let on = TestApp::builder(test)
+            .empty_database()
+            .module(Seedy(seeded.clone()))
+            .multi_tenant()
+            .build()
+            .await
+            .unwrap();
+        let first = on.modules().worker(2).unwrap();
+        let second = on.modules().worker(2).unwrap();
+        for _ in 0..5 {
+            let (a, b) = tokio::join!(first.run_once(), second.run_once());
+            if a.unwrap() + b.unwrap() == 0 {
+                break;
+            }
+        }
+        let mut got = seeded.lock().unwrap().clone();
+        got.sort();
+        created.sort();
+        assert_eq!(got, created);
+        assert!(marked(&on).await.is_empty());
+    })
+    .await
+    .unwrap();
+}

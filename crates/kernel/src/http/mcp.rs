@@ -489,10 +489,7 @@ impl McpServer {
         // không tính nhân sự nền tảng hay quyền hỗ trợ.
         let budget = super::tenant_rate_limit::budget_tenant(&caller.principal);
         let started = std::time::Instant::now();
-        let limited = match (&self.tenant_limiter, budget) {
-            (Some(limiter), Some(tenant)) => limiter.admit(tenant).await.err(),
-            _ => None,
-        };
+        let limited = self.admit(budget).await.err();
         // Hạn mức `kernel.api_requests` kiểm và đếm trong `call_tool`, sau các chốt của gói: lời gọi bị từ chối
         // (429 ở đây, gói thiếu module, khách chỉ đọc) không tiêu lượng.
         let outcome = match limited {
@@ -514,6 +511,23 @@ impl McpServer {
             );
         }
         outcome
+    }
+
+    /// The tenant's request rate limit, shared by `tools/call`, `resources/read` and `prompts/get`.
+    async fn admit(&self, budget: Option<crate::tenancy::SignedInTenant>) -> Result<(), Error> {
+        match (&self.tenant_limiter, budget) {
+            (Some(limiter), Some(tenant)) => limiter.admit(tenant).await,
+            _ => Ok(()),
+        }
+    }
+
+    /// What `resources/read` and `prompts/get` pay before they run, like `tools/call`: the tenant's rate limit,
+    /// then the `kernel.api_requests` quota of the module (`charge_quota`). Called after the plan check, so a
+    /// refused read costs nothing.
+    async fn charge(&self, module: &str, caller: &Caller) -> Result<(), Error> {
+        let budget = super::tenant_rate_limit::budget_tenant(&caller.principal);
+        self.admit(budget).await?;
+        charge_quota(&self.entitlements, module, budget)
     }
 
     async fn list_resources(&self, caller: &Caller) -> Vec<Value> {
@@ -553,6 +567,9 @@ impl McpServer {
         ) {
             return Err(unknown());
         }
+        self.charge(resource.module(), caller)
+            .await
+            .map_err(|error| self.protocol_error(resource.uri(), &error, caller.language))?;
         metrics::counter!("mcp_resource_reads_total").increment(1);
         let text = resource
             .read(caller.tenant.clone(), caller.principal.clone())
@@ -595,6 +612,9 @@ impl McpServer {
         if !matches!(self.module_allowed(module, caller.tenant.id()).await, Ok((true, _))) {
             return Err(unknown());
         }
+        self.charge(module, caller)
+            .await
+            .map_err(|error| self.protocol_error(prompt.name(), &error, language))?;
         let mut values = std::collections::BTreeMap::new();
         let mut invalid = Vec::new();
         let arguments = match params.get("arguments") {
@@ -679,7 +699,20 @@ pub(crate) async fn call_tool(
 ) -> Result<Value, Error> {
     precheck(entitlements, tool, &tenant, &principal).await?;
     let module = tool.name().split('.').next().unwrap_or_default();
-    // Hết lượng request của kỳ: như REST, module nền vẫn chạy.
+    charge_quota(entitlements, module, budget)?;
+    // Span của tool mang khách (bước 39 B7); tên tool là tập cố định do code khai.
+    let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
+    tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
+}
+
+/// The `kernel.api_requests` quota of a call into `module`: refused with `quota_exhausted` once the period's
+/// requests are used up (modules the plan does not govern keep running, as in REST), otherwise counted.
+/// `None` neither counts nor refuses.
+fn charge_quota(
+    entitlements: &crate::entitlement::EntitlementsHandle,
+    module: &str,
+    budget: Option<crate::tenancy::SignedInTenant>,
+) -> Result<(), Error> {
     if entitlements.is_enforced()
         && !entitlements.catalog().is_always_enabled(module)
         && let Some(wait) = budget.and_then(|budget| entitlements.request_quota_wait(budget))
@@ -692,9 +725,7 @@ pub(crate) async fn call_tool(
     if let Some(budget) = budget {
         entitlements.count_request(budget);
     }
-    // Span của tool mang khách (bước 39 B7); tên tool là tập cố định do code khai.
-    let span = tracing::info_span!("mcp_tool", tool = tool.name(), tenant_id = %tenant.id());
-    tracing::Instrument::instrument(tool.call(tenant, principal, arguments), span).await
+    Ok(())
 }
 
 /// The checks a call must pass before anything runs — and before the user is asked for missing input: the

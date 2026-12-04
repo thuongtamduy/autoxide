@@ -314,13 +314,10 @@ impl KernelModule {
             ));
         }
         if let Some(registry) = &self.registry {
-            jobs.push(crate::job::JobRegistration::new(
-                crate::tenancy::dormant_seeds::SEED_DORMANT,
-                crate::tenancy::dormant_seeds::runner(
-                    registry.clone(),
-                    self.seeds.clone(),
-                    self.request_timeout,
-                ),
+            jobs.extend(crate::tenancy::dormant_seeds::registrations(
+                registry,
+                &self.seeds,
+                &crate::job::JobQueue::new(crate::builtin::NAME),
             ));
         }
         if let Some(domains) = &self.domains {

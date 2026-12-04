@@ -1106,8 +1106,6 @@
     column module character varying(64) NOT NULL
     column tenant_id uuid NOT NULL
     column marked_at timestamp with time zone NOT NULL
-    column claimed_by uuid NULL
-    column claimed_until timestamp with time zone NULL
     UNIQUE index (auto) (module, tenant_id)
 
 ## k0009_tenant_export_unfinished
