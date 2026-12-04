@@ -311,7 +311,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
-- [x] (04/12, đo trên f63678f7: endpoint 1367/1367, tool MCP 318/318; job CI `gate / api coverage` bật bằng `API_COVERAGE_GATE`) `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
+- [ ] (04/12: cục bộ 1367/1367 endpoint, 318/318 tool trên f63678f7; CI trên main 8e738266 đỏ 1354/1367 vì tên file ghi độ phủ trùng pid giữa shard — sửa ở 2d7749c8, chờ CI main xanh mới đánh dấu; job `gate / api coverage` bật bằng `API_COVERAGE_GATE`) `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
       đạt thì gate chặn endpoint / tool mới không có test
   - [x] `coverage-api --check` + job `api coverage` (bật bằng biến repo `API_COVERAGE_GATE`); test cho 14 mục thiếu
         (b08b00ce, 3796e30b)

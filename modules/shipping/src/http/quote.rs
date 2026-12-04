@@ -23,17 +23,23 @@ use crate::service::ShippingService;
 #[schema(as = ShippingQuoteItem)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ItemBody {
+    /// Id of the product variant.
     pub(crate) variant_id: Uuid,
+    /// SKU of the variant; optional.
     #[serde(default)]
     pub(crate) sku: String,
+    /// Units of this item in the cart.
     pub(crate) quantity: i64,
     /// `false` for digital goods and services: not weighed, not shipped.
     #[serde(default = "yes")]
     pub(crate) requires_shipping: bool,
     /// Weight of one item, grams.
     pub(crate) weight_grams: Option<i64>,
+    /// Length of one item in millimetres.
     pub(crate) length_mm: Option<i64>,
+    /// Width of one item in millimetres.
     pub(crate) width_mm: Option<i64>,
+    /// Height of one item in millimetres.
     pub(crate) height_mm: Option<i64>,
 }
 

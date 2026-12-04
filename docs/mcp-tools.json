@@ -9157,6 +9157,7 @@
                   ]
                 },
                 "variant_id": {
+                  "description": "Id of the product variant.",
                   "format": "uuid",
                   "type": "string"
                 }
@@ -9400,12 +9401,14 @@
                 "type": "string"
               },
               "meta_description": {
+                "description": "Page description for search engines (SEO). Optional.",
                 "type": [
                   "string",
                   "null"
                 ]
               },
               "meta_title": {
+                "description": "Page title for search engines (SEO). Optional.",
                 "type": [
                   "string",
                   "null"
@@ -9452,6 +9455,7 @@
                 ]
               },
               "height_mm": {
+                "description": "Package height in millimetres (used to quote shipping).",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -9467,6 +9471,7 @@
                 ]
               },
               "length_mm": {
+                "description": "Package length in millimetres (used to quote shipping).",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -9482,6 +9487,7 @@
                 ]
               },
               "net_unit": {
+                "description": "Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither.",
                 "oneOf": [
                   {
                     "description": "Unit of a variant's net content.",
@@ -9573,6 +9579,7 @@
                 ]
               },
               "width_mm": {
+                "description": "Package width in millimetres (used to quote shipping).",
                 "format": "int64",
                 "type": [
                   "integer",
@@ -13622,6 +13629,7 @@
                     ]
                   },
                   "height_mm": {
+                    "description": "Package height in millimetres (used to quote shipping).",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -13637,6 +13645,7 @@
                     ]
                   },
                   "length_mm": {
+                    "description": "Package length in millimetres (used to quote shipping).",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -13652,6 +13661,7 @@
                     ]
                   },
                   "net_unit": {
+                    "description": "Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither.",
                     "oneOf": [
                       {
                         "description": "Unit of a variant's net content.",
@@ -13743,6 +13753,7 @@
                     ]
                   },
                   "width_mm": {
+                    "description": "Package width in millimetres (used to quote shipping).",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -13784,18 +13795,21 @@
                 "description": "Changes to a variant. Omitted fields stay as they are; `null` clears an optional value.",
                 "properties": {
                   "active": {
+                    "description": "Whether the variant can be sold.",
                     "type": [
                       "boolean",
                       "null"
                     ]
                   },
                   "barcode": {
+                    "description": "New barcode; `null` removes it.",
                     "type": [
                       "string",
                       "null"
                     ]
                   },
                   "height_mm": {
+                    "description": "Package height in millimetres; `null` removes it.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -13803,6 +13817,7 @@
                     ]
                   },
                   "image_media_id": {
+                    "description": "Main image of the variant (public media); `null` removes it.",
                     "format": "uuid",
                     "type": [
                       "string",
@@ -13810,6 +13825,7 @@
                     ]
                   },
                   "length_mm": {
+                    "description": "Package length in millimetres; `null` removes it.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -13825,6 +13841,7 @@
                     ]
                   },
                   "net_unit": {
+                    "description": "Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`; `null` on both removes it.",
                     "oneOf": [
                       {
                         "description": "Unit of a variant's net content.",
@@ -13844,6 +13861,7 @@
                     ]
                   },
                   "option_value_ids": {
+                    "description": "Option values that define the variant (replaces the current ones).",
                     "items": {
                       "format": "uuid",
                       "type": "string"
@@ -13862,6 +13880,7 @@
                     ]
                   },
                   "preorder_available_on": {
+                    "description": "Expected availability date of a pre-order, after today; `null` removes it.",
                     "format": "date",
                     "type": [
                       "string",
@@ -13869,6 +13888,7 @@
                     ]
                   },
                   "preorder_ends_at": {
+                    "description": "Pre-orders stop being taken at this time; `null` removes it.",
                     "format": "date-time",
                     "type": [
                       "string",
@@ -13876,6 +13896,7 @@
                     ]
                   },
                   "preorder_limit": {
+                    "description": "Total pre-order units, above 0; `null` removes the limit.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -13886,6 +13907,7 @@
                     "additionalProperties": {
                       "type": "string"
                     },
+                    "description": "Public pre-order note per language, e.g. `{\"en\": \"Ships from 15 December\"}`; replaces the current notes.",
                     "propertyNames": {
                       "type": "string"
                     },
@@ -13895,6 +13917,7 @@
                     ]
                   },
                   "sale_mode": {
+                    "description": "`in_stock` or `preorder`; digital products and services are always `in_stock`.",
                     "oneOf": [
                       {
                         "description": "How a variant sells: `in_stock` (only while in stock), `backorder` (also when out of stock),\n`preorder` (before it arrives, see `preorder_available_on`).",
@@ -13911,12 +13934,14 @@
                     ]
                   },
                   "sku": {
+                    "description": "New SKU, unique in the shop.",
                     "type": [
                       "string",
                       "null"
                     ]
                   },
                   "weight_grams": {
+                    "description": "Shipping weight in grams; `null` removes it.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -13924,6 +13949,7 @@
                     ]
                   },
                   "width_mm": {
+                    "description": "Package width in millimetres; `null` removes it.",
                     "format": "int64",
                     "type": [
                       "integer",
@@ -34403,6 +34429,7 @@
                   ]
                 },
                 "note": {
+                  "description": "Free-text note, up to 500 characters.",
                   "type": [
                     "string",
                     "null"
@@ -34439,6 +34466,7 @@
                   ]
                 },
                 "variant_id": {
+                  "description": "Id of the product variant.",
                   "format": "uuid",
                   "type": "string"
                 }
@@ -34674,16 +34702,19 @@
                   ]
                 },
                 "lot_code": {
+                  "description": "Required when the variant tracks lots.",
                   "type": [
                     "string",
                     "null"
                   ]
                 },
                 "quantity": {
+                  "description": "1 to 1 000 000.",
                   "format": "int64",
                   "type": "integer"
                 },
                 "serials": {
+                  "description": "Exactly `quantity` serial numbers when the variant tracks serials.",
                   "items": {
                     "type": "string"
                   },
@@ -34698,6 +34729,7 @@
                   "type": "string"
                 },
                 "variant_id": {
+                  "description": "Id of the product variant.",
                   "format": "uuid",
                   "type": "string"
                 }
@@ -34953,6 +34985,7 @@
                   "type": "array"
                 },
                 "variant_id": {
+                  "description": "Id of the product variant.",
                   "format": "uuid",
                   "type": "string"
                 }
@@ -35883,6 +35916,7 @@
                   "type": "integer"
                 },
                 "variant_id": {
+                  "description": "Id of the product variant.",
                   "format": "uuid",
                   "type": "string"
                 }
@@ -36256,6 +36290,7 @@
               "description": "One line of a draft.",
               "properties": {
                 "description": {
+                  "description": "What is sold or bought, as printed on the line.",
                   "type": "string"
                 },
                 "quantity": {
@@ -36273,6 +36308,7 @@
                   ]
                 },
                 "unit": {
+                  "description": "Unit of measure printed on the line, e.g. `piece`.",
                   "type": [
                     "string",
                     "null"
@@ -46610,6 +46646,7 @@
               "description": "One line of an entry.",
               "properties": {
                 "account_id": {
+                  "description": "Id of the ledger account the line posts to.",
                   "format": "uuid",
                   "type": "string"
                 },
@@ -54705,6 +54742,7 @@
                   "type": "string"
                 },
                 "line_id": {
+                  "description": "Id of the order line.",
                   "format": "uuid",
                   "type": "string"
                 },
@@ -70398,6 +70436,7 @@
               "description": "One line of the cart, with the figures of the variant (from the catalog).",
               "properties": {
                 "height_mm": {
+                  "description": "Height of one item in millimetres.",
                   "format": "int64",
                   "type": [
                     "integer",
@@ -70405,6 +70444,7 @@
                   ]
                 },
                 "length_mm": {
+                  "description": "Length of one item in millimetres.",
                   "format": "int64",
                   "type": [
                     "integer",
@@ -70412,6 +70452,7 @@
                   ]
                 },
                 "quantity": {
+                  "description": "Units of this item in the cart.",
                   "format": "int64",
                   "type": "integer"
                 },
@@ -70420,9 +70461,11 @@
                   "type": "boolean"
                 },
                 "sku": {
+                  "description": "SKU of the variant; optional.",
                   "type": "string"
                 },
                 "variant_id": {
+                  "description": "Id of the product variant.",
                   "format": "uuid",
                   "type": "string"
                 },
@@ -70435,6 +70478,7 @@
                   ]
                 },
                 "width_mm": {
+                  "description": "Width of one item in millimetres.",
                   "format": "int64",
                   "type": [
                     "integer",

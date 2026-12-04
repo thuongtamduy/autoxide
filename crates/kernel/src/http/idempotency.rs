@@ -155,9 +155,9 @@ async fn run(
     let content_type =
         parts.headers.get(header::CONTENT_TYPE).map(HeaderValue::as_bytes).unwrap_or_default();
     let target = parts.uri.path_and_query().map(|target| target.as_str()).unwrap_or_default();
-    let (body, content) = if streamed {
+    let (body, content, raw) = if streamed {
         let length = declared.map(|length| length.to_string()).unwrap_or_default();
-        (body, format!("streamed:{length}").into_bytes())
+        (body, format!("streamed:{length}").into_bytes(), None)
     } else {
         // Đọc thân trong giới hạn thời gian của request: client gửi nhỏ giọt không giữ được
         // kết nối và bộ nhớ mãi.
@@ -172,8 +172,12 @@ async fn run(
             Err(_) => return Err(super::timed_out(settings.request_timeout)),
         };
         let mut content = b"buffered:".to_vec();
-        content.extend_from_slice(&bytes);
-        (Body::from(bytes), content)
+        // `/mcp`: `id` của JSON-RPC không thuộc dấu của lệnh (client đánh id mới mỗi lần thử).
+        match super::mcp::fingerprint_body(parts.uri.path(), &bytes) {
+            Some(normalized) => content.extend_from_slice(&normalized),
+            None => content.extend_from_slice(&bytes),
+        }
+        (Body::from(bytes.clone()), content, Some(bytes))
     };
     // Cùng key mà khác đường dẫn, query, loại nội dung, `If-Match` hay thân: là request khác
     // (client đọc lại rồi gửi `If-Match` mới thì không nhận lại lỗi 412 cũ).
@@ -203,7 +207,13 @@ async fn run(
         settings.store.begin(&tenant, &scope, &key, &fingerprint, Timestamp::now() + lock).await?;
     let id = match begin {
         Begin::Started { id } => id,
-        Begin::Replay(stored) => return Ok(replay(stored)),
+        Begin::Replay(mut stored) => {
+            // `/mcp`: câu trả lời mang `id` của request gửi lần này, không phải của lần đầu.
+            if let Some(raw) = &raw {
+                stored.body = super::mcp::stored_for_request(parts.uri.path(), raw, stored.body);
+            }
+            return Ok(replay(stored));
+        }
         Begin::InProgress => {
             return Err(Error::conflict(
                 "idempotency_key_in_progress",
@@ -219,12 +229,15 @@ async fn run(
                 "This `Idempotency-Key` was already used for a different request. Use a new \
                  key for each distinct request.",
             );
-            // Lời gọi tool MCP nhận lỗi tool (`isError`) như mọi lỗi khác của tool, không phải HTTP 422 trần.
-            let body = content.strip_prefix(b"buffered:").unwrap_or_default();
-            return match super::mcp::reused_key_result(parts.uri.path(), body, &error) {
-                Some(response) => Ok(response),
-                None => Err(error),
-            };
+            // Lời gọi tool MCP nhận lỗi tool (`isError`) như mọi lỗi khác của tool, không phải HTTP 422 trần:
+            // gắn dấu rồi để máy chủ MCP trả lời (nó có bản dịch, theo ngôn ngữ của client).
+            let raw = raw.as_deref().unwrap_or_default();
+            if !super::mcp::is_tool_call(parts.uri.path(), raw) {
+                return Err(error);
+            }
+            let mut parts = parts;
+            parts.extensions.insert(super::mcp::ReusedKey(Arc::new(error)));
+            return Ok(next.run(Request::from_parts(parts, body)).await);
         }
     };
 

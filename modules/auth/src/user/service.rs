@@ -20,6 +20,8 @@ use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
 
 mod credentials;
+mod lock_out;
+pub(crate) use lock_out::lock_row_in;
 
 /// Độ dài tối đa của tên hiển thị, theo ký tự.
 const NAME_MAX_LENGTH: usize = 200;
@@ -633,47 +635,6 @@ impl UserService {
                 (id, facts)
             })
             .collect())
-    }
-}
-
-impl UserService {
-    /// Khoá tài khoản `id` trong `transaction` khi chủ của nó báo "không phải tôi" sau một lần
-    /// đổi email (`email_report.rs`): kẻ chiếm đã biết mật khẩu (đổi email cần nó) và có thể đã
-    /// gắn MFA hay passkey của nó. Bỏ mật khẩu (không đăng nhập bằng mật khẩu được nữa; chủ
-    /// tài khoản đặt lại qua mail), thu hồi mọi phiên, refresh token, API key, passkey, mọi
-    /// token xác minh email / đặt lại mật khẩu / link đăng nhập / xác nhận lại, liên kết nhà
-    /// cung cấp ngoài, và tắt TOTP kèm recovery code.
-    pub(crate) async fn lock_out_in(
-        &self,
-        tenant: &TenantContext,
-        transaction: &TenantTx,
-        actor: Actor,
-        id: Uuid,
-    ) -> Result<(), Error> {
-        transaction
-            .update::<UserRow>()
-            .set(UserRow::PASSWORD_HASH, None)
-            .set(UserRow::UPDATED_AT, now())
-            .filter(UserRow::ID.eq(id))
-            .exec()
-            .await?;
-        SessionService::revoke_user(transaction, id).await?;
-        SessionService::drop_mfa_challenges(transaction, id).await?;
-        crate::passkey::drop_ceremonies_in(transaction, id).await?;
-        crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, id, false).await?;
-        crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, id).await?;
-        crate::mfa::remove_in(transaction, tenant, &self.outbox, actor, id, false).await?;
-        let subject = id.to_string();
-        // Link đăng nhập và token xác nhận lại đang chờ cũng là cửa vào của kẻ chiếm (link gửi tới
-        // email của nó trước khi bị khoá); liên kết nhà cung cấp ngoài nó đã gắn cũng vậy — gỡ như
-        // đặt lại mật khẩu kiểu `Recovery` (rà soát bảo mật 2026-11).
-        for purpose in ["email_verification", "password_reset", "login_link", "reauth"] {
-            OneTimeTokens::new("auth").revoke(transaction, tenant, purpose, &subject).await?;
-        }
-        self.forget_identities(transaction, tenant, actor, id).await?;
-        revoke_durable_grants_in(transaction, tenant, &self.outbox, actor, id, "locked_out")
-            .await?;
-        Ok(())
     }
 }
 

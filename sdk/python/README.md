@@ -8,7 +8,14 @@ Vietnamese: [`README.vi.md`](README.vi.md).
 
 ## Getting it
 
-Python 3.11 or newer. The SDK is not on PyPI yet. Either:
+Python 3.11 or newer. From version 1.0 the SDK is on PyPI as `autoxide-sdk`:
+
+```sh
+pip install autoxide-sdk        # or: uv add autoxide-sdk
+```
+
+Pin the version of your server (`pip install "autoxide-sdk==1.0.0"` for a 1.0.0 server). Before 1.0 there is no
+package on PyPI. Either:
 
 - copy the `sdk/python/src/autoxide_sdk` folder into your project, or
 - install from the repository at the tag of your server's version:
@@ -112,4 +119,4 @@ PYTHONPATH=src python3 -m unittest discover -s tests   # the client's behaviour,
 ```
 
 Packaging: `pyproject.toml` (build backend `uv_build`, no runtime dependency). CI builds the wheel and the
-source archive with `uv build` to check they still build; publishing to PyPI is not set up yet.
+source archive with `uv build` to check they still build; the release workflow publishes both to PyPI from version 1.0.

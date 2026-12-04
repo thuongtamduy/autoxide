@@ -94,6 +94,10 @@ impl State {
                         granted_at: None,
                         withdrawn_at: None,
                         subject_value: subject_value(subject),
+                        user_id: match subject {
+                            ConsentSubject::User(id) => Some(*id),
+                            _ => None,
+                        },
                     },
                 });
                 let last = self.records.len() - 1;

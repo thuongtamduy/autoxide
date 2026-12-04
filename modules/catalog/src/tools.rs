@@ -136,6 +136,7 @@ pub(crate) struct AddPricesInput {
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogPriceItemInput)]
 pub(crate) struct PriceItemInput {
+    /// Id of the product variant.
     pub variant_id: Uuid,
     /// Integer amount in minor units of the list's currency, e.g. `"150000"` for 150,000 VND.
     pub amount: String,

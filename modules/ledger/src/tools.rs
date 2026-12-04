@@ -80,6 +80,7 @@ pub(crate) struct TrialInput {
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct LineInput {
+    /// Id of the ledger account the line posts to.
     account_id: Uuid,
     /// `debit` or `credit`.
     side: String,

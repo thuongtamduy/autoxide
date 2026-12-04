@@ -418,6 +418,7 @@ pub(crate) async fn get_return(
 #[schema(as = OrdersReceivedLineRequest)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ReceivedLineRequest {
+    /// Id of the order line.
     pub(crate) line_id: Uuid,
     /// Units received (0 when missing).
     pub(crate) quantity: i64,

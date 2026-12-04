@@ -203,8 +203,15 @@ impl UserService {
             OneTimeTokens::new("auth").revoke(&transaction, tenant, purpose, &subject).await?;
         }
         if matches!(mode, PasswordWrite::Recovery | PasswordWrite::ChangeRevokingAll) {
-            crate::passkey::remove_all_in(&transaction, tenant, &self.outbox, actor, id, false)
-                .await?;
+            // Đặt lại qua mail mà passkey là yếu tố thứ hai duy nhất của role đòi MFA: giữ passkey. Gỡ thì người
+            // giữ hộp thư đăng nhập bằng mật khẩu vừa đặt (hết `auth.passkey_required`), tự bật TOTP rồi có lại
+            // role đó — đặt lại mật khẩu thành đường vượt MFA (TOTP cũng được giữ vì cùng lý do).
+            let keep = mode == PasswordWrite::Recovery
+                && crate::role::passkey_required_on(&transaction, id).await?;
+            if !keep {
+                crate::passkey::remove_all_in(&transaction, tenant, &self.outbox, actor, id, false)
+                    .await?;
+            }
             crate::api_key::revoke_all_in(&transaction, tenant, &self.outbox, actor, id).await?;
             OneTimeTokens::new("auth")
                 .revoke(&transaction, tenant, "password_reset", &subject)

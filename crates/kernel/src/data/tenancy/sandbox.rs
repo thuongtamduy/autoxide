@@ -30,11 +30,11 @@ use crate::entitlement::Limit;
 use crate::error::{Error, ErrorKind};
 use crate::event::EventInfo;
 
-pub(crate) use copy::SandboxCatalog;
 pub use copy::{
     CopyContext, Promotable, PromoteApply, PromoteRequest, Promoted, SandboxCopy, SandboxOptions,
     copied, link_copy, promoted_target,
 };
+pub(crate) use copy::{LinkRow, SandboxCatalog};
 pub(crate) use mailbox::CreateSandboxMessages;
 pub use mailbox::{HeldChannel, HeldMessage, HeldReason, SandboxMessage, hold_back, sandbox_only};
 pub(crate) use migration::AddSandbox;
