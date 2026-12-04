@@ -98,3 +98,34 @@ async fn gioi_han_giu_ca_pham_vi() {
     .await
     .unwrap();
 }
+
+// Không có catalog (`Extras::permissions` chưa đặt, `within_requested` dựng catalog rỗng): mọi permission đều
+// tính là theo phạm vi, đúng như doc — grant vẫn bị cắt theo nút của bản chụp, không được giữ nguyên toàn khách.
+#[tokio::test]
+async fn catalog_rong_coi_moi_permission_la_theo_pham_vi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).build().await.unwrap();
+        let tenant = app.default_tenant();
+        let empty = PermissionCatalog::new(Vec::new()).unwrap();
+        let root = root_of(DEFAULT_TENANT);
+        let a = org();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let user = Uuid::now_v7();
+        let limit = Principal::with_grants(
+            user,
+            [(EXPORT.name().to_owned(), Grant::new(a, Scope::Unit))],
+        );
+        let now = Principal::with_grants(
+            user,
+            [(EXPORT.name().to_owned(), Grant::new(root, Scope::Tenant))],
+        );
+        let bounded = now.bounded_by(&tenant, &limit, &empty).await.unwrap();
+        // `EXPORT` không `.scoped()`, nhưng catalog không biết tên đó → coi là theo phạm vi → cắt về nút `a`.
+        assert_eq!(grants(&bounded, &EXPORT), vec![Grant::new(a, Scope::Unit)]);
+    })
+    .await
+    .unwrap();
+}
