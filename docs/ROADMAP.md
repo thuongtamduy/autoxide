@@ -382,11 +382,37 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] Rà pháp lý (phiên đóng vai luật sư công nghệ và chuyên gia thuế, hoá đơn): dữ liệu cá nhân (Luật 91/2025/QH15,
       Nghị định 356/2025/NĐ-CP), thương mại điện tử, hoá đơn điện tử, thuế, thanh toán, an ninh mạng; mỗi điểm nêu căn cứ
       (văn bản, điều, ngày hiệu lực) hay ghi "cần đối chiếu văn bản gốc / người có chuyên môn pháp lý"; vòng 1 trên `main`
-      hiện tại, vòng cuối trên bản RC
+      hiện tại, vòng cuối trên bản RC — vòng 1 xong (11/2026), vòng 2 xong (04/12, `docs/legal/review-2026-12-r2/`);
+      còn vòng cuối trên RC
 - [ ] Kiểm thử bảo mật kiểu bên ngoài (phiên đóng vai đội pentest độc lập, chỉ biết tài liệu công khai, chỉ tấn công máy
       chủ chạy trong chính phiên đó): vòng 1 sau khi phần code lớn của G1–G4 đã merge (lớp kernel mới, OAuth, nâng cấp),
       vòng cuối trên bản RC; lỗi cao trở lên báo kín, công bố sau khi
       sửa; sau 1.0 cân nhắc chương trình thưởng báo lỗi bảo mật
+
+Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r2/`, do AI rà 04/12, không phải ý kiến pháp lý;
+đã sửa: nhãn SMS `[QC]`, tối đa 3 SMS / 3 email mỗi 24 giờ, thứ tự chân thư newsletter, tài liệu EN+VI):
+
+- [ ] **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
+      nhận (không quảng cáo, nêu lúc nhận yêu cầu và lúc ngừng gửi) — NĐ 91/2020 Đ16, Đ20; `notifications` +
+      `newsletter` nghe `compliance.consent_withdrawn`, test cả hai database
+- Nên sửa (trước 1.0 nếu kịp, còn lại sau 1.0):
+  - [ ] R2-3: `notifications` đọc và chặn `max_marketing_per_day` (24 giờ trượt, cộng chung với newsletter)
+  - [ ] R2-4: luồng thông báo – phản đối quyền tác giả NĐ 17/2023 Đ114 trong `compliance` cases (kiểm độc lập)
+  - [ ] R2-5: `doctor` cảnh báo khách vùng `vn` chưa đặt `data_residency=VN`; quyết thời hạn giữ log IP (NĐ 333 Đ20,
+        Đ22 — đọc bản gốc)
+  - [ ] R2-7: gói khuyến mại theo NĐ 239/2026 (đọc bản Công báo, nhập bản 3)
+  - [ ] R2-8: `moderation.hide_reasons` bỏ hay hẹp `unrelated` (Luật 19/2023 Đ10.3.c)
+  - [ ] R2-9: NQ 43/2026/QH16 giảm 30% TNCN 2026–2027 — xem có áp vào khấu trừ sàn (kiểm độc lập)
+  - [ ] R2-10: dữ liệu nhạy cảm NĐ 356 Đ4 (lịch sử trực tuyến, vị trí, ngân hàng) — phân loại lại, đồng ý riêng
+        analytics gắn tài khoản (kiểm độc lập)
+  - [ ] R2-11: TTĐB nước giải khát có đường 8% từ 01/01/2027, 10% từ 2028 (Luật 66/2025) vào gói thuế (kiểm độc lập)
+  - [ ] R2-12: NĐ 37/2026 thay NĐ 43/2017 (nhãn hàng hoá) — gói restrictions bản mới
+  - [ ] R2-13: hướng dẫn phân loại rủi ro AI (Luật 134/2025 Đ9–10), hạn 01/3/2027
+  - [ ] R2-14: NĐ 320/2026 sửa NĐ 69/2024 — xác thực điện tử người bán từ 01/01/2027 (đọc văn bản)
+  - (R2-6 trùng LG-6 sau 1.0)
+- Mốc theo dõi: NĐ thay NĐ 91/2020 (dự kiến 01/01/2027); NQ 66.18 kéo dài trước 01/3/2027; Luật sửa PCTH thuốc lá
+  (01/7/2027); Luật sửa 4 luật gồm BVQLNTD (01/7/2027); Luật An ninh dữ liệu (01/7/2027); NĐ xử phạt TMĐT mới; sửa NĐ
+  147/2024 (dưới 16 tuổi)
 
 Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r1/`, không phải ý kiến pháp lý):
 
