@@ -13,10 +13,10 @@ use std::collections::BTreeSet;
 use autoxide_kernel::access::{Decision, Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey, register_tenant_tables_for_tests};
+use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantStatus};
 use autoxide_testkit::{TestApp, TestDatabase};
-use sea_orm::ActiveValue::Set;
-use sea_orm::entity::prelude::*;
-use sea_orm::sea_query::{ColumnDef, Table};
+use uuid::Uuid;
 
 const MAX_DEPTH: u8 = 8;
 const READ: Permission = Permission::new("demo.read", "Read records.").scoped();
@@ -27,21 +27,26 @@ const USERS: usize = 3;
 const RECORDS: usize = 24;
 const ROUNDS: usize = 30;
 
-mod record {
-    use sea_orm::entity::prelude::*;
+// Bảng tên `kernel_…` vì crate đang biên dịch là `autoxide-kernel` (derive kiểm tiền tố).
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_demo_record", scope = tenant)]
+struct Demo {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    org_id: Uuid,
+    owner_id: Uuid,
+}
 
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "demo_record")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub org_id: Uuid,
-        pub owner_id: Uuid,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
+fn default_tenant(database: &Database) -> TenantContext {
+    TenantContext::new(
+        DEFAULT_TENANT,
+        "default".to_owned(),
+        "Default".to_owned(),
+        TenantStatus::Active,
+        MAIN_PLACEMENT,
+        database.clone(),
+    )
 }
 
 /// SplitMix64: đủ đều cho test, không cần thêm thư viện.
@@ -90,15 +95,16 @@ async fn build(database: &Database, rng: &mut Rng) -> World {
     }
     transaction.commit().await.unwrap();
 
-    let backend = database.write().get_database_backend();
-    let table = Table::create()
-        .table("demo_record")
-        .col(ColumnDef::new("id").uuid().not_null().primary_key())
-        .col(ColumnDef::new("tenant_id").uuid().not_null())
-        .col(ColumnDef::new("org_id").uuid().not_null())
-        .col(ColumnDef::new("owner_id").uuid().not_null())
-        .to_owned();
-    database.write().execute_raw(backend.build(&table)).await.unwrap();
+    register_tenant_tables_for_tests(&["kernel_t_demo_record"]);
+    let all = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
+    all.sql(
+        "CREATE TABLE kernel_t_demo_record (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, \
+         org_id uuid NOT NULL, owner_id uuid NOT NULL)",
+    )
+    .execute()
+    .await
+    .unwrap();
+    all.commit().await.unwrap();
     let users: Vec<Uuid> = (0..USERS).map(|_| Uuid::now_v7()).collect();
     let mut records = Vec::with_capacity(RECORDS);
     let mut outside = BTreeSet::new();
@@ -109,15 +115,15 @@ async fn build(database: &Database, rng: &mut Rng) -> World {
         if !orgs.contains(&org) {
             outside.insert(id);
         }
-        record::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(DEFAULT_TENANT.as_uuid()),
-            org_id: Set(org.as_uuid()),
-            owner_id: Set(owner),
-        }
-        .insert(database.write())
-        .await
-        .unwrap();
+        let row = Demo {
+            id,
+            tenant_id: TenantKey::new(DEFAULT_TENANT),
+            org_id: org.as_uuid(),
+            owner_id: owner,
+        };
+        let write = default_tenant(database).db().begin_write().await.unwrap();
+        write.insert(row).exec().await.unwrap();
+        write.commit().await.unwrap();
         records.push((id, org, owner));
     }
     World { orgs, users, records, outside }
@@ -155,18 +161,20 @@ async fn listed(
     principal: &Principal,
     with_owner: bool,
 ) -> Option<BTreeSet<Uuid>> {
-    let owner = with_owner.then_some(record::Column::OwnerId);
-    let condition = match principal.scope_condition(&READ, record::Column::OrgId, owner) {
+    let owner = with_owner.then_some(Demo::OWNER_ID);
+    let condition = match principal.scope(&READ, Demo::ORG_ID, owner) {
         Ok(condition) => condition,
         Err(error) => {
             assert_eq!(error.code(), "permission_denied");
             return None;
         }
     };
-    let rows = record::Entity::find()
-        .filter(record::Column::TenantId.eq(DEFAULT_TENANT.as_uuid()))
+    let rows = default_tenant(database)
+        .db()
+        .read()
+        .find::<Demo>()
         .filter(condition)
-        .all(database.read())
+        .all()
         .await
         .unwrap();
     Some(rows.into_iter().map(|row| row.id).collect())
@@ -237,9 +245,9 @@ async fn loc_danh_sach_khop_kiem_tung_ban_ghi() {
             // Test chỉ có giá trị khi phần lớn vòng thật sự lọc (không phải tất cả / không gì).
             assert!(seen_partial >= ROUNDS / 2, "hạt {seed}: chỉ {seen_partial} vòng lọc một phần");
             // Hạt sau dựng bảng mẫu lại từ đầu (cây cũ ở lại, không ảnh hưởng: nút mới khác ID).
-            let backend = database.write().get_database_backend();
-            let drop = Table::drop().table("demo_record").to_owned();
-            database.write().execute_raw(backend.build(&drop)).await.unwrap();
+            let all = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            all.sql("DROP TABLE kernel_t_demo_record").execute().await.unwrap();
+            all.commit().await.unwrap();
         }
     })
     .await

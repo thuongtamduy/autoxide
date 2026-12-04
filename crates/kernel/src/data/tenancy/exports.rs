@@ -292,7 +292,14 @@ impl TenantExports {
             if let Some(busy) = self.unfinished(tenant).await? {
                 return Ok(busy.into());
             }
-            let transaction = self.plane().tenant(tenant).begin_write().await?;
+            // Lượt xuất và job của nó phải commit cùng nhau; bảng job của kernel có `tenant_id` nhưng ở đây là job của
+            // database điều khiển, không của khách — handle một khách sẽ từ chối câu chèn job. Dòng của lượt vẫn mang
+            // `tenant_id` của khách (cột khai trong `new_row`).
+            let plane = self.plane();
+            let transaction = plane
+                .all_tenants("export request: the row and its control-database job commit together")
+                .begin_write()
+                .await?;
             let row = new_row(actor, tenant, reason);
             match transaction.insert(row.clone()).exec().await {
                 Ok(_) => break (transaction, row),
