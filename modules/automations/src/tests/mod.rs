@@ -457,6 +457,15 @@ let tag = |tag: &str| {
                     )
                     .requires(SHOP_REFUND)
                     .destructive(),
+                    // Tool đòi permission `money` mà module không gắn cờ duyệt.
+                    Tool::new(
+                        "charge",
+                        "Charge a stored card.",
+                        move |_: TenantContext, _: Principal, _: Nothing| async move {
+                            Ok::<_, Error>(json!({"charged": true}))
+                        },
+                    )
+                    .requires(SHOP_REFUND),
                 ]
             })?;
             Ok(())

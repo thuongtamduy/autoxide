@@ -107,7 +107,7 @@ async fn tree_setup(test: &TestDatabase) -> (Setup, Tree, Arc<Directory>) {
     setup.fanout = Fanout {
         jobs: JobQueue::new("webhooks"),
         owners: Owners::new(Some(authenticator), permissions, &catalog),
-        outbox: Outbox::standalone("webhooks"),
+        outbox: Outbox::standalone("webhooks", crate::events::all()),
     };
     (setup, tree, directory)
 }

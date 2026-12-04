@@ -182,7 +182,10 @@ impl Authenticator for RequestAuthenticator {
                 .then_some(principal)
         });
         match principal {
-            Some(principal) => Ok(Some(self.guardrails.apply(principal).await?)),
+            Some(principal) => {
+                let principal = self.guardrails.apply(principal).await?;
+                Ok(Some(self.step_up.marked_only(tenant, principal).await?))
+            }
             None => Ok(None),
         }
     }

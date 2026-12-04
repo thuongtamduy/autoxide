@@ -142,6 +142,8 @@ pub async fn withdraw<E: crate::db::Executor + ?Sized>(
     let update = SqlQuery::update()
         .table(Alias::new(TABLE))
         .value(Alias::new("expires_at"), now())
+        // Lưu `expired` (không chỉ dựa vào hạn): máy chủ có đồng hồ chậm vài giây cũng không duyệt được nữa.
+        .value(Alias::new("status"), "expired")
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .and_where(Expr::col(Alias::new("status")).eq("pending"))

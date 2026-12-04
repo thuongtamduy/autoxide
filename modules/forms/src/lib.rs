@@ -324,7 +324,7 @@ pub(crate) mod testing {
             Translations::new(vec![("forms", vec![("vi", include_str!("../locales/vi.json"))])])
                 .unwrap();
         let parts = Parts {
-            outbox: Outbox::standalone("forms"),
+            outbox: Outbox::standalone("forms", crate::events::all()),
             guard,
             secret,
             mailer: mailer.clone(),

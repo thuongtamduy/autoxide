@@ -127056,7 +127056,7 @@
     },
     "/api/v1/auth/roles/{id}/activation": {
       "delete": {
-        "description": "Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;\nactivations already in effect last until they expire. Emits `auth.role_activation_rule_set`.",
+        "description": "Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;\nactivations waiting for approval or in effect end now (`auth.role_activation_ended`). Emits\n`auth.role_activation_rule_set`.",
         "operationId": "auth_remove_role_activation_rule",
         "parameters": [
           {
@@ -132891,7 +132891,7 @@
     },
     "/api/v1/auth/users/{id}/mfa": {
       "delete": {
-        "description": "Requires `auth.users.manage`. The user signs in with the password alone and can\nset up a new device. Check who is asking before using this.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.users.manage` and a recent sign-in (step-up). The user signs in with the password alone and can\nset up a new device. Check who is asking before using this.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_reset_user_mfa",
         "parameters": [
           {
@@ -132952,7 +132952,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -133387,7 +133387,7 @@
     },
     "/api/v1/auth/users/{id}/password": {
       "put": {
-        "description": "Requires `auth.users.manage`. Only for an account that has no password yet: an\nadministrator cannot replace someone else's password. Its owner changes it with\n`POST /api/v1/auth/me/password` or resets it by email.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
+        "description": "Requires `auth.users.manage` and a recent sign-in (step-up). Only for an account that has no password yet: an\nadministrator cannot replace someone else's password. Its owner changes it with\n`POST /api/v1/auth/me/password` or resets it by email.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).",
         "operationId": "auth_set_user_password",
         "parameters": [
           {
@@ -133458,7 +133458,7 @@
                 }
               }
             },
-            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -210121,7 +210121,7 @@
     },
     "/api/v1/kernel/approvals/{id}/approve": {
       "post": {
-        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked; a command\nwhose permission is `destructive`, `money` or marked by the tenant also needs a recent sign-in (step-up).\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
+        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked, signed in\nrecently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
         "operationId": "kernel_approve_request",
         "parameters": [
           {
@@ -210179,7 +210179,7 @@
                 }
               }
             },
-            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the command is high-risk and the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
+            "description": "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -212830,7 +212830,7 @@
     },
     "/api/v1/kernel/events/stream": {
       "get": {
-        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the customer and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
+        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the customer and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Every\n`AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and\npermissions again: when your token was revoked or your account locked, or you may receive none\nof the named events any more, it closes the stream (reconnecting then answers 401 or 403);\nwhen your permissions narrowed, it stops sending what you may no longer see. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
         "operationId": "kernel_stream_events",
         "parameters": [
           {
@@ -218499,7 +218499,7 @@
     },
     "/api/v1/kernel/sync/batch": {
       "post": {
-        "description": "Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and\nanswers), and answers one result per write; a failed write does not stop the others. Give each\nwrite an `idempotency_key` and keep it: sending the batch again does not repeat what was done.\nSend the record's `ETag` in `if_match`: a write over someone else's change answers `412` with\nthe current record. Each write needs the permission of its endpoint.",
+        "description": "Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and\nanswers), and answers one result per write; a failed write does not stop the others. Give each\nwrite an `idempotency_key` and keep it: sending the batch again does not repeat what was done.\nSend the record's `ETag` in `if_match`: a write over someone else's change answers `412` with\nthe current record. Each write needs the permission of its endpoint. Each write counts as one\nrequest against the rate limits (per address, per API key, per tenant), on top of the batch\nrequest: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its\nresult and is not run; send it again later with the same key.",
         "operationId": "kernel_sync_batch",
         "parameters": [
           {
@@ -285705,7 +285705,7 @@
         ]
       },
       "post": {
-        "description": "Requires `webhooks.manage`, and for each subscribed event its `stream_permission` (`*`: all of\nthem), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an endpoint of the\nwhole tenant). An endpoint of one unit receives only events of that unit and the units below it, and only while\nyou can still see them: if you lose the permissions, your account or the credential you used, the server turns\nit off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\n(`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -285771,7 +285771,7 @@
                 }
               }
             },
-            "description": "Not signed in."
+            "description": "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {
@@ -286439,7 +286439,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there. For\nan endpoint of one unit, whoever changes it (or turns it on again after the server paused it) becomes the person\nwho answers for it: all its events are checked against their permissions.",
+        "description": "Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there.\nChanging `url` or `events`, or turning it on, also needs a recent sign-in (step-up). For an endpoint of one unit,\nwhoever changes it (or turns it on again after the server paused it) becomes the person who answers for it: all\nits events are checked against their permissions.",
         "operationId": "webhooks_update_webhook_endpoint",
         "parameters": [
           {
@@ -286527,7 +286527,7 @@
                 }
               }
             },
-            "description": "Not signed in."
+            "description": "Not signed in, or the sign-in is not recent (changing `url` or `events`, or turning the endpoint on): code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry."
           },
           "403": {
             "content": {

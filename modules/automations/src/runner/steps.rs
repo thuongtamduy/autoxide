@@ -148,9 +148,10 @@ impl Automations {
         let Some(tool) = self.directory.tool(name) else {
             return Ok(failed(log, tool_gone(name)));
         };
-        // Lệnh rủi ro (tool xoá / ghi đè, hay cần người duyệt khi agent gọi): chờ người duyệt; mỗi
+        // Lệnh rủi ro (tool xoá / ghi đè, cần người duyệt khi agent gọi, hay đòi permission `destructive` / `money`):
+        // chờ người duyệt; mỗi
         // lần duyệt cho chạy đúng một bước.
-        let risky = tool.is_destructive() || tool.needs_approval_for_agent();
+        let risky = crate::service::catalog::needs_run_approval(&tool, Some(principal));
         let approved = run.approval_step == Some(log.index) && run.decided_by.is_some();
         if risky && !approved {
             run.approval_step = Some(log.index);

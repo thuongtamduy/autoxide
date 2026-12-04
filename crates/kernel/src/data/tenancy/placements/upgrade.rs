@@ -3,8 +3,8 @@
 // data upgrade không chạy hai lần song song trên cùng dữ liệu (kiểm độc lập #687).
 
 use super::{
-    LOCK_WAIT, MigrationLock, MigrationReport, PlacementFailure, PlacementMigrations, Placements,
-    placement, release,
+    LOCK_WAIT, MigrationLock, MigrationReport, PlacementFailure, PlacementMigrations, PlacementRow,
+    Placements, release,
 };
 use crate::config::DatabaseBackend;
 use crate::error::Error;
@@ -130,7 +130,7 @@ impl Placements {
     /// run row lists what was applied.
     pub(super) async fn run_rows(
         &self,
-        rows: Vec<placement::Model>,
+        rows: Vec<PlacementRow>,
         parallel: usize,
         report: &mut MigrationReport,
         lock: &mut MigrationLock,
@@ -177,10 +177,10 @@ impl Placements {
     // = 1) thì mỗi placement một làn, không cần mở URL.
     async fn lanes(
         &self,
-        rows: Vec<placement::Model>,
+        rows: Vec<PlacementRow>,
         parallel: usize,
-    ) -> Vec<Vec<(usize, placement::Model)>> {
-        let mut lanes: Vec<(String, Vec<(usize, placement::Model)>)> = Vec::new();
+    ) -> Vec<Vec<(usize, PlacementRow)>> {
+        let mut lanes: Vec<(String, Vec<(usize, PlacementRow)>)> = Vec::new();
         for (index, row) in rows.into_iter().enumerate() {
             let key = if parallel > 1 {
                 self.registry

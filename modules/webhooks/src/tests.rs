@@ -131,7 +131,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
     let secrets = autoxide_kernel::secret::SecretKey::new(database.clone(), None);
     let service = Arc::new(WebhookService::new(
         secrets.clone(),
-        Outbox::standalone("webhooks"),
+        Outbox::standalone("webhooks", crate::events::all()),
         catalog.clone(),
         allow_http,
         // Máy nhận trong test chạy trên 127.0.0.1.
@@ -147,7 +147,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
         &catalog,
     );
     let fanout =
-        Fanout { jobs: JobQueue::new("webhooks"), owners, outbox: Outbox::standalone("webhooks") };
+        Fanout { jobs: JobQueue::new("webhooks"), owners, outbox: Outbox::standalone("webhooks", crate::events::all()) };
     let client = Sender::client(std::time::Duration::from_secs(5), allow_http).unwrap();
     let settings = Arc::new(autoxide_testkit::FakeTenantSettings::default());
     let sender =
@@ -671,7 +671,7 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
         let fanout = Fanout {
             jobs: JobQueue::new("webhooks"),
             owners,
-            outbox: Outbox::standalone("webhooks"),
+            outbox: Outbox::standalone("webhooks", crate::events::all()),
         };
         fanout.handle(&event).await.unwrap();
         let in_a = deliveries(a.database()).await;

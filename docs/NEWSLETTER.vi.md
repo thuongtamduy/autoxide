@@ -256,10 +256,15 @@ kiểm cho trường hợp của bạn trước khi dựa vào.**
   ý trước; có nhãn ở đầu tiêu đề thư quảng cáo; tối đa 3 thư quảng cáo tới một địa chỉ trong 24
   giờ trừ khi người nhận đồng ý khác; có thông tin người gửi và cách từ chối nhận tiếp. Giá trị
   mặc định của module theo cách hiểu này: đánh dấu chiến dịch `advertising: true`, và đặt
-  `AUTOXIDE_NEWSLETTER_ADVERTISING_LABEL` (mặc định `[QC]`; có nguồn ghi `[ADV]`),
+  `AUTOXIDE_NEWSLETTER_ADVERTISING_LABEL` (mặc định `[QC]`; Điều 18 cho dạng `[QC]` hoặc `[AD]`),
   `AUTOXIDE_NEWSLETTER_ADVERTISING_MAX_PER_DAY` (mặc định `3`) và
-  `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`. Bản tin biên tập có tính là quảng cáo hay không là do bạn
-  quyết. Lúc viết, nghị định thay thế 91/2020 đang ở dạng dự thảo.
+  `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`. Điều 19 đòi tên, số điện thoại, địa chỉ thư điện tử, địa chỉ
+  địa lý và trang web của người gửi, đặt liền trước phần từ chối: ghi đủ cả vào biến địa chỉ. Điều 20 đòi
+  cho từ chối qua trang web, bằng thư điện tử và qua điện thoại, và gửi một thư xác nhận, một lần, không
+  chứa quảng cáo, ngay sau khi người nhận từ chối (lúc nhận yêu cầu, lúc ngừng gửi) — module chưa gửi thư
+  xác nhận này. Bản tin biên tập có tính là quảng cáo hay không là do bạn quyết. Ngày 04/12/2026, nghị định
+  thay thế 91/2020 vẫn là dự thảo (dự kiến hiệu lực 01/01/2027); các điều trên do AI đọc trong bản ký của
+  91/2020 ngày đó.
 - **Việt Nam, Luật Bảo vệ dữ liệu cá nhân 91/2025/QH15 và Nghị định 356/2025:** đồng ý phải tự
   nguyện, rõ ràng, chứng minh được; im lặng không phải là đồng ý; rút lại phải dễ như khi cho; người
   dân có quyền yêu cầu xoá dữ liệu. Module lưu chữ đồng ý, phiên bản, thời điểm và nguồn; bật xác

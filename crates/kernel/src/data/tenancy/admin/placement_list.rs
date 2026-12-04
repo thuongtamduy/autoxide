@@ -4,14 +4,15 @@
 use std::sync::Arc;
 
 use axum::extract::{Query, State};
-use sea_orm::EntityTrait;
 
 use super::{
-    PLACEMENTS_READ, Placement, TenantAdmin, describe_placement, placement, require_platform,
+    PLACEMENTS_READ, Placement, PlacementRow, TenantAdmin, describe_placement, plane,
+    require_platform,
 };
 use crate::access::Principal;
+use crate::db::Queries as _;
 use crate::error::Error;
-use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest, SortValue, fetch_page_by};
+use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use crate::response::Problem;
 
 impl TenantAdmin {
@@ -20,16 +21,12 @@ impl TenantAdmin {
         &self,
         page: &PageRequest,
     ) -> Result<Page<Placement>, Error> {
-        let rows = fetch_page_by(
-            placement::Entity::find(),
-            placement::Column::Name,
-            |row| SortValue::Text(row.name.clone()),
-            placement::Column::Id,
-            |row| row.id,
-            page,
-            self.control().read(),
-        )
-        .await?;
+        let plane = plane(self.control());
+        let rows = plane
+            .read()
+            .find::<PlacementRow>()
+            .page_by(PlacementRow::NAME, |row| row.name.clone(), PlacementRow::ID, page)
+            .await?;
         let mut data = Vec::with_capacity(rows.data.len());
         for row in rows.data {
             data.push(describe_placement(&self.registry, row).await);

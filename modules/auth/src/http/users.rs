@@ -397,6 +397,7 @@ async fn update_user(
 ) -> Result<Tagged<UserResponse>, Error> {
     principal.require(&USERS_MANAGE)?;
     state.roles.require_covers(&tenant, &principal, id).await?;
+    state.users.require_fresh_to_enable(&tenant, &principal, id, input.disabled).await?;
     let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
     let user =
         state.users.update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?);
@@ -530,7 +531,7 @@ async fn registration_open(
 
 /// Set the password of an account created without one.
 ///
-/// Requires `auth.users.manage`. Only for an account that has no password yet: an
+/// Requires `auth.users.manage` and a recent sign-in (step-up). Only for an account that has no password yet: an
 /// administrator cannot replace someone else's password. Its owner changes it with
 /// `POST /api/v1/auth/me/password` or resets it by email.
 ///
@@ -544,7 +545,7 @@ async fn registration_open(
     request_body = SetPasswordRequest,
     responses(
         (status = 204, description = "The password was set; the user can sign in with it."),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
         (status = 409, description = "The account already has a password; code `auth.password_already_set`. Its owner changes it with `POST /api/v1/auth/me/password` or resets it with `POST /api/v1/auth/password-reset`.", body = Problem),
@@ -559,6 +560,9 @@ async fn set_user_password(
     ValidJson(input): ValidJson<SetPasswordRequest>,
 ) -> Result<NoContent, Error> {
     principal.require(&USERS_MANAGE)?;
+    // Đặt mật khẩu đầu cho tài khoản người khác là mở cho mình một cửa vào tài khoản đó (có thể là quản trị viên chỉ
+    // đăng nhập bằng OIDC / SCIM): phiên vừa xác nhận lại (step-up), như trao quyền.
+    principal.require_fresh(&USERS_MANAGE)?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.users.set_initial_password(&tenant, Actor::from(&principal), id, input.password).await?;
     Ok(NoContent)

@@ -207,6 +207,28 @@ async fn split_and_merge_with_every_module() {
         sell(ledger.as_ref(), &a, shop, "N-2").await;
         sell(ledger.as_ref(), &a, root, "R-1").await;
         settle(&app).await;
+        // Uỷ quyền sang khách con mang đơn vị của KHÁCH CON (không có trong cây của `a`): bảng mà đơn vị quyết định
+        // quyền (`Relocation::access_scoped`) không bao giờ bị báo hay gắn lại.
+        let delegation = Query::insert()
+            .into_table(Alias::new("auth_delegation"))
+            .columns(
+                ["tenant_id", "id", "child_tenant_id", "role_id", "org_id", "reason", "created_at"]
+                    .map(Alias::new),
+            )
+            .values_panic([
+                root.into(),
+                Uuid::now_v7().into(),
+                Uuid::now_v7().into(),
+                Uuid::now_v7().into(),
+                Uuid::now_v7().into(),
+                "Support the child shop".into(),
+                Timestamp::now().into(),
+            ])
+            .to_owned();
+        main.write().execute(&delegation).await.unwrap();
+        // Mọi bảng mang đơn vị của mọi module đọc được, không dòng nào bị báo là ngoài cây (P17).
+        let stray = service.stray_units(a.id()).await.unwrap();
+        assert!(stray.is_empty(), "{stray:?}");
         let before = dump(&main, a.id()).await;
         let audit_before = count(&main, "audit_entry", ("tenant_id", root)).await;
         let facts_before = count(&main, "reporting_facts", ("tenant_id", root)).await;
@@ -236,6 +258,9 @@ async fn split_and_merge_with_every_module() {
         assert_eq!(count(&spare, "ledger_books", ("tenant_id", north)).await, 2);
         assert_eq!(count(&main, "ledger_books", ("tenant_id", root)).await, 1);
         assert_eq!(count(&spare, "organizations_unit", ("tenant_id", north)).await, 2);
+        // Nhánh rời đi cùng dữ liệu của nó: nguồn không còn dòng trỏ vào nút đã rời.
+        let stray = service.stray_units(a.id()).await.unwrap();
+        assert!(stray.is_empty(), "{stray:?}");
         checks_pass(&app).await;
         // Audit về nhánh được ghi lại ở khách mới; nguồn giữ nguyên mọi dòng cũ.
         assert!(count(&spare, "audit_entry", ("tenant_id", north)).await > 0);

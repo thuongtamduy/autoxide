@@ -478,7 +478,7 @@ pub(crate) mod testing {
             crate::service::Dependencies { media: media.clone(), ai, embedder, settings };
         let service = ContentService::new(
             registry.unwrap_or_else(|| DatabaseRegistry::single(database.clone())),
-            Outbox::standalone("content"),
+            Outbox::standalone("content", crate::events::all()),
             autoxide_kernel::job::JobQueue::new("content"),
             dependencies,
             config,

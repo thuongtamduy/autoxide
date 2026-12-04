@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use sea_orm::ConnectionTrait;
+use sea_orm::sea_query::ExprTrait as _;
 use sea_orm::sea_query::{Alias, Expr, Query as SqlQuery};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,7 +29,6 @@ use crate::migration::schema;
 use crate::migration::{Alter, Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
-use sea_orm::sea_query::*;
 
 pub(crate) const TABLE: &str = "kernel_job_runs";
 
@@ -233,7 +233,7 @@ pub(crate) async fn announce(tenant: &TenantContext, id: Uuid, failed: bool) -> 
         requested_by,
     };
     // Outbox của kernel ghi thẳng vào bảng event của kernel; bộ phát đọc nó ở lượt hỏi kế tiếp.
-    let outbox = crate::event::Outbox::standalone(crate::builtin::NAME);
+    let outbox = crate::event::Outbox::of_kernel();
     let transaction = tenant.database().begin_write().await?;
     outbox
         .record(

@@ -5,10 +5,9 @@
 // Placement `migrating` mà lấy được khoá migration ngay thì không ai đang migrate nó: tiến trình đã dừng giữa
 // chừng. Lần migrate sau tự dọn; doctor nói rõ để người vận hành chạy.
 
-use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-
-use super::admin::placement;
+use super::admin::{PlacementRow, plane};
 use super::{DatabaseRegistry, MAIN_PLACEMENT, SchemaState};
+use crate::db::Queries as _;
 use crate::doctor::{Finding, Probe};
 use crate::migration::MigrationLock;
 
@@ -22,10 +21,13 @@ const FIX: &str = "Run `autoxide migrate up --all` (or `POST /api/v1/kernel/plac
 #[async_trait::async_trait]
 impl Probe for PlacementHealth {
     async fn probe(&self) -> Finding {
-        let rows = match placement::Entity::find()
-            .filter(placement::Column::Id.ne(MAIN_PLACEMENT.as_uuid()))
-            .order_by_asc(placement::Column::Name)
-            .all(self.registry.control().read())
+        let plane = plane(self.registry.control());
+        let rows = match plane
+            .read()
+            .find::<PlacementRow>()
+            .filter(PlacementRow::ID.ne(MAIN_PLACEMENT.as_uuid()))
+            .order_asc(PlacementRow::NAME)
+            .all()
             .await
         {
             Ok(rows) => rows,

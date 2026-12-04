@@ -19,17 +19,18 @@
 //! continues.
 
 use crate::time::Timestamp;
+use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
-use sea_orm::{ActiveModelTrait, ConnectionTrait, EntityTrait, IntoActiveModel, Set};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::admin::{TenantAdmin, require_platform, tenant};
+use super::admin::{TenantAdmin, TenantRow, plane, require_platform};
 use super::moves::TenantTableRows;
 use super::{DEFAULT_TENANT, PlacementId, TenantId, TenantStatus, errors};
 use crate::access::{Permission, Principal, Risk};
+use crate::db::Queries as _;
 use crate::error::{Error, ErrorKind, FieldError};
 use crate::event::{Actor, Event, EventInfo};
 use crate::response::{Data, Problem};
@@ -231,7 +232,9 @@ impl TenantAdmin {
             tables.names().into_iter().filter(|table| keep(table)).map(str::to_owned).collect();
         let slug = row.slug.clone();
         let platform = self.registry().default_tenant();
-        let transaction = control.begin_write().await?;
+        // Handle control-plane bọc transaction này: bia mộ qua lớp `db`, phần còn lại dùng transaction bên trong.
+        let tx = plane(control).begin_write().await?;
+        let transaction = &tx.transaction;
         for table in ["kernel_tenant_domains", "kernel_tenant_exports"] {
             let delete = Query::delete()
                 .from_table(Alias::new(table))
@@ -239,11 +242,25 @@ impl TenantAdmin {
                 .to_owned();
             transaction.execute(&delete).await?;
         }
-        let mut tombstone = row.into_active_model();
-        tombstone.status = Set(TenantStatus::Deleted.as_str().to_owned());
-        tombstone.read_only = Set(true);
-        tombstone.updated_at = Set(now());
-        tombstone.update(&transaction).await?;
+        // Bia mộ chỉ khi khách vẫn `suspended`: ai đó mở lại khách trong lúc xoá file / huỷ khoá thì không ghi đè thành
+        // `deleted` (khách mở lại phải thấy rõ dữ liệu đã mất qua lỗi này); khoá lại rồi gọi xoá lần nữa để làm nốt.
+        let tombstoned = tx
+            .update::<TenantRow>()
+            .set(TenantRow::STATUS, TenantStatus::Deleted.as_str().to_owned())
+            .set(TenantRow::READ_ONLY, true)
+            .set(TenantRow::UPDATED_AT, now())
+            .filter(TenantRow::ID.eq(row.id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Suspended.as_str().to_owned()))
+            .exec()
+            .await?;
+        if tombstoned == 0 {
+            tracing::warn!(
+                tenant_id = %tenant_id,
+                "tenant left `suspended` while it was being erased; its data is deleted: suspend it and erase it \
+                 again to finish"
+            );
+            return Err(tenant_not_suspended());
+        }
         let event = TenantDeleted {
             tenant_id: tenant_id.as_uuid(),
             slug: &slug,
@@ -254,14 +271,14 @@ impl TenantAdmin {
         };
         self.outbox()
             .record(
-                &crate::db::Raw::of(&transaction),
+                &crate::db::Raw::of(transaction),
                 &platform,
                 actor,
                 Some(format!("kernel.tenant:{}", tenant_id.as_uuid())),
                 &event,
             )
             .await?;
-        transaction.commit().await?;
+        tx.commit().await?;
         self.registry().invalidate(tenant_id);
         for domain in &domains {
             self.registry().invalidate_domain(domain);
@@ -281,16 +298,16 @@ impl TenantAdmin {
         })
     }
 
-    pub(super) async fn row(&self, id_or_slug: &str) -> Result<tenant::Model, Error> {
-        use sea_orm::{ColumnTrait, QueryFilter};
-        let select = match id_or_slug.parse::<Uuid>() {
-            Ok(id) => tenant::Entity::find_by_id(id),
-            Err(_) => tenant::Entity::find().filter(tenant::Column::Slug.eq(id_or_slug)),
+    pub(super) async fn row(&self, id_or_slug: &str) -> Result<TenantRow, Error> {
+        // Bản vừa commit (trước đây đọc trên kết nối ghi): trạng thái quyết định có được xoá không.
+        let plane = plane(self.registry().control());
+        let latest = plane.read_latest();
+        let found = latest.find::<TenantRow>();
+        let found = match id_or_slug.parse::<Uuid>() {
+            Ok(id) => found.filter(TenantRow::ID.eq(id)),
+            Err(_) => found.filter(TenantRow::SLUG.eq(id_or_slug.to_owned())),
         };
-        select
-            .one(self.registry().control().write())
-            .await?
-            .ok_or_else(|| errors::tenant_not_found(id_or_slug))
+        found.one().await?.ok_or_else(|| errors::tenant_not_found(id_or_slug))
     }
 }
 

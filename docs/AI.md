@@ -218,8 +218,15 @@ key) publishes such an entry after reviewing it, they send `{"ai_reviewed": true
 endpoints return `ai_generated` and `ai_reviewed`, so your website can show a notice where the
 rules ask for one — for example Article 50 of the EU AI Act, which applies from 2 August 2026
 to AI-generated text published to inform the public on matters of public interest; its
-exception for human-reviewed text with editorial responsibility is read narrowly. Autoxide
-records the facts; it does not give legal advice.
+exception for human-reviewed text with editorial responsibility is read narrowly. In Vietnam, the Law
+on Artificial Intelligence 134/2025/QH15 (in force 1 March 2026) Article 11 asks a provider to let people
+know when they talk to an AI system (the automatic answers of `support` carry `auto_reply: true` for this),
+a deployer to say so when it publishes AI-made text or media that could mislead about real events or people,
+and a visible label on audio, images and video that imitate real people or events; Decree 142/2026/ND-CP
+Article 18 clause 4 (secondary sources) needs no label for text that AI only corrected, summarised,
+rephrased or translated without changing its meaning, or for content not published. AI systems already in
+use before 1 March 2026 must comply by 1 March 2027 (Article 35). Read by AI on 2026-12-04 — check with a
+legal professional. Autoxide records the facts; it does not give legal advice.
 
 ## When something goes wrong
 

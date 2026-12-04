@@ -326,11 +326,11 @@ async fn list_endpoints(
 
 /// Create a webhook endpoint.
 ///
-/// Requires `webhooks.manage`, and for each subscribed event its `stream_permission` (`*`: all of
-/// them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an endpoint of the
-/// whole tenant). An endpoint of one unit receives only events of that unit and the units below it, and only while
-/// you can still see them: if you lose the permissions, your account or the credential you used, the server turns
-/// it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
+/// Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
+/// (`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an
+/// endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
+/// and only while you can still see them: if you lose the permissions, your account or the credential you used, the
+/// server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
 /// `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 /// `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 /// (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
@@ -344,7 +344,7 @@ async fn list_endpoints(
     request_body = CreateEndpointRequest,
     responses(
         (status = 201, description = "Created; store `secret` now.", body = Data<CreatedEndpointResponse>),
-        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 401, description = "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`.", body = Problem),
         (status = 422, description = "A value is invalid — e.g. the address is not `https://`, an event name is unknown, or `org_id` is missing while you manage webhooks in several units; `errors` lists every problem.", body = Problem),
     )
@@ -355,6 +355,8 @@ async fn create_endpoint(
     principal: Principal,
     ValidJson(input): ValidJson<CreateEndpointRequest>,
 ) -> Result<NoStore<Created<CreatedEndpointResponse>>, Error> {
+    // Điểm nhận mới là một chương trình nhận dữ liệu cá nhân: phiên vừa xác nhận lại (step-up).
+    principal.require_fresh(&WEBHOOKS_MANAGE)?;
     let input = NewEndpoint {
         url: input.url,
         description: input.description,
@@ -402,9 +404,10 @@ async fn get_endpoint(
 
 /// Change a webhook endpoint, or turn it off and on.
 ///
-/// Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there. For
-/// an endpoint of one unit, whoever changes it (or turns it on again after the server paused it) becomes the person
-/// who answers for it: all its events are checked against their permissions.
+/// Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there.
+/// Changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up). For an endpoint of one unit,
+/// whoever changes it (or turns it on again after the server paused it) becomes the person who answers for it: all
+/// its events are checked against their permissions.
 #[endpoint(
     patch,
     path = "/{id}",
@@ -414,7 +417,7 @@ async fn get_endpoint(
     request_body = UpdateEndpointRequest,
     responses(
         (status = 200, description = "The changed endpoint.", body = Data<EndpointResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
-        (status = 401, description = "Not signed in.", body = Problem),
+        (status = 401, description = "Not signed in, or the sign-in is not recent (changing `url` or `events`, or turning the endpoint on): code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`.", body = Problem),
         (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
         (status = 422, description = "A value is invalid — e.g. the address is not `https://` or an event name is unknown; `errors` lists every problem.", body = Problem),
@@ -429,6 +432,10 @@ async fn update_endpoint(
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateEndpointRequest>,
 ) -> Result<Tagged<EndpointResponse>, Error> {
+    // Đổi nơi nhận, đổi event nhận hay bật lại điểm nhận: như tạo mới, phiên vừa xác nhận lại. Đổi mô tả, tắt thì không.
+    if input.url.is_some() || input.events.is_some() || input.disabled == Some(false) {
+        principal.require_fresh(&WEBHOOKS_MANAGE)?;
+    }
     let changes = EndpointChanges {
         url: input.url,
         description: input.description,

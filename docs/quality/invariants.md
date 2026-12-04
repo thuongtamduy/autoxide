@@ -39,7 +39,7 @@ Phần chạm database (ghi bút toán thật, số dư, cô lập khách) là t
 
 ## Còn thiếu (để sau, ghi để không quên)
 
-- **Quyết định theo nút (`require_at`, `scope_condition`, hàng rào `fence` khi kiểm một bản ghi)**: logic ở
+- **Quyết định theo nút (`require_at`, `scope`, hàng rào `fence` khi kiểm một bản ghi)**: logic ở
   `access/decision.rs` cần cây tổ chức; property test ở trên chỉ giữ grant không đổi qua các phép thu hẹp, chưa kiểm
   "quyền ở nút `n` không bao giờ cho đọc nút ngoài cây của `n`".
 - **Cô lập khách (`tenant_id`)**: do gate `tenant-scope` chặn ở mức mã nguồn và test tích hợp hai khách; chưa có

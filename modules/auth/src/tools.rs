@@ -541,6 +541,10 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                 async move {
                     // Như REST: không tác động lên người có permission mà mình không có.
                     state.roles.require_covers(&tenant, &principal, input.id).await?;
+                    state
+                        .users
+                        .require_fresh_to_enable(&tenant, &principal, input.id, input.disabled)
+                        .await?;
                     let changes = UserChanges {
                         name: input.name,
                         disabled: input.disabled,
@@ -577,13 +581,16 @@ mod tests {
                         services.database.clone(),
                         None,
                     ),
-                    outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                    outbox: autoxide_kernel::event::Outbox::standalone(
+                        "auth",
+                        crate::events::all(),
+                    ),
                 },
                 client: crate::oidc::OidcClient::new(false).unwrap(),
                 users: services.users.clone(),
                 roles: services.roles.clone(),
                 sessions: services.sessions.clone(),
-                outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 secrets: autoxide_kernel::secret::SecretKey::new(services.database.clone(), None),
                 databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
@@ -596,7 +603,7 @@ mod tests {
                 databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
-                outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 entitlements: Default::default(),
                 users: services.users.clone(),
                 roles: services.roles.clone(),
@@ -615,7 +622,7 @@ mod tests {
                 databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
-                outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 max_hours: 8,
                 catalog: services.roles.catalog().clone(),
                 jobs: autoxide_kernel::job::JobQueue::new("auth"),
@@ -628,13 +635,16 @@ mod tests {
                     databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
                         services.database.clone(),
                     ),
-                    outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                    outbox: autoxide_kernel::event::Outbox::standalone(
+                        "auth",
+                        crate::events::all(),
+                    ),
                     max_hours: 8,
                     catalog: services.roles.catalog().clone(),
                     jobs: autoxide_kernel::job::JobQueue::new("auth"),
                     roles: services.roles.clone(),
                 }),
-                outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             }),
             invitations: Arc::new(crate::invitation::Invitations {
                 users: services.users.clone(),
@@ -643,7 +653,7 @@ mod tests {
                 jobs: autoxide_kernel::job::JobQueue::new("auth"),
                 mailer: services.mails.clone(),
                 translations: autoxide_kernel::i18n::Translations::default(),
-                outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
@@ -659,7 +669,7 @@ mod tests {
                 sessions: services.sessions.clone(),
                 mailer: services.mails.clone(),
                 translations: autoxide_kernel::i18n::Translations::default(),
-                outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 links: Default::default(),
                 url: None,
                 minutes: 15,
@@ -671,14 +681,14 @@ mod tests {
                 databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
                     services.database.clone(),
                 ),
-                outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+                outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
                 catalog: services.roles.catalog().clone(),
             }),
             guardrails: Arc::new(crate::guardrail::GuardrailService::new(
                 autoxide_kernel::tenancy::DatabaseRegistry::single(services.database.clone()),
                 autoxide_testkit::control_plane(&services.database, "auth"),
                 services.roles.catalog().clone(),
-                autoxide_kernel::event::Outbox::standalone("auth"),
+                autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             )),
             personal_data: services.personal_data.clone(),
             phone: services.phone.clone(),

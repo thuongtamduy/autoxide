@@ -45,24 +45,26 @@ impl TenantMoves {
             tracing::warn!(move_id = %moving.id, error = %error, "cannot delete the copied rows at the target; purge them later");
         }
         let at = now();
-        let transaction = self.control().begin_write().await?;
-        tenant::Entity::update_many()
-            .col_expr(tenant::Column::Status, Expr::value(TenantStatus::Active.as_str()))
-            .col_expr(tenant::Column::UpdatedAt, Expr::value(at))
-            .filter(tenant::Column::Id.eq(moving.tenant_id))
-            .filter(tenant::Column::PlacementId.eq(from.id))
-            .filter(tenant::Column::Status.eq(TenantStatus::Moving.as_str()))
-            .exec(&transaction)
+        let control = self.begin_control().await?;
+        let transaction = &control.transaction;
+        control
+            .update::<TenantRow>()
+            .set(TenantRow::STATUS, TenantStatus::Active.as_str().to_owned())
+            .set(TenantRow::UPDATED_AT, at)
+            .filter(TenantRow::ID.eq(moving.tenant_id))
+            .filter(TenantRow::PLACEMENT_ID.eq(from.id))
+            .filter(TenantRow::STATUS.eq(TenantStatus::Moving.as_str().to_owned()))
+            .exec()
             .await?;
-        self.set_state(&transaction, &moving, &runner, &to.name, ABORTED, None).await?;
+        self.set_state(transaction, &moving, &runner, &to.name, ABORTED, None).await?;
         if let Err(error) = cleaned {
             Entity::update_many()
                 .col_expr(Column::Error, Expr::value(describe(&error)))
                 .filter(Column::Id.eq(moving.id))
-                .exec(&transaction)
+                .exec(transaction)
                 .await?;
         }
-        transaction.commit().await?;
+        control.commit().await?;
         self.registry.invalidate(tenant_id);
         tracing::info!(move_id = %moving.id, tenant_id = %tenant_id, "tenant move aborted");
         self.describe(self.find(moving.id).await?).await

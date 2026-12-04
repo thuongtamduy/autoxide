@@ -34,8 +34,12 @@ pub(crate) const PRICES_WRITE: Permission = Permission::new(
 )
 .scoped();
 
+// `money`: người giữ nó là "người thứ hai" của lần đổi giá hàng loạt — duyệt cần phiên vừa xác nhận lại, và trao nó
+// (role, lời mời) cũng vậy, để phiên cũ bị lấy cắp không tạo đồng phạm duyệt hộ (bước 54 P5).
 pub(crate) const PRICES_APPROVE: Permission =
-    Permission::new("catalog.prices.approve", "Approve bulk price changes in your scope.").scoped();
+    Permission::new("catalog.prices.approve", "Approve bulk price changes in your scope.")
+        .scoped()
+        .with_risk(autoxide_kernel::access::Risk::Money);
 
 // Danh mục, thuộc tính và mã hàng có điều kiện thuộc cả khách: cần quyền ở độ sâu `tenant`.
 pub(crate) const CATEGORIES_MANAGE: Permission = Permission::new(

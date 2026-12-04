@@ -14,6 +14,9 @@
 //!   a tenant being erased — always suspended first — is never seeded); a deleted or merged tenant drops its row;
 //!   a seeder error keeps the row for the next run. Each tenant is seeded once per row, so data a tenant
 //!   removed on purpose afterwards does not come back.
+//! - A seeding gets at most `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, like a request: a move or split that starts
+//!   right after the status was read waits that long (plus the tenant cache) before copying, so a seeding never
+//!   writes into a copy. A seeding cut by the limit keeps its row; seeders are safe to rerun.
 //! - Modules turned on without a seeder drop their rows; rows of modules this process does not know are left
 //!   alone (another process may run them).
 
@@ -23,8 +26,9 @@ use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use uuid::Uuid;
 
-use super::admin::{NamedSeed, Seeds, tenant};
+use super::admin::{NamedSeed, Seeds, TenantRow, plane};
 use super::{DatabaseRegistry, TenantId, TenantStatus};
+use crate::db::Queries as _;
 use crate::error::Error;
 use crate::job::{JobContext, JobHandler};
 use crate::migration::schema;
@@ -129,11 +133,15 @@ pub(crate) struct Outcome {
 
 /// Seeds the tenants marked for the modules turned on in this process (the job `kernel.seed_dormant`), in
 /// registration order. Every row is tried; the first error is returned after the others ran.
-pub(crate) async fn run(registry: &DatabaseRegistry, seeds: &Seeds) -> Result<Outcome, Error> {
+pub(crate) async fn run(
+    registry: &DatabaseRegistry,
+    seeds: &Seeds,
+    limit: std::time::Duration,
+) -> Result<Outcome, Error> {
     let mut outcome = Outcome::default();
     let mut first_error = None;
     for seed in seeds.all() {
-        if let Err(error) = seed_module(registry, seed, &mut outcome).await {
+        if let Err(error) = seed_module(registry, seed, limit, &mut outcome).await {
             first_error.get_or_insert(error);
         }
     }
@@ -155,6 +163,7 @@ pub(crate) async fn run(registry: &DatabaseRegistry, seeds: &Seeds) -> Result<Ou
 async fn seed_module(
     registry: &DatabaseRegistry,
     (module, seed): &NamedSeed,
+    limit: std::time::Duration,
     outcome: &mut Outcome,
 ) -> Result<(), Error> {
     let run = Uuid::now_v7();
@@ -174,7 +183,7 @@ async fn seed_module(
         let full = rows.len() as u64 == BATCH;
         for found in rows {
             let tenant = found.tenant_id;
-            match seed_one(registry, module, seed.as_ref(), tenant, run).await {
+            match seed_one(registry, module, seed.as_ref(), tenant, run, limit).await {
                 Ok(Step::Seeded) => outcome.seeded.push((*module, tenant)),
                 Ok(Step::Waiting) => outcome.waiting += 1,
                 Ok(Step::Dropped | Step::Busy) => {}
@@ -217,6 +226,7 @@ async fn seed_one(
     seed: &dyn super::TenantSeed,
     tenant: Uuid,
     run: Uuid,
+    limit: std::time::Duration,
 ) -> Result<Step, Error> {
     let now = Timestamp::now();
     let free = Condition::any()
@@ -234,8 +244,11 @@ async fn seed_one(
     }
     let mine = || key(module, tenant).add(row::Column::ClaimedBy.eq(run));
     // Trạng thái đọc lại ngay trước khi gieo, từ kết nối ghi (không replica, không cache của registry).
-    let status = tenant::Entity::find_by_id(tenant)
-        .one(registry.control().write())
+    let status = plane(registry.control())
+        .read_latest()
+        .find::<TenantRow>()
+        .filter(TenantRow::ID.eq(tenant))
+        .one()
         .await?
         .map(|row| TenantStatus::parse(&row.status));
     match status {
@@ -247,7 +260,15 @@ async fn seed_one(
             let id = TenantId::from_uuid(tenant);
             registry.invalidate(id);
             let context = registry.tenant(id).await?;
-            seed.seed(&context).await?;
+            // Không quá thời hạn của một request: lệnh dời / tách khách bắt đầu ngay sau lần đọc trạng thái ở trên
+            // chờ đúng chừng đó (cộng TTL cache) trước khi chép, nên lượt gieo không bao giờ ghi vào giữa bản chép.
+            // Quá hạn thì bỏ dở (transaction chưa commit bị huỷ), giữ dòng cho lượt sau — bộ gieo chạy lại được.
+            tokio::time::timeout(limit, seed.seed(&context)).await.map_err(|_| {
+                Error::internal(format!(
+                    "seeding module `{module}` for tenant {tenant} took longer than {} seconds",
+                    limit.as_secs_f64()
+                ))
+            })??;
             row::Entity::delete_many().filter(mine()).exec(registry.control().write()).await?;
             Ok(Step::Seeded)
         }
@@ -280,12 +301,14 @@ async fn release(
 pub(crate) struct SeedDormant {
     pub(crate) registry: DatabaseRegistry,
     pub(crate) seeds: Seeds,
+    /// Longest time for one seeding (`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`).
+    pub(crate) limit: std::time::Duration,
 }
 
 #[async_trait::async_trait]
 impl JobHandler for SeedDormant {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
-        let outcome = run(&self.registry, &self.seeds).await?;
+        let outcome = run(&self.registry, &self.seeds, self.limit).await?;
         if !outcome.seeded.is_empty() || outcome.waiting > 0 {
             tracing::info!(
                 seeded = outcome.seeded.len(),
@@ -304,8 +327,12 @@ pub(crate) fn schedule() -> crate::job::Schedule {
 }
 
 /// The runner, shared.
-pub(crate) fn runner(registry: DatabaseRegistry, seeds: Seeds) -> Arc<SeedDormant> {
-    Arc::new(SeedDormant { registry, seeds })
+pub(crate) fn runner(
+    registry: DatabaseRegistry,
+    seeds: Seeds,
+    limit: std::time::Duration,
+) -> Arc<SeedDormant> {
+    Arc::new(SeedDormant { registry, seeds, limit })
 }
 
 #[cfg(test)]

@@ -339,14 +339,14 @@ impl SyncLog {
         F: FnOnce(Vec<Uuid>) -> Fut,
         Fut: Future<Output = Result<Loaded<T>, Error>>,
     {
-        let scope = principal.scope_condition(
+        let alias = Alias::new("sync_change");
+        let column = |name: &str| Expr::col((alias.clone(), Alias::new(name)));
+        let scope = principal.scope_condition_on(
             &resource.read,
-            change::Column::OrgId,
-            Some(change::Column::OwnerId),
+            column("org_id"),
+            Some(column("owner_id")),
         )?;
         let (cursor, limit) = self.check(query)?;
-        let alias = Alias::new(change::ALIAS);
-        let column = |name: &str| Expr::col((alias.clone(), Alias::new(name)));
         let mut select = Query::select();
         select
             .columns(["id", "record_id", "deleted"].map(|name| (alias.clone(), Alias::new(name))))
@@ -500,29 +500,6 @@ fn settled_cursor(at: Timestamp) -> Uuid {
     bytes[6] = 0x70;
     bytes[8] = 0x80;
     Uuid::from_bytes(bytes)
-}
-
-/// A "virtual" entity for building the scope condition (`Principal::scope_condition` needs the columns of
-/// an entity): the read query names the `<module>_changes` table with the alias [`ALIAS`], so the column
-/// `sync_change.org_id` points to the right table. No table has this name.
-mod change {
-    use sea_orm::entity::prelude::*;
-
-    pub(super) const ALIAS: &str = "sync_change";
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "sync_change")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub org_id: Option<Uuid>,
-        pub owner_id: Option<Uuid>,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
 }
 
 #[cfg(test)]

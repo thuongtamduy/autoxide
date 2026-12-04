@@ -227,6 +227,13 @@ impl Module for KernelModule {
             crate::db::RecordInfo::of::<crate::tenancy::sandbox::entity::SandboxRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::sandbox::mailbox::MessageRow>(),
             crate::db::RecordInfo::of::<crate::tenancy::migration_runs::RunRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::domains::DomainRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::exports::ExportRow>(),
+            crate::db::RecordInfo::of::<crate::access::share::ShareRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::admin::TenantRow>(),
+            crate::db::RecordInfo::of::<crate::tenancy::admin::PlacementRow>(),
+            crate::db::RecordInfo::of::<crate::search::database::DocRow>(),
+            crate::db::RecordInfo::of::<crate::search::database::FilterRow>(),
         ])
         .control_plane_tables(
             // Khoá ký gốc của bản cài và sổ khách / vị trí dữ liệu / tên miền.

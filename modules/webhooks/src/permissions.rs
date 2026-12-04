@@ -1,6 +1,6 @@
 //! Permission của module `webhooks`.
 
-use autoxide_kernel::access::Permission;
+use autoxide_kernel::access::{Permission, Risk};
 
 // `scoped`: người quản lý một nhánh chỉ tạo / thấy webhook của nhánh mình, webhook đó chỉ nhận event của nhánh.
 pub(crate) const WEBHOOKS_MANAGE: Permission = Permission::new(
@@ -10,7 +10,10 @@ pub(crate) const WEBHOOKS_MANAGE: Permission = Permission::new(
      only. Granted for one unit, it manages that unit's endpoints, which receive only that \
      unit's events.",
 )
-.scoped();
+.scoped()
+// Điểm nhận webhook là một chương trình nhận dữ liệu cá nhân: trao permission này (role, lời mời) và trỏ điểm nhận tới
+// nơi mới đều là trao quyền xem dữ liệu nhạy cảm — đòi phiên vừa xác nhận lại (bước 54 P5).
+.with_risk(Risk::SensitiveData);
 
 pub(crate) fn all() -> Vec<Permission> {
     vec![WEBHOOKS_MANAGE]

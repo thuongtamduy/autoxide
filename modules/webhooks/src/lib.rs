@@ -18,6 +18,8 @@ mod permissions;
 mod scope;
 mod service;
 mod signature;
+#[cfg(test)]
+mod step_up_tests;
 
 #[cfg(test)]
 mod tests;

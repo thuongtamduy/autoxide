@@ -38,6 +38,9 @@ use crate::error::Error;
 use crate::secret::SecretKey;
 use crate::storage::{Storage, StorageLocation, StorageOpener, UnavailableStorage};
 
+mod chain;
+pub use chain::ChildTenant;
+
 /// Purpose (AAD of `Sealer`) of the placement connection URL; the row is the placement ID.
 pub const PLACEMENT_URL: &str = "kernel.placement_url";
 /// Purpose of the read URL (read replica) of a placement.
@@ -70,18 +73,6 @@ type OpenStore = (String, Arc<dyn Storage>);
 struct StorageSlot {
     shared: Option<Arc<dyn Storage>>,
     opener: Option<Arc<dyn StorageOpener>>,
-}
-
-/// A descendant tenant (see [`DatabaseRegistry::tenant_descendants`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct ChildTenant {
-    pub id: TenantId,
-    pub parent_id: TenantId,
-    pub slug: String,
-    pub name: String,
-    /// `provisioning`, `active`, `suspended`, `maintenance` hay `moving`.
-    pub status: String,
 }
 
 /// Database registry of the installation. Cheap to clone (it holds an `Arc` inside).
@@ -244,65 +235,6 @@ impl DatabaseRegistry {
     /// The control database (placement `main`): the control-plane tables and the default tenant's data.
     pub fn control(&self) -> &Database {
         &self.0.control
-    }
-
-    /// The ancestor tenants of tenant `id` (the parent-child tenant chain, step 34): the parent first, up to
-    /// the root tenant of the chain. Empty when there is no parent or no such tenant. Read at the control
-    /// database, one statement per level (short chains); stops at 16 levels so corrupt data cannot loop
-    /// forever.
-    pub async fn tenant_ancestors(&self, id: TenantId) -> Result<Vec<TenantId>, Error> {
-        use sea_orm::EntityTrait;
-        let mut found = Vec::new();
-        let mut current = id.as_uuid();
-        for _ in 0..16 {
-            let row = super::admin::tenant::Entity::find_by_id(current)
-                .one(self.control().read())
-                .await?;
-            let Some(parent) = row.and_then(|row| row.parent_id) else { break };
-            if parent == id.as_uuid() || found.contains(&TenantId::from_uuid(parent)) {
-                break;
-            }
-            found.push(TenantId::from_uuid(parent));
-            current = parent;
-        }
-        Ok(found)
-    }
-
-    /// Every descendant tenant of tenant `id` (child, grandchild…), level by level, one statement per level;
-    /// stops at 16 levels like [`tenant_ancestors`](Self::tenant_ancestors). Returns `(id, parent tenant,
-    /// slug, name, status)`.
-    pub async fn tenant_descendants(&self, id: TenantId) -> Result<Vec<ChildTenant>, Error> {
-        use super::admin::tenant;
-        use sea_orm::{ColumnTrait, EntityTrait, QueryFilter, QueryOrder};
-        let mut found: Vec<ChildTenant> = Vec::new();
-        let mut level = vec![id.as_uuid()];
-        for _ in 0..16 {
-            if level.is_empty() {
-                break;
-            }
-            let rows = tenant::Entity::find()
-                .filter(tenant::Column::ParentId.is_in(level.clone()))
-                .order_by_asc(tenant::Column::Slug)
-                .all(self.control().read())
-                .await?;
-            level = rows
-                .iter()
-                .map(|row| row.id)
-                .filter(|child| {
-                    *child != id.as_uuid() && !found.iter().any(|seen| seen.id.as_uuid() == *child)
-                })
-                .collect();
-            for row in rows.into_iter().filter(|row| level.contains(&row.id)) {
-                found.push(ChildTenant {
-                    id: TenantId::from_uuid(row.id),
-                    parent_id: row.parent_id.map(TenantId::from_uuid).unwrap_or(id),
-                    slug: row.slug,
-                    name: row.name,
-                    status: row.status,
-                });
-            }
-        }
-        Ok(found)
     }
 
     /// The default tenant (the platform tenant) on the control database.

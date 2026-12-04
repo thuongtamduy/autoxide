@@ -187,6 +187,15 @@ impl RoleService {
                 transaction.rollback().await?;
                 return Err(error);
             }
+            // Trao role rủi ro cao (hay gỡ role cấm permission nhạy cảm): người trao vừa xác nhận lại (step-up).
+            let given = give.iter().map(|(_, role)| *role);
+            let taken = take.iter().map(|(_, role)| *role);
+            if let Err(error) =
+                self.require_fresh_grant(&transaction, authority, given, taken).await
+            {
+                transaction.rollback().await?;
+                return Err(error);
+            }
         }
         let admins_before = count_active_admins(&transaction).await?;
         let before = role_names(&roles_of_user(&transaction, user_id).await?);
@@ -220,6 +229,8 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(last_admin());
         }
+        // Membership đủ điều kiện bị gỡ: lần kích hoạt dựa trên nó kết thúc luôn.
+        self.end_unbacked(&transaction, tenant, actor, None, Some(user_id), false).await?;
         let after = roles_of_user(&transaction, user_id).await?;
         let event = events::UserRolesChanged(Change::updated(before, role_names(&after)));
         self.outbox
@@ -489,6 +500,30 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(error);
         }
+        // Trao role rủi ro cao — kể cả chỉ "đủ điều kiện", hay đổi điều kiện / bỏ "đủ điều kiện" của role đang giữ —
+        // hoặc gỡ role cấm permission nhạy cảm: người trao vừa xác nhận lại (step-up). Dòng giữ nguyên y hệt không tính.
+        let root = root_of(tenant.id()).as_uuid();
+        let held_rows = &held;
+        let given: BTreeSet<Uuid> = wanted
+            .iter()
+            .zip(&conditions_of)
+            .zip(&eligible_of)
+            .flat_map(|(((org_id, roles), conditions), eligible)| {
+                roles.iter().copied().filter(move |role_id| {
+                    !held_rows.iter().any(|row| {
+                        row.org_id.unwrap_or(root) == *org_id
+                            && row.role_id == *role_id
+                            && row.eligible == eligible.contains(role_id)
+                            && row.conditions == *conditions
+                    })
+                })
+            })
+            .collect();
+        let taken = take.iter().map(|(_, role)| *role);
+        if let Err(error) = self.require_fresh_grant(&transaction, actor, given, taken).await {
+            transaction.rollback().await?;
+            return Err(error);
+        }
         // Không ai tự nới điều kiện của chính mình (bước 54 P5).
         if actor.user_id() == user_id
             && self_loosens(&held, &wanted, &conditions_of, root_of(tenant.id()).as_uuid())
@@ -530,6 +565,9 @@ impl RoleService {
             transaction.rollback().await?;
             return Err(last_admin());
         }
+        // Membership đủ điều kiện bị gỡ: lần kích hoạt dựa trên nó kết thúc luôn.
+        self.end_unbacked(&transaction, tenant, Actor::from(actor), None, Some(user_id), false)
+            .await?;
         let after = memberships_of(&transaction, tenant, user_id).await?;
         let event = events::MembershipsChanged(Change::updated(before, memberships_json(&after)));
         self.outbox

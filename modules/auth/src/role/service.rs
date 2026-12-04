@@ -428,6 +428,16 @@ impl RoleService {
                 tracing::warn!(role_id = %id, permission, "role change beyond the editor refused");
                 return Err(grants::permission_beyond_you(&permission));
             }
+            // Thêm / nới / bỏ cấm permission nhạy cảm, hay bỏ đòi MFA của role rủi ro cao: là trao quyền cho mọi người
+            // giữ role (và mọi luật SCIM / OIDC trỏ tới nó) — người sửa vừa xác nhận lại (step-up).
+            let mut fresh = self.require_fresh_rules(authority, &held, &permissions);
+            if fresh.is_ok() && current.requires_mfa && !requires_mfa {
+                fresh = self.require_fresh_grant(&transaction, authority, [id], []).await;
+            }
+            if let Err(error) = fresh {
+                transaction.rollback().await?;
+                return Err(error);
+            }
         }
         let before = role_snapshot(&transaction, &current).await?;
         // Thêm permission cấm cho role đang được quản trị viên cuối cùng giữ thì không còn ai đủ
@@ -518,6 +528,11 @@ impl RoleService {
                 transaction.rollback().await?;
                 return Err(error);
             }
+            // Xoá role cấm permission nhạy cảm là bỏ cấm cho mọi người giữ nó: người xoá vừa xác nhận lại (step-up).
+            if let Err(error) = self.require_fresh_grant(&transaction, authority, [], [id]).await {
+                transaction.rollback().await?;
+                return Err(error);
+            }
         }
         let before = role_snapshot(&transaction, &current).await?;
         transaction.delete::<RoleRow>().filter(RoleRow::ID.eq(id)).exec().await?;
@@ -527,6 +542,8 @@ impl RoleService {
         // Chia sẻ bản ghi cho role này (bước 54) đi cùng role.
         let role = autoxide_kernel::access::ShareSubject::Role(id);
         autoxide_kernel::access::Shares::forget_subject(&transaction, tenant, role).await?;
+        // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role.
+        self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;
         let event = events::RoleDeleted(Change::deleted(before));
         self.outbox.record(&transaction, tenant, actor, role_subject(id), &event).await?;
         transaction.commit().await?;

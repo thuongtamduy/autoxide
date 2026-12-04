@@ -2280,7 +2280,8 @@ class Operations:
         """`DELETE /api/v1/auth/roles/{id}/activation`: Stop a role from being activated.
 
         Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;
-        activations already in effect last until they expire. Emits `auth.role_activation_rule_set`.
+        activations waiting for approval or in effect end now (`auth.role_activation_ended`). Emits
+        `auth.role_activation_rule_set`.
         """
         return cast(
             'dict[str, Any] | None',
@@ -2537,7 +2538,7 @@ class Operations:
     ) -> dict[str, Any] | None:
         """`DELETE /api/v1/auth/users/{id}/mfa`: Turn off two-step sign-in for a user who lost their device.
 
-        Requires `auth.users.manage`. The user signs in with the password alone and can
+        Requires `auth.users.manage` and a recent sign-in (step-up). The user signs in with the password alone and can
         set up a new device. Check who is asking before using this.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -3045,7 +3046,7 @@ class Operations:
     ) -> dict[str, Any] | None:
         """`PUT /api/v1/auth/users/{id}/password`: Set the password of an account created without one.
 
-        Requires `auth.users.manage`. Only for an account that has no password yet: an
+        Requires `auth.users.manage` and a recent sign-in (step-up). Only for an account that has no password yet: an
         administrator cannot replace someone else's password. Its owner changes it with
         `POST /api/v1/auth/me/password` or resets it by email.
 
@@ -14024,8 +14025,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/approve`: Approve an agent's command.
 
-        A person holding one of the command's permissions, at least as widely as the agent that asked; a command
-        whose permission is `destructive`, `money` or marked by the tenant also needs a recent sign-in (step-up).
+        A person holding one of the command's permissions, at least as widely as the agent that asked, signed in
+        recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
         The agent may then send the command again,
         once, before `expires_at`. Emits `kernel.approval_decided`.
         """
@@ -15822,7 +15823,11 @@ class Operations:
         already have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for
         you) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is
         older the stream sends `event: reset` first — reload your data over REST. The server closes a
-        stream after 30 minutes and when it shuts down; reconnect the same way. Disabled unless the
+        stream after 30 minutes and when it shuts down; reconnect the same way. Every
+        `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and
+        permissions again: when your token was revoked or your account locked, or you may receive none
+        of the named events any more, it closes the stream (reconnecting then answers 401 or 403);
+        when your permissions narrowed, it stops sending what you may no longer see. Disabled unless the
         server sets `AUTOXIDE_EVENTS_STREAM=true`.
         """
         return cast(
@@ -15842,7 +15847,10 @@ class Operations:
         answers), and answers one result per write; a failed write does not stop the others. Give each
         write an `idempotency_key` and keep it: sending the batch again does not repeat what was done.
         Send the record's `ETag` in `if_match`: a write over someone else's change answers `412` with
-        the current record. Each write needs the permission of its endpoint.
+        the current record. Each write needs the permission of its endpoint. Each write counts as one
+        request against the rate limits (per address, per API key, per tenant), on top of the batch
+        request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
+        result and is not run; send it again later with the same key.
         """
         return cast(
             'list[BatchResult]',
@@ -25007,11 +25015,11 @@ class Operations:
     ) -> CreatedEndpointResponse:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
-        Requires `webhooks.manage`, and for each subscribed event its `stream_permission` (`*`: all of
-        them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an endpoint of the
-        whole tenant). An endpoint of one unit receives only events of that unit and the units below it, and only while
-        you can still see them: if you lose the permissions, your account or the credential you used, the server turns
-        it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
+        Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
+        (`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an
+        endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
+        and only while you can still see them: if you lose the permissions, your account or the credential you used, the
+        server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
@@ -25169,9 +25177,10 @@ class Operations:
     ) -> EndpointResponse:
         """`PATCH /api/v1/webhooks/{id}`: Change a webhook endpoint, or turn it off and on.
 
-        Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there. For
-        an endpoint of one unit, whoever changes it (or turns it on again after the server paused it) becomes the person
-        who answers for it: all its events are checked against their permissions.
+        Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there.
+        Changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up). For an endpoint of one unit,
+        whoever changes it (or turns it on again after the server paused it) becomes the person who answers for it: all
+        its events are checked against their permissions.
         """
         return cast(
             'EndpointResponse',

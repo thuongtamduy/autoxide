@@ -312,7 +312,7 @@ async fn bookmarks_of_a_deleted_user_are_removed() {
         old_bookmark(&tenant, ADA, 1).await;
         old_bookmark(&tenant, BOB, 1).await;
 
-        let service = BookmarkService::new(Outbox::standalone("bookmarks"));
+        let service = BookmarkService::new(Outbox::standalone("bookmarks", crate::events::all()));
         let deleted = Delivered::new(
             tenant.clone(),
             "auth",

@@ -32,6 +32,8 @@ mod doctor;
 mod email_report;
 mod events;
 mod find;
+#[cfg(test)]
+mod grant_step_up_tests;
 mod guardrail;
 #[cfg(test)]
 mod guardrail_tests;

@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use sea_orm::sea_query::{Expr, Value};
-use sea_orm::{ActiveModelTrait, ColumnTrait, EntityTrait, QueryFilter, Set};
+use sea_orm::{ColumnTrait, EntityTrait, QueryFilter};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -14,10 +14,11 @@ use super::prepare::Prepared;
 use super::run::{TenantRelocations, now};
 use super::store::{self, Column, Model, Options};
 use super::{RelocationContext, RelocationKind, errors};
+use crate::db::Queries as _;
 use crate::error::Error;
 use crate::event::{Actor, Event};
 use crate::secret::{Sealer, is_sealed};
-use crate::tenancy::admin::tenant;
+use crate::tenancy::admin::{TenantRow, plane};
 use crate::tenancy::{PlacementId, TenantContext, TenantId, TenantStatus, TenantTableRows};
 use crate::transfer::{CopiedTable, Row, TenantTables, TransferError, primary_key, tenant_is};
 
@@ -80,25 +81,32 @@ impl Event for Failed {
 }
 
 impl TenantRelocations {
-    /// Sets `status` for tenants `ids` when the tenant is in one of `from`.
-    async fn set_status<C: sea_orm::ConnectionTrait>(
+    // Transaction ghi của database điều khiển bọc bằng handle control-plane của lớp `db`: sổ khách qua record, bảng
+    // riêng của lượt tách / gộp vẫn qua `transaction` bên trong.
+    async fn begin_control(&self) -> Result<crate::db::GlobalTx, Error> {
+        plane(self.control()).begin_write().await
+    }
+
+    /// Sets `status` for tenants `ids` when the tenant is in one of `from`, in the control transaction `control`.
+    async fn set_status<A: crate::db::Access>(
         &self,
-        connection: &C,
+        control: &crate::db::Tx<A>,
         ids: &[Uuid],
         from: &[TenantStatus],
         status: TenantStatus,
     ) -> Result<u64, Error> {
-        let updated = tenant::Entity::update_many()
-            .col_expr(tenant::Column::Status, Expr::value(status.as_str()))
-            .col_expr(tenant::Column::UpdatedAt, Expr::value(now()))
-            .filter(tenant::Column::Id.is_in(ids.iter().copied()))
-            .filter(tenant::Column::Status.is_in(from.iter().map(|status| status.as_str())))
-            .exec(connection)
+        let updated = control
+            .update::<TenantRow>()
+            .set(TenantRow::STATUS, status.as_str().to_owned())
+            .set(TenantRow::UPDATED_AT, now())
+            .filter(TenantRow::ID.is_in(ids.iter().copied()))
+            .filter(TenantRow::STATUS.is_in(from.iter().map(|status| status.as_str().to_owned())))
+            .exec()
             .await?;
         for id in ids {
             self.registry.invalidate(TenantId::from_uuid(*id));
         }
-        Ok(updated.rows_affected)
+        Ok(updated)
     }
 
     /// Tenants locked during the run: the source tenant, and the receiving tenant on a merge.
@@ -140,16 +148,16 @@ impl TenantRelocations {
         let ids = Self::frozen_tenants(row, spec.kind);
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         if options.frozen_at.is_none() {
-            let transaction = self.control().begin_write().await?;
+            let control = self.begin_control().await?;
             let changed = self
-                .set_status(&transaction, &ids, &[TenantStatus::Active], TenantStatus::Maintenance)
+                .set_status(&control, &ids, &[TenantStatus::Active], TenantStatus::Maintenance)
                 .await?;
             if changed != ids.len() as u64 {
                 return Err(errors::not_active(&row.source_tenant_id.to_string(), "not active"));
             }
             options.frozen_at = Some(now());
-            Entity::update_options(&transaction, row.id, &options).await?;
-            transaction.commit().await?;
+            Entity::update_options(&control.transaction, row.id, &options).await?;
+            control.commit().await?;
         }
         let prepared = self.prepare(&spec, Some(row)).await?;
         let (source, _) = databases(&prepared)?;
@@ -195,15 +203,15 @@ impl TenantRelocations {
                 sea_orm::ConnectionTrait::execute(source.write(), &update).await?;
             }
         }
-        let transaction = self.control().begin_write().await?;
+        let control = self.begin_control().await?;
         self.set_status(
-            &transaction,
+            &control,
             &ids,
             &[TenantStatus::Maintenance, TenantStatus::Moving],
             TenantStatus::Moving,
         )
         .await?;
-        transaction.commit().await?;
+        control.commit().await?;
         // Ghi SAU khi hàng đợi đã rỗng (event này không phải chờ chính nó): giao khi khách mở lại.
         let event = Started(RelocationEvent::of(row, spec.kind, &options));
         self.record(row.source_tenant_id, actor, row.id, &event).await?;
@@ -227,19 +235,19 @@ impl TenantRelocations {
     ) -> Result<(), Error> {
         let ids = Self::frozen_tenants(row, *kind);
         let message = crate::tenancy::moves::describe(&error);
-        let transaction = self.control().begin_write().await?;
+        let control = self.begin_control().await?;
         self.set_status(
-            &transaction,
+            &control,
             &ids,
             &[TenantStatus::Maintenance, TenantStatus::Moving],
             TenantStatus::Active,
         )
         .await?;
-        self.set_state(&transaction, row, runner, store::FAILED, |query| {
+        self.set_state(&control.transaction, row, runner, store::FAILED, |query| {
             Ok(query.col_expr(Column::Error, Expr::value(message.clone())))
         })
         .await?;
-        transaction.commit().await?;
+        control.commit().await?;
         let options = Options::parse(&row.options)?;
         let actor = row.created_by.map_or_else(Actor::system, Actor::user);
         let event = Failed(RelocationEvent::of(row, *kind, &options));
@@ -357,28 +365,33 @@ impl TenantRelocations {
 
     /// The new tenant on a split (`provisioning`), if not yet present.
     async fn create_target(&self, prepared: &Prepared, options: &Options) -> Result<(), Error> {
-        if tenant::Entity::find_by_id(prepared.target_id)
-            .one(self.control().write())
-            .await?
-            .is_some()
-        {
+        let plane = plane(self.control());
+        let exists = plane
+            .read_latest()
+            .find::<TenantRow>()
+            .filter(TenantRow::ID.eq(prepared.target_id))
+            .exists()
+            .await?;
+        if exists {
             return Ok(());
         }
         let at = now();
-        tenant::ActiveModel {
-            id: Set(prepared.target_id),
-            slug: Set(options.slug.clone().unwrap_or_default()),
-            name: Set(options.name.clone().unwrap_or_default()),
-            status: Set(TenantStatus::Provisioning.as_str().to_owned()),
-            parent_id: Set(options.keep_parent.then_some(prepared.source.id)),
-            placement_id: Set(prepared.placement.id),
-            created_at: Set(at),
-            updated_at: Set(at),
-            read_only: Set(false),
-            data_residency: Set(prepared.source.data_residency.clone()),
-        }
-        .insert(self.control().write())
+        let tx = plane.begin_write().await?;
+        tx.insert(TenantRow {
+            id: prepared.target_id,
+            slug: options.slug.clone().unwrap_or_default(),
+            name: options.name.clone().unwrap_or_default(),
+            status: TenantStatus::Provisioning.as_str().to_owned(),
+            parent_id: options.keep_parent.then_some(prepared.source.id),
+            placement_id: prepared.placement.id,
+            created_at: at,
+            updated_at: at,
+            read_only: false,
+            data_residency: prepared.source.data_residency.clone(),
+        })
+        .exec()
         .await?;
+        tx.commit().await?;
         Ok(())
     }
 
@@ -468,46 +481,32 @@ impl TenantRelocations {
                 let from_root = self.root(source).await?;
                 options.from_root = Some(from_root);
                 options.to_root = Some(if options.keep_parent { from_root } else { target });
-                domains = self.move_domains(transaction, source, target, branch.as_deref()).await?;
+                domains = self.move_domains(&control, source, target, branch.as_deref()).await?;
                 self.set_status(
-                    transaction,
+                    &control,
                     &[target],
                     &[TenantStatus::Provisioning],
                     TenantStatus::Active,
                 )
                 .await?;
-                self.set_status(
-                    transaction,
-                    &[source],
-                    &[TenantStatus::Moving],
-                    TenantStatus::Active,
-                )
-                .await?;
+                self.set_status(&control, &[source], &[TenantStatus::Moving], TenantStatus::Active)
+                    .await?;
             }
             RelocationKind::Merge => {
                 options.from_root = Some(self.root(source).await?);
                 options.to_root = Some(self.root(target).await?);
-                domains = self.move_domains(transaction, source, target, None).await?;
-                tenant::Entity::update_many()
-                    .col_expr(tenant::Column::ParentId, Expr::value(target))
-                    .col_expr(tenant::Column::UpdatedAt, Expr::value(now()))
-                    .filter(tenant::Column::ParentId.eq(source))
-                    .exec(transaction)
+                domains = self.move_domains(&control, source, target, None).await?;
+                control
+                    .update::<TenantRow>()
+                    .set(TenantRow::PARENT_ID, Some(target))
+                    .set(TenantRow::UPDATED_AT, now())
+                    .filter(TenantRow::PARENT_ID.eq(Some(source)))
+                    .exec()
                     .await?;
-                self.set_status(
-                    transaction,
-                    &[source],
-                    &[TenantStatus::Moving],
-                    TenantStatus::Merged,
-                )
-                .await?;
-                self.set_status(
-                    transaction,
-                    &[target],
-                    &[TenantStatus::Moving],
-                    TenantStatus::Active,
-                )
-                .await?;
+                self.set_status(&control, &[source], &[TenantStatus::Moving], TenantStatus::Merged)
+                    .await?;
+                self.set_status(&control, &[target], &[TenantStatus::Moving], TenantStatus::Active)
+                    .await?;
             }
         }
         let json = options.json()?;
@@ -524,73 +523,6 @@ impl TenantRelocations {
         }
         tracing::info!(relocation_id = %row.id, "tenant relocation switched");
         Ok(())
-    }
-
-    /// Domains of tenant `from` (only the domains bound to a node in `branch`, if given) to tenant `to`.
-    async fn move_domains<C: sea_orm::ConnectionTrait>(
-        &self,
-        connection: &C,
-        from: Uuid,
-        to: Uuid,
-        branch: Option<&[Uuid]>,
-    ) -> Result<Vec<String>, Error> {
-        use crate::tenancy::domains::entity as domain;
-        let mut select = domain::Entity::find().filter(domain::Column::TenantId.eq(from));
-        if let Some(branch) = branch {
-            select = select.filter(domain::Column::OrgId.is_in(branch.iter().copied()));
-        }
-        let found = select.all(connection).await?;
-        // Khách nhận có thể đã có dòng cho cùng tên miền (mỗi khách tối đa một dòng một tên miền, P-4): giữ dòng
-        // "mạnh" hơn (verified > pending > failed / revoked), xoá dòng kia — dòng thừa của cùng một khách không mang
-        // nghĩa gì, còn để lại thì UPDATE vi phạm unique `(domain, tenant_id)` và lượt gộp lặp lỗi mãi.
-        let names: Vec<String> = found.iter().map(|row| row.domain.clone()).collect();
-        let mut existing = std::collections::HashMap::new();
-        for chunk in names.chunks(500) {
-            let rows = domain::Entity::find()
-                .filter(domain::Column::TenantId.eq(to))
-                .filter(domain::Column::Domain.is_in(chunk.iter().cloned()))
-                .all(connection)
-                .await?;
-            existing.extend(rows.into_iter().map(|row| (row.domain.clone(), row)));
-        }
-        let mut ids = Vec::new();
-        let mut dropped = Vec::new();
-        for row in &found {
-            match existing.get(&row.domain) {
-                Some(kept) if claim_rank(&kept.status) >= claim_rank(&row.status) => {
-                    dropped.push((row.id, row.status.clone()));
-                }
-                Some(kept) => {
-                    dropped.push((kept.id, kept.status.clone()));
-                    ids.push(row.id);
-                }
-                None => ids.push(row.id),
-            }
-        }
-        // Xoá kèm đúng trạng thái đã đọc: trên Postgres (read committed) job `kernel.verify_domains` hay một lượt
-        // xác minh có thể vừa đổi dòng `pending` / `failed` thành `verified` giữa lúc đọc và lúc xoá — không được xoá
-        // mất dòng đó. Lệch thì báo lỗi; transaction huỷ và lượt dời chạy lại từ bước này với dữ liệu mới.
-        for (id, status) in dropped {
-            let deleted = domain::Entity::delete_many()
-                .filter(domain::Column::Id.eq(id))
-                .filter(domain::Column::Status.eq(status.as_str()))
-                .exec(connection)
-                .await?;
-            if deleted.rows_affected != 1 {
-                return Err(Error::internal(format!(
-                    "tenant domain {id} changed during the relocation; run the relocation again"
-                )));
-            }
-        }
-        for chunk in ids.chunks(500) {
-            domain::Entity::update_many()
-                .col_expr(domain::Column::TenantId, Expr::value(to))
-                .col_expr(domain::Column::UpdatedAt, Expr::value(now()))
-                .filter(domain::Column::Id.is_in(chunk.iter().copied()))
-                .exec(connection)
-                .await?;
-        }
-        Ok(found.into_iter().map(|row| row.domain).collect())
     }
 
     /// `switched` → `cleaned`: deletes at the source the rows that have gone (referenced tables first,
@@ -787,14 +719,5 @@ impl Entity {
             .exec(connection)
             .await?;
         Ok(())
-    }
-}
-
-// Độ "mạnh" của một dòng tên miền khi hai khách gộp cùng có tên miền đó.
-fn claim_rank(status: &str) -> u8 {
-    match status {
-        "verified" => 3,
-        "pending" => 2,
-        _ => 1,
     }
 }

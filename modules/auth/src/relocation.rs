@@ -16,6 +16,16 @@ pub(crate) fn relocation() -> Relocation {
         // Luật kích hoạt là cấu hình của role: đi theo role.
         .follow("auth_role_activation_rules", "role_id", "auth_role")
         .by_org(&["auth_api_key", "auth_user_role", "auth_invitation"])
+        // Nút của các bảng này quyết định ai được làm gì: lệnh gắn lại bản ghi ngoài cây không bao giờ đụng tới chúng.
+        .access_scoped(&[
+            "auth_api_key",
+            "auth_user_role",
+            "auth_invitation",
+            "auth_delegation",
+            "auth_scim_group_mappings",
+            "auth_scim_grants",
+            "auth_role_activations",
+        ])
         .follow("auth_api_key_permission", "api_key_id", "auth_api_key")
         .follow("auth_totp", "user_id", "auth_user")
         .follow("auth_recovery_code", "user_id", "auth_user")

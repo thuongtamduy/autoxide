@@ -8,41 +8,21 @@
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::pagination::{Order, Page, PageRequest, fetch_page};
+use autoxide_kernel::db::{
+    Queries as _, Record, all_tenants_for_tests, control_plane_for_tests,
+    register_control_plane_for_tests,
+};
+use autoxide_kernel::pagination::{Order, Page, PageRequest};
 use autoxide_testkit::TestDatabase;
-use sea_orm::sea_query::{ColumnDef, Table};
-use sea_orm::{ActiveModelTrait, ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, Set};
 use uuid::Uuid;
 
-mod item {
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "item")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub kind: String,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-// Bảng có cột sắp được phép trống: `fetch_page_by` phải từ chối (dòng NULL rơi khỏi mọi trang sau trang đầu).
-mod nullable {
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "nullable_item")]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub note: Option<String>,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
+// Bảng control-plane (`scope = global`): trang theo `Find::page`, cùng con đường mà mọi danh sách của kernel đi.
+#[derive(Record, Debug, Clone, PartialEq)]
+#[record(table = "kernel_t_item", scope = global)]
+struct Item {
+    #[record(primary_key)]
+    id: Uuid,
+    kind: String,
 }
 
 async fn connect(database: &TestDatabase) -> Database {
@@ -50,34 +30,40 @@ async fn connect(database: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let db = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    let create = Table::create()
-        .table("item")
-        .col(ColumnDef::new("id").uuid().not_null().primary_key())
-        .col(ColumnDef::new("kind").string().not_null())
-        .to_owned();
-    db.write().execute(&create).await.unwrap();
+    register_control_plane_for_tests(&["kernel_t_item"]);
+    let tx = all_tenants_for_tests(&db).begin_write().await.unwrap();
+    tx.sql("CREATE TABLE kernel_t_item (id uuid PRIMARY KEY, kind varchar(10) NOT NULL)")
+        .execute()
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     db
 }
 
 /// Thêm `count` dòng, xen kẽ kind `a` / `b`; trả về ID theo thứ tự tạo.
 async fn insert_items(db: &Database, count: usize) -> Vec<Uuid> {
+    let tx = control_plane_for_tests(db, "kernel").begin_write().await.unwrap();
     let mut ids = Vec::new();
     for index in 0..count {
         let id = Uuid::now_v7();
         let kind = if index % 2 == 0 { "a" } else { "b" };
-        item::ActiveModel { id: Set(id), kind: Set(kind.to_owned()) }
-            .insert(db.write())
-            .await
-            .unwrap();
+        tx.insert(Item { id, kind: kind.to_owned() }).exec().await.unwrap();
         ids.push(id);
     }
+    tx.commit().await.unwrap();
     ids
 }
 
-async fn page(db: &Database, request: &PageRequest) -> Page<item::Model> {
-    fetch_page(item::Entity::find(), item::Column::Id, |row| row.id, request, db.read())
-        .await
-        .unwrap()
+async fn page(db: &Database, request: &PageRequest) -> Page<Item> {
+    let control = control_plane_for_tests(db, "kernel");
+    control.read().find::<Item>().page(Item::ID, request).await.unwrap()
+}
+
+/// Trang của các dòng kind `a`.
+async fn page_of_a(db: &Database, request: &PageRequest) -> Page<Item> {
+    let control = control_plane_for_tests(db, "kernel");
+    let only_a = Item::KIND.eq("a".to_owned());
+    control.read().find::<Item>().filter(only_a).page(Item::ID, request).await.unwrap()
 }
 
 /// Lật hết các trang theo `next_cursor`; trả về (ID theo thứ tự nhận, số trang).
@@ -159,10 +145,7 @@ async fn dieu_kien_loc_duoc_giu_qua_cac_trang() {
         let mut request = PageRequest::first(5, Order::Asc);
         let mut ids = Vec::new();
         loop {
-            let select = item::Entity::find().filter(item::Column::Kind.eq("a"));
-            let page = fetch_page(select, item::Column::Id, |row| row.id, &request, db.read())
-                .await
-                .unwrap();
+            let page = page_of_a(&db, &request).await;
             assert!(page.data.iter().all(|row| row.kind == "a"));
             ids.extend(page.data.iter().map(|row| row.id));
             match page.pagination.next_cursor {
@@ -210,263 +193,31 @@ async fn du_lieu_them_giua_chung_khong_lam_trung_hay_sot() {
     .unwrap();
 }
 
-/// Sắp theo cột khác ID (nhiều dòng cùng giá trị): lật hết các trang theo `next_cursor`
-/// thì được mọi dòng đúng một lần, theo (cột, ID) — trên cả hai database.
-#[tokio::test]
-async fn sap_theo_cot_khac_lat_trang_khong_trung_khong_sot() {
-    use autoxide_kernel::pagination::{PageQuery, SortValue, fetch_page_by};
-
-    TestDatabase::run(async |database| {
-        let db = connect(database).await;
-        let ids = insert_items(&db, 7).await;
-
-        for order in [Order::Asc, Order::Desc] {
-            let mut cursor: Option<String> = None;
-            let mut seen = Vec::new();
-            loop {
-                let direction = if order == Order::Asc { "asc" } else { "desc" };
-                let query = PageQuery::new(
-                    Some("2".to_owned()),
-                    cursor.clone(),
-                    Some(direction.to_owned()),
-                );
-                let request = PageRequest::try_from(query).unwrap();
-                let page = fetch_page_by(
-                    item::Entity::find(),
-                    item::Column::Kind,
-                    |row| SortValue::Text(row.kind.clone()),
-                    item::Column::Id,
-                    |row| row.id,
-                    &request,
-                    db.read(),
-                )
-                .await
-                .unwrap();
-                seen.extend(page.data.iter().map(|row| (row.kind.clone(), row.id)));
-                match page.pagination.next_cursor {
-                    Some(next) => cursor = Some(next),
-                    None => break,
-                }
-            }
-            let mut expected: Vec<(String, Uuid)> = ids
-                .iter()
-                .enumerate()
-                .map(|(index, id)| ((if index % 2 == 0 { "a" } else { "b" }).to_owned(), *id))
-                .collect();
-            expected.sort();
-            if order == Order::Desc {
-                expected.reverse();
-            }
-            assert_eq!(seen, expected, "{order:?}");
-        }
-
-        // Con trỏ của danh sách sắp theo ID không dùng được cho danh sách sắp theo cột.
-        let request = PageRequest::first(2, Order::Asc).after(ids[0]);
-        let mixed = fetch_page_by(
-            item::Entity::find(),
-            item::Column::Kind,
-            |row| SortValue::Text(row.kind.clone()),
-            item::Column::Id,
-            |row| row.id,
-            &request,
-            db.read(),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(mixed.fields()[0].field, "cursor");
-
-        // Con trỏ bị sửa cho sai kiểu (số cho cột chữ): cả hai database trả lỗi con trỏ,
-        // không phải lỗi máy chủ trên Postgres.
-        use base64::Engine as _;
-        let forged = serde_json::json!({"c": "kind", "v": {"i": 5}, "id": ids[0]});
-        let forged = base64::engine::general_purpose::URL_SAFE_NO_PAD
-            .encode(serde_json::to_vec(&forged).unwrap());
-        let query = PageQuery::new(None, Some(forged), None);
-        let request = PageRequest::try_from(query).unwrap();
-        let wrong_type = fetch_page_by(
-            item::Entity::find(),
-            item::Column::Kind,
-            |row| SortValue::Text(row.kind.clone()),
-            item::Column::Id,
-            |row| row.id,
-            &request,
-            db.read(),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(wrong_type.fields()[0].field, "cursor");
-        db.close().await.unwrap();
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn trang_theo_tang_xep_tang_truoc_lat_khong_trung_khong_sot() {
-    use autoxide_kernel::pagination::{PageQuery, fetch_page_tiers};
-    use sea_orm::Condition;
-
-    TestDatabase::run(async |database| {
-        let db = connect(database).await;
-        // 9 dòng: a, b, c, a, b, c… — tầng 1 là `b`, tầng 2 là `a` (không khớp tầng 1); `c` bị bỏ.
-        let mut ids = Vec::new();
-        for index in 0..9 {
-            let id = Uuid::now_v7();
-            let kind = ["a", "b", "c"][index % 3];
-            item::ActiveModel { id: Set(id), kind: Set(kind.to_owned()) }
-                .insert(db.write())
-                .await
-                .unwrap();
-            ids.push((kind, id));
-        }
-        let tiers = [
-            Condition::all().add(item::Column::Kind.eq("b")),
-            Condition::all().add(item::Column::Kind.is_in(["a", "b"])),
-        ];
-        for (direction, order) in [("asc", Order::Asc), ("desc", Order::Desc)] {
-            let mut cursor: Option<String> = None;
-            let (mut seen, mut pages) = (Vec::new(), 0);
-            loop {
-                let query = PageQuery::new(
-                    Some("2".to_owned()),
-                    cursor.clone(),
-                    Some(direction.to_owned()),
-                );
-                let request = PageRequest::try_from(query).unwrap();
-                let page = fetch_page_tiers(
-                    item::Entity::find(),
-                    &tiers,
-                    item::Column::Id,
-                    |row| row.id,
-                    &request,
-                    db.read(),
-                )
-                .await
-                .unwrap();
-                pages += 1;
-                seen.extend(page.data.iter().map(|row| row.id));
-                match page.pagination.next_cursor {
-                    Some(next) => cursor = Some(next),
-                    None => break,
-                }
-            }
-            let tier = |kind: &str| {
-                let mut found: Vec<Uuid> =
-                    ids.iter().filter(|(k, _)| *k == kind).map(|(_, id)| *id).collect();
-                if order == Order::Desc {
-                    found.reverse();
-                }
-                found
-            };
-            let expected: Vec<Uuid> = tier("b").into_iter().chain(tier("a")).collect();
-            assert_eq!(seen, expected, "{direction}");
-            assert_eq!(pages, 3, "6 rows, 2 per page, no empty last page");
-        }
-
-        // Con trỏ theo ID không dùng được cho danh sách theo tầng.
-        let request = PageRequest::first(2, Order::Asc).after(ids[0].1);
-        let error = fetch_page_tiers(
-            item::Entity::find(),
-            &tiers,
-            item::Column::Id,
-            |row| row.id,
-            &request,
-            db.read(),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error.fields()[0].field, "cursor");
-    })
-    .await
-    .unwrap();
-}
-
 #[tokio::test]
 async fn count_tra_tong_so_khop_bo_loc_o_trang_dau() {
-    use autoxide_kernel::pagination::{PageQuery, SortValue, fetch_page_by, fetch_page_tiers};
-    use sea_orm::Condition;
+    use autoxide_kernel::pagination::PageQuery;
 
     TestDatabase::run(async |database| {
         let db = connect(database).await;
         insert_items(&db, 7).await;
-        let only_a = || item::Entity::find().filter(item::Column::Kind.eq("a"));
         let request = PageRequest::try_from(
             PageQuery::new(Some("2".to_owned()), None, None).with_count(true),
         )
         .unwrap();
 
-        let first = fetch_page(only_a(), item::Column::Id, |row| row.id, &request, db.read())
-            .await
-            .unwrap();
+        let first = page_of_a(&db, &request).await;
         assert_eq!(first.data.len(), 2);
         assert_eq!(first.pagination.total, Some(4));
         // Trang sau không đếm lại.
         let cursor = first.pagination.next_cursor.unwrap();
         let next = PageQuery::new(Some("2".to_owned()), Some(cursor), None).with_count(true);
         let next = PageRequest::try_from(next).unwrap();
-        let second =
-            fetch_page(only_a(), item::Column::Id, |row| row.id, &next, db.read()).await.unwrap();
+        let second = page_of_a(&db, &next).await;
         assert_eq!(second.pagination.total, None);
         // Không hỏi thì không đếm.
         let plain = PageRequest::first(2, Order::Desc);
-        let page =
-            fetch_page(only_a(), item::Column::Id, |row| row.id, &plain, db.read()).await.unwrap();
+        let page = page_of_a(&db, &plain).await;
         assert_eq!(page.pagination.total, None);
-
-        let sorted = fetch_page_by(
-            item::Entity::find(),
-            item::Column::Kind,
-            |row| SortValue::Text(row.kind.clone()),
-            item::Column::Id,
-            |row| row.id,
-            &request,
-            db.read(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(sorted.pagination.total, Some(7));
-
-        let tiers = [Condition::all().add(item::Column::Kind.eq("b"))];
-        let tiered = fetch_page_tiers(
-            item::Entity::find(),
-            &tiers,
-            item::Column::Id,
-            |row| row.id,
-            &request,
-            db.read(),
-        )
-        .await
-        .unwrap();
-        assert_eq!(tiered.pagination.total, Some(3));
-    })
-    .await
-    .unwrap();
-}
-
-/// Cột sắp được phép trống (`Option<T>` trong entity) là lỗi lập trình: từ chối trước khi truy vấn, kể cả
-/// trang đầu, thay vì làm mất trong im lặng các dòng NULL ở trang sau.
-#[tokio::test]
-async fn cot_sap_duoc_phep_trong_bi_tu_choi() {
-    use autoxide_kernel::error::ErrorKind;
-    use autoxide_kernel::pagination::{SortValue, fetch_page_by};
-
-    TestDatabase::run(async |database| {
-        let db = connect(database).await;
-        // Không tạo bảng `nullable_item`: lời từ chối phải đến trước mọi câu SQL.
-        let error = fetch_page_by(
-            nullable::Entity::find(),
-            nullable::Column::Note,
-            |row| SortValue::Text(row.note.clone().unwrap_or_default()),
-            nullable::Column::Id,
-            |row| row.id,
-            &PageRequest::first(10, Order::Asc),
-            db.read(),
-        )
-        .await
-        .unwrap_err();
-        assert_eq!(error.kind(), ErrorKind::Internal);
-        assert!(error.to_string().contains("`note`"), "{error}");
-        db.close().await.unwrap();
     })
     .await
     .unwrap();

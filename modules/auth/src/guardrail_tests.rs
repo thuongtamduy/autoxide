@@ -194,7 +194,7 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
             app.modules().tenancy().unwrap(),
             autoxide_testkit::control_plane(control, "auth"),
             services.roles.catalog().clone(),
-            autoxide_kernel::event::Outbox::standalone("auth"),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         );
         let (source, target) = (child.id().as_uuid(), spinoff.id().as_uuid());
         let rails_of = async |tenant: uuid::Uuid| -> i64 {

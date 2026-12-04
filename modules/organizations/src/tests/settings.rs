@@ -302,3 +302,82 @@ async fn thong_tin_cua_hang_ke_thua() {
     .await
     .unwrap();
 }
+
+/// Module giả khai một cài đặt nới kiểm soát (như `catalog.price_change_requires_second_person`).
+struct Controls;
+
+impl autoxide_kernel::module::Module for Controls {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        autoxide_kernel::module::Manifest::new("controls", "").org_settings([
+            autoxide_kernel::tenancy::OrgSetting::new("controls.second_person", "Two people.")
+                .with_default("false")
+                .with_schema(r#"{"type":"boolean"}"#)
+                .needs_step_up(),
+        ])
+    }
+}
+
+/// Cài đặt khai `needs_step_up` (nới kiểm soát hai người): phiên cũ bị đòi xác nhận lại, luật tự động không đổi được,
+/// phiên mới và người gọi không gắn `StepUp` (API key) thì được; cài đặt thường không bị hỏi (bước 54 P5).
+#[tokio::test]
+async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
+    use autoxide_kernel::access::{AccessPath, Principal, StepUp};
+    use autoxide_kernel::time::Duration;
+
+    TestDatabase::run(async |test| {
+        let window = Duration::from_mins(15);
+        let person = |stamp: Option<Timestamp>| {
+            Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned))
+                .with_step_up(StepUp::new(stamp, window))
+        };
+        let rule = Principal::new(Uuid::from_u128(1), ALL.map(str::to_owned))
+            .with_access(AccessPath::Automation(Uuid::now_v7()));
+        let app = build(test, |builder| {
+            builder
+                .module(Controls)
+                .principal("stale", person(None))
+                .principal("fresh", person(Some(Timestamp::now())))
+                .principal("rule", rule)
+        })
+        .await;
+        let key = "controls.second_person";
+        let (status, body) = put(&app, "stale", &root(), key, json!(true)).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("step_up_required")),
+            "{body}"
+        );
+        let uri = format!("/units/{}/settings/{key}", root());
+        let (status, body) = call(&app, "DELETE", &uri, "stale", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+        let (status, body) = put(&app, "rule", &root(), key, json!(false)).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_not_automatable")),
+            "{body}"
+        );
+        let (status, body) = put(&app, "fresh", &root(), key, json!(true)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = put(&app, "admin", &root(), key, json!(false)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // Dời nhánh đổi giá trị kế thừa của cài đặt nới kiểm soát: phiên cũ bị hỏi, người không gắn `StepUp` thì không.
+        let tree = tree(&app).await;
+        let uri = format!("/units/{}/move", tree.s1);
+        let (status, body) =
+            call(&app, "POST", &uri, "stale", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("step_up_required")),
+            "{body}"
+        );
+        let (status, body) =
+            call(&app, "POST", &uri, "fresh", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // Cài đặt thường: phiên cũ đổi được.
+        let (status, body) =
+            put(&app, "stale", &root(), "organizations.timezone", json!("Asia/Ho_Chi_Minh")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await
+    .unwrap();
+}

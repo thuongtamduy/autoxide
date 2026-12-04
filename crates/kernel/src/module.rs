@@ -164,6 +164,7 @@ pub struct StartContext<'a> {
     entitlements: &'a crate::entitlement::EntitlementsHandle,
     counters:
         &'a mut std::collections::BTreeMap<&'static str, Arc<dyn crate::entitlement::UsageCounter>>,
+    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     facts: &'a crate::report::FactCatalog,
     analytics: &'a crate::analytics::AnalyticsCatalog,
     blocks: &'a crate::blocks::Blocks,
@@ -400,7 +401,8 @@ impl StartContext<'_> {
     }
 
     /// Attaches a data provider `source` to the block `name` that this module declares with
-    /// [`BlockType::with_data`](crate::blocks::BlockType::with_data).
+    /// [`BlockType::with_data`](crate::blocks::BlockType::with_data). Experimental tier (feature `unstable`).
+    #[cfg(feature = "unstable")]
     pub fn block_data(
         &mut self,
         name: &'static str,
@@ -508,7 +510,8 @@ impl StartContext<'_> {
 
     /// Every report fact source (`UnstableManifest::facts`) of every registered module - including modules registered
     /// later - with the module name, in registration order (step 38). The `reporting` module reads them to
-    /// listen to exactly those events.
+    /// listen to exactly those events. Experimental tier (feature `unstable`).
+    #[cfg(feature = "unstable")]
     pub fn fact_sources(&self) -> Vec<(&'static str, crate::report::FactSource)> {
         self.facts.sources()
     }

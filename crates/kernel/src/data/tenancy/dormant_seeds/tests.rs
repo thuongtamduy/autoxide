@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_testkit::TestDatabase;
-use sea_orm::{ActiveModelTrait, EntityTrait, Set};
+use sea_orm::EntityTrait;
 use uuid::Uuid;
 
 use super::{mark, row, run};
@@ -14,11 +14,13 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::migration::{Migrator, ModuleMigrations};
 use crate::tenancy::TenantId;
-use crate::tenancy::admin::{Seeds, tenant};
+use crate::tenancy::admin::{Seeds, TenantRow, plane};
 use crate::tenancy::{
     DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantSeed,
 };
 use crate::time::Timestamp;
+
+const LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
 
 // Bộ gieo đếm số lần gieo mỗi khách; `slow` làm mỗi lượt chậm (để hai lượt chạy chồng nhau); `fail` báo lỗi.
 #[derive(Default)]
@@ -54,6 +56,8 @@ async fn registry(test: &TestDatabase) -> DatabaseRegistry {
     let config = Config::read(&mut reader);
     let (config, _) = reader.finish(config).unwrap();
     let database = Database::connect(&config.database).await.unwrap();
+    // Sổ khách là bảng control-plane của kernel (trong app thật do `Modules` đăng ký từ manifest của `kernel`).
+    crate::db::register_control_plane(["kernel_tenants"]);
     Migrator::new(vec![ModuleMigrations::new("kernel", crate::ops::builtin::migrations())])
         .unwrap()
         .up(&database)
@@ -74,33 +78,37 @@ fn seeds(seed: &Arc<Counting>) -> Seeds {
 async fn add_tenant(registry: &DatabaseRegistry, slug: &str, status: &str) -> Uuid {
     let id = Uuid::now_v7();
     let at = Timestamp::now();
-    tenant::ActiveModel {
-        id: Set(id),
-        slug: Set(slug.to_owned()),
-        name: Set(slug.to_owned()),
-        status: Set(status.to_owned()),
-        parent_id: Set(None),
-        placement_id: Set(MAIN_PLACEMENT.as_uuid()),
-        created_at: Set(at),
-        updated_at: Set(at),
-        read_only: Set(false),
-        data_residency: Set(None),
-    }
-    .insert(registry.control().write())
+    let plane = plane(registry.control());
+    let tx = plane.begin_write().await.unwrap();
+    tx.insert(TenantRow {
+        id,
+        slug: slug.to_owned(),
+        name: slug.to_owned(),
+        status: status.to_owned(),
+        parent_id: None,
+        placement_id: MAIN_PLACEMENT.as_uuid(),
+        created_at: at,
+        updated_at: at,
+        read_only: false,
+        data_residency: None,
+    })
+    .exec()
     .await
     .unwrap();
+    tx.commit().await.unwrap();
     id
 }
 
 async fn set_status(registry: &DatabaseRegistry, id: Uuid, status: &str) {
-    let mut active: tenant::ActiveModel = tenant::Entity::find_by_id(id)
-        .one(registry.control().write())
+    let plane = plane(registry.control());
+    let tx = plane.begin_write().await.unwrap();
+    tx.update::<TenantRow>()
+        .set(TenantRow::STATUS, status.to_owned())
+        .filter(TenantRow::ID.eq(id))
+        .exec()
         .await
-        .unwrap()
-        .unwrap()
-        .into();
-    active.status = Set(status.to_owned());
-    active.update(registry.control().write()).await.unwrap();
+        .unwrap();
+    tx.commit().await.unwrap();
     registry.invalidate(crate::tenancy::TenantId::from_uuid(id));
 }
 
@@ -135,7 +143,7 @@ async fn khach_tao_luc_module_tat_duoc_gieo_khi_bat_lai_dung_mot_lan() {
         mark(&registry, &["seedy"], TenantId::from_uuid(fresh)).await.unwrap();
         assert_eq!(rows(&registry).await.len(), 6);
 
-        let outcome = run(&registry, &seeds).await.unwrap();
+        let outcome = run(&registry, &seeds, LIMIT).await.unwrap();
         assert_eq!(outcome.seeded, vec![("seedy", fresh)]);
         assert_eq!((seed.calls(fresh), seed.calls(before), seed.calls(gone)), (1, 0, 0));
         // `seedy` xong, khách đã xoá bỏ dòng, `plain` bật không có bộ gieo cũng xong; `other` (tiến trình này
@@ -145,7 +153,7 @@ async fn khach_tao_luc_module_tat_duoc_gieo_khi_bat_lai_dung_mot_lan() {
         assert_eq!(left(&registry).await, expected);
 
         // Chạy lại: không gieo thêm.
-        run(&registry, &seeds).await.unwrap();
+        run(&registry, &seeds, LIMIT).await.unwrap();
         assert_eq!(seed.calls(fresh), 1);
     })
     .await
@@ -163,7 +171,7 @@ async fn khach_chua_san_sang_hay_loi_giu_dong_de_thu_lai() {
         for status in ["provisioning", "suspended", "maintenance", "moving"] {
             waiting.push(provisioned_while_off(&registry, status, status).await);
         }
-        let outcome = run(&registry, &seeds).await.unwrap();
+        let outcome = run(&registry, &seeds, LIMIT).await.unwrap();
         assert!(outcome.seeded.is_empty());
         assert_eq!(outcome.waiting, 4);
         for tenant in &waiting {
@@ -174,7 +182,7 @@ async fn khach_chua_san_sang_hay_loi_giu_dong_de_thu_lai() {
         // Bộ gieo lỗi: báo lỗi, giữ dòng.
         set_status(&registry, waiting[0], "active").await;
         seed.fail.store(true, Ordering::SeqCst);
-        assert!(run(&registry, &seeds).await.is_err());
+        assert!(run(&registry, &seeds, LIMIT).await.is_err());
         assert_eq!(seed.calls(waiting[0]), 0);
         assert!(
             rows(&registry)
@@ -187,7 +195,7 @@ async fn khach_chua_san_sang_hay_loi_giu_dong_de_thu_lai() {
         for tenant in &waiting {
             set_status(&registry, *tenant, "active").await;
         }
-        run(&registry, &seeds).await.unwrap();
+        run(&registry, &seeds, LIMIT).await.unwrap();
         for tenant in &waiting {
             assert_eq!(seed.calls(*tenant), 1);
         }
@@ -209,13 +217,41 @@ async fn hai_luot_dong_thoi_khong_gieo_hai_lan() {
         }
         // Hai worker (hai `Seeds` riêng, cùng bộ gieo) chạy cùng lúc.
         let (first, second) = (seeds(&seed), seeds(&seed));
-        let (a, b) = tokio::join!(run(&registry, &first), run(&registry, &second));
+        let (a, b) = tokio::join!(run(&registry, &first, LIMIT), run(&registry, &second, LIMIT));
         let (a, b) = (a.unwrap(), b.unwrap());
         assert_eq!(a.seeded.len() + b.seeded.len(), 3, "{a:?} {b:?}");
         for tenant in &tenants {
             assert_eq!(seed.calls(*tenant), 1);
         }
         assert!(rows(&registry).await.iter().all(|row| row.module == "other"));
+    })
+    .await
+    .unwrap();
+}
+
+// Lượt gieo không được dài quá thời hạn của một request (lệnh dời / tách khách bắt đầu ngay sau lần đọc trạng thái
+// chỉ chờ chừng đó trước khi chép): quá hạn thì bỏ dở — bộ gieo không ghi gì sau hạn — báo lỗi, giữ dòng (đã trả
+// lease) cho lượt sau; lượt sau trong hạn thì gieo đúng một lần.
+#[tokio::test]
+async fn luot_gieo_qua_thoi_han_request_thi_bo_do_va_giu_dong() {
+    TestDatabase::run(async |test| {
+        let registry = registry(test).await;
+        let seed = Arc::new(Counting::default());
+        let seeds = seeds(&seed);
+        let tenant = provisioned_while_off(&registry, "slow", "active").await;
+        seed.slow.store(true, Ordering::SeqCst);
+        let short = std::time::Duration::from_millis(20);
+        assert!(run(&registry, &seeds, short).await.is_err());
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!(seed.calls(tenant), 0, "nothing written after the limit");
+        let kept = rows(&registry).await;
+        assert!(
+            kept.iter().any(|row| row.tenant_id == tenant && row.claimed_by.is_none()),
+            "{kept:?}"
+        );
+
+        run(&registry, &seeds, LIMIT).await.unwrap();
+        assert_eq!(seed.calls(tenant), 1);
     })
     .await
     .unwrap();

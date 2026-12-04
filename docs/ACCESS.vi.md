@@ -89,8 +89,9 @@ chủ). Chủ mất permission thì key mất ngay ở request kế.
 - Key có `kind`: `human` (mặc định), `service` hay `agent`. Endpoint đánh dấu `x-approval: agent` không chạy với key
   agent: trả **202** kèm một yêu cầu duyệt. Người giữ một trong các permission của lệnh duyệt bằng
   `POST /api/v1/kernel/approvals/{id}/approve`; agent gửi lại đúng y request kèm `Autoxide-Approval: <id>`. Một lần
-  duyệt = một lần chạy, hiệu lực 24 giờ, chỉ cho đúng credential đã xin (sai → 409 `kernel.approval_invalid`). Tool MCP
-  đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
+  duyệt = một lần chạy, hiệu lực 24 giờ, chỉ cho đúng credential đã xin (sai → 409 `kernel.approval_invalid`). Lần chạy
+  đã duyệt không với xa hơn lúc agent xin: chủ key được nới phạm vi trong lúc chờ thì permission của lệnh vẫn giữ phạm vi
+  đã được duyệt. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
 
 ### AI agent và MCP
 
@@ -111,14 +112,33 @@ client OAuth (không bao giờ có lần xác thực gần) vẫn phải đọc 
 rõ, REST và MCP như nhau: duyệt API key (`auth.api_keys.approve`), quyết yêu cầu duyệt do module tạo (vào hỗ trợ, kích
 hoạt role, lệnh hai người), đổi chế độ hỗ trợ, mở phiên "xem như", đổi cài đặt nhạy cảm của khách (`auth.step_up`,
 `auth.step_up_permissions`, `auth.api_keys.require_approval`, kết nối nhà cung cấp). Luật tự động không bao giờ làm các
-việc đòi rõ này (403 `step_up_not_automatable`). Duyệt lệnh của agent có permission `destructive`, `money` hay khách
-đánh dấu cũng đòi step-up. Muốn bảo vệ cả xuất dữ liệu hay việc đọc thì thêm permission đó vào
+việc đòi rõ này (403 `step_up_not_automatable`). Duyệt mọi lệnh của agent cũng đòi step-up (bản thân agent không bao
+giờ bị hỏi). Đặt mật khẩu đầu cho người khác (`PUT /users/{id}/password`), tắt đăng nhập hai bước của họ
+(`DELETE /users/{id}/mfa`), mở lại tài khoản đang khoá (`PATCH /users/{id}`), tạo điểm nhận webhook hay đổi `url` / `events` của nó (nó nhận dữ
+liệu cá nhân; `webhooks.manage` là `sensitive_data`) và đổi `kernel.public_url` hay cài đặt
+link mail / tên miền (`auth.link.*`, `auth.passkey_rp_id` — nơi link đặt lại mật khẩu, đăng nhập mở ra) cũng hỏi. Muốn bảo vệ cả xuất dữ liệu hay việc đọc thì thêm permission đó vào
 `auth.step_up_permissions`.
+
+**Trao quyền rủi ro cao cũng đòi step-up** (lỗi nêu `auth.roles.grant`). Role rủi ro cao là `admin` hay role có
+permission `destructive`, `money`, `sensitive_data` hoặc khách đánh dấu, hay permission duyệt của một lệnh hai người
+(rộng hơn khi tự dùng: tài khoản đồng phạm luôn qua được step-up bằng phiên mới của nó, nên chặn lúc trao). Hỏi khi một người: trao role đó (`PUT /users/{id}/roles`,
+`PUT /users/{id}/memberships` — cả khi chỉ "đủ điều kiện", hay đổi điều kiện / đổi "đủ điều kiện"), mời kèm role đó,
+thêm hay nới permission như vậy vào role hoặc bỏ cấm nó (`PUT /roles/{id}`, kể cả role chưa ai giữ: luật SCIM, OIDC có
+thể trỏ tới nó), bỏ `requires_mfa` của role đó, xoá hay gỡ role cấm permission như vậy, hay đặt luật kích hoạt của nó.
+Ánh xạ nhóm và token SCIM, nhà cung cấp OIDC, uỷ quyền, cấp quyền hỗ trợ của nền tảng, guardrail cần permission
+`destructive` nên luôn hỏi; đồng bộ SCIM và đăng nhập OIDC sau đó chạy theo luật đã lưu (không có người để hỏi). Chia
+sẻ bản ghi với quan hệ mang permission như vậy cũng hỏi. Cài đặt theo nút nới kiểm soát hai người
+(`catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor`) đòi step-up khi đổi, dời nút khi
+có cài đặt như vậy cũng hỏi (dời đổi giá trị kế thừa). Bước của
+luật tự động gọi tool có permission `destructive`, `money` hay khách đánh dấu chờ người duyệt ở mỗi lần chạy.
 
 Cài đặt theo khách (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` ở nút gốc): `auth.step_up` =
 `true` (mặc định) / `multi_factor` (đòi `acr = mfa`, TOTP hay passkey) / `false`; `auth.step_up_permissions` = thêm
 tên permission cần bảo vệ. **API key không bị hỏi step-up** — việc nhạy cảm của agent đi đường duyệt ở trên; đừng
-cấp `kernel.settings.manage` cho key.
+cấp `kernel.settings.manage` cho key. `false` tắt hỏi cho mọi người gọi của khách, kể cả client OAuth; khi bật, client
+OAuth (không bao giờ có lần xác thực gần) không làm được các việc này — làm trong phiên đăng nhập. Khi bật
+`auth.api_keys.require_approval`, key do người giữ `auth.api_keys.approve` tạo chỉ chạy ngay khi phiên của họ qua được
+step-up (như khi duyệt); không thì chờ duyệt.
 
 ### Quyền theo trường dữ liệu (dữ liệu cá nhân)
 
