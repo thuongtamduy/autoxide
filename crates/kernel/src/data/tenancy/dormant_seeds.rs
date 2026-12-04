@@ -26,7 +26,7 @@ use sea_orm::sea_query::OnConflict;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use uuid::Uuid;
 
-use super::admin::{NamedSeed, Seeds, TenantRow, plane};
+use super::admin::{Seeds, TenantRow, plane};
 use super::{DatabaseRegistry, TenantId, TenantStatus};
 use crate::db::Queries as _;
 use crate::error::Error;

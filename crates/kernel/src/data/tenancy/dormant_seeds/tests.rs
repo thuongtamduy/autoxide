@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use autoxide_testkit::TestDatabase;
-use sea_orm::sea_query::{Alias, Expr, Query};
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use sea_orm::{ConnectionTrait as _, EntityTrait};
 use uuid::Uuid;
 
@@ -250,10 +250,9 @@ async fn hai_luot_quet_dong_thoi_chi_xep_mot_job_moi_khach() {
         }
         // Hai worker (hai `Seeds` riêng, cùng bộ gieo) quét cùng lúc, rồi quét thêm lượt nữa.
         let (first, second) = (seeds(&seed), seeds(&seed));
-        let (a, b) = tokio::join!(
-            run(&registry, &first, &jobs()),
-            run(&registry, &second, &jobs())
-        );
+        let queue = jobs();
+        let (a, b) =
+            tokio::join!(run(&registry, &first, &queue), run(&registry, &second, &queue));
         a.unwrap();
         b.unwrap();
         run(&registry, &first, &jobs()).await.unwrap();
