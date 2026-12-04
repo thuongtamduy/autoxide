@@ -44,6 +44,10 @@ use crate::error::Error;
 use crate::secret::sha256;
 use crate::tenancy::TenantContext;
 
+mod sms_codes;
+
+pub use sms_codes::{SmsCodeBudget, SmsCodeLimits, SmsCodeUse};
+
 /// The longest counting window a [`Throttle`] accepts.
 pub const MAX_WINDOW: Duration = Duration::from_secs(24 * 3600);
 
@@ -61,6 +65,13 @@ const KEY_PURPOSE: &str = "autoxide/throttle/v1";
 /// rejects keys built from a raw address.
 pub fn address_key(kind: &str, ip: std::net::IpAddr) -> String {
     format!("{kind}:{}", crate::ip_hash::client(ip))
+}
+
+/// The key of a limit counted per network, looser than [`address_key`]: `kind` plus the /48 block of an IPv6
+/// address or the /24 block of an IPv4 address ([`crate::ip_hash::network`]). A client that rotates through the
+/// many /64 blocks of its /48 gets past a per-/64 limit; this second limit still counts it as one.
+pub fn network_key(kind: &str, ip: std::net::IpAddr) -> String {
+    format!("{kind}:{}", crate::ip_hash::network(ip))
 }
 
 /// Result of one evaluation.
@@ -495,7 +506,7 @@ pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {
 
 #[cfg(test)]
 mod tests {
-    use super::address_key;
+    use super::{address_key, network_key};
 
     #[test]
     fn khoa_theo_khoi_dia_chi() {
@@ -515,5 +526,26 @@ mod tests {
             address_key("otp-ip", ip("203.0.113.200"))
         );
         assert_eq!(address_key("otp-ip", ip("::ffff:203.0.113.7")), "otp-ip:203.0.113.7");
+    }
+
+    #[test]
+    fn khoa_theo_mang_rong_hon() {
+        let ip = |text: &str| text.parse().unwrap();
+        // Hai /64 khác nhau trong cùng một /48: một khoá mạng.
+        assert_eq!(
+            network_key("sms-net", ip("2001:db8:1:2::1")),
+            network_key("sms-net", ip("2001:db8:1:ff::9"))
+        );
+        assert_eq!(network_key("sms-net", ip("2001:db8:1:2::1")), "sms-net:2001:db8:1::");
+        assert_ne!(
+            network_key("sms-net", ip("2001:db8:1::1")),
+            network_key("sms-net", ip("2001:db8:2::1"))
+        );
+        // IPv4: theo /24.
+        assert_eq!(
+            network_key("sms-net", ip("203.0.113.7")),
+            network_key("sms-net", ip("::ffff:203.0.113.200"))
+        );
+        assert_eq!(network_key("sms-net", ip("203.0.113.7")), "sms-net:203.0.113.0");
     }
 }

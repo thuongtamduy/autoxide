@@ -440,7 +440,7 @@ mod tests {
                 services.mfa.start_totp(&services.tenant, user, "ada@example.com").await.unwrap();
             let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
             let code = crate::mfa::service::tests::code_at(&setup.secret, now);
-            services.mfa.confirm_totp(&services.tenant, user, &code).await.unwrap();
+            services.mfa.confirm_totp(&services.tenant, user, &code, None).await.unwrap();
             let links = links(&services, true);
             links
                 .request(&services.tenant, "ada@example.com", Realm::Staff, false, Language::En)
@@ -546,7 +546,7 @@ mod tests {
             services.mfa.start_totp(&services.tenant, user, "ada@example.com").await.unwrap();
         let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
         let code = crate::mfa::service::tests::code_at(&setup.secret, now);
-        services.mfa.confirm_totp(&services.tenant, user, &code).await.unwrap();
+        services.mfa.confirm_totp(&services.tenant, user, &code, None).await.unwrap();
     }
 
     /// Mở link vừa gửi tới ada.
@@ -698,7 +698,7 @@ mod tests {
                         (services.mfa.clone(), tenant.clone(), barrier.clone());
                     async move {
                         barrier.wait().await;
-                        mfa.confirm_totp(&tenant, id, &code).await.is_ok()
+                        mfa.confirm_totp(&tenant, id, &code, None).await.is_ok()
                     }
                 });
                 let open = tokio::spawn({

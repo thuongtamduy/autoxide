@@ -385,7 +385,7 @@ mod tests {
             let setup = services.mfa.start_totp(&tenant, ada, "ada@example.com").await.unwrap();
             let unix = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
             let code = crate::mfa::service::tests::code_at(&setup.secret, unix);
-            services.mfa.confirm_totp(&tenant, ada, &code).await.unwrap();
+            services.mfa.confirm_totp(&tenant, ada, &code, None).await.unwrap();
             // Kẻ chiếm còn gắn tài khoản ngoài của nó, và giữ link đăng nhập / token xác nhận lại
             // chưa dùng (rà soát bảo mật 2026-11): khoá tài khoản phải gỡ cả hai cửa này.
             let external = crate::oidc::identity::External {
@@ -464,7 +464,7 @@ mod tests {
             let setup = services.mfa.start_totp(&tenant, ada, "thief@evil.example").await.unwrap();
             let unix = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
             let code = crate::mfa::service::tests::code_at(&setup.secret, unix);
-            services.mfa.confirm_totp(&tenant, ada, &code).await.unwrap();
+            services.mfa.confirm_totp(&tenant, ada, &code, None).await.unwrap();
             services.verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
             let status = services.mfa.status(&tenant, ada).await.unwrap();
             assert!(status.totp_enabled);

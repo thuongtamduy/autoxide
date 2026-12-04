@@ -9,7 +9,7 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting};
-use autoxide_kernel::throttle::{Outcome, Throttle, address_key};
+use autoxide_kernel::throttle::{Outcome, SmsCodeUse, Throttle, address_key};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::sms::{
     SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, fill_sms_template,
@@ -147,6 +147,12 @@ impl BookingsService {
             .await?;
         if u64::try_from(recent).unwrap_or(0) >= PER_PHONE_PER_HOUR {
             return Err(too_many_codes(3600));
+        }
+        // Ngân sách mã SMS chung của kernel (mạng /48 · /24, trần cả khách), tiêu sau hạn mức riêng ở trên.
+        if let Outcome::Limited { retry_after } =
+            self.sms_codes.spend(tenant, client, SmsCodeUse::Guest).await?
+        {
+            return Err(too_many_codes(retry_after));
         }
         let code = random_code()?;
         let id = Uuid::now_v7();

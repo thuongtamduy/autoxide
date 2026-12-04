@@ -31,7 +31,7 @@ async fn setup(test: &TestDatabase) -> (Arc<SessionService>, String, Vec<String>
     let setup = services.mfa.start_totp(&tenant, ada.id, &ada.email).await.unwrap();
     let codes = services
         .mfa
-        .confirm_totp(&tenant, ada.id, &code_at(&setup.secret, unix_now()))
+        .confirm_totp(&tenant, ada.id, &code_at(&setup.secret, unix_now()), None)
         .await
         .unwrap();
     (services.sessions, setup.secret, codes, tenant)
@@ -205,7 +205,7 @@ async fn role_doi_mfa_chi_co_passkey_thi_khong_dang_nhap_bang_mat_khau() {
         let setup = services.mfa.start_totp(&tenant, bob.id, &bob.email).await.unwrap();
         services
             .mfa
-            .confirm_totp(&tenant, bob.id, &code_at(&setup.secret, unix_now()))
+            .confirm_totp(&tenant, bob.id, &code_at(&setup.secret, unix_now()), None)
             .await
             .unwrap();
         let outcome =
@@ -312,7 +312,7 @@ async fn quyen_cua_role_doi_mfa_chua_bat_mfa_bao_loi_rieng() {
         let setup = services.mfa.start_totp(&tenant, bob.id, &bob.email).await.unwrap();
         services
             .mfa
-            .confirm_totp(&tenant, bob.id, &code_at(&setup.secret, unix_now()))
+            .confirm_totp(&tenant, bob.id, &code_at(&setup.secret, unix_now()), None)
             .await
             .unwrap();
         let (_, principal) = services.roles.user_principal(&tenant, bob.id).await.unwrap().unwrap();
@@ -411,6 +411,53 @@ async fn admin_doi_mfa_chua_bat_mfa_bao_loi_rieng() {
         for permission in [crate::permissions::USERS_READ, crate::permissions::USERS_MANAGE] {
             let refused = principal.require(&permission).unwrap_err();
             assert_eq!(refused.code(), "mfa_enrollment_required", "{}", permission.name());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Kiểm thử bảo mật vòng 2: refresh của một phiên khác chạy CÙNG LÚC với lần bật TOTP. Thứ tự nào cũng vậy, phiên đó
+/// không còn làm mới được sau khi TOTP bật (refresh xong trước thì token nó vừa cấp bị thu hồi; sau thì bị từ chối);
+/// phiên đang bật giữ nguyên. Cả hai khoá dòng người dùng trước: không deadlock trên Postgres.
+#[tokio::test]
+async fn bat_totp_dong_thoi_voi_refresh_cua_phien_khac() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let input = NewUser {
+            email: "ada@example.com".to_owned(),
+            name: "Ada".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let ada = services.users.create(&tenant, Actor::system(), input).await.unwrap();
+        let sessions = services.sessions.clone();
+        let login = async || match sessions.login(&tenant, "ada@example.com", PASSWORD, None).await
+        {
+            Ok(LoginOutcome::Tokens(tokens)) => tokens,
+            other => panic!("{other:?}"),
+        };
+        for round in 0..3 {
+            if round > 0 {
+                // Tắt lại (như quản trị viên đặt lại) để đăng nhập bằng mật khẩu được lần nữa.
+                services.mfa.reset(&tenant, Actor::system(), ada.id).await.unwrap();
+            }
+            let here = login().await;
+            let elsewhere = login().await;
+            let setup = services.mfa.start_totp(&tenant, ada.id, &ada.email).await.unwrap();
+            let code = code_at(&setup.secret, unix_now());
+            let (confirmed, refreshed) = tokio::join!(
+                services.mfa.confirm_totp(&tenant, ada.id, &code, Some(here.session_id)),
+                sessions.refresh(Some(&tenant), &elsewhere.refresh_token),
+            );
+            confirmed.unwrap();
+            if let Ok(tokens) = refreshed {
+                let again = sessions.refresh(Some(&tenant), &tokens.refresh_token).await;
+                assert_eq!(again.unwrap_err().code(), "auth.invalid_refresh_token");
+            }
+            let again = sessions.refresh(Some(&tenant), &elsewhere.refresh_token).await;
+            assert!(again.is_err());
+            sessions.refresh(Some(&tenant), &here.refresh_token).await.unwrap();
         }
     })
     .await

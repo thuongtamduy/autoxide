@@ -149,9 +149,28 @@ impl SessionService {
         user_id: Uuid,
         keep: Option<Uuid>,
     ) -> Result<u64, Error> {
-        let now = now();
         let transaction = tenant.db().begin_write().await?;
         lock_user(&transaction, user_id).await?;
+        let ended =
+            Self::revoke_sessions_in(&transaction, tenant, &self.outbox, actor, user_id, keep)
+                .await?;
+        transaction.commit().await?;
+        tracing::info!(user_id = %user_id, sessions = ended, "sessions ended");
+        Ok(ended)
+    }
+
+    /// Phần ghi của [`revoke_sessions`](Self::revoke_sessions), trong `transaction` của bên gọi — bên gọi đã khoá dòng
+    /// người dùng (`lock_row_in`), như refresh: refresh đang chạy dở xong hẳn rồi mới tới lượt thu hồi, nên token nó
+    /// vừa cấp cũng bị thu hồi. Bật TOTP dùng nó để kết thúc mọi phiên khác, giữ phiên đang bật.
+    pub(crate) async fn revoke_sessions_in(
+        transaction: &TenantTx,
+        tenant: &TenantContext,
+        outbox: &Outbox,
+        actor: Actor,
+        user_id: Uuid,
+        keep: Option<Uuid>,
+    ) -> Result<u64, Error> {
+        let now = now();
         let mut live = transaction.find::<RefreshTokenRow>().filter(live_tokens(user_id, now));
         let mut revoke = transaction
             .update::<RefreshTokenRow>()
@@ -165,17 +184,14 @@ impl SessionService {
         let ended = live.count().await?.unsigned_abs();
         revoke.exec().await?;
         // Đăng xuất khắp nơi cũng cắt các client MCP người dùng đã duyệt.
-        crate::oauth::revoke_user_grants_in(&transaction, tenant, &self.outbox, actor, user_id)
-            .await?;
+        crate::oauth::revoke_user_grants_in(transaction, tenant, outbox, actor, user_id).await?;
         if ended > 0 {
             let event = events::SessionsRevoked {
                 after: events::EndedSessions { count: ended, kept: keep },
             };
             let subject = events::user_subject(user_id);
-            self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
+            outbox.record(transaction, tenant, actor, subject, &event).await?;
         }
-        transaction.commit().await?;
-        tracing::info!(user_id = %user_id, sessions = ended, "sessions ended");
         Ok(ended)
     }
 }

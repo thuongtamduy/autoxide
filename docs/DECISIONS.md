@@ -726,6 +726,25 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### SMS mã một lần
 - Câu SMS mang mã là cấu hình theo khách `<module>.sms_template.<tin>`, `{code}` đúng một lần, gửi nguyên văn — vì template đăng ký với nhà mạng.
 - Xác thực số điện thoại gửi SMS đồng bộ ngoài transaction, không qua job (mã không nằm trong hàng đợi).
+- Mọi chỗ gửi mã SMS một lần tiêu chung một ngân sách của kernel (`throttle::SmsCodeBudget`, bảng `kernel_throttle`,
+  module lấy qua `context.require`), gọi SAU hạn mức riêng của module (theo số, theo client) để lượt bị chặn ở đó không
+  tốn. Hai tầng, đếm theo mục đích (`SmsCodeUse`: đăng nhập từ client lạ, đăng nhập từ client quen, xác minh số, khách
+  vãng lai): theo mạng (`throttle::network_key`: IPv6 /48, IPv4 /24; ba mục đích sau cộng chung, client quen đếm riêng)
+  `AUTOXIDE_SMS_CODES_PER_NETWORK_PER_HOUR` = 60, và trần mỗi khách mỗi mục đích `AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR`
+  = 500 / `_PER_DAY` = 5000 — mọi mục đích cộng lại tối đa gấp bốn. Lý do: sau proxy tin cậy, hạn mức theo client (một
+  IPv4, một /64) bị vượt bằng cách xoay các /64 của một /48; trần khách chặn chi phí dội SMS bất kể bao nhiêu địa chỉ.
+  Chống dùng trần để chặn người thật: trần tách theo mục đích (dội mã đặt lịch không chặn đăng nhập); mã đăng nhập từ
+  client quen của số (đã đăng nhập đúng bằng số đó từ khối đó trong 90 ngày) tiêu ở ngăn riêng, có trần ngày theo cặp
+  (số, khối) — người lạ dội số ngẫu nhiên không làm đầy ngăn này, và kẻ tấn công tự làm "quen" số của chính nó cũng
+  chỉ bơm được tới trần của ngăn. Đánh đổi còn lại, chấp nhận trước 1.0: (1) chạm trần thì mục đích đó của khách tạm
+  không gửi mã (đăng nhập: cho client lạ; xác minh số, khách vãng lai: mọi client) trong trọn một cửa sổ tính từ lúc
+  vượt (1 giờ; trần ngày: 24 giờ) — cảnh báo log + `kernel_sms_code_budget_reached_total`; (2) kẻ có nhiều số tự làm
+  quen (cỡ 25 số để chạm trần giờ, 250 số cho trần ngày) làm đầy được cả ngăn client quen, khi đó đăng nhập bằng SMS
+  của khách dừng tới hết cửa sổ — chi phí cho kẻ tấn công cao hơn hẳn dội số ngẫu nhiên, và người dùng vẫn đăng nhập
+  bằng cách khác (mật khẩu, passkey, link email). Trần là cấu hình chung của máy chủ (chưa theo từng khách), khách thật
+  cần nhiều hơn thì người vận hành nâng. Một /24 IPv4 có thể là NAT chung của nhà mạng: hạn mức theo mạng rộng gấp ba
+  hạn mức theo client nên không chặt hơn nó với một địa chỉ.
+  Mã xem đơn vãng lai của `orders` chưa đi qua ngân sách (đợt sửa này không chạm `orders`; còn phải nối).
 
 ### address, analytics, ghi âm
 - Module `address` giữ danh mục hành chính VN sau sáp nhập (34 tỉnh, 3.321 xã, không cấp huyện), dùng chung mọi khách; mọi module cần địa chỉ dùng `api::AdministrativeUnits` (chủ dự án).

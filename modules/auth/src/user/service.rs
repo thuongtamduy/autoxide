@@ -19,8 +19,10 @@ use crate::session::SessionService;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
 
+mod create;
 mod credentials;
 mod lock_out;
+pub(crate) use create::PreparedUser;
 pub(crate) use lock_out::lock_row_in;
 
 /// Độ dài tối đa của tên hiển thị, theo ký tự.
@@ -141,72 +143,6 @@ impl UserService {
         input: NewUser,
     ) -> Result<User, Error> {
         self.create_in(tenant, actor, input, false, Realm::Customer).await
-    }
-
-    async fn create_in(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        input: NewUser,
-        admin: bool,
-        realm: Realm,
-    ) -> Result<User, Error> {
-        let email = autoxide_kernel::email::normalize(&input.email);
-        let name = input.name.trim().to_owned();
-        let mut problems = Vec::new();
-        problems.extend(check_email_field("email", &email));
-        problems.extend(check_name(&name));
-        if let Some(password) = &input.password {
-            problems.extend(self.password_problem(tenant, "password", password).await?);
-        }
-        if !problems.is_empty() {
-            return Err(Error::validation(problems));
-        }
-
-        // Hash TRƯỚC khi ghi: không giữ kết nối ghi trong lúc hash (luật dữ liệu).
-        let password_hash = match input.password {
-            Some(password) => Some(self.passwords.hash(password).await?),
-            None => None,
-        };
-        let now = now();
-        let transaction = tenant.db().begin_write().await?;
-        let row = UserRow {
-            id: Uuid::now_v7(),
-            tenant_id: TenantKey::new(tenant.id()),
-            email: email.clone(),
-            search_text: search_text(&email, &name),
-            name,
-            password_hash,
-            disabled_at: None,
-            email_verified_at: None,
-            created_at: now,
-            updated_at: now,
-            last_sign_in_at: None,
-            locale: None,
-            time_zone: None,
-            realm: entity::realm_str(realm).to_owned(),
-            phone_key: None,
-        };
-        transaction.insert(row.clone()).exec().await.map_err(|error| {
-            // Hai request tạo cùng email đồng thời: index unique quyết bên nào thắng.
-            if is_unique_violation(&error) { email_taken(&email) } else { error }
-        })?;
-        if admin {
-            crate::role::grant_admin(&transaction, tenant, row.id).await?;
-        }
-        let after = events::CreatedUser::Account(events::CreatedAccount {
-            email: row.email.clone(),
-            name: row.name.clone(),
-            admin,
-            sign_in: None,
-        });
-        let event = events::UserCreated { after };
-        self.outbox
-            .record(&transaction, tenant, actor, events::user_subject(row.id), &event)
-            .await?;
-        transaction.commit().await?;
-        tracing::info!(user_id = %row.id, admin, "user created");
-        Ok(row.into())
     }
 
     /// Đổi tên và/hoặc khoá, mở khoá người dùng `id`. Khoá thì đăng xuất người đó ở
