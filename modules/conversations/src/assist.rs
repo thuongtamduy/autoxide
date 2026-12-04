@@ -25,7 +25,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::entity::{message, thread};
-use crate::events::{self, Change};
+use crate::events::{self, Changed};
 use crate::messages::{NewMessage, thread_closed};
 use crate::permissions::REPLY;
 use crate::service::{
@@ -212,11 +212,11 @@ impl ConversationsService {
             .one()
             .await?
             .ok_or_else(|| not_found(before.id))?;
-        let event = events::ThreadUpdated(Change {
-            before: Some(snapshot(before)),
-            after: Some(snapshot(&after)),
-            audience: audience(&after),
-        });
+        let event = events::ThreadUpdated(Changed::updated(
+            snapshot(before),
+            snapshot(&after),
+            audience(&after),
+        ));
         let subject = events::thread_subject(before.id);
         self.parts.outbox.record(connection, tenant, actor, subject, &event).await?;
         Ok(after)

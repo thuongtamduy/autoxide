@@ -4,7 +4,6 @@
 event-payload-experimental 3 modules/automations
 event-payload-experimental 15 modules/bookings
 event-payload-experimental 19 modules/catalog
-event-payload-experimental 16 modules/conversations
 event-payload-experimental 16 modules/inventory
 event-payload-experimental 21 modules/newsletter
 event-payload-experimental 32 modules/orders
