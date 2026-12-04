@@ -18,7 +18,6 @@ use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::Deserialize;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::engine::Basis;
@@ -477,9 +476,11 @@ impl TaxService {
             .exec()
             .await?;
         let platform = self.databases.default_tenant();
-        let event = events::PackImported(json!({
-            "code": parsed.code, "version": version, "rates": parsed.rates.len()
-        }));
+        let event = events::PackImported {
+            code: parsed.code.clone(),
+            version,
+            rates: parsed.rates.len(),
+        };
         self.outbox
             .record(
                 &transaction,

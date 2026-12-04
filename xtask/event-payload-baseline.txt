@@ -8,11 +8,9 @@ event-payload-experimental 11 modules/comments
 event-payload-experimental 16 modules/conversations
 event-payload-experimental 14 modules/customers
 event-payload-experimental 16 modules/inventory
-event-payload-experimental 6 modules/invoices
 event-payload-experimental 12 modules/ledger
 event-payload-experimental 21 modules/newsletter
 event-payload-experimental 32 modules/orders
 event-payload-experimental 17 modules/promotions
 event-payload-experimental 13 modules/shipping
 event-payload-experimental 14 modules/support
-event-payload-experimental 2 modules/tax
