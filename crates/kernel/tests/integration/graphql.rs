@@ -756,16 +756,15 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let answer = graphql(&app, "", &many, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
 
-        // Fragment không dùng chứa hàng nghìn field lạ, hay hàng nghìn spread tới fragment không có (kiểm độc lập): bị chặn
-        // trước bước kiểm hợp lệ, một lỗi.
-        for query in [
-            format!("{{ __typename }} fragment F on Query {{ {} }}", "a ".repeat(30_000)),
-            format!("{{ __typename {} }}", "...A ".repeat(12_000)),
-        ] {
-            let answer = graphql(&app, "", &query, json!({})).await;
-            assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
-            assert_eq!(answer["errors"].as_array().unwrap().len(), 1, "{answer}");
-        }
+        // Hàng nghìn spread tới fragment không có (kiểm độc lập): bị chặn trước bước kiểm hợp lệ, một lỗi. Fragment không
+        // dùng chứa hàng nghìn field lạ: bị bỏ khỏi document trước khi kiểm, không sinh lỗi nào.
+        let missing = format!("{{ __typename {} }}", "...A ".repeat(12_000));
+        let answer = graphql(&app, "", &missing, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        assert_eq!(answer["errors"].as_array().unwrap().len(), 1, "{answer}");
+        let unused = format!("{{ __typename }} fragment F on Query {{ {} }}", "a ".repeat(30_000));
+        let answer = graphql(&app, "", &unused, json!({})).await;
+        assert!(answer.get("errors").is_none(), "{answer}");
 
         // Kiểm độc lập lần 3. Field cùng tên trả về lặp lại (rule gộp field so từng cái với cái đầu, mỗi đối số một
         // lỗi): bình phương; chặn trước khi kiểm.
