@@ -48,9 +48,10 @@ const MAX_MENTIONS: usize = 20;
 
 /// Event: someone wrote a note on a record (carries the mentioned people, for the notifications module to send).
 pub(crate) const RECORD_NOTE_ADDED: EventInfo =
-    EventInfo::new("kernel.record_note_added", "An internal note was written on a record.");
+    EventInfo::of::<RecordNoteAdded>("An internal note was written on a record.");
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.record_note_added`: the record (`kind`, `record_id`), the note and the people it mentions.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct RecordNoteAdded {
     kind: String,
     record_id: String,

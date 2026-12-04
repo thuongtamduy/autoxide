@@ -22,6 +22,7 @@ use autoxide_kernel::access::{Permission, Principal, Risk};
 use autoxide_kernel::db::{AllTenants, Bounds, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
@@ -76,20 +77,18 @@ pub(crate) const BOUNCES_MANAGE: Permission = Permission::new(
 .with_risk(Risk::SensitiveData);
 
 /// Event: một địa chỉ vừa bị chặn. Chỉ mang ID dòng (địa chỉ tra qua API có permission).
-pub(crate) const ADDRESS_SUPPRESSED: EventInfo = EventInfo::new(
-    "mail.address_suppressed",
-    "A mail address bounced too many times and is now suppressed for this tenant; `bounce_id` is \
+pub(crate) const ADDRESS_SUPPRESSED: EventInfo = EventInfo::of::<Suppressed>("A mail address bounced too many times and is now suppressed for this tenant; `bounce_id` is \
      the record (`GET /api/v1/mail/bounces/{id}`).",
 );
 
 /// Event: quản trị gỡ chặn một địa chỉ.
-pub(crate) const SUPPRESSION_RELEASED: EventInfo = EventInfo::new(
-    "mail.suppression_released",
-    "A suppressed mail address was taken off the suppression list; `bounce_id` is the record.",
+pub(crate) const SUPPRESSION_RELEASED: EventInfo = EventInfo::of::<Released>("A suppressed mail address was taken off the suppression list; `bounce_id` is the record.",
 );
 
-#[derive(Debug, Serialize)]
+/// Payload of `mail.address_suppressed`.
+#[derive(Debug, Serialize, Schema)]
 struct Suppressed {
+    /// The bounce record (`GET /api/v1/mail/bounces/{id}`).
     bounce_id: Uuid,
 }
 
@@ -97,8 +96,10 @@ impl Event for Suppressed {
     const NAME: &'static str = "mail.address_suppressed";
 }
 
-#[derive(Debug, Serialize)]
+/// Payload of `mail.suppression_released`.
+#[derive(Debug, Serialize, Schema)]
 struct Released {
+    /// The bounce record (`GET /api/v1/mail/bounces/{id}`).
     bounce_id: Uuid,
 }
 

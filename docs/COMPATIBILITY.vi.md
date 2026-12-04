@@ -95,11 +95,13 @@ permission rộng hơn trước.
 
 Hợp đồng là `docs/events.json`, do `autoxide events-manifest` in ra và sinh từ chính khai báo của các module
 (`Manifest::events`): tên mỗi event, module phát nó, phạm vi (`unit`: payload nêu `org_id`; `tenant`: không có),
-permission cần để nhận, module của nó có thử nghiệm không, và việc nó sắp bị bỏ. Module nghe event theo tên, webhook
+permission cần để nhận, module của nó có thử nghiệm không, việc nó sắp bị bỏ, và JSON Schema của payload (`payload`, tức
+`data.payload` của webhook). Module nghe event theo tên, webhook
 gửi tên ở trường `type`.
 
-- Event giữ tên và phạm vi. Payload được thêm trường ở bản minor, nhưng không bao giờ mất hay đổi kiểu một trường.
-  Bên nhận phải bỏ qua trường không biết.
+- Event giữ tên và phạm vi. Payload được thêm trường **tuỳ chọn** ở bản minor, nhưng không bao giờ mất hay đổi kiểu
+  một trường, không chuyển trường thành tuỳ chọn, và không thêm trường bắt buộc (event ghi trước khi nâng cấp vẫn
+  được giao sau đó, không có trường mới). Bên nhận phải bỏ qua trường không biết.
 - Event phải đổi (tên khác, bỏ hay đổi kiểu trường, phạm vi khác) thì phát dưới **tên mới** có hậu tố phiên bản
   (`orders.order_placed_v2`), song song với event cũ. Event cũ được khai sắp bỏ trong module
   (`EventInfo::deprecated(since, successor)`) và vẫn được phát, payload như cũ, tới bản major kế tiếp.
@@ -108,10 +110,10 @@ gửi tên ở trường `type`.
   `data`, và các header `webhook-*`) theo luật của response: được thêm trường và header, không bao giờ bỏ, chuyển
   thành tuỳ chọn hay đổi kiểu.
 - `cargo xtask api-diff` so `docs/events.json` và phần `webhooks` với bản phát hành trước: bỏ event (kể cả đã khai
-  sắp bỏ), đổi phạm vi, bỏ hay đổi kiểu trường của thân webhook, hay bỏ header là phá vỡ. Trước 1.0 chỉ báo; từ 1.0
-  phá vỡ làm gate đỏ.
-- Các trường bên trong payload riêng của từng event (`data.payload` của webhook) chưa được mô tả bằng schema: luật
-  trên vẫn áp dụng, nhưng được giữ bằng rà soát, chưa bằng `api-diff`.
+  sắp bỏ), đổi phạm vi, đổi payload trái luật trên, bỏ schema payload, bỏ hay đổi kiểu trường của thân webhook, hay bỏ
+  header là phá vỡ. Trước 1.0 chỉ báo; từ 1.0 phá vỡ làm gate đỏ.
+- Mọi event của kernel và của module core, official có schema payload. Event của module thử nghiệm còn có thể có
+  `payload: null` (trường bên trong chưa có hợp đồng), và đổi payload của event thử nghiệm chỉ là cảnh báo.
 
 ### Phần mở rộng OpenAPI
 

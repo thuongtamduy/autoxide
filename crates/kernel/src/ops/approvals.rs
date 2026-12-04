@@ -73,14 +73,12 @@ const MAX_BODY: usize = 1024 * 1024;
 pub const APPROVAL_HEADER: HeaderName = HeaderName::from_static("autoxide-approval");
 
 /// Event: an approval request was approved or rejected (the agent learns the outcome without polling forever).
-pub(crate) const APPROVAL_DECIDED: EventInfo = EventInfo::new(
-    "kernel.approval_decided",
-    "A person approved or rejected a command an agent asked to run.",
+pub(crate) const APPROVAL_DECIDED: EventInfo = EventInfo::of::<ApprovalDecided>("A person approved or rejected a command an agent asked to run.",
 );
 
 /// Payload of `kernel.approval_decided`. A module that raised a request ([`raise`]) subscribes to the event and acts
 /// on the requests of its own `kind`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, utoipa::ToSchema)]
 #[non_exhaustive]
 pub struct ApprovalDecided {
     /// The request.

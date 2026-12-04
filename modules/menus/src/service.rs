@@ -12,20 +12,19 @@ use autoxide_kernel::db::{
     AcceptedBy, Col, Queries, Tenant, TenantKey, TenantTx, count, is_unique_violation,
 };
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::resource::ResourceDirectory;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_media::api::Media;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::config::{MenusConfig, canonical_locale};
 use crate::entity::item::Item;
 use crate::entity::menu::Menu as MenuRow;
-use crate::events::{self, Change};
+use crate::events::{self, MenuSnapshot};
 use crate::items::{Flat, ItemInput, Node, flatten, micros, tree};
 use crate::permissions::{MENUS_MANAGE, MENUS_READ};
 use crate::public::PublicCache;
@@ -198,7 +197,7 @@ impl MenuService {
         })?;
         let rows = insert_items(&transaction, saved.id, flat).await?;
         let event =
-            events::MenuCreated(Change { before: None, after: Some(snapshot(&saved, rows.len())) });
+            events::MenuCreated(Change::created(snapshot(&saved, rows.len())));
         self.outbox
             .record(&transaction, tenant, actor, events::menu_subject(saved.id), &event)
             .await?;
@@ -274,10 +273,10 @@ impl MenuService {
         transaction.delete::<Item>().filter(Item::MENU_ID.eq(id)).exec().await?;
         let rows = insert_items(&transaction, id, flat).await?;
         let saved = Menu { updated_at: now, updated_by: editor, ..found };
-        let event = events::MenuReplaced(Change {
-            before: Some(snapshot(&saved, usize::try_from(before).unwrap_or(usize::MAX))),
-            after: Some(snapshot(&saved, rows.len())),
-        });
+        let event = events::MenuReplaced(Change::updated(
+            snapshot(&saved, usize::try_from(before).unwrap_or(usize::MAX)),
+            snapshot(&saved, rows.len()),
+        ));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::menu_subject(id), &event)
             .await?;
@@ -306,10 +305,10 @@ impl MenuService {
         principal.require_write_at(&transaction, &MENUS_MANAGE, target(tenant, &found)).await?;
         let count = transaction.delete::<Item>().filter(Item::MENU_ID.eq(id)).exec().await?;
         transaction.delete::<MenuRow>().filter(MenuRow::ID.eq(id)).exec().await?;
-        let event = events::MenuDeleted(Change {
-            before: Some(snapshot(&found, usize::try_from(count).unwrap_or(usize::MAX))),
-            after: None,
-        });
+        let event = events::MenuDeleted(Change::deleted(snapshot(
+            &found,
+            usize::try_from(count).unwrap_or(usize::MAX),
+        )));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::menu_subject(id), &event)
             .await?;
@@ -545,8 +544,8 @@ fn is_key(key: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
 }
 
-fn snapshot(menu: &Menu, items: usize) -> serde_json::Value {
-    json!({"org_id": menu.org_id, "key": menu.key, "locale": menu.locale, "items": items})
+fn snapshot(menu: &Menu, items: usize) -> MenuSnapshot {
+    MenuSnapshot { org_id: menu.org_id, key: menu.key.clone(), locale: menu.locale.clone(), items }
 }
 
 /// Lỗi kiểm dữ liệu với mã phù hợp: mọi lỗi cùng một loại đích thì mã riêng của loại đó, để máy

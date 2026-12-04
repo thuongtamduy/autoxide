@@ -73,25 +73,17 @@ pub const DOMAINS_MANAGE: Permission = Permission::new(
     "Add the tenant's own domains, verify them with a DNS record and remove them.",
 );
 
-pub(crate) const DOMAIN_ADDED: EventInfo = EventInfo::new(
-    "kernel.domain_added",
-    "A domain was added to the tenant and waits for its DNS record.",
+pub(crate) const DOMAIN_ADDED: EventInfo = EventInfo::of::<DomainAdded>("A domain was added to the tenant and waits for its DNS record.",
 );
-pub(crate) const DOMAIN_VERIFIED: EventInfo = EventInfo::new(
-    "kernel.domain_verified",
-    "A domain of the tenant was verified; requests to it now reach the tenant.",
+pub(crate) const DOMAIN_VERIFIED: EventInfo = EventInfo::of::<DomainVerified>("A domain of the tenant was verified; requests to it now reach the tenant.",
 );
 pub(crate) const DOMAIN_REVOKED: EventInfo =
-    EventInfo::new("kernel.domain_revoked", "A domain was removed from the tenant.");
-pub(crate) const DOMAIN_FAILED: EventInfo = EventInfo::new(
-    "kernel.domain_failed",
-    "A domain of the tenant became `failed`: not verified within 7 days, or its DNS record was \
+    EventInfo::of::<DomainRevoked>("A domain was removed from the tenant.");
+pub(crate) const DOMAIN_FAILED: EventInfo = EventInfo::of::<DomainFailed>("A domain of the tenant became `failed`: not verified within 7 days, or its DNS record was \
      missing at 3 daily checks in a row; requests to it no longer reach the tenant.",
 );
 
-pub(crate) const DOMAIN_UPDATED: EventInfo = EventInfo::new(
-    "kernel.domain_updated",
-    "A domain of the tenant was attached to another node of the tenant's organization tree, or \
+pub(crate) const DOMAIN_UPDATED: EventInfo = EventInfo::of::<DomainUpdated>("A domain of the tenant was attached to another node of the tenant's organization tree, or \
      detached from it.",
 );
 
@@ -291,23 +283,26 @@ pub struct TenantDomain {
 }
 
 /// Payload of `kernel.domain_added`, `kernel.domain_verified`, `kernel.domain_revoked` and
-/// `kernel.domain_failed`.
-#[derive(Debug, Serialize)]
+/// `kernel.domain_failed`: the domain and its status.
+#[derive(Debug, Serialize, ToSchema)]
 struct DomainChanged {
     id: Uuid,
     domain: String,
     status: String,
 }
 
-#[derive(Debug, Serialize)]
+/// A domain of the tenant (see the event's description).
+#[derive(Debug, Serialize, ToSchema)]
 #[serde(transparent)]
 struct DomainAdded(DomainChanged);
 
-#[derive(Debug, Serialize)]
+/// A domain of the tenant (see the event's description).
+#[derive(Debug, Serialize, ToSchema)]
 #[serde(transparent)]
 struct DomainVerified(DomainChanged);
 
-#[derive(Debug, Serialize)]
+/// A domain of the tenant (see the event's description).
+#[derive(Debug, Serialize, ToSchema)]
 #[serde(transparent)]
 struct DomainRevoked(DomainChanged);
 
@@ -323,7 +318,8 @@ impl Event for DomainRevoked {
     const NAME: &'static str = "kernel.domain_revoked";
 }
 
-#[derive(Debug, Serialize)]
+/// A domain of the tenant (see the event's description).
+#[derive(Debug, Serialize, ToSchema)]
 #[serde(transparent)]
 struct DomainFailed(DomainChanged);
 
@@ -332,7 +328,7 @@ impl Event for DomainFailed {
 }
 
 /// Payload of `kernel.domain_updated`.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, ToSchema)]
 struct DomainUpdated {
     id: Uuid,
     domain: String,

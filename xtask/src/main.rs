@@ -68,6 +68,7 @@ mod deps;
 mod doc_language;
 mod docs;
 mod doctor;
+mod event_payload;
 mod error_catalog;
 mod exhaustive;
 mod lengths;
@@ -410,6 +411,14 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(legacy.violations);
+        // Payload event có schema (G13): event official bắt buộc; event thử nghiệm chưa có kiểu ở
+        // `event-payload-baseline.txt`, chỉ giảm.
+        let payloads = event_payload::check(&workspace.root)?;
+        let payloads = baseline::apply_file(&workspace.root, event_payload::BASELINE, payloads)?;
+        for warning in &payloads.warnings {
+            eprintln!("{warning}");
+        }
+        violations.extend(payloads.violations);
         // Ba hạng của phần công khai: `api` của module ổn định không lộ `unstable::`.
         // Chỗ cũ chờ sửa ở `module-api-tier-baseline.txt`, chỉ giảm.
         let tiers = contract_tiers::check(&workspace)?;

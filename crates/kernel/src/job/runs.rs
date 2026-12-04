@@ -40,9 +40,10 @@ pub const JOBS_MANAGE: Permission =
 
 /// Event: a staff member re-runs a failed job.
 pub(crate) const JOB_RETRIED: EventInfo =
-    EventInfo::new("kernel.job_retried", "A failed background job was put back in the queue.");
+    EventInfo::of::<JobRetried>("A failed background job was put back in the queue.");
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.job_retried`: the job's module and kind.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct JobRetried {
     module: String,
     kind: String,
@@ -190,18 +191,17 @@ pub(crate) async fn expired_files(
 
 /// Event: a user-tracked job finished or failed permanently (step 51 P15/P16) - the notifications module
 /// notifies the requester ("the export is done").
-pub(crate) const JOB_FINISHED: EventInfo = EventInfo::new(
-    "kernel.job_finished",
-    "A background job someone asked for finished or failed for good.",
+pub(crate) const JOB_FINISHED: EventInfo = EventInfo::of::<JobFinished>("A background job someone asked for finished or failed for good.",
 );
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.job_finished`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct JobFinished {
     job_id: Uuid,
     kind: String,
     /// The English sentence of the job, e.g. "CSV export of content-entries".
     label: String,
-    /// `succeeded` hay `failed`.
+    /// `succeeded` or `failed`.
     status: String,
     requested_by: Uuid,
 }

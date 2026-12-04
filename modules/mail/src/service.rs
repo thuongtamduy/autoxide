@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::mail::{DELIVERY_FAILED, Mail, Mailer};
 use autoxide_kernel::tenancy::{CONNECTION_GROUP, TenantContext, TenantSetting, TenantSettings};
@@ -46,15 +47,20 @@ impl Job for SendMail {
     const KIND: &'static str = SEND;
 }
 
-/// Event [`DELIVERY_FAILED`]: máy chủ nhận từ chối hẳn một mail.
-#[derive(Debug, Serialize)]
+// Event [`DELIVERY_FAILED`]: máy chủ nhận từ chối hẳn một mail.
+/// Payload of `mail.delivery_failed`: a mail refused for good because of its recipient.
+#[derive(Debug, Serialize, Schema)]
 pub(crate) struct DeliveryFailed {
+    /// The recipient address.
     to: String,
+    /// The sender's deduplication key, if it gave one.
     dedupe_key: Option<String>,
+    /// The SMTP reply code.
     code: String,
-    /// Mã trạng thái mở rộng (RFC 3463), vd `5.1.1`; `null` khi máy chủ không trả.
+    /// The enhanced status code (RFC 3463), e.g. `5.1.1`; `null` when the server sent none.
     enhanced: Option<String>,
-    /// Lỗi chắc chắn của ĐỊA CHỈ NGƯỜI NHẬN (cùng danh sách với sổ dội): bên nghe chỉ chặn địa chỉ khi `true`.
+    /// Whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when
+    /// `true`.
     hard: bool,
 }
 

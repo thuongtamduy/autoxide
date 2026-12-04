@@ -17,7 +17,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::storage::{PresignedUpload, Storage as _, UploadConstraints};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
@@ -241,7 +241,7 @@ impl FileService {
         };
         transaction.insert(file.clone()).exec().await?;
         self.uploads.complete(&transaction, tenant, upload.id).await?;
-        let event = events::FileUploaded { after: details(&file) };
+        let event = events::FileUploaded(Change::created(details(&file)));
         let actor = Actor::from(principal);
         let subject = events::file_subject(upload.id);
         self.outbox.record(&transaction, tenant, actor, subject, &event).await?;

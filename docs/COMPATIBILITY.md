@@ -102,10 +102,11 @@ months ahead. A tool never needs a broader permission than before.
 The contract is `docs/events.json`, printed by `autoxide events-manifest` and generated from what the modules
 declare (`Manifest::events`): every event's name, the module that publishes it, its scope (`unit`: the payload
 states `org_id`; `tenant`: it does not), the permission needed to receive it, whether its module is experimental,
-and its deprecation. Modules listen to events by name, and webhooks send the name in the `type` field.
+its deprecation, and the JSON Schema of its payload (`payload`, the `data.payload` of a webhook). Modules listen to events by name, and webhooks send the name in the `type` field.
 
-- An event keeps its name and its scope. Its payload may gain fields in a minor release, but never loses or
-  retypes one. Receivers must ignore fields they do not know.
+- An event keeps its name and its scope. Its payload may gain **optional** fields in a minor release, but never
+  loses or retypes one, never makes one optional, and never gains a required one (events recorded before an
+  upgrade are still delivered after it, without the new field). Receivers must ignore fields they do not know.
 - An event that has to change (another name, a field removed or retyped, another scope) is published under a
   **new name** with a version suffix (`orders.order_placed_v2`), next to the old one. The old event is declared
   deprecated in the module (`EventInfo::deprecated(since, successor)`) and keeps being published, with the same
@@ -115,10 +116,12 @@ and its deprecation. Modules listen to events by name, and webhooks send the nam
   `timestamp`, `sandbox`, `data`, and the `webhook-*` headers) follows the rules of a response: fields and headers
   may be added, never removed, made optional or retyped.
 - `cargo xtask api-diff` compares `docs/events.json` and the `webhooks` section with the last release: a removed
-  event (deprecated or not), a changed scope, a removed or retyped field of the webhook body, or a removed header is
-  a break. Before 1.0 it only reports; from 1.0 a break fails the gate.
-- The fields inside an event's own payload (`data.payload` of a webhook) are not described by a schema yet: the
-  rule above holds, but it is kept by review, not by `api-diff`.
+  event (deprecated or not), a changed scope, a payload change against the rule above, a removed payload schema, a
+  removed or retyped field of the webhook body, or a removed header is a break. Before 1.0 it only reports; from 1.0
+  a break fails the gate.
+- Every event of the kernel and of core and official modules has a payload schema. An event of an experimental
+  module may still have `payload: null` (no contract for its fields), and changes to an experimental event's payload
+  are only warnings.
 
 ### OpenAPI extensions
 

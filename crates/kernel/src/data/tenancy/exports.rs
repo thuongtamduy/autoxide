@@ -58,17 +58,14 @@ pub const EXPORT_RETENTION_DAYS: Setting = Setting::new(
 
 /// Event written into the exported tenant ITSELF (the tenant's audit shows who exported and through which
 /// path, including a platform staff member's support access grant).
-pub(crate) const TENANT_EXPORT_REQUESTED: EventInfo = EventInfo::new(
-    "kernel.tenant_export_requested",
-    "An export of all the data of the tenant was requested (`export_id`, `reason`).",
+pub(crate) const TENANT_EXPORT_REQUESTED: EventInfo = EventInfo::of::<ExportRequested<'static>>("An export of all the data of the tenant was requested (`export_id`, `reason`).",
 );
-pub(crate) const TENANT_EXPORT_ACCESSED: EventInfo = EventInfo::new(
-    "kernel.tenant_export_accessed",
-    "A data export of the tenant was downloaded or got a download link (`export_id`, `via`: \
+pub(crate) const TENANT_EXPORT_ACCESSED: EventInfo = EventInfo::of::<ExportAccessed>("A data export of the tenant was downloaded or got a download link (`export_id`, `via`: \
      `download`, `link_created` or `link`).",
 );
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.tenant_export_requested`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct ExportRequested<'a> {
     export_id: Uuid,
     reason: &'a str,
@@ -78,12 +75,11 @@ impl Event for ExportRequested<'_> {
     const NAME: &'static str = "kernel.tenant_export_requested";
 }
 
-pub(crate) const TENANT_EXPORT_CANCELLED: EventInfo = EventInfo::new(
-    "kernel.tenant_export_cancelled",
-    "A data export of the tenant was cancelled before it was ready (`export_id`).",
+pub(crate) const TENANT_EXPORT_CANCELLED: EventInfo = EventInfo::of::<ExportCancelled>("A data export of the tenant was cancelled before it was ready (`export_id`).",
 );
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.tenant_export_cancelled`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct ExportCancelled {
     export_id: Uuid,
 }
@@ -101,7 +97,8 @@ const STALE_AFTER: SignedDuration = SignedDuration::from_hours(24 * 7);
 /// How often a running export checks whether it was cancelled.
 const CANCEL_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.tenant_export_accessed`; `via` is `download`, `link_created` or `link`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct ExportAccessed {
     export_id: Uuid,
     via: &'static str,

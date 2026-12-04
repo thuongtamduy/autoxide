@@ -1,33 +1,37 @@
 //! Event module `menus` phát. Cùng hình dạng `{"before": …, "after": …}` với mọi module:
 //! module `audit` ghi "trước / sau" từ đó. Event ghi CÙNG transaction với thay đổi.
 
-use autoxide_kernel::event::{Event, EventInfo};
+use autoxide_kernel::event::{Change, Event, EventInfo};
+use autoxide_kernel::http::Schema;
 use serde::Serialize;
-use serde_json::Value;
+use uuid::Uuid;
 
 pub(crate) const MENU_CREATED: EventInfo =
-    EventInfo::new("menus.menu_created", "A website menu was created.").about_unit();
+    EventInfo::of::<MenuCreated>("A website menu was created.").about_unit();
 pub(crate) const MENU_REPLACED: EventInfo =
-    EventInfo::new("menus.menu_replaced", "The items of a website menu were replaced.")
-        .about_unit();
+    EventInfo::of::<MenuReplaced>("The items of a website menu were replaced.").about_unit();
 pub(crate) const MENU_DELETED: EventInfo =
-    EventInfo::new("menus.menu_deleted", "A website menu was deleted.").about_unit();
+    EventInfo::of::<MenuDeleted>("A website menu was deleted.").about_unit();
 
-/// Dữ liệu chung của mọi event của module.
-#[derive(Debug, Default, Serialize)]
-pub(crate) struct Change {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<Value>,
+/// A website menu, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct MenuSnapshot {
+    /// The organization unit that owns the menu; `null`: the whole tenant.
+    pub org_id: Option<Uuid>,
+    /// The menu's key (e.g. `main`).
+    pub key: String,
+    /// The menu's locale.
+    pub locale: String,
+    /// How many items the menu has.
+    pub items: usize,
 }
 
-/// Một loại event: tên + dữ liệu `Change`.
+/// Một loại event: tên + dữ liệu `Change<MenuSnapshot>`.
 macro_rules! event {
     ($kind:ident, $name:literal) => {
-        #[derive(Debug, Serialize)]
-        #[serde(transparent)]
-        pub(crate) struct $kind(pub Change);
+        #[doc = concat!("Payload of `", $name, "`: the menu before and after.")]
+        #[derive(Debug, Serialize, Schema)]
+        pub(crate) struct $kind(pub Change<MenuSnapshot>);
 
         impl Event for $kind {
             const NAME: &'static str = $name;

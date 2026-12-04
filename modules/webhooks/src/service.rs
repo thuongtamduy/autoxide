@@ -6,17 +6,17 @@ use std::collections::HashMap;
 
 use autoxide_kernel::db::{Queries as _, TenantKey, max};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, EventCatalog, Outbox};
+use autoxide_kernel::event::{Actor, Change, EventCatalog, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::delivery::{
     MAX_ATTEMPTS, STATUS_FAILED, STATUS_PENDING, STATUS_SANDBOXED, STATUS_SUCCEEDED, Send,
 };
 use crate::entity::{DeliveryRow, EndpointRow};
-use crate::events::{self, Change};
+use crate::events::{self, DeliverySnapshot, EndpointChange, EndpointSnapshot, SecretReplaced};
 use crate::signature;
 use autoxide_kernel::job::{EnqueueOptions, JobQueue};
 
@@ -203,7 +203,7 @@ impl WebhookService {
         transaction.insert(row.clone()).exec().await?;
         let endpoint = Endpoint::from_row(row)?;
         let event =
-            events::EndpointCreated(Change { before: None, after: Some(snapshot(&endpoint)) });
+            events::EndpointCreated(Change::created(snapshot(&endpoint)));
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(endpoint.id), &event)
             .await?;
@@ -327,7 +327,10 @@ impl WebhookService {
             return Err(autoxide_kernel::version::changed());
         };
         let after = Endpoint::from_row(updated)?;
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::updated(
+            EndpointChange::Endpoint(snapshot(&before)),
+            EndpointChange::Endpoint(snapshot(&after)),
+        );
         let event = events::EndpointUpdated(change);
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(id), &event)
@@ -358,10 +361,10 @@ impl WebhookService {
             transaction.rollback().await?;
             return Err(endpoint_not_found(id));
         }
-        let event = events::EndpointUpdated(Change {
-            before: None,
-            after: Some(json!({"secret_replaced": true})),
-        });
+        let event = events::EndpointUpdated(Change::new(
+            None,
+            Some(EndpointChange::Secret(SecretReplaced { secret_replaced: true })),
+        ));
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(id), &event)
             .await?;
@@ -392,7 +395,7 @@ impl WebhookService {
         }
         let before = Endpoint::from_row(row)?;
         let event =
-            events::EndpointDeleted(Change { before: Some(snapshot(&before)), after: None });
+            events::EndpointDeleted(Change::deleted(snapshot(&before)));
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(id), &event)
             .await?;
@@ -484,12 +487,14 @@ impl WebhookService {
         JobQueue::new("webhooks")
             .enqueue(&transaction, tenant, &Send { delivery_id: id }, options)
             .await?;
-        let event = events::DeliveryRedelivered(Change {
-            before: Some(json!({"delivery_id": id, "status": row.status})),
-            after: Some(
-                json!({"delivery_id": id, "status": STATUS_PENDING, "event_name": row.event_name}),
-            ),
-        });
+        let event = events::DeliveryRedelivered(Change::updated(
+            DeliverySnapshot { delivery_id: id, status: row.status.clone(), event_name: None },
+            DeliverySnapshot {
+                delivery_id: id,
+                status: STATUS_PENDING.to_owned(),
+                event_name: Some(row.event_name.clone()),
+            },
+        ));
         self.outbox
             .record(&transaction, tenant, actor, events::endpoint_subject(row.endpoint_id), &event)
             .await?;
@@ -613,13 +618,13 @@ impl WebhookService {
 /// Những gì audit cần biết về một endpoint (không có secret). URL chỉ giữ scheme, host,
 /// port: đường dẫn và query của URL webhook thường chính là secret (Slack, Discord…), mà event
 /// đi tới audit log (người có `audit.read`) và tới webhook khác nhận `*`.
-fn snapshot(endpoint: &Endpoint) -> Value {
-    json!({
-        "url": origin(&endpoint.url),
-        "description": endpoint.description,
-        "events": endpoint.events,
-        "disabled": endpoint.disabled_at.is_some(),
-    })
+fn snapshot(endpoint: &Endpoint) -> EndpointSnapshot {
+    EndpointSnapshot {
+        url: origin(&endpoint.url),
+        description: endpoint.description.clone(),
+        events: endpoint.events.clone(),
+        disabled: endpoint.disabled_at.is_some(),
+    }
 }
 
 /// `scheme://host[:port]` của `url`, bỏ đường dẫn, query, thông tin đăng nhập.
