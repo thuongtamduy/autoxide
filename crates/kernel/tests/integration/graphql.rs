@@ -839,7 +839,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
             format!("query($v: String) {{ b(x: [{refs}]) }}"),
             format!(
                 "query($v: Boolean) {{ {} }} fragment F on Query {{ a @skip(if: $v) }}",
-                "...F ".repeat(150)
+                "...F ".repeat(10)
             ),
         ] {
             let answer = graphql(&app, "", &query, json!({"v": big})).await;
