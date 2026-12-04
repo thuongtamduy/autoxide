@@ -25,7 +25,7 @@ pub(crate) use limits::{
     written_parts,
 };
 pub(crate) use project::project;
-pub(crate) use prune::{merge_cost, prune};
+pub(crate) use prune::{merge_cost, prune, spread_depth, variable_copies};
 pub use relation::Relation;
 pub(crate) use settings::{GraphqlConfig, read_settings};
 

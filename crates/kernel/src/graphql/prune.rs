@@ -104,7 +104,8 @@ fn nested_cost(document: &ExecutableDocument, set: &SelectionSet, cap: usize) ->
 // Bản sao cách thư viện gom field của một set (`FindConflicts`): fragment nào cũng chỉ mở một lần mỗi set.
 struct Conflicts<'a> {
     document: &'a ExecutableDocument,
-    outputs: HashMap<(Option<&'a str>, &'a str), usize>,
+    // Field đầu của mỗi tên trả về: (số đối số, độ lớn dạng chữ của các giá trị đối số).
+    outputs: HashMap<(Option<&'a str>, &'a str), (usize, usize)>,
     visited: HashSet<&'a str>,
 }
 
@@ -118,10 +119,21 @@ impl<'a> Conflicts<'a> {
             let part = match &selection.node {
                 Selection::Field(field) => {
                     let name = field.node.alias.as_ref().unwrap_or(&field.node.name).node.as_str();
+                    // Mỗi lần so với field đầu: hai lỗi có thể có, tìm từng đối số của field đầu trong field này
+                    // (tìm tuyến tính) và so giá trị (cỡ dạng chữ của giá trị — đếm thừa vô hại).
+                    let arguments = field.node.arguments.len();
                     match self.outputs.get(&(on_type, name)) {
-                        Some(first_arguments) => 3usize.saturating_add(*first_arguments),
+                        Some((first_arguments, first_size)) => 2usize
+                            .saturating_add(first_arguments.saturating_mul(arguments.max(1)))
+                            .saturating_add(*first_size),
                         None => {
-                            self.outputs.insert((on_type, name), field.node.arguments.len());
+                            let size = field
+                                .node
+                                .arguments
+                                .iter()
+                                .map(|(_, value)| value.node.to_string().len())
+                                .fold(0, usize::saturating_add);
+                            self.outputs.insert((on_type, name), (arguments, size));
                             1
                         }
                     }
@@ -136,16 +148,17 @@ impl<'a> Conflicts<'a> {
                 }
                 Selection::FragmentSpread(spread) => {
                     let name = spread.node.fragment_name.node.as_str();
+                    // Mở một spread cũng là một bước, kể cả khi fragment đã mở trong set này.
                     match self.document.fragments.get(name) {
                         Some(fragment) if self.visited.insert(name) => {
                             let on_type = Some(fragment.node.type_condition.node.on.node.as_str());
-                            self.find(
+                            1usize.saturating_add(self.find(
                                 on_type,
                                 &fragment.node.selection_set.node,
                                 cap.saturating_sub(total),
-                            )
+                            ))
                         }
-                        _ => 0,
+                        _ => 1,
                     }
                 }
             };
@@ -160,6 +173,148 @@ impl<'a> Conflicts<'a> {
 // parser không được thư viện xuất ra để khớp mẫu; `$` trong chuỗi cũng tính (đếm thừa vô hại).
 pub(crate) fn variables_in(value: &impl std::fmt::Display) -> usize {
     value.to_string().bytes().filter(|byte| *byte == b'$').count()
+}
+
+// Độ sâu dài nhất của chuỗi fragment spread (A dùng B, B dùng C…) từ operation, tính bằng vòng lặp (không đệ quy): các
+// hàm đếm khác đệ quy theo chuỗi spread, một chuỗi vài chục nghìn mắt làm tràn stack, cả tiến trình chết. Thư viện tự
+// từ chối độ sâu > 32, nhưng chỉ sau các bước đếm đó. Vòng lặp (fragment tự gọi lại) không làm dài thêm.
+pub(crate) fn spread_depth(document: &ExecutableDocument) -> usize {
+    let children = |name: &str| -> Vec<&str> {
+        let mut found = Vec::new();
+        if let Some(fragment) = document.fragments.get(name) {
+            spreads(&fragment.node.selection_set.node, &mut |child| found.push(child));
+        }
+        found
+    };
+    let mut depth: HashMap<&str, usize> = HashMap::new();
+    let mut deepest = 0usize;
+    let mut roots = Vec::new();
+    for (_, operation) in document.operations.iter() {
+        spreads(&operation.node.selection_set.node, &mut |name| roots.push(name));
+    }
+    for root in roots {
+        // Duyệt sau-thứ-tự bằng ngăn xếp: (fragment, đã mở con chưa).
+        let mut stack: Vec<(&str, bool)> = vec![(root, false)];
+        let mut open: HashSet<&str> = HashSet::new();
+        while let Some((name, expanded)) = stack.pop() {
+            if depth.contains_key(name) || !document.fragments.contains_key(name) {
+                continue;
+            }
+            if expanded {
+                open.remove(name);
+                let below = children(name)
+                    .into_iter()
+                    .filter_map(|child| depth.get(child).copied())
+                    .max()
+                    .unwrap_or(0);
+                depth.insert(name, below + 1);
+                deepest = deepest.max(below + 1);
+            } else if open.insert(name) {
+                stack.push((name, true));
+                for child in children(name) {
+                    if !open.contains(child) {
+                        stack.push((child, false));
+                    }
+                }
+            }
+        }
+    }
+    deepest
+}
+
+// Số bản sao giá trị biến thư viện sẽ dựng: rule kiểm kiểu đối số chép toàn bộ giá trị của biến (từ `variables` của
+// request) MỖI lần biến đó được dùng, nên `[$v $v …]` với `$v` là list lớn thành hàng nghìn bản sao trong bộ nhớ (kiểm
+// độc lập). Lần dùng đầu của mỗi biến miễn phí (một bản sao, cỡ đã bị giới hạn bởi thân request); mỗi lần sau tính số nút
+// JSON của giá trị. Cộng bão hoà tới `cap`.
+pub(crate) fn variable_copies(
+    document: &ExecutableDocument,
+    variables: &serde_json::Map<String, serde_json::Value>,
+    cap: usize,
+) -> usize {
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut total = 0usize;
+    // Trả số nút phải tính cho các biến trong `text` (dạng chữ của một giá trị đối số).
+    let mut charge = |text: String| -> usize {
+        let mut added = 0usize;
+        let bytes = text.as_bytes();
+        let mut index = 0;
+        while index < bytes.len() {
+            if bytes[index] == b'$' {
+                let start = index + 1;
+                let mut end = start;
+                while end < bytes.len()
+                    && (bytes[end].is_ascii_alphanumeric() || bytes[end] == b'_')
+                {
+                    end += 1;
+                }
+                let name = &text[start..end];
+                if !seen.insert(name.to_owned()) {
+                    added = added.saturating_add(variables.get(name).map_or(1, json_nodes));
+                }
+                index = end;
+            } else {
+                index += 1;
+            }
+        }
+        added
+    };
+    let mut sets: Vec<&SelectionSet> = Vec::new();
+    for (_, operation) in document.operations.iter() {
+        for directive in &operation.node.directives {
+            directive.node.arguments.iter().for_each(|(_, value)| {
+                total = total.saturating_add(charge(value.node.to_string()))
+            });
+        }
+        sets.push(&operation.node.selection_set.node);
+    }
+    for fragment in document.fragments.values() {
+        for directive in &fragment.node.directives {
+            directive.node.arguments.iter().for_each(|(_, value)| {
+                total = total.saturating_add(charge(value.node.to_string()))
+            });
+        }
+        sets.push(&fragment.node.selection_set.node);
+    }
+    while let Some(set) = sets.pop() {
+        for selection in &set.items {
+            let (arguments, directives) = match &selection.node {
+                Selection::Field(field) => {
+                    sets.push(&field.node.selection_set.node);
+                    (Some(&field.node.arguments), &field.node.directives)
+                }
+                Selection::InlineFragment(fragment) => {
+                    sets.push(&fragment.node.selection_set.node);
+                    (None, &fragment.node.directives)
+                }
+                Selection::FragmentSpread(spread) => (None, &spread.node.directives),
+            };
+            for (_, value) in arguments.into_iter().flatten() {
+                total = total.saturating_add(charge(value.node.to_string()));
+            }
+            for directive in directives {
+                directive.node.arguments.iter().for_each(|(_, value)| {
+                    total = total.saturating_add(charge(value.node.to_string()))
+                });
+            }
+        }
+        if total > cap {
+            break;
+        }
+    }
+    total
+}
+
+// Số nút của một giá trị JSON (mỗi phần tử, mỗi trường, mỗi giá trị lá một nút).
+fn json_nodes(value: &serde_json::Value) -> usize {
+    match value {
+        serde_json::Value::Array(items) => {
+            items.iter().map(json_nodes).fold(1, usize::saturating_add)
+        }
+        serde_json::Value::Object(fields) => {
+            fields.values().map(json_nodes).fold(1, usize::saturating_add)
+        }
+        _ => 1,
+    }
 }
 
 #[cfg(test)]
@@ -205,6 +360,34 @@ mod tests {
             "z: a(first: 1) ".repeat(300)
         );
         assert!(merge_cost(&parse(&shared), 2000) > 2000);
+    }
+
+    #[test]
+    fn do_sau_chuoi_spread_bang_vong_lap() {
+        let mut chain = String::from("{ ...F0 }");
+        for index in 0..50_000 {
+            chain.push_str(&format!(" fragment F{index} on Query {{ ...F{} }}", index + 1));
+        }
+        chain.push_str(" fragment F50000 on Query { a }");
+        assert_eq!(spread_depth(&parse(&chain)), 50_001);
+        assert_eq!(
+            spread_depth(&parse(
+                "{ ...A ...B } fragment A on Query { ...B } fragment B on Query { a }"
+            )),
+            2
+        );
+        assert_eq!(spread_depth(&parse("{ ...F } fragment F on Query { ...F a }")), 1);
+    }
+
+    #[test]
+    fn ban_sao_bien_dung_lai() {
+        let mut variables = serde_json::Map::new();
+        variables.insert("v".to_owned(), serde_json::json!([1, 2, 3, 4]));
+        let once = parse("{ a(x: $v) }");
+        assert_eq!(variable_copies(&once, &variables, 1000), 0);
+        let repeated = parse("{ a(x: [$v, $v, $v]) b @skip(if: $w) c @skip(if: $w) }");
+        // Hai lần dùng lại `$v` (5 nút mỗi lần) + một lần dùng lại `$w` không có giá trị (1).
+        assert_eq!(variable_copies(&repeated, &variables, 1000), 11);
     }
 
     #[test]

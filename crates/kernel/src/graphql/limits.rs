@@ -28,34 +28,44 @@ pub(crate) fn root_fields(
             if all.next().is_some() { None } else { first }
         }
     }?;
-    let mut visited = HashSet::new();
-    Some(count(document, &operation.1.node.selection_set.node, &mut visited))
+    let mut memo = HashMap::new();
+    let mut busy = HashSet::new();
+    Some(count(document, &operation.1.node.selection_set.node, &mut memo, &mut busy))
 }
 
+// Mỗi LẦN xuất hiện của một spread tính lại (thư viện chạy mọi lần, không gộp): `F1 { ...F0 ...F0 }`, `F2 { ...F1
+// ...F1 }`… nhân đôi mỗi tầng (kiểm độc lập). Nhớ kết quả theo fragment nên đếm tuyến tính; vòng lặp tính 0.
 fn count<'a>(
     document: &'a ExecutableDocument,
     set: &'a SelectionSet,
-    visited: &mut HashSet<&'a str>,
+    memo: &mut HashMap<&'a str, usize>,
+    busy: &mut HashSet<&'a str>,
 ) -> usize {
     set.items
         .iter()
         .map(|selection| match &selection.node {
             Selection::Field(_) => 1,
             Selection::InlineFragment(fragment) => {
-                count(document, &fragment.node.selection_set.node, visited)
+                count(document, &fragment.node.selection_set.node, memo, busy)
             }
             Selection::FragmentSpread(spread) => {
                 let name = spread.node.fragment_name.node.as_str();
+                if let Some(known) = memo.get(name) {
+                    return *known;
+                }
                 // Fragment tự gọi lại chính nó là lỗi kiểm hợp lệ; ở đây chỉ cần không lặp mãi.
-                if !visited.insert(name) {
+                if !busy.insert(name) {
                     return 0;
                 }
-                document.fragments.get(name).map_or(0, |fragment| {
-                    count(document, &fragment.node.selection_set.node, visited)
-                })
+                let found = document.fragments.get(name).map_or(0, |fragment| {
+                    count(document, &fragment.node.selection_set.node, memo, busy)
+                });
+                busy.remove(name);
+                memo.insert(name, found);
+                found
             }
         })
-        .sum()
+        .fold(0, usize::saturating_add)
 }
 
 // Độ lồng lớn nhất của `{`, `[`, `(` trong chữ của query, bỏ qua chuỗi và comment `#` ĐÚNG như parser đọc chúng.
@@ -459,5 +469,13 @@ mod tests {
         assert_eq!(fields("query A { a } query B { a b }", Some("B")), Some(2));
         assert_eq!(fields("query A { a } query B { a b }", None), None);
         assert_eq!(fields("query { ...F } fragment F on Query { ...F a }", None), Some(1));
+        // Spread lặp lại tính mỗi lần (thư viện chạy mọi lần).
+        assert_eq!(
+            fields(
+                "{ ...F1 } fragment F1 on Query { ...F0 ...F0 } fragment F0 on Query { a b }",
+                None
+            ),
+            Some(4)
+        );
     }
 }

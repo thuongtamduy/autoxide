@@ -314,9 +314,12 @@ async fn graphql(
     if let Some(name) = &input.operation_name {
         request = request.operation_name(name.clone());
     }
-    if let Some(variables) = input.variables {
-        request = request
-            .variables(async_graphql::Variables::from_json(serde_json::Value::Object(variables)));
+    // Giữ một bản biến để tính số bản sao thư viện sẽ dựng (cỡ đã bị giới hạn bởi thân request).
+    let variables = input.variables.unwrap_or_default();
+    if !variables.is_empty() {
+        request = request.variables(async_graphql::Variables::from_json(
+            serde_json::Value::Object(variables.clone()),
+        ));
     }
     // Chỉ giữ operation sẽ chạy và fragment nó với tới: nhiều rule kiểm hợp lệ chạy trên cả document, theo từng
     // operation × mọi fragment, và thư viện giữ mọi lỗi trong bộ nhớ (PT2-L2).
@@ -339,6 +342,14 @@ async fn graphql(
         request.set_parsed_query(pruned);
     }
     if let Ok(document) = request.parsed_query() {
+        // Trước mọi phép đếm đệ quy theo chuỗi spread (chuỗi dài làm tràn stack); thư viện cũng từ chối > 32 tầng.
+        if crate::graphql::spread_depth(document) > MAX_SPREAD_DEPTH {
+            return Ok(refuse(Error::new(
+                ErrorKind::BadRequest,
+                "graphql_too_deep",
+                "The query nests brackets too deeply.",
+            )));
+        }
         if root_fields(document, input.operation_name.as_deref())
             .is_some_and(|count| count > state.config.max_root_fields)
         {
@@ -365,9 +376,11 @@ async fn graphql(
         // field cùng tên trả về với field đầu (mỗi đối số khác một lỗi — bình phương theo số field trùng tên, nhân số
         // set gom lại cùng fragment): chặn trước khi kiểm (PT2-L2). Trần gấp đôi số field cho phép: một query hợp lệ
         // viết thêm đối số, directive bên cạnh mỗi field.
-        let max_parts = state.config.max_complexity.saturating_mul(2);
+        // Trần cố định ở trên: số lỗi kiểm hợp lệ không được lớn theo cấu hình độ phức tạp (tới 100000).
+        let max_parts = state.config.max_complexity.saturating_mul(2).min(MAX_PARTS);
         if crate::graphql::written_parts(document, max_parts) > max_parts
             || crate::graphql::merge_cost(document, max_parts) > max_parts
+            || crate::graphql::variable_copies(document, &variables, max_parts) > max_parts
         {
             return Ok(refuse(
                 Error::new(
@@ -444,6 +457,12 @@ async fn graphql(
 
 // Số lỗi nhiều nhất trong một response (sau khi bỏ lỗi trùng); phần thừa gộp thành một lỗi `graphql_too_many_errors`.
 const MAX_ERRORS: usize = 50;
+
+// Chuỗi fragment spread sâu nhất (như trần đệ quy của thư viện).
+const MAX_SPREAD_DEPTH: usize = 32;
+
+// Trần trên của số phần viết ra / bước kiểm hợp lệ, dù `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` lớn tới đâu.
+const MAX_PARTS: usize = 10_000;
 
 // Tên dài nhất trong query (operation, biến, kiểu, field…): câu lỗi lặp lại tên, nên tên dài nhân số lỗi (PT2-L2).
 const MAX_NAME_BYTES: usize = 256;

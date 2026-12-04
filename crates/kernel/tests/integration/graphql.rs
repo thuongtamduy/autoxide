@@ -554,13 +554,17 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
 
         // "Fragment bomb": kích thước sau khi mở fragment nhân đôi mỗi tầng; từ chối trước bước kiểm hợp lệ.
         let mut bomb = String::from("query { ...F0 }");
-        for index in 0..40 {
+        for index in 0..30 {
             bomb.push_str(&format!(" fragment F{index} on Query {{ ...F{} ...F{} }}", index + 1, index + 1));
         }
-        bomb.push_str(" fragment F40 on Query { kernel_list_tags { nodes { id } } }");
+        bomb.push_str(" fragment F30 on Query { kernel_list_tags { nodes { id } } }");
         let started = std::time::Instant::now();
         let answer = graphql(&app, "ann", &bomb, json!({})).await;
-        assert_eq!(first_code(&answer), "graphql_too_complex", "{answer}");
+        // Đếm field gốc theo mỗi lần xuất hiện chặn nó trước cả bước đếm kích thước.
+        assert!(
+            ["graphql_too_many_fields", "graphql_too_complex"].contains(&first_code(&answer)),
+            "{answer}"
+        );
         assert!(started.elapsed() < std::time::Duration::from_secs(5));
 
         // Ký tự NUL trong đối số: lỗi `invalid_character` như REST, trên cả hai database (Postgres không nhận NUL).
@@ -803,6 +807,36 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
             .unwrap();
         let answer: Value = named.json();
         assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+
+        // Kiểm độc lập lần 4. Biến lớn dùng lại nhiều lần: thư viện chép giá trị mỗi lần dùng.
+        let refs = "$v ".repeat(1900);
+        let copies = app
+            .post("/api/v1/graphql")
+            .without_idempotency_key()
+            .json(json!({"query": format!("{{ __typename @skip(if: [{refs}]) }}"), "variables": {"v": vec![1; 28_000]}}))
+            .send()
+            .await
+            .unwrap();
+        let answer: Value = copies.json();
+        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        // Fragment toả nhánh (`F1 { ...F0 ...F0 }`…): field gốc tính theo mỗi lần xuất hiện.
+        let mut fan = String::from("{ ...F10 } fragment F0 on Query { __typename }");
+        for index in 1..=10 {
+            fan.push_str(&format!(" fragment F{index} on Query {{ a{index}: __typename ...F{0} ...F{0} }}", index - 1));
+        }
+        let answer = graphql(&app, "", &fan, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
+        // Chuỗi spread dài: từ chối trước mọi phép đếm đệ quy.
+        let mut chain = String::from("{ ...F0 }");
+        for index in 0..100 {
+            chain.push_str(&format!(" fragment F{index} on Query {{ ...F{} }}", index + 1));
+        }
+        chain.push_str(" fragment F100 on Query { __typename }");
+        let answer = graphql(&app, "", &chain, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
+        // Field lạ: lỗi không kèm gợi ý "Did you mean" (tốn CPU theo số field của kiểu).
+        let answer = graphql(&app, "", "{ kernel_list_tagz { nodes { id } } }", json!({})).await;
+        assert!(!answer.to_string().contains("Did you mean"), "{answer}");
 
         // Dưới trần nhưng mỗi directive lạ là một lỗi: chỉ 50 lỗi đầu, rồi một lỗi báo phần bị lược.
         let unknown =
