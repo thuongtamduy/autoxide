@@ -80,3 +80,76 @@ impl DataStep for RefuseBelowRoot {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::database::Database;
+    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::time::Timestamp;
+    use autoxide_testkit::TestDatabase;
+    use uuid::Uuid;
+
+    /// `down` từ chối khi còn membership ở nút dưới gốc, và khi từ chối thì không đổi gì (cột `org_id` còn); gỡ
+    /// membership đó thì lùi được. Cả SQLite và Postgres.
+    #[tokio::test]
+    async fn down_tu_choi_khi_con_membership_duoi_goc() {
+        TestDatabase::run(async |test| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = ConfigReader::new(&source);
+            let config = Config::read(&mut reader);
+            let database =
+                Database::connect(&reader.finish(config).unwrap().0.database).await.unwrap();
+            let mut upto = crate::migration::all();
+            let at = upto.iter().position(|step| step.name() == "m0029_org_scopes").unwrap();
+            upto.truncate(at + 1);
+            let migrator = Migrator::new(vec![ModuleMigrations::new("auth", upto)]).unwrap();
+            migrator.up(&database).await.unwrap();
+
+            let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT.as_uuid();
+            let user = Uuid::now_v7();
+            let now = Timestamp::now();
+            let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            tx.sql(
+                "INSERT INTO auth_user (id, tenant_id, email, name, created_at, updated_at) \
+                 VALUES (:id, :tenant, 'ada@example.com', 'Ada', :now, :now)",
+            )
+            .bind("id", user)
+            .bind("tenant", tenant)
+            .bind("now", now)
+            .execute()
+            .await
+            .unwrap();
+            tx.sql(
+                "INSERT INTO auth_user_role (id, tenant_id, user_id, role_id, org_id, created_at) \
+                 SELECT :id, :tenant, :user, id, :org, :now FROM auth_role WHERE name = 'admin'",
+            )
+            .bind("id", Uuid::now_v7())
+            .bind("tenant", tenant)
+            .bind("user", user)
+            .bind("org", Uuid::now_v7())
+            .bind("now", now)
+            .execute()
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+
+            let error = migrator.down(&database, "auth", 1).await.unwrap_err().to_string();
+            assert!(error.contains("below the root"), "{error}");
+            let below = autoxide_testkit::all_tenants(&database)
+                .read()
+                .sql("SELECT id FROM auth_user_role WHERE org_id <> tenant_id")
+                .all::<(Uuid,)>()
+                .await
+                .unwrap();
+            assert_eq!(below.len(), 1, "nothing changed");
+
+            let tx = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+            tx.sql("DELETE FROM auth_user_role").execute().await.unwrap();
+            tx.commit().await.unwrap();
+            assert_eq!(migrator.down(&database, "auth", 1).await.unwrap().len(), 1);
+        })
+        .await
+        .unwrap();
+    }
+}
