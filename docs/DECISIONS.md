@@ -1088,6 +1088,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 ### Test và build
 - `TestDatabase::run`: SQLite file tạm hay Postgres `CREATE DATABASE` riêng, tự dọn bản sót > 1 giờ; testkit chép database mẫu đã migrate (khoá theo migration + binary test), `TEST_DATABASE_TEMPLATE=off` để tắt, `TestAppBuilder::empty_database()` khi cần migrate từ trống.
 - Testkit `TestRequest::send` kiểm mọi response với OpenAPI (bộ kiểm JSON Schema tự viết); `.unchecked()` chỉ cho test cố ý lệch.
+- Stack 8 MiB cho thread test (`RUST_MIN_STACK` trong `.cargo/config.toml`, cargo test và nextest đều đọc) và thread của runtime tokio trong binary (`thread_stack_size`): request qua ~20 lớp middleware, bản debug tốn sát 2 MiB mặc định (đo 04/12: 1,5 MiB tràn, 2 MiB vừa đủ) nên test e2e từng tràn stack ngẫu nhiên trên CI. Không vá từng test bằng `Box::pin`.
 - Postgres trong test: tối đa 16 test cùng lúc, chia suất theo số test (tối thiểu `min(số test, 4)`), `max_connections` ≥ 300.
 - Profile: dev `debug = "line-tables-only"`, thư viện ngoài `debug = false`, `opt-level = 1` (`argon2`, `blake2` = 3); release `strip = "symbols"`, `lto = "thin"`, `codegen-units = 1`, `overflow-checks = true` (tràn số thành lỗi 500 thay vì sai lặng lẽ), không `panic = "abort"`.
 - Không dùng cargo-hakari; `cargo test -p` lẻ build lại thư viện vì hợp feature khác — `test-affected` build cả workspace rồi chọn test (trừ khi chỉ crate công cụ bị ảnh hưởng).
