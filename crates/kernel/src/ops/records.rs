@@ -18,6 +18,7 @@ use axum::Extension;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use sea_orm::ConnectionTrait;
+use sea_orm::sea_query::ExprTrait as _;
 use sea_orm::sea_query::{Alias, Expr, Query as SqlQuery};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -39,7 +40,6 @@ use crate::pagination::{
 use crate::resource::{RecordHistory, ResourceDirectory};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
-use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_record_notes";
 /// A note is at most this many characters long.

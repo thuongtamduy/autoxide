@@ -373,7 +373,7 @@ async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
         let owner = me["data"]["id"].as_str().unwrap().to_owned();
         let support = crate::support::SupportService {
             databases: setup.app.modules().tenancy().unwrap(),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
@@ -446,7 +446,7 @@ async fn luot_quet_ghi_het_han() {
         write.commit().await.unwrap();
         let support = crate::support::SupportService {
             databases: setup.app.modules().tenancy().unwrap(),
-            outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
@@ -477,7 +477,7 @@ async fn me_id(setup: &Setup) -> String {
 fn service(setup: &Setup, services: &crate::testing::Services) -> crate::support::SupportService {
     crate::support::SupportService {
         databases: setup.app.modules().tenancy().unwrap(),
-        outbox: autoxide_kernel::event::Outbox::standalone("auth"),
+        outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         max_hours: 8,
         catalog: services.roles.catalog().clone(),
         jobs: autoxide_kernel::job::JobQueue::new("auth"),

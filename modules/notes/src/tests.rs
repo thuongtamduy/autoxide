@@ -274,7 +274,7 @@ async fn tao_trung_ten_dong_thoi_chi_mot_thanh_cong() {
         let app = app(test).await;
         let tenant = app.default_tenant();
         let service = crate::service::NoteService::new(
-            autoxide_kernel::event::Outbox::standalone("notes"),
+            autoxide_kernel::event::Outbox::standalone("notes", crate::events::all()),
             Default::default(),
             autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
         );
@@ -361,7 +361,7 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
             if who == "bob" {
                 assert_eq!(status, StatusCode::FORBIDDEN);
                 let service = crate::service::NoteService::new(
-                    Outbox::standalone("notes"),
+                    Outbox::standalone("notes", crate::events::all()),
                     Default::default(),
                     autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
                 );
@@ -381,7 +381,7 @@ async fn xuat_du_lieu_va_xoa_theo_tai_khoan() {
         assert_eq!(titles, vec![json!("one"), json!("two")]);
 
         let service = crate::service::NoteService::new(
-            Outbox::standalone("notes"),
+            Outbox::standalone("notes", crate::events::all()),
             Default::default(),
             autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
         );
@@ -414,7 +414,7 @@ async fn sua_dong_thoi_cung_phien_ban_chi_mot_nguoi_thang() {
         let app = app(test).await;
         let tenant = app.default_tenant();
         let service = Arc::new(crate::service::NoteService::new(
-            Outbox::standalone("notes"),
+            Outbox::standalone("notes", crate::events::all()),
             Default::default(),
             autoxide_kernel::unstable::sync::SyncLog::standalone("notes"),
         ));

@@ -116,7 +116,7 @@ impl SearchKind {
     }
 }
 
-/// Node scope of a query, taken from the caller's grants (like `Principal::scope_condition`).
+/// Node scope of a query, taken from the caller's grants (like `Principal::scope`).
 /// The backend must filter RIGHT INSIDE the index, not afterwards (so result pages stay correct).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]

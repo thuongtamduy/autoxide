@@ -29,11 +29,11 @@
 //! }
 //! ```
 
+use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{
     self, Alias, ForeignKeyCreateStatement, IndexCreateStatement, TableAlterStatement,
     TableCreateStatement,
 };
-use sea_orm::{ConnectionTrait, DbErr};
 
 use super::schema::Column;
 use crate::config::DatabaseBackend;
@@ -64,6 +64,18 @@ pub trait Migration: Send + Sync {
 
 /// A data step of a migration (`plan.data(…)`): reads and writes rows with hand-written SQL through
 /// [`MigrationDb::sql`](crate::db::Queries::sql), in the migration's transaction. Must run on both databases.
+///
+/// About the SQL text of `db.sql(…)`:
+///
+/// - Every `:name` (a colon followed by a letter or `_`, not next to another colon) is a bind parameter, **even
+///   inside a quoted string**: `'a:b'` asks for the parameter `b`, and a statement whose parameter is not bound
+///   fails. Put such text in a bound value (`.bind("text", "a:b")`) instead of in the SQL. `::` casts and a colon
+///   followed by a digit (`'10:30'`) are plain text.
+/// - `:tenant` is a reserved name (the tenant of a tenant handle). A migration has no tenant, so a statement that
+///   names `:tenant` fails: bind the value under another name.
+///
+/// If the step fails, its error is returned as it is: the `code` of the [`Error`] stays, and the database error under
+/// it stays as its source.
 //
 // `#[async_trait]`: hàm `async` gọi qua `dyn DataStep` (Rust chưa hỗ trợ trực tiếp).
 #[async_trait::async_trait]
@@ -160,8 +172,10 @@ impl Plan {
         self
     }
 
-    /// Runs the steps in order on `connection` (the migration's transaction).
-    pub(crate) async fn run<C: ConnectionTrait>(self, connection: &C) -> Result<(), DbErr> {
+    /// Runs the steps in order on `connection` (the migration's transaction). A failing data step's error comes back
+    /// as it is (its `code` stays, and the database error under it stays as its source); a failing statement is the
+    /// database's error wrapped by `Error::from`.
+    pub(crate) async fn run<C: ConnectionTrait>(self, connection: &C) -> Result<(), Error> {
         for step in self.steps {
             match step {
                 Step::CreateTable(statement) => connection.execute(&*statement).await.map(drop)?,
@@ -189,10 +203,7 @@ impl Plan {
                         connection.execute_unprepared(&statement).await.map(drop)?;
                     }
                 }
-                Step::Data(step) => step
-                    .run(&MigrationDb::of(connection))
-                    .await
-                    .map_err(|error| DbErr::Custom(error.to_string()))?,
+                Step::Data(step) => step.run(&MigrationDb::of(connection)).await?,
             }
         }
         Ok(())

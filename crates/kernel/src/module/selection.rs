@@ -399,6 +399,27 @@ pub(crate) async fn tables_with_data<C: ConnectionTrait>(
     Ok(Some(found))
 }
 
+/// The tables named after `module` in `connection` that have rows, whatever its migration history says (the job
+/// and event tables included).
+pub(crate) async fn tables_with_rows<C: ConnectionTrait>(
+    connection: &C,
+    module: &str,
+) -> Result<Vec<String>, DbErr> {
+    let custom = |error: crate::transfer::TransferError| DbErr::Custom(error.to_string());
+    let mut found = Vec::new();
+    for table in crate::transfer::module_tables(connection, &[module]).await.map_err(custom)? {
+        let query = Query::select()
+            .expr_as(Expr::val(1), Alias::new("present"))
+            .from(Alias::new(&table))
+            .limit(1)
+            .to_owned();
+        if connection.query_one(&query).await?.is_some() {
+            found.push(table);
+        }
+    }
+    Ok(found)
+}
+
 impl Modules {
     /// Registers the modules of `modules` that `selection` enables (see the top of the file). This is the
     /// ONLY door the binary uses to register: the caller supplies the module list, so modules written

@@ -22,7 +22,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
-use sea_orm::{DbErr, TransactionTrait as _};
+use sea_orm::TransactionTrait as _;
 
 use crate::database::Database;
 use crate::error::Error;
@@ -552,7 +552,7 @@ async fn applied_names<C: sea_orm::ConnectionTrait>(
     Ok(recorded.into_iter().collect())
 }
 
-fn failure(module: &str, action: &str, error: &DbErr) -> MigrationError {
+fn failure(module: &str, action: &str, error: &impl std::fmt::Display) -> MigrationError {
     MigrationError::new(format!("module `{module}`: {action}: {error}"))
 }
 
@@ -593,7 +593,7 @@ impl Entry {
         database: &Database,
         context: &UpgradeContext,
         direction: Direction,
-    ) -> Result<(), DbErr> {
+    ) -> Result<(), Error> {
         match self {
             Entry::Schema(migration) => {
                 let transaction = database.write().begin().await?;
@@ -610,7 +610,7 @@ impl Entry {
                         history::forget(&transaction, table, migration.name()).await?;
                     }
                 }
-                transaction.commit().await
+                Ok(transaction.commit().await?)
             }
             Entry::Upgrade(upgrade) => {
                 let outcome = match direction {
@@ -618,7 +618,7 @@ impl Entry {
                     Direction::Down => upgrade.down(&context.of_module(module)).await,
                 };
                 outcome.map_err(|error| {
-                    DbErr::Custom(format!(
+                    Error::internal(format!(
                         "data upgrade `{}` of module `{module}`: {error}",
                         upgrade.name()
                     ))
@@ -628,7 +628,8 @@ impl Entry {
                     Direction::Down => {
                         history::forget(database.write(), table, upgrade.name()).await
                     }
-                }
+                }?;
+                Ok(())
             }
         }
     }

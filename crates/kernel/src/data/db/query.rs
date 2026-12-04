@@ -15,7 +15,7 @@ use super::value::{DbValue, FromRow, Row, SortKey, TieKey, UuidKey};
 use crate::error::Error;
 use crate::pagination::{Order, Page, PageRequest, Pagination, SortValue};
 
-/// The "column" name in the cursor of [`Find::page_tiers`] (the same as the old `fetch_page_tiers`).
+/// The "column" name in the cursor of [`Find::page_tiers`].
 const TIER: &str = "tier";
 
 /// Query entry points, on every handle (`use autoxide_kernel::db::Queries as _;`).
@@ -446,7 +446,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
                 Error::internal("page cursor value checked a moment ago no longer fits")
             })?;
             let after_key = <K as TieKey>::from_uuid(after_id);
-            // `col >= v AND (col > v OR id > id0)` như `fetch_page_by`: cận trước cho database nhảy thẳng tới
+            // `col >= v AND (col > v OR id > id0)` như `Find::page_by` ở trên: cận trước cho database nhảy thẳng tới
             // điểm trong index (cột lọc, col, id) thay vì quét từ đầu phần lọc.
             let (bound, after, tie) = match request.order() {
                 Order::Asc => (sort.gte(value.clone()), sort.gt(value), key.gt(after_key)),
@@ -483,8 +483,8 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     /// Like [`page`](Self::page), but splits rows into ranked tiers: every row matching `tiers[0]` comes first,
     /// then the rows matching `tiers[1]` (and no earlier tier)…; within a tier rows are ordered by ID. A row
     /// matching no tier is left out. For search where "exact accent match ranks before accent-insensitive match":
-    /// the rank depends on what the user typed, so it cannot be a column. Same cursor as the old
-    /// `fetch_page_tiers` (the tier and the last ID); a page runs at most `tiers.len()` queries.
+    /// the rank depends on what the user typed, so it cannot be a column. The cursor holds
+    /// the tier and the last ID; a page runs at most `tiers.len()` queries.
     pub async fn page_tiers(
         mut self,
         tiers: &[Cond<R>],
