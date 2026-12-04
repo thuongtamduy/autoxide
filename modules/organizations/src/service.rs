@@ -8,7 +8,7 @@
 //! — kể cả `require_write_at` (khoá chia sẻ cùng dòng đó) — nên hai lệnh đổi cây cùng khách nối
 //! đuôi nhau, không deadlock.
 //!
-//! Quyền theo độ sâu: danh sách lọc bằng `Principal::scope_condition` trên cột `id` (nút là bản
+//! Quyền theo độ sâu: danh sách lọc bằng `Principal::scope` trên cột `id` (nút là bản
 //! ghi của chính nó); một nút ngoài phạm vi báo như không có (404, không lộ tồn tại); nút đích do
 //! người gọi tự nêu (cha của nút mới, cha mới khi dời) ngoài phạm vi thì 403 `org_out_of_scope`.
 

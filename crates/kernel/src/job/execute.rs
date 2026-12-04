@@ -303,6 +303,8 @@ pub(super) async fn run_job(
             }
         },
     };
+    // Tới đây job không bị trả về vì khách đang dời: bỏ bộ đếm (kể cả job của cả database, không qua nhánh khách).
+    bounces.forget(job.id);
     let now = now();
     let mut update = Query::update();
     update
