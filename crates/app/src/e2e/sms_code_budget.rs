@@ -152,7 +152,8 @@ async fn client_quen_tieu_ngan_rieng_co_tran() {
             let (status, body) = ask(&app, false, client, 7).await;
             assert!(sent(status), "{status} {body}");
         }
-        let (status, problem) = ask(&app, false, first, 7).await;
+        // Khối thứ hai mới dùng 2 trong 3 mã mỗi giờ của cặp (số, khối): lần này bị chặn chỉ vì ngăn đã đầy.
+        let (status, problem) = ask(&app, false, second, 7).await;
         assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{problem}");
     })
     .await

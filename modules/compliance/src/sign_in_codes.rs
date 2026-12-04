@@ -39,8 +39,8 @@ use crate::verification::{
 const NOBODY: Uuid = Uuid::nil();
 /// Cửa sổ đếm lần nhập sai của một số.
 pub(crate) const WRONG_WINDOW: Duration = Duration::from_hours(CHALLENGE_KEEP_HOURS);
-/// Số ngày nhớ một client đã đăng nhập đúng bằng mã của một số: client quen không bị trần
-/// chung của số chặn.
+/// Số ngày nhớ một client đã đăng nhập đúng bằng mã của một số: client quen không bị trần chung của client lạ
+/// chặn (nó có trần riêng theo cặp số, khối và ngăn ngân sách riêng).
 pub(crate) const KNOWN_CLIENT_DAYS: i64 = 90;
 /// Trần cứng số lần sai liên tiếp của một số, mọi client cộng lại, kể từ lần đúng gần nhất — không theo cửa sổ thời
 /// gian (NIST SP 800-63B-4 §3.2.2: tối đa 100). Đủ thì số bị khoá tới khi chủ số xác thực lại số từ tài khoản đã đăng
@@ -110,17 +110,22 @@ impl ComplianceService {
         let unlocked = phone_lock::unlocked_at(&read, &phone_key).await?;
         self.check_wrong_today(&recent, block.as_deref(), known, unlocked, now())?;
         // Số mã mỗi giờ theo cặp (số, client): người lạ xin hết lượt của họ không làm chủ số hết lượt. Thêm trần chung
-        // của số: một cho mọi client lạ (chặn dội SMS tới một số từ nhiều nơi), một riêng cho mọi client quen.
+        // của số cho mọi client lạ (chặn dội SMS tới một số từ nhiều nơi); client quen có trần ngày riêng theo cặp.
         let mut limits = vec![(
             Throttle::new("compliance", otp.per_phone_per_hour, HOUR)?,
             format!("otp-phone:{}:{}", phone.as_str(), block.as_deref().unwrap_or("-")),
         )];
         if known {
-            // Mọi khối quen của số cộng lại: chặn bơm SMS tới một số qua nhiều khối đã làm "quen". Khoá riêng với
-            // trần của client lạ, nên người lạ không làm chủ số hết lượt.
+            // Trần ngày theo cặp (số, khối quen): người dùng chung mạng với một khối quen của chủ số (NAT, Wi-Fi công
+            // cộng) chỉ làm hết lượt của khối đó, không của mọi khối quen. Tổng lượng gửi tới client quen có trần ở
+            // ngăn ngân sách riêng (`SignInKnown`), và mỗi khối quen mới tốn một lần đăng nhập qua ngăn client lạ.
             limits.push((
                 Throttle::new("compliance", otp.per_phone_per_day, DAY)?,
-                format!("otp-phone-day-known:{}", phone.as_str()),
+                format!(
+                    "otp-phone-day-known:{}:{}",
+                    phone.as_str(),
+                    block.as_deref().unwrap_or("-")
+                ),
             ));
         } else {
             limits.push((

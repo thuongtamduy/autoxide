@@ -31,22 +31,27 @@ use super::{Outcome, Throttle};
 pub(crate) const PER_NETWORK_PER_HOUR: Setting = Setting::new(
     "AUTOXIDE_SMS_CODES_PER_NETWORK_PER_HOUR",
     "One-time-code SMS a tenant sends per hour to requests from one network (an IPv6 /48 or an IPv4 /24), \
-     all endpoints that text a code together (sign-in, phone verification, guest bookings). Each endpoint \
-     also limits one client (one IPv4 address or one IPv6 /64); this limit stops a client that rotates through \
-     the addresses of its network.",
+     all endpoints that text a code together (sign-in, phone verification, guest bookings); sign-in codes \
+     for clients that signed in with that number before are counted apart, with the same limit. Each \
+     endpoint also limits one client (one IPv4 address or one IPv6 /64); this limit stops a client that \
+     rotates through the addresses of its network.",
 )
 .with_default("60");
 
 pub(crate) const PER_TENANT_PER_HOUR: Setting = Setting::new(
     "AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR",
-    "One-time-code SMS one tenant sends per hour, all endpoints and clients together: caps what an SMS \
-     flood can cost. When reached, codes are refused for that tenant (429) until the hour is over.",
+    "One-time-code SMS one tenant sends per hour, for each use: sign-in, sign-in from a client that \
+     signed in with that number before, phone verification and guest codes each have this ceiling, so all \
+     uses together send at most four times this. Caps what an SMS flood can cost. When reached, codes of \
+     that use are refused for that tenant (429) for one hour from that moment.",
 )
 .with_default("500");
 
 pub(crate) const PER_TENANT_PER_DAY: Setting = Setting::new(
     "AUTOXIDE_SMS_CODES_PER_TENANT_PER_DAY",
-    "One-time-code SMS one tenant sends per day (24 hours), all endpoints and clients together.",
+    "One-time-code SMS one tenant sends per day (24 hours), for each use like \
+     AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR (at most four times this for all uses together). When reached, \
+     codes of that use are refused for 24 hours from that moment.",
 )
 .with_default("5000");
 
