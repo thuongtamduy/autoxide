@@ -30,6 +30,8 @@ pub(crate) fn kernel_relocation() -> Relocation {
         .handled_by("kernel_org_closure", "kernel_org_units")
         .custom("kernel_sequences", Arc::new(Sequences))
         .by_org(&["kernel_job_runs", "kernel_saved_views", "kernel_search_docs"])
+        // View đã lưu ở phạm vi `node`: nút quyết định ai thấy nó — không gắn lại hàng loạt.
+        .access_scoped(&["kernel_saved_views"])
         .follow("kernel_search_filters", "doc_id", "kernel_search_docs")
         // Cấu hình của khách: khách mới bắt đầu bằng bản sao, gộp thì giữ bản của khách nhận.
         .copy_on_split(&[

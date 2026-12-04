@@ -427,7 +427,12 @@ async fn erase_dormant(
     }
     let storage = match row.recording_ref {
         Some(_) => {
-            let storage = storage.clone().ok_or_else(storage_unavailable)?;
+            // Kho riêng của placement trước (`TenantStorage::new` cũng chọn nó), không thì kho chung.
+            let storage = tenant
+                .own_storage()
+                .cloned()
+                .or_else(|| storage.clone())
+                .ok_or_else(storage_unavailable)?;
             Some(TenantStorage::new(storage, tenant))
         }
         None => None,

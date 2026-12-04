@@ -1007,6 +1007,26 @@ Qua API, nhân sự nền tảng có `kernel.tenants.relocate` gọi `POST /api/
 (`kernel.relocations.request`) gửi yêu cầu bằng `POST /api/v1/kernel/tenant/relocation-requests`,
 yêu cầu vào hộp việc của nhân sự nền tảng, người chạy nó bằng `"request_id"`.
 
+### Dòng gắn đơn vị ngoài cây
+
+Dòng ghi từ trước khi đơn vị bắt buộc có trong cây của khách (bản cũ cho người có quyền toàn khách nêu
+bất kỳ id đơn vị nào) vẫn hiện trong danh sách của người đó, nhưng mở, sửa hay xoá thì bị 403 / 404.
+Liệt kê chúng, rồi gắn về một đơn vị có thật (gốc của khách có id bằng id khách):
+
+```sh
+autoxide tenant stray-units acme
+autoxide tenant stray-units acme --attach-to <unit-id> --table notes_note --table content_entries
+```
+
+Danh sách xét mọi bảng có dòng mang đơn vị (cùng các bảng mà lệnh tách khách dời theo đơn vị), trừ bảng mà
+đơn vị quyết định ai được làm gì (membership, rào của API key, lời mời, uỷ quyền, luật tự động hoá): gắn lại
+chúng là cấp quyền, nên sửa chúng bằng API của module. Nêu từng bảng cần sửa bằng `--table`: đơn vị có thể mang
+nghĩa hơn một nhãn (khuyến mại, tài khoản ngân hàng, hồ sơ thuế, sổ cái) — những bảng đó sửa qua API của module,
+nơi thay đổi được kiểm và ghi lại. Đơn vị đích phải đang cho ghi, khách đang hoạt động hay
+tạm khoá. Gắn lại chạy
+một transaction cho mỗi bảng; bảng nào từ chối (đơn vị nằm trong khoá unique và đơn vị đích đã có dòng của nó)
+thì lệnh nêu tên bảng: sửa tay các dòng đó rồi chạy lại.
+
 ## Sự cố dữ liệu cá nhân
 
 Khi dữ liệu cá nhân có thể đã lộ (mất bản backup, database bị mở ra ngoài, gửi nhầm mail), ở Việt Nam báo cáo

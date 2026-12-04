@@ -358,7 +358,8 @@ pub fn build(
             }));
         }
         // Lệnh cần duyệt khi agent gọi (bước 51 P12): `x-approval: "agent"` của module.
-        let approvals = crate::ops::approvals::rules(name, routes.get_openapi_mut());
+        let approvals = crate::ops::approvals::rules(name, routes.get_openapi_mut())
+            .with_catalog(extras.permissions.clone());
         if !approvals.is_empty() {
             let approvals = Arc::new(approvals);
             routes = routes.layer(middleware::from_fn(move |request: Request, next: Next| {

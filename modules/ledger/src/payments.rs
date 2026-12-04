@@ -250,6 +250,25 @@ impl LedgerService {
 
     // ---- Tạo thanh toán ------------------------------------------------------------------------
 
+    /// Kiểm `return_url` như `create_payment` sẽ kiểm, không tạo gì: để bên nguồn từ chối sớm, trước khi ghi đơn.
+    pub(crate) async fn check_return_url(
+        &self,
+        tenant: &TenantContext,
+        url: &str,
+    ) -> Result<(), Error> {
+        match crate::return_url::check(
+            tenant,
+            url,
+            self.domains.as_deref(),
+            self.settings.as_deref(),
+        )
+        .await?
+        {
+            Ok(_) => Ok(()),
+            Err(problem) => Err(Error::validation(vec![problem])),
+        }
+    }
+
     /// Tạo lượt thu (`dyn Ledger`).
     pub(crate) async fn create_payment(
         &self,
@@ -988,6 +1007,29 @@ impl LedgerService {
                 Some(last) if page.len() == 200 => after = Some(*last),
                 _ => return Ok(()),
             }
+        }
+    }
+
+    /// `dyn Ledger::cancel_at_partner`: lượt thu đã `failed` / `expired` → bảo đối tác đóng lượt thu của nó. Gọi
+    /// đối tác ngoài transaction. Đối tác không có lệnh huỷ (`payment.not_supported`) thì xong, không phải lỗi.
+    pub(crate) async fn cancel_at_partner(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+    ) -> Result<(), Error> {
+        let Some(row) = Self::find_payment(&tenant.db().read(), id).await? else {
+            return Err(payment_not_found());
+        };
+        if !matches!(row.status.as_str(), "failed" | "expired") {
+            return Ok(());
+        }
+        let Some(provider_ref) = row.provider_ref.as_deref() else {
+            return Ok(());
+        };
+        let gateway = self.gateway(Some(&row.provider))?;
+        match gateway.cancel_payment(tenant.id(), provider_ref).await {
+            Err(error) if error.code() == "payment.not_supported" => Ok(()),
+            other => other,
         }
     }
 

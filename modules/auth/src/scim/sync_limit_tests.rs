@@ -418,7 +418,7 @@ async fn hai_lan_doi_role_dong_thoi_khong_lech_cho() {
         let setup = setup(test).await;
         let roles = crate::role::RoleService::new(
             setup.services.roles.catalog().clone(),
-            autoxide_kernel::event::Outbox::standalone("auth"),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         )
         .with_entitlements(setup.app.modules().entitlements());
         let tenant = &setup.tenant;
@@ -478,7 +478,7 @@ async fn cho_bi_tra_giua_giu_va_xac_nhan_thi_giu_lai() {
         let setup = setup(test).await;
         let roles = crate::role::RoleService::new(
             setup.services.roles.catalog().clone(),
-            autoxide_kernel::event::Outbox::standalone("auth"),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         )
         .with_entitlements(setup.app.modules().entitlements());
         let tenant = &setup.tenant;
@@ -515,7 +515,7 @@ async fn xac_nhan_loi_khac_khong_bi_nuot() {
         let setup = setup(test).await;
         let roles = crate::role::RoleService::new(
             setup.services.roles.catalog().clone(),
-            autoxide_kernel::event::Outbox::standalone("auth"),
+            autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
         )
         .with_entitlements(setup.app.modules().entitlements());
         let tenant = &setup.tenant;

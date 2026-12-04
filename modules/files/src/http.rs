@@ -552,7 +552,7 @@ mod tests {
             shared.put(&orphan, stream).await.unwrap();
             let service = FileService::new(
                 shared.clone(),
-                autoxide_kernel::event::Outbox::standalone("files"),
+                autoxide_kernel::event::Outbox::standalone("files", crate::events::all()),
                 crate::config::Limits { max_bytes: 64, allowed_types: None },
             );
             let later = Timestamp::now() + Duration::from_hours(25);
@@ -635,7 +635,7 @@ mod tests {
             put(&*shared, stray.clone()).await;
             let service = FileService::new(
                 shared.clone(),
-                autoxide_kernel::event::Outbox::standalone("files"),
+                autoxide_kernel::event::Outbox::standalone("files", crate::events::all()),
                 crate::config::Limits { max_bytes: 64, allowed_types: None },
             );
             let later = Timestamp::now() + Duration::from_hours(25);

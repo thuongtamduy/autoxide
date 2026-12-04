@@ -62,6 +62,8 @@ pub struct Extras {
     pub(super) without_permission_gate: bool,
     // Cấu hình và quan hệ của GraphQL (bước 71 G7), đặt qua `graphql`.
     pub(super) graphql: crate::graphql::GraphqlSetup,
+    // Danh mục permission của mọi module, đặt qua `permissions`: lệnh agent đã duyệt chạy lại với phạm vi lúc xin.
+    pub(super) permissions: Option<crate::access::PermissionCatalog>,
 }
 
 impl Extras {
@@ -157,6 +159,14 @@ impl Extras {
     /// Sets the GraphQL configuration and the relations modules declared ([`Modules::graphql`](crate::module::Modules::graphql)).
     pub fn graphql(mut self, setup: crate::graphql::GraphqlSetup) -> Self {
         self.graphql = setup;
+        self
+    }
+
+    /// Sets the permission catalog of every module (`Modules::permissions`): a command an agent resends after
+    /// approval runs within the reach the agent had when it asked, and the catalog tells which permissions are
+    /// scoped. Not set: every permission counts as scoped.
+    pub fn permissions(mut self, catalog: crate::access::PermissionCatalog) -> Self {
+        self.permissions = Some(catalog);
         self
     }
 

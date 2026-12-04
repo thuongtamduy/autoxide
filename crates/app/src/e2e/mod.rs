@@ -28,6 +28,7 @@ pub(crate) mod invoices_price_mode;
 pub(crate) mod invoices_print;
 pub(crate) mod invoices_scope;
 pub(crate) mod ledger_flows;
+pub(crate) mod mcp_trial;
 pub(crate) mod media;
 pub(crate) mod migration_schema;
 pub(crate) mod migrations;

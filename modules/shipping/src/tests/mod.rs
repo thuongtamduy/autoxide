@@ -47,7 +47,7 @@ pub(crate) fn service_of(app: &TestApp) -> Arc<crate::service::ShippingService> 
         carriers.register(registry.get(code).unwrap()).unwrap();
     }
     let parts = crate::service::Parts {
-        outbox: autoxide_kernel::event::Outbox::standalone("shipping"),
+        outbox: autoxide_kernel::event::Outbox::standalone("shipping", crate::events::all()),
         jobs: autoxide_kernel::job::JobQueue::new("shipping"),
         entitlements: Default::default(),
         databases: app.registry().clone(),

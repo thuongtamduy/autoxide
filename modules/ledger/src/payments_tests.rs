@@ -599,6 +599,39 @@ async fn hoan_tien_ve_muon_bi_tu_choi_khong_mo_muc_trung() {
     .unwrap();
 }
 
+/// UT-6 (nợ nhỏ): `cancel_at_partner` chỉ bảo đối tác đóng lượt thu đã `failed` / `expired`; lượt còn `pending` thì
+/// không động tới, và gọi lại không hỏng.
+#[tokio::test]
+async fn huy_luot_thu_o_doi_tac_chi_khi_luot_thu_da_ket_thuc() {
+    TestDatabase::run(async |test| {
+        let (app, gateway) = app(test).await;
+        let tenant = app.default_tenant();
+        let payment = pay(&app, 100_000, "C").await;
+        let provider_ref = gateway.provider_ref(payment.id).unwrap();
+
+        // Còn chờ thu: người mua có thể còn đang trả, không đóng.
+        ledger(&app).cancel_at_partner(&tenant, payment.id).await.unwrap();
+        assert!(gateway.cancelled.lock().unwrap().is_empty());
+
+        let failed = gateway.webhook(&json!({
+            "event_id": "evt-c", "kind": "payment_failed", "provider_ref": provider_ref,
+            "payment_id": payment.id, "amount": 100_000, "currency": "VND", "reason": "declined",
+        }));
+        assert_eq!(webhook(&app, failed).await, StatusCode::OK);
+        drain(&app).await;
+        assert_eq!(status(&app, payment.id).await, "failed");
+        ledger(&app).cancel_at_partner(&tenant, payment.id).await.unwrap();
+        ledger(&app).cancel_at_partner(&tenant, payment.id).await.unwrap();
+        assert_eq!(*gateway.cancelled.lock().unwrap(), vec![provider_ref.clone(), provider_ref]);
+
+        // Lượt thu không có thật: lỗi rõ, không bỏ qua im lặng.
+        let missing = ledger(&app).cancel_at_partner(&tenant, Uuid::now_v7()).await.unwrap_err();
+        assert_eq!(missing.code(), "ledger.payment_not_found");
+    })
+    .await
+    .unwrap();
+}
+
 /// UT-6 (rà #591, M2): cùng luật "về muộn" ở mọi đường — mục chờ ghi được thành "đã thu" cho thanh toán đối
 /// tác đã báo hỏng (trước đây trả 409 `ledger.payment_state`), và việc ghi đó mở `late_payment`.
 #[tokio::test]
