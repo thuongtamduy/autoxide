@@ -1054,15 +1054,18 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         quyền xem; ghi `docs/DECISIONS.md`), service đòi rõ `require_fresh` — duyệt API key, đổi
         `auth.api_keys.require_approval`, duyệt lệnh agent `destructive` / `money`; luật tự động không vượt được
         (`step_up_not_automatable`, không quyết yêu cầu duyệt); đặc tả P5, ACCESS.md, doc-comment dual control đã sửa
-  - [ ] **(Cao)** Phiên cũ của admin trao role `admin` / role có permission `destructive` / `money` cho tài khoản khác
-        không bị step-up (`PUT /users/{id}/roles`, memberships, lời mời kèm role, `replace_role` thêm permission rủi ro
-        cao vào role có người giữ, SCIM / OIDC) — đòi `require_fresh_named("auth.roles.grant")` trong
-        `role/service/grants.rs` và `create_role` / `replace_role`
-  - [ ] Còn (thấp): cài đặt `catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor` nới kiểm
-        soát hai người không qua step-up (cả qua luật tự động); lệnh agent không khai permission do chính chủ duyệt không
-        bị hỏi; người giữ `auth.api_keys.approve` tự tạo key chạy ngay chỉ cần mật khẩu kể cả khi
-        `auth.step_up=multi_factor`; `auth.step_up=false` cũng tắt hỏi cho client OAuth (chốt có đúng ý không); tool
-        `money` không gắn cờ duyệt chạy mãi trong luật tự động
+  - [x] **(Cao)** Phiên cũ của admin trao role rủi ro cao không bị step-up — xong: step-up ở mọi đường trao / mở quyền
+        (roles, memberships, lời mời, replace / delete role, activation, shares mang quyền nhạy cảm, đặt mật khẩu / gỡ MFA /
+        mở khoá, `kernel.public_url`, cài đặt link / domain, webhook, `OrgSetting::needs_step_up` cho cài đặt kiểm soát hai
+        người, API key tự tạo, duyệt mọi lệnh agent; luật tự động chờ duyệt mỗi lần với tool money / destructive); "rủi ro
+        cao khi trao" = admin, destructive / money / sensitive_data, khách đánh dấu, quyền duyệt dual control; bốn vòng
+        kiểm độc lập (2377ca4d). Gồm cả các mục "Còn (thấp)" cũ
+  - [ ] Còn: kiểm soát hai người tiền két POS dùng `orders.pos.shift` (quyền hằng ngày) và `organizations.settings.write`
+        / `units.write` không rủi ro → cần permission duyệt riêng (vd `orders.pos.approve`, money); `orders.refund` chưa khai
+        `Risk::Money` (rà phân loại rủi ro của module nghiệp vụ); mẫu thông báo tự soạn có `body_html` không lọc + biến
+        `{{ link }}` / `{{ code }}` (chèn ảnh ngoài lộ mã của mail security, thấp); trao role / membership vô hại kèm share
+        có sẵn trên role / nút không hỏi (thấp); test `marked_only` chưa đi qua `RequestAuthenticator::principal_of` thật;
+        `crates/kernel/src/ops/shares.rs` 865 dòng (>800, tách khi dọn `fetch_page` cuối)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [x] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: chế độ `disabled` / `per_request` (mặc định) / `standing`
