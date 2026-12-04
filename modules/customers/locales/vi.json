@@ -1,6 +1,7 @@
 {
   "customers.profile_not_found": "Không tìm thấy hồ sơ khách hàng.",
   "customers.phone_taken": "Số điện thoại này đã có hồ sơ khách hàng ({id}); hãy mở hồ sơ đó.",
+  "customers.phone_taken_elsewhere": "Số điện thoại này đã có hồ sơ khách hàng ở một đơn vị bạn không xem được; hãy nhờ người quản lý đơn vị đó mở hồ sơ.",
   "customers.group_not_found": "Không tìm thấy nhóm khách hàng.",
   "customers.group_name_taken": "Đã có nhóm khách hàng tên {name}; hãy chọn tên khác.",
   "customers.group_not_manual": "Thành viên của nhóm theo quy tắc do quy tắc quyết định; hãy sửa quy tắc thay vì thêm hay bớt tay.",

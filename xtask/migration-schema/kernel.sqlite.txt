@@ -1109,8 +1109,6 @@
     column module varchar(64) NOT NULL
     column tenant_id uuid_text NOT NULL
     column marked_at timestamp_with_timezone_text NOT NULL
-    column claimed_by uuid_text NULL
-    column claimed_until timestamp_with_timezone_text NULL
     UNIQUE index (auto) (module, tenant_id)
 
 ## k0009_tenant_export_unfinished
