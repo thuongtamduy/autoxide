@@ -168,6 +168,18 @@ async fn graphql(app: &TestApp, who: &str, query: &str, variables: Value) -> Val
     response.json()
 }
 
+/// Bị từ chối trước bước kiểm hợp lệ của thư viện: đúng một lỗi, mã của một trong các giới hạn đếm trước.
+fn assert_refused_early(answer: &Value) {
+    let codes = [
+        "graphql_too_many_parts",
+        "graphql_too_complex",
+        "graphql_too_many_fields",
+        "graphql_too_deep",
+    ];
+    assert!(codes.contains(&first_code(answer)), "{answer}");
+    assert_eq!(answer["errors"].as_array().map(Vec::len), Some(1), "{answer}");
+}
+
 fn first_code(answer: &Value) -> &str {
     answer["errors"][0]["extensions"]["code"].as_str().unwrap_or_default()
 }
@@ -744,7 +756,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let body = response.text();
         assert!(body.len() < 4096, "trả {} byte", body.len());
         let answer: Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        assert_refused_early(&answer);
 
         // Tên operation dài lặp trong mỗi lỗi "biến không dùng" (kiểm độc lập): tên dài bị từ chối trước khi parse;
         // tên ngắn mà nhiều biến thì biến được đếm như đối số.
@@ -758,13 +770,13 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         assert_eq!(answer["errors"].as_array().unwrap().len(), 1);
         let many = format!("query Q({variables}) {{ kernel_list_tags {{ nodes {{ id }} }} }}");
         let answer = graphql(&app, "", &many, json!({})).await;
-        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        assert_refused_early(&answer);
 
         // Hàng nghìn spread tới fragment không có (kiểm độc lập): bị chặn trước bước kiểm hợp lệ, một lỗi. Fragment không
         // dùng chứa hàng nghìn field lạ: bị bỏ khỏi document trước khi kiểm, không sinh lỗi nào.
         let missing = format!("{{ __typename {} }}", "...A ".repeat(12_000));
         let answer = graphql(&app, "", &missing, json!({})).await;
-        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        assert_refused_early(&answer);
         assert_eq!(answer["errors"].as_array().unwrap().len(), 1, "{answer}");
         let unused = format!("{{ __typename }} fragment F on Query {{ {} }}", "a ".repeat(30_000));
         let answer = graphql(&app, "", &unused, json!({})).await;
@@ -775,7 +787,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let arguments = "first: 1 ".repeat(999);
         let quadratic = format!("{{ obj {{ z: a({arguments}) {} }} }}", "z: b ".repeat(998));
         let answer = graphql(&app, "", &quadratic, json!({})).await;
-        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        assert_refused_early(&answer);
         // Fragment không dùng nhân rule đó lên: bỏ khỏi document trước khi kiểm, không còn lỗi nào từ chúng.
         let mut unused = format!(
             "{{ __typename }} fragment F on Query {{ z: a({}) {} }}",
@@ -806,7 +818,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
             .await
             .unwrap();
         let answer: Value = named.json();
-        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        assert_refused_early(&answer);
 
         // Kiểm độc lập lần 4. Biến lớn dùng lại nhiều lần: thư viện chép giá trị mỗi lần dùng.
         let refs = "$v ".repeat(1900);
@@ -818,7 +830,7 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
             .await
             .unwrap();
         let answer: Value = copies.json();
-        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        assert_refused_early(&answer);
         // Fragment toả nhánh (`F1 { ...F0 ...F0 }`…): field gốc tính theo mỗi lần xuất hiện.
         let mut fan = String::from("{ ...F10 } fragment F0 on Query { __typename }");
         for index in 1..=10 {
@@ -826,6 +838,15 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         }
         let answer = graphql(&app, "", &fan, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
+        // Fragment bomb không có field nào (kiểm độc lập lần 5): mỗi lần mở spread tính một bước.
+        let mut empty = String::from("{ ...F28 } fragment F0 on Query { ...Missing }");
+        for index in 1..=28 {
+            empty.push_str(&format!(" fragment F{index} on Query {{ ...F{0} ...F{0} }}", index - 1));
+        }
+        let started = std::time::Instant::now();
+        let answer = graphql(&app, "", &empty, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_complex", "{answer}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
         // Chuỗi spread dài: từ chối trước mọi phép đếm đệ quy.
         let mut chain = String::from("{ ...F0 }");
         for index in 0..100 {

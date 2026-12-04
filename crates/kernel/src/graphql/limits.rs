@@ -185,17 +185,22 @@ fn size<'a>(
     let mut total = 0usize;
     for selection in &set.items {
         let part = match &selection.node {
-            Selection::Field(field) => 1usize.saturating_add(size(
+            // Thư viện duyệt đối số, directive và literal của field ở MỖI lần mở fragment (visitor độ phức tạp / độ
+            // sâu chạy theo cây đã mở): trọng số field gồm cả chúng (kiểm độc lập).
+            Selection::Field(field) => 1usize
+                .saturating_add(super::prune::argument_weight(&field.node.arguments))
+                .saturating_add(field.node.directives.len())
+                .saturating_add(size(document, &field.node.selection_set.node, cap, memo, busy)),
+            Selection::InlineFragment(fragment) => 1usize.saturating_add(size(
                 document,
-                &field.node.selection_set.node,
+                &fragment.node.selection_set.node,
                 cap,
                 memo,
                 busy,
             )),
-            Selection::InlineFragment(fragment) => {
-                size(document, &fragment.node.selection_set.node, cap, memo, busy)
-            }
-            Selection::FragmentSpread(spread) => {
+            // Mỗi lần mở một spread là một bước, kể cả fragment không có field nào: thư viện duyệt cây spread theo số
+            // mũ, không nhớ kết quả (fragment bomb rỗng, kiểm độc lập).
+            Selection::FragmentSpread(spread) => 1usize.saturating_add({
                 let name = spread.node.fragment_name.node.as_str();
                 match memo.get(name) {
                     Some(known) => *known,
@@ -210,7 +215,7 @@ fn size<'a>(
                         found
                     }
                 }
-            }
+            }),
         };
         total = total.saturating_add(part);
         if total > cap {
@@ -413,7 +418,23 @@ mod tests {
             "query { ...F a { b } } fragment F on Query { c d }",
         )
         .unwrap();
-        assert_eq!(expanded_size(&small, 1000), 4);
+        // a, b, c, d + spread `...F`.
+        assert_eq!(expanded_size(&small, 1000), 5);
+        // Fragment bomb không có field nào: các lần mở spread vẫn tính.
+        let mut empty = String::from("{ ...F28 } fragment F0 on Query { ...Missing }");
+        for index in 1..=28 {
+            empty
+                .push_str(&format!(" fragment F{index} on Query {{ ...F{0} ...F{0} }}", index - 1));
+        }
+        let document = async_graphql::parser::parse_query(&empty).unwrap();
+        assert!(expanded_size(&document, 1000) > 1000);
+        // Đối số và literal của field trong fragment mở nhiều lần nhân lên.
+        let literal = format!("[{}]", "1, ".repeat(200));
+        let heavy = format!(
+            "{{ ...G ...G2 }} fragment G2 on Query {{ ...G }} fragment G on Query {{ a(x: {literal}) b(x: {literal}) c(x: {literal}) }}"
+        );
+        let document = async_graphql::parser::parse_query(&heavy).unwrap();
+        assert!(expanded_size(&document, 1000) > 1000);
     }
 
     #[test]

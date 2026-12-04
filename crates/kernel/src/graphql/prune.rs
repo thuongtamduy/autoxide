@@ -74,8 +74,10 @@ pub(crate) fn merge_cost(document: &ExecutableDocument, cap: usize) -> usize {
         .iter()
         .map(|(_, operation)| &operation.node.selection_set.node)
         .chain(document.fragments.values().map(|fragment| &fragment.node.selection_set.node));
+    let mut sizes = HashMap::new();
     for set in roots {
-        total = total.saturating_add(nested_cost(document, set, cap.saturating_sub(total)));
+        total =
+            total.saturating_add(nested_cost(document, &mut sizes, set, cap.saturating_sub(total)));
         if total > cap {
             return total;
         }
@@ -84,8 +86,14 @@ pub(crate) fn merge_cost(document: &ExecutableDocument, cap: usize) -> usize {
 }
 
 // Chi phí của `set` và của mọi selection set lồng trong nó (field con, inline fragment) — thư viện chạy rule ở từng set.
-fn nested_cost(document: &ExecutableDocument, set: &SelectionSet, cap: usize) -> usize {
-    let mut conflicts = Conflicts { document, outputs: HashMap::new(), visited: HashSet::new() };
+fn nested_cost(
+    document: &ExecutableDocument,
+    sizes: &mut HashMap<usize, usize>,
+    set: &SelectionSet,
+    cap: usize,
+) -> usize {
+    let mut conflicts =
+        Conflicts { document, sizes, outputs: HashMap::new(), visited: HashSet::new() };
     let mut total = conflicts.find(None, set, cap);
     for selection in &set.items {
         if total > cap {
@@ -96,20 +104,23 @@ fn nested_cost(document: &ExecutableDocument, set: &SelectionSet, cap: usize) ->
             Selection::InlineFragment(fragment) => &fragment.node.selection_set.node,
             Selection::FragmentSpread(_) => continue,
         };
-        total = total.saturating_add(nested_cost(document, inner, cap.saturating_sub(total)));
+        total =
+            total.saturating_add(nested_cost(document, sizes, inner, cap.saturating_sub(total)));
     }
     total
 }
 
 // Bản sao cách thư viện gom field của một set (`FindConflicts`): fragment nào cũng chỉ mở một lần mỗi set.
-struct Conflicts<'a> {
+struct Conflicts<'a, 'm> {
     document: &'a ExecutableDocument,
+    // Cỡ giá trị đối số của từng field (theo địa chỉ field), tính một lần cho cả lượt đếm.
+    sizes: &'m mut HashMap<usize, usize>,
     // Field đầu của mỗi tên trả về: (số đối số, độ lớn dạng chữ của các giá trị đối số).
     outputs: HashMap<(Option<&'a str>, &'a str), (usize, usize)>,
     visited: HashSet<&'a str>,
 }
 
-impl<'a> Conflicts<'a> {
+impl<'a> Conflicts<'a, '_> {
     fn find(&mut self, on_type: Option<&'a str>, set: &'a SelectionSet, cap: usize) -> usize {
         let mut total = 0usize;
         for selection in &set.items {
@@ -126,15 +137,16 @@ impl<'a> Conflicts<'a> {
                         Some((first_arguments, first_size)) => 2usize
                             .saturating_add(first_arguments.saturating_mul(arguments.max(1)))
                             .saturating_add(*first_size),
+                        // Lần đầu field vào set: tính cả cỡ giá trị, để K set chứa cùng field (qua fragment) bị trần
+                        // chặn theo K × cỡ.
                         None => {
-                            let size = field
-                                .node
-                                .arguments
-                                .iter()
-                                .map(|(_, value)| value.node.to_string().len())
-                                .fold(0, usize::saturating_add);
+                            let key = std::ptr::from_ref(&field.node) as usize;
+                            let size = *self
+                                .sizes
+                                .entry(key)
+                                .or_insert_with(|| argument_weight(&field.node.arguments));
                             self.outputs.insert((on_type, name), (arguments, size));
-                            1
+                            1usize.saturating_add(size)
                         }
                     }
                 }
@@ -166,6 +178,25 @@ impl<'a> Conflicts<'a> {
         }
         total
     }
+}
+
+// Trọng số của danh sách đối số: mỗi đối số một, cộng số nút của giá trị (phần tử list, trường object — đếm dấu phân
+// cách và ngoặc trong dạng chữ GraphQL; đếm thừa vô hại). Dạng chữ dựng một lần cho mỗi field được hỏi.
+pub(crate) fn argument_weight<V: std::fmt::Display>(
+    arguments: &[(Positioned<Name>, Positioned<V>)],
+) -> usize {
+    arguments
+        .iter()
+        .map(|(_, value)| {
+            let nodes = value
+                .node
+                .to_string()
+                .bytes()
+                .filter(|byte| matches!(byte, b',' | b'[' | b'{' | b':' | b'$'))
+                .count();
+            1usize.saturating_add(nodes)
+        })
+        .fold(0, usize::saturating_add)
 }
 
 // Số tham chiếu biến (`$x`) trong một giá trị đối số, kể cả trong list và object (mỗi tham chiếu có thể là một lỗi
@@ -349,7 +380,8 @@ mod tests {
     #[test]
     fn chi_phi_gop_field_trung_ten_tang_binh_phuong() {
         assert_eq!(merge_cost(&parse("{ a b { c } }"), 1000), 3);
-        assert_eq!(merge_cost(&parse("{ a(x: 1) a(x: 1) }"), 1000), 1 + 4);
+        // Lần đầu: 1 + cỡ đối số (1); lần trùng: 2 + 1 × 1 + cỡ (1).
+        assert_eq!(merge_cost(&parse("{ a(x: 1) a(x: 1) }"), 1000), 2 + 4);
         let arguments = "first: 1 ".repeat(999);
         let fields = format!("z: a({arguments}) {}", "z: b ".repeat(998));
         let quadratic = parse(&format!("{{ obj {{ {fields} }} }}"));
