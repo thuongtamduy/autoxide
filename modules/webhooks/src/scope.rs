@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{
-    Authenticator, Decision, OrgTarget, Permission, PermissionCatalog, Principal,
+    AccessPath, Authenticator, Decision, OrgTarget, Permission, PermissionCatalog, Principal,
     PrincipalSnapshot, Scope,
 };
 use autoxide_kernel::db::Executor;
@@ -30,6 +30,8 @@ use crate::service::{ALL_EVENTS, Endpoint};
 pub(crate) const OWNER_UNAVAILABLE: &str = "owner_unavailable";
 pub(crate) const PERMISSION_LOST: &str = "permission_lost";
 pub(crate) const CREDENTIAL_REVOKED: &str = "credential_revoked";
+/// Endpoint có từ trước khi endpoint có phạm vi (migration `m0009`): chờ người quản lý cả khách rà rồi bật lại.
+pub(crate) const REVIEW_AFTER_UPGRADE: &str = "review_after_upgrade";
 
 /// Nút của endpoint (`None`: gốc của khách).
 pub(crate) fn node(tenant: &TenantContext, org: Option<Uuid>) -> OrgId {
@@ -84,6 +86,19 @@ impl Owner {
             let credential =
                 principal.credential_id().filter(|_| principal.operator_from().is_none());
             return Ok(Owner { id: None, credential, limit: None });
+        }
+        // Chủ endpoint nhánh được kiểm lại mỗi event bằng `principal_of` ở khách này: người vào từ khách khác (uỷ quyền,
+        // quyền hỗ trợ, nhân sự nền tảng) không có tài khoản ở đây, endpoint sẽ tự tạm dừng ngay ở event đầu. Từ chối
+        // rõ ràng từ lúc tạo / nhận endpoint thay vì để nó chết lặng.
+        if principal.operator_from().is_some()
+            || matches!(principal.access(), AccessPath::Delegation(_) | AccessPath::Support(_))
+        {
+            return Err(Error::forbidden(
+                "webhooks.owner_outside_tenant",
+                "A unit's webhook answers to one person of this tenant, and you entered from another tenant. Ask a \
+                 person of this tenant who manages webhooks in that unit to create or change it, or use a \
+                 tenant-wide webhook.",
+            ));
         }
         let limit = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         Ok(Owner {

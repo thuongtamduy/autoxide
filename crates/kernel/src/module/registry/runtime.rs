@@ -418,7 +418,13 @@ impl Modules {
         // Module đang tắt chỉ nhận event xoá tài khoản (chế độ "nghỉ", bước 70 P9).
         subscriptions.extend(self.dormant_subscriptions.iter().cloned());
         Ok(Dispatcher::new(databases, self.events.modules(), subscriptions, Arc::clone(&self.wake))
-            .with_entitlements(self.entitlements.clone()))
+            .with_entitlements(self.entitlements.clone())
+            .with_unit_events(
+                self.events
+                    .iter()
+                    .filter(|event| event.scope() == Some(crate::event::EventScope::Unit))
+                    .map(crate::event::EventInfo::name),
+            ))
     }
 
     /// Each module's checks with the module name, in registration order (`autoxide doctor`). Call

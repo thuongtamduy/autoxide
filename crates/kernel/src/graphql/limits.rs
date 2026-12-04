@@ -3,7 +3,8 @@
 
 use std::collections::{HashMap, HashSet};
 
-use async_graphql::parser::types::{ExecutableDocument, Selection, SelectionSet};
+use async_graphql::Positioned;
+use async_graphql::parser::types::{Directive, ExecutableDocument, Selection, SelectionSet};
 use async_graphql::{ErrorExtensionValues, ServerError};
 
 use super::execute::LibraryError;
@@ -184,6 +185,74 @@ fn size<'a>(
     total
 }
 
+// Số directive và đối số viết trong query (cả đối số của directive, cả trong định nghĩa fragment — mỗi chỗ viết tính
+// một, không mở fragment), cộng bão hoà tới `cap`. Bước kiểm hợp lệ của `async-graphql` báo một lỗi cho MỖI directive /
+// đối số sai: một query 64 KiB lặp `@x` cho ra hàng chục nghìn lỗi (vài MB) mà rate limit chỉ tính một request
+// (PT2-L2). Chặn trước bước đó, như `expanded_size` chặn fragment bomb.
+pub(crate) fn directives_and_arguments(document: &ExecutableDocument, cap: usize) -> usize {
+    let mut total = 0usize;
+    for (_, operation) in document.operations.iter() {
+        let operation = &operation.node;
+        total = total.saturating_add(directives(&operation.directives));
+        for variable in &operation.variable_definitions {
+            total = total.saturating_add(directives(&variable.node.directives));
+        }
+        total = total.saturating_add(parts(&operation.selection_set.node, cap));
+        if total > cap {
+            return total;
+        }
+    }
+    for fragment in document.fragments.values() {
+        total = total.saturating_add(directives(&fragment.node.directives));
+        total = total.saturating_add(parts(&fragment.node.selection_set.node, cap));
+        if total > cap {
+            return total;
+        }
+    }
+    total
+}
+
+fn directives(list: &[Positioned<Directive>]) -> usize {
+    list.iter().map(|directive| 1usize.saturating_add(directive.node.arguments.len())).sum()
+}
+
+fn parts(set: &SelectionSet, cap: usize) -> usize {
+    let mut total = 0usize;
+    for selection in &set.items {
+        let part = match &selection.node {
+            Selection::Field(field) => field
+                .node
+                .arguments
+                .len()
+                .saturating_add(directives(&field.node.directives))
+                .saturating_add(parts(&field.node.selection_set.node, cap)),
+            Selection::InlineFragment(fragment) => directives(&fragment.node.directives)
+                .saturating_add(parts(&fragment.node.selection_set.node, cap)),
+            Selection::FragmentSpread(spread) => directives(&spread.node.directives),
+        };
+        total = total.saturating_add(part);
+        if total > cap {
+            return total;
+        }
+    }
+    total
+}
+
+// Gọn danh sách lỗi trả về: bỏ lỗi trùng (cùng câu, cùng đường dẫn, cùng vị trí đầu) và giữ nhiều nhất `max`; trả số lỗi
+// bị bỏ vì vượt trần (lỗi trùng không tính) để endpoint thêm một lỗi báo phần bị bỏ. Một query lỗi không bao giờ làm
+// response lỗi lớn tuỳ ý (PT2-L2).
+pub(crate) fn trim_errors(errors: &mut Vec<ServerError>, max: usize) -> usize {
+    let mut seen = HashSet::new();
+    errors.retain(|error| {
+        let path = serde_json::to_string(&error.path).unwrap_or_default();
+        let at = error.locations.first().map(|position| (position.line, position.column));
+        seen.insert((error.message.clone(), path, at))
+    });
+    let omitted = errors.len().saturating_sub(max);
+    errors.truncate(max);
+    omitted
+}
+
 // Lỗi của chính GraphQL (không phải lỗi REST của một field) nhận `extensions.code`; lỗi đã có mã giữ nguyên. Lỗi
 // thư viện báo được gắn `Error` của kernel làm nguồn để `localize` dịch như lỗi tự tạo.
 pub(crate) fn classify_errors(errors: &mut [ServerError]) {
@@ -273,6 +342,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(expanded_size(&small, 1000), 4);
+    }
+
+    #[test]
+    fn dem_directive_va_doi_so() {
+        let document = async_graphql::parser::parse_query(
+            "query Q($v: Int @a) @b(x: 1) { f(a: 1, b: 2) @c @d(y: 2) { g @e } ...F ... @h { i } } \
+             fragment F on Query @k { j(z: 3) }",
+        )
+        .unwrap();
+        // $v@a (1) + @b(x) (2) + f(a, b) (2) + @c (1) + @d(y) (2) + @e (1) + ...F (0) + @h (1) + @k (1) + j(z) (1).
+        assert_eq!(directives_and_arguments(&document, 1000), 12);
+        let repeated = format!("{{ a {} }}", "@skip(if: true) ".repeat(4000));
+        let document = async_graphql::parser::parse_query(&repeated).unwrap();
+        assert!(directives_and_arguments(&document, 1000) > 1000);
     }
 
     #[test]

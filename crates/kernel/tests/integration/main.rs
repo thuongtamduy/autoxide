@@ -86,6 +86,7 @@ mod reasons;
 mod relocation;
 mod request_log;
 mod sandbox_promotion;
+mod sandbox_role;
 mod seal;
 mod search_index;
 mod secret;

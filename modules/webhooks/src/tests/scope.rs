@@ -418,3 +418,124 @@ async fn loi_mot_endpoint_khong_chan_endpoint_khac_va_duoc_giao_lai() {
     .await
     .unwrap();
 }
+
+/// Người vào từ khách khác (uỷ quyền, quyền hỗ trợ) không làm chủ endpoint nhánh được — `principal_of` ở khách này
+/// không biết họ, endpoint sẽ tự tạm dừng ở event đầu: từ chối rõ ngay lúc tạo. Endpoint của cả khách vẫn tạo được.
+#[tokio::test]
+async fn nguoi_ngoai_khach_khong_lam_chu_endpoint_nhanh() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, _) = tree_setup(test).await;
+        let service = &setup.service;
+        for access in [
+            autoxide_kernel::access::AccessPath::Delegation(Uuid::now_v7()),
+            autoxide_kernel::access::AccessPath::Support(Uuid::now_v7()),
+        ] {
+            let visitor =
+                staff(0x50, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]).with_access(access);
+            let error = service
+                .create(&setup.tenant, &visitor, new(Some(tree.a), &[DEMO_EVENT]))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), "webhooks.owner_outside_tenant", "{access:?}");
+            let whole = service
+                .create(&setup.tenant, &visitor, new(Some(tree.root), &[DEMO_EVENT]))
+                .await
+                .unwrap()
+                .endpoint;
+            assert_eq!((whole.org_id, whole.owner_id), (None, None));
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Chỉ đổi mô tả hay tắt endpoint nhánh: chỉ cần `webhooks.manage` ở nút, không đòi `stream_permission` của event và
+/// không đổi chủ. Đổi địa chỉ / event hay bật lại vẫn đòi đủ quyền.
+#[tokio::test]
+async fn doi_mo_ta_hay_tat_khong_doi_quyen_doc_event() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let north = staff(0x10, tree.a, Scope::Subtree, &[MANAGE, "demo.read"]);
+        let clerk = staff(0x13, tree.a, Scope::Subtree, &[MANAGE]);
+        directory.set(&north);
+        directory.set(&clerk);
+        let endpoint = service
+            .create(&setup.tenant, &north, new(None, &[PRIVATE_EVENT]))
+            .await
+            .unwrap()
+            .endpoint;
+
+        let rename = EndpointChanges { description: Some("Kho".to_owned()), ..Default::default() };
+        let renamed =
+            service.update(&setup.tenant, &clerk, endpoint.id, rename, None).await.unwrap();
+        assert_eq!(renamed.description, "Kho");
+        assert_eq!(renamed.owner_id, Some(north.user_id()), "chủ giữ nguyên");
+        let off = EndpointChanges { disabled: Some(true), ..Default::default() };
+        let off = service.update(&setup.tenant, &clerk, endpoint.id, off, None).await.unwrap();
+        assert!(off.disabled_at.is_some());
+        assert_eq!(off.owner_id, Some(north.user_id()));
+
+        for changes in [
+            EndpointChanges { disabled: Some(false), ..Default::default() },
+            EndpointChanges {
+                url: Some("https://example.org/other".to_owned()),
+                ..Default::default()
+            },
+        ] {
+            let error = service
+                .update(&setup.tenant, &clerk, endpoint.id, changes, None)
+                .await
+                .unwrap_err();
+            assert_eq!(error.code(), "permission_denied", "{error:?}");
+        }
+        // Người không quản lý webhook ở nút đó không đổi được cả mô tả.
+        let south = staff(0x20, tree.b, Scope::Subtree, &[MANAGE, "demo.read"]);
+        let rename = EndpointChanges { description: Some("x".to_owned()), ..Default::default() };
+        let error =
+            service.update(&setup.tenant, &south, endpoint.id, rename, None).await.unwrap_err();
+        assert_eq!(error.code(), "webhooks.endpoint_not_found");
+    })
+    .await
+    .unwrap();
+}
+
+/// `m0009`: endpoint đang bật có từ trước (không biết ai tạo, có thể là người chỉ quản lý một nhánh) bị tạm dừng chờ rà
+/// (`review_after_upgrade`); endpoint đã tắt giữ nguyên. Người quản lý cả khách bật lại được.
+#[tokio::test]
+async fn m0009_tam_dung_endpoint_cu_cho_ra_lai() {
+    TestDatabase::run(async |test| {
+        use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
+        directory.set(&boss);
+        let on = service.create(&setup.tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
+        let off = service.create(&setup.tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
+        let disable = EndpointChanges { disabled: Some(true), ..Default::default() };
+        service.update(&setup.tenant, &boss, off.id, disable, None).await.unwrap();
+
+        // Lùi về ngay trước m0009 rồi chạy lại từ đó.
+        let all = crate::migration::all();
+        let from = all.iter().position(|m| m.name() == "m0009_endpoint_scope").unwrap();
+        let steps = u32::try_from(all.len() - from).unwrap();
+        let migrator = Migrator::new(vec![ModuleMigrations::new("webhooks", all)]).unwrap();
+        migrator.down(&setup.database, "webhooks", steps).await.unwrap();
+        migrator.up(&setup.database).await.unwrap();
+
+        let paused = service.get(&setup.tenant, &boss, on.id).await.unwrap();
+        assert!(paused.disabled_at.is_some());
+        assert_eq!(paused.paused_reason.as_deref(), Some("review_after_upgrade"));
+        let still_off = service.get(&setup.tenant, &boss, off.id).await.unwrap();
+        assert!(still_off.disabled_at.is_some());
+        assert_eq!(still_off.paused_reason, None);
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, None)).await.unwrap();
+        assert_eq!(sent_to(&setup, on.id).await, 0);
+
+        let enable = EndpointChanges { disabled: Some(false), ..Default::default() };
+        let back = service.update(&setup.tenant, &boss, on.id, enable, None).await.unwrap();
+        assert_eq!((back.disabled_at, back.paused_reason), (None, None));
+    })
+    .await
+    .unwrap();
+}

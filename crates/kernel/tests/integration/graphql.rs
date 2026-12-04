@@ -717,3 +717,41 @@ async fn loi_rieng_cua_graphql_dich_theo_code() {
     .await
     .unwrap();
 }
+
+/// PT2-L2: một query ẩn danh ~63 KiB lặp directive không được trả về hàng MB lỗi kiểm hợp lệ. Quá nhiều directive /
+/// đối số: từ chối trước khi kiểm (một lỗi); ít hơn trần mà vẫn nhiều lỗi: tối đa 50 lỗi cộng một lỗi tóm tắt.
+#[tokio::test]
+async fn khong_khuech_dai_loi_kiem_hop_le() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).build().await.unwrap();
+
+        let flood = format!(
+            "{{ kernel_list_tags {} {{ nodes {{ id }} }} }}",
+            "@skip(if: true) ".repeat(4000)
+        );
+        assert!(flood.len() < 64 * 1024);
+        let response = app
+            .post("/api/v1/graphql")
+            .without_idempotency_key()
+            .json(json!({"query": flood}))
+            .send()
+            .await
+            .unwrap();
+        let body = response.text();
+        assert!(body.len() < 4096, "trả {} byte", body.len());
+        let answer: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(first_code(&answer), "graphql_too_many_arguments", "{answer}");
+
+        // Dưới trần nhưng mỗi directive lạ là một lỗi: chỉ 50 lỗi đầu, rồi một lỗi báo phần bị lược.
+        let unknown =
+            format!("{{ kernel_list_tags {} {{ nodes {{ id }} }} }}", "@nope ".repeat(300));
+        let answer = graphql(&app, "", &unknown, json!({})).await;
+        let errors = answer["errors"].as_array().unwrap();
+        assert_eq!(errors.len(), 51, "{answer}");
+        let last = &errors[50];
+        assert_eq!(last["extensions"]["code"], "graphql_too_many_errors", "{answer}");
+        assert!(last["message"].as_str().unwrap().contains("250"), "{last}");
+    })
+    .await
+    .unwrap();
+}

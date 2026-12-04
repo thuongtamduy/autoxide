@@ -285,6 +285,14 @@ impl TenantSandboxes {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
+        // Role không có ở khách (ID bịa, role của khách khác): từ chối rõ thay vì tạo sandbox không ai vào được.
+        // Bộ xác thực không giữ role (`None`) thì nhận như trước — module `auth` vẫn không uỷ quyền role lạ.
+        if let Some(role) = input.role_id
+            && let Some(authenticator) = self.catalog.authenticator()
+            && authenticator.role_exists(&source, role).await? == Some(false)
+        {
+            return Err(super::sandbox_role_not_found(role));
+        }
         let plane = self.plane();
         let used = plane
             .read()

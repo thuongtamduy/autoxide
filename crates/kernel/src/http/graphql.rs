@@ -331,6 +331,19 @@ async fn graphql(
                 "Query is too complex.",
             )));
         }
+        // Mỗi directive / đối số sai là một lỗi kiểm hợp lệ: chặn trước khi kiểm (PT2-L2). Cùng trần với số field.
+        if crate::graphql::directives_and_arguments(document, state.config.max_complexity)
+            > state.config.max_complexity
+        {
+            return Ok(refuse(
+                Error::new(
+                    ErrorKind::BadRequest,
+                    "graphql_too_many_arguments",
+                    "The query writes more than {max} directives and arguments; split it into several requests.",
+                )
+                .with_param("max", state.config.max_complexity),
+            ));
+        }
     }
     // Credential gửi kèm mà hỏng (hết hạn, bị thu hồi): trả 401 / 403 như REST ngay, để client làm mới token rồi gửi
     // lại, thay vì mỗi field một lỗi trong response 200. Kết quả xác thực không đi theo các field (`Caller::new`).
@@ -350,7 +363,22 @@ async fn graphql(
     ));
     let mut response = schema.execute(request.data(caller)).await;
     classify_errors(&mut response.errors);
+    let omitted = crate::graphql::trim_errors(&mut response.errors, MAX_ERRORS);
     crate::graphql::localize(&mut response.errors, &state.translations, language);
+    if omitted > 0 {
+        let error = Error::new(
+            ErrorKind::BadRequest,
+            "graphql_too_many_errors",
+            "{omitted} more errors were left out; fix the errors above and send the query again.",
+        )
+        .with_param("omitted", omitted);
+        let mut extensions = async_graphql::ErrorExtensionValues::default();
+        extensions.set("code", error.code());
+        let mut extra =
+            async_graphql::ServerError::new(state.translations.message(&error, language), None);
+        extra.extensions = Some(extensions);
+        response.errors.push(extra);
+    }
     let errors: Vec<GraphqlError> = response
         .errors
         .into_iter()
@@ -378,6 +406,9 @@ async fn graphql(
         response.data.into_json().ok().filter(|data| !(data.is_null() && !errors.is_empty()));
     Ok(reply(GraphqlResponse { data, errors }))
 }
+
+// Số lỗi nhiều nhất trong một response (sau khi bỏ lỗi trùng); phần thừa gộp thành một lỗi `graphql_too_many_errors`.
+const MAX_ERRORS: usize = 50;
 
 // Request bị từ chối trước khi chạy: một lỗi GraphQL có `code`, không có `data`.
 fn refused(message: &str, code: &str) -> Response {
