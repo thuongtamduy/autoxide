@@ -6,7 +6,7 @@
   `operationName`, `graphql_operation_required`); a name is at most 256 characters (`graphql_name_too_long`);
   fragments nest at most 32 deep; a fragment spread several times counts its root fields each time; and a query writes
   at most twice `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` (never more than 10,000) fields, fragments, variables, directives and
-  arguments, a large variable reused counting again each time (`graphql_too_many_parts`). Unknown fields no longer get
+  arguments, a large variable reused counting again by its size each time, also through every fragment spread (`graphql_too_many_parts`). Unknown fields no longer get
   name suggestions. A response lists at most 50 errors (duplicates removed, long messages cut), then one
   `graphql_too_many_errors` saying how many were left out.
 - Events: only events declared about one unit carry a unit (`Delivered::org_id`); a field named `org_id` in the payload

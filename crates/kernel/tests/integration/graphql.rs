@@ -831,6 +831,24 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
             .unwrap();
         let answer: Value = copies.json();
         assert_refused_early(&answer);
+        // Biến là một chuỗi lớn (một nút JSON) dùng lại nhiều lần: tính theo cỡ, không theo số nút.
+        let big = "a".repeat(60_000);
+        let refs = "$v ".repeat(495);
+        for query in [
+            format!("query($v: Boolean) {{ a @skip(if: [{refs}]) }}"),
+            format!("query($v: String) {{ b(x: [{refs}]) }}"),
+            format!(
+                "query($v: Boolean) {{ {} }} fragment F on Query {{ a @skip(if: $v) }}",
+                "...F ".repeat(150)
+            ),
+        ] {
+            let answer = graphql(&app, "", &query, json!({"v": big})).await;
+            assert_eq!(first_code(&answer), "graphql_too_many_parts", "{query}: {answer}");
+        }
+        // Dùng một lần thì không bị chặn vì cỡ (lỗi kiểu là chuyện khác).
+        let answer =
+            graphql(&app, "", "query($v: Boolean) { __typename @skip(if: $v) }", json!({"v": big})).await;
+        assert_ne!(first_code(&answer), "graphql_too_many_parts", "{answer}");
         // Fragment toả nhánh (`F1 { ...F0 ...F0 }`…): field gốc tính theo mỗi lần xuất hiện.
         let mut fan = String::from("{ ...F10 } fragment F0 on Query { __typename }");
         for index in 1..=10 {
