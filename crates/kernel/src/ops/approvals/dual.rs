@@ -45,8 +45,9 @@ pub struct SecondPersonCheck {
     pub summary: String,
     /// The amount in minor units and its currency, for a command declared `above_threshold`.
     pub amount: Option<(i64, crate::money::Currency)>,
-    /// The approval request the caller names when sending the command again (header `Autoxide-Approval`).
-    pub approval: Option<Uuid>,
+    /// The approval requests the caller names when sending the command again (header `Autoxide-Approval`, read with
+    /// [`NamedApprovals`](super::NamedApprovals)); one of them must be this run's approved request.
+    pub approvals: Vec<Uuid>,
     /// The unit of the record the command acts on: the person who decides must hold the approver permission there
     /// (or above). `None`: at the root of the tenant.
     pub unit: Option<crate::tenancy::OrgId>,
@@ -64,7 +65,7 @@ impl SecondPersonCheck {
             reference: reference.into(),
             summary: summary.into(),
             amount: None,
-            approval: None,
+            approvals: Vec::new(),
             unit: None,
         }
     }
@@ -83,10 +84,10 @@ impl SecondPersonCheck {
         self
     }
 
-    /// The approval request named by the caller.
+    /// The approval requests named by the caller ([`NamedApprovals`](super::NamedApprovals)).
     #[must_use]
-    pub fn approval(mut self, approval: Option<Uuid>) -> Self {
-        self.approval = approval;
+    pub fn approvals(mut self, approvals: impl IntoIterator<Item = Uuid>) -> Self {
+        self.approvals = approvals.into_iter().collect();
         self
     }
 }
@@ -105,7 +106,8 @@ pub enum SecondPerson {
 
 /// Decides whether this run of `check.command` by `principal` may proceed, in the module's write transaction
 /// `connection`. Errors: the command was not declared (a programming error), or `check.approval` names no approved,
-/// unused request for exactly this run by this caller (409 `kernel.approval_invalid`).
+/// unused request for exactly this run by this caller (409 `kernel.approval_invalid`). Answer
+/// [`SecondPerson::Pending`] with [`waiting`](super::waiting).
 pub async fn second_person<E: crate::db::Executor + ?Sized>(
     connection: &E,
     tenant: &TenantContext,
@@ -133,7 +135,8 @@ pub async fn second_person<E: crate::db::Executor + ?Sized>(
         }
     }
     let reference = reference_of(principal, &check);
-    if let Some(id) = check.approval {
+    for id in &check.approvals {
+        let id = *id;
         let update = SqlQuery::update()
             .table(Alias::new(TABLE))
             .value(Alias::new("status"), "used")
@@ -148,6 +151,8 @@ pub async fn second_person<E: crate::db::Executor + ?Sized>(
         if via.execute(&update).await?.rows_affected() == 1 {
             return Ok(SecondPerson::Approved);
         }
+    }
+    if !check.approvals.is_empty() {
         return Err(Error::conflict(
             "kernel.approval_invalid",
             "The `Autoxide-Approval` header names no approved request for exactly this \

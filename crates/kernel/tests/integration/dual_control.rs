@@ -70,7 +70,7 @@ async fn lenh_hai_nguoi_theo_nguong_va_cap_quyen_xung_dot() {
                 format!("Refund {minor} VND"),
             )
             .amount(minor, Currency::VND)
-            .approval(approval)
+            .approvals(approval)
         };
         let check = |minor: i64, approval: Option<Uuid>| {
             let (tenant, catalog, clerk) = (tenant.clone(), catalog.clone(), clerk.clone());

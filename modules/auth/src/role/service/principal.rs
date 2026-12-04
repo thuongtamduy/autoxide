@@ -92,12 +92,35 @@ impl RoleService {
         self.user_principal_in(tenant, user_id, Some(session), Some(facts)).await
     }
 
+    /// Quyền LÂU DÀI của người dùng `user_id`: bỏ role đủ điều kiện (kể cả đang kích hoạt — quyền tạm); permission cấm
+    /// vẫn áp. Membership có điều kiện IP / giờ vẫn tính (lâu dài, chỉ giới hạn nơi / lúc dùng; ngoài request coi như
+    /// thoả). Cho việc tạo ra thứ sống lâu hơn quyền tạm của người làm (luật nhóm SCIM cấp role mãi).
+    pub(crate) async fn lasting_principal(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        let found = self.user_principal_rows(tenant, user_id, None, None, true).await?;
+        Ok(found.map(|(_, principal, _)| principal))
+    }
+
     async fn user_principal_in(
         &self,
         tenant: &TenantContext,
         user_id: Uuid,
         session: Option<Uuid>,
         facts: Option<&RequestFacts>,
+    ) -> Result<Option<(User, Principal, bool)>, Error> {
+        self.user_principal_rows(tenant, user_id, session, facts, false).await
+    }
+
+    async fn user_principal_rows(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+        session: Option<Uuid>,
+        facts: Option<&RequestFacts>,
+        lasting: bool,
     ) -> Result<Option<(User, Principal, bool)>, Error> {
         use crate::session::entity::RefreshTokenRow;
         use autoxide_kernel::db::Expr;
@@ -166,6 +189,10 @@ impl RoleService {
                 },
             )
             .collect();
+        let mut rows = rows;
+        if lasting {
+            rows.retain(|row| row.effect.as_deref() == Some(DENY) || row.eligible != Some(true));
+        }
         let principal =
             principal_from_rows(tenant, user_id, &rows, &self.catalog, facts, Potential::No)
                 .await?;

@@ -21,6 +21,24 @@ impl crate::migration::Migration for AddApprovalRequester {
     }
 }
 
+/// Migration that adds `decider` (the reach of the person who decided a request a module raised, a `PrincipalSnapshot`
+/// as JSON, as it was when they decided) to `kernel_approval_requests`.
+pub(crate) struct AddApprovalDecider;
+
+impl crate::migration::Migration for AddApprovalDecider {
+    fn name(&self) -> &'static str {
+        "k0010_approval_decider"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table(TABLE).add_column(schema::text_null("decider")));
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table(TABLE).drop_column("decider"));
+    }
+}
+
 /// Migration that adds `kind` and `reference` (requests a module raises, step 54) to `kernel_approval_requests`. SQLite
 /// takes one column per `ALTER TABLE`.
 pub(crate) struct AddApprovalKind;

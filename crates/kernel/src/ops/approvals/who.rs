@@ -44,9 +44,9 @@ pub(super) fn requester_snapshot(
 /// manager does not approve what an agent with tenant-wide reach may do across every branch. A request recorded
 /// before the reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
 //
-// Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Dùng lại
-// `bounded_by` (phần cả hai cùng với tới): mỗi grant của agent còn nguyên sau khi cắt theo người duyệt ⇔ người duyệt
-// phủ nó.
+// Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Mỗi grant của
+// agent phải được grant của người duyệt phủ — một grant phủ, hay nhiều grant hẹp cùng phủ cả nhánh (`covered`); `own`
+// là bản ghi của chính agent (chủ key), chỉ grant toàn khách / phủ cả cây phủ được nó khi người duyệt là người khác.
 pub(super) async fn covers_requester(
     state: &ApprovalsState,
     tenant: &TenantContext,
@@ -58,43 +58,62 @@ pub(super) async fn covers_requester(
     if approval.permissions.is_empty() || approver.has_all_permissions() {
         return Ok(true);
     }
+    // Rào nút chỉ có ở API key, mà API key không bao giờ quyết duyệt (`decides_at_all`): gặp thì không coi là phủ.
+    if approver.fence().is_some() {
+        return Ok(false);
+    }
     let snapshot: crate::access::PrincipalSnapshot =
         serde_json::from_str(requester).map_err(Error::internal)?;
-    let mut agent = snapshot.restore();
-    let empty;
-    let catalog = match &state.permissions {
-        Some(catalog) => catalog,
-        None => {
-            empty = crate::access::PermissionCatalog::new(Vec::new()).map_err(|problems| {
-                Error::internal(format!("empty permission catalog: {problems:?}"))
-            })?;
-            &empty
+    let agent = snapshot.restore();
+    let root = crate::tenancy::root_of(tenant.id());
+    let grants_of = |principal: &Principal, permission: &str| -> Vec<crate::access::Grant> {
+        match principal.grant_map() {
+            Some(map) => map.get(permission).cloned().unwrap_or_default(),
+            None if principal.allows(permission) => {
+                vec![crate::access::Grant::new(root, crate::access::Scope::Tenant)]
+            }
+            None => Vec::new(),
         }
     };
-    // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý nhánh
-    // duyệt được lệnh của agent nhánh mình.
-    if let Some(fence) = agent.fence() {
-        let grants = approval.permissions.iter().map(|permission| {
-            (permission.clone(), crate::access::Grant::new(fence, crate::access::Scope::Subtree))
-        });
-        let limit = Principal::with_grants(agent.user_id(), grants).in_tenant(agent.tenant_id());
-        agent = agent.bounded_by(tenant, &limit, catalog).await?;
-    }
-    let both = agent.clone().bounded_by(tenant, approver, catalog).await?;
-    let reach = |principal: &Principal, permission: &str| {
-        principal.grant_map().and_then(|map| map.get(permission).cloned()).unwrap_or_default()
+    // Permission không theo nút (`scoped = false`) có hiệu lực cả khách dù grant ở đâu: có nó là đủ. Tên catalog không
+    // biết coi là theo nút (phía chặt).
+    let scoped = |permission: &str| {
+        state.permissions.as_ref().is_none_or(|catalog| {
+            catalog
+                .iter()
+                .find(|known| known.name() == permission)
+                .is_none_or(|known| known.is_scoped())
+        })
     };
+    let same_user = agent.user_id() == approver.user_id();
     // Chỉ xét permission agent thật sự giữ: người duyệt giữ một permission agent không có thì không "phủ" gì cả.
     let mut held = false;
     for permission in &approval.permissions {
-        let wanted = reach(&agent, permission);
+        let mut wanted = grants_of(&agent, permission);
+        // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý
+        // nhánh duyệt được lệnh của agent nhánh mình.
+        if let Some(fence) = agent.fence() {
+            wanted = crate::access::within_fence(tenant, wanted, fence).await?;
+        }
         if wanted.is_empty() {
             continue;
         }
         held = true;
-        if approver.allows(permission)
-            && wanted.iter().all(|grant| reach(&both, permission).contains(grant))
-        {
+        if !approver.allows(permission) {
+            continue;
+        }
+        if !scoped(permission) {
+            return Ok(true);
+        }
+        let mine = grants_of(approver, permission);
+        let mut all = true;
+        for grant in wanted {
+            if !crate::access::covered(tenant, &mine, grant, same_user).await? {
+                all = false;
+                break;
+            }
+        }
+        if all {
             return Ok(true);
         }
     }

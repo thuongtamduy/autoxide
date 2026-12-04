@@ -7,6 +7,8 @@
 mod access;
 mod access_check;
 mod antispam;
+mod approvals_cover;
+mod approvals_dual_agent;
 mod approvals_scope;
 mod approvals_work;
 mod backlog;

@@ -100,8 +100,11 @@ and depth as the owner). If the owner loses a permission the key loses it on the
   permissions approves it (`POST /api/v1/kernel/approvals/{id}/approve`); the agent then repeats the identical
   request with `Autoxide-Approval: <id>`. One approval = one run, valid 24 hours, for that credential only
   (409 `kernel.approval_invalid` otherwise). The approved run reaches no further than the agent did when it asked:
-  if its owner was given a wider scope meanwhile, the command's permissions keep the scope that was approved. MCP
-  tools marked this way answer 403 `approval_required`: call REST.
+  if its owner was given a wider scope meanwhile, the command's permissions keep the scope that was approved. A
+  command that also needs a second person answers 202 again with that second request: once it is approved, repeat
+  the request naming both, comma-separated (`Autoxide-Approval: <agent request>, <second-person request>`); the
+  agent's approval is not used up while the command waits. MCP tools marked this way answer 403
+  `approval_required`: call REST.
 
 ### AI agents and MCP
 
@@ -141,7 +144,7 @@ eligibility), invites with it, adds or widens such a permission in a role or lif
 (`PUT /roles/{id}`, even if nobody holds the role yet: SCIM and OIDC rules may point at it), drops `requires_mfa`
 of such a role, deletes or takes away a role that bans such a permission, or sets its activation rule. SCIM group
 mappings and tokens, OIDC providers, delegations, platform support grants and guardrails need a `destructive`
-permission, so they always ask; SCIM syncs and OIDC sign-ins then follow the saved rules (no person to ask).
+permission, so they always ask; SCIM syncs and OIDC sign-ins then follow the saved rules (no person to ask). A SCIM group mapping gives its role for good, so whoever sets one must be able to give the role with their lasting permissions, not through an activated eligible role (403 `auth.role_beyond_you`).
 Sharing a record with a relation that carries such a permission asks too. Per-unit settings that loosen a
 two-person control (`catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor`) need
 step-up to change, and so does moving a unit while such settings exist (it changes inherited values). An automation-rule step calling a tool whose permission is `destructive`, `money` or
@@ -199,12 +202,17 @@ amount above which it does, per command and currency: `PUT /api/v1/kernel/dual-c
 Raising a threshold takes effect only ≥ 24 hours later (422 `too_soon`); no threshold set = no second person
 needed; `amount_minor = 0` = every amount. The requester cannot approve (403 `kernel.approval_self`). Pairs of
 permissions a module marks as conflicting do not block: saving a role that holds both returns a `conflicts`
-warning in the response.
+warning in the response (only permissions the role grants count, not ones it denies; the `reason` follows
+`Accept-Language`).
 
 **Approvals inbox** (`/api/v1/kernel/approvals`, `GET`, `GET /{id}`, `POST /{id}/approve|reject`): only a signed-in
 person decides (not a key or agent); the decider holds one of the command's permissions at least as widely as
-the requester; module-raised requests (role activation, two-person, support access) need a person of the same
-tenant, entered directly, with step-up.
+the requester (403 `kernel.approval_out_of_scope` otherwise) — one grant covering each of the agent's grants, or
+several `unit` / `subtree` grants covering every unit of its branch together; `subtree` at the tenant's root covers
+the whole tenant; an `own` grant means the agent owner's records at every unit, so only the same person's `own`
+at that unit, or a reach over the whole tree, covers it. Module-raised requests (role activation, two-person,
+support access) need a person of the same tenant, entered directly, with step-up; the module checks the decider
+with the permissions they held when deciding (guardrail and membership conditions of that request applied).
 
 ## 3. Platform staff entering a tenant's data
 
@@ -335,6 +343,5 @@ up a code).
 - Request-log columns tying a row to a support grant or view-as session; `GET /support-access/{id}/requests`.
 - A `read_financial` permission (no module declares one).
 
-Known limits worth knowing: a conditional membership's IP/hour check does not apply to jobs; removing a
-membership does not end a running role activation; deleting a unit does not remove shares to it; step-up is
+Known limits worth knowing: a conditional membership's IP/hour check does not apply to jobs; deleting a unit does not remove shares to it; step-up is
 not asked for risk `sensitive_data` by itself (actions that hand out access ask it explicitly; see Step-up).

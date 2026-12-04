@@ -526,6 +526,7 @@ impl RoleService {
         &self,
         tenant: &TenantContext,
         decision: &ApprovalDecided,
+        guardrails: &crate::guardrail::GuardrailService,
     ) -> Result<(), Error> {
         let Some(id) = decision.reference.as_deref().and_then(|raw| raw.parse::<Uuid>().ok())
         else {
@@ -548,12 +549,30 @@ impl RoleService {
         let mut approved = decision.status == "approved";
         row.decided_by = decision.decided_by;
         // Người duyệt phải cấp được đúng role đó ở đúng nút (như gán role): quản lý một chi nhánh không mở được admin
-        // ở nút gốc. Không cấp được → coi như từ chối (kernel không biết role nào đang được xin).
+        // ở nút gốc. Không cấp được → coi như từ chối (kernel không biết role nào đang được xin). Quyền của người duyệt
+        // là quyền LÚC BẤM DUYỆT, kernel giữ lại (đã qua rào của khách cha, điều kiện membership của request đó) — không
+        // dựng lại ở đây, ngoài request (điều kiện IP coi như thoả, không có rào). Yêu cầu quyết trước khi kernel giữ:
+        // dựng như một request không biết địa chỉ (điều kiện IP không thoả — phía chặt), rồi áp rào.
         let mut out_of_scope = false;
         if approved {
-            let decider = match decision.decided_by {
-                Some(id) => self.user_principal(tenant, id).await?.map(|(_, principal)| principal),
-                None => None,
+            let kept = autoxide_kernel::unstable::approvals::decider(
+                &transaction,
+                tenant,
+                APPROVAL_KIND,
+                decision.approval_id,
+            )
+            .await?;
+            let decider = match (kept, decision.decided_by) {
+                (Some(kept), Some(id)) if kept.user_id() == id => Some(kept),
+                (Some(_), _) => None,
+                (None, Some(id)) => {
+                    let facts = crate::role::conditions::RequestFacts::new(None);
+                    match self.user_principal_at(tenant, id, &facts).await? {
+                        Some((_, principal)) => Some(guardrails.apply(principal).await?),
+                        None => None,
+                    }
+                }
+                (None, None) => None,
             };
             let pair = [(row.org_id, row.role_id)];
             let allowed = match &decider {
@@ -771,7 +790,10 @@ pub(super) fn self_activates(
 }
 
 /// Nghe `kernel.approval_decided`: lần kích hoạt cần duyệt.
-pub(crate) struct ActivationDecisions(pub Arc<RoleService>);
+pub(crate) struct ActivationDecisions {
+    pub roles: Arc<RoleService>,
+    pub guardrails: Arc<crate::guardrail::GuardrailService>,
+}
 
 #[autoxide_kernel::async_trait]
 impl EventHandler for ActivationDecisions {
@@ -782,13 +804,17 @@ impl EventHandler for ActivationDecisions {
         if decision.kind.as_deref() != Some(APPROVAL_KIND) {
             return Ok(());
         }
-        self.0.decided(&event.tenant, &decision).await
+        self.roles.decided(&event.tenant, &decision, &self.guardrails).await
     }
 }
 
 /// Đăng ký nghe kết quả duyệt.
-pub(crate) fn subscriptions(roles: Arc<RoleService>) -> Vec<Subscription> {
-    vec![Subscription::new("kernel.approval_decided", Arc::new(ActivationDecisions(roles)))]
+pub(crate) fn subscriptions(
+    roles: Arc<RoleService>,
+    guardrails: Arc<crate::guardrail::GuardrailService>,
+) -> Vec<Subscription> {
+    let decisions = ActivationDecisions { roles, guardrails };
+    vec![Subscription::new("kernel.approval_decided", Arc::new(decisions))]
 }
 
 /// Loại job (cũng là tên lịch) ghi `expired` cho lần kích hoạt hết hạn.

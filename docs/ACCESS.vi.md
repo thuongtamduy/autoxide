@@ -93,7 +93,9 @@ chủ). Chủ mất permission thì key mất ngay ở request kế.
   `POST /api/v1/kernel/approvals/{id}/approve`; agent gửi lại đúng y request kèm `Autoxide-Approval: <id>`. Một lần
   duyệt = một lần chạy, hiệu lực 24 giờ, chỉ cho đúng credential đã xin (sai → 409 `kernel.approval_invalid`). Lần chạy
   đã duyệt không với xa hơn lúc agent xin: chủ key được nới phạm vi trong lúc chờ thì permission của lệnh vẫn giữ phạm vi
-  đã được duyệt. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
+  đã được duyệt. Lệnh còn cần người thứ hai thì trả 202 lần nữa kèm yêu cầu thứ hai: khi nó được duyệt, gửi lại request
+  nêu cả hai, cách nhau dấu phẩy (`Autoxide-Approval: <yêu cầu của agent>, <yêu cầu người thứ hai>`); bản duyệt agent
+  không bị dùng mất trong lúc lệnh chờ. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
 
 ### AI agent và MCP
 
@@ -128,7 +130,7 @@ permission `destructive`, `money`, `sensitive_data` hoặc khách đánh dấu, 
 thêm hay nới permission như vậy vào role hoặc bỏ cấm nó (`PUT /roles/{id}`, kể cả role chưa ai giữ: luật SCIM, OIDC có
 thể trỏ tới nó), bỏ `requires_mfa` của role đó, xoá hay gỡ role cấm permission như vậy, hay đặt luật kích hoạt của nó.
 Ánh xạ nhóm và token SCIM, nhà cung cấp OIDC, uỷ quyền, cấp quyền hỗ trợ của nền tảng, guardrail cần permission
-`destructive` nên luôn hỏi; đồng bộ SCIM và đăng nhập OIDC sau đó chạy theo luật đã lưu (không có người để hỏi). Chia
+`destructive` nên luôn hỏi; đồng bộ SCIM và đăng nhập OIDC sau đó chạy theo luật đã lưu (không có người để hỏi). Luật nhóm SCIM cấp role mãi, nên người đặt luật phải cấp được role bằng quyền lâu dài của mình, không bằng role đủ điều kiện đang kích hoạt (403 `auth.role_beyond_you`). Chia
 sẻ bản ghi với quan hệ mang permission như vậy cũng hỏi. Cài đặt theo nút nới kiểm soát hai người
 (`catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor`) đòi step-up khi đổi, dời nút khi
 có cài đặt như vậy cũng hỏi (dời đổi giá trị kế thừa). Bước của
@@ -181,11 +183,15 @@ người, theo lệnh và tiền tệ: `PUT /api/v1/kernel/dual-control/threshol
 effective_from?}` (step-up); `GET /api/v1/kernel/dual-control` liệt kê. Nâng ngưỡng chỉ có hiệu lực sau ≥ 24 giờ (422
 `too_soon`); chưa đặt ngưỡng = không cần người thứ hai; `amount_minor = 0` = mọi số tiền. Người tạo lệnh không tự duyệt
 (403 `kernel.approval_self`). Cặp permission module đánh dấu xung đột không bị chặn: lưu role giữ cả hai thì response
-có cảnh báo `conflicts`.
+có cảnh báo `conflicts` (chỉ tính permission role cấp, không tính permission role cấm; `reason` theo `Accept-Language`).
 
 **Hộp duyệt** (`/api/v1/kernel/approvals`, `GET`, `GET /{id}`, `POST /{id}/approve|reject`): chỉ người đăng nhập quyết
-định (không phải key hay agent); người duyệt giữ một trong các permission của lệnh, ít nhất rộng bằng người xin; yêu
-cầu do module tạo (kích hoạt role, hai người, vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up.
+định (không phải key hay agent); người duyệt giữ một trong các permission của lệnh, ít nhất rộng bằng người xin (không
+thì 403 `kernel.approval_out_of_scope`) — một grant phủ từng grant của agent, hay nhiều grant `unit` / `subtree` cùng phủ
+mọi nút của nhánh; `subtree` ở gốc khách phủ cả khách; grant `own` là bản ghi của chủ agent ở mọi đơn vị, nên chỉ `own`
+của cùng người ở cùng nút, hay phạm vi phủ cả cây, mới phủ được nó. Yêu cầu do module tạo (kích hoạt role, hai người,
+vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up; module kiểm người duyệt theo quyền họ có lúc quyết
+(đã áp rào khách và điều kiện membership của request đó).
 
 ## 3. Nhân sự nền tảng vào dữ liệu của khách
 
@@ -311,6 +317,5 @@ gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`
 - Cột nhật ký request nối dòng với lần cấp hỗ trợ / phiên xem như; `GET /support-access/{id}/requests`.
 - Permission `read_financial` (chưa module nào khai).
 
-Giới hạn đáng biết: kiểm điều kiện IP / giờ của membership không áp cho job; gỡ membership không kết thúc lần kích hoạt
-role đang chạy; xoá nút không dọn chia sẻ cho nút đó; step-up không tự đòi cho rủi ro `sensitive_data` (việc trao
+Giới hạn đáng biết: kiểm điều kiện IP / giờ của membership không áp cho job; xoá nút không dọn chia sẻ cho nút đó; step-up không tự đòi cho rủi ro `sensitive_data` (việc trao
 quyền vào tự đòi riêng; xem Step-up).

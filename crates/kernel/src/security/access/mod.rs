@@ -42,6 +42,7 @@ mod stopped;
 
 pub use crate::ops::shares::{KeyShares, Shares};
 pub use authenticator::Authenticator;
+pub(crate) use bound::{covered, within_fence};
 pub use catalog::{DualControl, PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
 pub(crate) use limits::read_only_access;
@@ -848,6 +849,11 @@ impl Principal {
 
     /// The grants of `permission`; empty when there are none. A permission that is not `scoped` becomes a
     /// `tenant` grant wherever it has a grant (effective across the whole tenant).
+    ///
+    /// Only what the caller's roles grant: the unit fence of an API key ([`fence`](Self::fence)) and its record fence
+    /// ([`has_record_fence`](Self::has_record_fence)) are NOT applied. Use it to pick a default (the unit of a new
+    /// record), never to decide access: [`check`](Self::check), [`scope`](Self::scope) and their `*_on` forms apply
+    /// both fences.
     pub fn grants(&self, permission: &Permission) -> Vec<Grant> {
         let tenant_wide = vec![Grant::new(root_of(self.tenant), Scope::Tenant)];
         match &self.grants {

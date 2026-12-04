@@ -138,9 +138,23 @@ impl ScimService {
             return Err(group_not_found(group_id));
         };
         let roles = BTreeSet::from([role_id]);
-        let problems =
+        let mut problems =
             crate::role::grant_problems(&transaction, tenant, principal, "", org_id, &roles)
                 .await?;
+        // Luật cấp role MÃI cho mọi người vào nhóm sau này (qua token của bất kỳ ai): người đặt luật phải cấp được role
+        // bằng quyền lâu dài của mình — role đủ điều kiện đang kích hoạt tạm không đủ, không thì quyền tạm để lại quyền
+        // lâu dài. Chỉ người của khách vào trực tiếp có membership để xét.
+        if problems.is_empty()
+            && principal.access() == autoxide_kernel::access::AccessPath::Direct
+            && principal.operator_from().is_none()
+        {
+            let lasting = self.roles.lasting_principal(tenant, principal.user_id()).await?;
+            let lasting = lasting
+                .unwrap_or_else(|| Principal::new(principal.user_id(), []).in_tenant(tenant.id()));
+            problems =
+                crate::role::grant_problems(&transaction, tenant, &lasting, "", org_id, &roles)
+                    .await?;
+        }
         if let Err(error) = crate::role::refuse_grants(problems) {
             transaction.rollback().await?;
             return Err(error);
