@@ -255,35 +255,31 @@ pub(crate) async fn record_promotion(
     fingerprint: Option<String>,
 ) -> Result<(), Error> {
     let at = now();
+    // Một lệnh upsert (không "đọc rồi ghi"): hai lượt promote cùng bản ghi đồng thời không đụng khoá duy nhất (500);
+    // dòng đã có thì chỉ cập nhật kết quả của lần đẩy, dòng chưa có thì tạo mới (không có bản gốc: tạo ở sandbox).
     let write = sandbox.db().begin_write().await?;
-    match link_of(sandbox, kind, record_id).await? {
-        Some(row) => {
-            write
-                .update::<LinkRow>()
-                .set(LinkRow::PROMOTED_ID, Some(promoted_id))
-                .set(LinkRow::PROMOTED_FINGERPRINT, fingerprint)
-                .set(LinkRow::UPDATED_AT, at)
-                .filter(LinkRow::ID.eq(row.id))
-                .exec()
-                .await?;
-        }
-        None => {
-            write
-                .insert(LinkRow {
-                    id: Uuid::now_v7(),
-                    tenant_id: TenantKey::new(sandbox.id()),
-                    kind: kind.to_owned(),
-                    record_id,
-                    source_id: None,
-                    promoted_id: Some(promoted_id),
-                    promoted_fingerprint: fingerprint,
-                    created_at: at,
-                    updated_at: at,
-                })
-                .exec()
-                .await?;
-        }
-    }
+    write
+        .insert(LinkRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(sandbox.id()),
+            kind: kind.to_owned(),
+            record_id,
+            source_id: None,
+            promoted_id: Some(promoted_id),
+            promoted_fingerprint: fingerprint,
+            created_at: at,
+            updated_at: at,
+        })
+        .on_conflict_update(
+            [LinkRow::TENANT_ID.key(), LinkRow::KIND.key(), LinkRow::RECORD_ID.key()],
+            [
+                LinkRow::PROMOTED_ID.updated(),
+                LinkRow::PROMOTED_FINGERPRINT.updated(),
+                LinkRow::UPDATED_AT.updated(),
+            ],
+        )
+        .exec()
+        .await?;
     write.commit().await?;
     Ok(())
 }

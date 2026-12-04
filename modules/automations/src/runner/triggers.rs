@@ -28,11 +28,6 @@ use crate::entity::{rule, run};
 use crate::service::Automations;
 use crate::service::rules::{ACTIVE, parse_json};
 
-/// Event của module `auth` khi một API key bị thu hồi (chủ đề `auth.api_key:<id>`).
-const API_KEY_REVOKED: &str = "auth.api_key_revoked";
-/// Event của module `auth` khi một grant OAuth (client MCP) bị thu hồi (chủ đề `auth.oauth_grant:<id>`).
-const OAUTH_GRANT_REVOKED: &str = "auth.oauth_revoked";
-
 /// Bộ nhận mọi event.
 pub(crate) struct EventTrigger(pub Arc<Automations>);
 
@@ -40,25 +35,10 @@ pub(crate) struct EventTrigger(pub Arc<Automations>);
 impl EventHandler for EventTrigger {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
         let tenant = &event.tenant;
-        // API key bị thu hồi: luật nó đã tạo / bật tạm dừng.
-        if event.name == API_KEY_REVOKED
-            && let Some(key) = event
-                .subject
-                .as_deref()
-                .and_then(|subject| subject.strip_prefix("auth.api_key:"))
-                .and_then(|id| id.parse::<uuid::Uuid>().ok())
-        {
-            self.0.credential_revoked(tenant, key).await?;
-        }
-        // Grant OAuth bị thu hồi: luật client đó đã tạo / bật tạm dừng như với API key.
-        if event.name == OAUTH_GRANT_REVOKED
-            && let Some(grant) = event
-                .subject
-                .as_deref()
-                .and_then(|subject| subject.strip_prefix("auth.oauth_grant:"))
-                .and_then(|id| id.parse::<uuid::Uuid>().ok())
-        {
-            self.0.credential_revoked(tenant, grant).await?;
+        // API key hay grant OAuth (client MCP) bị thu hồi: luật nó đã tạo / bật tạm dừng. Kernel không bỏ cuộc giao
+        // event này; lần chạy còn kiểm lại credential (`runner`), phòng khi event chưa tới.
+        if let Some(credential) = autoxide_kernel::accounts::revoked_credential(event) {
+            self.0.credential_revoked(tenant, credential).await?;
         }
         // Mọi cửa vào tài khoản `run_as` vừa bị cắt (khoá, lấy lại bằng mail, khoá hẳn, xoá — có thể vì kẻ lạ
         // đã chiếm nó): luật của nó tạm dừng tới khi một người có quyền xem lại và bật lại.

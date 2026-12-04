@@ -24,9 +24,10 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::{cart_reminder, recent_view, reminder_rule, wishlist_item};
-use crate::events::{CartReminderSent, Change};
+use crate::events::{CartReminderSent, CartReminderSnapshot};
 use crate::profiles::subject;
 use crate::service::{CustomersService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const SEND_CART_REMINDER: &str = "customers.send_cart_reminder";
 pub(crate) const PURGE_RECENT_VIEWS: &str = "customers.purge_recent_views";
@@ -523,10 +524,12 @@ impl CustomersService {
                     tenant,
                     Actor::system(),
                     Some(subject(row.profile_id)),
-                    &CartReminderSent(Change::after(json!({
-                        "profile_id": row.profile_id, "org_id": org_id, "cart_id": cart,
-                        "step": step,
-                    }))),
+                    &CartReminderSent(Change::created(CartReminderSnapshot {
+                        profile_id: row.profile_id,
+                        org_id,
+                        cart_id: cart,
+                        step,
+                    })),
                 )
                 .await?;
         }

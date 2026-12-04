@@ -727,8 +727,8 @@ mod tests {
         assert!(message.contains("AUTOXIDE_TAGS_KEY: is required but not set"), "{message}");
     }
 
-    /// `multi` mode without `AUTOXIDE_SECRET_KEY` set: a configuration error that says plainly what to do;
-    /// `single` does not require it.
+    /// `multi` mode or production (an `https://` public URL) without `AUTOXIDE_SECRET_KEY` set: a configuration
+    /// error that says plainly what to do; a development server does not require it.
     #[test]
     fn che_do_multi_bat_buoc_khoa_goc() {
         let check = |pairs: &[(&str, &str)]| {
@@ -745,6 +745,16 @@ mod tests {
         check(&[("AUTOXIDE_TENANCY_MODE", "multi"), ("AUTOXIDE_SECRET_KEY", key.as_str())])
             .unwrap();
         check(&[]).unwrap();
+        // Production (URL công khai `https://`) cũng bắt buộc; máy phát triển (`http://`, không đặt URL) thì không.
+        let https = ("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com");
+        let error = check(&[https]).unwrap_err();
+        assert!(error.contains("AUTOXIDE_SECRET_KEY: is required in production"), "{error}");
+        assert!(error.contains("openssl rand -base64 48"), "{error}");
+        check(&[https, ("AUTOXIDE_SECRET_KEY", key.as_str())]).unwrap();
+        check(&[("AUTOXIDE_HTTP_PUBLIC_URL", "http://localhost:8080")]).unwrap();
+        // Lược đồ URL không phân biệt hoa thường: `HTTPS://` cũng là production.
+        let upper = check(&[("AUTOXIDE_HTTP_PUBLIC_URL", "HTTPS://api.example.com")]).unwrap_err();
+        assert!(upper.contains("AUTOXIDE_SECRET_KEY: is required in production"), "{upper}");
     }
 
     #[test]

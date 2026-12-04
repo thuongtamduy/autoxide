@@ -15826,7 +15826,11 @@ class Operations:
         already have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for
         you) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is
         older the stream sends `event: reset` first — reload your data over REST. The server closes a
-        stream after 30 minutes and when it shuts down; reconnect the same way. Disabled unless the
+        stream after 30 minutes and when it shuts down; reconnect the same way. Every
+        `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and
+        permissions again: when your token was revoked or your account locked, or you may receive none
+        of the named events any more, it closes the stream (reconnecting then answers 401 or 403);
+        when your permissions narrowed, it stops sending what you may no longer see. Disabled unless the
         server sets `AUTOXIDE_EVENTS_STREAM=true`.
         """
         return cast(
@@ -15846,7 +15850,10 @@ class Operations:
         answers), and answers one result per write; a failed write does not stop the others. Give each
         write an `idempotency_key` and keep it: sending the batch again does not repeat what was done.
         Send the record's `ETag` in `if_match`: a write over someone else's change answers `412` with
-        the current record. Each write needs the permission of its endpoint.
+        the current record. Each write needs the permission of its endpoint. Each write counts as one
+        request against the rate limits (per address, per API key, per tenant), on top of the batch
+        request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
+        result and is not run; send it again later with the same key.
         """
         return cast(
             'list[BatchResult]',
@@ -25011,8 +25018,11 @@ class Operations:
     ) -> CreatedEndpointResponse:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
-        Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its
-        `stream_permission` (`*`: all of them), as for the event stream. From now on, every event it subscribes to is sent to
+        Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
+        (`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an
+        endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
+        and only while you can still see them: if you lose the permissions, your account or the credential you used, the
+        server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
@@ -25064,7 +25074,8 @@ class Operations:
     ) -> Page_DeliveryResponse:
         """`GET /api/v1/webhooks/deliveries`: List the deliveries of every endpoint, e.g. the failed ones.
 
-        Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.
+        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
+        30 days.
         """
         return cast(
             'Page_DeliveryResponse',
@@ -25169,7 +25180,10 @@ class Operations:
     ) -> EndpointResponse:
         """`PATCH /api/v1/webhooks/{id}`: Change a webhook endpoint, or turn it off and on.
 
-        Requires `webhooks.manage`; changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up).
+        Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there.
+        Changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up). For an endpoint of one unit,
+        whoever changes it (or turns it on again after the server paused it) becomes the person who answers for it: all
+        its events are checked against their permissions.
         """
         return cast(
             'EndpointResponse',

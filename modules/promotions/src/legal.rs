@@ -17,7 +17,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{legal_limit, legal_pack, notice_rule};
@@ -534,9 +533,13 @@ impl PromotionsService {
                 &platform,
                 actor,
                 Some(format!("promotions.legal_pack:{}", pack.code)),
-                &events::LegalDataImported(events::Change::after(json!({
-                    "code": pack.code, "version": pack.version, "limits": pack.limits.len(),
-                }))),
+                &events::LegalDataImported(autoxide_kernel::event::Change::created(
+                    events::LegalPackSnapshot {
+                        code: pack.code.clone(),
+                        version: pack.version,
+                        limits: pack.limits.len(),
+                    },
+                )),
             )
             .await?;
         transaction.commit().await?;

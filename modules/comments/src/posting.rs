@@ -36,7 +36,7 @@ use uuid::Uuid;
 
 use crate::config::Mode;
 use crate::entity::{ban, comment, profile};
-use crate::events::{self, Change};
+use crate::events;
 use crate::notify::VERIFY;
 use crate::permissions::{COMMENTS_MODERATE, COMMENTS_POST};
 use crate::posting::targets::target_closed;
@@ -45,6 +45,7 @@ use crate::service::{
     shift_counts, shift_target_counts, summary,
 };
 use crate::text::{self, Format};
+use autoxide_kernel::event::Change;
 
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -482,12 +483,12 @@ impl CommentsService {
         }
         let actor = principal.map_or_else(Actor::public, Actor::from);
         let subject = events::comment_subject(row.id);
-        let created = Change { before: None, after: Some(summary(&row)) };
+        let created = Change::created(summary(&row));
         self.outbox
             .record(&transaction, tenant, actor, subject.clone(), &events::CommentCreated(created))
             .await?;
         if status == Status::Published {
-            let published = Change { before: None, after: Some(summary(&row)) };
+            let published = Change::created(summary(&row));
             self.outbox
                 .record(&transaction, tenant, actor, subject, &events::CommentPublished(published))
                 .await?;

@@ -827,9 +827,11 @@ impl TaxService {
             .await?
             .ok_or_else(|| Error::internal("tax profile vanished after it was written"))?;
         // Event không mang mã số thuế hay địa chỉ: chỉ nút và chế độ thuế.
-        let event = events::ProfileChanged(json!({
-            "org_id": org.as_uuid(), "regime": saved.regime, "created": current.is_none()
-        }));
+        let event = events::ProfileChanged {
+            org_id: org.as_uuid(),
+            regime: saved.regime.clone(),
+            created: current.is_none(),
+        };
         self.outbox
             .record(
                 &transaction,

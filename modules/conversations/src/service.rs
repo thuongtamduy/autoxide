@@ -15,7 +15,7 @@ use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_media::api::Media;
 use autoxide_notifications::api::Notifier;
-use serde_json::{Value, json};
+
 use uuid::Uuid;
 
 use crate::config::ConversationsConfig;
@@ -164,34 +164,34 @@ pub(crate) fn finish(problems: Vec<FieldError>) -> Result<(), Error> {
 }
 
 /// Những gì audit cần biết về một cuộc trò chuyện — không nội dung.
-pub(crate) fn snapshot(thread: &Thread) -> Value {
-    json!({
-        "id": thread.id,
-        "org_id": thread.org_id,
-        "customer_user_id": thread.customer_user_id,
-        "subject": thread.subject,
-        "status": thread.status,
-        "assignee_user_id": thread.assignee_user_id,
-        "unread_customer": thread.unread_customer,
-        "unread_staff": thread.unread_staff,
-        "needs_agent": thread.needs_agent,
-        "auto_reply_paused": thread.auto_reply_paused,
-        "ticket_id": thread.ticket_id,
-    })
+pub(crate) fn snapshot(thread: &Thread) -> crate::events::ThreadSnapshot {
+    crate::events::ThreadSnapshot {
+        id: thread.id,
+        org_id: thread.org_id,
+        customer_user_id: thread.customer_user_id,
+        subject: thread.subject.clone(),
+        status: thread.status.clone(),
+        assignee_user_id: thread.assignee_user_id,
+        unread_customer: thread.unread_customer,
+        unread_staff: thread.unread_staff,
+        needs_agent: thread.needs_agent,
+        auto_reply_paused: thread.auto_reply_paused,
+        ticket_id: thread.ticket_id,
+    }
 }
 
 /// Event về tin nhắn: không mang nội dung.
 /// `org_id`: đơn vị của cuộc trò chuyện chứa tin (bảng tin không giữ cột này).
-pub(crate) fn message_snapshot(message: &Message, org_id: Uuid) -> Value {
-    json!({
-        "id": message.id,
-        "org_id": org_id,
-        "thread_id": message.thread_id,
-        "author_kind": message.author_kind,
-        "author_user_id": message.author_user_id,
-        "auto_reply": message.auto_reply,
-        "call_id": message.call_id,
-    })
+pub(crate) fn message_snapshot(message: &Message, org_id: Uuid) -> crate::events::MessageSnapshot {
+    crate::events::MessageSnapshot {
+        id: message.id,
+        org_id,
+        thread_id: message.thread_id,
+        author_kind: message.author_kind.clone(),
+        author_user_id: message.author_user_id,
+        auto_reply: message.auto_reply,
+        call_id: message.call_id,
+    }
 }
 
 /// Mảng ID ảnh lưu dạng JSON.

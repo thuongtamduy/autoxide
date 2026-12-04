@@ -16,17 +16,17 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::tokens::OneTimeTokens;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{comment, profile, subscription};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{COMMENTS_MODERATE, COMMENTS_POST};
 use crate::posting::{banned, banned_word};
 use crate::service::{
     Comment, CommentsService, Status, is_unique_violation, now, shift_counts, summary,
 };
 use crate::text::{self, Format};
+use autoxide_kernel::event::Change;
 
 fn not_author() -> Error {
     Error::forbidden(
@@ -168,7 +168,7 @@ impl CommentsService {
         let after = update_if_unchanged(&transaction, row, &before).await?;
         shift_counts(&transaction, &after, Some(from), Some(to)).await?;
         let actor = principal.map_or_else(Actor::public, Actor::from);
-        let change = Change { before: Some(summary(&before)), after: Some(summary(&after)) };
+        let change = Change::updated(summary(&before), summary(&after));
         self.outbox
             .record(
                 &transaction,
@@ -436,9 +436,14 @@ pub(crate) async fn soft_delete(
         .await?;
     tokens.forget(connection, tenant, &before.id.to_string()).await?;
     if let (Deletion::ByAuthor(actor), Some(outbox)) = (how, outbox) {
-        let mut after_summary = summary(&after);
-        after_summary["hard"] = json!(false);
-        let change = Change { before: Some(summary(before)), after: Some(after_summary) };
+        let change = events::CommentDeletedSnapshot {
+            before: summary(before),
+            after: events::CommentDeletedAfter {
+                hard: false,
+                count: None,
+                summary: Some(summary(&after)),
+            },
+        };
         outbox
             .record(
                 connection,

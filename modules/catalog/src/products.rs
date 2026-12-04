@@ -11,7 +11,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::search;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{ProductKind, ProductStatus};
@@ -23,12 +22,13 @@ use crate::entity::product_media::ProductMediaRow;
 use crate::entity::translation::TranslationRow;
 use crate::entity::variant::VariantRow;
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{PRODUCTS_PUBLISH, PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::service::{
     CatalogService, PRODUCTS_LIMIT, check_length, default_org, fail_if_any, now, readable, writable,
 };
 use crate::variants::{NewVariant, VariantChecked};
+use autoxide_kernel::event::Change;
 
 /// Số ký tự tối đa của tên sản phẩm, mô tả ngắn, mô tả.
 pub(crate) const NAME_MAX: usize = 200;
@@ -314,18 +314,18 @@ pub(crate) fn slug_conflict(error: Error, slug: &str) -> Error {
 }
 
 /// Những gì audit cần biết về một sản phẩm.
-pub(crate) fn snapshot(product: &ProductRow) -> Value {
-    json!({
-        "id": product.id,
-        "org_id": product.org_id,
-        "kind": product.kind,
-        "status": product.status,
-        "tax_category": product.tax_category,
-        "warranty_months": product.warranty_months,
-        "readiness": product.readiness,
-        "default_locale": product.default_locale,
-        "updated_at": product.updated_at,
-    })
+pub(crate) fn snapshot(product: &ProductRow) -> events::ProductSnapshot {
+    events::ProductSnapshot {
+        id: product.id,
+        org_id: product.org_id,
+        kind: product.kind.clone(),
+        status: product.status.clone(),
+        tax_category: product.tax_category.clone(),
+        warranty_months: product.warranty_months,
+        readiness: product.readiness.clone(),
+        default_locale: product.default_locale.clone(),
+        updated_at: product.updated_at,
+    }
 }
 
 fn reference(id: Uuid) -> String {
@@ -432,14 +432,12 @@ impl CatalogService {
             transaction.insert(link).exec().await?;
         }
         self.refresh_readiness(&transaction, &[id]).await?;
-        let event = events::ProductCreated(Change { before: None, after: Some(snapshot(&row)) });
+        let event = events::ProductCreated(Change::created(snapshot(&row)));
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(id), &event)
             .await?;
-        let event = events::VariantCreated(Change {
-            before: None,
-            after: Some(crate::variants::snapshot(&first, row.org_id)),
-        });
+        let event =
+            events::VariantCreated(Change::created(crate::variants::snapshot(&first, row.org_id)));
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(id), &event)
             .await?;
@@ -681,10 +679,7 @@ impl CatalogService {
             after.readiness = readiness;
         }
         write_product(transaction, before, &after, expected).await?;
-        let event = events::ProductUpdated(Change {
-            before: Some(snapshot(before)),
-            after: Some(snapshot(&after)),
-        });
+        let event = events::ProductUpdated(Change::updated(snapshot(before), snapshot(&after)));
         self.outbox
             .record(transaction, tenant, actor, events::product_subject(after.id), &event)
             .await?;
@@ -773,7 +768,7 @@ impl CatalogService {
             transaction.rollback().await?;
             return Err(errors::product_not_found(id));
         }
-        let event = events::ProductDeleted(Change { before: Some(snapshot(&row)), after: None });
+        let event = events::ProductDeleted(Change::deleted(snapshot(&row)));
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(id), &event)
             .await?;
@@ -943,7 +938,7 @@ impl CatalogService {
         }
         after.updated_at = now();
         write_product(&transaction, &before, &after, expected).await?;
-        let change = || Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = || Change::updated(snapshot(&before), snapshot(&after));
         let subject = events::product_subject(id);
         let event = events::ProductStatusChanged(change());
         self.outbox.record(&transaction, tenant, actor, subject.clone(), &event).await?;

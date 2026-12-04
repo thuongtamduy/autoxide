@@ -319,10 +319,13 @@ pub(crate) async fn close_items(
             .exec()
             .await?;
         if closed == 1 {
-            let event = events::ExceptionResolved(json!({
-                "exception_id": row.id, "kind": row.kind, "subject": row.subject,
-                "resolution": resolution,
-            }));
+            let event = events::ExceptionResolved {
+                exception_id: row.id,
+                kind: row.kind.clone(),
+                subject: row.subject.clone(),
+                resolution: resolution.to_owned(),
+                resolved_by: None,
+            };
             outbox
                 .record(
                     transaction,
@@ -372,9 +375,11 @@ pub(crate) async fn insert_exception(
         .exec()
         .await?;
     if inserted == 1 {
-        let event = events::ExceptionOpened(json!({
-            "exception_id": id, "kind": kind, "subject": subject,
-        }));
+        let event = events::ExceptionOpened {
+            exception_id: id,
+            kind: kind.to_owned(),
+            subject: subject.to_owned(),
+        };
         outbox
             .record(
                 transaction,
@@ -555,10 +560,13 @@ impl LedgerService {
                 .await?
                 .pop()
                 .ok_or_else(exception_not_found)?;
-            let event = events::ExceptionResolved(json!({
-                "exception_id": saved.id, "kind": saved.kind, "subject": saved.subject,
-                "resolution": label, "resolved_by": saved.resolved_by,
-            }));
+            let event = events::ExceptionResolved {
+                exception_id: saved.id,
+                kind: saved.kind.clone(),
+                subject: saved.subject.clone(),
+                resolution: label.to_owned(),
+                resolved_by: Some(saved.resolved_by),
+            };
             outbox
                 .record(
                     &transaction,

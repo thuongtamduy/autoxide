@@ -18,9 +18,10 @@ use crate::entity::collection::CollectionRow;
 use crate::entity::collection_item::CollectionItemRow;
 use crate::entity::collection_text::CollectionTextRow;
 use crate::entity::product::ProductRow;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{COLLECTIONS_MANAGE, PRODUCTS_READ};
 use crate::service::{CatalogService, check_length, fail_if_any, micros, now, unique_message};
+use autoxide_kernel::event::Change;
 
 /// Chữ của bộ sưu tập bằng một ngôn ngữ.
 #[derive(Debug, Clone, Default)]
@@ -73,8 +74,13 @@ pub(crate) struct CollectionDetail {
     pub items: u64,
 }
 
-fn snapshot(row: &CollectionRow) -> Value {
-    json!({"kind": row.kind, "sort": row.sort, "status": row.status, "org_id": row.org_id})
+fn snapshot(row: &CollectionRow) -> events::CollectionSnapshot {
+    events::CollectionSnapshot::Fields(events::CollectionFields {
+        kind: row.kind.clone(),
+        sort: row.sort.clone(),
+        status: row.status.clone(),
+        org_id: row.org_id,
+    })
 }
 
 impl CatalogService {
@@ -402,10 +408,10 @@ impl CatalogService {
             .collect();
         transaction.insert_many(rows).exec().await?;
         let after = CollectionRow { updated_at: at, ..found.clone() };
-        let event = events::CollectionChanged(Change {
-            before: None,
-            after: Some(json!({"org_id": found.org_id, "products": product_ids.len()})),
-        });
+        let event =
+            events::CollectionChanged(Change::created(events::CollectionSnapshot::Products(
+                events::CollectionProducts { org_id: found.org_id, products: product_ids.len() },
+            )));
         self.outbox
             .record(
                 &transaction,
@@ -539,10 +545,8 @@ impl CatalogService {
         after: Option<&CollectionRow>,
     ) -> Result<(), Error> {
         let id = after.or(before).map(|row| row.id).unwrap_or_default();
-        let event = events::CollectionChanged(Change {
-            before: before.map(snapshot),
-            after: after.map(snapshot),
-        });
+        let event =
+            events::CollectionChanged(Change::new(before.map(snapshot), after.map(snapshot)));
         self.outbox
             .record(
                 connection,

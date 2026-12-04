@@ -12,14 +12,18 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::{Date, Timestamp};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::entity::profile;
 use crate::errors;
-use crate::events::{Change, ProfileCreated, ProfileLinked, ProfileUpdated};
+use crate::events::{
+    ContactRevealedSnapshot, ProfileCreated, ProfileCreatedSnapshot, ProfileLinked,
+    ProfileLinkedSnapshot, ProfileUpdated, ProfileUpdatedSnapshot,
+};
 use crate::permissions::{MANAGE, READ};
 use crate::service::{CUSTOMER, CustomersService, DEFAULT_COUNTRY, now};
+use autoxide_kernel::event::Change;
 
 /// Giới tính khách tự khai (tuỳ chọn).
 pub(crate) const GENDERS: [&str; 3] = ["female", "male", "other"];
@@ -142,9 +146,11 @@ impl CustomersService {
                         tenant,
                         actor,
                         Some(subject(row.id)),
-                        &ProfileLinked(Change::after(
-                            json!({"profile_id": row.id, "org_id": row.org_id, "user_id": user_id}),
-                        )),
+                        &ProfileLinked(Change::created(ProfileLinkedSnapshot {
+                            profile_id: row.id,
+                            org_id: row.org_id,
+                            user_id,
+                        })),
                     )
                     .await?;
                 transaction.commit().await?;
@@ -228,10 +234,12 @@ impl CustomersService {
                 tenant,
                 actor,
                 Some(subject(row.id)),
-                &ProfileCreated(Change::after(json!({
-                    "profile_id": row.id, "org_id": row.org_id, "user_id": row.user_id,
-                    "source": source,
-                }))),
+                &ProfileCreated(Change::created(ProfileCreatedSnapshot {
+                    profile_id: row.id,
+                    org_id: row.org_id,
+                    user_id: row.user_id,
+                    source: source.to_owned(),
+                })),
             )
             .await?;
         self.schedule_evaluation(connection, tenant, row.id).await?;
@@ -448,9 +456,11 @@ impl CustomersService {
                 tenant,
                 actor,
                 Some(subject(id)),
-                &ProfileUpdated(Change::after(json!({
-                    "profile_id": id, "org_id": updated.org_id, "changed": changed,
-                }))),
+                &ProfileUpdated(Change::created(ProfileUpdatedSnapshot {
+                    profile_id: id,
+                    org_id: updated.org_id,
+                    changed: changed.into_iter().map(str::to_owned).collect(),
+                })),
             )
             .await?;
         transaction.commit().await?;
@@ -475,10 +485,12 @@ impl CustomersService {
                 tenant,
                 Actor::user(principal.user_id()),
                 Some(subject(id)),
-                &crate::events::ContactRevealed(Change::after(json!({
-                    "profile_id": id, "org_id": row.org_id, "viewer_id": principal.user_id(),
-                    "reason": reason,
-                }))),
+                &crate::events::ContactRevealed(Change::created(ContactRevealedSnapshot {
+                    profile_id: id,
+                    org_id: row.org_id,
+                    viewer_id: principal.user_id(),
+                    reason,
+                })),
             )
             .await?;
         transaction.commit().await?;

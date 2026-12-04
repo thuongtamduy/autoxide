@@ -73330,7 +73330,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List webhook deliveries of every endpoint, newest first; filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
+      "description": "List webhook deliveries of every endpoint you manage, newest first; filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which deliveries to list.",

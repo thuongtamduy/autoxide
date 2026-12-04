@@ -239,7 +239,14 @@ pub(super) async fn mark_failed(
 }
 
 /// Events whose delivery to a subscriber never gives up (retried at most hourly after `MAX_ATTEMPTS`).
-const NEVER_GIVE_UP: [&str; 2] = [crate::privacy::USER_DELETED, crate::accounts::ACCESS_REVOKED];
+// Thu hồi một API key / grant OAuth cũng vậy: bên nhận dừng thứ credential đó đã dựng (luật tự động hoá chạy bằng
+// quyền của nó); bỏ cuộc thì việc dừng chỉ còn trông vào lần kiểm lại lúc chạy.
+const NEVER_GIVE_UP: [&str; 4] = [
+    crate::privacy::USER_DELETED,
+    crate::accounts::ACCESS_REVOKED,
+    crate::accounts::API_KEY_REVOKED,
+    crate::accounts::OAUTH_REVOKED,
+];
 
 /// Retry `id` can never succeed (its event row is gone or unreadable): straight to the dead-letter queue.
 pub(super) async fn mark_dead(database: &Database, id: Uuid, error: &str) -> Result<(), Error> {

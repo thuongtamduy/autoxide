@@ -8,14 +8,14 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::current_tiers;
 use crate::entity::{order_fact, profile};
-use crate::events::{Change, TierChanged};
+use crate::events::{TierChanged, TierSnapshot};
 use crate::profiles::subject;
 use crate::service::{CustomersService, now};
+use autoxide_kernel::event::Change;
 
 impl CustomersService {
     /// Chi tiêu 12 tháng trượt của hồ sơ theo tiền tệ `currency`.
@@ -82,14 +82,10 @@ impl CustomersService {
                 tenant,
                 Actor::system(),
                 Some(subject(profile_id)),
-                &TierChanged(Change {
-                    before: Some(json!({
-                        "profile_id": profile_id, "org_id": row.org_id, "tier": row.tier_code,
-                    })),
-                    after: Some(json!({
-                        "profile_id": profile_id, "org_id": row.org_id, "tier": chosen,
-                    })),
-                }),
+                &TierChanged(Change::updated(
+                    TierSnapshot { profile_id, org_id: row.org_id, tier: row.tier_code.clone() },
+                    TierSnapshot { profile_id, org_id: row.org_id, tier: chosen },
+                )),
             )
             .await?;
         Ok(true)

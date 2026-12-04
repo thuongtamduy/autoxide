@@ -11,15 +11,17 @@ use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::ledger::{BREAKAGE, EXPENSE, LIABILITY, Line};
 use super::{current_rule, current_tiers, expiry_after, mul_div};
 use crate::entity::{order_fact, points_balance, points_entry, points_lot, profile};
-use crate::events::{Change, PointsAdjusted, PointsEarned, PointsExpired};
+use crate::events::{
+    PointsAdjusted, PointsEarned, PointsExpired, PointsExpiredSnapshot, PointsSnapshot,
+};
 use crate::profiles::subject;
 use crate::service::{CustomersService, now};
+use autoxide_kernel::event::Change;
 
 /// Một phần của lô bị tiêu: lô, số điểm, giá trị một điểm lúc tích.
 #[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
@@ -235,9 +237,12 @@ impl CustomersService {
         )
         .await?;
         let org_id = profile_org(transaction, lot.profile_id).await?;
-        let payload = json!({
-            "profile_id": lot.profile_id, "org_id": org_id, "points": lot.points, "source": lot.kind,
-        });
+        let payload = PointsSnapshot {
+            profile_id: lot.profile_id,
+            org_id,
+            points: lot.points,
+            source: lot.kind.to_owned(),
+        };
         if lot.kind == "adjust" {
             self.outbox
                 .record(
@@ -245,7 +250,7 @@ impl CustomersService {
                     tenant,
                     lot.actor,
                     Some(subject(lot.profile_id)),
-                    &PointsAdjusted(Change::after(payload)),
+                    &PointsAdjusted(Change::created(payload)),
                 )
                 .await?;
         } else {
@@ -255,7 +260,7 @@ impl CustomersService {
                     tenant,
                     lot.actor,
                     Some(subject(lot.profile_id)),
-                    &PointsEarned(Change::after(payload)),
+                    &PointsEarned(Change::created(payload)),
                 )
                 .await?;
         }
@@ -496,10 +501,12 @@ impl CustomersService {
                 tenant,
                 Actor::system(),
                 Some(subject(lot.profile_id)),
-                &PointsAdjusted(Change::after(json!({
-                    "profile_id": lot.profile_id, "org_id": org_id, "points": -take,
-                    "source": "refund",
-                }))),
+                &PointsAdjusted(Change::created(PointsSnapshot {
+                    profile_id: lot.profile_id,
+                    org_id,
+                    points: -take,
+                    source: "refund".to_owned(),
+                })),
             )
             .await
     }
@@ -590,10 +597,12 @@ impl CustomersService {
                     tenant,
                     Actor::system(),
                     Some(subject(lot.profile_id)),
-                    &PointsExpired(Change::after(json!({
-                        "profile_id": lot.profile_id, "org_id": org_id, "points": expired,
-                        "lot_id": lot.id,
-                    }))),
+                    &PointsExpired(Change::created(PointsExpiredSnapshot {
+                        profile_id: lot.profile_id,
+                        org_id,
+                        points: expired,
+                        lot_id: lot.id,
+                    })),
                 )
                 .await?;
             transaction.commit().await?;
