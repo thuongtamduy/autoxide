@@ -443,8 +443,12 @@ async fn hai_lan_doi_role_dong_thoi_khong_lech_cho() {
             // Mỗi vòng bắt đầu từ "đang giữ một role"; một lượt gỡ hết, lượt kia gán thêm (đổi thứ tự xen kẽ).
             roles.set_user_roles(tenant, Actor::system(), who, vec![first]).await.unwrap();
             assert!(setup.plan.used().contains(&slot));
-            let clear = roles.set_user_roles(tenant, Actor::system(), who, vec![]);
-            let grant = roles.set_user_roles(tenant, Actor::system(), who, vec![first, second]);
+            // `Box::pin`: hai future của `set_user_roles` đặt cạnh nhau trong `tokio::join!` nằm trên stack của
+            // thread test; bản debug của future này lớn (step-up, hạn mức, outbox) nên hai cái cùng lúc làm tràn
+            // stack 2 MB. Đưa lên heap thì stack chỉ giữ con trỏ.
+            let clear = Box::pin(roles.set_user_roles(tenant, Actor::system(), who, vec![]));
+            let grant =
+                Box::pin(roles.set_user_roles(tenant, Actor::system(), who, vec![first, second]));
             if round % 2 == 0 {
                 let (cleared, granted) = tokio::join!(clear, grant);
                 cleared.unwrap();
