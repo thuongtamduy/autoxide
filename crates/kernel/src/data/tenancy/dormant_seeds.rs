@@ -7,22 +7,22 @@
 //! - Provisioning a tenant (create, rerun, sandbox, split) first writes one row per module turned off in that
 //!   process into `kernel_dormant_seeds` (control plane): `(module, tenant_id)`.
 //! - The job `kernel.seed_dormant` (every 10 minutes, control database only, multi-tenant mode) walks the rows
-//!   of every module that is turned on with a seeder in the process running it. For each row it takes a short
-//!   lease (two workers never seed the same tenant at once), reads the tenant's status again, and seeds only an
-//!   `active` tenant, then deletes the row. A tenant still being provisioned, suspended, in maintenance or moving
-//!   keeps its row until it is active again (a move or a split never gets a write in the middle of its copy, and
-//!   a tenant being erased — always suspended first — is never seeded); a deleted or merged tenant drops its row;
-//!   a seeder error keeps the row for the next run. Each tenant is seeded once per row, so data a tenant
-//!   removed on purpose afterwards does not come back.
-//! - A seeding gets at most `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, like a request: a move or split that starts
-//!   right after the status was read waits that long (plus the tenant cache) before copying, so a seeding never
-//!   writes into a copy. A seeding cut by the limit keeps its row; seeders are safe to rerun.
+//!   of every module that is turned on with a seeder in the process running it. It reads the tenant's status
+//!   again and, for an `active` tenant, puts the job `kernel.seed_dormant_tenant` (unique per tenant and
+//!   module) on the job queue of the tenant's own database. A tenant still being provisioned, suspended, in
+//!   maintenance or moving keeps its row until it is active again; a deleted or merged tenant drops its row.
+//! - The tenant job seeds the module and deletes the row. Because it is an ordinary job of the tenant, a move or
+//!   split waits for the jobs held at the source (and copies the ones not run yet) and workers take no job of a
+//!   `moving` tenant: a seeding never writes into a copy, so there is no gap between reading `active` and the
+//!   end of the seeding. A job that finds the tenant no longer `active`, or the row gone, ends without writing;
+//!   a seeder error runs it again with backoff. Each tenant is seeded once per row, so data a tenant removed on
+//!   purpose afterwards does not come back; seeders are safe to rerun.
 //! - Modules turned on without a seeder drop their rows; rows of modules this process does not know are left
 //!   alone (another process may run them).
 
 use std::sync::Arc;
 
-use sea_orm::sea_query::{Expr, OnConflict};
+use sea_orm::sea_query::OnConflict;
 use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set};
 use uuid::Uuid;
 
@@ -30,17 +30,17 @@ use super::admin::{NamedSeed, Seeds, TenantRow, plane};
 use super::{DatabaseRegistry, TenantId, TenantStatus};
 use crate::db::Queries as _;
 use crate::error::Error;
-use crate::job::{JobContext, JobHandler};
+use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use crate::migration::schema;
-use crate::time::{Duration, Timestamp};
+use crate::time::Timestamp;
 
-/// Job kind that seeds the modules turned on again.
+/// Job kind of the sweep (control database) that hands marked tenants to their own queue.
 pub(crate) const SEED_DORMANT: &str = "kernel.seed_dormant";
 
-const TABLE: &str = "kernel_dormant_seeds";
+/// Job kind that seeds one module for one tenant (a job of the tenant's own database).
+pub(crate) const SEED_TENANT: &str = "kernel.seed_dormant_tenant";
 
-/// How long a run owns a row before another worker may take it over.
-const LEASE: Duration = Duration::from_mins(15);
+const TABLE: &str = "kernel_dormant_seeds";
 
 /// Rows read per query.
 const BATCH: u64 = 200;
@@ -61,9 +61,6 @@ pub(crate) mod row {
         #[sea_orm(primary_key, auto_increment = false)]
         pub tenant_id: Uuid,
         pub marked_at: Timestamp,
-        /// The run that holds the row, until `claimed_until`.
-        pub claimed_by: Option<Uuid>,
-        pub claimed_until: Option<Timestamp>,
     }
 
     impl ActiveModelBehavior for ActiveModel {}
@@ -83,8 +80,6 @@ impl crate::migration::Migration for CreateDormantSeeds {
                 .column(schema::string_len("module", 64))
                 .column(schema::uuid("tenant_id"))
                 .column(schema::timestamp_with_time_zone("marked_at"))
-                .column(schema::uuid_null("claimed_by"))
-                .column(schema::timestamp_with_time_zone_null("claimed_until"))
                 .primary_key(["module", "tenant_id"]),
         );
     }
@@ -106,8 +101,6 @@ pub(super) async fn mark(
             module: Set((*module).to_owned()),
             tenant_id: Set(tenant.as_uuid()),
             marked_at: Set(Timestamp::now()),
-            claimed_by: Set(None),
-            claimed_until: Set(None),
         };
         // Đã có dòng (chạy lại bước tạo khách) thì giữ nguyên.
         row::Entity::insert(active)
@@ -122,26 +115,37 @@ pub(super) async fn mark(
     Ok(())
 }
 
-/// What one run did, for logs and tests.
+/// What one sweep did, for logs and tests.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(crate) struct Outcome {
-    /// (module, tenant) pairs seeded.
-    pub seeded: Vec<(&'static str, Uuid)>,
-    /// Rows still waiting (tenant not active yet, or its seeder failed).
+    /// (module, tenant) pairs put on the tenant's job queue.
+    pub queued: Vec<(&'static str, Uuid)>,
+    /// Rows still waiting (tenant not active yet).
     pub waiting: usize,
 }
 
-/// Seeds the tenants marked for the modules turned on in this process (the job `kernel.seed_dormant`), in
-/// registration order. Every row is tried; the first error is returned after the others ran.
+/// The job of one tenant that seeds one module (`kernel.seed_dormant_tenant`).
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) struct SeedTenant {
+    module: String,
+}
+
+impl Job for SeedTenant {
+    const KIND: &'static str = SEED_TENANT;
+}
+
+/// One sweep (the job `kernel.seed_dormant`): for the modules turned on with a seeder in this process, hands
+/// every marked tenant that is `active` to the job queue of the tenant's own database. Every row is tried; the
+/// first error is returned after the others ran.
 pub(crate) async fn run(
     registry: &DatabaseRegistry,
     seeds: &Seeds,
-    limit: std::time::Duration,
+    jobs: &JobQueue,
 ) -> Result<Outcome, Error> {
     let mut outcome = Outcome::default();
     let mut first_error = None;
     for seed in seeds.all() {
-        if let Err(error) = seed_module(registry, seed, limit, &mut outcome).await {
+        if let Err(error) = sweep_module(registry, seed.0, jobs, &mut outcome).await {
             first_error.get_or_insert(error);
         }
     }
@@ -160,18 +164,17 @@ pub(crate) async fn run(
     }
 }
 
-async fn seed_module(
+async fn sweep_module(
     registry: &DatabaseRegistry,
-    (module, seed): &NamedSeed,
-    limit: std::time::Duration,
+    module: &'static str,
+    jobs: &JobQueue,
     outcome: &mut Outcome,
 ) -> Result<(), Error> {
-    let run = Uuid::now_v7();
     let mut first_error = None;
     let mut after: Option<Uuid> = None;
     loop {
         let mut query = row::Entity::find()
-            .filter(row::Column::Module.eq(*module))
+            .filter(row::Column::Module.eq(module))
             .order_by_asc(row::Column::TenantId)
             .limit(BATCH);
         if let Some(after) = after {
@@ -183,14 +186,13 @@ async fn seed_module(
         let full = rows.len() as u64 == BATCH;
         for found in rows {
             let tenant = found.tenant_id;
-            match seed_one(registry, module, seed.as_ref(), tenant, run, limit).await {
-                Ok(Step::Seeded) => outcome.seeded.push((*module, tenant)),
+            match hand_over(registry, module, tenant, jobs).await {
+                Ok(Step::Queued) => outcome.queued.push((module, tenant)),
                 Ok(Step::Waiting) => outcome.waiting += 1,
-                Ok(Step::Dropped | Step::Busy) => {}
+                Ok(Step::Dropped) => {}
                 Err(error) => {
-                    tracing::warn!(module, tenant_id = %tenant, error = %error, "seeding a tenant for a module turned on again failed; retried later");
+                    tracing::warn!(module, tenant_id = %tenant, error = %error, "queueing the seeding of a tenant for a module turned on again failed; retried later");
                     outcome.waiting += 1;
-                    release(registry, module, tenant, run).await?;
                     first_error.get_or_insert(error);
                 }
             }
@@ -207,43 +209,29 @@ async fn seed_module(
 
 /// What happened to one row.
 enum Step {
-    Seeded,
+    Queued,
     /// The tenant is not active yet: the row stays.
     Waiting,
     /// The tenant is gone (deleted, merged): the row was deleted.
     Dropped,
-    /// Another run holds the row.
-    Busy,
 }
 
 fn key(module: &str, tenant: Uuid) -> Condition {
     Condition::all().add(row::Column::Module.eq(module)).add(row::Column::TenantId.eq(tenant))
 }
 
-async fn seed_one(
+/// The unique key of the seeding job: one per (tenant, module), so sweeps never stack jobs.
+fn unique_key(module: &str) -> String {
+    format!("{SEED_TENANT}:{module}")
+}
+
+async fn hand_over(
     registry: &DatabaseRegistry,
-    module: &str,
-    seed: &dyn super::TenantSeed,
+    module: &'static str,
     tenant: Uuid,
-    run: Uuid,
-    limit: std::time::Duration,
+    jobs: &JobQueue,
 ) -> Result<Step, Error> {
-    let now = Timestamp::now();
-    let free = Condition::any()
-        .add(row::Column::ClaimedUntil.is_null())
-        .add(row::Column::ClaimedUntil.lt(now));
-    let claimed = row::Entity::update_many()
-        .col_expr(row::Column::ClaimedBy, Expr::value(run))
-        .col_expr(row::Column::ClaimedUntil, Expr::value(now + LEASE))
-        .filter(key(module, tenant))
-        .filter(free)
-        .exec(registry.control().write())
-        .await?;
-    if claimed.rows_affected != 1 {
-        return Ok(Step::Busy);
-    }
-    let mine = || key(module, tenant).add(row::Column::ClaimedBy.eq(run));
-    // Trạng thái đọc lại ngay trước khi gieo, từ kết nối ghi (không replica, không cache của registry).
+    // Trạng thái đọc từ kết nối ghi (không replica, không cache của registry).
     let status = plane(registry.control())
         .read_latest()
         .find::<TenantRow>()
@@ -253,69 +241,89 @@ async fn seed_one(
         .map(|row| TenantStatus::parse(&row.status));
     match status {
         None | Some(Some(TenantStatus::Deleted | TenantStatus::Merged)) => {
-            row::Entity::delete_many().filter(mine()).exec(registry.control().write()).await?;
+            row::Entity::delete_many().filter(key(module, tenant)).exec(registry.control().write()).await?;
             Ok(Step::Dropped)
         }
         Some(Some(TenantStatus::Active)) => {
             let id = TenantId::from_uuid(tenant);
             registry.invalidate(id);
             let context = registry.tenant(id).await?;
-            // Không quá thời hạn của một request: lệnh dời / tách khách bắt đầu ngay sau lần đọc trạng thái ở trên
-            // chờ đúng chừng đó (cộng TTL cache) trước khi chép, nên lượt gieo không bao giờ ghi vào giữa bản chép.
-            // Quá hạn thì bỏ dở (transaction chưa commit bị huỷ), giữ dòng cho lượt sau — bộ gieo chạy lại được.
-            tokio::time::timeout(limit, seed.seed(&context)).await.map_err(|_| {
-                Error::internal(format!(
-                    "seeding module `{module}` for tenant {tenant} took longer than {} seconds",
-                    limit.as_secs_f64()
-                ))
-            })??;
-            row::Entity::delete_many().filter(mine()).exec(registry.control().write()).await?;
-            Ok(Step::Seeded)
+            // Job nằm trong hàng đợi của chính database của khách: dời / tách khách chờ job đang chạy nhả (và
+            // chép luôn job chưa chạy), worker không nhận job của khách đang dời — nên bước gieo không còn khe
+            // giữa lúc đọc trạng thái và lúc ghi.
+            let transaction = context.database().begin_write().await?;
+            jobs.enqueue(
+                &crate::db::Raw::of(&transaction),
+                &context,
+                &SeedTenant { module: module.to_owned() },
+                EnqueueOptions::default().unique_key(unique_key(module)),
+            )
+            .await?;
+            transaction.commit().await?;
+            Ok(Step::Queued)
         }
         // Đang tạo, tạm khoá (có thể sắp bị xoá), bảo trì, đang dời hay trạng thái lạ: chờ lượt sau.
-        Some(_) => {
-            release(registry, module, tenant, run).await?;
-            Ok(Step::Waiting)
-        }
+        Some(_) => Ok(Step::Waiting),
     }
 }
 
-/// Gives the lease of a row back (the row stays).
-async fn release(
-    registry: &DatabaseRegistry,
-    module: &str,
-    tenant: Uuid,
-    run: Uuid,
-) -> Result<(), Error> {
-    row::Entity::update_many()
-        .col_expr(row::Column::ClaimedBy, Expr::value(Option::<Uuid>::None))
-        .col_expr(row::Column::ClaimedUntil, Expr::value(Option::<Timestamp>::None))
-        .filter(key(module, tenant))
-        .filter(row::Column::ClaimedBy.eq(run))
-        .exec(registry.control().write())
-        .await?;
-    Ok(())
-}
-
-/// Runner of the job `kernel.seed_dormant` (a job of the whole control database).
+/// Runner of the job `kernel.seed_dormant` (a job of the whole control database): the sweep.
 pub(crate) struct SeedDormant {
     pub(crate) registry: DatabaseRegistry,
     pub(crate) seeds: Seeds,
-    /// Longest time for one seeding (`AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`).
-    pub(crate) limit: std::time::Duration,
+    pub(crate) jobs: JobQueue,
 }
 
 #[async_trait::async_trait]
 impl JobHandler for SeedDormant {
     async fn run(&self, _job: &JobContext) -> Result<(), Error> {
-        let outcome = run(&self.registry, &self.seeds, self.limit).await?;
-        if !outcome.seeded.is_empty() || outcome.waiting > 0 {
+        let outcome = run(&self.registry, &self.seeds, &self.jobs).await?;
+        if !outcome.queued.is_empty() || outcome.waiting > 0 {
             tracing::info!(
-                seeded = outcome.seeded.len(),
+                queued = outcome.queued.len(),
                 waiting = outcome.waiting,
                 "initial data of modules turned on again"
             );
         }
+        Ok(())
+    }
+}
+
+/// Runner of the job `kernel.seed_dormant_tenant`: seeds one module for the job's tenant, then deletes the mark.
+/// Safe to rerun: a tenant that is not `active` any more, or a mark that is gone, ends the job without writing;
+/// a seeder error runs the job again later (backoff). A process that has no seeder for the module leaves the job
+/// for a worker that has one (the mark stays, so the next sweep queues it again).
+pub(crate) struct SeedTenantRunner {
+    pub(crate) registry: DatabaseRegistry,
+    pub(crate) seeds: Seeds,
+}
+
+#[async_trait::async_trait]
+impl JobHandler for SeedTenantRunner {
+    async fn run(&self, job: &JobContext) -> Result<(), Error> {
+        let payload: SeedTenant = serde_json::from_value(job.payload.clone())
+            .map_err(|error| Error::internal(format!("seed job payload: {error}")))?;
+        let tenant = job
+            .tenant
+            .as_ref()
+            .ok_or_else(|| Error::internal("the seed job of a tenant has no tenant"))?;
+        if tenant.status() != TenantStatus::Active {
+            return Ok(());
+        }
+        let module = payload.module.as_str();
+        let Some((_, seed)) = self.seeds.seeder(module) else { return Ok(()) };
+        let marked = row::Entity::find()
+            .filter(key(module, tenant.id().as_uuid()))
+            .one(self.registry.control().write())
+            .await?;
+        if marked.is_none() {
+            return Ok(());
+        }
+        seed.seed(tenant).await?;
+        row::Entity::delete_many()
+            .filter(key(module, tenant.id().as_uuid()))
+            .exec(self.registry.control().write())
+            .await?;
         Ok(())
     }
 }
@@ -326,13 +334,26 @@ pub(crate) fn schedule() -> crate::job::Schedule {
         .on_control_only()
 }
 
-/// The runner, shared.
-pub(crate) fn runner(
-    registry: DatabaseRegistry,
-    seeds: Seeds,
-    limit: std::time::Duration,
-) -> Arc<SeedDormant> {
-    Arc::new(SeedDormant { registry, seeds, limit })
+/// The runners of both jobs.
+pub(crate) fn registrations(
+    registry: &DatabaseRegistry,
+    seeds: &Seeds,
+    jobs: &JobQueue,
+) -> [crate::job::JobRegistration; 2] {
+    [
+        crate::job::JobRegistration::new(
+            SEED_DORMANT,
+            Arc::new(SeedDormant {
+                registry: registry.clone(),
+                seeds: seeds.clone(),
+                jobs: jobs.clone(),
+            }),
+        ),
+        crate::job::JobRegistration::new(
+            SEED_TENANT,
+            Arc::new(SeedTenantRunner { registry: registry.clone(), seeds: seeds.clone() }),
+        ),
+    ]
 }
 
 #[cfg(test)]
