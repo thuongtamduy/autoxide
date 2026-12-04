@@ -87,6 +87,21 @@ pub(crate) async fn remove(transaction: &TenantTx, user_id: Uuid) -> Result<(), 
     Ok(())
 }
 
+/// Xoá recovery code của `user_id` sinh từ `since` trở đi.
+pub(crate) async fn remove_created_since(
+    transaction: &TenantTx,
+    user_id: Uuid,
+    since: Timestamp,
+) -> Result<(), Error> {
+    transaction
+        .delete::<RecoveryCodeRow>()
+        .filter(RecoveryCodeRow::USER_ID.eq(user_id))
+        .filter(RecoveryCodeRow::CREATED_AT.gte(since))
+        .exec()
+        .await?;
+    Ok(())
+}
+
 /// Trông giống một recovery code (để phân biệt với mã TOTP 6 chữ số).
 pub(crate) fn looks_like_code(code: &str) -> bool {
     normalize(code).is_some()

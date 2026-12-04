@@ -1,3 +1,7 @@
 - Auth: signing in with an email link no longer resets an account whose email is not verified yet when that account
-  already has a second factor (an enabled TOTP or a passkey). The account keeps its password, TOTP and passkeys, and
-  the link signs in like on a verified account: with TOTP enabled it still asks for the code (`202` with `mfa_token`).
+  already has a second factor. With TOTP enabled the account keeps its password and TOTP, and the link still asks for
+  the code (`202` with `mfa_token`); with only a passkey the link is refused (`403`
+  `auth.login_link_passkey_required`) and nothing is removed. When the link does take over an unverified account, it
+  now also revokes its pending tokens (such as a pending email change).
+- Auth: reporting an email change (`POST /api/v1/auth/email-change/report`) keeps two-step sign-in (TOTP) that was
+  turned on before the change; only TOTP turned on since the change is removed.

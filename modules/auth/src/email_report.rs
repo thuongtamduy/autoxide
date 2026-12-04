@@ -5,12 +5,13 @@
 //! 1. Xác nhận địa chỉ mới (`verify.rs`, `confirm`) xếp job [`SEND_EMAIL_CHANGED`] trong CÙNG
 //!    transaction: email không đổi (rollback) thì không có mail. Request không chờ mail.
 //! 2. Job tạo token một lần (mục đích [`PURPOSE`], `subject` là ID người dùng, `data` là địa chỉ
-//!    cũ, sống [`REPORT_DAYS`] ngày) và gửi tới **địa chỉ cũ**: tài khoản đã đổi sang địa chỉ
+//!    cũ kèm lúc đổi ([`ReportData`]), sống [`REPORT_DAYS`] ngày) và gửi tới **địa chỉ cũ**: tài khoản đã đổi sang địa chỉ
 //!    mới (che bớt), lúc nào, và cách báo "không phải tôi".
 //! 3. `report(token)` (`POST /api/v1/auth/email-change/report`, không cần đăng nhập), một
 //!    transaction: dùng token, khoá dòng người dùng, trả email về địa chỉ cũ khi chưa ai lấy,
-//!    khoá tài khoản (`UserService::lock_out_in`: bỏ mật khẩu, thu hồi phiên, API key, passkey,
-//!    MFA, token đang chờ), ghi event `auth.email_change_reported`, rồi — khi email đã về địa
+//!    khoá tài khoản (`UserService::lock_out_since_in`: bỏ mật khẩu, thu hồi phiên, API key,
+//!    passkey, TOTP bật từ lúc đổi email, token đang chờ — TOTP có trước lần đổi giữ lại: gỡ nó thì người giữ hộp
+//!    thư cũ đặt lại mật khẩu rồi vào thẳng, không cần mã), ghi event `auth.email_change_reported`, rồi — khi email đã về địa
 //!    chỉ cũ — xếp job gửi mail đặt lại mật khẩu tới đó. Địa chỉ cũ đã bị người khác lấy
 //!    thì tài khoản vẫn bị khoá, nhưng không gửi mail đặt lại nào (mail đó sẽ tới tay người
 //!    khác, hay tới kẻ chiếm): chủ tài khoản nhờ quản trị viên.
@@ -35,6 +36,13 @@ use crate::events;
 use crate::reset::ResetJob;
 use crate::user::entity::UserRow;
 use crate::verify::EmailVerifications;
+
+/// `data` của token báo: địa chỉ cũ và lúc đổi email.
+#[derive(Debug, Serialize, Deserialize)]
+struct ReportData {
+    old_email: String,
+    changed_at: Timestamp,
+}
 
 /// Loại job gửi mail báo tới địa chỉ cũ.
 pub(crate) const SEND_EMAIL_CHANGED: &str = "auth.send_email_changed";
@@ -122,8 +130,10 @@ impl EmailVerifications {
         let ttl = Duration::from_days(REPORT_DAYS);
         let subject = job.user_id.to_string();
         let transaction = tenant.db().begin_write().await?;
+        let data = ReportData { old_email: job.old_email.clone(), changed_at: job.changed_at };
+        let data = serde_json::to_string(&data).map_err(Error::internal)?;
         let raw = tokens()
-            .issue(&transaction, tenant, PURPOSE, &subject, Some(&job.old_email), ttl)
+            .issue(&transaction, tenant, PURPOSE, &subject, Some(&data), ttl)
             .await?
             .token;
         transaction.commit().await?;
@@ -178,9 +188,11 @@ impl EmailVerifications {
         let tenant = &tenant;
         let transaction = tenant.db().begin_write().await?;
         let consumed = tokens().consume(&transaction, tenant, PURPOSE, token).await?;
-        let found = consumed
-            .and_then(|consumed| Some((consumed.subject.parse::<Uuid>().ok()?, consumed.data?)));
-        let Some((user_id, old_email)) = found else {
+        let found = consumed.and_then(|consumed| {
+            let data: ReportData = serde_json::from_str(consumed.data.as_deref()?).ok()?;
+            Some((consumed.subject.parse::<Uuid>().ok()?, data))
+        });
+        let Some((user_id, ReportData { old_email, changed_at })) = found else {
             let why = tokens().rejection(&transaction, tenant, PURPOSE, token).await?;
             transaction.rollback().await?;
             return Err(invalid_report_token().with_reason(why.as_str()));
@@ -207,7 +219,8 @@ impl EmailVerifications {
             self.users.apply_verified_email(&transaction, user_id, &old_email, now()).await?;
         }
         let actor = Actor::user(user_id);
-        self.users.lock_out_in(tenant, &transaction, actor, user_id).await?;
+        let since = Some(changed_at);
+        self.users.lock_out_since_in(tenant, &transaction, actor, user_id, since).await?;
         // Mọi token báo khác của người này cũng hết dùng được.
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
         let after = if restored { old_email.clone() } else { current.clone() };
@@ -432,7 +445,8 @@ mod tests {
             let page = PageRequest::first(10, Order::Asc);
             assert!(services.api_keys.list(&tenant, ada, &page).await.unwrap().data.is_empty());
             assert!(services.passkeys.list(&tenant, ada, &page).await.unwrap().data.is_empty());
-            assert!(!services.mfa.status(&tenant, ada).await.unwrap().totp_enabled);
+            // TOTP bật trước lần đổi email giữ lại: báo "không phải tôi" không phải đường gỡ MFA.
+            assert!(services.mfa.status(&tenant, ada).await.unwrap().totp_enabled);
             let resets = take_jobs(&services, crate::reset::SEND_RESET).await;
             assert_eq!(resets.len(), 1);
             assert!(resets[0].contains("ada@example.com"), "{}", resets[0]);
@@ -446,6 +460,26 @@ mod tests {
                     .unwrap_err();
                 assert_eq!(error.code(), "auth.invalid_email_change_report_token");
             }
+        })
+        .await
+        .unwrap();
+    }
+
+    /// TOTP bật SAU lần đổi email (kẻ chiếm bật) bị gỡ khi báo; TOTP có trước thì giữ (test trên).
+    #[tokio::test]
+    async fn bao_khong_phai_toi_go_totp_bat_sau_khi_doi_email() {
+        TestDatabase::run(async |test| {
+            let (services, ada) = setup(test).await;
+            let tenant = services.tenant.clone();
+            let report = change(&services, ada, "thief@evil.example").await;
+            let setup = services.mfa.start_totp(&tenant, ada, "thief@evil.example").await.unwrap();
+            let unix = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
+            let code = crate::mfa::service::tests::code_at(&setup.secret, unix);
+            services.mfa.confirm_totp(&tenant, ada, &code).await.unwrap();
+            services.verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
+            let status = services.mfa.status(&tenant, ada).await.unwrap();
+            assert!(!status.totp_enabled);
+            assert_eq!(status.recovery_codes_remaining, 0);
         })
         .await
         .unwrap();

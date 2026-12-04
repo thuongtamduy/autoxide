@@ -159,7 +159,7 @@ New accounts receive a mail asking to confirm their address; the token in it (va
 changes only once the new address is confirmed the same way. The old address then gets a
 mail saying so, with a token (valid 7 days) to report a change the owner did not make:
 `POST /api/v1/auth/email-change/report` signs the account out everywhere, removes its
-password, passkeys, API keys and two-step sign-in, gives the old address back when it is
-still free, and sends a password-reset mail there. Set
+password, passkeys, API keys and the two-step sign-in turned on after the change (one
+turned on before it stays), gives the old address back when it is still free, and sends a password-reset mail there. Set
 `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL` and `AUTOXIDE_AUTH_EMAIL_CHANGE_REPORT_URL` to link
 these mails to your own pages.

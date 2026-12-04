@@ -7,5 +7,5 @@ pub(crate) mod entity;
 mod recovery;
 pub(crate) mod service;
 
-pub(crate) use cascade::{remove_in, totp_enabled_in};
+pub(crate) use cascade::{remove_added_since_in, remove_in, totp_enabled_in};
 pub(crate) use service::{MfaService, MfaStatus, TotpSetup};

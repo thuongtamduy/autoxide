@@ -221,7 +221,10 @@ impl LoginLinks {
         }
         let user_id: Uuid = consumed.subject.parse().map_err(|_| invalid())?;
         let transaction = tenant.db().begin_write().await?;
-        self.claim_unverified(&transaction, &tenant, user_id).await?;
+        if self.claim_unverified(&transaction, &tenant, user_id).await? == Claim::PasskeyOnly {
+            transaction.rollback().await?;
+            return Err(passkey_only());
+        }
         let event = events::LoginLinkUsed::default();
         self.outbox
             .record(
@@ -238,22 +241,36 @@ impl LoginLinks {
     }
 }
 
+/// Kết quả của [`LoginLinks::claim_unverified`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Claim {
+    /// Không đổi gì: email đã xác minh, không có email, tài khoản bị khoá, hay đã bật TOTP.
+    Unchanged,
+    /// Người mở link nhận tài khoản: email đã xác minh, mọi cửa vào cũ bị gỡ.
+    Claimed,
+    /// Chưa xác minh, có passkey mà chưa bật TOTP: link không mở phiên.
+    PasskeyOnly,
+}
+
 impl LoginLinks {
     /// Tài khoản chưa ai xác minh email mà link gửi tới email đó vừa được mở: người mở mới là chủ
-    /// email. Đánh dấu email đã xác minh và gỡ mọi cửa đặt trước khi email được xác minh — mật khẩu,
-    /// phiên, passkey, API key, liên kết ngoài — vì có thể do người khác đăng ký trước bằng
-    /// email này đặt. Tài khoản đã xác minh: không đổi gì.
+    /// email. Đánh dấu email đã xác minh và khoá mọi cửa đặt trước khi email được xác minh
+    /// (`UserService::lock_out_in`: mật khẩu, phiên, passkey, API key, TOTP bật dở, liên kết ngoài,
+    /// token đang chờ như đổi email) — vì có thể do người khác đăng ký trước bằng email này đặt.
+    /// Tài khoản đã xác minh: không đổi gì.
     ///
     /// Tài khoản đã có yếu tố thứ hai (TOTP đã bật, hay passkey): KHÔNG nhận, không đổi gì — giữ
-    /// email là chưa đủ để gỡ yếu tố thứ hai, nếu không link đăng nhập thành đường vượt MFA (gỡ
-    /// TOTP rồi `login_verified` mở phiên không hỏi mã). Link vẫn đăng nhập như tài khoản đã xác
-    /// minh: bật TOTP thì hỏi mã. Tài khoản bị khoá: cũng không đổi gì (`login_verified` từ chối).
+    /// hộp thư không đủ để gỡ yếu tố thứ hai, nếu không link đăng nhập thành đường vượt MFA (gỡ
+    /// TOTP rồi `login_verified` mở phiên không hỏi mã). Bật TOTP: link đăng nhập như tài khoản đã
+    /// xác minh (hỏi mã). Chỉ có passkey: [`Claim::PasskeyOnly`], bên gọi từ chối — link không phải
+    /// yếu tố thứ hai, mở phiên thì người mở dùng chung tài khoản với người đã đặt mật khẩu, passkey
+    /// trước đó. Tài khoản bị khoá: không đổi gì (`login_verified` từ chối).
     async fn claim_unverified(
         &self,
         transaction: &TenantTx,
         tenant: &TenantContext,
         user_id: Uuid,
-    ) -> Result<(), Error> {
+    ) -> Result<Claim, Error> {
         use crate::user::entity::UserRow;
         let Some(account) = transaction
             .find::<UserRow>()
@@ -262,54 +279,45 @@ impl LoginLinks {
             .one()
             .await?
         else {
-            return Ok(());
+            return Ok(Claim::Unchanged);
         };
         if account.email_verified_at.is_some()
             || account.email.is_empty()
             || account.disabled_at.is_some()
         {
-            return Ok(());
+            return Ok(Claim::Unchanged);
         }
-        if crate::mfa::totp_enabled_in(transaction, user_id).await?
-            || crate::passkey::any_in(transaction, user_id).await?
-        {
-            tracing::info!(%user_id, "unverified account kept: it has a second factor");
-            return Ok(());
+        if crate::mfa::totp_enabled_in(transaction, user_id).await? {
+            tracing::info!(%user_id, "unverified account kept: it has TOTP");
+            return Ok(Claim::Unchanged);
+        }
+        if crate::passkey::any_in(transaction, user_id).await? {
+            tracing::info!(%user_id, "unverified account kept: it has a passkey");
+            return Ok(Claim::PasskeyOnly);
         }
         let now = now();
         transaction
             .update::<UserRow>()
-            .set(UserRow::PASSWORD_HASH, None::<String>)
             .set(UserRow::EMAIL_VERIFIED_AT, Some(now))
             .set(UserRow::UPDATED_AT, now)
             .filter(UserRow::ID.eq(user_id))
             .exec()
             .await?;
-        let actor = Actor::user(user_id);
-        SessionService::revoke_user(transaction, user_id).await?;
-        crate::passkey::remove_all_in(transaction, tenant, &self.outbox, actor, user_id, false)
-            .await?;
-        crate::api_key::revoke_all_in(transaction, tenant, &self.outbox, actor, user_id).await?;
-        // TOTP đang bật dở (chưa xác nhận) của người đặt trước: bỏ luôn.
-        crate::mfa::remove_in(transaction, tenant, &self.outbox, actor, user_id, false).await?;
-        crate::oidc::identity::delete_for_user(transaction, user_id).await?;
-        let reason = "locked_out";
-        crate::user::revoke_durable_grants_in(
-            transaction,
-            tenant,
-            &self.outbox,
-            actor,
-            user_id,
-            reason,
-        )
-        .await?;
+        self.users.lock_out_in(tenant, transaction, Actor::user(user_id), user_id).await?;
         tracing::info!(%user_id, "unverified account claimed by its email owner");
-        Ok(())
+        Ok(Claim::Claimed)
     }
 }
 
 fn now() -> Timestamp {
     Timestamp::now()
+}
+
+fn passkey_only() -> Error {
+    Error::forbidden(
+        "auth.login_link_passkey_required",
+        "This account has a passkey and its email is not verified yet: sign in with the passkey.",
+    )
 }
 
 fn invalid() -> Error {
@@ -321,7 +329,6 @@ fn invalid() -> Error {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::db::Queries as _;
     use autoxide_kernel::time::Timestamp;
     use std::sync::Arc;
 
@@ -572,7 +579,8 @@ mod tests {
         .unwrap();
     }
 
-    /// Tài khoản chưa xác minh email mà đã có passkey: link không gỡ passkey hay mật khẩu.
+    /// Tài khoản chưa xác minh email mà đã có passkey (chưa bật TOTP): link không gỡ passkey hay mật
+    /// khẩu, và không mở phiên (`auth.login_link_passkey_required`).
     #[tokio::test]
     async fn link_tren_tai_khoan_chua_xac_minh_co_passkey_giu_nguyen() {
         TestDatabase::run(async |test| {
@@ -596,8 +604,13 @@ mod tests {
             transaction.insert(row).exec().await.unwrap();
             transaction.commit().await.unwrap();
             let links = links(&services, true);
-            let outcome = open_link(&services, &links).await;
-            assert!(matches!(outcome, LoginOutcome::Tokens(_)));
+            links
+                .request(tenant, "ada@example.com", Realm::Staff, false, Language::En)
+                .await
+                .unwrap();
+            send(&services, &links).await;
+            let refused = links.confirm(Some(tenant), &last_token(&services), None, None).await;
+            assert_eq!(refused.unwrap_err().code(), "auth.login_link_passkey_required");
             let transaction = tenant.db().begin_write().await.unwrap();
             assert!(crate::passkey::any_in(&transaction, id).await.unwrap(), "passkey còn");
             transaction.rollback().await.unwrap();
