@@ -14949,10 +14949,39 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "The tax authority accepted an e-invoice (`document_id`, `org_id`, `authority_code`).",
+      "description": "The tax authority accepted an e-invoice.",
       "module": "invoices",
       "name": "invoices.document_accepted",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `invoices.document_accepted`.",
+        "properties": {
+          "authority_code": {
+            "description": "The code the tax authority gave; `null` when it gave none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "document_id": {
+            "description": "The accepted document.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "The organization unit that owns it.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "org_id"
+        ],
+        "title": "DocumentAccepted",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -14960,10 +14989,45 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An issued document was cancelled (`document_id`, `org_id`, `source_module`, `source_id`).",
+      "description": "An issued document was cancelled.",
       "module": "invoices",
       "name": "invoices.document_cancelled",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `invoices.document_cancelled`.",
+        "properties": {
+          "document_id": {
+            "description": "The cancelled document.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "The organization unit that owns it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_id": {
+            "description": "The record in that module; `null` when there is none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "source_module": {
+            "description": "The module that asked for the document.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "document_id",
+          "org_id",
+          "source_module"
+        ],
+        "title": "DocumentCancelled",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -14971,10 +15035,43 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An issued document was adjusted or replaced (`document_id`, `org_id`, `relation`, `by_document_id`).",
+      "description": "An issued document was adjusted or replaced.",
       "module": "invoices",
       "name": "invoices.document_corrected",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `invoices.document_corrected`.",
+        "properties": {
+          "by_document_id": {
+            "description": "The document that adjusts or replaces the original.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "document_id": {
+            "description": "The original document that was adjusted or replaced.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "The organization unit that owns it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "relation": {
+            "description": "`adjustment` or `replacement`.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "document_id",
+          "org_id",
+          "relation",
+          "by_document_id"
+        ],
+        "title": "DocumentCorrected",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -14982,10 +15079,101 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A document was issued (`document_id`, `org_id`, `kind`, `symbol`, `number`, `total`, `source_module`, `source_id`).",
+      "description": "A document was issued.",
       "module": "invoices",
       "name": "invoices.document_issued",
-      "payload": null,
+      "payload": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          }
+        },
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `invoices.document_issued`.",
+        "properties": {
+          "document_id": {
+            "description": "The issued document.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The kind of document (e.g. `vat_invoice`).",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "number": {
+            "description": "The document number; `null` when it has none yet.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "org_id": {
+            "description": "The organization unit that issued it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "source_id": {
+            "description": "The record in that module; `null` when there is none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "source_module": {
+            "description": "The module that asked for the document.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "symbol": {
+            "description": "The number series symbol; `null` when the document has none.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
+          "total": {
+            "$ref": "#/$defs/Money",
+            "description": "The document total."
+          }
+        },
+        "required": [
+          "document_id",
+          "org_id",
+          "kind",
+          "total",
+          "source_module"
+        ],
+        "title": "DocumentIssued",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -14993,10 +15181,39 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An e-invoice was refused (`document_id`, `org_id`, `reason`); fix it and issue it again.",
+      "description": "An e-invoice was refused; fix it and issue it again.",
       "module": "invoices",
       "name": "invoices.document_rejected",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `invoices.document_rejected`.",
+        "properties": {
+          "document_id": {
+            "description": "The refused document.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "org_id": {
+            "description": "The organization unit that owns it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why it was refused.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "document_id",
+          "org_id"
+        ],
+        "title": "DocumentRejected",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -15004,10 +15221,49 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An accounting export file is ready to download (`export_id`, `org_id`, `profile`, `format`, `rows`).",
+      "description": "An accounting export file is ready to download.",
       "module": "invoices",
       "name": "invoices.export_ready",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `invoices.export_ready`.",
+        "properties": {
+          "export_id": {
+            "description": "The export.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "format": {
+            "description": "The file format.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "org_id": {
+            "description": "The organization unit that asked for it.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "profile": {
+            "description": "The accounting profile of the file.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "rows": {
+            "description": "How many rows the file holds.",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "export_id",
+          "org_id",
+          "profile",
+          "format",
+          "rows"
+        ],
+        "title": "ExportReady",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
@@ -22854,10 +23110,37 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "A tax data pack was imported (`code`, `version`, `rates`).",
+      "description": "A tax data pack was imported.",
       "module": "tax",
       "name": "tax.pack_imported",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `tax.pack_imported`.",
+        "properties": {
+          "code": {
+            "description": "The pack's code.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "rates": {
+            "description": "How many rates the pack holds.",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "version": {
+            "description": "The imported pack version.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "version",
+          "rates"
+        ],
+        "title": "PackImported",
+        "type": "object"
+      },
       "scope": "tenant",
       "stability": "experimental",
       "stream_permission": null
@@ -22865,10 +23148,36 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "The tax profile of an organization unit was set (`org_id`, `regime`, `created`).",
+      "description": "The tax profile of an organization unit was set.",
       "module": "tax",
       "name": "tax.profile_changed",
-      "payload": null,
+      "payload": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "description": "Payload of `tax.profile_changed`.",
+        "properties": {
+          "created": {
+            "description": "`true` when the profile was created, `false` when it replaced an earlier one.",
+            "type": "boolean"
+          },
+          "org_id": {
+            "description": "The organization unit whose profile was set.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "regime": {
+            "description": "The tax regime now in force.",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "org_id",
+          "regime",
+          "created"
+        ],
+        "title": "ProfileChanged",
+        "type": "object"
+      },
       "scope": "unit",
       "stability": "experimental",
       "stream_permission": null
