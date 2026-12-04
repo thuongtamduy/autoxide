@@ -66,9 +66,34 @@ fn count<'a>(
 //   rồi dấu `"` thứ ba mở một chuỗi thường;
 // - chuỗi thường dừng ở `"` hay ở xuống dòng (chuỗi thường không được chứa xuống dòng; parser báo lỗi ở đó).
 pub(crate) fn nesting(query: &str) -> usize {
+    scan(query).deepest
+}
+
+// Tên dài nhất (chuỗi liền chữ / số / `_` ngoài chuỗi và comment: tên operation, fragment, biến, kiểu, field, alias,
+// directive; số cũng tính — đếm thừa vô hại). Chạy TRƯỚC khi parse: câu lỗi kiểm hợp lệ của `async-graphql` lặp lại tên
+// (tên operation trong mỗi lỗi "biến không dùng", tên kiểu trong lỗi kiểu…), nên một tên 30 KB nhân với hàng nghìn lỗi
+// thành hàng trăm MB trong bộ nhớ trước khi danh sách lỗi kịp bị cắt (kiểm độc lập PT2-L2).
+pub(crate) fn longest_name(query: &str) -> usize {
+    scan(query).longest_name
+}
+
+struct Scan {
+    deepest: usize,
+    longest_name: usize,
+}
+
+fn scan(query: &str) -> Scan {
     let bytes = query.as_bytes();
     let (mut depth, mut deepest, mut index) = (0usize, 0usize, 0usize);
+    let (mut name, mut longest_name) = (0usize, 0usize);
     while index < bytes.len() {
+        if bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_' {
+            name += 1;
+            longest_name = longest_name.max(name);
+            index += 1;
+            continue;
+        }
+        name = 0;
         match bytes[index] {
             b'#' => {
                 while index < bytes.len() && bytes[index] != b'\n' && bytes[index] != b'\r' {
@@ -100,7 +125,7 @@ pub(crate) fn nesting(query: &str) -> usize {
         }
         index += 1;
     }
-    deepest
+    Scan { deepest, longest_name }
 }
 
 // Vị trí bắt đầu của `"""` đóng chuỗi khối mở trước `from` (`\"""` là ba dấu nháy viết thoát), hay `None`.
@@ -195,7 +220,8 @@ pub(crate) fn directives_and_arguments(document: &ExecutableDocument, cap: usize
         let operation = &operation.node;
         total = total.saturating_add(directives(&operation.directives));
         for variable in &operation.variable_definitions {
-            total = total.saturating_add(directives(&variable.node.directives));
+            // Mỗi biến khai báo cũng là một lỗi tiềm năng ("biến không dùng").
+            total = total.saturating_add(1).saturating_add(directives(&variable.node.directives));
         }
         total = total.saturating_add(parts(&operation.selection_set.node, cap));
         if total > cap {
@@ -242,16 +268,41 @@ fn parts(set: &SelectionSet, cap: usize) -> usize {
 // bị bỏ vì vượt trần (lỗi trùng không tính) để endpoint thêm một lỗi báo phần bị bỏ. Một query lỗi không bao giờ làm
 // response lỗi lớn tuỳ ý (PT2-L2).
 pub(crate) fn trim_errors(errors: &mut Vec<ServerError>, max: usize) -> usize {
+    use std::hash::{Hash, Hasher};
+    // Khử trùng bằng hash (không chép từng câu lỗi vào bộ nhớ lần nữa).
     let mut seen = HashSet::new();
     errors.retain(|error| {
-        let path = serde_json::to_string(&error.path).unwrap_or_default();
-        let at = error.locations.first().map(|position| (position.line, position.column));
-        seen.insert((error.message.clone(), path, at))
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        error.message.hash(&mut hasher);
+        serde_json::to_string(&error.path).unwrap_or_default().hash(&mut hasher);
+        error.locations.first().map(|position| (position.line, position.column)).hash(&mut hasher);
+        seen.insert(hasher.finish())
     });
-    let omitted = errors.len().saturating_sub(max);
-    errors.truncate(max);
+    let mut kept = 0usize;
+    let mut bytes = 0usize;
+    for error in errors.iter_mut() {
+        if kept >= max || bytes >= MAX_ERROR_BYTES {
+            break;
+        }
+        if error.message.len() > MAX_MESSAGE_BYTES {
+            let mut cut = MAX_MESSAGE_BYTES;
+            while !error.message.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            error.message.truncate(cut);
+            error.message.push('…');
+        }
+        bytes = bytes.saturating_add(error.message.len());
+        kept += 1;
+    }
+    let omitted = errors.len().saturating_sub(kept);
+    errors.truncate(kept);
     omitted
 }
+
+// Một câu lỗi dài nhất, và tổng độ dài câu lỗi của một response (phần còn lại gộp thành `graphql_too_many_errors`).
+const MAX_MESSAGE_BYTES: usize = 1024;
+const MAX_ERROR_BYTES: usize = 64 * 1024;
 
 // Lỗi của chính GraphQL (không phải lỗi REST của một field) nhận `extensions.code`; lỗi đã có mã giữ nguyên. Lỗi
 // thư viện báo được gắn `Error` của kernel làm nguồn để `localize` dịch như lỗi tự tạo.
@@ -345,14 +396,38 @@ mod tests {
     }
 
     #[test]
+    fn ten_dai_nhat_bo_qua_chuoi_va_comment() {
+        assert_eq!(longest_name("query Abc($x: Int) { f }"), 5);
+        assert_eq!(longest_name("{ f(x: \"aaaaaaaaaa\") } # bbbbbbbbbbbb"), 1);
+        let long = format!("query {}($v: Int) {{ a }}", "N".repeat(30_000));
+        assert_eq!(longest_name(&long), 30_000);
+    }
+
+    #[test]
+    fn cat_cau_loi_dai_va_tong_do_dai() {
+        let mut errors: Vec<ServerError> = (0..200)
+            .map(|index| ServerError::new(format!("{index} {}", "x".repeat(5000)), None))
+            .collect();
+        let omitted = trim_errors(&mut errors, 50);
+        let total: usize = errors.iter().map(|error| error.message.len()).sum();
+        assert!(errors.iter().all(|error| error.message.len() <= MAX_MESSAGE_BYTES + 3));
+        assert!(total <= MAX_ERROR_BYTES + MAX_MESSAGE_BYTES + 3, "{total}");
+        assert_eq!(omitted + errors.len(), 200);
+        let mut same = vec![ServerError::new("a", None), ServerError::new("a", None)];
+        assert_eq!(trim_errors(&mut same, 50), 0);
+        assert_eq!(same.len(), 1);
+    }
+
+    #[test]
     fn dem_directive_va_doi_so() {
         let document = async_graphql::parser::parse_query(
             "query Q($v: Int @a) @b(x: 1) { f(a: 1, b: 2) @c @d(y: 2) { g @e } ...F ... @h { i } } \
              fragment F on Query @k { j(z: 3) }",
         )
         .unwrap();
-        // $v@a (1) + @b(x) (2) + f(a, b) (2) + @c (1) + @d(y) (2) + @e (1) + ...F (0) + @h (1) + @k (1) + j(z) (1).
-        assert_eq!(directives_and_arguments(&document, 1000), 12);
+        // $v (1) + $v@a (1) + @b(x) (2) + f(a, b) (2) + @c (1) + @d(y) (2) + @e (1) + ...F (0) + @h (1) + @k (1) +
+        // j(z) (1).
+        assert_eq!(directives_and_arguments(&document, 1000), 13);
         let repeated = format!("{{ a {} }}", "@skip(if: true) ".repeat(4000));
         let document = async_graphql::parser::parse_query(&repeated).unwrap();
         assert!(directives_and_arguments(&document, 1000) > 1000);

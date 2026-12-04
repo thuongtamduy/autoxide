@@ -28280,7 +28280,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                 "type": [
                   "string",
                   "null"
@@ -48758,7 +48758,7 @@
             ]
           },
           "paused_reason": {
-            "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+            "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
             "type": [
               "string",
               "null"
@@ -73700,7 +73700,7 @@
                   ]
                 },
                 "paused_reason": {
-                  "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                  "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
                   "type": [
                     "string",
                     "null"
@@ -221879,7 +221879,7 @@
                 }
               }
             },
-            "description": "A value is invalid (`validation_failed`, see `errors`), or the tenant is itself a sandbox (`tenancy.sandbox_nested`)."
+            "description": "A value is invalid (`validation_failed`, see `errors`), `role_id` is not a role of your tenant (`tenancy.sandbox_role_not_found`), or the tenant is itself a sandbox (`tenancy.sandbox_nested`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -285839,7 +285839,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`."
           },
           "422": {
             "content": {
@@ -286497,7 +286497,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there.\nChanging `url` or `events`, or turning it on, also needs a recent sign-in (step-up). For an endpoint of one unit,\nwhoever changes it (or turns it on again after the server paused it) becomes the person who answers for it: all\nits events are checked against their permissions.",
+        "description": "Requires `webhooks.manage` at the endpoint's unit. Changing `url` or `events`, or turning it on, also needs the\n`stream_permission` of every event it receives there and a recent sign-in (step-up); for an endpoint of one unit,\nwhoever does so becomes the person who answers for it (someone who entered from another tenant cannot:\n`webhooks.owner_outside_tenant`). Changing only the description, or turning it off, keeps its owner.",
         "operationId": "webhooks_update_webhook_endpoint",
         "parameters": [
           {
@@ -286595,7 +286595,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`; or you entered from another tenant and the endpoint belongs to one unit, code `webhooks.owner_outside_tenant`."
           },
           "404": {
             "content": {

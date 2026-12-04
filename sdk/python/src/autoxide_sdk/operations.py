@@ -25180,10 +25180,10 @@ class Operations:
     ) -> EndpointResponse:
         """`PATCH /api/v1/webhooks/{id}`: Change a webhook endpoint, or turn it off and on.
 
-        Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there.
-        Changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up). For an endpoint of one unit,
-        whoever changes it (or turns it on again after the server paused it) becomes the person who answers for it: all
-        its events are checked against their permissions.
+        Requires `webhooks.manage` at the endpoint's unit. Changing `url` or `events`, or turning it on, also needs the
+        `stream_permission` of every event it receives there and a recent sign-in (step-up); for an endpoint of one unit,
+        whoever does so becomes the person who answers for it (someone who entered from another tenant cannot:
+        `webhooks.owner_outside_tenant`). Changing only the description, or turning it off, keeps its owner.
         """
         return cast(
             'EndpointResponse',

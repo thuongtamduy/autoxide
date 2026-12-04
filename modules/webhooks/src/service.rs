@@ -370,7 +370,8 @@ impl WebhookService {
                     .set(EndpointRow::DISABLED_AT, Some(now))
                     .set(EndpointRow::PAUSED_REASON, None);
             }
-            Some(false) => {
+            // Bật chỉ khi trao lại (endpoint đang tắt lúc đọc): không xoá một lần tạm dừng của máy chủ chen vào giữa.
+            Some(false) if takes_over => {
                 update = update
                     .set(EndpointRow::DISABLED_AT, None)
                     .set(EndpointRow::PAUSED_REASON, None);

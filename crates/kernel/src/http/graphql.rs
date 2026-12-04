@@ -300,6 +300,16 @@ async fn graphql(
             "The query nests brackets too deeply.",
         )));
     }
+    if crate::graphql::longest_name(&input.query) > MAX_NAME_BYTES {
+        return Ok(refuse(
+            Error::new(
+                ErrorKind::BadRequest,
+                "graphql_name_too_long",
+                "A name in the query is longer than {max} characters; use shorter names.",
+            )
+            .with_param("max", MAX_NAME_BYTES),
+        ));
+    }
     let mut request = async_graphql::Request::new(input.query);
     if let Some(name) = &input.operation_name {
         request = request.operation_name(name.clone());
@@ -409,6 +419,9 @@ async fn graphql(
 
 // Số lỗi nhiều nhất trong một response (sau khi bỏ lỗi trùng); phần thừa gộp thành một lỗi `graphql_too_many_errors`.
 const MAX_ERRORS: usize = 50;
+
+// Tên dài nhất trong query (operation, biến, kiểu, field…): câu lỗi lặp lại tên, nên tên dài nhân số lỗi (PT2-L2).
+const MAX_NAME_BYTES: usize = 256;
 
 // Request bị từ chối trước khi chạy: một lỗi GraphQL có `code`, không có `data`.
 fn refused(message: &str, code: &str) -> Response {

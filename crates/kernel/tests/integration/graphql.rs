@@ -742,6 +742,20 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let answer: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(first_code(&answer), "graphql_too_many_arguments", "{answer}");
 
+        // Tên operation dài lặp trong mỗi lỗi "biến không dùng" (kiểm độc lập): tên dài bị từ chối trước khi parse;
+        // tên ngắn mà nhiều biến thì biến được đếm như đối số.
+        let variables: String = (0..3000).map(|index| format!("$v{index}: Int ")).collect();
+        let long = format!(
+            "query {}({variables}) {{ kernel_list_tags {{ nodes {{ id }} }} }}",
+            "N".repeat(20_000)
+        );
+        let answer = graphql(&app, "", &long, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_name_too_long", "{answer}");
+        assert_eq!(answer["errors"].as_array().unwrap().len(), 1);
+        let many = format!("query Q({variables}) {{ kernel_list_tags {{ nodes {{ id }} }} }}");
+        let answer = graphql(&app, "", &many, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_arguments", "{answer}");
+
         // Dưới trần nhưng mỗi directive lạ là một lỗi: chỉ 50 lỗi đầu, rồi một lỗi báo phần bị lược.
         let unknown =
             format!("{{ kernel_list_tags {} {{ nodes {{ id }} }} }}", "@nope ".repeat(300));
