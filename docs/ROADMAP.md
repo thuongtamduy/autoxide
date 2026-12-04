@@ -346,8 +346,8 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G11 — Ứng dụng tham chiếu
 
-- [ ] (Chờ chủ dự án tạo repo) Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
-      thành việc của core — **chờ chủ dự án tạo repo**
+- [ ] **(Sau 1.0, chủ dự án 04/12)** Dựng một cửa hàng nhỏ ở repo riêng như người ngoài (module viết ngoài repo, giao diện đơn giản), ghi mọi chỗ vướng
+      thành việc của core — cần chủ dự án tạo repo
 
 ### G12 — Rà từ bên ngoài bằng phiên AI đóng vai (chủ dự án quyết ngày 26/11/2026)
 
@@ -976,7 +976,14 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
-- [ ] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI) — làm trước 1.0, sau khi các mục cốt lõi của bước này xong
+- [x] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI), viết theo code, liên kết từ README (8b370203)
+  - [ ] Còn: đặc tả `docs/steps/54-authorization.md` lệch code — sửa đặc tả theo code (mã lỗi `read_only_access`,
+        `network_not_allowed`, `kernel.approval_self`, `auth.role_not_eligible`; tên bảng `auth_support_policy`,
+        `auth_tenant_guardrails`, `auth_role_activation_*`, cột `effect`; `StartContext::shareable`; biến
+        `AUTOXIDE_AUTH_STEP_UP_MINUTES`; `DataClass` không có `secret`); quyết định step-up có tự đòi cho risk
+        `sensitive_data` không (đặc tả nói có, code chỉ `destructive` / `money` — `auth.api_keys.approve` hiện không bị
+        hỏi; chạm bảo mật, cần kiểm độc lập); doc-comment `set_dual_control_threshold` ghi "Emits nothing else" nhưng
+        phát `kernel.dual_control_threshold_set`; `Principal::grants()` không tự xét `has_record_fence`
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [x] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: chế độ `disabled` / `per_request` (mặc định) / `standing`
