@@ -638,6 +638,9 @@ impl Principal {
     #[must_use]
     pub fn only<'a>(mut self, names: impl IntoIterator<Item = &'a str>) -> Self {
         let root = root_of(self.tenant);
+        let names: Vec<&str> = names.into_iter().collect();
+        // Permission ngoài danh sách của key: bật MFA cũng không mở được, nên không gợi ý bật MFA.
+        self.forget_awaiting_mfa(|name| names.contains(&name));
         let mut kept: BTreeMap<String, Vec<Grant>> = BTreeMap::new();
         for name in names {
             let grants = match &self.grants {
@@ -778,13 +781,23 @@ impl Principal {
         self
     }
 
+    /// Drops the "waiting for two-step sign-in" note of every permission `keep` rejects (an API key or OAuth
+    /// grant that leaves it out: turning on two-step sign-in would not open it).
+    fn forget_awaiting_mfa(&mut self, keep: impl Fn(&str) -> bool) {
+        if self.denied.iter().any(|(name, reason)| *reason == AWAITING_MFA && !keep(name)) {
+            let mut all = (*self.denied).clone();
+            all.retain(|name, reason| *reason != AWAITING_MFA || keep(name));
+            self.denied = Arc::new(all);
+        }
+    }
+
     /// Error 403 `permission_denied` for `permission`, with the `reason` `denied_by_role`,
     /// `outside_guardrail`, `read_only` or `missing`; 403 `mfa_enrollment_required` when the permission waits
     /// for two-step sign-in ([`awaiting_mfa`](Self::awaiting_mfa)).
     fn refuse(&self, permission: &Permission) -> Error {
         let reason = self.denied.get(permission.name).copied().unwrap_or("missing");
         let error = if reason == AWAITING_MFA {
-            mfa_enrollment_required(permission)
+            mfa_enrollment_required(permission.name)
         } else {
             permission_denied(permission).with_reason(reason)
         };
@@ -946,16 +959,16 @@ fn permission_denied(permission: &Permission) -> Error {
 
 /// Reason recorded by [`Principal::awaiting_mfa`]: the permission comes from a role requiring two-step sign-in
 /// that the caller has not set up yet.
-const AWAITING_MFA: &str = "awaiting_mfa";
+pub(super) const AWAITING_MFA: &str = "awaiting_mfa";
 
-fn mfa_enrollment_required(permission: &Permission) -> Error {
+pub(super) fn mfa_enrollment_required(permission: &str) -> Error {
     Error::forbidden(
         "mfa_enrollment_required",
         "This action needs the permission `{permission}`, which comes from a role that requires \
          two-step sign-in. Turn on two-step sign-in for your account (an authenticator app, or a \
          passkey you then sign in with), then try again.",
     )
-    .with_param("permission", permission.name)
+    .with_param("permission", permission)
 }
 
 fn org_out_of_scope(org: OrgId, permission: &Permission) -> Error {

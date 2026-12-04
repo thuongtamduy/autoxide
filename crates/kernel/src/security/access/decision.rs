@@ -435,4 +435,23 @@ mod tests {
         let fenced = waiting.within(Some(&[READ.name.to_owned()].into()), &catalog);
         assert_eq!(fenced.require(&WRITE).unwrap_err().code(), "permission_denied");
     }
+
+    #[test]
+    fn quyen_cho_mfa_qua_key_va_gate() {
+        const READ: Permission = Permission::new("notes.read", "Read notes.");
+        const WRITE: Permission = Permission::new("notes.write", "Write notes.");
+        let waiting = Principal::new(Uuid::from_u128(1), Vec::<String>::new())
+            .in_tenant(tenant(7))
+            .awaiting_mfa([READ.name.to_owned(), WRITE.name.to_owned()]);
+        // Lớp kiểm trước handler (REST, tên permission) cũng nói phải bật MFA.
+        let named = waiting.require_any_named(&[WRITE.name.to_owned()]).unwrap_err();
+        assert_eq!(named.code(), "mfa_enrollment_required");
+        // API key chỉ liệt kê `notes.read`: `notes.write` thì bật MFA cũng không mở được.
+        let key = waiting.clone().only([READ.name]);
+        assert_eq!(key.require(&READ).unwrap_err().code(), "mfa_enrollment_required");
+        assert_eq!(key.require(&WRITE).unwrap_err().code(), "permission_denied");
+        // Job không mang ghi chú chờ MFA (khôi phục thì không thành `denied_by_role`).
+        let restored = waiting.snapshot().restore();
+        assert!(!restored.is_denied(WRITE.name));
+    }
 }

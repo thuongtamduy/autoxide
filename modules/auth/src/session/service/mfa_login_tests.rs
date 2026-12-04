@@ -321,3 +321,54 @@ async fn quyen_cua_role_doi_mfa_chua_bat_mfa_bao_loi_rieng() {
     .await
     .unwrap();
 }
+
+/// Qua REST (lớp kiểm permission trước handler): quyền của role đòi MFA bị giữ thì 403
+/// `mfa_enrollment_required`, không phải `permission_denied`.
+#[tokio::test]
+async fn rest_bao_mfa_enrollment_required() {
+    use autoxide_testkit::TestApp;
+    use autoxide_testkit::http::StatusCode;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = services.tenant.clone();
+        let input = NewUser {
+            email: "bob@example.com".to_owned(),
+            name: "Bob".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let bob = services.users.create(&tenant, Actor::system(), input).await.unwrap();
+        let role = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: true,
+            name: "treasurer".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&tenant, Actor::system(), role).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), bob.id, vec![role.id])
+            .await
+            .unwrap();
+        let body = serde_json::json!({"email": "bob@example.com", "password": PASSWORD});
+        let login = app.post("/api/v1/auth/login").json(body).send().await.unwrap();
+        assert_eq!(login.status_code(), StatusCode::OK, "{}", login.text());
+        let token = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
+        let listed = app.get("/api/v1/auth/users").token(&token).send().await.unwrap();
+        assert_eq!(listed.status_code(), StatusCode::FORBIDDEN, "{}", listed.text());
+        assert_eq!(listed.json()["code"], "mfa_enrollment_required", "{}", listed.text());
+        // Permission không đến từ role đòi MFA: lỗi chung như cũ.
+        let roles = app.get("/api/v1/auth/roles").token(&token).send().await.unwrap();
+        assert_eq!(roles.json()["code"], "permission_denied", "{}", roles.text());
+    })
+    .await
+    .unwrap();
+}
