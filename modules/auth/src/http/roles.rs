@@ -57,6 +57,7 @@ pub(crate) struct PermissionResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RoleGrant {
+    /// Name of the permission the role grants (see `GET /api/v1/auth/permissions`).
     #[schema(example = "notes.read")]
     pub permission: String,
     // Mô tả lấy từ chính `Scope` (doc ở đây sẽ biến trường thành `allOf` sai kiểu). Permission

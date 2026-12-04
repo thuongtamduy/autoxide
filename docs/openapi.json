@@ -99417,6 +99417,7 @@
         "description": "A permission a role grants, with how far it reaches in the organization tree.",
         "properties": {
           "permission": {
+            "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
             "example": "notes.read",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -99463,6 +99464,7 @@
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
               "properties": {
                 "permission": {
+                  "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                   "example": "notes.read",
                   "type": "string",
                   "x-autoxide-untrusted": true
