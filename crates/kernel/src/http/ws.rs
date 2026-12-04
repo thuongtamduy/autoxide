@@ -400,6 +400,7 @@ impl Session {
         if let Err(error) = self.authenticate().await {
             return Err(End::Close(CLOSE_UNAUTHENTICATED, error.code().to_owned()));
         }
+        self.recheck_failures = 0;
         match self.state.hub.filter(&self.tenant, &self.principal, &join(&self.names)) {
             Ok(filter) => {
                 self.attach(filter);

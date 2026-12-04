@@ -215,7 +215,8 @@ async fn sse_xet_lai_gap_429_thi_dong() {
         let server = server(test).await;
         let mut stream = server.open("ada").await;
         *server.tokens.1.lock().unwrap() = Some(429);
-        let (_, closed) = read(&mut stream, Duration::from_secs(5)).await;
+        // Đóng ngay ở lần xét lại đầu (≤ 1 chu kỳ + chút), không phải sau trần lỗi tạm (3 chu kỳ).
+        let (_, closed) = read(&mut stream, Duration::from_millis(1800)).await;
         assert!(closed, "a rate-limited recheck closes the stream");
     })
     .await

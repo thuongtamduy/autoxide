@@ -318,7 +318,10 @@ fn probe_hsts(
         .iter()
         .find(|value| value.setting.name == "AUTOXIDE_HTTP_PUBLIC_URL")
         .map(|value| value.display_value())?;
-    if !public.starts_with("https://") {
+    // Lược đồ không phân biệt hoa thường, như kernel (`HTTPS://` cũng là production).
+    let https =
+        public.trim().get(..8).is_some_and(|scheme| scheme.eq_ignore_ascii_case("https://"));
+    if !https {
         return None;
     }
     Some(if !http.security_headers.enabled || http.security_headers.hsts_seconds == 0 {
