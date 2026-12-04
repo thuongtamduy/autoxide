@@ -16,8 +16,8 @@
 //! - One description of the rule for both paths: [`Principal::check_on`] for one record,
 //!   [`Principal::scope_on`] for a list (an indexed subquery on `kernel_shares`, the same on SQLite and Postgres).
 
-use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, SelectStatement};
 use sea_orm::ConnectionTrait as _;
+use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, Query, SelectStatement};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

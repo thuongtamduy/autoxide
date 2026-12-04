@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Decision, Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, register_tenant_tables_for_tests};
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantStatus};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
@@ -169,14 +169,8 @@ async fn listed(
             return None;
         }
     };
-    let rows = default_tenant(database)
-        .db()
-        .read()
-        .find::<Demo>()
-        .filter(condition)
-        .all()
-        .await
-        .unwrap();
+    let rows =
+        default_tenant(database).db().read().find::<Demo>().filter(condition).all().await.unwrap();
     Some(rows.into_iter().map(|row| row.id).collect())
 }
 

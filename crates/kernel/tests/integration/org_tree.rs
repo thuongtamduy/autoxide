@@ -153,8 +153,7 @@ async fn visible(
     principal: &Principal,
     permission: &Permission,
 ) -> BTreeSet<String> {
-    let condition =
-        principal.scope(permission, Demo::ORG_ID, Some(Demo::OWNER_ID)).unwrap();
+    let condition = principal.scope(permission, Demo::ORG_ID, Some(Demo::OWNER_ID)).unwrap();
     default_tenant(database)
         .db()
         .read()
@@ -238,7 +237,9 @@ async fn do_sau_quyet_dinh_dieu_kien_loc() {
 
         // Không có grant: lỗi, không phải danh sách rỗng.
         let none = Principal::new(ann, []);
-        let error = none.scope(&READ, Demo::ORG_ID, None::<autoxide_kernel::db::Col<Demo, Uuid>>).unwrap_err();
+        let error = none
+            .scope(&READ, Demo::ORG_ID, None::<autoxide_kernel::db::Col<Demo, Uuid>>)
+            .unwrap_err();
         assert_eq!(error.code(), "permission_denied");
 
         // Kiểm một bản ghi: cùng nghĩa.
@@ -325,8 +326,17 @@ async fn permission_khong_scoped_co_hieu_luc_toan_khach() {
         for (org, name) in [(tree.root, "root"), (tree.a, "a"), (tree.b, "b")] {
             insert_record(&tree.database, org, ann, name).await;
         }
-        let condition = principal.scope(&SETTINGS, Demo::ORG_ID, None::<autoxide_kernel::db::Col<Demo, Uuid>>).unwrap();
-        let rows = default_tenant(&tree.database).db().read().find::<Demo>().filter(condition).all().await.unwrap();
+        let condition = principal
+            .scope(&SETTINGS, Demo::ORG_ID, None::<autoxide_kernel::db::Col<Demo, Uuid>>)
+            .unwrap();
+        let rows = default_tenant(&tree.database)
+            .db()
+            .read()
+            .find::<Demo>()
+            .filter(condition)
+            .all()
+            .await
+            .unwrap();
         assert_eq!(rows.len(), 3, "không giới hạn");
         // Permission scoped thì giữ đúng nút.
         let scoped = member(ann, &READ, tree.a1, Scope::Unit);

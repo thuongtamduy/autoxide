@@ -32,14 +32,14 @@ use utoipa_axum::routes;
 
 use super::{DatabaseRegistry, TenantContext, TenantId, errors};
 use crate::access::{Permission, Principal, Risk};
-use crate::db::{Queries as _, TenantKey};
-use uuid::Uuid;
 use crate::config::Setting;
+use crate::db::{Queries as _, TenantKey};
 use crate::error::Error;
 use crate::event::{Actor, Event, EventInfo, Outbox};
 use crate::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use crate::response::{Created, Data, Problem};
 use crate::storage::{Storage, TenantStorage};
+use uuid::Uuid;
 
 /// Job that exports one tenant (a control-database job).
 pub(crate) const EXPORT_TENANT: &str = "kernel.export_tenant";
@@ -528,15 +528,12 @@ impl TenantExports {
     }
 
     /// Sets the fields of export `id` of tenant `tenant` that `change` names, and `updated_at`.
-    async fn set(
-        &self,
-        tenant: TenantId,
-        id: Uuid,
-        change: Change,
-    ) -> Result<(), Error> {
+    async fn set(&self, tenant: TenantId, id: Uuid, change: Change) -> Result<(), Error> {
         let write = self.plane().tenant(tenant).begin_write().await?;
-        let mut update =
-            write.update::<ExportRow>().set(ExportRow::UPDATED_AT, now()).filter(ExportRow::ID.eq(id));
+        let mut update = write
+            .update::<ExportRow>()
+            .set(ExportRow::UPDATED_AT, now())
+            .filter(ExportRow::ID.eq(id));
         match change {
             Change::Link { hash, expires_at } => {
                 update = update
@@ -624,7 +621,8 @@ impl TenantExports {
         let response = self.stream(&row).await?;
         // Link không mang người dùng: bên tạo link đã ghi ở `link_created`.
         let event = ExportAccessed { export_id: row.id, via: "link" };
-        self.record(TenantId::from_uuid(row.tenant_id.as_uuid()), Actor::system(), row.id, &event).await?;
+        self.record(TenantId::from_uuid(row.tenant_id.as_uuid()), Actor::system(), row.id, &event)
+            .await?;
         Ok(response)
     }
 

@@ -29,11 +29,11 @@
 //! }
 //! ```
 
+use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{
     self, Alias, ForeignKeyCreateStatement, IndexCreateStatement, TableAlterStatement,
     TableCreateStatement,
 };
-use sea_orm::ConnectionTrait;
 
 use super::schema::Column;
 use crate::config::DatabaseBackend;

@@ -173,7 +173,8 @@ impl TenantExports {
             Ok((tables, size)) => {
                 let expires = now() + self.retention;
                 let tables = serde_json::to_string(&tables).map_err(Error::internal)?;
-                let ready = self.finish_running(id, Ending::Ready { tables, size, expires }).await?;
+                let ready =
+                    self.finish_running(id, Ending::Ready { tables, size, expires }).await?;
                 if !ready {
                     // Không còn `running`: bị huỷ thì xoá file; còn lại là một lần chạy khác của cùng job đã
                     // kết thúc lượt này (file của nó là file thật, không được xoá).
