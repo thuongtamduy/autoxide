@@ -274,7 +274,8 @@ mod tests {
         let found = check_crate(&files);
         assert_eq!(found.len(), 1, "{found:?}");
         // Hàm tên `scope(` không có dấu chấm trước (khai báo) không làm permission thành "theo phạm vi".
-        let declared = "fn scope(&self, permission: &Permission) {}\nconst X: u8 = scope(&PRODUCTS_READ);";
+        let declared =
+            "fn scope(&self, permission: &Permission) {}\nconst X: u8 = scope(&PRODUCTS_READ);";
         let files = [
             ("shop/src/service.rs".to_owned(), Source::new(declared)),
             ("shop/src/tools.rs".to_owned(), Source::new(&tool(ignored, "PRODUCTS_READ"))),
