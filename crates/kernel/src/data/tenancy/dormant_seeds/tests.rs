@@ -130,7 +130,7 @@ async fn left(registry: &DatabaseRegistry) -> Vec<(String, Uuid)> {
     left
 }
 
-/// Số job `kernel.seed_dormant_tenant` đang nằm trong hàng đợi của khách.
+// Số job `kernel.seed_dormant_tenant` đang nằm trong hàng đợi của khách.
 async fn queued_jobs(registry: &DatabaseRegistry, tenant: Uuid) -> i64 {
     let select = Query::select()
         .expr_as(Expr::cust("COUNT(*)"), Alias::new("n"))
@@ -142,7 +142,7 @@ async fn queued_jobs(registry: &DatabaseRegistry, tenant: Uuid) -> i64 {
     row.try_get("", "n").unwrap()
 }
 
-/// Chạy job gieo của khách `tenant` cho `module`, như worker.
+// Chạy job gieo của khách `tenant` cho `module`, như worker.
 async fn run_job(
     registry: &DatabaseRegistry,
     seeds: &Seeds,
