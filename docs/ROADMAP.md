@@ -561,7 +561,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       — thiết kế: [`docs/research/g13-field-encryption-audit.md`](research/g13-field-encryption-audit.md) (code sau G1 PR 2–5)
   - [x] `docs/THREAT_MODEL.md` + `.vi.md` viết lại theo code 04/12: 9 ranh giới, STRIDE có rủi ro còn lại và mức, trách
         nhiệm người vận hành, trọng tâm kiểm thử bên ngoài; hai vòng kiểm độc lập (f66b9e4c). Không có rủi ro mức Cao
-  - [ ] **(Trước 1.0)** Rủi ro mức Trung bình chưa có biện pháp đủ (mô hình mối đe doạ 04/12):
+  - [x] (04/12, 3d528661: gate nhanh xanh, kiểm độc lập ba vòng + kiểm của điều phối không lỗi chặn) **(Trước 1.0)** Rủi ro mức Trung bình chưa có biện pháp đủ (mô hình mối đe doạ 04/12):
         1. Webhook ra (`modules/webhooks`): tạo chỉ cần permission ở bất kỳ nhánh nào, giao không lọc `org_id`, không kiểm
            lại quyền người tạo — nhân sự giới hạn theo nhánh nhận event của mọi nhánh (cách ly nhánh)
         2. `auth.api_key_revoked` / `auth.oauth_revoked` không trong `NEVER_GIVE_UP`; automations không kiểm lại key / grant
@@ -571,6 +571,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         5. Bảng `<module>_throttle` của orders, compliance, customers, notifications, inventory, promotions, support,
            bookings không được dọn (`Throttle::purge`); khoá hạn mức (IPv4, /64, số điện thoại) băm SHA-256 không khoá
         6. `AUTOXIDE_SECRET_KEY` không bắt buộc ở production (khoá gốc nằm trong database, đi theo bản sao lưu)
+  - [ ] (Trước 1.0) Theo sau 6 rủi ro (kiểm độc lập 04/12): endpoint webhook có từ trước m0009 thành endpoint cả khách
+        không chủ — gán chủ / tạm dừng chờ rà thay vì chỉ ghi chú nâng cấp; nút của event lấy `/org_id` của mọi payload, kể
+        cả event không khai `about_unit`; topic tín hiệu WebSocket (đang gõ, online) không xét lại quyền định kỳ; endpoint
+        nhánh do nhân sự nền tảng / người được uỷ quyền tạo tự dừng ngay; sửa mô tả endpoint nhánh đòi đủ `stream_permission`;
+        production sau proxy không đặt `AUTOXIDE_HTTP_PUBLIC_URL` vẫn chạy không cần `AUTOXIDE_SECRET_KEY`
   - [ ] Rủi ro Trung bình xếp sau 1.0 / đã có mục: chuỗi băm sổ cái (`modules/ledger/src/chain.rs`) SHA-256 trơn không khoá,
         không checkpoint; neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
         (sau 1.0), máy chủ không mã hoá bản sao lưu
