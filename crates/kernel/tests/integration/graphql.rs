@@ -845,6 +845,10 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
             let answer = graphql(&app, "", &query, json!({"v": big})).await;
             assert_eq!(first_code(&answer), "graphql_too_many_parts", "{query}: {answer}");
         }
+        // Biến không gửi lên mà có giá trị mặc định lớn: tính theo cỡ giá trị mặc định.
+        let defaulted = format!("query($d: String = \"{big}\") {{ b(x: [{}]) }}", "$d ".repeat(495));
+        let answer = graphql(&app, "", &defaulted, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
         // Dùng một lần thì không bị chặn vì cỡ (lỗi kiểu là chuyện khác).
         let answer =
             graphql(&app, "", "query($v: Boolean) { __typename @skip(if: $v) }", json!({"v": big})).await;

@@ -268,6 +268,7 @@ pub(crate) fn variable_copies(
         document,
         variables,
         cap,
+        defaults: default_weights(document),
         used: HashSet::new(),
         memo: HashMap::new(),
         busy: HashSet::new(),
@@ -292,6 +293,9 @@ struct CopyWalk<'a> {
     document: &'a ExecutableDocument,
     variables: &'a serde_json::Map<String, serde_json::Value>,
     cap: usize,
+    // Cỡ giá trị mặc định của biến (`$d: String = "…"`): biến không gửi trong `variables` thì lúc chạy thư viện chép giá
+    // trị mặc định cho MỖI lần dùng, như giá trị gửi lên.
+    defaults: HashMap<String, usize>,
     // Biến đã gặp: lần dùng đầu của mỗi biến được trừ ra ở cuối (`free`).
     used: HashSet<String>,
     // Cỡ đã mở của mỗi fragment (không phụ thuộc chỗ spread nên nhớ được).
@@ -301,7 +305,10 @@ struct CopyWalk<'a> {
 
 impl<'a> CopyWalk<'a> {
     fn weight_of(&self, name: &str) -> usize {
-        self.variables.get(name).map_or(1, json_weight)
+        match self.variables.get(name) {
+            Some(value) => json_weight(value),
+            None => self.defaults.get(name).copied().unwrap_or(1),
+        }
     }
 
     fn free(&self) -> usize {
@@ -390,6 +397,22 @@ impl<'a> CopyWalk<'a> {
         }
         total
     }
+}
+
+// Cỡ giá trị mặc định của mỗi biến khai trong các operation (sau `prune` chỉ còn một): một nút mỗi 64 byte dạng chữ,
+// cộng một — cùng thang với `json_weight`.
+fn default_weights(document: &ExecutableDocument) -> HashMap<String, usize> {
+    let mut found = HashMap::new();
+    for (_, operation) in document.operations.iter() {
+        for variable in &operation.node.variable_definitions {
+            if let Some(value) = &variable.node.default_value {
+                let weight = 1usize.saturating_add(value.node.to_string().len() / 64);
+                let slot = found.entry(variable.node.name.node.to_string()).or_insert(0usize);
+                *slot = (*slot).max(weight);
+            }
+        }
+    }
+    found
 }
 
 // Cỡ một giá trị JSON: mỗi phần tử, trường, giá trị lá một nút, cộng mỗi 64 byte chuỗi (cả tên trường) thêm một.
@@ -485,6 +508,10 @@ mod tests {
         assert_eq!(variable_copies(&parse("{ a(x: [$s, $s]) }"), &variables, 1000), 101);
         let spreads = parse("{ ...F ...F ...F } fragment F on Query { a(x: $s) }");
         assert_eq!(variable_copies(&spreads, &variables, 1000), 202);
+        // Biến không gửi lên mà có giá trị mặc định: tính theo cỡ giá trị mặc định.
+        let big = "a".repeat(6400);
+        let defaulted = parse(&format!("query($d: String = \"{big}\") {{ a(x: [$d, $d]) }}"));
+        assert_eq!(variable_copies(&defaulted, &variables, 1000), 101);
     }
 
     #[test]
