@@ -2,6 +2,7 @@
 //! dựng app với mọi module của binary và một quản trị viên có mọi permission của module, gọi REST và
 //! tool MCP rồi đòi trả lời thành công kèm thông báo rõ khi hỏng.
 
+use autoxide_kernel::time::Duration;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase, tool};
 use serde_json::Value;
@@ -287,6 +288,6 @@ pub(crate) fn mail_param(mail: &str, name: &str) -> String {
 /// từ một giờ trước tới 30 ngày sau (RFC 3339).
 pub(crate) fn promotion_window() -> (String, String) {
     let now = autoxide_kernel::time::Timestamp::now();
-    let hour = jiff::SignedDuration::from_hours(1);
-    ((now - hour).to_rfc3339(), (now + hour * 24 * 30).to_rfc3339())
+    let hour = Duration::from_hours(1);
+    ((now - hour).to_rfc3339(), (now + Duration::from_days(30)).to_rfc3339())
 }

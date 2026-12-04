@@ -36,7 +36,7 @@ async fn app_with(test: &TestDatabase, module: impl Module + 'static) -> TestApp
 }
 
 async fn has_legacy(database: &Database) -> bool {
-    autoxide_testkit::schema_snapshot(database.write())
+    autoxide_testkit::schema_snapshot(database)
         .await
         .unwrap()
         .table_names()

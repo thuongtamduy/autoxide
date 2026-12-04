@@ -69,7 +69,7 @@ async fn bo_test_app_tra_ket_noi_placement() {
         }
         let app = builder.build().await.unwrap();
         let watch = autoxide_host::tenancy::watch(app.registry());
-        let postgres = test.backend() == DbBackend::Postgres;
+        let postgres = test.backend() == autoxide_kernel::config::DatabaseBackend::Postgres;
         // Mở pool của placement (đọc một câu trên database của khách) và lấy tên database của nó.
         let placement = {
             let shop = app.tenant("shop").await.unwrap();
@@ -78,7 +78,11 @@ async fn bo_test_app_tra_ket_noi_placement() {
             let row = shop
                 .database()
                 .read()
-                .query_one_raw(statement(test.backend(), sql, []))
+                .query_one_raw(statement(
+                    if postgres { DbBackend::Postgres } else { DbBackend::Sqlite },
+                    sql,
+                    [],
+                ))
                 .await
                 .unwrap()
                 .unwrap();

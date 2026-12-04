@@ -9,7 +9,6 @@ stable-signatures 1 crates/kernel/src/config/http.rs # http
 stable-signatures 28 crates/kernel/src/data/migration/manager.rs # sea_orm, sea_query
 stable-signatures 3 crates/kernel/src/data/tenancy.rs # axum, http
 stable-signatures 2 crates/kernel/src/data/tenancy/request.rs # http
-stable-signatures 2 crates/kernel/src/data/tenancy/scope.rs # sea_orm
 stable-signatures 1 crates/kernel/src/data/version.rs # http
 stable-signatures 2 crates/kernel/src/http/body_limit.rs # axum_core, http
 stable-signatures 2 crates/kernel/src/http/deprecation.rs # http
@@ -18,21 +17,15 @@ stable-signatures 1 crates/kernel/src/http/health.rs # utoipa_axum
 stable-signatures 2 crates/kernel/src/http/mod.rs # utoipa, utoipa_axum
 stable-signatures 1 crates/kernel/src/http/openapi.rs # utoipa
 stable-signatures 1 crates/kernel/src/http/request_id.rs # http
-stable-signatures 2 crates/kernel/src/job/claim.rs # sea_orm
 stable-signatures 1 crates/kernel/src/mcp.rs # utoipa
 stable-signatures 2 crates/kernel/src/mcp/resources.rs # utoipa
 stable-signatures 1 crates/kernel/src/module/registry/runtime.rs # utoipa_axum
 stable-signatures 1 crates/kernel/src/ops/client_config.rs # utoipa
 stable-signatures 2 crates/kernel/src/ops/telemetry.rs # http
 stable-signatures 2 crates/kernel/src/security/access/decision.rs # sea_orm, sea_query
-stable-signatures 1 crates/kernel/src/values/time/date.rs # jiff
 stable-signatures 1 crates/testkit/src/app.rs # utoipa
-stable-signatures 2 crates/testkit/src/bench_seed.rs # sea_orm
 stable-signatures 1 crates/testkit/src/coverage.rs # utoipa
-stable-signatures 2 crates/testkit/src/lib.rs # sea_orm
 stable-signatures 1 crates/testkit/src/openapi_snapshot.rs # utoipa
-stable-signatures 1 crates/testkit/src/ownership.rs # sea_orm
 stable-signatures 1 crates/testkit/src/provider.rs # http
-stable-signatures 1 crates/testkit/src/schema.rs # sea_orm
 stable-signatures-unstable 2 crates/kernel/src/module.rs # unstable
 stable-signatures-unstable 1 crates/kernel/src/module/dormant.rs # unstable

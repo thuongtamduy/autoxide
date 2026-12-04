@@ -398,8 +398,7 @@ impl Worker {
         let now = now();
         let until = now + SignedDuration::try_from(self.lease).map_err(Error::internal)?;
         let table = table_name(module);
-        let claim = claim_for(database.write().get_database_backend());
-        let connection = database.write();
+        let claim = claim_for(database.backend());
         let kinds = self.kinds_of(module);
         let mut request = ClaimRequest::new(&table, &self.id, now, until, limit);
         if let Some(kinds) = kinds {
@@ -411,7 +410,7 @@ impl Worker {
             return if tenants.is_empty() {
                 Ok(Vec::new())
             } else {
-                claim.claim(connection, &request).await
+                claim.claim(database, &request).await
             };
         }
         let count = tenants.len();
@@ -425,14 +424,14 @@ impl Worker {
             }
             let mut request = request.clone().tenant(*tenant);
             request.limit = std::cmp::min(share, left);
-            claimed.extend(claim.claim(connection, &request).await?);
+            claimed.extend(claim.claim(database, &request).await?);
         }
         // Chỗ còn thừa (khách có ít job hơn phần chia): job tới hạn sớm nhất của bất kỳ ai.
         let left = limit.saturating_sub(u64::try_from(claimed.len()).unwrap_or(u64::MAX));
         if left > 0 {
             let mut request = request;
             request.limit = left;
-            claimed.extend(claim.claim(connection, &request).await?);
+            claimed.extend(claim.claim(database, &request).await?);
         }
         Ok(claimed)
     }
