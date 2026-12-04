@@ -427,7 +427,7 @@ impl RoleService {
             .for_update()
             .one()
             .await?;
-        let Some(mut row) = row else {
+        let Some(row) = row else {
             transaction.rollback().await?;
             return Err(activation_not_found(id));
         };
