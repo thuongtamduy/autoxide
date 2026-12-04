@@ -25988,7 +25988,8 @@ type Mutation {
 	"""
 	Approve an agent's command.
 	
-	A person holding one of the command's permissions, at least as widely as the agent that asked.
+	A person holding one of the command's permissions, at least as widely as the agent that asked; a command
+	whose permission is `destructive`, `money` or marked by the tenant also needs a recent sign-in (step-up).
 	The agent may then send the command again,
 	once, before `expires_at`. Emits `kernel.approval_decided`.
 	

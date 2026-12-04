@@ -26,7 +26,9 @@ pub(crate) const REQUIRE_APPROVAL: TenantSetting = TenantSetting::new(
     "`true`: a new API key waits for approval by someone with `auth.api_keys.approve` before it \
      works (keys made by those people work at once). `false` (default): keys work at once.",
 )
-.checked(check_flag);
+.checked(check_flag)
+// Tắt bước duyệt là mở cửa cho mọi key mới: phiên cũ bị lấy cắp không được tắt nó (đòi step-up như bản thân việc duyệt).
+.needs_step_up();
 
 fn check_flag(raw: &str) -> Result<(), FieldError> {
     parse_flag(raw).map(|_| ())

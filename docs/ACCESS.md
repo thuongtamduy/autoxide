@@ -118,7 +118,10 @@ Risk `sensitive_data` alone does **not** ask: most such permissions are for *see
 do all day and OAuth clients (which never have a recent authentication) must still be able to do. Actions that
 hand access to someone else ask explicitly in the service, for REST and MCP alike: approving an API key
 (`auth.api_keys.approve`), deciding a module-raised approval (support access, role activation, two-person
-commands), changing the support access mode, opening a view-as session. To protect exports or reads too, add
+commands), changing the support access mode, opening a view-as session, changing sensitive tenant settings
+(`auth.step_up`, `auth.step_up_permissions`, `auth.api_keys.require_approval`, provider connections). An automation
+rule never does these explicitly-asked actions (403 `step_up_not_automatable`). Approving an agent's command whose
+permission is `destructive`, `money` or tenant-marked also needs step-up. To protect exports or reads too, add
 their permissions to `auth.step_up_permissions`.
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root):
@@ -279,6 +282,7 @@ up a code).
 | `permission_denied` | 403 | missing permission; `reason` as in "How a request is decided" |
 | `org_out_of_scope` | 403 | right permission, unit outside its scope |
 | `step_up_required` | 401 | sensitive permission, no recent authentication |
+| `step_up_not_automatable` | 403 | an automation rule tried an action that needs a person who just re-confirmed |
 | `network_not_allowed` | 403 | API key used from an address outside `allowed_ips` |
 | `read_only_access` | 403 | read-only support grant or view-as tried a change |
 | `approval_required` | 403 | agent called an MCP tool that needs a person |

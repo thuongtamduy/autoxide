@@ -109,8 +109,11 @@ token mà `reauth` trả.
 Rủi ro `sensitive_data` **không** tự đòi: phần lớn permission đó là để *xem* dữ liệu cá nhân — người làm cả ngày, và
 client OAuth (không bao giờ có lần xác thực gần) vẫn phải đọc được. Việc trao quyền vào cho người khác thì service đòi
 rõ, REST và MCP như nhau: duyệt API key (`auth.api_keys.approve`), quyết yêu cầu duyệt do module tạo (vào hỗ trợ, kích
-hoạt role, lệnh hai người), đổi chế độ hỗ trợ, mở phiên "xem như". Muốn bảo vệ cả xuất dữ liệu hay việc đọc thì thêm
-permission đó vào `auth.step_up_permissions`.
+hoạt role, lệnh hai người), đổi chế độ hỗ trợ, mở phiên "xem như", đổi cài đặt nhạy cảm của khách (`auth.step_up`,
+`auth.step_up_permissions`, `auth.api_keys.require_approval`, kết nối nhà cung cấp). Luật tự động không bao giờ làm các
+việc đòi rõ này (403 `step_up_not_automatable`). Duyệt lệnh của agent có permission `destructive`, `money` hay khách
+đánh dấu cũng đòi step-up. Muốn bảo vệ cả xuất dữ liệu hay việc đọc thì thêm permission đó vào
+`auth.step_up_permissions`.
 
 Cài đặt theo khách (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` ở nút gốc): `auth.step_up` =
 `true` (mặc định) / `multi_factor` (đòi `acr = mfa`, TOTP hay passkey) / `false`; `auth.step_up_permissions` = thêm
@@ -261,6 +264,7 @@ gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`
 | `permission_denied` | 403 | thiếu permission; `reason` như ở "Một request được quyết định thế nào" |
 | `org_out_of_scope` | 403 | đúng permission, nút ngoài phạm vi |
 | `step_up_required` | 401 | permission nhạy cảm, chưa xác thực gần đây |
+| `step_up_not_automatable` | 403 | luật tự động làm việc cần một người vừa xác nhận lại |
 | `network_not_allowed` | 403 | API key dùng từ địa chỉ ngoài `allowed_ips` |
 | `read_only_access` | 403 | lần cấp hỗ trợ `read` hay xem như đòi thay đổi |
 | `approval_required` | 403 | agent gọi tool MCP cần người duyệt |

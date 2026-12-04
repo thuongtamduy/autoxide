@@ -562,3 +562,59 @@ async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
     .await
     .unwrap();
 }
+
+/// Duyệt lệnh rủi ro cao của agent (permission `destructive`) là cho lệnh chạy: người duyệt phải vừa xác nhận lại
+/// (step-up), như khi tự làm; REST và tool MCP `decide_approval` như nhau. Luật tự động không bao giờ quyết.
+#[tokio::test]
+async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
+    use autoxide_kernel::access::{AccessPath, StepUp};
+    TestDatabase::run(async |test| {
+        const MOVE: &str = "kernel.tenants.move";
+        let window = SignedDuration::from_mins(15);
+        let person = |at: Timestamp| {
+            Principal::new(Uuid::from_u128(1), [MOVE.to_owned()])
+                .with_step_up(StepUp::new(Some(at), window))
+        };
+        let rule = Principal::new(Uuid::from_u128(1), [MOVE.to_owned()])
+            .with_access(AccessPath::Automation(Uuid::now_v7()));
+        let app = TestApp::builder(test)
+            .principal("stale", person(Timestamp::now() - SignedDuration::from_mins(20)))
+            .principal("fresh", person(Timestamp::now()))
+            .principal("rule", rule)
+            .build()
+            .await
+            .unwrap();
+        let id = insert_request(&app, 9, MOVE, "pending").await;
+        let approve = |who: &'static str| {
+            let (app, id) = (&app, id.clone());
+            async move {
+                app.post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+                    .token(who)
+                    .send()
+                    .await
+                    .unwrap()
+            }
+        };
+        let refused = approve("stale").await;
+        assert_eq!(refused.status_code(), StatusCode::UNAUTHORIZED);
+        assert_eq!(refused.json()["code"], "step_up_required");
+        let refused = approve("rule").await;
+        assert_eq!(refused.json()["code"], "kernel.approval_session_required");
+        let stale = app.mcp("stale").await.unwrap();
+        let refused = stale
+            .call_tool(tool("kernel.decide_approval", json!({"id": id, "decision": "approve"})))
+            .await
+            .unwrap();
+        assert_eq!(refused.structured_content.unwrap()["code"], "step_up_required");
+        stale.cancel().await.unwrap();
+        let fresh = app.mcp("fresh").await.unwrap();
+        let approved = fresh
+            .call_tool(tool("kernel.decide_approval", json!({"id": id, "decision": "approve"})))
+            .await
+            .unwrap();
+        assert_eq!(approved.structured_content.unwrap()["data"]["status"], "approved");
+        fresh.cancel().await.unwrap();
+    })
+    .await
+    .unwrap();
+}

@@ -103,6 +103,8 @@ nguồn sự thật; điều kiện SQL được sinh từ cùng mô tả luật
   không bao giờ có lần xác thực gần nên sẽ mất hẳn quyền đọc). Việc dưới permission `sensitive_data` mà trao quyền
   vào cho người hay máy khác thì service đòi rõ (`Principal::require_fresh`): duyệt API key
   (`auth.api_keys.approve`), duyệt yêu cầu vào hỗ trợ, đổi chế độ hỗ trợ, mở phiên "xem như".
+- Việc đòi rõ không làm được qua luật tự động (403 `step_up_not_automatable`). Duyệt lệnh của agent có permission
+  `destructive` / `money` / khách đánh dấu đòi người duyệt step-up; luật tự động không quyết yêu cầu duyệt.
 - API key không có step-up: việc nhạy cảm qua key của agent đi đường duyệt của P12 bước 51.
 - Điều kiện theo ngữ cảnh trên gán role (tuỳ chọn): dải IP, khung giờ làm việc theo múi giờ của nút.
 
@@ -325,7 +327,7 @@ P12, P13: `auth.support_access.manage` (đổi chế độ; `sensitive_data`, ch
 
 ## Mã lỗi (kèm bản dịch `vi`)
 
-`step_up_required` (401), `permission_denied` (403, đã có — thêm `reason`: `missing` / `denied_by_role` /
+`step_up_required` (401), `step_up_not_automatable` (403), `permission_denied` (403, đã có — thêm `reason`: `missing` / `denied_by_role` /
 `outside_guardrail` / `outside_key_scope` / `ip_not_allowed` / `outside_hours`), `auth.activation_required`
 (403, có role đủ điều kiện nhưng chưa kích hoạt), `auth.dual_control_self_approval` (409),
 `auth.api_key_expiry_required` (422), `auth.api_key_pending` (401), `kernel.share_escalation` (403 — chia
