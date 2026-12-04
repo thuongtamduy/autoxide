@@ -9,17 +9,17 @@ pub(crate) mod public;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Col, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::entity::shared_section::SharedSectionRow;
 use crate::entries::Entry;
 use crate::entries::layout;
-use crate::events::{self, Change};
+use crate::events::{self, SharedSectionSnapshot};
 use crate::permissions::{CONTENT_READ, CONTENT_WRITE};
 use crate::publishing::Published;
 use crate::service::{ContentService, now};
@@ -292,18 +292,15 @@ impl ContentService {
         after: Option<&SharedSection>,
         pages: u64,
     ) -> Result<(), Error> {
-        let view =
-            |row: &SharedSection| json!({"id": row.id, "name": row.name, "org_id": row.org_id});
+        let view = |row: &SharedSection| SharedSectionSnapshot {
+            id: row.id,
+            name: row.name.clone(),
+            org_id: row.org_id,
+            pages: None,
+        };
         let id = after.or(before).map_or(Uuid::nil(), |row| row.id);
-        let mut after_view = after.map(view);
-        if let Some(Value::Object(fields)) = after_view.as_mut() {
-            fields.insert("pages".to_owned(), json!(pages));
-        }
-        let event = events::SharedSectionChanged(Change {
-            before: before.map(view),
-            after: after_view,
-            published: None,
-        });
+        let after_view = after.map(|row| SharedSectionSnapshot { pages: Some(pages), ..view(row) });
+        let event = events::SharedSectionChanged(Change::new(before.map(view), after_view));
         self.outbox
             .record(
                 connection,

@@ -6,14 +6,14 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::storage::{Storage, TenantStorage};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 
 use crate::entity::item::Model as Item;
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::{MediaService, now, snapshot};
 
 /// Số dòng xử lý mỗi lượt.
@@ -170,7 +170,7 @@ impl Trash {
             .filter(variant::Model::ITEM_ID.eq(item.id))
             .exec()
             .await?;
-        let event = events::ItemPurged(Change { before: Some(snapshot(item)), after: None });
+        let event = events::ItemPurged(Change::deleted(snapshot(item)));
         if let Some(outbox) = &self.outbox {
             outbox
                 .record(&transaction, tenant, actor, events::item_subject(item.id), &event)

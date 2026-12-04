@@ -34,12 +34,11 @@ use bytes::Bytes;
 use futures_util::StreamExt as _;
 use hmac::{Hmac, KeyInit, Mac};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::entity::{export, form};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::FORMS_EXPORT;
 use crate::service::{FormsService, form_not_found, now};
 use crate::submissions::inbox::{ExportColumns, SubmissionStatus, export_file_name};
@@ -395,20 +394,13 @@ impl FormsService {
                     .one()
                     .await?
                     .and_then(|form| form.org_id);
-                let change = Change {
-                    before: None,
-                    after: Some(json!({"export_id": row.id, "org_id": org_id, "row_count": count})),
+                let change = events::SubmissionsExported {
+                    after: events::ReadyExport { export_id: row.id, org_id, row_count: *count },
                 };
                 let actor = row.requested_by.map_or_else(Actor::system, Actor::user);
                 service
                     .outbox
-                    .record(
-                        &transaction,
-                        tenant,
-                        actor,
-                        events::form_subject(row.form_id),
-                        &events::SubmissionsExported(change),
-                    )
+                    .record(&transaction, tenant, actor, events::form_subject(row.form_id), &change)
                     .await?;
             }
             Err(error) => {

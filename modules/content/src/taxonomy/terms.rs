@@ -9,19 +9,18 @@ use std::collections::HashMap;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx, count};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::tenancy::Site;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::entry_term::EntryTermRow;
 use crate::entity::term::TermRow;
 use crate::entity::term_translation::TermTranslationRow;
 
-use crate::events::{self, Change};
+use crate::events::{self, EntryLinks, EntryLinksChange, TermName, TermSnapshot};
 use crate::permissions::{CONTENT_MANAGE, CONTENT_READ};
 use crate::publishing::Published;
 use crate::service::{ContentService, check_length, invalid, now};
@@ -283,11 +282,7 @@ impl ContentService {
             .exec()
             .await
             .map_err(|error| slug_conflict(error, &input))?;
-        let change = Change {
-            before: None,
-            after: Some(term_summary(&row, std::slice::from_ref(&text))),
-            published: None,
-        };
+        let change = Change::created(term_summary(&row, std::slice::from_ref(&text)));
         self.outbox
             .record(
                 &transaction,
@@ -387,11 +382,10 @@ impl ContentService {
             transaction.insert(text).exec().await.map_err(|error| slug_conflict(error, &input))?;
         }
         let texts = transaction.find::<TermText>().filter(TermText::TERM_ID.eq(id)).all().await?;
-        let change = Change {
-            before: Some(term_summary(&before.term, &before.texts)),
-            after: Some(term_summary(&after, &texts)),
-            published: None,
-        };
+        let change = Change::updated(
+            term_summary(&before.term, &before.texts),
+            term_summary(&after, &texts),
+        );
         self.outbox
             .record(
                 &transaction,
@@ -435,11 +429,7 @@ impl ContentService {
         }
         transaction.delete::<TermText>().filter(TermText::TERM_ID.eq(id)).exec().await?;
         transaction.delete::<EntryTermRow>().filter(EntryTermRow::TERM_ID.eq(id)).exec().await?;
-        let change = Change {
-            before: Some(term_summary(&before.term, &before.texts)),
-            after: None,
-            published: None,
-        };
+        let change = Change::deleted(term_summary(&before.term, &before.texts));
         self.outbox
             .record(
                 &transaction,
@@ -525,7 +515,7 @@ impl ContentService {
             &transaction,
             principal,
             &entry,
-            LinkChange { field: "term_ids", before, after: ids.clone() },
+            LinkChange { field: LinkField::Terms, before, after: ids.clone() },
         )
         .await?;
         transaction.commit().await?;
@@ -539,14 +529,21 @@ impl ContentService {
         transaction: &TenantTx,
         principal: &Principal,
         entry: &crate::entries::Entry,
-        link: LinkChange<'_>,
+        link: LinkChange,
     ) -> Result<(), Error> {
         let LinkChange { field, before, after } = link;
         let path =
             crate::publishing::paths::paths(transaction, &[entry.id]).await?.remove(&entry.id);
-        let change = Change {
-            before: Some(json!({ "org_id": entry.org_id, field: before })),
-            after: Some(json!({ "org_id": entry.org_id, field: after })),
+        let links = |ids: Vec<Uuid>| {
+            let (term_ids, author_ids) = match field {
+                LinkField::Terms => (Some(ids), None),
+                LinkField::Authors => (None, Some(ids)),
+            };
+            EntryLinks { org_id: entry.org_id, term_ids, author_ids }
+        };
+        let change = EntryLinksChange {
+            before: links(before),
+            after: links(after),
             published: path
                 .as_deref()
                 .map(|path| crate::publishing::published_payload(entry, Some(path), &[])),
@@ -557,7 +554,7 @@ impl ContentService {
                 tenant,
                 Actor::from(principal),
                 events::entry_subject(entry.id),
-                &events::EntryUpdated(change),
+                &events::EntryUpdated::Links(Box::new(change)),
             )
             .await?;
         Ok(())
@@ -840,12 +837,19 @@ impl ContentService {
     }
 }
 
-fn term_summary(term: &Term, texts: &[TermText]) -> Value {
-    json!({
-        "taxonomy": term.taxonomy,
-        "parent_id": term.parent_id,
-        "names": texts.iter().map(|text| json!({"locale": text.locale, "name": text.name, "slug": text.slug})).collect::<Vec<_>>(),
-    })
+fn term_summary(term: &Term, texts: &[TermText]) -> TermSnapshot {
+    TermSnapshot {
+        taxonomy: term.taxonomy.clone(),
+        parent_id: term.parent_id,
+        names: texts
+            .iter()
+            .map(|text| TermName {
+                locale: text.locale.clone(),
+                name: text.name.clone(),
+                slug: text.slug.clone(),
+            })
+            .collect(),
+    }
 }
 
 fn slug_conflict(error: Error, input: &TermInput) -> Error {
@@ -865,11 +869,18 @@ pub(crate) fn term_not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-/// Danh sách liên kết của một mục đổi (term hay tác giả): tên trường, trước, sau.
-pub(crate) struct LinkChange<'a> {
-    pub field: &'a str,
+/// Danh sách liên kết của một mục đổi (term hay tác giả): loại liên kết, trước, sau.
+pub(crate) struct LinkChange {
+    pub field: LinkField,
     pub before: Vec<Uuid>,
     pub after: Vec<Uuid>,
+}
+
+/// Loại liên kết của mục: quyết định khoá trong payload (`term_ids` hay `author_ids`).
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum LinkField {
+    Terms,
+    Authors,
 }
 
 /// Khoá chung cho cây danh mục (mọi ngôn ngữ dùng một cây): dùng lại bảng khoá cây trang với

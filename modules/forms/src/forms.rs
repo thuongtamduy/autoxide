@@ -6,17 +6,16 @@ pub(crate) mod fields;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{AcceptedBy, Col, Queries, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::{form, form_version, submission};
-use crate::events::{self, Change};
+use crate::events::{self, FormSnapshot};
 use crate::forms::fields::{Field, FieldType, Localized};
 use crate::permissions::{FORMS_MANAGE, FORMS_READ};
 use crate::service::{
@@ -81,15 +80,17 @@ impl Form {
     }
 
     /// Tóm tắt cho event: không có email nhận thông báo hay trường.
-    fn summary(&self) -> Value {
-        json!({
-            "id": self.row.id,
-            "org_id": self.row.org_id,
-            "key": self.row.key,
-            "name": self.row.name,
-            "status": self.row.status,
-            "version": self.row.version,
-        })
+    fn summary(&self) -> FormSnapshot {
+        FormSnapshot {
+            id: self.row.id,
+            org_id: self.row.org_id,
+            key: self.row.key.clone(),
+            name: self.row.name.clone(),
+            status: self.row.status.clone(),
+            version: self.row.version,
+            fields_changed: None,
+            submissions_deleted: None,
+        }
     }
 }
 
@@ -187,7 +188,7 @@ impl FormsService {
         }
         snapshot(&transaction, tenant, &row, now).await?;
         let created = Form::parse(row)?;
-        let event = events::FormCreated(Change { before: None, after: Some(created.summary()) });
+        let event = events::FormCreated(Change::created(created.summary()));
         self.outbox
             .record(
                 &transaction,
@@ -433,12 +434,8 @@ impl FormsService {
             snapshot(&transaction, tenant, &after, now).await?;
         }
         let after = Form::parse(after)?;
-        let mut summary = after.summary();
-        if let Some(object) = summary.as_object_mut() {
-            object.insert("fields_changed".to_owned(), json!(fields_changed));
-        }
-        let event =
-            events::FormUpdated(Change { before: Some(before.summary()), after: Some(summary) });
+        let summary = FormSnapshot { fields_changed: Some(fields_changed), ..after.summary() };
+        let event = events::FormUpdated(Change::updated(before.summary(), summary));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::form_subject(id), &event)
             .await?;
@@ -540,11 +537,8 @@ impl FormsService {
             .filter(submission::Model::FORM_ID.eq(id))
             .exec()
             .await?;
-        let mut summary = before.summary();
-        if let Some(object) = summary.as_object_mut() {
-            object.insert("submissions_deleted".to_owned(), json!(submissions));
-        }
-        let event = events::FormDeleted(Change { before: Some(summary), after: None });
+        let summary = FormSnapshot { submissions_deleted: Some(submissions), ..before.summary() };
+        let event = events::FormDeleted(Change::deleted(summary));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::form_subject(id), &event)
             .await?;
