@@ -3,7 +3,7 @@
 //! không thấy ghi chú ngoài phạm vi, hai máy cùng sửa một ghi chú — một bên thắng. Chạy trên cả
 //! SQLite và Postgres.
 
-use autoxide_kernel::time::SignedDuration;
+use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -150,10 +150,8 @@ async fn con_tro_qua_cu_hay_sai() {
         // UUIDv7 của 40 ngày trước: cũ hơn 30 ngày giữ mặc định.
         let old = Uuid::new_v7(uuid::Timestamp::from_unix(
             uuid::NoContext,
-            u64::try_from(
-                (Timestamp::now() - SignedDuration::from_hours(24 * 40)).as_unix_seconds(),
-            )
-            .unwrap(),
+            u64::try_from((Timestamp::now() - Duration::from_hours(24 * 40)).as_unix_seconds())
+                .unwrap(),
             0,
         ));
         let (status, problem) = changes(&app, "ada", &format!("?cursor={old}")).await;

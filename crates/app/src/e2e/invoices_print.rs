@@ -62,9 +62,8 @@ async fn app_with(test: &TestDatabase, settings: &[(&str, &str)]) -> TestApp {
     for slug in ["default", "acme"] {
         let tenant =
             if slug == "default" { app.default_tenant() } else { app.tenant(slug).await.unwrap() };
-        let write = tenant.database().begin_write().await.unwrap();
-        let _ = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), tenant.id())
-            .await;
+        let write = tenant.db().begin_write().await.unwrap();
+        let _ = OrgTree::insert_root(&write, tenant.id()).await;
         write.commit().await.unwrap();
     }
     let pack: Value =

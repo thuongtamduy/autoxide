@@ -231,16 +231,11 @@ impl Chain {
     }
 
     async fn publish(&self, item: DistributionItem, targets: Targets) -> Result<Uuid, Error> {
-        let transaction = self.parent.database().begin_write().await?;
+        let transaction =
+            autoxide_testkit::all_tenants(self.parent.database()).begin_write().await?;
         let id = self
             .distributor()
-            .publish(
-                &autoxide_kernel::db::executor_for_tests(&transaction),
-                &self.parent,
-                Actor::system(),
-                item,
-                targets,
-            )
+            .publish(&transaction, &self.parent, Actor::system(), item, targets)
             .await?;
         transaction.commit().await?;
         Ok(id)

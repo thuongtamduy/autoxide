@@ -15681,6 +15681,14 @@ export type EventBatch = {
   events: IncomingEvent[];
 };
 
+/** The deprecation of an event kind. */
+export type EventDeprecation = {
+  /** The day it was deprecated (`YYYY-MM-DD`, UTC). */
+  since: string;
+  /** The event that replaces it. */
+  successor: string;
+};
+
 /** An event that can trigger a rule. */
 export type EventTriggerInfo = {
   description: string;
@@ -15705,6 +15713,7 @@ export type EventTypeInfo = {
 
 /** A kind of event that endpoints can subscribe to. */
 export type EventTypeResponse = {
+  deprecated?: EventDeprecation | null;
   description: string;
   name: string;
 };
@@ -23361,6 +23370,7 @@ export type Page_EventTypeInfo = {
 export type Page_EventTypeResponse = {
   /** The items of this page, in the requested order. */
   data: {
+    deprecated?: EventDeprecation | null;
     description: string;
     name: string;
   }[];

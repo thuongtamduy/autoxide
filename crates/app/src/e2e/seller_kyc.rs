@@ -47,38 +47,11 @@ async fn app(test: &TestDatabase, model: &str) -> (TestApp, Sellers, Arc<FakeIde
     let app = builder.build().await.unwrap();
     let org = || OrgId::from_uuid(Uuid::now_v7());
     let sellers = Sellers { a: org(), b: org(), store: org() };
-    let write = app.database().begin_write().await.unwrap();
-    let root =
-        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-            .await
-            .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        sellers.a,
-        root,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        sellers.b,
-        root,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        sellers.store,
-        sellers.a,
-        8,
-    )
-    .await
-    .unwrap();
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, sellers.a, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, sellers.b, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, sellers.store, sellers.a, 8).await.unwrap();
     write.commit().await.unwrap();
     business_model(&app, model).await;
     (app, sellers, verifier)

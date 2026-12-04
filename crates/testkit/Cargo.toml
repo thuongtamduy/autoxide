@@ -29,17 +29,12 @@ bytes.workspace = true
 rust_decimal.workspace = true
 futures-util.workspace = true
 http-body-util.workspace = true
-jiff.workspace = true
 sea-orm.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tower.workspace = true
-utoipa.workspace = true
 uuid.workspace = true
-
-[dev-dependencies]
-utoipa-axum.workspace = true
 
 [lints]
 workspace = true

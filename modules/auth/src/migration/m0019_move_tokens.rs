@@ -150,40 +150,28 @@ mod tests {
                 .unwrap();
 
             let tokens = OneTimeTokens::new("auth");
+            let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
+            let write_tx = tenant.db().begin_write().await.unwrap();
             let reset = tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(database.write()),
-                    &autoxide_kernel::tenancy::TenantContext::default_on(database.clone()),
-                    "password_reset",
-                    "reset-live",
-                )
+                .consume(&write_tx, &tenant, "password_reset", "reset-live")
                 .await
                 .unwrap()
                 .unwrap();
             assert_eq!(reset.subject, user.to_string());
             assert!(
                 tokens
-                    .consume(
-                        &autoxide_kernel::db::executor_for_tests(database.write()),
-                        &autoxide_kernel::tenancy::TenantContext::default_on(database.clone()),
-                        "password_reset",
-                        "reset-used"
-                    )
+                    .consume(&write_tx, &tenant, "password_reset", "reset-used")
                     .await
                     .unwrap()
                     .is_none()
             );
             let verify = tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(database.write()),
-                    &autoxide_kernel::tenancy::TenantContext::default_on(database.clone()),
-                    "email_verification",
-                    "verify-live",
-                )
+                .consume(&write_tx, &tenant, "email_verification", "verify-live")
                 .await
                 .unwrap()
                 .unwrap();
             assert_eq!(verify.data.as_deref(), Some("ada@example.com"));
+            write_tx.commit().await.unwrap();
         })
         .await
         .unwrap();

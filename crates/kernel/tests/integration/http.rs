@@ -144,8 +144,8 @@ fn default_config() -> HttpConfig {
 fn api_with(config: &HttpConfig) -> Api {
     http::build(
         config,
-        OpenApiRouter::new(),
-        vec![("notes", notes_routes()), ("empty", OpenApiRouter::new())],
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", notes_routes().into()), ("empty", OpenApiRouter::new().into())],
         http::Extras::default(),
     )
 }
@@ -196,7 +196,7 @@ async fn route_cua_module_nam_duoi_api_v1_ten_module() {
 
     // Tài liệu OpenAPI ghi đúng đường dẫn mà router phục vụ.
     let api = api_with(&default_config());
-    let paths: Vec<&str> = api.openapi.paths.paths.keys().map(String::as_str).collect();
+    let paths: Vec<&str> = api.openapi.paths().collect();
     // `/` (trang chủ), `/llms.txt` (bước 40 P2), tài liệu theo module, `/llms-full.txt`
     // danh mục RFC 9727 và endpoint GraphQL luôn có.
     assert_eq!(
@@ -212,7 +212,7 @@ async fn route_cua_module_nam_duoi_api_v1_ten_module() {
             "/llms.txt"
         ]
     );
-    assert_eq!(api.openapi.info.title, "Autoxide API");
+    assert_eq!(serde_json::to_value(&api.openapi).unwrap()["info"]["title"], "Autoxide API");
 }
 
 #[tokio::test]
@@ -390,11 +390,14 @@ async fn body_qua_lon_bi_tu_choi() {
 async fn route_khai_gioi_han_rieng() {
     let mut config = default_config();
     config.body_limit = 1024;
-    let extras = http::Extras::default().body_limits(vec![(
-        "notes",
-        http::BodyLimit::new(axum::http::Method::POST, "/echo", 4096),
-    )]);
-    let api = http::build(&config, OpenApiRouter::new(), vec![("notes", notes_routes())], extras);
+    let extras =
+        http::Extras::default().body_limits(vec![("notes", http::BodyLimit::post("/echo", 4096))]);
+    let api = http::build(
+        &config,
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", notes_routes().into())],
+        extras,
+    );
     let echo = |body: String| {
         Request::builder()
             .method("POST")
@@ -671,8 +674,8 @@ async fn own_language() {}
 async fn header_chung_khong_bi_khai_lan_hai() {
     let api = http::build(
         &default_config(),
-        OpenApiRouter::new(),
-        vec![("notes", OpenApiRouter::new().routes(routes!(own_language)))],
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", OpenApiRouter::new().routes(routes!(own_language)).into())],
         http::Extras::default(),
     );
     assert_eq!(http::lint(&api.openapi), Vec::<String>::new());
@@ -698,8 +701,8 @@ async fn bo_kiem_tai_lieu_bat_endpoint_thieu_mo_ta() {
         .routes(routes!(header_twice));
     let api = http::build(
         &default_config(),
-        OpenApiRouter::new(),
-        vec![("notes", routes)],
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", routes.into())],
         http::Extras::default(),
     );
 
@@ -767,15 +770,16 @@ fn trung_ten_schema_khac_noi_dung_bi_bao() {
     let build = |second: OpenApiRouter| {
         http::build(
             &default_config(),
-            OpenApiRouter::new(),
+            autoxide_kernel::http::Routes::new(),
             vec![
                 (
                     "alpha",
                     OpenApiRouter::new()
                         .routes(routes!(clash::first::first))
-                        .routes(routes!(clash::third)),
+                        .routes(routes!(clash::third))
+                        .into(),
                 ),
-                ("beta", second),
+                ("beta", second.into()),
             ],
             http::Extras::default(),
         )
@@ -963,7 +967,7 @@ async fn qua_gioi_han_thi_429_kem_retry_after() {
 #[tokio::test]
 async fn sau_hai_proxy_dung_dia_chi_thu_hai_tu_cuoi() {
     let mut config = default_config();
-    config.client_ip_header = Some(header::HeaderName::from_static("x-forwarded-for"));
+    config.client_ip_header = Some("x-forwarded-for".to_owned());
     config.trusted_proxy_count = 2;
     config.rate_limit.per_minute = 60;
     config.rate_limit.burst = 1;
@@ -992,7 +996,7 @@ async fn sau_hai_proxy_dung_dia_chi_thu_hai_tu_cuoi() {
 #[tokio::test]
 async fn dai_proxy_tin_cay_chi_doc_header_tu_proxy() {
     let mut config = default_config();
-    config.client_ip_header = Some(header::HeaderName::from_static("x-forwarded-for"));
+    config.client_ip_header = Some("x-forwarded-for".to_owned());
     let source = autoxide_kernel::config::ConfigSource::from_pairs([
         ("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For"),
         ("AUTOXIDE_HTTP_TRUSTED_PROXIES", "10.0.0.0/24, 192.0.2.200"),
@@ -1051,9 +1055,14 @@ fn localized_app() -> Router {
         )])
         .unwrap(),
     );
-    http::build(&default_config(), OpenApiRouter::new(), vec![("notes", notes_routes())], extras)
-        .router
-        .into_axum()
+    http::build(
+        &default_config(),
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", notes_routes().into())],
+        extras,
+    )
+    .router
+    .into_axum()
 }
 
 fn with_language(path: &str, language: Option<&str>) -> Request<Body> {
@@ -1093,14 +1102,14 @@ async fn loi_duoc_dich_theo_accept_language() {
 
 #[tokio::test]
 async fn endpoint_deprecated_co_header_va_danh_dau_trong_tai_lieu() {
-    let deprecation = http::Deprecation::new(axum::http::Method::GET, "/{id}", "2026-11-01")
+    let deprecation = http::Deprecation::get("/{id}", "2026-11-01")
         .sunset("2027-05-01")
         .successor("/api/v2/notes/{id}");
     let extras = http::Extras::default().deprecations(vec![("notes", deprecation)]);
     let api = http::build(
         &default_config(),
-        OpenApiRouter::new(),
-        vec![("notes", notes_routes())],
+        autoxide_kernel::http::Routes::new(),
+        vec![("notes", notes_routes().into())],
         extras,
     );
 

@@ -83,9 +83,11 @@ impl Health {
 /// The two health check routes, mounted at the root (outside `/api/v1`). `draining` is the flag set by
 /// whatever runs the server on receiving the stop signal; tests and commands that do not serve HTTP pass
 /// `Draining::default()`.
-pub fn health_routes(database: Database, draining: Draining) -> OpenApiRouter {
+pub fn health_routes(database: Database, draining: Draining) -> super::Routes {
     let readiness = Readiness { database, draining, last: Arc::default() };
-    OpenApiRouter::new().routes(routes!(live)).routes(routes!(ready)).with_state(readiness)
+    super::Routes::from_router(
+        OpenApiRouter::new().routes(routes!(live)).routes(routes!(ready)).with_state(readiness),
+    )
 }
 
 /// Liveness probe: is the process running?

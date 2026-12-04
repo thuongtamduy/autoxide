@@ -261,16 +261,9 @@ pub(super) async fn count(
 
 async fn delete_account(app: &TestApp, outbox: &Outbox, tenant: &TenantContext, user: Uuid) {
     let event = UserDeleted { before: json!({"id": user}) };
-    outbox
-        .record(
-            &autoxide_kernel::db::executor_for_tests(tenant.database().write()),
-            tenant,
-            Actor::system(),
-            None,
-            &event,
-        )
-        .await
-        .unwrap();
+    let write_tx = tenant.db().begin_write().await.unwrap();
+    outbox.record(&write_tx, tenant, Actor::system(), None, &event).await.unwrap();
+    write_tx.commit().await.unwrap();
     app.modules().dispatcher().unwrap().run_once().await.unwrap();
 }
 
@@ -313,16 +306,9 @@ async fn module_nghi_van_xuat_va_xoa_du_lieu_ca_nhan() {
 
         // Event khác (không phải xoá tài khoản) không tới module tắt: `Unreachable` không bị gọi.
         let signed = SignedUp { id: Uuid::now_v7() };
-        outbox
-            .record(
-                &autoxide_kernel::db::executor_for_tests(a.database().write()),
-                &a,
-                Actor::system(),
-                None,
-                &signed,
-            )
-            .await
-            .unwrap();
+        let write_tx = a.db().begin_write().await.unwrap();
+        outbox.record(&write_tx, &a, Actor::system(), None, &signed).await.unwrap();
+        write_tx.commit().await.unwrap();
         app.modules().dispatcher().unwrap().run_once().await.unwrap();
         assert!(
             !REACHED.load(std::sync::atomic::Ordering::SeqCst),
@@ -398,7 +384,7 @@ async fn doi_khach_mang_theo_bang_cua_module_nghi() {
         assert_eq!(legacy.map(|table| table.rows), Some(2), "{plan:?}");
         // Kế hoạch (dry run) không đổi schema: đích chưa có bảng của module tắt thì vẫn chưa có.
         let target = placement(&app, "spare").await;
-        let tables = autoxide_testkit::schema_snapshot(target.write()).await.unwrap();
+        let tables = autoxide_testkit::schema_snapshot(&target).await.unwrap();
         assert!(!tables.table_names().contains(&"legacy_notes"), "a dry run creates no table");
 
         let started = moves.start(Actor::system(), "a", "spare", false, false).await.unwrap();
@@ -439,7 +425,7 @@ async fn doi_khach_toi_noi_da_co_bang_cua_module_nghi() {
         let legacy = Modules::new(vec![Box::new(Legacy)]).unwrap().migrator().unwrap();
         legacy.up(&spare).await.unwrap();
         let has_table = |database: autoxide_kernel::database::Database| async move {
-            autoxide_testkit::schema_snapshot(database.write())
+            autoxide_testkit::schema_snapshot(&database)
                 .await
                 .unwrap()
                 .table_names()
@@ -509,7 +495,7 @@ async fn nang_cap_ap_migration_cua_module_nghi_noi_no_da_chay() {
         );
         migrator.up(app.database()).await.unwrap();
         assert!(migrator.pending(app.database()).await.unwrap().is_empty());
-        let columns = autoxide_testkit::schema_snapshot(app.database().write()).await.unwrap();
+        let columns = autoxide_testkit::schema_snapshot(app.database()).await.unwrap();
         assert!(format!("{columns:?}").contains("title"), "the new column exists");
 
         // Database chưa từng có bảng của `legacy`: không có gì chờ, `up` không tạo bảng.
@@ -517,7 +503,7 @@ async fn nang_cap_ap_migration_cua_module_nghi_noi_no_da_chay() {
         let pending = migrator.pending(&spare).await.unwrap();
         assert!(pending.iter().all(|state| state.module != "legacy"), "{pending:?}");
         migrator.up(&spare).await.unwrap();
-        let tables = autoxide_testkit::schema_snapshot(spare.write()).await.unwrap();
+        let tables = autoxide_testkit::schema_snapshot(&spare).await.unwrap();
         assert!(!tables.table_names().contains(&"legacy_notes"));
     })
     .await
@@ -539,7 +525,7 @@ async fn go_han_module_nghi_bang_migrate_down() {
         let tables = |app: &TestApp| {
             let database = app.database().clone();
             async move {
-                autoxide_testkit::schema_snapshot(database.write())
+                autoxide_testkit::schema_snapshot(&database)
                     .await
                     .unwrap()
                     .table_names()

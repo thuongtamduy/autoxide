@@ -263,7 +263,7 @@ async fn helper_tables_tao_bang_event_va_job_dung_luat() {
         assert_eq!(applied.len(), 8);
         assert!(has_table(&db, "demo_events").await);
         assert!(has_table(&db, "demo_jobs").await);
-        let snapshot = autoxide_testkit::schema_snapshot(db.write()).await.unwrap();
+        let snapshot = autoxide_testkit::schema_snapshot(&db).await.unwrap();
         assert_eq!(
             autoxide_testkit::schema_tenancy_violations(&snapshot, &[]),
             Vec::<String>::new()

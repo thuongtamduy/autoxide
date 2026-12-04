@@ -148,7 +148,7 @@ async fn seeded(test: &TestDatabase) -> (Database, Uuid, autoxide_testkit::Schem
     database.write().execute(&child).await.unwrap();
     run(&database, "INSERT INTO demo_kv (key, value) VALUES (?, ?)", vec!["k".into(), "v".into()])
         .await;
-    let before = schema_snapshot(database.write()).await.unwrap();
+    let before = schema_snapshot(&database).await.unwrap();
     (database, parent, before)
 }
 
@@ -195,7 +195,7 @@ async fn adopt_giu_du_lieu_va_gan_khach_mac_dinh() {
             .unwrap()
             .unwrap();
         assert_eq!(row.try_get_by_index::<Uuid>(0).unwrap(), DEFAULT_TENANT.as_uuid());
-        let adopted = schema_snapshot(database.write()).await.unwrap();
+        let adopted = schema_snapshot(&database).await.unwrap();
         let kv = adopted.tables.iter().find(|table| table.name == "demo_kv").unwrap();
         assert_eq!(kv.columns[0].name, "tenant_id");
         assert!(!kv.columns[0].nullable && kv.columns[0].default.is_none(), "no DEFAULT");
@@ -222,12 +222,9 @@ async fn adopt_giu_du_lieu_va_gan_khach_mac_dinh() {
         );
         // up → down → up: schema về như cũ rồi lại như sau khi nâng.
         full().down(&database, "demo", 1).await.unwrap();
-        assert_eq!(
-            demo_tables(&schema_snapshot(database.write()).await.unwrap()),
-            demo_tables(&before)
-        );
+        assert_eq!(demo_tables(&schema_snapshot(&database).await.unwrap()), demo_tables(&before));
         full().up(&database).await.unwrap();
-        assert_eq!(schema_snapshot(database.write()).await.unwrap(), adopted);
+        assert_eq!(schema_snapshot(&database).await.unwrap(), adopted);
     })
     .await
     .unwrap();
@@ -279,10 +276,7 @@ async fn adopt_down_tu_choi_khi_con_khach_khac() {
         assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_kv").await, 2);
         run(&database, "DELETE FROM demo_kv WHERE tenant_id = ?", vec![other.into()]).await;
         full().down(&database, "demo", 1).await.unwrap();
-        assert_eq!(
-            demo_tables(&schema_snapshot(database.write()).await.unwrap()),
-            demo_tables(&before)
-        );
+        assert_eq!(demo_tables(&schema_snapshot(&database).await.unwrap()), demo_tables(&before));
         assert_eq!(count(&database, "SELECT COUNT(*) FROM demo_kv").await, 1);
     })
     .await
@@ -330,7 +324,7 @@ async fn adopt_tu_choi_khi_quen_index_cu() {
         let error = migrator(vec![Box::new(CreateDemo), split]).up(&database).await.unwrap_err();
         assert!(error.to_string().contains("demo_child"), "{error}");
         // Hỏng giữa chừng không đổi gì: bảng vẫn chưa có `tenant_id`.
-        let snapshot = schema_snapshot(database.write()).await.unwrap();
+        let snapshot = schema_snapshot(&database).await.unwrap();
         assert!(
             snapshot.tables.iter().all(|table| table.columns.iter().all(|c| c.name != "tenant_id"))
         );

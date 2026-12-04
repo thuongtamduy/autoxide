@@ -61,16 +61,10 @@ async fn fixture(test: &TestDatabase) -> Fixture {
         tenant("shop-b").await,
         tenant("stranger").await,
     );
-    let write = parent.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), parent.id())
-        .await
-        .unwrap();
-    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), parent.id(), north, root, 8)
-        .await
-        .unwrap();
-    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), parent.id(), south, root, 8)
-        .await
-        .unwrap();
+    let write = autoxide_testkit::all_tenants(parent.database()).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, parent.id()).await.unwrap();
+    OrgTree::insert(&write, parent.id(), north, root, 8).await.unwrap();
+    OrgTree::insert(&write, parent.id(), south, root, 8).await.unwrap();
     write.commit().await.unwrap();
     sales.sell(&parent, Some(north), vnd(100)).await;
     sales.sell(&parent, Some(south), vnd(200)).await;

@@ -29,10 +29,11 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true
 tracing-subscriber.workspace = true
-utoipa.workspace = true
-utoipa-axum.workspace = true
 
 [dev-dependencies]
+# Test của host dựng route bằng `AppRouter::into_axum` (hạng `unstable`): bật ở đây để `cargo test -p autoxide-host`
+# chạy riêng cũng biên dịch, không nhờ feature unification của cả workspace.
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 # Bộ xuất số đo trong bộ nhớ, để test cầu nối `metrics` → OpenTelemetry không cần collector.
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
 tower.workspace = true

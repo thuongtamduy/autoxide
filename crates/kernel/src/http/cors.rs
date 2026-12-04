@@ -131,8 +131,8 @@ pub(crate) fn layer(policy: &CorsPolicy) -> CorsLayer {
             header::IF_RANGE,
             header::RANGE,
             idempotency::IDEMPOTENCY_KEY,
-            REQUEST_ID_HEADER,
-            crate::tenancy::TENANT_HEADER,
+            HeaderName::from_static(REQUEST_ID_HEADER),
+            HeaderName::from_static(crate::tenancy::TENANT_HEADER),
             // Header của giao thức MCP (endpoint `/mcp`).
             HeaderName::from_static("mcp-protocol-version"),
             HeaderName::from_static("mcp-session-id"),
@@ -151,7 +151,7 @@ pub(crate) fn layer(policy: &CorsPolicy) -> CorsLayer {
             header::LINK,
             HeaderName::from_static("deprecation"),
             HeaderName::from_static("sunset"),
-            REQUEST_ID_HEADER,
+            HeaderName::from_static(REQUEST_ID_HEADER),
             idempotency::IDEMPOTENT_REPLAYED,
             HeaderName::from_static("mcp-session-id"),
         ])

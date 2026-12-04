@@ -17,8 +17,6 @@ use std::sync::{Arc, OnceLock};
 use crate::http::Validate;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use sea_orm::sea_query::{LikeExpr, OnConflict};
-use sea_orm::{ColumnTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::{IntoParams, ToSchema};
@@ -28,14 +26,15 @@ use uuid::Uuid;
 
 use crate::access::Principal;
 use crate::config::{ConfigReader, Invalid, Setting, parse_in_range};
+use crate::db::{Queries as _, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::event::{Delivered, EventHandler};
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
-use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest, SortValue, fetch_page_by};
+use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use crate::privacy::{PersonalData, deleted_user};
 use crate::response::{Data, Problem};
-use crate::tenancy::{ScopeExt, TenantContext, TenantScoped};
+use crate::tenancy::TenantContext;
 
 /// Path prefix (under `/api/v1`) of the "mine" endpoints served by the kernel.
 pub(crate) const ME: &str = "me";
@@ -55,34 +54,17 @@ pub(crate) fn read_setting(reader: &mut ConfigReader<'_>) -> Result<u64, Invalid
     reader.get_with(&MAX_FLAGS, |raw| parse_in_range(raw, 1u64, 100_000))
 }
 
-mod entity {
-    //! The table `kernel_user_flags`.
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_user_flags")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub user_id: Uuid,
-        pub key: String,
-        pub value: String,
-        pub updated_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-use entity::{Column, Entity};
-
-impl TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
+/// A row of the table `kernel_user_flags`.
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_user_flags", scope = tenant)]
+pub(crate) struct FlagRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub user_id: Uuid,
+    pub key: String,
+    pub value: String,
+    pub updated_at: Timestamp,
 }
 
 /// A flag the interface keeps for the signed-in user, e.g. a dismissed hint.
@@ -99,8 +81,8 @@ pub(crate) struct Flag {
     pub updated_at: Timestamp,
 }
 
-impl From<entity::Model> for Flag {
-    fn from(row: entity::Model) -> Self {
+impl From<FlagRow> for Flag {
+    fn from(row: FlagRow) -> Self {
         Flag { key: row.key, value: row.value, updated_at: row.updated_at }
     }
 }
@@ -191,23 +173,12 @@ impl UserFlags {
             Some(page) if problems.is_empty() => page,
             _ => return Err(Error::validation(problems)),
         };
-        let mut select =
-            Entity::find().filter(Column::UserId.eq(principal.user_id())).scoped(tenant);
+        let read = tenant.db().read();
+        let mut find = read.find::<FlagRow>().filter(FlagRow::USER_ID.eq(principal.user_id()));
         if let Some(prefix) = prefix {
-            // `_` là ký tự đại diện của `LIKE`: thoát nó (khoá không có `%` hay `\`).
-            let pattern = format!("{}%", prefix.replace('_', "\\_"));
-            select = select.filter(Column::Key.like(LikeExpr::new(pattern).escape('\\')));
+            find = find.filter(FlagRow::KEY.starts_with_verbatim(prefix));
         }
-        let rows = fetch_page_by(
-            select,
-            Column::Key,
-            |row| SortValue::Text(row.key.clone()),
-            Column::Id,
-            |row| row.id,
-            &page,
-            tenant.database().read(),
-        )
-        .await?;
+        let rows = find.page_by(FlagRow::KEY, |row| row.key.clone(), FlagRow::ID, &page).await?;
         Ok(rows.map(Flag::from))
     }
 
@@ -243,43 +214,40 @@ impl UserFlags {
             return Err(Error::validation(problems));
         }
         let user_id = principal.user_id();
-        let read = tenant.database().read();
-        let exists = Entity::find()
-            .filter(Column::UserId.eq(user_id))
-            .filter(Column::Key.eq(key))
-            .scoped(tenant)
-            .count(read)
-            .await?
-            > 0;
+        let read = tenant.db().read();
+        let exists = read
+            .find::<FlagRow>()
+            .filter(FlagRow::USER_ID.eq(user_id))
+            .filter(FlagRow::KEY.eq(key.to_owned()))
+            .exists()
+            .await?;
         if !exists {
-            let kept = Entity::find()
-                .filter(Column::UserId.eq(user_id))
-                .scoped(tenant)
-                .count(read)
-                .await?;
-            if kept >= self.max {
+            let kept = read.find::<FlagRow>().filter(FlagRow::USER_ID.eq(user_id)).count().await?;
+            if <u64 as TryFrom<i64>>::try_from(kept).unwrap_or(0) >= self.max {
                 return Err(limit_reached(self.max));
             }
         }
         let now = now();
-        let row = entity::ActiveModel {
-            id: Set(Uuid::now_v7()),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            key: Set(key.to_owned()),
-            value: Set(value.to_owned()),
-            updated_at: Set(now),
+        let row = FlagRow {
+            id: Uuid::now_v7(),
+            tenant_id: TenantKey::new(tenant.id()),
+            user_id,
+            key: key.to_owned(),
+            value: value.to_owned(),
+            updated_at: now,
         };
         // Một câu lệnh, chạy như nhau trên hai database: hai request cùng khoá cùng lúc ra đúng
         // một dòng (khoá duy nhất `tenant_id`, `user_id`, `key`), bên đến sau ghi đè giá trị.
-        Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([Column::TenantId, Column::UserId, Column::Key])
-                    .update_columns([Column::Value, Column::UpdatedAt])
-                    .to_owned(),
+        let write = tenant.db().begin_write().await?;
+        write
+            .insert(row)
+            .on_conflict_update(
+                [FlagRow::TENANT_ID.key(), FlagRow::USER_ID.key(), FlagRow::KEY.key()],
+                [FlagRow::VALUE.updated(), FlagRow::UPDATED_AT.updated()],
             )
-            .exec_without_returning(tenant.database().write())
+            .exec()
             .await?;
+        write.commit().await?;
         Ok(Flag { key: key.to_owned(), value: value.to_owned(), updated_at: now })
     }
 
@@ -295,34 +263,36 @@ impl UserFlags {
         if !problems.is_empty() {
             return Err(Error::validation(problems));
         }
-        Entity::delete_many()
-            .filter(Column::UserId.eq(principal.user_id()))
-            .filter(Column::Key.eq(key))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let write = tenant.db().begin_write().await?;
+        write
+            .delete::<FlagRow>()
+            .filter(FlagRow::USER_ID.eq(principal.user_id()))
+            .filter(FlagRow::KEY.eq(key.to_owned()))
+            .exec()
             .await?;
+        write.commit().await?;
         Ok(())
     }
 
     /// Deletes every flag of user `user_id` (the account was deleted). Returns the number of flags deleted.
     pub(crate) async fn forget(&self, tenant: &TenantContext, user_id: Uuid) -> Result<u64, Error> {
-        let deleted = Entity::delete_many()
-            .filter(Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .exec(tenant.database().write())
-            .await?;
-        Ok(deleted.rows_affected)
+        let write = tenant.db().begin_write().await?;
+        let deleted = write.delete::<FlagRow>().filter(FlagRow::USER_ID.eq(user_id)).exec().await?;
+        write.commit().await?;
+        Ok(deleted)
     }
 }
 
 #[async_trait::async_trait]
 impl PersonalData for UserFlags {
     async fn export(&self, tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-        let rows = Entity::find()
-            .filter(Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .order_by_asc(Column::Key)
-            .all(tenant.database().read())
+        let rows = tenant
+            .db()
+            .read()
+            .find::<FlagRow>()
+            .filter(FlagRow::USER_ID.eq(user_id))
+            .order_asc(FlagRow::KEY)
+            .all()
             .await?;
         let flags: Vec<Flag> = rows.into_iter().map(Flag::from).collect();
         // View đã lưu (P7) là thiết lập giao diện của người dùng như cờ: xuất cùng chỗ.

@@ -210,7 +210,7 @@ async fn tap_toi_thieu_migrate_khoi_dong_va_phuc_vu() {
         let runtime = serve(test.url(), Some("core")).await;
 
         // Migration: chỉ bảng của module đang bật.
-        let snapshot = schema_snapshot(runtime.database.write()).await.unwrap();
+        let snapshot = schema_snapshot(&runtime.database).await.unwrap();
         let tables = snapshot.table_names();
         assert!(tables.contains(&"auth_migrations"), "{tables:?}");
         for prefix in ["content_", "catalog_", "orders_", "audit_", "organizations_"] {
@@ -277,14 +277,13 @@ async fn database_co_du_lieu_cua_module_tat_van_khoi_dong_va_con_nguyen() {
         assert!(status.is_success(), "{status} {answer}");
         // Hạng đọc được bằng máy (bước 70 P3): operation và tool của module thử nghiệm mang dấu,
         // của module chính thức thì không.
-        let operation = |path: &str| old.api.openapi.paths.paths[path].get.clone().unwrap();
+        let document = serde_json::to_value(&old.api.openapi).unwrap();
+        let operation = |path: &str| document["paths"][path]["get"].clone();
         let experimental = operation("/api/v1/newsletter/lists");
-        let extensions = serde_json::to_value(&experimental.extensions).unwrap();
-        assert_eq!(extensions["x-stability"], "experimental", "{extensions}");
-        assert!(experimental.description.unwrap().contains("**Experimental**"));
+        assert_eq!(experimental["x-stability"], "experimental", "{experimental}");
+        assert!(experimental["description"].as_str().unwrap().contains("**Experimental**"));
         let official = operation("/api/v1/auth/roles");
-        let extensions = serde_json::to_value(&official.extensions).unwrap();
-        assert!(extensions.get("x-stability").is_none(), "{extensions}");
+        assert!(official.get("x-stability").is_none(), "{official}");
         let experimental_modules: Vec<&str> = crate::modules::all()
             .iter()
             .filter(|module| module.manifest().declared_stability() == Stability::Experimental)
@@ -450,7 +449,7 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan_nhu_khi_bat() {
         // Module tắt vẫn không có route, tool hay job — phần "nghỉ" chỉ xuất / xoá dữ liệu cá nhân. Module tắt
         // không vào sổ module đang chạy, nên không có job hay lịch.
         let tools = core.modules.tools().unwrap();
-        let paths: Vec<&String> = core.api.openapi.paths.paths.keys().collect();
+        let paths: Vec<&str> = core.api.openapi.paths().collect();
         let running = core.modules.names();
         for module in ["files", "conversations", "orders", "customers", "content"] {
             let prefix = format!("{module}.");

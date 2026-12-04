@@ -28,21 +28,12 @@ struct Tree {
 }
 
 async fn tree(services: &Services) -> Tree {
-    let write = services.database.begin_write().await.unwrap();
-    let root =
-        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-            .await
-            .unwrap();
+    let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
     let (a, b, a1) = (org(), org(), org());
-    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, a, root, 8)
-        .await
-        .unwrap();
-    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, b, root, 8)
-        .await
-        .unwrap();
-    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT, a1, a, 8)
-        .await
-        .unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, a, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, b, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, a1, a, 8).await.unwrap();
     write.commit().await.unwrap();
     Tree { root, a, b, a1 }
 }
@@ -145,17 +136,12 @@ async fn membership_theo_nut_cho_quyen_dung_nut() {
         let principal = services.roles.principal(tenant, ann).await.unwrap();
         assert_eq!(principal.grants(&NOTES_READ), [Grant::new(tree.a, Scope::Subtree)]);
         assert_eq!(principal.grants(&USERS_READ), [Grant::new(tree.root, Scope::Tenant)]);
-        let read = services.database.read();
-        assert!(
-            principal
-                .reaches(&autoxide_kernel::db::executor_for_tests(read), tree.a1)
-                .await
-                .unwrap()
-        );
+        let read = autoxide_testkit::all_tenants(&services.database).read();
+        assert!(principal.reaches(&read, tree.a1).await.unwrap());
         assert!(
             principal
                 .require_at(
-                    &autoxide_kernel::db::executor_for_tests(read),
+                    &read,
                     &NOTES_READ,
                     autoxide_kernel::access::OrgTarget::new(tree.a1, None)
                 )
@@ -165,7 +151,7 @@ async fn membership_theo_nut_cho_quyen_dung_nut() {
         assert!(
             principal
                 .require_at(
-                    &autoxide_kernel::db::executor_for_tests(read),
+                    &read,
                     &NOTES_READ,
                     autoxide_kernel::access::OrgTarget::new(tree.b, None)
                 )
@@ -349,24 +335,11 @@ async fn api_key_ngoai_nhanh_bi_tu_choi() {
             .unwrap();
         assert_eq!(principal.fence(), Some(tree.a1));
         assert_eq!(principal.grants(&NOTES_READ), [Grant::new(tree.a, Scope::Subtree)]);
-        let read = services.database.read();
+        let read = autoxide_testkit::all_tenants(&services.database).read();
         let at = |org| autoxide_kernel::access::OrgTarget::new(org, None);
-        assert!(
-            principal
-                .require_at(
-                    &autoxide_kernel::db::executor_for_tests(read),
-                    &NOTES_READ,
-                    at(tree.a1)
-                )
-                .await
-                .is_ok()
-        );
+        assert!(principal.require_at(&read, &NOTES_READ, at(tree.a1)).await.is_ok());
         assert_eq!(
-            principal
-                .require_at(&autoxide_kernel::db::executor_for_tests(read), &NOTES_READ, at(tree.a))
-                .await
-                .unwrap_err()
-                .code(),
+            principal.require_at(&read, &NOTES_READ, at(tree.a)).await.unwrap_err().code(),
             "org_out_of_scope",
             "ngoài hàng rào"
         );

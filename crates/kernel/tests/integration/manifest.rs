@@ -115,7 +115,7 @@ async fn thu_dang_ky_trong_start_den_duoc_kernel() {
 
         let routes = modules.routes();
         let (_, router) = routes.iter().find(|(name, _)| *name == "memo").unwrap();
-        assert!(router.get_openapi().paths.paths.contains_key("/ping"));
+        assert!(router.openapi().has_path("/ping"));
 
         assert!(modules.user_deleted_receivers().contains(&"memo"));
         // Sau `start`, module vẫn trả đúng phần khai tĩnh (qua manifest của module bên trong).

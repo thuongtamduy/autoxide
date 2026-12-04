@@ -87,13 +87,14 @@ async fn empty_database_thi_migrate_tu_dau() {
 #[tokio::test]
 async fn database_da_co_du_lieu_thi_khong_chep_de() {
     TestDatabase::run(async |test| {
-        let connection = test.connect().await.unwrap();
+        let connection_pool = test.connect().await.unwrap();
+        let connection = connection_pool.write();
         connection
             .execute_unprepared("CREATE TABLE outside_owned (id BIGINT PRIMARY KEY)")
             .await
             .unwrap();
         connection.execute_unprepared("INSERT INTO outside_owned (id) VALUES (7)").await.unwrap();
-        connection.close().await.unwrap();
+        connection_pool.close().await.unwrap();
 
         let app = TestApp::builder(test).module(TplCheck).build().await.unwrap();
         assert!(!app.from_template());

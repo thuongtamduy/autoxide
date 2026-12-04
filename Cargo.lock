@@ -408,7 +408,6 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "hmac 0.13.0",
- "jiff",
  "reqwest",
  "rust_decimal",
  "sea-orm",
@@ -766,8 +765,6 @@ dependencies = [
  "tracing",
  "tracing-opentelemetry",
  "tracing-subscriber",
- "utoipa",
- "utoipa-axum",
 ]
 
 [[package]]
@@ -1203,15 +1200,12 @@ dependencies = [
  "bytes",
  "futures-util",
  "http-body-util",
- "jiff",
  "rust_decimal",
  "sea-orm",
  "serde",
  "serde_json",
  "tokio",
  "tower",
- "utoipa",
- "utoipa-axum",
  "uuid",
 ]
 

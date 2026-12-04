@@ -2,6 +2,7 @@
 //! thật, giỏ vãng lai, đặt hàng trả qua `ledger` thật với cổng thanh toán giả (webhook ký đúng; có
 //! cả MoMo nên đơn đi qua cổng mặc định của khách) → đơn `confirmed`; gửi lại cùng `Idempotency-Key` trả đơn cũ.
 
+use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -177,7 +178,7 @@ async fn past(app: &TestApp, table: &str, column: &str, id: &str) {
     let write = app.database().begin_write().await.unwrap();
     let backend = write.get_database_backend();
     let sql = format!("UPDATE {table} SET {column} = $1 WHERE id = $2");
-    let at = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(1);
+    let at = autoxide_kernel::time::Timestamp::now() - Duration::from_mins(1);
     let id: Uuid = id.parse().unwrap();
     write
         .execute_raw(autoxide_kernel::database::statement(backend, sql, [at.into(), id.into()]))
@@ -300,14 +301,16 @@ async fn go_needs_review_sau_han_thi_don_da_huy_va_tien_tu_hoan() {
         // Hạn của đơn (và của lượt thu, cùng một hạn) trôi qua; job huỷ đơn quá hạn chạy.
         past(&app, "ledger_payments", "expires_at", &payment.to_string()).await;
         past(&app, "orders_orders", "payment_due_at", &order).await;
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
         autoxide_kernel::job::JobQueue::new("orders")
             .enqueue_database(
-                &autoxide_kernel::db::executor_for_tests(app.database().write()),
+                &write,
                 &ExpireUnpaidNow {},
                 autoxide_kernel::job::EnqueueOptions::default(),
             )
             .await
             .unwrap();
+        write.commit().await.unwrap();
         drain(&app).await;
         assert_eq!(order_state(&app, &order).await["status"], "cancelled");
 

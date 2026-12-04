@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
 use autoxide_kernel::tokens::{OneTimeTokens, tenant_table, tokens_migration};
 use autoxide_testkit::TestDatabase;
-use sea_orm::ConnectionTrait;
 
 struct Demo;
 
@@ -46,10 +46,10 @@ async fn dung_mot_lan_dung_muc_dich_con_han() {
         let database = database(test).await;
         let tenant = TenantContext::default_on(database.clone());
         let tokens = OneTimeTokens::new("demo");
-        let write = database.write();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
         let issued = tokens
             .issue(
-                &autoxide_kernel::db::executor_for_tests(write),
+                &write,
                 &tenant,
                 "confirm",
                 "sub-1",
@@ -60,91 +60,38 @@ async fn dung_mot_lan_dung_muc_dich_con_han() {
             .unwrap();
         assert_eq!(issued.token.len(), 43);
         assert!(
-            tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &tenant,
-                    "other",
-                    &issued.token
-                )
-                .await
-                .unwrap()
-                .is_none(),
+            tokens.consume(&write, &tenant, "other", &issued.token).await.unwrap().is_none(),
             "wrong purpose"
         );
-        let used = tokens
-            .consume(
-                &autoxide_kernel::db::executor_for_tests(write),
-                &tenant,
-                "confirm",
-                &issued.token,
-            )
-            .await
-            .unwrap()
-            .unwrap();
+        let used =
+            tokens.consume(&write, &tenant, "confirm", &issued.token).await.unwrap().unwrap();
         assert_eq!(
             (used.id, used.subject.as_str(), used.data.as_deref()),
             (issued.id, "sub-1", Some("a@example.com"))
         );
         assert!(
-            tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &tenant,
-                    "confirm",
-                    &issued.token
-                )
-                .await
-                .unwrap()
-                .is_none(),
+            tokens.consume(&write, &tenant, "confirm", &issued.token).await.unwrap().is_none(),
             "used once"
         );
-        assert!(
-            tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &tenant,
-                    "confirm",
-                    "nonsense"
-                )
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert!(tokens.consume(&write, &tenant, "confirm", "nonsense").await.unwrap().is_none());
 
         let expired = tokens
-            .issue(
-                &autoxide_kernel::db::executor_for_tests(write),
-                &tenant,
-                "confirm",
-                "sub-1",
-                None,
-                SignedDuration::from_secs(-1),
-            )
+            .issue(&write, &tenant, "confirm", "sub-1", None, SignedDuration::from_secs(-1))
             .await
             .unwrap();
         assert!(
-            tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &tenant,
-                    "confirm",
-                    &expired.token
-                )
-                .await
-                .unwrap()
-                .is_none(),
+            tokens.consume(&write, &tenant, "confirm", &expired.token).await.unwrap().is_none(),
             "expired"
         );
         // Token không lưu nguyên văn.
-        let backend = write.get_database_backend();
-        let raw = format!("SELECT COUNT(*) FROM demo_tokens WHERE token_hash = '{}'", issued.token);
-        let row = write
-            .query_one_raw(autoxide_kernel::database::statement(backend, raw, []))
+        let rows: Vec<(i64,)> = write
+            .sql("SELECT COUNT(*) FROM demo_tokens WHERE token_hash = :token")
+            .bind("token", issued.token.clone())
+            .all()
             .await
-            .unwrap()
             .unwrap();
-        assert_eq!(row.try_get_by_index::<i64>(0).unwrap(), 0);
+        assert_eq!(rows, vec![(0,)]);
+        write.commit().await.unwrap();
     })
     .await
     .unwrap();
@@ -156,10 +103,10 @@ async fn gan_day_thu_hoi_va_don_dep() {
         let database = database(test).await;
         let tenant = TenantContext::default_on(database.clone());
         let tokens = OneTimeTokens::new("demo");
-        let write = database.write();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
         let first = tokens
             .issue(
-                &autoxide_kernel::db::executor_for_tests(write),
+                &write,
                 &tenant,
                 "verify",
                 "user-1",
@@ -170,7 +117,7 @@ async fn gan_day_thu_hoi_va_don_dep() {
             .unwrap();
         tokens
             .issue(
-                &autoxide_kernel::db::executor_for_tests(write),
+                &write,
                 &tenant,
                 "verify",
                 "user-1",
@@ -180,19 +127,12 @@ async fn gan_day_thu_hoi_va_don_dep() {
             .await
             .unwrap();
         tokens
-            .issue(
-                &autoxide_kernel::db::executor_for_tests(write),
-                &tenant,
-                "verify",
-                "user-2",
-                None,
-                SignedDuration::from_hours(1),
-            )
+            .issue(&write, &tenant, "verify", "user-2", None, SignedDuration::from_hours(1))
             .await
             .unwrap();
         let recent = tokens
             .recent(
-                &autoxide_kernel::db::executor_for_tests(write),
+                &write,
                 &tenant,
                 "verify",
                 "user-1",
@@ -205,7 +145,7 @@ async fn gan_day_thu_hoi_va_don_dep() {
         assert!(
             tokens
                 .recent(
-                    &autoxide_kernel::db::executor_for_tests(write),
+                    &write,
                     &tenant,
                     "verify",
                     "user-1",
@@ -216,82 +156,25 @@ async fn gan_day_thu_hoi_va_don_dep() {
                 .is_empty()
         );
 
-        assert_eq!(
-            tokens
-                .revoke(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &tenant,
-                    "verify",
-                    "user-1"
-                )
-                .await
-                .unwrap(),
-            2
-        );
+        assert_eq!(tokens.revoke(&write, &tenant, "verify", "user-1").await.unwrap(), 2);
         let other = tokens
-            .issue(
-                &autoxide_kernel::db::executor_for_tests(write),
-                &tenant,
-                "other",
-                "user-3",
-                None,
-                SignedDuration::from_hours(1),
-            )
+            .issue(&write, &tenant, "other", "user-3", None, SignedDuration::from_hours(1))
             .await
             .unwrap();
-        assert_eq!(
-            tokens
-                .forget(&autoxide_kernel::db::executor_for_tests(write), &tenant, "user-3")
-                .await
-                .unwrap(),
-            1
-        );
-        assert!(
-            tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &tenant,
-                    "other",
-                    &other.token
-                )
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &tenant,
-                    "verify",
-                    &first.token
-                )
-                .await
-                .unwrap()
-                .is_none()
-        );
+        assert_eq!(tokens.forget(&write, &tenant, "user-3").await.unwrap(), 1);
+        assert!(tokens.consume(&write, &tenant, "other", &other.token).await.unwrap().is_none());
+        assert!(tokens.consume(&write, &tenant, "verify", &first.token).await.unwrap().is_none());
         // Dọn theo hạn (cột có index): chưa token nào hết hạn thì không xoá gì; qua hạn
         // thì xoá cả token đã dùng (thu hồi) lẫn token chưa dùng.
         assert_eq!(
-            tokens
-                .purge(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    Timestamp::now() + SignedDuration::from_mins(1)
-                )
-                .await
-                .unwrap(),
+            tokens.purge(&write, Timestamp::now() + SignedDuration::from_mins(1)).await.unwrap(),
             0
         );
         assert_eq!(
-            tokens
-                .purge(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    Timestamp::now() + SignedDuration::from_hours(2)
-                )
-                .await
-                .unwrap(),
+            tokens.purge(&write, Timestamp::now() + SignedDuration::from_hours(2)).await.unwrap(),
             3
         );
+        write.commit().await.unwrap();
     })
     .await
     .unwrap();
@@ -304,30 +187,21 @@ async fn dung_dong_thoi_mot_ben_thang() {
         let database = database(test).await;
         let tenant = TenantContext::default_on(database.clone());
         let tokens = Arc::new(OneTimeTokens::new("demo"));
+        let write_tx = tenant.db().begin_write().await.unwrap();
         let issued = tokens
-            .issue(
-                &autoxide_kernel::db::executor_for_tests(database.write()),
-                &tenant,
-                "confirm",
-                "s",
-                None,
-                SignedDuration::from_hours(1),
-            )
+            .issue(&write_tx, &tenant, "confirm", "s", None, SignedDuration::from_hours(1))
             .await
             .unwrap();
+        write_tx.commit().await.unwrap();
         let tasks: Vec<_> = (0..12)
             .map(|_| {
-                let (tokens, database, token, tenant) =
-                    (tokens.clone(), database.clone(), issued.token.clone(), tenant.clone());
+                let (tokens, token, tenant) =
+                    (tokens.clone(), issued.token.clone(), tenant.clone());
                 tokio::spawn(async move {
-                    tokens
-                        .consume(
-                            &autoxide_kernel::db::executor_for_tests(database.write()),
-                            &tenant,
-                            "confirm",
-                            &token,
-                        )
-                        .await
+                    let write_tx = tenant.db().begin_write().await?;
+                    let consumed = tokens.consume(&write_tx, &tenant, "confirm", &token).await?;
+                    write_tx.commit().await?;
+                    Ok::<_, autoxide_kernel::error::Error>(consumed)
                 })
             })
             .collect();
@@ -358,49 +232,15 @@ async fn token_cua_khach_khac_nhu_token_la() {
             database.clone(),
         );
         let tokens = OneTimeTokens::new("demo");
-        let write = database.write();
+        let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
         let issued = tokens
-            .issue(
-                &autoxide_kernel::db::executor_for_tests(write),
-                &ours,
-                "confirm",
-                "s",
-                None,
-                SignedDuration::from_hours(1),
-            )
+            .issue(&write, &ours, "confirm", "s", None, SignedDuration::from_hours(1))
             .await
             .unwrap();
-        assert!(
-            tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &theirs,
-                    "confirm",
-                    &issued.token
-                )
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert_eq!(
-            tokens
-                .revoke(&autoxide_kernel::db::executor_for_tests(write), &theirs, "confirm", "s")
-                .await
-                .unwrap(),
-            0
-        );
-        assert!(
-            tokens
-                .consume(
-                    &autoxide_kernel::db::executor_for_tests(write),
-                    &ours,
-                    "confirm",
-                    &issued.token
-                )
-                .await
-                .unwrap()
-                .is_some()
-        );
+        assert!(tokens.consume(&write, &theirs, "confirm", &issued.token).await.unwrap().is_none());
+        assert_eq!(tokens.revoke(&write, &theirs, "confirm", "s").await.unwrap(), 0);
+        assert!(tokens.consume(&write, &ours, "confirm", &issued.token).await.unwrap().is_some());
+        write.commit().await.unwrap();
     })
     .await
     .unwrap();

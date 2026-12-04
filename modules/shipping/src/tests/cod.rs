@@ -45,20 +45,9 @@ async fn cod_shop(
         builder = builder.setting(name, value);
     }
     let app = builder.build().await.unwrap();
-    let write = app.database().begin_write().await.unwrap();
-    let root =
-        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-            .await
-            .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        store,
-        root,
-        8,
-    )
-    .await
-    .unwrap();
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, store, root, 8).await.unwrap();
     write.commit().await.unwrap();
     app.api::<dyn CarrierRegistry>().unwrap().register(Arc::new(FakeCarrier::new())).unwrap();
     let body = json!({"org_id": store.as_uuid(), "carrier_code": "fake", "name": "Fake",

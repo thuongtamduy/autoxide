@@ -1,11 +1,16 @@
 //! HTTP server configuration.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::http::HeaderName;
 
 use super::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
+
+mod ip_range;
+
+pub use ip_range::IpRange;
+use ip_range::parse_ranges;
 
 pub const ADDRESS: Setting = Setting::new(
     "AUTOXIDE_HTTP_ADDRESS",
@@ -291,93 +296,6 @@ impl Default for SecurityHeaders {
     }
 }
 
-/// An address or address range (CIDR) of a trusted proxy: `10.0.0.0/8`, `2001:db8::/32`,
-/// `192.0.2.7` (= `/32`). Hand-written in a few dozen lines instead of adding a CIDR library.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IpRange {
-    network: IpAddr,
-    prefix: u8,
-}
-
-impl IpRange {
-    /// Whether `address` falls inside the range. An IPv4 address written in IPv6 form (`::ffff:a.b.c.d`)
-    /// counts as IPv4 (a proxy listening on a dual-stack socket sees addresses in this form).
-    pub fn contains(&self, address: IpAddr) -> bool {
-        let address = match address {
-            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(address, IpAddr::V4),
-            v4 => v4,
-        };
-        match (self.network, address) {
-            (IpAddr::V4(network), IpAddr::V4(address)) => same_prefix(
-                u128::from(network.to_bits()),
-                u128::from(address.to_bits()),
-                32,
-                self.prefix,
-            ),
-            (IpAddr::V6(network), IpAddr::V6(address)) => {
-                same_prefix(network.to_bits(), address.to_bits(), 128, self.prefix)
-            }
-            _ => false,
-        }
-    }
-
-    /// Parses `10.0.0.0/8`, `2001:db8::/32` or a single address (= a range containing only it). The error
-    /// is an English sentence stating how to write it.
-    pub fn parse(text: &str) -> Result<Self, String> {
-        let text = text.trim();
-        let (address, prefix) = match text.split_once('/') {
-            Some((address, prefix)) => (address, Some(prefix)),
-            None => (text, None),
-        };
-        let network: IpAddr = address
-            .parse()
-            .map_err(|_| format!("`{text}` is not an IP address or a range like `10.0.0.0/8`"))?;
-        let network = match network {
-            IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(network, IpAddr::V4),
-            v4 => v4,
-        };
-        let bits = if network.is_ipv4() { 32 } else { 128 };
-        let prefix = match prefix {
-            None => bits,
-            Some(prefix) => prefix
-                .parse::<u8>()
-                .ok()
-                .filter(|prefix| *prefix <= bits)
-                .ok_or_else(|| format!("`{text}`: the prefix length must be 0 to {bits}"))?,
-        };
-        Ok(IpRange { network, prefix })
-    }
-}
-
-// Dạng chuẩn để lưu và trả về: luôn có độ dài tiền tố (`192.0.2.7/32`).
-impl std::fmt::Display for IpRange {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{}/{}", self.network, self.prefix)
-    }
-}
-
-/// Whether two `width`-bit numbers share the same first `prefix` bits.
-fn same_prefix(network: u128, address: u128, width: u8, prefix: u8) -> bool {
-    if prefix == 0 {
-        return true;
-    }
-    let shift = u32::from(width - prefix);
-    (network >> shift) == (address >> shift)
-}
-
-fn parse_ranges(raw: &str) -> Result<Vec<IpRange>, String> {
-    let ranges = raw
-        .split(',')
-        .map(str::trim)
-        .filter(|entry| !entry.is_empty())
-        .map(IpRange::parse)
-        .collect::<Result<Vec<_>, _>>()?;
-    if ranges.is_empty() {
-        return Err("must list at least one IP address or range, like `10.0.0.0/8`".to_owned());
-    }
-    Ok(ranges)
-}
-
 /// Origins (web page sources) the browser is allowed to call the API from.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 #[non_exhaustive]
@@ -449,8 +367,9 @@ pub struct HttpConfig {
     pub tenant_rate_limit: RateLimit,
     /// Where per-API-key rate limit counts are kept (step 40 P6).
     pub rate_limit_store: RateLimitStore,
-    /// Header carrying the client address set by the reverse proxy; `None`: use the connection address.
-    pub client_ip_header: Option<HeaderName>,
+    /// Name of the header carrying the client address set by the reverse proxy, lowercase (`x-forwarded-for`);
+    /// `None`: use the connection address.
+    pub client_ip_header: Option<String>,
     /// Security headers for every response.
     pub security_headers: SecurityHeaders,
     /// Number of days to keep the per-tenant request log (step 52); `0`: nothing is recorded.
@@ -547,6 +466,7 @@ impl HttpConfig {
         });
         let client_ip_header = reader.optional_with(&CLIENT_IP_HEADER, |raw| {
             HeaderName::try_from(raw.trim())
+                .map(|name| name.as_str().to_owned())
                 .map_err(|_| "must be an HTTP header name, like `X-Forwarded-For`".to_owned())
         });
         let security_enabled = reader.get_with(&SECURITY_HEADERS, parse_bool);
@@ -642,6 +562,8 @@ impl HttpConfig {
 
 #[cfg(test)]
 mod tests {
+    use std::net::IpAddr;
+
     use super::*;
     use crate::config::ConfigSource;
 
@@ -674,7 +596,7 @@ mod tests {
         assert!(wrong.contains("must be `memory` or `database`"), "{wrong}");
         assert_eq!(config.client_ip_header, None);
         let header = read(&[("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For")]).unwrap();
-        assert_eq!(header.client_ip_header.unwrap().as_str(), "x-forwarded-for");
+        assert_eq!(header.client_ip_header.as_deref(), Some("x-forwarded-for"));
         let message = read(&[("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "not a header")]).unwrap_err();
         assert!(message.contains("must be an HTTP header name"), "{message}");
         assert!(read(&[("AUTOXIDE_HTTP_METRICS", "true")]).unwrap().metrics);

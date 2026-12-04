@@ -61,10 +61,8 @@ async fn harness(test: &TestDatabase) -> Harness {
     service.resources.register("catalog", "catalog.product", products.clone()).unwrap();
     service.resources.register("catalog", "catalog.category", categories.clone()).unwrap();
     let tenant = TenantContext::default_on(database.clone());
-    let write = database.begin_write().await.unwrap();
-    OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-        .await
-        .unwrap();
+    let write = autoxide_testkit::all_tenants(&database).begin_write().await.unwrap();
+    OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
     write.commit().await.unwrap();
     Harness { service: Arc::new(service), media, tenant, products, categories }
 }
@@ -465,34 +463,10 @@ async fn banner_cua_cua_hang_va_cua_chuoi() {
         let root = autoxide_kernel::tenancy::root_of(DEFAULT_TENANT);
         let chain = OrgId::from_uuid(Uuid::now_v7());
         let (shop_a, shop_b) = (OrgId::from_uuid(Uuid::now_v7()), OrgId::from_uuid(Uuid::now_v7()));
-        let write = h.tenant.database().begin_write().await.unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            chain,
-            root,
-            8,
-        )
-        .await
-        .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            shop_a,
-            chain,
-            8,
-        )
-        .await
-        .unwrap();
-        OrgTree::insert(
-            &autoxide_kernel::db::executor_for_tests(&write),
-            DEFAULT_TENANT,
-            shop_b,
-            chain,
-            8,
-        )
-        .await
-        .unwrap();
+        let write = h.tenant.db().begin_write().await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, chain, root, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, shop_a, chain, 8).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, shop_b, chain, 8).await.unwrap();
         write.commit().await.unwrap();
         for (title, org) in [("tenant", None), ("chain", Some(chain)), ("shop b", Some(shop_b))] {
             let mut banner = text("top", title);
@@ -555,10 +529,8 @@ async fn banner_khach_khac_khong_thay() {
             autoxide_kernel::tenancy::MAIN_PLACEMENT,
             h.tenant.database().clone(),
         );
-        let write = other.database().begin_write().await.unwrap();
-        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), other.id())
-            .await
-            .unwrap();
+        let write = autoxide_testkit::all_tenants(other.database()).begin_write().await.unwrap();
+        OrgTree::insert_root(&write, other.id()).await.unwrap();
         write.commit().await.unwrap();
         let error = h.service.get_banner(&other, &manager(), saved.id).await.unwrap_err();
         assert_eq!(error.code(), "content.banner_not_found");

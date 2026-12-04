@@ -39,14 +39,12 @@ use uuid::Uuid;
 
 /// Migration tạo bảng `stack_probe`.
 mod migration {
-    use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
     use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::migration::schema::{
         big_integer, pk_uuid, string, timestamp_with_time_zone,
     };
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-    use autoxide_testkit::TestDatabase;
 
     pub struct CreateProbe;
 
@@ -75,21 +73,14 @@ mod migration {
         Migrator::new(vec![ModuleMigrations::new("stack", vec![Box::new(CreateProbe)])]).unwrap()
     }
 
-    async fn connect(test: &TestDatabase) -> Database {
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = DatabaseConfig::read(&mut reader);
-        Database::connect(&reader.finish(config).unwrap().0).await.unwrap()
-    }
-
     /// Chạy `up` của migration thử bằng bộ chạy migration của kernel.
-    pub async fn up(test: &TestDatabase) {
-        migrator().up(&connect(test).await).await.unwrap();
+    pub async fn up(database: &Database) {
+        migrator().up(database).await.unwrap();
     }
 
     /// Chạy `down` của migration thử.
-    pub async fn down(test: &TestDatabase) {
-        migrator().down(&connect(test).await, "stack", 1).await.unwrap();
+    pub async fn down(database: &Database) {
+        migrator().down(database, "stack", 1).await.unwrap();
     }
 }
 
@@ -138,8 +129,9 @@ fn now_in_database_precision() -> Timestamp {
 #[tokio::test]
 async fn migration_va_entity_cho_cung_ket_qua_tren_database_dang_chon() {
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
-        migration::up(database).await;
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
+        migration::up(&db_pool).await;
 
         let created_at = now_in_database_precision();
         let mut inserted_ids = Vec::new();
@@ -167,7 +159,7 @@ async fn migration_va_entity_cho_cung_ket_qua_tren_database_dang_chon() {
         );
 
         // `down` gỡ được những gì `up` đã tạo.
-        migration::down(database).await;
+        migration::down(&db_pool).await;
         assert!(probe::Entity::find().all(&db).await.is_err());
     })
     .await
@@ -246,8 +238,9 @@ async fn body_bytes(response: axum::response::Response) -> Vec<u8> {
 #[tokio::test]
 async fn http_validate_va_openapi_chay_cung_nhau() {
     TestDatabase::run(async |database| {
-        let db = database.connect().await.unwrap();
-        migration::up(database).await;
+        let db_pool = database.connect().await.unwrap();
+        let db = db_pool.write().clone();
+        migration::up(&db_pool).await;
         let (router, openapi) = app(db);
 
         // Request hợp lệ: 201, body JSON đọc lại được, có request id.

@@ -26,7 +26,7 @@ use autoxide_kernel::tenancy::TenantContext;
 use autoxide_testkit::TestDatabase;
 use axum::Router;
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode, header};
+use axum::http::{Request, StatusCode, header};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -96,8 +96,7 @@ impl Module for Notes {
                 "notes.cleanup",
                 Duration::from_secs(86_400),
             )])
-            .deprecations([Deprecation::new(Method::GET, "/{id}", "2026-11-01")
-                .successor("/api/v2/notes/{id}")])
+            .deprecations([Deprecation::get("/{id}", "2026-11-01").successor("/api/v2/notes/{id}")])
             .features([autoxide_kernel::entitlement::Feature::new(
                 "notes.sharing",
                 "Share notes by link.",

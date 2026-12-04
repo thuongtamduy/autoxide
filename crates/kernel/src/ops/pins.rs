@@ -19,8 +19,6 @@ use crate::http::Validate;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use sea_orm::sea_query::OnConflict;
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -29,15 +27,15 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::access::Principal;
+use crate::db::{AcceptedBy, Queries, TenantKey};
 use crate::error::{Error, FieldError};
 use crate::i18n::{Language, Translations};
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::ops::module_catalog::ModuleCatalog;
-use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest, SortValue, fetch_page_by};
+use crate::pagination::{NaturalOrderPageQuery, Page, PageRequest};
 use crate::response::{Created, Data, Problem};
-use crate::tenancy::{ScopeExt, TenantContext, TenantScoped};
-use sea_orm::sea_query::*;
+use crate::tenancy::TenantContext;
 
 /// Maximum number of pins of one person in one tenant.
 pub(crate) const MAX_PINS: usize = 20;
@@ -45,36 +43,19 @@ const TARGET_MAX: usize = 200;
 const LABEL_MAX: usize = 200;
 const TABLE: &str = "kernel_pins";
 
-mod entity {
-    //! Table `kernel_pins`.
-    use crate::time::Timestamp;
-    use sea_orm::entity::prelude::*;
-
-    #[sea_orm::model]
-    #[derive(Clone, Debug, PartialEq, Eq, DeriveEntityModel)]
-    #[sea_orm(table_name = "kernel_pins")]
-    #[non_exhaustive]
-    pub struct Model {
-        #[sea_orm(primary_key, auto_increment = false)]
-        pub id: Uuid,
-        pub tenant_id: Uuid,
-        pub user_id: Uuid,
-        pub kind: String,
-        pub target: String,
-        pub label: Option<String>,
-        pub position: i32,
-        pub created_at: Timestamp,
-    }
-
-    impl ActiveModelBehavior for ActiveModel {}
-}
-
-use entity::{Column, Entity};
-
-impl TenantScoped for Entity {
-    fn tenant_column() -> Self::Column {
-        Column::TenantId
-    }
+/// A row of the table `kernel_pins`.
+#[derive(crate::db::Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "kernel_pins", scope = tenant)]
+pub(crate) struct PinRow {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub user_id: Uuid,
+    pub kind: String,
+    pub target: String,
+    pub label: Option<String>,
+    pub position: i32,
+    pub created_at: Timestamp,
 }
 
 /// A shortcut the signed-in user pinned: a screen of the navigation or a record.
@@ -156,23 +137,23 @@ impl PinsState {
         Some(self.translations.describe(item.label, language))
     }
 
-    async fn rows(
-        &self,
-        tenant: &TenantContext,
-        user_id: Uuid,
-        connection: &impl ConnectionTrait,
-    ) -> Result<Vec<entity::Model>, Error> {
-        Ok(Entity::find()
-            .filter(Column::UserId.eq(user_id))
-            .scoped(tenant)
-            .order_by_asc(Column::Position)
-            .order_by_asc(Column::Id)
-            .all(connection)
-            .await?)
+    // `H`: handle đọc hay transaction ghi của khách (`tenant.db()`); handle tự lọc theo khách.
+    async fn rows<H>(&self, handle: &H, user_id: Uuid) -> Result<Vec<PinRow>, Error>
+    where
+        H: Queries,
+        crate::db::Tenant: AcceptedBy<H::Access>,
+    {
+        handle
+            .find::<PinRow>()
+            .filter(PinRow::USER_ID.eq(user_id))
+            .order_asc(PinRow::POSITION)
+            .order_asc(PinRow::ID)
+            .all()
+            .await
     }
 
     /// Row to pin; a navigation entry no longer in the registry (module removed) is dropped.
-    fn view(&self, row: entity::Model, language: Language) -> Option<Pin> {
+    fn view(&self, row: PinRow, language: Language) -> Option<Pin> {
         let label = if row.kind == "navigation" {
             self.label_of_screen(&row.target, language)?
         } else {
@@ -198,17 +179,13 @@ impl PinsState {
         language: Language,
         page: &PageRequest,
     ) -> Result<Page<Pin>, Error> {
-        let select = Entity::find().filter(Column::UserId.eq(principal.user_id())).scoped(tenant);
-        let rows = fetch_page_by(
-            select,
-            Column::Position,
-            |row| SortValue::Integer(i64::from(row.position)),
-            Column::Id,
-            |row| row.id,
-            page,
-            tenant.database().read(),
-        )
-        .await?;
+        let rows = tenant
+            .db()
+            .read()
+            .find::<PinRow>()
+            .filter(PinRow::USER_ID.eq(principal.user_id()))
+            .page_by(PinRow::POSITION, |row| row.position, PinRow::ID, page)
+            .await?;
         let pagination = rows.pagination;
         let data = rows.data.into_iter().filter_map(|row| self.view(row, language)).collect();
         Ok(Page { data, pagination })
@@ -221,7 +198,7 @@ impl PinsState {
         principal: &Principal,
         language: Language,
     ) -> Result<Vec<Pin>, Error> {
-        let rows = self.rows(tenant, principal.user_id(), tenant.database().read()).await?;
+        let rows = self.rows(&tenant.db().read(), principal.user_id()).await?;
         Ok(rows.into_iter().filter_map(|row| self.view(row, language)).collect())
     }
 
@@ -280,7 +257,7 @@ impl PinsState {
             return Err(Error::validation(problems));
         }
         let user_id = principal.user_id();
-        let rows = self.rows(tenant, user_id, tenant.database().read()).await?;
+        let rows = self.rows(&tenant.db().read(), user_id).await?;
         if let Some(row) = rows.iter().find(|row| row.target == input.target) {
             return Ok((self.view(row.clone(), language).ok_or_else(not_found)?, false));
         }
@@ -289,32 +266,35 @@ impl PinsState {
         }
         let position = rows.iter().map(|row| row.position).max().map_or(1, |max| max + 1);
         let id = Uuid::now_v7();
-        let row = entity::ActiveModel {
-            id: Set(id),
-            tenant_id: Set(tenant.id().as_uuid()),
-            user_id: Set(user_id),
-            kind: Set(input.kind),
-            target: Set(input.target.clone()),
-            label: Set(label),
-            position: Set(position),
-            created_at: Set(now()),
+        let row = PinRow {
+            id,
+            tenant_id: TenantKey::new(tenant.id()),
+            user_id,
+            kind: input.kind,
+            target: input.target.clone(),
+            label,
+            position,
+            created_at: now(),
         };
         // Hai request ghim cùng đích cùng lúc: khoá duy nhất giữ một dòng, bên sau không ghi gì.
-        Entity::insert(row)
-            .on_conflict(
-                OnConflict::columns([Column::TenantId, Column::UserId, Column::Target])
-                    .do_nothing()
-                    .to_owned(),
-            )
-            .exec_without_returning(tenant.database().write())
+        let write = tenant.db().begin_write().await?;
+        write
+            .insert(row)
+            .on_conflict_do_nothing([
+                PinRow::TENANT_ID.key(),
+                PinRow::USER_ID.key(),
+                PinRow::TARGET.key(),
+            ])
+            .exec()
             .await?;
-        let stored = Entity::find()
-            .filter(Column::UserId.eq(user_id))
-            .filter(Column::Target.eq(input.target))
-            .scoped(tenant)
-            .one(tenant.database().write())
+        let stored = write
+            .find::<PinRow>()
+            .filter(PinRow::USER_ID.eq(user_id))
+            .filter(PinRow::TARGET.eq(input.target))
+            .one()
             .await?
             .ok_or_else(not_found)?;
+        write.commit().await?;
         let created = stored.id == id;
         Ok((self.view(stored, language).ok_or_else(not_found)?, created))
     }
@@ -325,13 +305,15 @@ impl PinsState {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
-        let deleted = Entity::delete_many()
-            .filter(Column::Id.eq(id))
-            .filter(Column::UserId.eq(principal.user_id()))
-            .scoped(tenant)
-            .exec(tenant.database().write())
+        let write = tenant.db().begin_write().await?;
+        let deleted = write
+            .delete::<PinRow>()
+            .filter(PinRow::ID.eq(id))
+            .filter(PinRow::USER_ID.eq(principal.user_id()))
+            .exec()
             .await?;
-        if deleted.rows_affected == 0 {
+        write.commit().await?;
+        if deleted == 0 {
             return Err(not_found());
         }
         Ok(())
@@ -346,8 +328,8 @@ impl PinsState {
         language: Language,
     ) -> Result<Vec<Pin>, Error> {
         let user_id = principal.user_id();
-        let transaction = tenant.database().begin_write().await?;
-        let rows = self.rows(tenant, user_id, &transaction).await?;
+        let transaction = tenant.db().begin_write().await?;
+        let rows = self.rows(&transaction, user_id).await?;
         let mut sent = ids.to_vec();
         sent.sort();
         sent.dedup();
@@ -362,12 +344,12 @@ impl PinsState {
         }
         for (index, id) in ids.iter().enumerate() {
             let position = <i32 as TryFrom<usize>>::try_from(index + 1).map_err(Error::internal)?;
-            Entity::update_many()
-                .col_expr(Column::Position, Expr::value(position))
-                .filter(Column::Id.eq(*id))
-                .filter(Column::UserId.eq(user_id))
-                .scoped(tenant)
-                .exec(&transaction)
+            transaction
+                .update::<PinRow>()
+                .set(PinRow::POSITION, position)
+                .filter(PinRow::ID.eq(*id))
+                .filter(PinRow::USER_ID.eq(user_id))
+                .exec()
                 .await?;
         }
         transaction.commit().await?;
@@ -377,11 +359,13 @@ impl PinsState {
 
 /// Personal data export: the user's pins.
 pub(crate) async fn export_user(tenant: &TenantContext, user_id: Uuid) -> Result<Value, Error> {
-    let rows = Entity::find()
-        .filter(Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .order_by_asc(Column::Position)
-        .all(tenant.database().read())
+    let rows = tenant
+        .db()
+        .read()
+        .find::<PinRow>()
+        .filter(PinRow::USER_ID.eq(user_id))
+        .order_asc(PinRow::POSITION)
+        .all()
         .await?;
     let pins: Vec<Value> = rows
         .into_iter()
@@ -399,12 +383,10 @@ pub(crate) async fn export_user(tenant: &TenantContext, user_id: Uuid) -> Result
 
 /// Account deleted: deletes that person's pins.
 pub(crate) async fn forget_user(tenant: &TenantContext, user_id: Uuid) -> Result<u64, Error> {
-    let deleted = Entity::delete_many()
-        .filter(Column::UserId.eq(user_id))
-        .scoped(tenant)
-        .exec(tenant.database().write())
-        .await?;
-    Ok(deleted.rows_affected)
+    let write = tenant.db().begin_write().await?;
+    let deleted = write.delete::<PinRow>().filter(PinRow::USER_ID.eq(user_id)).exec().await?;
+    write.commit().await?;
+    Ok(deleted)
 }
 
 // --- REST -----------------------------------------------------------------------------------

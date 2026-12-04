@@ -47,38 +47,11 @@ pub(crate) async fn shop(test: &TestDatabase) -> (TestApp, Tree) {
 
 /// Dựng cây gốc → chuỗi → cửa hàng A, B trong khách mặc định.
 pub(crate) async fn insert_tree(app: &TestApp, tree: &Tree) {
-    let write = app.database().begin_write().await.unwrap();
-    let root =
-        OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), DEFAULT_TENANT)
-            .await
-            .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        tree.chain,
-        root,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        tree.a,
-        tree.chain,
-        8,
-    )
-    .await
-    .unwrap();
-    OrgTree::insert(
-        &autoxide_kernel::db::executor_for_tests(&write),
-        DEFAULT_TENANT,
-        tree.b,
-        tree.chain,
-        8,
-    )
-    .await
-    .unwrap();
+    let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.chain, root, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.a, tree.chain, 8).await.unwrap();
+    OrgTree::insert(&write, DEFAULT_TENANT, tree.b, tree.chain, 8).await.unwrap();
     write.commit().await.unwrap();
 }
 

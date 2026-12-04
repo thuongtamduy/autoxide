@@ -28,17 +28,19 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use crate::access::{OrgTarget, Permission, Principal};
+use crate::db::{Cond, Queries as _};
 use crate::error::{Error, FieldError};
 use crate::http::ValidJson;
 use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
-use crate::pagination::{Page, PageQuery, PageRequest, fetch_page};
+use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::{Created, Data, Problem};
-use crate::tenancy::{OrgId, ScopeExt, TenantContext};
-use sea_orm::sea_query::*;
-use sea_orm::{ColumnTrait, Condition, EntityTrait, QueryFilter};
+use crate::tenancy::{OrgId, TenantContext};
+use sea_orm::sea_query::ExprTrait as _;
 
 mod entity;
+
+pub(crate) use entity::ViewRow;
 
 const TABLE: &str = "kernel_saved_views";
 
@@ -464,23 +466,21 @@ async fn list_views(
     let page = PageRequest::try_from(page)?;
     // Keyset theo ID trong database (index `kernel_saved_views_page_idx` / `…_resource_page_idx`); không
     // còn trần 500 dòng.
-    let mut select = entity::Entity::find()
-        .filter(
-            Condition::any()
-                .add(entity::Column::Scope.ne("personal"))
-                .add(entity::Column::OwnerId.eq(principal.user_id())),
-        )
-        .scoped(&tenant);
+    let read = tenant.db().read();
+    let mut find = read.find::<ViewRow>().filter(
+        Cond::any()
+            .with(ViewRow::SCOPE.ne("personal".to_owned()))
+            .with(ViewRow::OWNER_ID.eq(principal.user_id())),
+    );
     if let Some(resource) = query.resource.as_deref().filter(|resource| !resource.is_empty()) {
-        select = select.filter(entity::Column::Resource.eq(resource));
+        find = find.filter(ViewRow::RESOURCE.eq(resource.to_owned()));
     }
-    let read = tenant.database().read();
-    let rows = fetch_page(select, entity::Column::Id, |row| row.id, &page, read).await?;
+    let rows = find.page(ViewRow::ID, &page).await?;
     Ok(rows.map(SavedView::from))
 }
 
-impl From<entity::Model> for SavedView {
-    fn from(row: entity::Model) -> Self {
+impl From<ViewRow> for SavedView {
+    fn from(row: ViewRow) -> Self {
         SavedView {
             id: row.id,
             resource: row.resource,

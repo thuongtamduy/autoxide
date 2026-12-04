@@ -166,7 +166,7 @@ pub use handle::{
 pub(crate) use handle::{Raw, Via, backend_of};
 #[cfg(feature = "testing")]
 #[doc(hidden)]
-pub use handle::{all_tenants_for_tests, control_plane_for_tests, executor_for_tests};
+pub use handle::{all_tenants_for_tests, control_plane_for_tests};
 pub use query::{Find, HasId, Queries, Sub, With};
 pub(crate) use record::scope_kernel_sub;
 pub use record::{

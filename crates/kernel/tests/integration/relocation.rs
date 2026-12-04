@@ -81,19 +81,11 @@ async fn seed(app: &TestApp) -> Seeded {
         OrgId::from_uuid(Uuid::now_v7()),
         OrgId::from_uuid(Uuid::now_v7()),
     );
-    let write = a.database().begin_write().await.unwrap();
-    let root = OrgTree::insert_root(&autoxide_kernel::db::executor_for_tests(&write), a.id())
-        .await
-        .unwrap();
-    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), a.id(), north, root, 8)
-        .await
-        .unwrap();
-    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), a.id(), north_shop, north, 8)
-        .await
-        .unwrap();
-    OrgTree::insert(&autoxide_kernel::db::executor_for_tests(&write), a.id(), south, root, 8)
-        .await
-        .unwrap();
+    let write = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
+    let root = OrgTree::insert_root(&write, a.id()).await.unwrap();
+    OrgTree::insert(&write, a.id(), north, root, 8).await.unwrap();
+    OrgTree::insert(&write, a.id(), north_shop, north, 8).await.unwrap();
+    OrgTree::insert(&write, a.id(), south, root, 8).await.unwrap();
     write.commit().await.unwrap();
     let db = a.database();
     let t = a.id().as_uuid();
@@ -663,12 +655,11 @@ async fn tach_that_bai_ghi_loi_va_khach_chay_lai() {
             const KIND: &'static str = "kernel.waiting_test";
         }
         let a = tenant(&app, "a").await;
-        let write = a.database().begin_write().await.unwrap();
+        let write = autoxide_testkit::all_tenants(a.database()).begin_write().await.unwrap();
         {
-            let executor = autoxide_kernel::db::executor_for_tests(&write);
             let options = autoxide_kernel::job::EnqueueOptions::default();
             autoxide_kernel::job::JobQueue::new("kernel")
-                .enqueue(&executor, &a, &Waiting, options)
+                .enqueue(&write, &a, &Waiting, options)
                 .await
                 .unwrap();
         }

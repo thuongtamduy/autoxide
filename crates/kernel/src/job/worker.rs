@@ -11,10 +11,9 @@ use crate::time::Timestamp;
 use futures_util::FutureExt as _;
 use jiff::SignedDuration;
 use sea_orm::ConnectionTrait;
-use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+use sea_orm::sea_query::{Alias, Query};
 use std::collections::HashMap;
 use std::future::Future;
-use std::panic::AssertUnwindSafe;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -23,14 +22,15 @@ use tokio::task::JoinSet;
 use uuid::Uuid;
 
 use super::claim::pending;
+use super::execute::{Ending, JobEnv, cleanup_table, run_job};
 use super::queue::{self, now};
 use super::{
-    ClaimRequest, ClaimedJob, EnqueueOptions, JobContext, JobHandler, JobQueue, JobRecord,
-    JobStatus, Schedule, claim_for, module_of, table_name,
+    ClaimRequest, ClaimedJob, EnqueueOptions, JobHandler, JobQueue, JobRecord, JobStatus, Schedule,
+    claim_for, module_of, table_name,
 };
 use crate::database::Database;
 use crate::error::Error;
-use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantId, TenantStatus};
+use crate::tenancy::{DatabaseRegistry, NO_TENANT, PlacementId, TenantId};
 
 /// Default maximum number of runs of a job.
 pub const DEFAULT_MAX_ATTEMPTS: i32 = 10;
@@ -38,12 +38,8 @@ pub const DEFAULT_MAX_ATTEMPTS: i32 = 10;
 const LEASE: Duration = Duration::from_secs(300);
 /// With no jobs, poll again after this long.
 const IDLE_POLL: Duration = Duration::from_secs(1);
-/// Keep finished jobs this long and then delete them.
-const KEEP_COMPLETED: SignedDuration = SignedDuration::from_hours(24 * 7);
 /// Clean up finished jobs this often.
 const CLEANUP_EVERY: Duration = Duration::from_secs(3600);
-/// Maximum length of a stored error.
-const MAX_ERROR_LENGTH: usize = 2000;
 /// Maximum number of tenants considered in one slot-sharing round of a database x module; tenants beyond this
 /// wait for the next round (the starting point rotates).
 const MAX_TENANTS_PER_ROUND: u64 = 256;
@@ -101,7 +97,7 @@ impl Gate {
     /// Whether the job of module `module` for tenant `tenant` is blocked by the plan: the module is not
     /// enabled for the tenant, or the tenant is read-only because of its subscription. A module that is
     /// `always_enabled` is never blocked.
-    async fn blocks(
+    pub(super) async fn blocks(
         &self,
         module: &str,
         tenant: &crate::tenancy::TenantContext,
@@ -398,8 +394,7 @@ impl Worker {
         let now = now();
         let until = now + SignedDuration::try_from(self.lease).map_err(Error::internal)?;
         let table = table_name(module);
-        let claim = claim_for(database.write().get_database_backend());
-        let connection = database.write();
+        let claim = claim_for(database.backend());
         let kinds = self.kinds_of(module);
         let mut request = ClaimRequest::new(&table, &self.id, now, until, limit);
         if let Some(kinds) = kinds {
@@ -411,7 +406,7 @@ impl Worker {
             return if tenants.is_empty() {
                 Ok(Vec::new())
             } else {
-                claim.claim(connection, &request).await
+                claim.claim(database, &request).await
             };
         }
         let count = tenants.len();
@@ -425,14 +420,14 @@ impl Worker {
             }
             let mut request = request.clone().tenant(*tenant);
             request.limit = std::cmp::min(share, left);
-            claimed.extend(claim.claim(connection, &request).await?);
+            claimed.extend(claim.claim(database, &request).await?);
         }
         // Chỗ còn thừa (khách có ít job hơn phần chia): job tới hạn sớm nhất của bất kỳ ai.
         let left = limit.saturating_sub(u64::try_from(claimed.len()).unwrap_or(u64::MAX));
         if left > 0 {
             let mut request = request;
             request.limit = left;
-            claimed.extend(claim.claim(connection, &request).await?);
+            claimed.extend(claim.claim(database, &request).await?);
         }
         Ok(claimed)
     }
@@ -613,7 +608,7 @@ impl Worker {
         Ok(())
     }
 
-    /// Deletes jobs finished more than [`KEEP_COMPLETED`] ago, once an hour, on every database.
+    /// Deletes jobs finished more than [`KEEP_COMPLETED`](super::execute::KEEP_COMPLETED) ago, once an hour, on every database.
     async fn cleanup(&self, databases: &[Placement]) -> Result<(), Error> {
         {
             let mut last = self.last_cleanup.lock().map_err(|_| Error::internal("cleanup lock"))?;
@@ -622,12 +617,13 @@ impl Worker {
             }
             *last = Some(Instant::now());
         }
+        let ending = Ending { registry: &self.databases, handlers: &self.handlers };
         for (placement, _, database) in databases {
             for module in &self.modules {
-                cleanup_table(database, module).await?;
+                cleanup_table(*placement, database, module, ending).await?;
             }
             for module in self.dormant_on(*placement, database).await? {
-                if let Err(error) = cleanup_table(database, module).await {
+                if let Err(error) = cleanup_table(*placement, database, module, ending).await {
                     self.forget(*placement, module, &error);
                 }
             }
@@ -663,347 +659,9 @@ async fn due_tenants(
     Ok(tenants)
 }
 
-/// Cleans up the job table of `module` on `database`: deletes long-finished jobs; jobs that ran the full
-/// number of times without having a result recorded go to the dead-letter queue.
-async fn cleanup_table(database: &Database, module: &str) -> Result<(), Error> {
-    let now = now();
-    let before = now - KEEP_COMPLETED;
-    let mut delete = Query::delete();
-    delete
-        .from_table(Alias::new(table_name(module)))
-        .and_where(Expr::col(Alias::new("completed_at")).lt(before));
-    database.write().execute(&delete).await?;
-    // Job đã chạy đủ số lần mà lần cuối không ghi được kết quả (tiến trình chết giữa
-    // chừng) và đã hết hạn giữ: vào dead-letter queue.
-    let mut exhausted = Query::update();
-    exhausted
-        .table(Alias::new(table_name(module)))
-        .value(Alias::new("failed_at"), now)
-        .value(
-            Alias::new("last_error"),
-            "the worker stopped during the last attempt (crash or restart)",
-        )
-        .value(Alias::new("claimed_by"), Option::<String>::None)
-        .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
-        .and_where(Expr::col(Alias::new("completed_at")).is_null())
-        .and_where(Expr::col(Alias::new("failed_at")).is_null())
-        .and_where(Expr::col(Alias::new("attempts")).gte(Expr::col(Alias::new("max_attempts"))))
-        .and_where(Expr::col(Alias::new("claimed_until")).lt(now));
-    let moved = database.write().execute(&exhausted).await?.rows_affected();
-    if moved > 0 {
-        tracing::error!(
-            module,
-            jobs = moved,
-            "jobs moved to the dead-letter queue after the worker stopped mid-run"
-        );
-    }
-    Ok(())
-}
-
 /// Logs a job task that ended abnormally (should not happen: `run_job` catches panics itself).
 fn log_task(result: Result<(), tokio::task::JoinError>) {
     if let Err(error) = result {
         tracing::error!(error = %error, "a job task ended abnormally");
-    }
-}
-
-/// Runs a claimed job and records the result.
-///
-/// A tenant being moved to another placement (`moving`): the job is returned to the queue, the run is not
-/// counted - the tenant's data is being copied, and the job runs at the destination after the move finishes.
-/// A tenant already on another placement: this job row is a leftover copy at the source (a move with
-/// `keep_source`) - it is not run, and is marked permanently failed. Everything a job needs to run: the
-/// database registry (to find the tenant), the per-kind runner, the plan condition.
-struct JobEnv<'a> {
-    registry: &'a DatabaseRegistry,
-    handlers: &'a HashMap<&'static str, Arc<dyn JobHandler>>,
-    timeouts: &'a HashMap<&'static str, Duration>,
-    gate: &'a Gate,
-    lease: Duration,
-}
-
-async fn run_job(
-    placement: PlacementId,
-    database: &Database,
-    env: &JobEnv<'_>,
-    table: &str,
-    worker: &str,
-    job: ClaimedJob,
-) -> Result<(), Error> {
-    let JobEnv { registry, handlers, timeouts, gate, lease } = env;
-    // Khách của job (`NO_TENANT`: job của cả database). Khách không còn: một lần lỗi như mọi lỗi.
-    let tenant = if job.tenant == NO_TENANT {
-        Ok(None)
-    } else {
-        registry.tenant(job.tenant).await.map(Some).map_err(|error| describe(&error))
-    };
-    if let Ok(Some(tenant)) = &tenant {
-        if tenant.status() == TenantStatus::Moving {
-            return put_back(database, table, worker, &job).await;
-        }
-        if tenant.placement() != placement {
-            return left_over(database, table, worker, &job, tenant.placement()).await;
-        }
-        let module = crate::job::module_of(&job.kind).unwrap_or_default();
-        if gate.blocks(module, tenant).await? {
-            metrics::counter!("entitlement_denials_total", "kind" => "job").increment(1);
-            let delay = gate.delay.unwrap_or(BLOCKED_DELAY);
-            return put_back_after(database, table, worker, &job, delay).await;
-        }
-    }
-    let outcome = match (handlers.get(job.kind.as_str()), tenant) {
-        (None, _) => Err(format!("no handler is registered for job kind `{}`", job.kind)),
-        (_, Err(error)) => Err(format!("tenant `{}`: {error}", job.tenant)),
-        (Some(handler), Ok(tenant)) => match serde_json::from_str(&job.payload) {
-            Err(error) => Err(format!("the payload is not valid JSON: {error}")),
-            Ok(payload) => {
-                let context = JobContext {
-                    id: job.id,
-                    kind: job.kind.clone(),
-                    payload,
-                    attempt: job.attempts,
-                    tenant,
-                    database: database.clone(),
-                };
-                // Mặc định dừng trước khi hết hạn giữ, để không worker nào khác chạy chồng. Loại
-                // job khai thời gian dài hơn (`JobRegistration::timeout`) thì gia hạn giữ trong lúc
-                // chạy (bước 39).
-                let short =
-                    std::cmp::max(lease.saturating_sub(Duration::from_secs(30)), *lease / 2);
-                let limit = timeouts.get(job.kind.as_str()).copied().unwrap_or(short);
-                // Handler panic: ghi như một lần lỗi (thử lại, rồi vào dead-letter queue) thay
-                // vì để job nằm đó tới hết hạn giữ rồi chạy lại mãi.
-                // Span của job mang khách (bước 39 B7): mọi log trong lúc chạy tra được theo khách.
-                // Tên theo semantic conventions của messaging (`process <đích>`): mỗi loại job là một đích.
-                let span_name = format!("process {}", job.kind);
-                let span = tracing::info_span!(
-                    "job",
-                    job_id = %job.id,
-                    kind = %job.kind,
-                    tenant_id = tracing::field::Empty,
-                    "otel.name" = span_name.as_str(),
-                    "otel.kind" = "consumer",
-                    "messaging.operation.type" = "process",
-                    "messaging.destination.name" = %job.kind,
-                    "messaging.message.id" = %job.id,
-                );
-                if let Some(tenant) = &context.tenant {
-                    span.record("tenant_id", tracing::field::display(tenant.id()));
-                }
-                // Nối vào trace của request đã xếp job (nếu bảng lưu `traceparent`).
-                crate::telemetry::follow(&span, job.traceparent.as_deref());
-                let run =
-                    AssertUnwindSafe(tracing::Instrument::instrument(handler.run(&context), span))
-                        .catch_unwind();
-                let timed = tokio::time::timeout(limit, run);
-                let outcome = if limit > short {
-                    // `select!` chạy hai việc cùng lúc và lấy việc xong trước: job xong thì bỏ
-                    // vòng gia hạn; mất quyền giữ thì bỏ (drop) future của job — job bị dừng.
-                    tokio::select! {
-                        outcome = timed => Some(outcome),
-                        lost = keep_claim(database, table, worker, job.id, *lease) => {
-                            tracing::warn!(
-                                job_id = %job.id,
-                                kind = %job.kind,
-                                error = %lost,
-                                "job stopped: this worker lost its claim on it"
-                            );
-                            None
-                        }
-                    }
-                } else {
-                    Some(timed.await)
-                };
-                match outcome {
-                    // Không còn là job của worker này: không ghi kết quả (lệnh ghi bên dưới chỉ ghi
-                    // khi `claimed_by` còn là worker này nên cũng không ghi được).
-                    None => return Ok(()),
-                    Some(Ok(Ok(Ok(())))) => Ok(()),
-                    Some(Ok(Ok(Err(error)))) => Err(describe(&error)),
-                    Some(Ok(Err(_))) => Err("the job handler panicked".to_owned()),
-                    Some(Err(_)) => Err(format!("timed out after {} seconds", limit.as_secs())),
-                }
-            }
-        },
-    };
-    let now = now();
-    let mut update = Query::update();
-    update
-        .table(Alias::new(table))
-        .value(Alias::new("claimed_by"), Option::<String>::None)
-        .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
-        .and_where(Expr::col(Alias::new("id")).eq(job.id))
-        // Chỉ ghi khi job còn là của worker này (chưa hết hạn giữ và bị worker khác lấy).
-        .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
-    match &outcome {
-        Ok(()) => {
-            update.value(Alias::new("completed_at"), now);
-            // Xong rồi thì không cần dữ liệu nữa: xoá đi, để link chứa token (đặt lại mật
-            // khẩu, xác minh email…) không nằm lại trong bảng job thêm nhiều ngày.
-            update.value(Alias::new("payload"), "null");
-            metrics::counter!("jobs_completed_total").increment(1);
-        }
-        Err(error) => {
-            let message: String = error.chars().take(MAX_ERROR_LENGTH).collect();
-            update.value(Alias::new("last_error"), message.clone());
-            if job.attempts >= job.max_attempts {
-                update.value(Alias::new("failed_at"), now);
-                tracing::error!(
-                    job_id = %job.id,
-                    kind = %job.kind,
-                    attempts = job.attempts,
-                    error = %message,
-                    "job failed for good; it is in the dead-letter queue"
-                );
-                metrics::counter!("jobs_failed_total").increment(1);
-            } else {
-                update.value(Alias::new("run_at"), now + backoff(job.attempts));
-                tracing::warn!(
-                    job_id = %job.id,
-                    kind = %job.kind,
-                    attempts = job.attempts,
-                    error = %message,
-                    "job failed; will retry"
-                );
-                metrics::counter!("jobs_retried_total").increment(1);
-            }
-        }
-    }
-    database.write().execute(&update).await?;
-    // Job người dùng theo dõi (bước 51 P15): xong hay hỏng hẳn thì ghi lên dòng theo dõi, nếu có.
-    let finished = match &outcome {
-        Ok(()) => {
-            crate::job::runs::finish(database.write(), job.id, None).await?;
-            Some(false)
-        }
-        Err(error) if job.attempts >= job.max_attempts => {
-            crate::job::runs::finish(database.write(), job.id, Some(error)).await?;
-            Some(true)
-        }
-        Err(_) => None,
-    };
-    // Báo người yêu cầu (bước 51): lỗi khi phát event không làm job chạy lại — job đã xong.
-    if let Some(failed) = finished
-        && job.tenant != NO_TENANT
-        && let Ok(tenant) = registry.tenant(job.tenant).await
-        && let Err(error) = crate::job::runs::announce(&tenant, job.id, failed).await
-    {
-        tracing::warn!(job_id = %job.id, error = %error, "job_finished event not recorded");
-    }
-    Ok(())
-}
-
-/// Renews the hold on job `id` every third of `lease`, until the hold is lost (no row has `claimed_by` as
-/// this worker) or consecutive database errors occur - then it returns the reason. It returns only when the
-/// job must be stopped; if the job finishes first this future is dropped.
-async fn keep_claim(
-    database: &Database,
-    table: &str,
-    worker: &str,
-    id: Uuid,
-    lease: Duration,
-) -> String {
-    let every = std::cmp::max(lease / 3, Duration::from_millis(200));
-    let Ok(length) = SignedDuration::try_from(lease) else {
-        return "the lease is too long".to_owned();
-    };
-    loop {
-        tokio::time::sleep(every).await;
-        let mut update = Query::update();
-        update
-            .table(Alias::new(table))
-            .value(Alias::new("claimed_until"), now() + length)
-            .and_where(Expr::col(Alias::new("id")).eq(id))
-            .and_where(Expr::col(Alias::new("claimed_by")).eq(worker))
-            .and_where(Expr::col(Alias::new("completed_at")).is_null())
-            .and_where(Expr::col(Alias::new("failed_at")).is_null());
-        match database.write().execute(&update).await {
-            Ok(result) if result.rows_affected() == 0 => {
-                return "another worker or a command took the job back".to_owned();
-            }
-            Ok(_) => {}
-            // Một lần lỗi database: thử lại lần sau; hạn giữ còn hai phần ba.
-            Err(error) => {
-                tracing::warn!(job_id = %id, error = %error, "cannot extend a job's lease")
-            }
-        }
-    }
-}
-
-/// A tenant being moved: wait this long before taking the tenant's jobs again.
-const MOVING_DELAY: SignedDuration = SignedDuration::from_secs(30);
-
-/// A plan-blocked job: wait this long (when the program does not set otherwise).
-const BLOCKED_DELAY: SignedDuration = SignedDuration::from_secs(3600);
-
-/// Returns the just-claimed job to the queue (the tenant is being moved), not counting this run.
-async fn put_back(
-    database: &Database,
-    table: &str,
-    worker: &str,
-    job: &ClaimedJob,
-) -> Result<(), Error> {
-    put_back_after(database, table, worker, job, MOVING_DELAY).await
-}
-
-/// Returns the just-claimed job to the queue, to run again after `delay`, not counting this run.
-async fn put_back_after(
-    database: &Database,
-    table: &str,
-    worker: &str,
-    job: &ClaimedJob,
-    delay: SignedDuration,
-) -> Result<(), Error> {
-    let mut update = Query::update();
-    update
-        .table(Alias::new(table))
-        .value(Alias::new("claimed_by"), Option::<String>::None)
-        .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
-        .value(Alias::new("attempts"), Expr::col(Alias::new("attempts")).sub(1))
-        .value(Alias::new("run_at"), now() + delay)
-        .and_where(Expr::col(Alias::new("id")).eq(job.id))
-        .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
-    database.write().execute(&update).await?;
-    tracing::debug!(job_id = %job.id, tenant_id = %job.tenant, "job put back for later");
-    Ok(())
-}
-
-/// A job of a tenant that has been moved to another placement: a leftover copy at the source, not run.
-async fn left_over(
-    database: &Database,
-    table: &str,
-    worker: &str,
-    job: &ClaimedJob,
-    now_at: PlacementId,
-) -> Result<(), Error> {
-    let message = format!(
-        "the tenant's data moved to placement {now_at}; this job is a left-over copy at the old \
-         placement and is not run"
-    );
-    let mut update = Query::update();
-    update
-        .table(Alias::new(table))
-        .value(Alias::new("claimed_by"), Option::<String>::None)
-        .value(Alias::new("claimed_until"), Option::<Timestamp>::None)
-        .value(Alias::new("failed_at"), now())
-        .value(Alias::new("last_error"), message)
-        .and_where(Expr::col(Alias::new("id")).eq(job.id))
-        .and_where(Expr::col(Alias::new("claimed_by")).eq(worker));
-    database.write().execute(&update).await?;
-    tracing::warn!(job_id = %job.id, tenant_id = %job.tenant, "left-over job of a moved tenant not run");
-    Ok(())
-}
-
-/// Wait before run number `attempts + 1`: 2, 4, 8... seconds, at most one hour.
-fn backoff(attempts: i32) -> SignedDuration {
-    let exponent = u32::try_from(attempts.clamp(1, 12)).unwrap_or(12);
-    SignedDuration::from_secs(std::cmp::min(i64::from(2u32.pow(exponent)), 3600))
-}
-
-/// The error with its root cause, so operators know what to fix.
-fn describe(error: &Error) -> String {
-    match std::error::Error::source(error) {
-        Some(source) => format!("{}: {source}", error.code()),
-        None => format!("{}: {}", error.code(), error.message()),
     }
 }
