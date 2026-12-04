@@ -76,7 +76,7 @@ pub(crate) struct DocumentRejected {
     /// The organization unit that owns it.
     pub org_id: Uuid,
     /// Why it was refused.
-    pub reason: Option<String>,
+    pub reason: String,
 }
 
 /// Payload of `invoices.document_cancelled`.
@@ -235,7 +235,7 @@ mod tests {
             value(&DocumentRejected {
                 document_id: document,
                 org_id: org,
-                reason: Some("bad".to_owned())
+                reason: "bad".to_owned()
             }),
             json!({"document_id": document, "org_id": org, "reason": "bad"})
         );

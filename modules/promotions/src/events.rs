@@ -124,12 +124,10 @@ pub(crate) struct PromotionTransition {
     pub id: Uuid,
     /// The organization unit that owns it.
     pub org_id: Uuid,
-    /// The status before; absent when the event does not state it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from: Option<String>,
-    /// The status after; absent when the event does not state it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub to: Option<String>,
+    /// The status before.
+    pub from: String,
+    /// The status after.
+    pub to: String,
 }
 
 /// The `after` of `promotions.promotion_updated`: the promotion after an edit, or the change of
@@ -416,19 +414,22 @@ mod tests {
     fn payload_giu_nguyen_json() {
         let (id, org, order, user) =
             (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        // Chuyển trạng thái: `from` / `to` có khi nêu, vắng khi event không nêu (chương trình bắt đầu theo lịch).
+        // Chuyển trạng thái: `from` / `to` luôn có, kể cả lúc bật chương trình (draft → active).
         let started = PromotionStarted(Change::created(PromotionTransition {
             id,
             org_id: org,
-            from: None,
-            to: None,
+            from: "draft".to_owned(),
+            to: "active".to_owned(),
         }));
-        assert_eq!(value(&started), json!({"after": {"id": id, "org_id": org}}));
+        assert_eq!(
+            value(&started),
+            json!({"after": {"id": id, "org_id": org, "from": "draft", "to": "active"}})
+        );
         let paused = PromotionPaused(Change::created(PromotionTransition {
             id,
             org_id: org,
-            from: Some("active".to_owned()),
-            to: Some("paused".to_owned()),
+            from: "active".to_owned(),
+            to: "paused".to_owned(),
         }));
         assert_eq!(
             value(&paused),
@@ -440,8 +441,8 @@ mod tests {
             after: PromotionUpdateAfter::Transition(PromotionTransition {
                 id,
                 org_id: org,
-                from: Some("draft".to_owned()),
-                to: Some("scheduled".to_owned()),
+                from: "draft".to_owned(),
+                to: "scheduled".to_owned(),
             }),
         });
         assert_eq!(

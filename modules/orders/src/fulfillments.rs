@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_shipping::api::{Address, ShipmentItem, ShipmentRequest};
@@ -24,7 +24,10 @@ use crate::entity::line::{self, Model as Line};
 use crate::entity::line_serial::Model as LineSerial;
 use crate::entity::order::{self, Model as Order};
 use crate::errors;
-use crate::events::{Change, FulfillmentDelivered, FulfillmentRequested};
+use crate::events::{
+    DeliveredLine, FulfillmentDelivered, FulfillmentDeliveredSnapshot, FulfillmentRequested,
+    FulfillmentRequestedSnapshot,
+};
 use crate::lifecycle::{self, Cause, Transition};
 use crate::payments;
 use crate::permissions::MANAGE;
@@ -124,7 +127,7 @@ pub(crate) fn delivered_units(rows: &[fulfillment::Model]) -> HashMap<Uuid, i64>
 pub(crate) async fn undelivered_lines(
     transaction: &TenantTx,
     order_id: Uuid,
-) -> Result<Vec<Value>, Error> {
+) -> Result<Vec<DeliveredLine>, Error> {
     let lines = transaction
         .find::<Line>()
         .filter(Line::ORDER_ID.eq(order_id))
@@ -136,11 +139,12 @@ pub(crate) async fn undelivered_lines(
     Ok(lines
         .iter()
         .filter(|line| line.quantity - line.cancelled_quantity > 0)
-        .map(|line| {
-            json!({"line_key": line.line_key, "variant_id": line.variant_id,
-                "quantity": remaining(line, &delivered).max(0),
-                "delivered_quantity": line.quantity - line.cancelled_quantity,
-                "serials": serials.get(&line.id).cloned().unwrap_or_default()})
+        .map(|line| DeliveredLine {
+            line_key: line.line_key.clone(),
+            variant_id: line.variant_id,
+            quantity: remaining(line, &delivered).max(0),
+            delivered_quantity: line.quantity - line.cancelled_quantity,
+            serials: serials.get(&line.id).cloned().unwrap_or_default(),
         })
         .collect())
 }
@@ -283,11 +287,14 @@ impl OrdersService {
                 })
                 .exec()
                 .await?;
-            let event = FulfillmentRequested(Change::after(json!({
-                "order_id": id, "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
-                "channel": current.channel, "fulfillment_id": fulfillment_id,
-                "shipment": request,
-            })));
+            let event = FulfillmentRequested(Change::created(FulfillmentRequestedSnapshot {
+                order_id: id,
+                tenant_id: current.tenant_id.as_uuid(),
+                org_id: current.org_id,
+                channel: current.channel.clone(),
+                fulfillment_id,
+                shipment: serde_json::to_value(&request).map_err(Error::internal)?,
+            }));
             outbox
                 .record(&transaction, tenant, actor, Some(format!("orders.order:{id}")), &event)
                 .await?;
@@ -350,19 +357,25 @@ impl OrdersService {
             serials_by_line(transaction, order_id).await?
         };
         for row in arrived {
-            let delivered: Vec<Value> = lines_of(&row)
+            let delivered: Vec<DeliveredLine> = lines_of(&row)
                 .iter()
                 .filter_map(|shipped| {
                     let line = lines.iter().find(|line| line.id == shipped.line_id)?;
-                    Some(json!({"line_key": line.line_key, "variant_id": line.variant_id,
-                        "quantity": shipped.quantity,
-                        "delivered_quantity": delivered_total.get(&line.id).copied().unwrap_or(0),
-                        "serials": serials.get(&line.id).cloned().unwrap_or_default()}))
+                    Some(DeliveredLine {
+                        line_key: line.line_key.clone(),
+                        variant_id: line.variant_id,
+                        quantity: shipped.quantity,
+                        delivered_quantity: delivered_total.get(&line.id).copied().unwrap_or(0),
+                        serials: serials.get(&line.id).cloned().unwrap_or_default(),
+                    })
                 })
                 .collect();
-            let event = FulfillmentDelivered(Change::after(json!({
-                "order_id": order_id, "org_id": org_id, "fulfillment_id": row.id, "lines": delivered,
-            })));
+            let event = FulfillmentDelivered(Change::created(FulfillmentDeliveredSnapshot {
+                order_id,
+                org_id,
+                fulfillment_id: row.id,
+                lines: delivered,
+            }));
             self.outbox
                 .record(
                     transaction,

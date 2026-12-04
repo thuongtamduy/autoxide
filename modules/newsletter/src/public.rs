@@ -49,10 +49,11 @@ use crate::audience::subscribers::{
     set_subscription, subscription_summary, upsert_subscriber,
 };
 use crate::entity::{CampaignRow, DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::NEWSLETTER_SUBSCRIBE;
 use crate::service::{MODULE, NewsletterService, now, to_json};
 use crate::text::{self, Locale};
+use autoxide_kernel::event::Change;
 
 /// Phạm vi của token form cho đăng ký (`GET /api/v1/antispam/token?scope=newsletter:subscribe`).
 pub(crate) const SCOPE: &str = "newsletter:subscribe";
@@ -337,10 +338,8 @@ impl NewsletterService {
                     to_confirm.push(list);
                 }
                 if current != Some(status) {
-                    let change = Change {
-                        before: None,
-                        after: Some(subscription_summary(&saved, &list.row.key)),
-                    };
+                    let change =
+                        Change::new(None, Some(subscription_summary(&saved, &list.row.key)));
                     let subject = events::subscriber_subject(row.id);
                     if double {
                         let event = events::SubscriptionRequested(change);
@@ -479,10 +478,8 @@ impl NewsletterService {
                         .into_iter()
                         .next()
                         .unwrap_or(existing);
-                    let change = Change {
-                        before: None,
-                        after: Some(subscription_summary(&saved, &list.row.key)),
-                    };
+                    let change =
+                        Change::new(None, Some(subscription_summary(&saved, &list.row.key)));
                     self.outbox
                         .record(
                             &transaction,
@@ -736,10 +733,7 @@ impl NewsletterService {
                     now,
                 )
                 .await?;
-                let change = Change {
-                    before: None,
-                    after: Some(subscription_summary(&saved, &list.row.key)),
-                };
+                let change = Change::new(None, Some(subscription_summary(&saved, &list.row.key)));
                 self.outbox
                     .record(
                         &transaction,

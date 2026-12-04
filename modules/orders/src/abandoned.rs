@@ -6,7 +6,7 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{AllTenants, Col, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::carts::{ABANDONED, ACTIVE};
 use crate::entity::cart::Model as Cart;
 use crate::entity::cart_line::Model as CartLine;
-use crate::events::{CartAbandoned, Change};
+use crate::events::{CartAbandoned, CartLineSummary, CartSnapshot};
 use crate::jobs::BATCH;
 use crate::permissions::READ;
 use crate::service::OrdersService;
@@ -54,17 +54,17 @@ impl OrdersService {
         let lines = db.read().find::<CartLine>().filter(CartLine::CART_ID.eq(row.id)).all().await?;
         let summary: Vec<_> = lines
             .iter()
-            .map(|line| json!({"variant_id": line.variant_id, "quantity": line.quantity}))
+            .map(|line| CartLineSummary { variant_id: line.variant_id, quantity: line.quantity })
             .collect();
-        let event = CartAbandoned(Change::after(json!({
-            "cart_id": row.id,
-            "tenant_id": row.tenant_id.as_uuid(),
-            "org_id": row.org_id,
-            "buyer_user_id": row.buyer_user_id,
-            "currency": row.currency,
-            "lines": summary,
-            "updated_at": row.updated_at,
-        })));
+        let event = CartAbandoned(Change::created(CartSnapshot {
+            cart_id: row.id,
+            tenant_id: row.tenant_id.as_uuid(),
+            org_id: row.org_id,
+            buyer_user_id: row.buyer_user_id,
+            currency: row.currency.clone(),
+            lines: summary,
+            updated_at: row.updated_at,
+        }));
         let outbox = &self.outbox;
         let (id, updated_at, event) = (row.id, row.updated_at, &event);
         db.write_with_retry(move || async move {

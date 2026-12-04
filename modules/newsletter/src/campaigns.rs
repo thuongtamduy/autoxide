@@ -27,10 +27,11 @@ use uuid::Uuid;
 
 use crate::campaigns::sending::{DeliveryStatus, PrepareJob, SendJob};
 use crate::entity::{CampaignRow, DeliveryRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_SEND};
 use crate::service::{NewsletterService, campaign_not_found, now};
 use crate::text::{self, Locale};
+use autoxide_kernel::event::Change;
 
 const SUBJECT_MAX: usize = 200;
 const PREHEADER_MAX: usize = 200;
@@ -157,16 +158,16 @@ impl Campaign {
 }
 
 /// Tóm tắt cho event: không có nội dung thư.
-pub(crate) fn summary(row: &CampaignRow) -> Value {
-    json!({
-        "id": row.id,
-        "list_id": row.list_id,
-        "status": row.status,
-        "advertising": row.advertising,
-        "scheduled_at": row.scheduled_at,
-        "source": row.source,
-        "source_ref": row.source_ref,
-    })
+pub(crate) fn summary(row: &CampaignRow) -> events::CampaignSnapshot {
+    events::CampaignSnapshot {
+        id: row.id,
+        list_id: row.list_id,
+        status: row.status.clone(),
+        advertising: row.advertising,
+        scheduled_at: row.scheduled_at,
+        source: row.source.clone(),
+        source_ref: row.source_ref.clone(),
+    }
 }
 
 /// Các trường sửa được; `None` giữ nguyên (khi tạo: giá trị mặc định).
@@ -253,7 +254,7 @@ impl NewsletterService {
         }
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
-        let event = events::CampaignCreated(Change { before: None, after: Some(summary(&row)) });
+        let event = events::CampaignCreated(Change::new(None, Some(summary(&row))));
         self.outbox
             .record(
                 &transaction,
@@ -426,10 +427,8 @@ impl NewsletterService {
             .returning()
             .await?;
         let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
-        let event = events::CampaignUpdated(Change {
-            before: Some(summary(&before.row)),
-            after: Some(summary(&after)),
-        });
+        let event =
+            events::CampaignUpdated(Change::new(Some(summary(&before.row)), Some(summary(&after))));
         self.outbox
             .record(
                 &transaction,
@@ -482,8 +481,7 @@ impl NewsletterService {
         if deleted == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        let event =
-            events::CampaignDeleted(Change { before: Some(summary(&before.row)), after: None });
+        let event = events::CampaignDeleted(Change::new(Some(summary(&before.row)), None));
         self.outbox
             .record(
                 &transaction,
@@ -604,7 +602,7 @@ impl NewsletterService {
             }
             Action::Pause => {}
         }
-        let change = Change { before: Some(summary(&before.row)), after: Some(summary(&next)) };
+        let change = Change::new(Some(summary(&before.row)), Some(summary(&next)));
         let actor = Actor::from(principal);
         let subject = events::campaign_subject(id);
         match action {

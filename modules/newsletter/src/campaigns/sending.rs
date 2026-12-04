@@ -39,8 +39,9 @@ use crate::audience::lists::List;
 use crate::audience::subscribers::{SubscriberStatus, SubscriptionStatus};
 use crate::campaigns::{CampaignStatus, summary};
 use crate::entity::{CampaignRow, DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::{NewsletterService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const PREPARE: &str = "newsletter.prepare";
 pub(crate) const SEND: &str = "newsletter.send";
@@ -279,7 +280,7 @@ impl NewsletterService {
         if started == 1 {
             let mut after = row.clone();
             after.status = CampaignStatus::Sending.as_str().to_owned();
-            let change = Change { before: Some(summary(row)), after: Some(summary(&after)) };
+            let change = Change::new(Some(summary(row)), Some(summary(&after)));
             self.outbox
                 .record(
                     &transaction,
@@ -523,20 +524,18 @@ impl NewsletterService {
             .exec()
             .await?;
         if finished == 1 {
-            let mut after = summary(row);
-            if let Some(object) = after.as_object_mut() {
-                object.insert("status".to_owned(), json!(CampaignStatus::Sent.as_str()));
-                object.insert(
-                    "counts".to_owned(),
-                    json!({
-                        "total": counts.total,
-                        "sent": counts.sent,
-                        "failed": counts.failed,
-                        "skipped": counts.skipped,
-                    }),
-                );
-            }
-            let change = Change { before: Some(summary(row)), after: Some(after) };
+            let mut campaign = summary(row);
+            campaign.status = CampaignStatus::Sent.as_str().to_owned();
+            let after = events::CampaignSentSnapshot {
+                campaign,
+                counts: events::CampaignCounts {
+                    total: counts.total,
+                    sent: counts.sent,
+                    failed: counts.failed,
+                    skipped: counts.skipped,
+                },
+            };
+            let change = Change::new(Some(summary(row)), Some(after));
             self.outbox
                 .record(
                     &transaction,

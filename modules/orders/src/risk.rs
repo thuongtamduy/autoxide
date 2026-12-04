@@ -24,7 +24,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Cond, Queries as _, TenantKey, count};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
@@ -37,7 +37,7 @@ use crate::entity::cod_block::Model as CodBlock;
 use crate::entity::cod_rule::Model as CodRule;
 use crate::entity::delivery_outcome::Model as Outcome;
 use crate::errors;
-use crate::events::{Change, CodBlockChanged};
+use crate::events::{CodBlockChanged, CodBlockSnapshot};
 use crate::guests::DEFAULT_COUNTRY;
 use crate::permissions::RISK_MANAGE;
 use crate::reasons::COD_BLOCK;
@@ -437,10 +437,13 @@ impl OrdersService {
         };
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(saved.clone()).exec().await?;
-        let event = CodBlockChanged(Change::after(json!({
-            "block_id": saved.id, "tenant_id": saved.tenant_id.as_uuid(), "action": "blocked",
-            "reason_code": saved.reason_code, "expires_at": saved.expires_at,
-        })));
+        let event = CodBlockChanged(Change::created(CodBlockSnapshot::Blocked {
+            block_id: saved.id,
+            tenant_id: saved.tenant_id.as_uuid(),
+            action: "blocked".to_owned(),
+            reason_code: saved.reason_code.clone(),
+            expires_at: saved.expires_at,
+        }));
         self.outbox
             .record(
                 &transaction,
@@ -484,9 +487,11 @@ impl OrdersService {
             .exec()
             .await?;
         if lifted > 0 {
-            let event = CodBlockChanged(Change::after(json!({
-                "block_id": id, "tenant_id": tenant.id(), "action": "lifted",
-            })));
+            let event = CodBlockChanged(Change::created(CodBlockSnapshot::Lifted {
+                block_id: id,
+                tenant_id: tenant.id().as_uuid(),
+                action: "lifted".to_owned(),
+            }));
             self.outbox
                 .record(
                     &transaction,

@@ -5,7 +5,7 @@
 
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
@@ -23,7 +23,7 @@ use crate::entity::line::Model as Line;
 use crate::entity::order::Model as Order;
 use crate::entity::payment::Model as Payment;
 use crate::errors;
-use crate::events::{Change, PreorderBalanceRequested};
+use crate::events::{PreorderBalanceRequested, PreorderBalanceRequestedSnapshot};
 use crate::payments;
 use crate::policy::PREORDER_ADVANCE;
 use crate::pricing::Quote;
@@ -179,12 +179,16 @@ impl OrdersService {
                         ))
                         .exec()
                         .await?;
-                    let event = PreorderBalanceRequested(Change::after(json!({
-                        "order_id": order_id, "tenant_id": current.tenant_id.as_uuid(),
-                        "org_id": current.org_id, "buyer_user_id": current.buyer_user_id,
-                        "amount": Money::from_columns(balance.max(0), &current.currency)?,
-                        "due_at": due,
-                    })));
+                    let event = PreorderBalanceRequested(Change::created(
+                        PreorderBalanceRequestedSnapshot {
+                            order_id,
+                            tenant_id: current.tenant_id.as_uuid(),
+                            org_id: current.org_id,
+                            buyer_user_id: current.buyer_user_id,
+                            amount: Money::from_columns(balance.max(0), &current.currency)?,
+                            due_at: due,
+                        },
+                    ));
                     outbox
                         .record(
                             &transaction,

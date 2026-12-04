@@ -27,8 +27,9 @@ use uuid::Uuid;
 use crate::audience::subscribers::SubscriptionStatus;
 use crate::config::NewsletterConfig;
 use crate::entity::{DeliveryRow, SubscriberRow, SubscriptionRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::{MODULE, NewsletterService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const CLEANUP: &str = "newsletter.cleanup";
 
@@ -199,10 +200,8 @@ impl Sweep<'_> {
         if (subscriptions > 0 || subscribers > 0)
             && let Some(outbox) = self.outbox
         {
-            let change = Change {
-                before: Some(json!({"subscriptions": subscriptions, "subscribers": subscribers})),
-                after: None,
-            };
+            let change =
+                Change::new(Some(events::ExpiredSnapshot { subscriptions, subscribers }), None);
             outbox
                 .record(
                     &transaction,

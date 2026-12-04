@@ -16,10 +16,11 @@ use uuid::Uuid;
 
 use crate::campaigns::CampaignStatus;
 use crate::entity::{CampaignRow, ListRow, SubscriptionRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_SEND};
 use crate::service::{NewsletterService, from_json, list_not_found, now, to_json};
 use crate::text::{Locale, Localized, is_valid_key};
+use autoxide_kernel::event::Change;
 
 const NAME_MAX: usize = 200;
 const DESCRIPTION_MAX: usize = 1000;
@@ -78,14 +79,14 @@ impl List {
     }
 
     /// Tóm tắt cho event.
-    fn summary(&self) -> Value {
-        json!({
-            "id": self.row.id,
-            "key": self.row.key,
-            "public": self.row.public,
-            "double_opt_in": self.row.double_opt_in,
-            "new_posts": self.row.new_posts,
-        })
+    fn summary(&self) -> events::ListSnapshot {
+        events::ListSnapshot {
+            id: self.row.id,
+            key: self.row.key.clone(),
+            public: self.row.public,
+            double_opt_in: self.row.double_opt_in,
+            new_posts: self.row.new_posts.clone(),
+        }
     }
 }
 
@@ -156,7 +157,7 @@ impl NewsletterService {
             if is_unique_violation(&error) { key_conflict(&candidate.row.key) } else { error }
         })?;
         let created = candidate;
-        let event = events::ListCreated(Change { before: None, after: Some(created.summary()) });
+        let event = events::ListCreated(Change::new(None, Some(created.summary())));
         self.outbox
             .record(
                 &transaction,
@@ -317,10 +318,7 @@ impl NewsletterService {
             })?;
         let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
         let after = List::parse(after)?;
-        let event = events::ListUpdated(Change {
-            before: Some(before.summary()),
-            after: Some(after.summary()),
-        });
+        let event = events::ListUpdated(Change::new(Some(before.summary()), Some(after.summary())));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::list_subject(id), &event)
             .await?;
@@ -380,11 +378,11 @@ impl NewsletterService {
             .filter(SubscriptionRow::LIST_ID.eq(id))
             .exec()
             .await?;
-        let mut summary = before.summary();
-        if let Some(object) = summary.as_object_mut() {
-            object.insert("subscriptions_deleted".to_owned(), json!(subscriptions));
-        }
-        let event = events::ListDeleted(Change { before: Some(summary), after: None });
+        let summary = events::ListDeletedSnapshot {
+            list: before.summary(),
+            subscriptions_deleted: subscriptions,
+        };
+        let event = events::ListDeleted(Change::deleted(summary));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::list_subject(id), &event)
             .await?;

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
@@ -29,7 +29,10 @@ use crate::entity::line_serial::Model as LineSerial;
 use crate::entity::warranty::Model as Warranty;
 use crate::entity::warranty_claim::Model as Claim;
 use crate::errors;
-use crate::events::{Change, LineSerialsRecorded, WarrantyClaimChanged};
+use crate::events::{
+    ClaimBefore, ClaimChange, ClaimSnapshot, LineSerialsRecorded, LineSerialsSnapshot,
+    WarrantyClaimChanged,
+};
 use crate::guests::DEFAULT_COUNTRY;
 use crate::permissions::{MANAGE, WARRANTY_MANAGE};
 use crate::policy::WARRANTY_CLAIM_DAYS;
@@ -223,10 +226,14 @@ impl OrdersService {
                 .await?
                 .remove(&line_id)
                 .unwrap_or_default();
-            let event = LineSerialsRecorded(Change::after(json!({
-                "order_id": id, "org_id": row.org_id, "line_id": line_id, "line_key": item.line_key,
-                "delivered_quantity": delivered, "serials": serials,
-            })));
+            let event = LineSerialsRecorded(Change::created(LineSerialsSnapshot {
+                order_id: id,
+                org_id: row.org_id,
+                line_id,
+                line_key: item.line_key.clone(),
+                delivered_quantity: delivered,
+                serials,
+            }));
             self.outbox
                 .record(
                     &transaction,
@@ -491,13 +498,17 @@ async fn record_claim_event(
     saved: &Claim,
     before: Option<&str>,
 ) -> Result<(), Error> {
-    let event = WarrantyClaimChanged(Change {
-        before: before.map(|status| json!({"status": status})),
-        after: Some(json!({
-            "claim_id": saved.id, "tenant_id": saved.tenant_id.as_uuid(), "org_id": saved.org_id,
-            "warranty_id": saved.warranty_id, "number": saved.number, "status": saved.status,
-            "due_at": saved.due_at,
-        })),
+    let event = WarrantyClaimChanged(ClaimChange {
+        before: before.map(|status| ClaimBefore { status: status.to_owned() }),
+        after: ClaimSnapshot {
+            claim_id: saved.id,
+            tenant_id: saved.tenant_id.as_uuid(),
+            org_id: saved.org_id,
+            warranty_id: saved.warranty_id,
+            number: saved.number.clone(),
+            status: saved.status.clone(),
+            due_at: saved.due_at,
+        },
     });
     outbox
         .record(
