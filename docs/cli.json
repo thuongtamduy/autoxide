@@ -808,6 +808,12 @@
           "takes_value": true
         },
         {
+          "multiple": true,
+          "name": "--table",
+          "required": false,
+          "takes_value": true
+        },
+        {
           "index": 1,
           "multiple": false,
           "name": "<tenant>",
