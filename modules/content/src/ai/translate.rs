@@ -15,7 +15,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::ai::{Effort, Part, Prompt};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
@@ -28,7 +28,7 @@ use crate::entity::revision::RevisionRow;
 use crate::entity::translation_request::TranslationRequestRow;
 use crate::entries::EntryFields;
 use crate::entries::revisions::{self, Reason, Snapshot};
-use crate::events::{self, Change};
+use crate::events::{self, TranslationSnapshot};
 use crate::permissions::{self, CONTENT_READ};
 use crate::service::{ContentService, entry_not_found, invalid, now};
 
@@ -209,11 +209,7 @@ impl ContentService {
                 tenant,
                 Actor::from(principal),
                 events::entry_subject(source.id),
-                &events::TranslationRequested(Change {
-                    before: None,
-                    after: Some(describe(&request, source.org_id)),
-                    published: None,
-                }),
+                &events::TranslationRequested(Change::created(describe(&request, source.org_id))),
             )
             .await?;
         transaction.commit().await?;
@@ -544,7 +540,7 @@ impl ContentService {
             .await?
             .ok_or_else(|| request_not_found(request.id))?;
         let org_id = crate::entries::entry_org(&transaction, done.source_entry_id).await?;
-        let change = Change { before: None, after: Some(describe(&done, org_id)), published: None };
+        let change = Change::created(describe(&done, org_id));
         let subject = events::entry_subject(done.source_entry_id);
         if outcome.is_ok() {
             self.outbox
@@ -741,17 +737,17 @@ fn batch_prompt(batch: &[Segment], from: &str, to: &str, size: usize) -> Prompt 
 
 /// Dữ liệu của yêu cầu cho event và audit.
 /// `org_id`: đơn vị của bài gốc.
-fn describe(request: &TranslationRequest, org_id: Option<Uuid>) -> Value {
-    json!({
-        "request_id": request.id,
-        "org_id": org_id,
-        "source_entry_id": request.source_entry_id,
-        "source_revision_id": request.source_revision_id,
-        "target_locale": request.target_locale,
-        "status": request.status,
-        "error_code": request.error_code,
-        "result_entry_id": request.result_entry_id,
-    })
+fn describe(request: &TranslationRequest, org_id: Option<Uuid>) -> TranslationSnapshot {
+    TranslationSnapshot {
+        request_id: request.id,
+        org_id,
+        source_entry_id: request.source_entry_id,
+        source_revision_id: request.source_revision_id,
+        target_locale: request.target_locale.clone(),
+        status: request.status.clone(),
+        error_code: request.error_code.clone(),
+        result_entry_id: request.result_entry_id,
+    }
 }
 
 /// Bộ chạy job dịch.

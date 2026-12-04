@@ -102,10 +102,12 @@ pub(super) async fn covers_requester(
     Ok(!held)
 }
 
-/// Only a person signed in with a session decides approvals: never an API key or an OAuth client.
+/// Only a person signed in with a session decides approvals: never an API key, an OAuth client or an automation
+/// rule (which runs with its creator's session-like principal).
 pub(super) fn decides_at_all(principal: &Principal) -> bool {
     principal.is_session()
         && matches!(principal.actor_kind(), ActorKind::Human | ActorKind::Support)
+        && !matches!(principal.access(), crate::access::AccessPath::Automation(_))
 }
 
 pub(super) fn may_decide(principal: &Principal, approval: &ApprovalView) -> bool {

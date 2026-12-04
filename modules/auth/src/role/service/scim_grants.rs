@@ -277,7 +277,7 @@ impl RoleService {
         let after = memberships_json(&memberships_of(&transaction, tenant, user_id).await?);
         let changed = before != after;
         if changed {
-            let event = events::MembershipsChanged { before: Some(before), after: Some(after) };
+            let event = events::MembershipsChanged(Change::updated(before, after));
             self.outbox
                 .record(&transaction, tenant, actor, events::user_subject(user_id), &event)
                 .await?;

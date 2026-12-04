@@ -6,6 +6,9 @@ lưu, migration, Docker Compose, Kubernetes) ở [`docs/DEPLOY.vi.md`](../DEPLOY
 
 English: [`upgrading-modules.md`](upgrading-modules.md).
 
+Đi lên từ **0.21**? Hợp đồng được sắp lại một lần trước 1.0: làm theo
+[`docs/UPGRADING-1.0.vi.md`](../UPGRADING-1.0.vi.md) và để `cargo autoxide upgrade` làm phần sửa máy móc.
+
 ## Cái gì có thể đổi
 
 Module của bạn biên dịch theo **hợp đồng module**: `autoxide-kernel`, `autoxide-testkit`, `autoxide::Autoxide` và

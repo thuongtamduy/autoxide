@@ -130,7 +130,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
       - [x] Migration `schema.rs` (03/12/2026, a4cd272e): bộ dựng cột trả `schema::Column` của kernel, schema sinh ra
             không đổi (ảnh chụp hai database giữ nguyên)
-      - [ ] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
+      - [x] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
             (create / alter / drop table, index) và lối dữ liệu trong migration qua handle `db`; ~277 file, chia theo
             module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
         - [x] Đợt 1–2: lớp `migration::{Migration, Plan, Table, Alter, Index, DataStep}` + gate `migration-legacy`;
@@ -138,9 +138,13 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         - [x] Đợt 3: mọi module trừ `auth` chuyển sang `Plan` / `DataStep` (cụm A 79b14db1, B 44a95eb6, phần còn lại
               39dc1247); ảnh chụp schema không đổi; chuỗi băm audit m0004 giống hệt bản cũ (kiểm độc lập, so dump
               nhiều cỡ dữ liệu hai database); gate `raw-sql` bỏ qua file migration (445ff8a9)
-        - [ ] Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
+        - [x] (04/12/2026, 0b45b1f8, kiểm độc lập đạt; ảnh chụp schema không đổi hai database) Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
+        - [ ] Theo sau: `plan.rs` gói lỗi `DataStep` thành `DbErr::Custom` (mất mã lỗi database — chạy thử rollback sẽ
+              từ chối thay vì "không đo được"); tài liệu `DataStep` ghi `db.sql` coi mọi `:tên` là tham số kể cả trong
+              chuỗi có nháy và `:tenant` là tên giữ riêng; kernel còn `use sea_orm::sea_query::*` glob; `migration-safety`
+              từng bị mù với migration `Plan` (đã sửa) — rà cảnh báo mới ở migration chưa phát hành
       - [x] utoipa ở lớp HTTP / MCP (04/12/2026, cd0591fa; `http::OpenApiDocument`, trait `http::Schema`): `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
@@ -334,9 +338,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] **(Sau 1.0, 03/12)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
       mà giữ `catalog` thì thành vòng tham chiếu (test `e2e::runtime_close` sẽ đỏ). Chuyển sang `provide` + `later` như
       `SalePriceSource` khi có module cài nó
-- [ ] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
+- [x] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
       Hôm nay không đường nào chạy quá `Modules`, nhưng việc chạy muộn (vd dựng lại storefront của `catalog`) sẽ lưu
-      thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
+      thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu) — xong: `Later::get` trả `Result<Option<_>>`, lỗi `shutting_down` (02ef7362)
 - [x] Trước 1.0 (chủ dự án chốt 03/12: làm lại cơ chế, không sửa lời hứa): làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần — xong: `Setting::renamed_from`, cảnh báo ở `serve` / `config` / `doctor`, `.env.example` (3a2c1c61)
 - [x] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
@@ -534,18 +538,27 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [x] Webhook trùng tên giữa HAI module khác nhau, hay `Routes::webhook` gọi hai lần cùng tên trong một module, vẫn đè
       nhau không báo khi gộp tài liệu (`crates/kernel/src/http/mod.rs` `webhooks.paths.extend`, `http/webhook.rs`
       `insert`) — kiểm độc lập G7 nêu; trong một module giữa `routes` và `endpoints` đã chặn lúc khởi động — xong: chặn lúc khởi động cả chương trình (66727009)
-  - [ ] Lượt xuất dữ liệu khách: Postgres chưa có unique index / lock cho lượt chưa xong (hai lần xin đồng thời → hai
+  - [x] Lượt xuất dữ liệu khách: Postgres chưa có unique index / lock cho lượt chưa xong (hai lần xin đồng thời → hai
         lượt); worker chết ở lượt thử cuối thì lượt kẹt `running` (cùng gốc móc "job hỏng hẳn" với `gave_up` dời khách);
-        event ghi bù lúc khách đang dời có thể rơi vào nguồn cũ
+        event ghi bù lúc khách đang dời có thể rơi vào nguồn cũ — xong: unique index một phần (k0009), móc
+        `JobHandler::gave_up`, tự lành sau 7 ngày, trả về hàng đợi khi khách đang dời; ba lần kiểm độc lập (02ef7362, 04d51172)
+    - [ ] Còn: worker mất lease rồi lượt bị đánh dấu thất bại → file mồ côi; khách kẹt `moving` làm job xuất quay lại
+          hàng đợi mỗi 30 giây mãi; test data-step k0009 trên dữ liệu trùng có sẵn; unit test hàng đợi cho `gave_up`
+          chạy đúng một lần và không chạy khi thành công; chạy cả workspace trên Postgres
 - [x] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc (eb09551b)
-  - [ ] `files` `uploads.find` / `uploads.expired` còn `begin_write` + rollback: API upload của kernel đòi `Executor` — cho nhận handle đọc
+  - [x] `files` `uploads.find` / `uploads.expired` còn `begin_write` + rollback: API upload của kernel đòi `Executor` — cho nhận handle đọc — xong (04d51172)
 - [x] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
       đọc thì có thể trễ; nên đọc bằng `read_latest()` khi gọi sau ghi (có từ trước; kiểm độc lập `read_latest`) — `detail_latest()` sau ghi (eb09551b)
-- [ ] `read_latest()` trên Postgres có bản sao đọc: mỗi câu `BEGIN` + `SET TRANSACTION READ ONLY` + câu + `COMMIT`
+- [x] `read_latest()` trên Postgres có bản sao đọc: mỗi câu `BEGIN` + `SET TRANSACTION READ ONLY` + câu + `COMMIT`
       (4 lượt khứ hồi); gộp thành một `BEGIN READ ONLY` nếu SeaORM/sqlx cho. Lỗ có từ trước, chung với `read()`: SQL
       viết tay không cần `:tenant` (`GlobalLatest`/`AllTenantsLatest`, `GlobalRead`) đổi được cấu hình phiên
       (`SET default_transaction_read_only = off`) hay giữ advisory lock cấp phiên trên kết nối của pool — chặn các câu
-      `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`)
+      `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`) — xong: một `BEGIN READ ONLY` qua sqlx
+      (`db/direct.rs`), chốt `db/sql/session.rs` chặn câu đổi phiên / transaction / bảng tạm (04d51172)
+  - [ ] Còn: chốt `db.sql` chỉ là chốt phụ — ranh giới thật nên là role database chỉ đọc (Postgres) và chặn ghi schema
+        temp (SQLite `mode=ro` vẫn ghi được); `render_text` thay `:name` cả trong chuỗi (`'mailto:info'`); Postgres từ
+        chối nhầm `u&1` và cột tên bắt đầu bằng `dblink`; `observe_statements` không thấy đường sqlx trực tiếp; còn hai
+        cách mở transaction chỉ đọc (sqlx cho một câu, SeaORM cho nhiều câu)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
   - [x] Cây khoá của kernel (`security/keys/`: `KeyProvider`, `LocalKeyProvider` + kho `AUTOXIDE_KEY_STORE`,
@@ -997,10 +1010,21 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
   - [ ] Còn: đặc tả `docs/steps/54-authorization.md` lệch code — sửa đặc tả theo code (mã lỗi `read_only_access`,
         `network_not_allowed`, `kernel.approval_self`, `auth.role_not_eligible`; tên bảng `auth_support_policy`,
         `auth_tenant_guardrails`, `auth_role_activation_*`, cột `effect`; `StartContext::shareable`; biến
-        `AUTOXIDE_AUTH_STEP_UP_MINUTES`; `DataClass` không có `secret`); quyết định step-up có tự đòi cho risk
-        `sensitive_data` không (đặc tả nói có, code chỉ `destructive` / `money` — `auth.api_keys.approve` hiện không bị
-        hỏi; chạm bảo mật, cần kiểm độc lập); doc-comment `set_dual_control_threshold` ghi "Emits nothing else" nhưng
-        phát `kernel.dual_control_threshold_set`; `Principal::grants()` không tự xét `has_record_fence`
+        `AUTOXIDE_AUTH_STEP_UP_MINUTES`; `DataClass` không có `secret`); `Principal::grants()` không tự xét
+        `has_record_fence`
+  - [x] Step-up cho việc trao quyền (ca3ae077, kiểm độc lập 2 vòng): không tự đòi cho mọi `sensitive_data` (phần lớn là
+        quyền xem; ghi `docs/DECISIONS.md`), service đòi rõ `require_fresh` — duyệt API key, đổi
+        `auth.api_keys.require_approval`, duyệt lệnh agent `destructive` / `money`; luật tự động không vượt được
+        (`step_up_not_automatable`, không quyết yêu cầu duyệt); đặc tả P5, ACCESS.md, doc-comment dual control đã sửa
+  - [ ] **(Cao)** Phiên cũ của admin trao role `admin` / role có permission `destructive` / `money` cho tài khoản khác
+        không bị step-up (`PUT /users/{id}/roles`, memberships, lời mời kèm role, `replace_role` thêm permission rủi ro
+        cao vào role có người giữ, SCIM / OIDC) — đòi `require_fresh_named("auth.roles.grant")` trong
+        `role/service/grants.rs` và `create_role` / `replace_role`
+  - [ ] Còn (thấp): cài đặt `catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor` nới kiểm
+        soát hai người không qua step-up (cả qua luật tự động); lệnh agent không khai permission do chính chủ duyệt không
+        bị hỏi; người giữ `auth.api_keys.approve` tự tạo key chạy ngay chỉ cần mật khẩu kể cả khi
+        `auth.step_up=multi_factor`; `auth.step_up=false` cũng tắt hỏi cho client OAuth (chốt có đúng ý không); tool
+        `money` không gắn cờ duyệt chạy mãi trong luật tự động
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [x] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: chế độ `disabled` / `per_request` (mặc định) / `standing`

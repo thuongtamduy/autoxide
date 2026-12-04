@@ -3,46 +3,33 @@
 //! sách, xoá khi khách bị xoá) không cần index riêng.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0041_tenant_guardrails"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("auth_tenant_guardrails")
-                    .if_not_exists()
-                    .col(schema::pk_uuid("id"))
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("set_by_tenant_id"))
-                    .col(schema::text("max_permissions"))
-                    .col(schema::uuid("updated_by"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("auth_tenant_guardrails_pair_idx")
-                    .table("auth_tenant_guardrails")
-                    .col("tenant_id")
-                    .col("set_by_tenant_id")
-                    .unique()
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("auth_tenant_guardrails")
+                .if_not_exists()
+                .column(schema::pk_uuid("id"))
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("set_by_tenant_id"))
+                .column(schema::text("max_permissions"))
+                .column(schema::uuid("updated_by"))
+                .column(schema::timestamp_with_time_zone("updated_at")),
+        );
+        plan.create_index(
+            Index::unique("auth_tenant_guardrails_pair_idx")
+                .on("auth_tenant_guardrails", ["tenant_id", "set_by_tenant_id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("auth_tenant_guardrails").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("auth_tenant_guardrails");
     }
 }

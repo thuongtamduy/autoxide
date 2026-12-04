@@ -7,16 +7,16 @@ use std::collections::{HashMap, HashSet};
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Order, Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::entity::{export, form, form_version, submission};
-use crate::events::{self, Change};
+use crate::events::{self, SubmissionSnapshot};
 use crate::forms::Form;
 use crate::forms::fields::{self, Field};
 use crate::permissions::{FORMS_EXPORT, FORMS_READ, FORMS_READ_PERSONAL, FORMS_REVIEW};
@@ -99,14 +99,18 @@ pub(crate) fn export_file_name(form: &Form) -> String {
     format!("{}-submissions.csv", form.row.key)
 }
 
-pub(crate) fn summary(row: &submission::Model, form_key: &str, org_id: Option<Uuid>) -> Value {
-    json!({
-        "id": row.id,
-        "org_id": org_id,
-        "form_id": row.form_id,
-        "form_key": form_key,
-        "status": row.status,
-    })
+pub(crate) fn summary(
+    row: &submission::Model,
+    form_key: &str,
+    org_id: Option<Uuid>,
+) -> SubmissionSnapshot {
+    SubmissionSnapshot {
+        id: row.id,
+        org_id,
+        form_id: row.form_id,
+        form_key: form_key.to_owned(),
+        status: row.status.clone(),
+    }
 }
 
 /// Submissions of a form by status.
@@ -301,10 +305,10 @@ impl FormsService {
             .ok_or_else(autoxide_kernel::version::changed)?;
         let actor = Actor::from(principal);
         let subject = events::submission_subject(id);
-        let change = Change {
-            before: Some(summary(&before.row, &before.form_key, before.org_id)),
-            after: Some(summary(&after, &before.form_key, before.org_id)),
-        };
+        let change = Change::updated(
+            summary(&before.row, &before.form_key, before.org_id),
+            summary(&after, &before.form_key, before.org_id),
+        );
         self.outbox
             .record(
                 &transaction,
@@ -315,10 +319,7 @@ impl FormsService {
             )
             .await?;
         if before.status() == SubmissionStatus::Spam {
-            let received = Change {
-                before: None,
-                after: Some(summary(&after, &before.form_key, before.org_id)),
-            };
+            let received = Change::created(summary(&after, &before.form_key, before.org_id));
             self.outbox
                 .record(&transaction, tenant, actor, subject, &events::SubmissionReceived(received))
                 .await?;
@@ -350,10 +351,7 @@ impl FormsService {
         if deleted == 0 {
             return Err(submission_not_found(id));
         }
-        let change = Change {
-            before: Some(summary(&before.row, &before.form_key, before.org_id)),
-            after: None,
-        };
+        let change = Change::deleted(summary(&before.row, &before.form_key, before.org_id));
         self.outbox
             .record(
                 &transaction,
@@ -410,17 +408,10 @@ impl FormsService {
             .filter(submission::Model::ID.is_in(ids.clone()))
             .exec()
             .await?;
-        let change =
-            Change { before: Some(json!({"submission_ids": ids, "count": deleted})), after: None };
-        self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                None,
-                &events::SubmissionsErased(change),
-            )
-            .await?;
+        let change = events::SubmissionsErased {
+            before: events::ErasedSubmissions { submission_ids: ids, count: deleted },
+        };
+        self.outbox.record(&transaction, tenant, Actor::from(principal), None, &change).await?;
         transaction.commit().await?;
         tracing::info!(count = deleted, "submissions of an email address erased");
         // File xuất của các form đó có thể còn chứa bài vừa xoá: xoá hết (sau transaction — nơi

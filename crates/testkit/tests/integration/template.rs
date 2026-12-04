@@ -12,27 +12,19 @@ use sea_orm::ConnectionTrait;
 
 struct M0001Items;
 
-impl MigrationName for M0001Items {
-    fn name(&self) -> &str {
+impl Migration for M0001Items {
+    fn name(&self) -> &'static str {
         "m0001_items"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for M0001Items {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("tplcheck_items")
-                    .col(ColumnDef::new("id").big_integer().not_null().primary_key())
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("tplcheck_items").column(schema::big_integer("id").primary_key()),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("tplcheck_items").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("tplcheck_items");
     }
 }
 

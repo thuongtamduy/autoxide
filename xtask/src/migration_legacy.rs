@@ -1,19 +1,16 @@
-//! Luật `migration-legacy`: đếm chỗ còn viết migration theo đường cũ (`MigrationTrait` + `SchemaManager`, chữ ký lộ
-//! kiểu sea-query / SeaORM) thay vì `Migration` + `Plan` của kernel. Mỗi dòng code nhắc `SchemaManager` là một chỗ.
-//! Chỗ cũ ghi ở [`BASELINE`], chỉ được giảm: chuyển một migration sang `Plan` thì hạ số / xoá dòng. Danh sách chỉ
-//! còn bộ chạy của kernel (`crates/kernel/src/data/migration/`) thì đợt cuối gỡ đường cũ cùng cầu nối.
+//! Luật `migration-legacy`: chặn đường viết migration cũ (`MigrationTrait` + `MigrationName` + `SchemaManager` của
+//! `sea-orm-migration`, chữ ký lộ kiểu sea-query / SeaORM) quay lại. Kernel đã gỡ các tên đó; migration viết bằng
+//! `Migration` + `Plan`. Mỗi dòng code nhắc một tên cũ là một vi phạm (không có danh sách chỗ cũ: chỗ nào cũng chặn).
 //!
-//! Đếm trong mọi file `.rs` (kể cả test) của kernel, testkit, binary, host và module; bỏ dòng chú thích `//`.
+//! Xét mọi file `.rs` (kể cả test) của kernel, testkit, binary, host và module; bỏ dòng chú thích `//`.
 
 use std::fs;
 
 use crate::boundaries::{Violation, rust_files};
 use crate::workspace::{Role, Workspace};
 
-/// Chỗ cũ chờ chuyển (cùng định dạng `security-baseline.txt`).
-pub const BASELINE: &str = "xtask/migration-legacy-baseline.txt";
-
-const OLD_NAME: &str = "SchemaManager";
+/// Tên của đường cũ.
+const OLD_NAMES: [&str; 3] = ["MigrationTrait", "MigrationName", "SchemaManager"];
 
 /// Vi phạm `migration-legacy` của mọi crate trừ macro và công cụ.
 pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
@@ -42,7 +39,7 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     Ok(violations)
 }
 
-/// Một vi phạm cho mỗi dòng code (không phải chú thích `//`) nhắc `SchemaManager` như một tên trọn vẹn.
+/// Một vi phạm cho mỗi dòng code (không phải chú thích `//`) nhắc một tên cũ như một tên trọn vẹn.
 fn violations_in(path: &str, text: &str) -> Vec<Violation> {
     text.lines()
         .enumerate()
@@ -51,19 +48,21 @@ fn violations_in(path: &str, text: &str) -> Vec<Violation> {
         .map(|(index, _)| Violation {
             rule: "migration-legacy",
             location: format!("{path}:{}", index + 1),
-            message: "a migration written with `MigrationTrait` / `SchemaManager` (old path, its signature exposes \
-                      sea-query / SeaORM): write it as `autoxide_kernel::migration::Migration` recording steps in a \
-                      `Plan`"
+            message: "`MigrationTrait` / `MigrationName` / `SchemaManager` are gone (their signatures exposed \
+                      sea-query / SeaORM): write the migration as `autoxide_kernel::migration::Migration` recording \
+                      steps in a `Plan` (data steps as `DataStep`)"
                 .to_owned(),
         })
         .collect()
 }
 
 fn mentions(line: &str) -> bool {
-    line.match_indices(OLD_NAME).any(|(at, _)| {
-        let before = line[..at].chars().next_back();
-        let after = line[at + OLD_NAME.len()..].chars().next();
-        before.is_none_or(|c| !is_ident(c)) && after.is_none_or(|c| !is_ident(c))
+    OLD_NAMES.iter().any(|name| {
+        line.match_indices(name).any(|(at, _)| {
+            let before = line[..at].chars().next_back();
+            let after = line[at + name.len()..].chars().next();
+            before.is_none_or(|c| !is_ident(c)) && after.is_none_or(|c| !is_ident(c))
+        })
     })
 }
 
@@ -76,11 +75,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dem_moi_dong_nhac_schema_manager_bo_chu_thich_va_ten_dai_hon() {
+    fn bat_moi_dong_nhac_ten_cu_bo_chu_thich_va_ten_dai_hon() {
         let text = "use x::SchemaManager;\n// SchemaManager cũ\nasync fn up(&self, m: &SchemaManager) {}\n\
-                    struct MySchemaManagerX;\n";
+                    struct MySchemaManagerX;\nimpl MigrationTrait for X {}\nimpl Migration for Y {}\n";
         let lines: Vec<String> =
             violations_in("modules/x/src/m.rs", text).into_iter().map(|v| v.location).collect();
-        assert_eq!(lines, ["modules/x/src/m.rs:1", "modules/x/src/m.rs:3"]);
+        assert_eq!(lines, ["modules/x/src/m.rs:1", "modules/x/src/m.rs:3", "modules/x/src/m.rs:5"]);
     }
 }

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::storage::{PresignedUpload, Storage as _, UploadConstraints};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
@@ -173,10 +173,8 @@ impl FileService {
         id: Uuid,
     ) -> Result<Completed, Error> {
         principal.require(&FILES_UPLOAD)?;
-        // Đọc trong transaction ghi ngắn (kết nối ghi): lượt vừa ghi chưa tới read replica vẫn thấy.
-        let transaction = tenant.db().begin_write().await?;
-        let found = self.uploads.find(&transaction, tenant, id).await?;
-        transaction.rollback().await?;
+        // `read_latest()`: lượt vừa ghi chưa tới read replica vẫn thấy, không mở transaction ghi.
+        let found = self.uploads.find(&tenant.db().read_latest(), tenant, id).await?;
         let upload = found
             .filter(|upload| upload.owner_id == principal.user_id() || principal.has(&FILES_MANAGE))
             .ok_or_else(|| upload_not_found(id))?;
@@ -241,7 +239,7 @@ impl FileService {
         };
         transaction.insert(file.clone()).exec().await?;
         self.uploads.complete(&transaction, tenant, upload.id).await?;
-        let event = events::FileUploaded { after: details(&file) };
+        let event = events::FileUploaded(Change::created(details(&file)));
         let actor = Actor::from(principal);
         let subject = events::file_subject(upload.id);
         self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
@@ -272,9 +270,8 @@ impl FileService {
         now: Timestamp,
     ) -> Result<u64, Error> {
         let mut removed = 0;
-        let transaction = sweep.begin_write().await?;
-        let expired = self.uploads.expired(&transaction, now - PURGE_AFTER, PURGE_BATCH).await?;
-        transaction.rollback().await?;
+        let expired =
+            self.uploads.expired(&sweep.read_latest(), now - PURGE_AFTER, PURGE_BATCH).await?;
         for upload in expired {
             let Ok(tenant) = databases.tenant(upload.tenant_id).await else {
                 // Khách không còn trong sổ: để nguyên, không đoán.

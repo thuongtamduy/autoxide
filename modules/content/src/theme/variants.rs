@@ -11,18 +11,18 @@ use std::collections::BTreeMap;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{TimeZone, Timestamp};
 use autoxide_kernel::unstable::tenancy::Site;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::schedule::{self, Schedule};
 use super::{presets, tokens};
 use crate::entity::theme_variant::ThemeVariantRow;
-use crate::events::{self, Change};
+use crate::events::{self, ThemeSnapshot, VariantSnapshot};
 use crate::permissions::CONTENT_THEMES;
 use crate::service::{ContentService, now};
 
@@ -538,15 +538,19 @@ impl ContentService {
         before: Option<&Variant>,
         after: Option<&Variant>,
     ) -> Result<(), Error> {
-        let view = |row: &Variant| json!({"kind": "variant", "id": row.id, "org_id": row.org_id, "name": row.name, "status": row.status});
+        let view = |row: &Variant| {
+            ThemeSnapshot::Variant(VariantSnapshot {
+                kind: "variant",
+                id: row.id,
+                org_id: row.org_id,
+                name: row.name.clone(),
+                status: row.status.clone(),
+            })
+        };
         // Khung website đã tính trên máy này hết hiệu lực ngay; máy khác thấy trong 30 giây.
         self.site_cache.invalidate();
         let id = after.or(before).map_or(Uuid::nil(), |row| row.id);
-        let event = events::ThemeChanged(Change {
-            before: before.map(view),
-            after: after.map(view),
-            published: None,
-        });
+        let event = events::ThemeChanged(Change::new(before.map(view), after.map(view)));
         self.outbox
             .record(
                 connection,

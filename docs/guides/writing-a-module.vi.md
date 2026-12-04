@@ -147,14 +147,14 @@ impl Module for BookmarksModule {
 
 Những luật quan trọng nhất, mỗi luật có trong file ví dụ nêu tên:
 
-- **Bảng** (`migration/`, `entity.rs`): tên `bookmarks_…`; ID là UUIDv7 sinh trong ứng dụng; bảng giữ dữ liệu của khách hàng có cột `tenant_id`, và mọi khoá, mọi index bắt đầu bằng cột đó; không foreign key sang bảng của module khác — chỉ giữ ID. Migration viết bằng schema builder, không viết SQL, để một migration chạy được trên cả hai database, và cái nào cũng có `down`. Migration đã phát hành thì không sửa: thêm cái mới.
+- **Bảng** (`migration/`, `entity.rs`): tên `bookmarks_…`; ID là UUIDv7 sinh trong ứng dụng; bảng giữ dữ liệu của khách hàng có cột `tenant_id`, và mọi khoá, mọi index bắt đầu bằng cột đó; không foreign key sang bảng của module khác — chỉ giữ ID. Migration cài `autoxide_kernel::migration::Migration`: `up` và `down` chỉ ghi các bước vào một `Plan` (bảng, index, cột bằng schema builder, không viết SQL, để một migration chạy được trên cả hai database; bước dữ liệu là một `DataStep`), và cái nào cũng có `down`. Migration đã phát hành thì không sửa: thêm cái mới.
 - **Bảng phụ trợ** (`migration/mod.rs`): `Outbox::record` cần bảng `bookmarks_events`, job queue cần bảng `bookmarks_jobs`. Đừng tự viết — kernel định nghĩa chúng, và một lời gọi thêm cả hai ở dạng hiện tại, sau migration của chính bạn:
 
   ```rust
-  use autoxide_kernel::migration::{HelperTable, helper_tables};
+  use autoxide_kernel::migration::{HelperTable, Migration, helper_tables};
 
-  pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
-      let mut migrations: Vec<Box<dyn MigrationTrait>> =
+  pub(crate) fn all() -> Vec<Box<dyn Migration>> {
+      let mut migrations: Vec<Box<dyn Migration>> =
           vec![Box::new(m0001_create_bookmark::Migration)];
       migrations.extend(helper_tables("bookmarks", &[HelperTable::Events, HelperTable::Jobs]));
       migrations

@@ -5,39 +5,27 @@
 //! refresh token mới của một họ chép lại hai giá trị này. Phiên có sẵn: `NULL`.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0024_session_sign_in"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // Mỗi lệnh `ALTER TABLE` một cột: SQLite không nhận nhiều thay đổi trong một lệnh.
         for column in
             [schema::string_len_null("sign_in_method", 32), schema::string_len_null("country", 2)]
         {
-            manager
-                .alter_table(
-                    Table::alter().table("auth_refresh_token").add_column(column).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table("auth_refresh_token").add_column(column));
         }
-        Ok(())
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for column in ["country", "sign_in_method"] {
-            manager
-                .alter_table(
-                    Table::alter().table("auth_refresh_token").drop_column(column).to_owned(),
-                )
-                .await?;
+            plan.alter_table(Alter::table("auth_refresh_token").drop_column(column));
         }
-        Ok(())
     }
 }

@@ -1,9 +1,9 @@
 //! [`Latest`]: reads of the latest committed state without a write transaction.
 
-use sea_orm::{
-    AccessMode, ConnectionTrait, DatabaseConnection, DbErr, QueryResult, Statement,
-    TransactionTrait as _,
-};
+use sea_orm::sqlx;
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, DbErr, QueryResult, Statement};
+
+use super::super::direct;
 
 use super::{Access, Connection, ControlPlaneOnly, EveryTenant, Handle, InTenant, Inner, sealed};
 #[cfg(doc)]
@@ -23,9 +23,9 @@ use super::{AllTenants, ControlPlane, Executor, Read, Snapshot, TenantDb, Tx};
 /// statement that would write (`sql(…).execute()`, a hand-written `UPDATE` through `sql(…).all()`) is refused.
 ///
 /// Cost: on SQLite and on Postgres without a replica, one round trip per statement, like [`Read`]. On Postgres with a
-/// replica, each statement takes a connection of the write pool and adds the `BEGIN … READ ONLY` / `COMMIT` round
-/// trips; keep it for reads that must see the latest commit, and never call it while holding every connection of
-/// the write pool in open [`Tx`]s (it would wait for one).
+/// replica, each statement takes a connection of the write pool and adds the `BEGIN READ ONLY` / `COMMIT` round
+/// trips (three in all); keep it for reads that must see the latest commit, and never call it while holding every
+/// connection of the write pool in open [`Tx`]s (it would wait for one).
 ///
 /// ```no_run
 /// # use autoxide_kernel::db::{TenantLatest, Queries as _, Record, TenantKey};
@@ -101,10 +101,21 @@ pub(super) async fn latest_all(
     if !read_only_transaction {
         return ConnectionTrait::query_all_raw(connection, statement).await;
     }
-    let transaction = connection.begin_with_config(None, Some(AccessMode::ReadOnly)).await?;
-    let rows = ConnectionTrait::query_all_raw(&transaction, statement).await?;
-    transaction.commit().await?;
-    Ok(rows)
+    // Chỉ pool ghi của Postgres khi có bản sao đọc (`Database::latest_connection`) mới cần bọc.
+    if connection.get_database_backend() != DbBackend::Postgres {
+        return Err(DbErr::Custom("a read-only transaction per statement is Postgres-only".into()));
+    }
+    // Chạy thẳng trên sqlx (`super::super::direct`): `BEGIN READ ONLY` một lượt — cả câu ba lượt khứ hồi (BEGIN, câu,
+    // COMMIT) thay vì bốn qua SeaORM. Đi vòng SeaORM nên `Database::observe_statements` không thấy câu này.
+    let values = direct::values(&statement)?;
+    let mut transaction =
+        direct::begin_read_only(connection.get_postgres_connection_pool()).await?;
+    let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql), values)
+        .fetch_all(&mut *transaction)
+        .await
+        .map_err(direct::sqlx_error)?;
+    transaction.commit().await.map_err(direct::sqlx_error)?;
+    Ok(rows.into_iter().map(QueryResult::from).collect())
 }
 
 pub(super) fn latest_refuses_writes() -> DbErr {

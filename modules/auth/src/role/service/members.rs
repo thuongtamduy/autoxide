@@ -221,8 +221,7 @@ impl RoleService {
             return Err(last_admin());
         }
         let after = roles_of_user(&transaction, user_id).await?;
-        let event =
-            events::UserRolesChanged { before: Some(before), after: Some(role_names(&after)) };
+        let event = events::UserRolesChanged(Change::updated(before, role_names(&after)));
         self.outbox
             .record(&transaction, tenant, actor, events::user_subject(user_id), &event)
             .await?;
@@ -532,10 +531,7 @@ impl RoleService {
             return Err(last_admin());
         }
         let after = memberships_of(&transaction, tenant, user_id).await?;
-        let event = events::MembershipsChanged {
-            before: Some(before),
-            after: Some(memberships_json(&after)),
-        };
+        let event = events::MembershipsChanged(Change::updated(before, memberships_json(&after)));
         self.outbox
             .record(&transaction, tenant, Actor::from(actor), events::user_subject(user_id), &event)
             .await?;
@@ -678,20 +674,23 @@ pub(super) async fn memberships_of<H: Handle<Access = InTenant>>(
 }
 
 /// Membership cho audit: nút → tên role.
-pub(super) fn memberships_json(memberships: &[Membership]) -> serde_json::Value {
-    let map: serde_json::Map<String, serde_json::Value> = memberships
+pub(super) fn memberships_json(memberships: &[Membership]) -> events::Memberships {
+    let map = memberships
         .iter()
         .map(|membership| {
             let roles = role_names(&membership.roles);
             // Membership có điều kiện: audit ghi cả điều kiện (đổi điều kiện cũng là đổi quyền).
             let value = match &membership.conditions {
-                Some(conditions) => serde_json::json!({"roles": roles, "conditions": conditions}),
-                None => roles,
+                Some(conditions) => events::UnitRoles::Conditional(events::ConditionalRoles {
+                    roles,
+                    conditions: conditions.clone(),
+                }),
+                None => events::UnitRoles::Plain(roles),
             };
             (membership.org_id.to_string(), value)
         })
         .collect();
-    serde_json::Value::Object(map)
+    events::Memberships(map)
 }
 
 /// Thêm các role `roles` ở nút `org_id` cho người dùng `user_id` (bỏ qua role đã có ở nút đó),

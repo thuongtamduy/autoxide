@@ -13,13 +13,13 @@ const LOOSEN_DELAY_HOURS: i64 = 24;
 
 /// Event: a tenant set a threshold of a dual-control command (audit; raising one takes effect a day later at the
 /// earliest, so others can see it coming).
-pub(crate) const THRESHOLD_SET: EventInfo = EventInfo::new(
-    "kernel.dual_control_threshold_set",
+pub(crate) const THRESHOLD_SET: EventInfo = EventInfo::of::<ThresholdSet>(
     "A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, \
      `effective_from`).",
 );
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.dual_control_threshold_set`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct ThresholdSet {
     command: String,
     currency: String,
@@ -378,7 +378,8 @@ async fn views(
 /// Set the threshold of a dual-control command for a currency.
 ///
 /// Requires `kernel.settings.manage` and a recent confirmation of who you are (step-up). The new value takes effect
-/// at `effective_from`; earlier values stay for the past. Emits nothing else: the change is kept with its author.
+/// at `effective_from` (a raise needs `effective_from` at least 24 hours ahead, otherwise 422); earlier values stay for the past. The
+/// change is kept with its author and records the event `kernel.dual_control_threshold_set` (audit).
 #[utoipa::path(
     put,
     path = "/dual-control/thresholds",

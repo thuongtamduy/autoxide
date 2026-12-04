@@ -1,48 +1,51 @@
 //! Tính lại `auth_user.search_text` dạng bỏ dấu (`search::fold`), để "dat" tìm ra "Đạt"
 //! như nhau trên SQLite và Postgres.
 
-use autoxide_kernel::migration::prelude::sea_orm::ConnectionTrait;
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::{DataStep, Plan};
+use uuid::Uuid;
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0017_fold_user_search"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        // Dùng chính hàm của kernel: đổi cách bỏ dấu về sau thì phải thêm migration tính
-        // lại như migration này (xem `autoxide_kernel::search`).
-        rewrite(manager, |email, name| autoxide_kernel::search::fold(&format!("{email} {name}")))
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.data(Rewrite(folded));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         // Về cách của m0016: chỉ viết thường.
-        rewrite(manager, |email, name| format!("{email} {name}").to_lowercase()).await
+        plan.data(Rewrite(super::m0016_add_user_search::search_text));
     }
 }
 
-async fn rewrite(
-    manager: &SchemaManager<'_>,
-    compute: impl Fn(&str, &str) -> String,
-) -> Result<(), DbErr> {
-    let connection = manager.get_connection();
-    let select = Query::select().columns(["id", "email", "name"]).from("auth_user").to_owned();
-    for row in connection.query_all(&select).await? {
-        let id: uuid::Uuid = row.try_get("", "id")?;
-        let email: String = row.try_get("", "email")?;
-        let name: String = row.try_get("", "name")?;
-        let update = Query::update()
-            .table("auth_user")
-            .value("search_text", compute(&email, &name))
-            .and_where(Expr::col("id").eq(id))
-            .to_owned();
-        connection.execute(&update).await?;
+/// Dùng chính hàm của kernel: đổi cách bỏ dấu về sau thì phải thêm migration tính
+/// lại như migration này (xem `autoxide_kernel::search`).
+fn folded(email: &str, name: &str) -> String {
+    autoxide_kernel::search::fold(&format!("{email} {name}"))
+}
+
+/// Tính lại `auth_user.search_text` của mọi dòng bằng hàm cho trước, từng dòng.
+pub(super) struct Rewrite(pub(super) fn(&str, &str) -> String);
+
+// `#[async_trait]`: `DataStep` được gọi qua `dyn` (Rust chưa hỗ trợ trực tiếp hàm `async` trong trait như vậy).
+#[autoxide_kernel::async_trait]
+impl DataStep for Rewrite {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        // tenant-scope: migration tính lại cột suy ra cho mọi dòng, chưa có `tenant_id` ở thời migration này.
+        let rows =
+            db.sql("SELECT id, email, name FROM auth_user").all::<(Uuid, String, String)>().await?;
+        for (id, email, name) in rows {
+            db.sql("UPDATE auth_user SET search_text = :search_text WHERE id = :id")
+                .bind("search_text", (self.0)(&email, &name))
+                .bind("id", id)
+                .execute()
+                .await?;
+        }
+        Ok(())
     }
-    Ok(())
 }

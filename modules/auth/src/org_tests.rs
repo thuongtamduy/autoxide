@@ -559,9 +559,13 @@ async fn membership_org_null_hien_o_nut_goc_sau_migration() {
         let rows = [row(ann, None), row(ann, None), row(bob, None), row(bob, Some(root))];
         transaction.insert_many(rows).exec().await.unwrap();
         transaction.commit().await.unwrap();
-        let write = tenant.database().write();
         for _ in 0..2 {
-            crate::migration::m0047_list_page_indexes::root_null_memberships(write).await.unwrap();
+            use autoxide_kernel::db::Queries as _;
+            let tx = autoxide_testkit::all_tenants(tenant.database()).begin_write().await.unwrap();
+            for sql in crate::migration::m0047_list_page_indexes::ROOT_NULL_MEMBERSHIPS {
+                tx.sql(sql).execute().await.unwrap();
+            }
+            tx.commit().await.unwrap();
         }
         let first = PageRequest::first(50, Order::Asc);
         for person in [ann, bob] {

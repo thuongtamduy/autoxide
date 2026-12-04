@@ -16,16 +16,15 @@ use autoxide_kernel::db::{
     AcceptedBy, Cond, Queries, Tenant, TenantKey, TenantTx, count, is_unique_violation,
 };
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{item, item_tag, tag};
-use crate::events::{self, Change};
+use crate::events::{self, TagSnapshot};
 use crate::permissions::{MEDIA_READ, MEDIA_WRITE};
 use crate::service::{MediaService, now};
 
@@ -339,10 +338,10 @@ impl MediaService {
             Ok(rows) => rows.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?,
             Err(error) => return Err(name_conflict(error, &name)),
         };
-        let change = Change {
-            before: Some(json!({"name": before.name})),
-            after: Some(json!({"name": after.name})),
-        };
+        let change = Change::updated(
+            TagSnapshot { name: before.name.clone(), items: None },
+            TagSnapshot { name: after.name.clone(), items: None },
+        );
         let actor = Actor::from(principal);
         self.outbox
             .record(
@@ -384,8 +383,7 @@ impl MediaService {
             .filter(item_tag::Model::TAG_ID.eq(id))
             .exec()
             .await?;
-        let before = json!({"name": tag.name, "items": unlinked});
-        let change = Change { before: Some(before), after: None };
+        let change = Change::deleted(TagSnapshot { name: tag.name.clone(), items: Some(unlinked) });
         let actor = Actor::from(principal);
         self.outbox
             .record(

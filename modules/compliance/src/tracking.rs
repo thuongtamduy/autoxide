@@ -481,10 +481,13 @@ impl ComplianceService {
         row: &tracking_tag::Model,
         action: &str,
     ) -> Result<(), Error> {
-        let event = events::TrackingChanged(json!({
-            "org_id": row.org_id, "tag_id": row.id, "provider": row.provider, "status": row.status,
-            "action": action,
-        }));
+        let event = events::TrackingChanged {
+            org_id: row.org_id,
+            tag_id: Some(row.id),
+            provider: Some(row.provider.clone()),
+            status: Some(row.status.clone()),
+            action: action.to_owned(),
+        };
         self.outbox
             .record(
                 transaction,
@@ -674,9 +677,13 @@ impl ComplianceService {
             Some(principal.user_id()),
         )
         .await?;
-        let event = events::TrackingChanged(json!({
-            "org_id": org.as_uuid(), "tag_id": null, "provider": null, "status": null, "action": "banner_updated",
-        }));
+        let event = events::TrackingChanged {
+            org_id: org.as_uuid(),
+            tag_id: None,
+            provider: None,
+            status: None,
+            action: "banner_updated".to_owned(),
+        };
         self.outbox
             .record(
                 &transaction,

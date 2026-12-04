@@ -6,10 +6,10 @@ mod m0009_delivery_unsubscribed;
 mod m0012_subscriber_sort;
 mod m0013_consent_ledger;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 use autoxide_kernel::tenancy::migration::TenantTable;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_newsletter::Migration),
         // Bảng `newsletter_events` (transactional outbox) và cột người gây ra event (người lạ

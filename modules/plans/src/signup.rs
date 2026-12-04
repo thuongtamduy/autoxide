@@ -500,8 +500,7 @@ impl PlansService {
                     updated_at: at,
                 };
                 transaction.insert(row.clone()).exec().await?;
-                let event =
-                    events::SignupCreated(json!({"signup_id": row.id, "plan_id": row.plan_id}));
+                let event = events::SignupCreated { signup_id: row.id, plan_id: row.plan_id };
                 self.record(&transaction, Actor::public(), subject(row.id), &event).await?;
                 row
             }
@@ -728,9 +727,11 @@ impl PlansService {
             .exec()
             .await?;
         if moved == 1 {
-            let event = events::SignupRejected(
-                json!({"signup_id": row.id, "plan_id": row.plan_id, "reason": reason}),
-            );
+            let event = events::SignupRejected {
+                signup_id: row.id,
+                plan_id: row.plan_id,
+                reason: reason.to_owned(),
+            };
             self.record(&transaction, Actor::system(), subject(row.id), &event).await?;
         }
         transaction.commit().await?;
@@ -763,9 +764,11 @@ impl PlansService {
                 .returning()
                 .await?,
         )?;
-        let event = events::SignupCompleted(
-            json!({"signup_id": row.id, "plan_id": row.plan_id, "tenant_id": row.created_tenant_id}),
-        );
+        let event = events::SignupCompleted {
+            signup_id: row.id,
+            plan_id: row.plan_id,
+            tenant_id: row.created_tenant_id,
+        };
         self.record(&transaction, Actor::system(), subject(row.id), &event).await?;
         transaction.commit().await?;
         tracing::info!(signup_id = %row.id, tenant_id = ?row.created_tenant_id, "tenant sign-up completed");

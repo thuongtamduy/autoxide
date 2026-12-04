@@ -11,16 +11,9 @@
 //! đã có ở nút gốc (hay trùng nhau) bị bỏ trước để không vi phạm unique (tenant_id, user_id, org_id, role_id).
 //! Chạy lại không đổi gì; `down` không đặt lại NULL (sửa dữ liệu, không có trạng thái cũ để quay về).
 
-use autoxide_kernel::migration::prelude::sea_orm::{ConnectionTrait, Statement};
-use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan};
 
 pub(crate) struct Migration;
-
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
-        "m0047_list_page_indexes"
-    }
-}
 
 /// `(bảng, tên index, cột)` thêm.
 const ADDED: [(&str, &str, &[&str]); 3] = [
@@ -29,26 +22,8 @@ const ADDED: [(&str, &str, &[&str]); 3] = [
     ("auth_oidc_provider", "auth_oidc_provider_enabled_idx", &["tenant_id", "enabled", "id"]),
 ];
 
-fn index(table: &str, name: &str, columns: &[&str]) -> IndexCreateStatement {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table));
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    index.to_owned()
-}
-
-/// Gắn membership `org_id` NULL về nút gốc (xem đầu file); chạy lại không đổi gì.
-pub(crate) async fn root_null_memberships<C: ConnectionTrait>(connection: &C) -> Result<(), DbErr> {
-    let backend = connection.get_database_backend();
-    for sql in ROOT_NULL_MEMBERSHIPS {
-        connection.execute_raw(Statement::from_string(backend, sql.to_owned())).await?;
-    }
-    Ok(())
-}
-
 /// Bỏ dòng NULL đã có bản ở nút gốc hay trùng một dòng NULL id nhỏ hơn, rồi gắn phần còn lại về nút gốc.
-const ROOT_NULL_MEMBERSHIPS: [&str; 3] = [
+pub(crate) const ROOT_NULL_MEMBERSHIPS: [&str; 3] = [
     "DELETE FROM auth_user_role WHERE org_id IS NULL AND EXISTS (SELECT 1 FROM auth_user_role kept \
      WHERE kept.tenant_id = auth_user_role.tenant_id AND kept.user_id = auth_user_role.user_id \
      AND kept.role_id = auth_user_role.role_id AND kept.org_id = auth_user_role.tenant_id)",
@@ -59,33 +34,28 @@ const ROOT_NULL_MEMBERSHIPS: [&str; 3] = [
     "UPDATE auth_user_role SET org_id = tenant_id WHERE org_id IS NULL",
 ];
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        root_null_memberships(manager.get_connection()).await?;
-        for (table, name, columns) in ADDED {
-            manager.create_index(index(table, name, columns)).await?;
-        }
-        manager
-            .drop_index(
-                Index::drop().name("auth_identity_user_idx").table("auth_identity").to_owned(),
-            )
-            .await
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
+        "m0047_list_page_indexes"
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_index(index(
-                "auth_identity",
-                "auth_identity_user_idx",
-                &["tenant_id", "user_id"],
-            ))
-            .await?;
-        for (table, name, _) in ADDED {
-            manager
-                .drop_index(Index::drop().name(name).table(Alias::new(table)).to_owned())
-                .await?;
+    fn up(&self, plan: &mut Plan) {
+        // Gắn membership `org_id` NULL về nút gốc (xem đầu file); chạy lại không đổi gì.
+        for sql in ROOT_NULL_MEMBERSHIPS {
+            plan.sql(sql);
         }
-        Ok(())
+        for (table, name, columns) in ADDED {
+            plan.create_index(Index::new(name).on(table, columns.iter().copied()));
+        }
+        plan.drop_index("auth_identity_user_idx", "auth_identity");
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.create_index(
+            Index::new("auth_identity_user_idx").on("auth_identity", ["tenant_id", "user_id"]),
+        );
+        for (table, name, _) in ADDED {
+            plan.drop_index(name, table);
+        }
     }
 }

@@ -168,12 +168,14 @@ pub fn field_messages(text: &str) -> Vec<(usize, FieldMessage)> {
     call_arguments(text, "FieldError::new(", 2)
 }
 
-/// Mô tả của mọi `Permission::new(tên, mô tả)` và `EventInfo::new(tên, mô tả)`.
+/// Mô tả của mọi `Permission::new(tên, mô tả)`, `EventInfo::new(tên, mô tả)` và `EventInfo::of::<Kiểu>(mô tả)`.
 /// Event khai bằng macro `events! { … "tên", "mô tả" … }` của module: lấy cặp chuỗi (tên event,
 /// mô tả) trong khối gọi macro; tham số `$mô_tả` của định nghĩa macro thì bỏ qua.
 pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
     let mut found = call_arguments(text, "Permission::new(", 1);
     found.extend(call_arguments(text, "EventInfo::new(", 1));
+    // Event khai từ kiểu payload: bỏ phần `::<Kiểu>` để đọc tham số như một lời gọi thường.
+    found.extend(call_arguments(&without_turbofish(text, "EventInfo::of::<"), "EventInfo::of(", 0));
     // Câu kết quả kiểm SEO của `content` (câu mẫu).
     found.extend(call_arguments(text, "Finding::new(", 3));
     // Nhãn của sổ điều hướng (bước 51 P1): nhóm, mục, nhóm con trong hàng tab.
@@ -256,6 +258,42 @@ pub fn descriptions(text: &str) -> Vec<(usize, FieldMessage)> {
         }
     }
     found
+}
+
+/// `text` với mọi `<tiền tố>…>(` (vd `EventInfo::of::<Kiểu<'static>>(`) thay bằng `<tiền tố bỏ ::<>(`, giữ số dòng
+/// (xuống dòng trong phần kiểu dồn lên trước).
+fn without_turbofish(text: &str, prefix: &str) -> String {
+    let Some(call) = prefix.strip_suffix("::<") else { return text.to_owned() };
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(offset) = rest.find(prefix) {
+        out.push_str(&rest[..offset]);
+        let after = &rest[offset + prefix.len()..];
+        let mut depth = 1usize;
+        let mut end = None;
+        for (index, character) in after.char_indices() {
+            match character {
+                '<' => depth += 1,
+                '>' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(index);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let Some(end) = end else {
+            out.push_str(&rest[offset..]);
+            return out;
+        };
+        out.push_str(&"\n".repeat(after[..end].matches('\n').count()));
+        out.push_str(call);
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Tham số thứ `position` (từ 0) của mọi lời gọi `needle…)` trong `text`.
@@ -640,5 +678,27 @@ events! {
             })
             .collect();
         assert_eq!(found, ["Verified.", "Started."], "{found:?}");
+    }
+
+    #[test]
+    fn mo_ta_event_khai_tu_kieu_payload() {
+        let source = r#"
+const A: EventInfo = EventInfo::of::<NoteCreated>("A note was created.").about_unit();
+const B: EventInfo = EventInfo::of::<Exported<'static>>(
+    "Exported.",
+);
+"#;
+        let found: Vec<(usize, String)> = descriptions(source)
+            .into_iter()
+            .filter_map(|(line, message)| match message {
+                FieldMessage::Template(text) => Some((line, text)),
+                FieldMessage::Built(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [(2, "A note was created.".to_owned()), (3, "Exported.".to_owned())],
+            "{found:?}"
+        );
     }
 }

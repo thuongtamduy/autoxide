@@ -1,11 +1,13 @@
 //! Migration that creates the custom field filter index table of a module (split out of `custom_fields.rs`
 //! so the file does not grow longer).
 
-use crate::migration::prelude::MigrationTrait;
 use crate::migration::{Index, Migration, Plan, Table, schema};
 
 /// Migration that creates the filter index table `<module>_custom_index` of module `module` (like `outbox_migration`).
-pub fn index_migration(name: &'static str, module: &'static str) -> Box<dyn MigrationTrait> {
+pub fn index_migration(
+    name: &'static str,
+    module: &'static str,
+) -> Box<dyn crate::migration::Migration> {
     Box::new(IndexMigration { name, module })
 }
 
