@@ -11,7 +11,8 @@
 //! Authentication is like REST at the handshake; after that, every `AUTOXIDE_EVENTS_RECHECK_SECONDS`
 //! seconds the credentials and permissions are re-checked, as for SSE: if the token was revoked or has expired or
 //! the account is locked the server closes with code 4401; when no named event may be received any more, with
-//! 4403; when permissions changed otherwise, the stream continues with the new filter.
+//! 4403; when permissions changed otherwise, the stream continues with the new filter. Each joined topic is asked
+//! again too: a topic the caller may no longer be in is left (an error, then `left`; the others see `offline`).
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -331,6 +332,11 @@ impl Session {
                     if let Err(end) = self.recheck().await {
                         return end;
                     }
+                    for reply in self.recheck_topics().await {
+                        if socket.send(reply).await.is_err() {
+                            return End::Gone;
+                        }
+                    }
                 }
             }
         }
@@ -496,22 +502,49 @@ impl Session {
         if self.topics.len() >= MAX_TOPICS {
             return vec![error(&too_many_topics())];
         }
-        let allowed = match topic.split_once(':').and_then(|(kind, id)| {
-            self.state.topics.find(kind).map(|topics| (topics, id.to_owned()))
-        }) {
-            None => Err(unknown_topic(&topic)),
-            Some((topics, id)) => match topics.allows(&self.tenant, &self.principal, &id).await {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(topic_denied(&topic)),
-                Err(problem) => Err(problem),
-            },
-        };
-        if let Err(problem) = allowed {
+        if let Err(problem) = self.topic_allowed(&topic).await {
             return vec![error(&problem)];
         }
         self.topics.insert(topic.clone(), None);
         self.announce(&topic, "online");
         vec![self.joined(&topic)]
+    }
+
+    /// Whether the module of `topic` lets the caller be there now.
+    async fn topic_allowed(&self, topic: &str) -> Result<(), Error> {
+        let Some((topics, id)) = topic
+            .split_once(':')
+            .and_then(|(kind, id)| self.state.topics.find(kind).map(|topics| (topics, id)))
+        else {
+            return Err(unknown_topic(topic));
+        };
+        match topics.allows(&self.tenant, &self.principal, id).await {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(topic_denied(topic)),
+            Err(problem) => Err(problem),
+        }
+    }
+
+    /// Asks again, at every recheck, whether the caller may stay in each joined topic (as the event filter is
+    /// recomputed): a topic now refused is left (others see `offline`) and the client gets the error and `left`.
+    async fn recheck_topics(&mut self) -> Vec<Message> {
+        // Quyền vào chủ đề chỉ xét lúc `join` thì người bị gỡ quyền vẫn thấy ai đang online / đang gõ tới khi ngắt.
+        let joined: Vec<String> = self.topics.keys().cloned().collect();
+        let mut replies = Vec::new();
+        for topic in joined {
+            match self.topic_allowed(&topic).await {
+                Ok(()) => {}
+                // Lỗi máy chủ tạm: giữ chủ đề, xét lại ở nhịp sau (như quyền của luồng event).
+                Err(problem) if crate::event::stream::transient(&problem) => {}
+                Err(problem) => {
+                    self.topics.remove(&topic);
+                    self.announce(&topic, "offline");
+                    replies.push(error(&problem));
+                    replies.push(text(&Reply::Left { topic: &topic }));
+                }
+            }
+        }
+        replies
     }
 
     fn joined(&self, topic: &str) -> Message {

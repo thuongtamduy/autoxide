@@ -43953,7 +43953,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`); absent when a\nperson did, or while it is on.",
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -44001,7 +44001,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`); absent when a\nperson did, or while it is on.",
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -44073,7 +44073,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`); absent when a\nperson did, or while it is on.",
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -44121,7 +44121,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`); absent when a\nperson did, or while it is on.",
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -44193,7 +44193,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`); absent when a\nperson did, or while it is on.",
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -44241,7 +44241,7 @@
                     ]
                   },
                   "paused_reason": {
-                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`); absent when a\nperson did, or while it is on.",
+                    "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
                     "type": [
                       "string",
                       "null"
@@ -44342,7 +44342,7 @@
                 ]
               },
               "paused_reason": {
-                "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`); absent when a\nperson did, or while it is on.",
+                "description": "Why the server turned it off (`owner_unavailable`, `permission_lost`, `credential_revoked`,\n`review_after_upgrade`); absent when a person did, or while it is on.",
                 "type": [
                   "string",
                   "null"

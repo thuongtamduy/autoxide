@@ -35,7 +35,8 @@ impl Modules {
                 promotables.push((name, promotable));
             }
         }
-        self.sandbox.fill(copies, promotables);
+        let authenticator = self.apis.get::<dyn crate::access::Authenticator>();
+        self.sandbox.fill(copies, promotables, authenticator);
         Ok(())
     }
 }

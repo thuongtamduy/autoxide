@@ -30,7 +30,8 @@ pub(crate) struct EndpointRow {
     pub owner_credential: Option<Uuid>,
     /// Bản chụp quyền (JSON `PrincipalSnapshot`) lúc đó: endpoint không bao giờ nhận hơn những gì họ thấy lúc ấy.
     pub owner_limit: Option<String>,
-    /// Vì sao máy chủ tự tắt endpoint (`owner_unavailable`, `permission_lost`, `credential_revoked`); `None`: người tắt.
+    /// Vì sao máy chủ tự tắt endpoint (`owner_unavailable`, `permission_lost`, `credential_revoked`,
+    /// `review_after_upgrade`); `None`: người tắt.
     pub paused_reason: Option<String>,
 }
 

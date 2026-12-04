@@ -299,9 +299,9 @@ impl WebhookService {
         Endpoint::from_row(row)
     }
 
-    /// Đổi địa chỉ, mô tả, danh sách event hoặc bật / tắt endpoint `id`. Đổi event thì kiểm lại `stream_permission`
-    /// ở nút của endpoint. Endpoint nhánh: người sửa nhận trách nhiệm (thành chủ, kiểm lại cả danh sách event với
-    /// quyền của họ) — bật lại endpoint máy chủ đã tạm dừng cũng vậy.
+    /// Đổi địa chỉ, mô tả, danh sách event hoặc bật / tắt endpoint `id`. Đổi địa chỉ, đổi event hay bật lại: người sửa
+    /// nhận trách nhiệm (endpoint nhánh: thành chủ), kiểm lại cả danh sách event với quyền của họ ở nút của endpoint.
+    /// Chỉ đổi mô tả hay tắt: chỉ cần `webhooks.manage` ở nút đó, chủ giữ nguyên.
     pub(crate) async fn update(
         &self,
         tenant: &TenantContext,
@@ -324,16 +324,22 @@ impl WebhookService {
         let before = Endpoint::from_row(row)?;
         // Đổi nơi nhận, đổi event hay bật lại là trao lại luồng event cho địa chỉ đó: người làm phải tự xem được mọi
         // event endpoint nhận (như lúc tạo) và nhận trách nhiệm (endpoint nhánh: thành chủ; cả khách: credential của
-        // họ). Endpoint nhánh: mọi thay đổi đều vậy.
-        let branch = scope::is_branch(tenant, before.org_id);
+        // họ). Chỉ đổi mô tả hay tắt thì không trao gì: chỉ cần quản lý được endpoint ở nút của nó, chủ giữ nguyên.
         // So với giá trị cũ: giao diện gửi lại đủ trường khi chỉ đổi mô tả thì không phải trao lại.
-        let takes_over = branch
-            || url.as_ref().is_some_and(|url| *url != before.url)
+        let takes_over = url.as_ref().is_some_and(|url| *url != before.url)
             || events.as_ref().is_some_and(|events| *events != before.events)
             || (changes.disabled == Some(false) && before.disabled_at.is_some());
         if takes_over {
             let wanted = events.as_deref().unwrap_or(&before.events);
             scope::authorize(&transaction, tenant, principal, before.org_id, wanted, &self.catalog)
+                .await?;
+        } else {
+            principal
+                .require_write_at(
+                    &transaction,
+                    &WEBHOOKS_MANAGE,
+                    scope::target(tenant, before.org_id),
+                )
                 .await?;
         }
         let now = now();
@@ -364,7 +370,8 @@ impl WebhookService {
                     .set(EndpointRow::DISABLED_AT, Some(now))
                     .set(EndpointRow::PAUSED_REASON, None);
             }
-            Some(false) => {
+            // Bật chỉ khi trao lại (endpoint đang tắt lúc đọc): không xoá một lần tạm dừng của máy chủ chen vào giữa.
+            Some(false) if takes_over => {
                 update = update
                     .set(EndpointRow::DISABLED_AT, None)
                     .set(EndpointRow::PAUSED_REASON, None);

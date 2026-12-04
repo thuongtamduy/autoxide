@@ -78,7 +78,8 @@ pub(crate) struct EndpointResponse {
     /// Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
     /// longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
     /// (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
-    /// the whole tenant). `null` when a person turned it off, or
+    /// the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+    /// receive every unit's events, then turn it on). `null` when a person turned it off, or
     /// while it is on. Turning it on again makes you the person who answers for it.
     paused_reason: Option<String>,
     /// The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
@@ -346,7 +347,7 @@ async fn list_endpoints(
     responses(
         (status = 201, description = "Created; store `secret` now.", body = Data<CreatedEndpointResponse>),
         (status = 401, description = "Not signed in, or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`.", body = Problem),
+        (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`.", body = Problem),
         (status = 422, description = "A value is invalid — e.g. the address is not `https://`, an event name is unknown, or `org_id` is missing while you manage webhooks in several units; `errors` lists every problem.", body = Problem),
     )
 )]
@@ -405,10 +406,10 @@ async fn get_endpoint(
 
 /// Change a webhook endpoint, or turn it off and on.
 ///
-/// Requires `webhooks.manage` at the endpoint's unit; new `events` also need their `stream_permission` there.
-/// Changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up). For an endpoint of one unit,
-/// whoever changes it (or turns it on again after the server paused it) becomes the person who answers for it: all
-/// its events are checked against their permissions.
+/// Requires `webhooks.manage` at the endpoint's unit. Changing `url` or `events`, or turning it on, also needs the
+/// `stream_permission` of every event it receives there and a recent sign-in (step-up); for an endpoint of one unit,
+/// whoever does so becomes the person who answers for it (someone who entered from another tenant cannot:
+/// `webhooks.owner_outside_tenant`). Changing only the description, or turning it off, keeps its owner.
 #[endpoint(
     patch,
     path = "/{id}",
@@ -419,7 +420,7 @@ async fn get_endpoint(
     responses(
         (status = 200, description = "The changed endpoint.", body = Data<EndpointResponse>, headers(("ETag" = String, description = "Version of the record: send it back in `If-Match` when changing it."))),
         (status = 401, description = "Not signed in, or the sign-in is not recent (changing `url` or `events`, or turning the endpoint on): code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`.", body = Problem),
+        (status = 403, description = "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`; or you entered from another tenant and the endpoint belongs to one unit, code `webhooks.owner_outside_tenant`.", body = Problem),
         (status = 404, description = "No endpoint you manage has this id; code `webhooks.endpoint_not_found`.", body = Problem),
         (status = 422, description = "A value is invalid — e.g. the address is not `https://` or an event name is unknown; `errors` lists every problem.", body = Problem),
         (status = 412, description = "`If-Match` does not match: the record changed since you read it. Get it again and retry; code `precondition_failed`.", body = Problem),
