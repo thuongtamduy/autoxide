@@ -13,7 +13,7 @@ mod phone_challenge_block;
 mod phone_otp_state;
 mod subject_request_fulfil;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(KycAndRules),
         Box::new(LegalDocuments),

@@ -3,67 +3,34 @@
 //! `actor_name`: tên agent nhận token con (chưa tin, chỉ để hiển thị và ghi nhật ký).
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Index, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0050_oauth_exchange"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn up(&self, plan: &mut Plan) {
         // SQLite chỉ thêm được một cột mỗi lệnh `ALTER TABLE`.
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_oauth_grants")
-                    .add_column(schema::uuid_null("parent_grant_id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_oauth_grants")
-                    .add_column(schema::string_len_null("actor_name", 100))
-                    .to_owned(),
-            )
-            .await?;
+        plan.alter_table(
+            Alter::table("auth_oauth_grants").add_column(schema::uuid_null("parent_grant_id")),
+        );
+        plan.alter_table(
+            Alter::table("auth_oauth_grants")
+                .add_column(schema::string_len_null("actor_name", 100)),
+        );
         // Thu hồi dây chuyền và đếm grant con còn sống của một grant cha.
-        manager
-            .create_index(
-                Index::create()
-                    .name("auth_oauth_grants_parent_idx")
-                    .table("auth_oauth_grants")
-                    .col("tenant_id")
-                    .col("parent_grant_id")
-                    .col("id")
-                    .to_owned(),
-            )
-            .await
+        plan.create_index(
+            Index::new("auth_oauth_grants_parent_idx")
+                .on("auth_oauth_grants", ["tenant_id", "parent_grant_id", "id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .drop_index(
-                Index::drop()
-                    .name("auth_oauth_grants_parent_idx")
-                    .table("auth_oauth_grants")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter().table("auth_oauth_grants").drop_column("actor_name").to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter().table("auth_oauth_grants").drop_column("parent_grant_id").to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_index("auth_oauth_grants_parent_idx", "auth_oauth_grants");
+        plan.alter_table(Alter::table("auth_oauth_grants").drop_column("actor_name"));
+        plan.alter_table(Alter::table("auth_oauth_grants").drop_column("parent_grant_id"));
     }
 }

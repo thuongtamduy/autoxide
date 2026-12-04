@@ -8,146 +8,97 @@
 //!   membership gán tay không bao giờ.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0045_scim_groups"
     }
-}
 
-fn unique(name: &str, table: &str, columns: &[&str]) -> IndexCreateStatement {
-    let mut index = Index::create();
-    index.name(name).table(Alias::new(table)).unique();
-    for column in columns {
-        index.col(Alias::new(*column));
-    }
-    index.to_owned()
-}
-
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("auth_scim_groups")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::string_len("display_name", 255))
-                    // `displayName` viết thường: unique và lọc không phân biệt hoa thường.
-                    .col(schema::string_len("display_name_key", 255))
-                    .col(schema::string_len_null("external_id", 255))
-                    .col(schema::string_len_null("external_key", 255))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .col(schema::timestamp_with_time_zone("updated_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(unique(
-                "auth_scim_groups_name_unique",
-                "auth_scim_groups",
-                &["tenant_id", "display_name_key"],
-            ))
-            .await?;
-        manager
-            .create_index(unique(
-                "auth_scim_groups_external_id_unique",
-                "auth_scim_groups",
-                &["tenant_id", "external_id"],
-            ))
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("auth_scim_group_members")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::uuid("group_id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(unique(
-                "auth_scim_group_members_unique",
-                "auth_scim_group_members",
-                &["tenant_id", "group_id", "user_id"],
-            ))
-            .await?;
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("auth_scim_groups")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::string_len("display_name", 255))
+                // `displayName` viết thường: unique và lọc không phân biệt hoa thường.
+                .column(schema::string_len("display_name_key", 255))
+                .column(schema::string_len_null("external_id", 255))
+                .column(schema::string_len_null("external_key", 255))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .column(schema::timestamp_with_time_zone("updated_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
+        plan.create_index(
+            Index::unique("auth_scim_groups_name_unique")
+                .on("auth_scim_groups", ["tenant_id", "display_name_key"]),
+        );
+        plan.create_index(
+            Index::unique("auth_scim_groups_external_id_unique")
+                .on("auth_scim_groups", ["tenant_id", "external_id"]),
+        );
+        plan.create_table(
+            Table::new("auth_scim_group_members")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::uuid("group_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
+        plan.create_index(
+            Index::unique("auth_scim_group_members_unique")
+                .on("auth_scim_group_members", ["tenant_id", "group_id", "user_id"]),
+        );
         // Nhóm của một người (bản `User`, đồng bộ membership).
-        manager
-            .create_index(
-                Index::create()
-                    .name("auth_scim_group_members_user_idx")
-                    .table("auth_scim_group_members")
-                    .col("tenant_id")
-                    .col("user_id")
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("auth_scim_group_mappings")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::uuid("group_id"))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::uuid("role_id"))
-                    .col(schema::uuid("created_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(unique(
-                "auth_scim_group_mappings_unique",
-                "auth_scim_group_mappings",
-                &["tenant_id", "group_id", "org_id", "role_id"],
-            ))
-            .await?;
-        manager
-            .create_table(
-                Table::create()
-                    .table("auth_scim_grants")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    // Dòng `auth_user_role` SCIM đã tạo: SCIM chỉ gỡ đúng dòng này. Dòng bị thay
-                    // (gán tay lại) thì dấu này hết hiệu lực.
-                    .col(schema::uuid("user_role_id"))
-                    .col(schema::uuid("user_id"))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::uuid("role_id"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(unique(
-                "auth_scim_grants_unique",
-                "auth_scim_grants",
-                &["tenant_id", "user_id", "org_id", "role_id"],
-            ))
-            .await
+        plan.create_index(
+            Index::new("auth_scim_group_members_user_idx")
+                .on("auth_scim_group_members", ["tenant_id", "user_id"]),
+        );
+        plan.create_table(
+            Table::new("auth_scim_group_mappings")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::uuid("group_id"))
+                .column(schema::uuid("org_id"))
+                .column(schema::uuid("role_id"))
+                .column(schema::uuid("created_by"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
+        plan.create_index(
+            Index::unique("auth_scim_group_mappings_unique")
+                .on("auth_scim_group_mappings", ["tenant_id", "group_id", "org_id", "role_id"]),
+        );
+        plan.create_table(
+            Table::new("auth_scim_grants")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                // Dòng `auth_user_role` SCIM đã tạo: SCIM chỉ gỡ đúng dòng này. Dòng bị thay
+                // (gán tay lại) thì dấu này hết hiệu lực.
+                .column(schema::uuid("user_role_id"))
+                .column(schema::uuid("user_id"))
+                .column(schema::uuid("org_id"))
+                .column(schema::uuid("role_id"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
+        plan.create_index(
+            Index::unique("auth_scim_grants_unique")
+                .on("auth_scim_grants", ["tenant_id", "user_id", "org_id", "role_id"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
+    fn down(&self, plan: &mut Plan) {
         for table in [
             "auth_scim_grants",
             "auth_scim_group_mappings",
             "auth_scim_group_members",
             "auth_scim_groups",
         ] {
-            manager.drop_table(Table::drop().table(table).to_owned()).await?;
+            plan.drop_table(table);
         }
-        Ok(())
     }
 }

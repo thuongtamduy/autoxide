@@ -394,9 +394,10 @@ async fn han_muc_theo_loai_nut() {
         assert_eq!((warehouse["max"].clone(), warehouse["used"].clone()), (json!(null), json!(2)));
 
         // Số dùng bị lệch (tiến trình chết giữa chừng): job đối soát đếm lại, cả theo loại.
-        let statement = sea_orm::Statement::from_string(
+        let statement = autoxide_kernel::database::statement(
             app.database().write().get_database_backend(),
             "UPDATE plans_usage SET used = 9 WHERE limit_key LIKE 'organizations.units%'",
+            [],
         );
         app.database().write().execute_raw(statement).await.unwrap();
         drain(&app).await;

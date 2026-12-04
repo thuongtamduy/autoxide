@@ -86,8 +86,9 @@ pub struct PromoteResult {
     pub items: Vec<PromoteOutcome>,
 }
 
-#[derive(Debug, Serialize)]
-struct SandboxPromoted {
+/// Payload of `kernel.sandbox_promoted`: how many records were promoted in each way.
+#[derive(Debug, Serialize, ToSchema)]
+pub(in crate::tenancy) struct SandboxPromoted {
     sandbox_id: Uuid,
     created_draft: usize,
     updated_draft: usize,

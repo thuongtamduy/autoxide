@@ -11,13 +11,12 @@ use std::collections::{BTreeMap, HashMap};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{AcceptedBy, Queries, Tenant, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::alt_translation::Model as AltRow;
-use crate::events::{self, Change};
+use crate::events::{self, ItemSnapshot};
 use crate::permissions::MEDIA_WRITE;
 use crate::service::{ALT_MAX_LENGTH, Item, MediaService, in_trash, item_not_found, now, snapshot};
 
@@ -73,13 +72,6 @@ fn unsupported_locale(locales: &[String]) -> Error {
          `media.alt_locales` setting, otherwise the server's AUTOXIDE_MEDIA_ALT_LOCALES).",
     )
     .with_param("locales", locales.join(", "))
-}
-
-fn with_alts(mut snapshot: Value, alts: &BTreeMap<String, String>) -> Value {
-    if let Some(object) = snapshot.as_object_mut() {
-        object.insert("alts".to_owned(), json!(alts));
-    }
-    snapshot
 }
 
 impl MediaService {
@@ -190,10 +182,10 @@ impl MediaService {
                     .await?;
             }
         }
-        let event = events::ItemUpdated(Change {
-            before: Some(with_alts(snapshot(&before), &alts_before)),
-            after: Some(with_alts(snapshot(&after), &alts_after)),
-        });
+        let event = events::ItemUpdated(Change::updated(
+            ItemSnapshot { alts: Some(alts_before), ..snapshot(&before) },
+            ItemSnapshot { alts: Some(alts_after), ..snapshot(&after) },
+        ));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::item_subject(id), &event)
             .await?;

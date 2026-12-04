@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{RelocationKind, RelocationPlan, TenantRelocation};
 use crate::error::Error;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::tenancy::TenantTableRows;
 

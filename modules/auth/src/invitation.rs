@@ -13,7 +13,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::{Decision, OrgTarget, Principal, Realm};
 use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::mail::{MailTemplate, Mailer};
@@ -23,7 +23,6 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
 use autoxide_kernel::unstable::tenancy::link_token;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::events;
@@ -223,7 +222,7 @@ impl Invitations {
         let actor = principal.map_or_else(Actor::system, Actor::from);
         let transaction = tenant.db().begin_write().await?;
         transaction.insert(row.clone()).exec().await?;
-        let event = events::InvitationCreated { before: None, after: Some(describe(&row)) };
+        let event = events::InvitationCreated(Change::created(describe(&row)));
         self.outbox.record(&transaction, tenant, actor, subject(row.id), &event).await?;
         let job = InvitationJob { invitation_id: row.id, language: language.tag().to_owned() };
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
@@ -312,10 +311,8 @@ impl Invitations {
             .one()
             .await?
             .ok_or_else(|| not_found(id))?;
-        let event = events::InvitationRevoked {
-            before: Some(describe(&current)),
-            after: Some(describe(&after)),
-        };
+        let event =
+            events::InvitationRevoked(Change::updated(describe(&current), describe(&after)));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), subject(id), &event)
             .await?;
@@ -595,10 +592,12 @@ impl Invitations {
         }
         crate::role::add_roles(&transaction, &tenant, user_id, invitation.org_id, roles).await?;
         let event = events::InvitationAccepted {
-            before: None,
-            after: Some(
-                json!({"invitation_id": id, "user_id": user_id, "org_id": invitation.org_id, "role_ids": roles}),
-            ),
+            after: events::AcceptedInvitation {
+                invitation_id: id,
+                user_id,
+                org_id: invitation.org_id,
+                role_ids: roles.iter().copied().collect(),
+            },
         };
         self.outbox
             .record(&transaction, &tenant, Actor::user(user_id), subject(id), &event)
@@ -621,15 +620,15 @@ fn subject(id: Uuid) -> Option<String> {
     Some(format!("auth.invitation:{id}"))
 }
 
-fn describe(row: &Invitation) -> serde_json::Value {
-    json!({
-        "email": row.email,
-        "org_id": row.org_id,
-        "role_ids": row.roles(),
-        "status": row.status,
-        "expires_at": row.expires_at,
-        "reference": row.reference,
-    })
+fn describe(row: &Invitation) -> events::InvitationSnapshot {
+    events::InvitationSnapshot {
+        email: row.email.clone(),
+        org_id: row.org_id,
+        role_ids: row.roles(),
+        status: row.status.clone(),
+        expires_at: row.expires_at,
+        reference: row.reference.clone(),
+    }
 }
 
 pub(crate) fn not_found(id: Uuid) -> Error {

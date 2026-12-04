@@ -13,6 +13,7 @@ use autoxide_kernel::db::{
     Col, Cond, Executor, Handle, InTenant, Queries as _, Record, TenantKey, TenantTx, Text,
     is_unique_violation,
 };
+use autoxide_kernel::event::Change;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -624,21 +625,20 @@ impl ScimService {
             .one()
             .await?
             .ok_or_else(|| user_not_found(&id.to_string()))?;
-        let after = Some(snapshot(&account));
+        let after = snapshot(&account);
         let subject = events::user_subject(id);
         match before {
             None => {
                 let event = events::UserCreated {
-                    before: None,
-                    after: after.map(|mut after| {
-                        after["scim"] = json!(true);
-                        after
+                    after: events::CreatedUser::Scim(events::ScimCreatedAccount {
+                        user: after,
+                        scim: true,
                     }),
                 };
                 self.outbox.record(transaction, tenant, actor, subject, &event).await?;
             }
             Some(before) if before != snapshot(&account) || link_before.is_none() => {
-                let event = events::UserUpdated { before: Some(before), after };
+                let event = events::UserUpdated(Change::updated(before, after));
                 self.outbox.record(transaction, tenant, actor, subject, &event).await?;
             }
             Some(_) => {}
@@ -648,8 +648,14 @@ impl ScimService {
 }
 
 /// Ảnh chụp cho audit (như `UserService`): không có hash mật khẩu.
-fn snapshot(account: &UserRow) -> Value {
-    json!({"email": account.email, "name": account.name, "disabled_at": account.disabled_at})
+fn snapshot(account: &UserRow) -> events::UserSnapshot {
+    events::UserSnapshot {
+        email: account.email.clone(),
+        name: account.name.clone(),
+        disabled_at: account.disabled_at,
+        locale: None,
+        time_zone: None,
+    }
 }
 
 /// Vi phạm index unique (hai request đua nhau) thành `uniqueness`.

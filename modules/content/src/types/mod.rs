@@ -13,16 +13,16 @@ use std::collections::BTreeMap;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::entity::content_type::ContentTypeRow;
 use crate::entries::Entry;
-use crate::events::{self, Change};
+use crate::events::{self, TypeSnapshot};
 use crate::permissions::{CONTENT_READ, CONTENT_TYPES};
 use crate::service::{ContentService, now};
 
@@ -352,13 +352,16 @@ impl ContentService {
         before: Option<&ContentType>,
         after: Option<&ContentType>,
     ) -> Result<(), Error> {
-        let view = |row: &ContentType| json!({"id": row.id, "org_id": row.org_id, "key": row.key, "active": row.active, "routable": row.routable, "path_prefix": row.path_prefix});
+        let view = |row: &ContentType| TypeSnapshot {
+            id: row.id,
+            org_id: row.org_id,
+            key: row.key.clone(),
+            active: row.active,
+            routable: row.routable,
+            path_prefix: row.path_prefix.clone(),
+        };
         let id = after.or(before).map_or(Uuid::nil(), |row| row.id);
-        let event = events::TypeChanged(Change {
-            before: before.map(view),
-            after: after.map(view),
-            published: None,
-        });
+        let event = events::TypeChanged(Change::new(before.map(view), after.map(view)));
         self.outbox
             .record(connection, tenant, Actor::from(principal), events::subject("type", id), &event)
             .await?;

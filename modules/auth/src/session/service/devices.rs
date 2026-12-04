@@ -132,8 +132,7 @@ impl SessionService {
             transaction.rollback().await?;
             return Err(session_not_found(session_id));
         }
-        let event =
-            events::SignedOut { before: None, after: Some(json!({"session_id": session_id})) };
+        let event = events::SignedOut { after: Some(events::EndedSession { session_id }) };
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::user(user_id), subject, &event).await?;
         transaction.commit().await?;
@@ -170,8 +169,7 @@ impl SessionService {
             .await?;
         if ended > 0 {
             let event = events::SessionsRevoked {
-                before: None,
-                after: Some(json!({"count": ended, "kept": keep})),
+                after: events::EndedSessions { count: ended, kept: keep },
             };
             let subject = events::user_subject(user_id);
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;

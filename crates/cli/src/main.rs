@@ -1,5 +1,5 @@
-//! `cargo autoxide`: tạo repo module Autoxide (`new`) và kiểm module theo luật của core (`check`), không cần mã nguồn
-//! core. Cài: `cargo install autoxide-cli`; cargo chạy binary `cargo-autoxide` khi gõ `cargo autoxide …`.
+//! `cargo autoxide`: tạo repo module Autoxide (`new`), kiểm module theo luật của core (`check`) và chuyển module viết
+//! cho 0.21 sang hợp đồng 1.0 (`upgrade`), không cần mã nguồn core. Cài: `cargo install autoxide-cli`; cargo chạy binary `cargo-autoxide` khi gõ `cargo autoxide …`.
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -29,6 +29,20 @@ enum Command {
         /// The repository made by `cargo autoxide new`, or the folder of one module crate.
         #[arg(default_value = ".")]
         dir: PathBuf,
+    },
+    /// Move a module repository written against Autoxide 0.21 to the 1.0 contract: make the mechanical changes
+    /// (library paths, `#[endpoint]`, `routes![…]`, `StartContext`, Cargo.toml) and list what is left to change by
+    /// hand, each with the section of docs/UPGRADING-1.0.md that explains it.
+    Upgrade {
+        /// The repository (workspace) or the folder of one crate.
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+        /// Only show what would change; write nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Run even when the git working tree has uncommitted changes.
+        #[arg(long)]
+        allow_dirty: bool,
     },
 }
 
@@ -69,6 +83,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::New(args) => new(&args),
         Command::Check { dir } => check(&dir),
+        Command::Upgrade { dir, dry_run, allow_dirty } => upgrade(&dir, dry_run, allow_dirty),
     };
     match result {
         Ok(code) => code,
@@ -178,4 +193,73 @@ fn check(dir: &Path) -> Result<ExitCode, String> {
         total += violations.len();
     }
     Ok(if total == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+}
+
+/// Đường dẫn tới hướng dẫn nâng cấp của đúng bản phát hành của công cụ.
+fn guide_url(section: &str) -> String {
+    format!(
+        "https://github.com/thuongtamduy/autoxide/blob/v{VERSION}/{}#{section}",
+        autoxide_cli::upgrade::GUIDE
+    )
+}
+
+fn upgrade(dir: &Path, dry_run: bool, allow_dirty: bool) -> Result<ExitCode, String> {
+    // Như `cargo fix`: sửa trên cây git sạch để `git diff` cho thấy đúng phần công cụ đổi, và lùi lại được.
+    if !dry_run && !allow_dirty {
+        let status = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(dir)
+            .output();
+        if let Ok(output) = status
+            && output.status.success()
+            && !output.stdout.is_empty()
+        {
+            return Err(format!(
+                "{} has uncommitted changes: commit or stash them first (so `git diff` shows what the upgrade \
+                 changed), or pass --allow-dirty",
+                dir.display()
+            ));
+        }
+    }
+    let results = autoxide_cli::upgrade::plan(dir)?;
+    if !dry_run {
+        autoxide_cli::upgrade::write(&results)?;
+    }
+    let verb = if dry_run { "would change" } else { "changed" };
+    let (mut changed, mut findings) = (0, 0);
+    for result in &results {
+        let shown = result.path.strip_prefix(dir).unwrap_or(&result.path).display();
+        if result.new_text.is_some() {
+            changed += 1;
+            let what: Vec<String> = result
+                .changes
+                .iter()
+                .map(|(change, count)| format!("{count} × {change}"))
+                .collect();
+            println!("{shown}: {verb}: {}", what.join("; "));
+        }
+        for finding in &result.findings {
+            findings += 1;
+            eprintln!(
+                "{shown}:{}: [upgrade:{}] {}",
+                finding.line, finding.section, finding.message
+            );
+            eprintln!("    how: {}", guide_url(finding.section));
+        }
+    }
+    println!();
+    println!(
+        "{changed} file(s) {verb}; {findings} place(s) to change by hand (listed above). The guide: {}",
+        guide_url("")
+    );
+    if !dry_run && changed > 0 {
+        println!(
+            "Next: cargo fmt --all && cargo check --workspace --all-targets, then fix what the compiler reports"
+        );
+        println!(
+            "      with the guide; run `cargo autoxide upgrade` again until it lists nothing."
+        );
+    }
+    let done = findings == 0 && (!dry_run || changed == 0);
+    Ok(if done { ExitCode::SUCCESS } else { ExitCode::FAILURE })
 }

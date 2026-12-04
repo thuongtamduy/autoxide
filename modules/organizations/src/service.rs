@@ -15,18 +15,20 @@
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Col, Queries, TenantKey, count, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::search::fold;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_immutable, root_of};
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
+
 use uuid::Uuid;
 
 use crate::api::{OrgDirectory, Unit, UnitStatus};
 use crate::config::OrganizationsConfig;
 use crate::entity::{Unit as UnitRecord, UnitType};
-use crate::events::{self, Change};
+use crate::events::{
+    self, UnitPlacement, UnitSnapshot, UnitStatusAfter, UnitStatusBefore, UnitTypeSnapshot,
+};
 use crate::permissions::{TYPES_MANAGE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
 
 /// Loại của nút gốc; dành riêng, không tạo hay xoá được.
@@ -167,7 +169,7 @@ impl OrgService {
             updated_at: now,
         };
         transaction.insert(row.clone()).exec().await?;
-        let event = events::UnitCreated(Change { before: None, after: Some(snapshot(&row)) });
+        let event = events::UnitCreated(Change::created(snapshot(&row)));
         self.outbox
             .record(&transaction, tenant, Actor::system(), events::unit_subject(row.id), &event)
             .await?;
@@ -361,7 +363,7 @@ impl OrgService {
             .exec()
             .await
             .map_err(|error| code_conflict(error, code.as_deref()))?;
-        let event = events::UnitCreated(Change { before: None, after: Some(snapshot(&row)) });
+        let event = events::UnitCreated(Change::created(snapshot(&row)));
         self.outbox
             .record(
                 &transaction,
@@ -410,7 +412,7 @@ impl OrgService {
             .await
             .map_err(|error| code_conflict(error, code.clone().flatten().as_deref()))?;
         let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::updated(snapshot(&before), snapshot(&after));
         self.outbox
             .record(
                 &transaction,
@@ -462,10 +464,10 @@ impl OrgService {
             .into_iter()
             .next()
             .ok_or_else(|| not_found(id))?;
-        let change = Change {
-            before: Some(json!({"org_id": before.id, "parent_id": before.parent_id})),
-            after: Some(json!({"org_id": after.id, "parent_id": after.parent_id})),
-        };
+        let change = Change::updated(
+            UnitPlacement { org_id: before.id, parent_id: before.parent_id },
+            UnitPlacement { org_id: after.id, parent_id: after.parent_id },
+        );
         self.outbox
             .record(
                 &transaction,
@@ -585,20 +587,16 @@ impl OrgService {
             .into_iter()
             .next()
             .ok_or_else(|| not_found(id))?;
-        let change = Change {
-            before: Some(json!({"org_id": before.id, "status": before.status})),
-            after: Some(
-                json!({"org_id": after.id, "status": after.status, "reason": after.status_reason}),
-            ),
+        let change = events::UnitStatusChanged {
+            before: UnitStatusBefore { org_id: before.id, status: before.status.clone() },
+            after: UnitStatusAfter {
+                org_id: after.id,
+                status: after.status.clone(),
+                reason: after.status_reason.clone(),
+            },
         };
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                events::unit_subject(id),
-                &events::UnitStatusChanged(change),
-            )
+            .record(&transaction, tenant, Actor::from(principal), events::unit_subject(id), &change)
             .await?;
         transaction.commit().await?;
         tracing::info!(unit_id = %id, status = target.as_str(), "organization unit status changed");
@@ -658,7 +656,7 @@ impl OrgService {
             .exec()
             .await
             .map_err(|error| if is_unique_violation(&error) { type_taken(&code) } else { error })?;
-        let change = Change { before: None, after: Some(type_snapshot(&row)) };
+        let change = Change::created(type_snapshot(&row));
         self.outbox
             .record(
                 &transaction,
@@ -697,8 +695,7 @@ impl OrgService {
         }
         let after =
             update.returning().await?.into_iter().next().ok_or_else(|| type_not_found(code))?;
-        let change =
-            Change { before: Some(type_snapshot(&before)), after: Some(type_snapshot(&after)) };
+        let change = Change::updated(type_snapshot(&before), type_snapshot(&after));
         self.outbox
             .record(
                 &transaction,
@@ -747,7 +744,7 @@ impl OrgService {
             .with_param("count", used));
         }
         transaction.delete::<UnitType>().filter(UnitType::CODE.eq(code.to_owned())).exec().await?;
-        let change = Change { before: Some(type_snapshot(&before)), after: None };
+        let change = Change::deleted(type_snapshot(&before));
         self.outbox
             .record(
                 &transaction,
@@ -993,19 +990,23 @@ fn check_type(
 }
 
 /// `org_id`: chính nút này (event của một nút thuộc nhánh của nút đó và các nút cha).
-fn snapshot(row: &UnitRow) -> Value {
-    json!({
-        "org_id": row.id,
-        "parent_id": row.parent_id,
-        "unit_type": row.unit_type,
-        "name": row.name,
-        "code": row.code,
-        "status": row.status,
-    })
+fn snapshot(row: &UnitRow) -> UnitSnapshot {
+    UnitSnapshot {
+        org_id: row.id,
+        parent_id: row.parent_id,
+        unit_type: row.unit_type.clone(),
+        name: row.name.clone(),
+        code: row.code.clone(),
+        status: row.status.clone(),
+    }
 }
 
-fn type_snapshot(row: &UnitTypeRow) -> Value {
-    json!({"code": row.code, "name": row.name, "description": row.description})
+fn type_snapshot(row: &UnitTypeRow) -> UnitTypeSnapshot {
+    UnitTypeSnapshot {
+        code: row.code.clone(),
+        name: row.name.clone(),
+        description: row.description.clone(),
+    }
 }
 
 /// Bây giờ, cắt tới micro giây: hai database trả cùng một giá trị.

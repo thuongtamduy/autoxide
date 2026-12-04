@@ -15,7 +15,7 @@ use std::sync::Arc;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Cond, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
@@ -29,7 +29,7 @@ use uuid::Uuid;
 use crate::config::MediaConfig;
 use crate::entity::item;
 use crate::entity::{api_folder, folder, stored_folder};
-use crate::events::{self, Change};
+use crate::events::{self, ItemSnapshot};
 use crate::permissions::{MEDIA_PURGE, MEDIA_READ, MEDIA_WRITE};
 
 /// Một item của thư viện.
@@ -546,10 +546,10 @@ impl MediaService {
             }
             None => tags_before.clone(),
         };
-        let event = events::ItemUpdated(Change {
-            before: Some(with_tags(snapshot(&before), &tags_before)),
-            after: Some(with_tags(snapshot(&after), &tags_after)),
-        });
+        let event = events::ItemUpdated(Change::updated(
+            ItemSnapshot { tags: Some(tags_before), ..snapshot(&before) },
+            ItemSnapshot { tags: Some(tags_after), ..snapshot(&after) },
+        ));
         let actor = Actor::from(principal);
         self.outbox.record(&transaction, tenant, actor, events::item_subject(id), &event).await?;
         transaction.commit().await?;
@@ -613,7 +613,7 @@ impl MediaService {
         let Some(after) = changed.into_iter().next() else {
             return Err(if trash { in_trash(id) } else { not_in_trash(id) });
         };
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::updated(snapshot(&before), snapshot(&after));
         let actor = Actor::from(principal);
         let subject = events::item_subject(id);
         if trash {
@@ -859,14 +859,6 @@ pub(crate) fn content_url(item: &Item) -> String {
     format!("/api/v1/media/{}/content?v={}", item.id, item.version_id)
 }
 
-/// `snapshot` kèm danh sách nhãn.
-pub(crate) fn with_tags(mut snapshot: Value, tags: &[String]) -> Value {
-    if let Some(object) = snapshot.as_object_mut() {
-        object.insert("tags".to_owned(), json!(tags));
-    }
-    snapshot
-}
-
 /// Những gì audit cần biết về một item.
 /// Điều kiện "ảnh thiếu `alt`": ảnh, `alt` (bản mặc định) trống, không đánh dấu trang trí. `alt`
 /// lưu đã cắt khoảng trắng nên so với chuỗi rỗng là đủ.
@@ -877,25 +869,27 @@ pub(crate) fn alt_missing() -> Cond<Item> {
         .with(Item::DECORATIVE.eq(false))
 }
 
-pub(crate) fn snapshot(item: &Item) -> Value {
-    json!({
-        "org_id": item.org_id,
-        "name": item.name,
-        "folder_id": api_folder(item.folder_id),
-        "content_type": item.content_type,
-        "size": item.size,
-        "sha256": item.sha256,
-        "width": item.width,
-        "height": item.height,
-        "alt": item.alt,
-        "title": item.title,
-        "caption": item.caption,
-        "decorative": item.decorative,
-        "alt_ai_assisted": item.alt_ai_assisted,
-        "visibility": item.visibility,
-        "version_id": item.version_id,
-        "trashed_at": item.trashed_at,
-    })
+pub(crate) fn snapshot(item: &Item) -> ItemSnapshot {
+    ItemSnapshot {
+        org_id: item.org_id,
+        name: item.name.clone(),
+        folder_id: api_folder(item.folder_id),
+        content_type: item.content_type.clone(),
+        size: item.size,
+        sha256: item.sha256.clone(),
+        width: item.width,
+        height: item.height,
+        alt: item.alt.clone(),
+        title: item.title.clone(),
+        caption: item.caption.clone(),
+        decorative: item.decorative,
+        alt_ai_assisted: item.alt_ai_assisted,
+        visibility: item.visibility.clone(),
+        version_id: item.version_id,
+        trashed_at: item.trashed_at,
+        tags: None,
+        alts: None,
+    }
 }
 
 pub(crate) fn item_not_found(id: Uuid) -> Error {

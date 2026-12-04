@@ -9,7 +9,6 @@ use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, DatabaseConfig
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::host::tenancy::{NewPlacement, Placements, SchemaState};
-use autoxide_kernel::migration::Plan;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
@@ -19,21 +18,20 @@ use autoxide_kernel::tenancy::{
 };
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
+use sea_orm::sea_query::ExprTrait as _;
 use sea_orm::sea_query::{Alias, Expr, Query};
 
-/// `shop_item`, rồi `shop_order` — migration thứ hai hỏng nếu database có bảng `shop_blocker`
+/// `shop_item`, rồi `shop_order` — migration thứ hai hỏng nếu database đã có bảng `shop_order` từ nơi khác
 /// (như một placement có dữ liệu lạ làm migration chết giữa chừng).
 struct CreateItem;
 
-impl autoxide_kernel::migration::Migration for CreateItem {
+impl Migration for CreateItem {
     fn name(&self) -> &'static str {
         "m0001_create_item"
     }
 
     fn up(&self, plan: &mut Plan) {
-        plan.create_table(
-            autoxide_kernel::migration::Table::new("shop_item").column(schema::pk_uuid("id")),
-        );
+        plan.create_table(Table::new("shop_item").column(schema::pk_uuid("id")));
     }
 
     fn down(&self, plan: &mut Plan) {
@@ -43,25 +41,17 @@ impl autoxide_kernel::migration::Migration for CreateItem {
 
 struct CreateOrder;
 
-impl MigrationName for CreateOrder {
-    fn name(&self) -> &str {
+impl Migration for CreateOrder {
+    fn name(&self) -> &'static str {
         "m0002_create_order"
     }
-}
 
-#[async_trait::async_trait]
-impl MigrationTrait for CreateOrder {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        if manager.has_table("shop_blocker").await? {
-            return Err(DbErr::Custom("shop_blocker is in the way".to_owned()));
-        }
-        manager
-            .create_table(Table::create().table("shop_order").col(schema::pk_uuid("id")).to_owned())
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(Table::new("shop_order").column(schema::pk_uuid("id")));
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("shop_order").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("shop_order");
     }
 }
 
@@ -207,8 +197,7 @@ async fn migrate_all_chay_lai_tu_cho_dung() {
         }
         // p1 có thứ làm migration thứ hai chết; p1 đứng trước p2 theo tên.
         let blocked = connect(&first).await;
-        let blocker = Table::create().table("shop_blocker").col(schema::pk_uuid("id")).to_owned();
-        SchemaManager::new(blocked.write()).create_table(blocker).await.unwrap();
+        blocked.write().execute_unprepared("CREATE TABLE shop_order (id TEXT)").await.unwrap();
 
         // p1 hỏng không chặn p2: p2 vẫn được nâng, lỗi nêu đúng p1.
         let error = setup.placements.up_all().await.unwrap_err().to_string();
@@ -225,8 +214,7 @@ async fn migrate_all_chay_lai_tu_cho_dung() {
         assert_eq!((done, failed), (vec!["main", "p2"], vec!["p1"]));
 
         // Gỡ chỗ hỏng rồi chạy lại: `main` và p1 không còn gì, p2 chạy nốt phần còn thiếu.
-        let drop = Table::drop().table("shop_blocker").to_owned();
-        SchemaManager::new(blocked.write()).drop_table(drop).await.unwrap();
+        blocked.write().execute_unprepared("DROP TABLE shop_order").await.unwrap();
         let report = setup.placements.up_all().await.unwrap();
         let applied: Vec<(&str, Vec<String>)> = report
             .iter()

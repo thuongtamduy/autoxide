@@ -10,7 +10,7 @@ use autoxide_kernel::host::migration::{DryRunLimits, LostData, rollback, rollbac
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, Index, Plan, Table};
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{TestDatabase, schema_snapshot_where};
 use sea_orm::ConnectionTrait;
 
 struct CreateTable(&'static str, &'static str);
@@ -78,7 +78,7 @@ impl autoxide_kernel::migration::Migration for Contract {
 }
 
 fn migrator(with_contract: bool) -> Migrator {
-    let mut shop: Vec<Box<dyn MigrationTrait>> = vec![
+    let mut shop: Vec<Box<dyn Migration>> = vec![
         Box::new(CreateTable("m0001_create_item", "shop_item")),
         Box::new(AddColumn),
         Box::new(CreateTable("m0003_create_order", "shop_order")),
@@ -159,13 +159,13 @@ async fn ke_hoach_neu_buoc_va_du_lieu_mat_roi_lui_that() {
         assert_eq!(copies_left(test), 0);
         // Chạy thử không đổi gì.
         assert!(migrator.pending(&db).await.unwrap().is_empty());
-        assert!(SchemaManager::new(db.read()).has_table("shop_order").await.unwrap());
+        assert!(has_table(&db, "shop_order").await);
 
         let reverted = rollback(&migrator, &db, &target).await.unwrap();
         assert_eq!(reverted.len(), 3);
         let pending: Vec<String> = migrator.pending(&db).await.unwrap().into_iter().map(|state| state.name).collect();
         assert_eq!(pending, ["m0002_add_title", "m0003_create_order", "m0004_purge_on_down"]);
-        assert!(!SchemaManager::new(db.read()).has_table("shop_order").await.unwrap());
+        assert!(!has_table(&db, "shop_order").await);
         // Lùi rồi tiến lại được.
         migrator.up(&db).await.unwrap();
         assert!(rollback_plan(&migrator, &db, &|_, _| true, DryRunLimits::default()).await.unwrap().steps.is_empty());
@@ -391,4 +391,8 @@ async fn buoc_cu_hon_cua_module_bi_chan_cung_khong_do_duoc() {
     })
     .await
     .unwrap();
+}
+
+async fn has_table(database: &Database, table: &str) -> bool {
+    !schema_snapshot_where(database, |name| name == table).await.unwrap().tables.is_empty()
 }

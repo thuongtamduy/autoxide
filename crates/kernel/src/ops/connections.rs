@@ -24,10 +24,11 @@ use utoipa_axum::routes;
 
 use crate::access::Principal;
 use crate::error::Error;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::response::{Data, Problem};
 use crate::tenancy::TenantContext;
+use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_connection_status";
 /// A connection test waits at most this long.

@@ -11,16 +11,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Cond, Queries, TenantKey, count, is_unique_violation};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::search::fold;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
+
 use uuid::Uuid;
 
 use crate::entity::{Group, GroupMember, Unit};
-use crate::events::{self, Change};
+use crate::events::{self, GroupSnapshot, MembersDelta};
 use crate::permissions::{GROUPS_MANAGE, UNITS_READ};
 use crate::service::OrgService;
 
@@ -74,8 +74,8 @@ fn name_taken(name: &str) -> Error {
     .with_param("name", name)
 }
 
-fn snapshot(row: &GroupRow) -> Value {
-    json!({"id": row.id, "name": row.name, "description": row.description})
+fn snapshot(row: &GroupRow) -> GroupSnapshot {
+    GroupSnapshot { id: row.id, name: row.name.clone(), description: row.description.clone() }
 }
 
 fn subject(id: Uuid) -> Option<String> {
@@ -224,7 +224,7 @@ impl OrgService {
             updated_at: now,
         };
         transaction.insert(row.clone()).exec().await.map_err(|error| unique_name(error, &name))?;
-        let change = Change { before: None, after: Some(snapshot(&row)) };
+        let change = Change::created(snapshot(&row));
         self.outbox
             .record(
                 &transaction,
@@ -269,7 +269,7 @@ impl OrgService {
         let name = checked.name.clone().unwrap_or_else(|| before.name.clone());
         let changed = update.returning().await.map_err(|error| unique_name(error, &name))?;
         let after = changed.into_iter().next().ok_or_else(autoxide_kernel::version::changed)?;
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::updated(snapshot(&before), snapshot(&after));
         self.outbox
             .record(
                 &transaction,
@@ -295,7 +295,7 @@ impl OrgService {
         let before = find(&transaction, id).await?;
         transaction.delete::<GroupMember>().filter(GroupMember::GROUP_ID.eq(id)).exec().await?;
         transaction.delete::<Group>().filter(Group::ID.eq(id)).exec().await?;
-        let change = Change { before: Some(snapshot(&before)), after: None };
+        let change = Change::deleted(snapshot(&before));
         self.outbox
             .record(
                 &transaction,
@@ -399,18 +399,12 @@ impl OrgService {
             return Err(too_large());
         }
         if inserted > 0 {
-            let change = Change {
-                before: Some(snapshot(&before)),
-                after: Some(json!({"id": id, "added": inserted, "removed": 0})),
+            let change = events::GroupMembersChanged {
+                before: snapshot(&before),
+                after: MembersDelta { id, added: inserted, removed: 0 },
             };
             self.outbox
-                .record(
-                    &transaction,
-                    tenant,
-                    Actor::from(principal),
-                    subject(id),
-                    &events::GroupMembersChanged(change),
-                )
+                .record(&transaction, tenant, Actor::from(principal), subject(id), &change)
                 .await?;
         }
         transaction.commit().await?;
@@ -435,18 +429,12 @@ impl OrgService {
             .exec()
             .await?;
         if removed > 0 {
-            let change = Change {
-                before: Some(snapshot(&before)),
-                after: Some(json!({"id": id, "added": 0, "removed": removed})),
+            let change = events::GroupMembersChanged {
+                before: snapshot(&before),
+                after: MembersDelta { id, added: 0, removed },
             };
             self.outbox
-                .record(
-                    &transaction,
-                    tenant,
-                    Actor::from(principal),
-                    subject(id),
-                    &events::GroupMembersChanged(change),
-                )
+                .record(&transaction, tenant, Actor::from(principal), subject(id), &change)
                 .await?;
         }
         transaction.commit().await?;

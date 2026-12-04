@@ -15,7 +15,6 @@ use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 use crate::events;
 use crate::permissions::PHONE_LOCKS_MANAGE;
@@ -71,7 +70,7 @@ impl ComplianceService {
             crate::phone_lock::expire_open_sign_in_codes(&transaction, phone.as_str(), None, now())
                 .await?;
             // Không ghi số vào event: chỉ khoá của số (HMAC theo khách).
-            let event = events::PhoneUnlocked(json!({"phone_key": phone_key}));
+            let event = events::PhoneUnlocked { phone_key };
             self.outbox.record(&transaction, tenant, actor, None, &event).await?;
         }
         transaction.commit().await?;

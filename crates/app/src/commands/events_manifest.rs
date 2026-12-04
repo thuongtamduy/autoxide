@@ -70,6 +70,9 @@ fn describe(module: &str, event: &EventInfo, experimental: bool) -> Value {
             "since": since,
             "successor": successor,
         })),
+        // JSON Schema của `data.payload` (event khai bằng `EventInfo::of`); `null`: payload chưa có hợp đồng (chỉ được
+        // ở module thử nghiệm, luật `event-payload` của `cargo xtask check`).
+        "payload": event.payload_schema(),
     })
 }
 

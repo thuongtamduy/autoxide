@@ -267,7 +267,7 @@ impl StartContext<'_> {
             )));
         }
         Ok(Outbox::with_wake(self.module, Arc::clone(self.wake))
-            .checking(self.events.unit_events(self.module)))
+            .checking(self.events.unit_events(self.module), self.events.payload_types(self.module)))
     }
 
     /// Where the module writes and reads the change stream for offline apps (step 69 P2): the table

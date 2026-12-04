@@ -16,9 +16,8 @@ use crate::api::{Accounts, NewAccount, User, Users};
 use crate::events;
 use crate::password::{self, Passwords, Verification};
 use crate::session::SessionService;
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 
 mod credentials;
 
@@ -193,8 +192,13 @@ impl UserService {
         if admin {
             crate::role::grant_admin(&transaction, tenant, row.id).await?;
         }
-        let after = Some(json!({"email": row.email, "name": row.name, "admin": admin}));
-        let event = events::UserCreated { before: None, after };
+        let after = events::CreatedUser::Account(events::CreatedAccount {
+            email: row.email.clone(),
+            name: row.name.clone(),
+            admin,
+            sign_in: None,
+        });
+        let event = events::UserCreated { after };
         self.outbox
             .record(&transaction, tenant, actor, events::user_subject(row.id), &event)
             .await?;
@@ -342,8 +346,7 @@ impl UserService {
             .one()
             .await?
             .ok_or_else(|| user_not_found(id))?;
-        let event =
-            events::UserUpdated { before: Some(snapshot(&before)), after: Some(snapshot(&row)) };
+        let event = events::UserUpdated(Change::updated(snapshot(&before), snapshot(&row)));
         self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(user_id = %id, disabled = ?changes.disabled, "user changed");
@@ -386,8 +389,7 @@ impl UserService {
         // Token SCIM và vai người cấu hình nhà cung cấp đăng nhập: không để lại thứ mồ côi.
         revoke_durable_grants_in(&transaction, tenant, &self.outbox, actor, id, "deleted").await?;
         // Chỉ ghi id: audit log không giữ lại email hay tên của người đã xin xoá.
-        let event =
-            events::UserDeleted { before: Some(serde_json::json!({"id": id})), after: None };
+        let event = events::UserDeleted { before: events::DeletedUser { id } };
         self.outbox.record(&transaction, tenant, actor, events::user_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(user_id = %id, "user deleted");
@@ -693,8 +695,7 @@ pub(crate) async fn revoke_durable_grants_in(
     // Client MCP người dùng đã duyệt cũng làm thay họ.
     crate::oauth::revoke_user_grants_in(connection, tenant, outbox, actor, id).await?;
     let event = events::AccessRevoked {
-        before: None,
-        after: Some(serde_json::json!({"user_id": id, "reason": reason})),
+        after: events::RevokedAccess { user_id: id, reason: reason.to_owned() },
     };
     outbox.record(connection, tenant, actor, events::user_subject(id), &event).await
 }
@@ -732,14 +733,14 @@ impl crate::api::TenantAdmins for UserService {
 }
 
 /// Ảnh chụp những gì audit cần biết về một người dùng (không có hash mật khẩu).
-fn snapshot(row: &UserRow) -> serde_json::Value {
-    json!({
-        "email": row.email,
-        "name": row.name,
-        "disabled_at": row.disabled_at,
-        "locale": row.locale,
-        "time_zone": row.time_zone,
-    })
+fn snapshot(row: &UserRow) -> events::UserSnapshot {
+    events::UserSnapshot {
+        email: row.email.clone(),
+        name: row.name.clone(),
+        disabled_at: row.disabled_at,
+        locale: Some(row.locale.clone()),
+        time_zone: Some(row.time_zone.clone()),
+    }
 }
 
 /// Ngôn ngữ ưa thích: mã BCP 47 mà máy chủ có bản dịch (`en`, `vi`), dạng chuẩn.

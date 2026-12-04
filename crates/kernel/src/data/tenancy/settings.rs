@@ -44,7 +44,7 @@ use super::{DatabaseRegistry, ScopeExt, TenantContext, TenantId, TenantScoped, T
 use crate::access::{Permission, Principal, Risk};
 use crate::error::{Error, FieldError};
 use crate::event::{Actor, Event, EventInfo, Outbox};
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Plan, Table};
 use crate::response::{Data, Problem};
 use crate::secret::SecretKey;
@@ -125,8 +125,7 @@ fn business_model(raw: &str) -> Result<(), FieldError> {
 }
 
 /// Event: a tenant setting was just set or removed. Carries only the name, never the value.
-pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::new(
-    "kernel.setting_changed",
+pub(crate) const SETTING_CHANGED: EventInfo = EventInfo::of::<SettingChanged>(
     "A setting of the tenant was set or removed; carries only its name.",
 );
 
@@ -385,8 +384,8 @@ pub(crate) struct SettingState {
     problem: Option<String>,
 }
 
-/// Payload of `kernel.setting_changed`: the name only.
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.setting_changed`: the name only, never the value.
+#[derive(Debug, Serialize, ToSchema)]
 struct SettingChanged {
     name: String,
     /// `true` when set, `false` when removed.

@@ -107,20 +107,21 @@ fn activation_not_found(id: Uuid) -> Error {
     .with_param("id", id)
 }
 
-fn summary(row: &ActivationRow, role: &str) -> serde_json::Value {
-    json!({
-        "activation_id": row.id,
-        "user_id": row.user_id,
-        "role_id": row.role_id,
-        "role": role,
-        "org_id": row.org_id,
-        "minutes": row.minutes,
-        "reason": row.reason,
-        "status": row.status,
-        "approval_id": row.approval_id,
-        "starts_at": row.starts_at,
-        "expires_at": row.expires_at,
-    })
+fn summary(row: &ActivationRow, role: &str) -> events::ActivationSnapshot {
+    events::ActivationSnapshot {
+        activation_id: row.id,
+        user_id: row.user_id,
+        role_id: row.role_id,
+        role: role.to_owned(),
+        org_id: row.org_id,
+        minutes: row.minutes,
+        reason: row.reason.clone(),
+        status: row.status.clone(),
+        approval_id: row.approval_id,
+        starts_at: row.starts_at,
+        expires_at: row.expires_at,
+        approved_by: None,
+    }
 }
 
 impl RoleService {
@@ -215,14 +216,16 @@ impl RoleService {
             }
             None => None,
         };
-        let view = |row: &ActivationRuleRow| {
-            json!({"role_id": row.role_id, "role": role.name, "max_minutes": row.max_minutes,
-                   "requires_approval": row.requires_approval})
+        let view = |row: &ActivationRuleRow| events::ActivationRuleSnapshot {
+            role_id: row.role_id,
+            role: role.name.clone(),
+            max_minutes: row.max_minutes,
+            requires_approval: row.requires_approval,
         };
-        let event = events::RoleActivationRuleSet {
-            before: before.as_ref().map(view),
-            after: after.as_ref().map(view),
-        };
+        let event = events::RoleActivationRuleSet(Change::new(
+            before.as_ref().map(view),
+            after.as_ref().map(view),
+        ));
         self.outbox
             .record(&transaction, tenant, Actor::from(actor), role_subject(role_id), &event)
             .await?;
@@ -358,15 +361,15 @@ impl RoleService {
             );
         }
         transaction.insert(row.clone()).exec().await?;
-        let after = Some(summary(&row, &role_name));
+        let after = summary(&row, &role_name);
         let subject = events::user_subject(user_id);
         if rule.requires_approval {
-            let event = events::RoleActivationRequested { before: None, after };
+            let event = events::RoleActivationRequested(Change::created(after));
             self.outbox
                 .record(&transaction, tenant, Actor::from(principal), subject, &event)
                 .await?;
         } else {
-            let event = events::RoleActivated { before: None, after };
+            let event = events::RoleActivated(Change::created(after));
             self.outbox
                 .record(&transaction, tenant, Actor::from(principal), subject, &event)
                 .await?;
@@ -445,7 +448,7 @@ impl RoleService {
             .filter(ActivationRow::ID.eq(id))
             .exec()
             .await?;
-        let event = events::RoleActivationEnded { before: None, after: Some(summary(&row, "")) };
+        let event = events::RoleActivationEnded(Change::created(summary(&row, "")));
         let subject = events::user_subject(user_id);
         self.outbox.record(&transaction, tenant, Actor::from(principal), subject, &event).await?;
         transaction.commit().await?;
@@ -518,17 +521,17 @@ impl RoleService {
             .exec()
             .await?;
         let mut after = summary(&row, "");
-        after["approved_by"] = json!(row.decided_by);
+        after.approved_by = Some(row.decided_by);
         if out_of_scope {
-            after["reason"] = json!("approver_out_of_scope");
+            after.reason = "approver_out_of_scope".to_owned();
         }
         let actor = row.decided_by.map_or_else(Actor::system, Actor::user);
         let subject = events::user_subject(row.user_id);
         if approved {
-            let event = events::RoleActivated { before: None, after: Some(after) };
+            let event = events::RoleActivated(Change::created(after));
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         } else {
-            let event = events::RoleActivationEnded { before: None, after: Some(after) };
+            let event = events::RoleActivationEnded(Change::created(after));
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
         transaction.commit().await
@@ -569,8 +572,7 @@ impl RoleService {
                 .filter(ActivationRow::ID.eq(*id))
                 .exec()
                 .await?;
-            let event =
-                events::RoleActivationEnded { before: None, after: Some(summary(&row, "")) };
+            let event = events::RoleActivationEnded(Change::created(summary(&row, "")));
             let subject = events::user_subject(row.user_id);
             self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             transaction.commit().await?;

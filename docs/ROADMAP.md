@@ -130,7 +130,7 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
       utoipa (gate kiểm). Còn 31 dòng ở `xtask/stable-signatures-baseline.txt` (02/12/2026), theo nhóm:
       - [x] Migration `schema.rs` (03/12/2026, a4cd272e): bộ dựng cột trả `schema::Column` của kernel, schema sinh ra
             không đổi (ảnh chụp hai database giữ nguyên)
-      - [ ] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
+      - [x] Migration `manager.rs` (28): `SchemaManager` / prelude re-export `sea_query::*` — cần lớp DDL riêng
             (create / alter / drop table, index) và lối dữ liệu trong migration qua handle `db`; ~277 file, chia theo
             module. Lưu ý: `migration::{Plan, Table, …}` mà `docs/DECISIONS.md` nói "đã có" chưa tồn tại — sửa mục đó
         - [x] Đợt 1–2: lớp `migration::{Migration, Plan, Table, Alter, Index, DataStep}` + gate `migration-legacy`;
@@ -138,9 +138,13 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         - [x] Đợt 3: mọi module trừ `auth` chuyển sang `Plan` / `DataStep` (cụm A 79b14db1, B 44a95eb6, phần còn lại
               39dc1247); ảnh chụp schema không đổi; chuỗi băm audit m0004 giống hệt bản cũ (kiểm độc lập, so dump
               nhiều cỡ dữ liệu hai database); gate `raw-sql` bỏ qua file migration (445ff8a9)
-        - [ ] Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
+        - [x] (04/12/2026, 0b45b1f8, kiểm độc lập đạt; ảnh chụp schema không đổi hai database) Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
+        - [ ] Theo sau: `plan.rs` gói lỗi `DataStep` thành `DbErr::Custom` (mất mã lỗi database — chạy thử rollback sẽ
+              từ chối thay vì "không đo được"); tài liệu `DataStep` ghi `db.sql` coi mọi `:tên` là tham số kể cả trong
+              chuỗi có nháy và `:tenant` là tên giữ riêng; kernel còn `use sea_orm::sea_query::*` glob; `migration-safety`
+              từng bị mù với migration `Plan` (đã sửa) — rà cảnh báo mới ở migration chưa phát hành
       - [x] utoipa ở lớp HTTP / MCP (04/12/2026, cd0591fa; `http::OpenApiDocument`, trait `http::Schema`): `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
@@ -158,10 +162,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             còn dùng; `xtask/time-legacy-baseline.txt`)
       - [x] (04/12/2026, 30cdc0e0; ~342 chỗ / 96 file) Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
             chuyển sang handle của `db` rồi gỡ hàm đó
-- [ ] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026): `matchit` 0.9 (cùng `axum`), `mrml` 7,
-      `rust_xlsxwriter` 0.105, `p256` 0.14 (chờ `webauthn_rp`), `metrics` 0.25 + `metrics-exporter-prometheus` 0.19,
-      `tokio-tungstenite` 0.30 (`--try`: workspace biên dịch được ngay, còn chạy test) — mỗi cái thử bằng
-      `cargo xtask deps --try <crate>` rồi nâng trên một nhánh
+- [x] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026) — xong phần nâng được: `mrml` 7, `rust_xlsxwriter` 0.105,
+      `metrics` 0.25 + `metrics-exporter-prometheus` 0.19 (f238dd7c)
+  - [ ] **(Không chặn 1.0, chờ thượng nguồn)** `matchit` 0.9 và `tokio-tungstenite` 0.30 chờ `axum` bản mới (giữ một bản
+        trong `Cargo.lock`); `p256` 0.14 chờ `webauthn_rp` (còn dùng ở `modules/auth/src/oidc/jwt.rs`, đổi API
+        `to_encoded_point`); số đo Prometheus / OTLP sau nâng mới kiểm bằng test đơn vị, chưa scrape thật
 - Rủi ro nhỏ (kiểm độc lập G2 email): tên miền / phần trước `@` có chữ trông giống Latin (Cyrillic `е`) vẫn hợp lệ;
   dạng Unicode và dạng `xn--` của cùng tên miền lưu thành hai chuỗi (`email::normalize` chưa đưa về một dạng);
   phần trước `@` còn nhận điểm mã chưa gán và dấu giống dấu chấm hợp lệ trong chữ khác (U+0660, U+00B7)
@@ -307,8 +312,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       đạt thì gate chặn endpoint / tool mới không có test
   - [x] `coverage-api --check` + job `api coverage` (bật bằng biến repo `API_COVERAGE_GATE`); test cho 14 mục thiếu
         (b08b00ce, 3796e30b)
-  - [ ] Còn 8 mục files / media (4 endpoint upload + 4 tool) cần S3: đo trên CI (push `main`) rồi đặt
-        `API_COVERAGE_GATE=true` (chủ dự án đặt biến)
+  - [x] 8 mục files / media đo với moto S3 (cách chạy ở `docs/CLOUD-SESSIONS.md`) và 3 endpoint auth (activation,
+        emergency) thêm test — số đo cục bộ 1367/1367 endpoint, 318/318 tool (f69c6d33)
+  - [ ] Còn: xem job `api coverage` trên CI `main` sau lô kế (chưa chạy lại `--run --check` sau khi gộp payload event / G14)
+        rồi **chủ dự án đặt** `API_COVERAGE_GATE=true`
 - [ ] **(Sau 1.0, 03/12)** Mutation testing (`cargo-mutants`) cho kernel và phần tiền / thuế, chạy định kỳ — workflow `mutants.yml` và báo cáo đã có; còn: lần chạy CI đầu tiên để đặt `baseline` trong `docs/quality/mutation.json` (đang `null`, chưa có hồi quy nào làm đỏ được), rồi chỉnh số shard; chạy thêm trên Postgres và test tích hợp (hiện chỉ `--lib` trên SQLite)
 - [x] Đo tải trong CI hằng tuần trên cả hai database, chặn khi p95 của đường nóng tệ đi; vài benchmark vi mô cho đường
       nóng của kernel
@@ -318,8 +325,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       chặn 1.0 vì bộ eval agent không chặn, 03/12); p95
       đường nóng không tệ đi giữa hai bản
       — bảng, ngưỡng và cách đo ở `docs/RELEASING.md` ("Chỉ số của mỗi bản phát hành"), workflow `release-metrics.yml` đã có;
-      còn: số đo người mới / agent làm module đầu (`docs/quality/first-module-timing.json`), file kết quả eval của G4,
-      và lần chạy đầu của `load.yml` (số gốc p95)
+      số gốc p95 đã có (`docs/quality/load-baseline.json`); agent làm module đầu, phần máy ≈ 19,4 phút
+      (`docs/quality/first-module-timing.json`, f69c6d33; sửa `check.sh` do `cargo autoxide new` sinh ra). Còn: số của
+      người thật; "tải về tới request đầu tiên" cần Docker và bản có image — `release-metrics.yml` tự đo khi có tag;
+      lệnh `cargo install --git … --tag … autoxide-cli` chỉ chạy được từ bản phát hành có CLI (bản rc)
 
 ### G10 — Giảm tải cho agent phát triển
 
@@ -334,9 +343,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 - [ ] **(Sau 1.0, 03/12)** `catalog`: `CatalogExtensions::set_listing_gate` còn giữ `Arc` trong `OnceLock` của service — module sàn cắm cổng
       mà giữ `catalog` thì thành vòng tham chiếu (test `e2e::runtime_close` sẽ đỏ). Chuyển sang `provide` + `later` như
       `SalePriceSource` khi có module cài nó
-- [ ] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
+- [x] Kernel: sau khi `Modules` bị bỏ, `Later::get()` trả `None` như "không ai công bố" (còn `WeakSlot` báo `shutting_down`).
       Hôm nay không đường nào chạy quá `Modules`, nhưng việc chạy muộn (vd dựng lại storefront của `catalog`) sẽ lưu
-      thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu)
+      thiếu giá giảm; cân nhắc `Later::try_get() -> Result<Option<_>, Error>` (kiểm độc lập nêu) — xong: `Later::get` trả `Result<Option<_>>`, lỗi `shutting_down` (02ef7362)
 - [x] Trước 1.0 (chủ dự án chốt 03/12: làm lại cơ chế, không sửa lời hứa): làm lại cơ chế đọc tên biến cấu hình cũ (kèm cảnh báo) mà `docs/COMPATIBILITY.md` hứa từ 1.0 — đã gỡ cùng
       alias cũ vì trước 1.0 chưa cần — xong: `Setting::renamed_from`, cảnh báo ở `serve` / `config` / `doctor`, `.env.example` (3a2c1c61)
 - [x] Thống nhất chỗ còn hai cách: tên hàm chia trang cho code mới (`fetch_page*` hay `page*` của lớp `db`); cách ghi múi giờ
@@ -437,9 +446,12 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
   - [x] `docs/events.json` sinh từ `EventCatalog` (`EventInfo::deprecated`), api-diff so event / webhook / phần mở rộng
         `x-*`, hợp đồng thử nghiệm phá vỡ chỉ cảnh báo; `COMPATIBILITY.md` EN + VI (d824a0a6)
-  - [ ] Còn: payload riêng của từng event (`data.payload`, đa số `{before, after}` kiểu `Value`) chưa có schema nên api-diff
-        chưa so — cần payload có kiểu cho từng event (mục lớn, hiện giữ bằng rà soát; phiên riêng đang làm); test HTTP cho trường
-        `deprecated` của `GET /webhooks/events` đã có (40d942f3)
+  - [x] Payload riêng của từng event có schema: `EventInfo::of::<P>`, `event::Change<T>`, `docs/events.json` có `payload`,
+        `GET /webhooks/events` trả `payload_schema`, api-diff so payload theo chiều người nhận; luật `event-payload` (core +
+        official) và `event-payload-experimental` (baseline chỉ giảm); 223 event chuyển sang kiểu; kiểm độc lập (a31ef9c5)
+    - [ ] Còn: 211 event của 16 module thử nghiệm chưa có kiểu (`xtask/event-payload-baseline.txt`); `GET /webhooks/events`
+          sinh schema mỗi request (chưa cache, đo khi cần); `content/src/publishing.rs` 811 dòng (>800); bổ sung mục events
+          của `docs/UPGRADING-1.0(.vi).md` theo `EventInfo::of` / `Change<T>`
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
       module, người nối AI agent qua MCP, người vận hành, chủ cửa hàng dùng API) dùng thử theo tài liệu công khai, vài vòng
       (dùng thử → sửa → vòng sau); vẫn mở kênh phản hồi cho người ngoài thật; tiêu chí chốt
@@ -498,6 +510,25 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       trường cho dữ liệu cá nhân nhạy cảm (khoá quản lý được, xoay khoá); nhật ký kiểm toán khó sửa lén (chuỗi băm hay tương
       đương)
       — thiết kế: [`docs/research/g13-field-encryption-audit.md`](research/g13-field-encryption-audit.md) (code sau G1 PR 2–5)
+  - [x] `docs/THREAT_MODEL.md` + `.vi.md` viết lại theo code 04/12: 9 ranh giới, STRIDE có rủi ro còn lại và mức, trách
+        nhiệm người vận hành, trọng tâm kiểm thử bên ngoài; hai vòng kiểm độc lập (f66b9e4c). Không có rủi ro mức Cao
+  - [ ] **(Trước 1.0)** Rủi ro mức Trung bình chưa có biện pháp đủ (mô hình mối đe doạ 04/12):
+        1. Webhook ra (`modules/webhooks`): tạo chỉ cần permission ở bất kỳ nhánh nào, giao không lọc `org_id`, không kiểm
+           lại quyền người tạo — nhân sự giới hạn theo nhánh nhận event của mọi nhánh (cách ly nhánh)
+        2. `auth.api_key_revoked` / `auth.oauth_revoked` không trong `NEVER_GIVE_UP`; automations không kiểm lại key / grant
+           còn sống lúc chạy (event vào dead letter thì luật vẫn chạy)
+        3. SSE / WebSocket giao event tới 30 phút sau khi thu hồi token, gỡ role / permission hay hết membership
+        4. `/kernel/sync/batch` đếm tối đa 100 lệnh ghi là 1 request cho cả ba giới hạn (địa chỉ, API key, khách)
+        5. Bảng `<module>_throttle` của orders, compliance, customers, notifications, inventory, promotions, support,
+           bookings không được dọn (`Throttle::purge`); khoá hạn mức (IPv4, /64, số điện thoại) băm SHA-256 không khoá
+        6. `AUTOXIDE_SECRET_KEY` không bắt buộc ở production (khoá gốc nằm trong database, đi theo bản sao lưu)
+  - [ ] Rủi ro Trung bình xếp sau 1.0 / đã có mục: chuỗi băm sổ cái (`modules/ledger/src/chain.rs`) SHA-256 trơn không khoá,
+        không checkpoint; neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
+        (sau 1.0), máy chủ không mã hoá bản sao lưu
+  - [ ] Rủi ro thấp: callback KYC kiểm bằng credential chung rồi lưu vào khách theo Host (cần kiểm chứng); client OAuth
+        đăng ký động không được dọn; sealer nhận chữ trơn không tiền tố `sealed:`; bản xuất bỏ cột secret chỉ theo tên;
+        checkout có `return_url` bị từ chối vẫn trả 201; `DEPLOY` thiếu bước tạo role chỉ đọc cho `DATABASE_READ_URL`;
+        `traceparent` của client được nhận làm cha span
 
 ### G14 — Vận hành và cam kết nền (chủ dự án duyệt ngày 26/11/2026)
 
@@ -505,8 +536,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `api-diff` so khác CLI; restore đọc mọi định dạng cũ, báo rõ bản mới hơn; fixture `backup-v1` và
       `tenant-export-v1` có test hai database; `docs/COMPATIBILITY.md` (28904c59)
   - [ ] `docs/cli.json` chưa ghi ArgGroup; so khác CLI chỉ có hiệu lực từ bản phát hành đầu có `docs/cli.json`
-- [ ] Đường chuyển từ 0.x lên 1.0 cho người viết module: hướng dẫn từng bước (EN + VI) và công cụ tự sửa code cũ sang hợp
-      đồng mới (dùng chính nó để chuyển module trong repo); chạy thử trên `examples/external-module`
+- [x] Đường chuyển từ 0.x lên 1.0 cho người viết module: hướng dẫn từng bước (EN + VI) và công cụ tự sửa code cũ sang hợp
+      đồng mới (dùng chính nó để chuyển module trong repo); chạy thử trên `examples/external-module` — xong:
+      `docs/UPGRADING-1.0.md` + `.vi.md`, `cargo autoxide upgrade [--dry-run]`; chạy thử từ v0.21.0 xanh hai database; dry-run
+      trên mọi module trong repo: 0 đề xuất (1839e463). Công cụ đọc văn bản, không đọc kiểu: Module trait / Record / thân
+      migration vẫn sửa tay theo tài liệu
 
 ### G15 — Việc theo sau v0.20.0 (đánh giá ngày 27/11/2026)
 
@@ -534,18 +568,27 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
 - [x] Webhook trùng tên giữa HAI module khác nhau, hay `Routes::webhook` gọi hai lần cùng tên trong một module, vẫn đè
       nhau không báo khi gộp tài liệu (`crates/kernel/src/http/mod.rs` `webhooks.paths.extend`, `http/webhook.rs`
       `insert`) — kiểm độc lập G7 nêu; trong một module giữa `routes` và `endpoints` đã chặn lúc khởi động — xong: chặn lúc khởi động cả chương trình (66727009)
-  - [ ] Lượt xuất dữ liệu khách: Postgres chưa có unique index / lock cho lượt chưa xong (hai lần xin đồng thời → hai
+  - [x] Lượt xuất dữ liệu khách: Postgres chưa có unique index / lock cho lượt chưa xong (hai lần xin đồng thời → hai
         lượt); worker chết ở lượt thử cuối thì lượt kẹt `running` (cùng gốc móc "job hỏng hẳn" với `gave_up` dời khách);
-        event ghi bù lúc khách đang dời có thể rơi vào nguồn cũ
+        event ghi bù lúc khách đang dời có thể rơi vào nguồn cũ — xong: unique index một phần (k0009), móc
+        `JobHandler::gave_up`, tự lành sau 7 ngày, trả về hàng đợi khi khách đang dời; ba lần kiểm độc lập (02ef7362, 04d51172)
+    - [ ] Còn: worker mất lease rồi lượt bị đánh dấu thất bại → file mồ côi; khách kẹt `moving` làm job xuất quay lại
+          hàng đợi mỗi 30 giây mãi; test data-step k0009 trên dữ liệu trùng có sẵn; unit test hàng đợi cho `gave_up`
+          chạy đúng một lần và không chạy khi thành công; chạy cả workspace trên Postgres
 - [x] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc (eb09551b)
-  - [ ] `files` `uploads.find` / `uploads.expired` còn `begin_write` + rollback: API upload của kernel đòi `Executor` — cho nhận handle đọc
+  - [x] `files` `uploads.find` / `uploads.expired` còn `begin_write` + rollback: API upload của kernel đòi `Executor` — cho nhận handle đọc — xong (04d51172)
 - [x] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
       đọc thì có thể trễ; nên đọc bằng `read_latest()` khi gọi sau ghi (có từ trước; kiểm độc lập `read_latest`) — `detail_latest()` sau ghi (eb09551b)
-- [ ] `read_latest()` trên Postgres có bản sao đọc: mỗi câu `BEGIN` + `SET TRANSACTION READ ONLY` + câu + `COMMIT`
+- [x] `read_latest()` trên Postgres có bản sao đọc: mỗi câu `BEGIN` + `SET TRANSACTION READ ONLY` + câu + `COMMIT`
       (4 lượt khứ hồi); gộp thành một `BEGIN READ ONLY` nếu SeaORM/sqlx cho. Lỗ có từ trước, chung với `read()`: SQL
       viết tay không cần `:tenant` (`GlobalLatest`/`AllTenantsLatest`, `GlobalRead`) đổi được cấu hình phiên
       (`SET default_transaction_read_only = off`) hay giữ advisory lock cấp phiên trên kết nối của pool — chặn các câu
-      `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`)
+      `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`) — xong: một `BEGIN READ ONLY` qua sqlx
+      (`db/direct.rs`), chốt `db/sql/session.rs` chặn câu đổi phiên / transaction / bảng tạm (04d51172)
+  - [ ] Còn: chốt `db.sql` chỉ là chốt phụ — ranh giới thật nên là role database chỉ đọc (Postgres) và chặn ghi schema
+        temp (SQLite `mode=ro` vẫn ghi được); `render_text` thay `:name` cả trong chuỗi (`'mailto:info'`); Postgres từ
+        chối nhầm `u&1` và cột tên bắt đầu bằng `dblink`; `observe_statements` không thấy đường sqlx trực tiếp; còn hai
+        cách mở transaction chỉ đọc (sqlx cho một câu, SeaORM cho nhiều câu)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
   - [x] Cây khoá của kernel (`security/keys/`: `KeyProvider`, `LocalKeyProvider` + kho `AUTOXIDE_KEY_STORE`,

@@ -17,18 +17,17 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::published::PublishedRow;
 use crate::entity::schedule::ScheduleRow;
 use crate::entries::revisions::{self, Reason, Snapshot};
 use crate::entries::{Entry, Status, entry_org, lock};
-use crate::events::{self, Change};
+use crate::events::{self, EntryChange, ScheduleSnapshot};
 use crate::permissions::{CONTENT_PUBLISH, CONTENT_READ};
 use crate::publishing::paths;
 use crate::service::{ContentService, entry_not_found, invalid, now};
@@ -196,11 +195,7 @@ impl ContentService {
         let job = RunSchedule { schedule_id: row.id };
         let options = EnqueueOptions::default().run_at(run_at);
         self.jobs.enqueue(&transaction, tenant, &job, options).await?;
-        let change = Change {
-            before: None,
-            after: Some(schedule_summary(&row, current.org_id)),
-            published: None,
-        };
+        let change = Change::created(schedule_summary(&row, current.org_id));
         self.outbox
             .record(
                 &transaction,
@@ -295,11 +290,10 @@ impl ContentService {
                 "The schedule already ran or was canceled.",
             ));
         };
-        let change = Change {
-            before: Some(schedule_summary(&before, entry.org_id)),
-            after: Some(schedule_summary(&after, entry.org_id)),
-            published: None,
-        };
+        let change = Change::updated(
+            schedule_summary(&before, entry.org_id),
+            schedule_summary(&after, entry.org_id),
+        );
         self.outbox
             .record(
                 &transaction,
@@ -348,11 +342,10 @@ impl ContentService {
                     set_schedule_status(&transaction, id, "failed", Some(code)).await?
                 {
                     let org_id = entry_org(&transaction, row.entry_id).await?;
-                    let change = Change {
-                        before: Some(schedule_summary(&row, org_id)),
-                        after: Some(schedule_summary(&after, org_id)),
-                        published: None,
-                    };
+                    let change = Change::updated(
+                        schedule_summary(&row, org_id),
+                        schedule_summary(&after, org_id),
+                    );
                     self.outbox
                         .record(
                             &transaction,
@@ -453,7 +446,7 @@ impl ContentService {
                 after.has_unpublished_changes = differs(&current, &version);
                 after.updated_at = now;
                 let after = self.save_state(&transaction, &current, &after).await?;
-                let change = Change {
+                let change = EntryChange {
                     before: Some(crate::entries::summary(&current)),
                     after: Some(crate::entries::summary(&after)),
                     published: Some(crate::publishing::published_payload(
@@ -500,7 +493,7 @@ impl ContentService {
                 after.updated_at = now;
                 let after = self.save_state(&transaction, &current, &after).await?;
                 let stale = vec![(after.id, removed, String::new())];
-                let change = Change {
+                let change = EntryChange {
                     before: Some(crate::entries::summary(&current)),
                     after: Some(crate::entries::summary(&after)),
                     published: Some(crate::publishing::published_payload(&after, None, &stale)),
@@ -546,11 +539,10 @@ impl ContentService {
             else {
                 continue;
             };
-            let change = Change {
-                before: Some(schedule_summary(&before, org_id)),
-                after: Some(schedule_summary(&after, org_id)),
-                published: None,
-            };
+            let change = Change::updated(
+                schedule_summary(&before, org_id),
+                schedule_summary(&after, org_id),
+            );
             self.outbox
                 .record(
                     transaction,
@@ -594,11 +586,10 @@ pub(crate) async fn cancel_schedules_by(
         };
         if let Some(outbox) = outbox {
             let org_id = entry_org(&transaction, before.entry_id).await?;
-            let change = Change {
-                before: Some(schedule_summary(&before, org_id)),
-                after: Some(schedule_summary(&after, org_id)),
-                published: None,
-            };
+            let change = Change::updated(
+                schedule_summary(&before, org_id),
+                schedule_summary(&after, org_id),
+            );
             outbox
                 .record(
                     &transaction,
@@ -641,16 +632,16 @@ fn differs(draft: &Entry, version: &Entry) -> bool {
 }
 
 /// `org_id`: đơn vị của mục được đặt lịch (`null`: mục không thuộc đơn vị nào, hay đã bị xoá).
-fn schedule_summary(row: &Schedule, org_id: Option<Uuid>) -> serde_json::Value {
-    json!({
-        "schedule_id": row.id,
-        "org_id": org_id,
-        "action": row.action,
-        "run_at": row.run_at,
-        "status": row.status,
-        "error_code": row.error_code,
-        "revision_id": row.revision_id,
-    })
+fn schedule_summary(row: &Schedule, org_id: Option<Uuid>) -> ScheduleSnapshot {
+    ScheduleSnapshot {
+        schedule_id: row.id,
+        org_id,
+        action: row.action.clone(),
+        run_at: row.run_at,
+        status: row.status.clone(),
+        error_code: row.error_code.clone(),
+        revision_id: row.revision_id,
+    }
 }
 
 pub(crate) fn schedule_not_found(id: Uuid) -> Error {

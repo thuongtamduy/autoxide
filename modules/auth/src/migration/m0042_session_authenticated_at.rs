@@ -3,36 +3,23 @@
 //! Phiên có từ trước: NULL — đọc là lúc phiên bắt đầu.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0042_session_authenticated_at"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_refresh_token")
-                    .add_column(schema::timestamp_with_time_zone_null("authenticated_at"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("auth_refresh_token")
+                .add_column(schema::timestamp_with_time_zone_null("authenticated_at")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_refresh_token")
-                    .drop_column("authenticated_at")
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("auth_refresh_token").drop_column("authenticated_at"));
     }
 }

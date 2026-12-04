@@ -8,49 +8,27 @@
 //! SQLite chỉ nhận một cột mỗi lệnh `ALTER TABLE`: hai lệnh riêng.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Alter, Plan};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0051_step_up_conditions"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_refresh_token")
-                    .add_column(schema::string_len_null("authenticated_acr", 8))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_user_role")
-                    .add_column(schema::text_null("conditions"))
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("auth_refresh_token")
+                .add_column(schema::string_len_null("authenticated_acr", 8)),
+        );
+        plan.alter_table(
+            Alter::table("auth_user_role").add_column(schema::text_null("conditions")),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .alter_table(
-                Table::alter().table("auth_user_role").drop_column("conditions").to_owned(),
-            )
-            .await?;
-        manager
-            .alter_table(
-                Table::alter()
-                    .table("auth_refresh_token")
-                    .drop_column("authenticated_acr")
-                    .to_owned(),
-            )
-            .await
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("auth_user_role").drop_column("conditions"));
+        plan.alter_table(Alter::table("auth_refresh_token").drop_column("authenticated_acr"));
     }
 }

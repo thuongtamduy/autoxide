@@ -21,17 +21,31 @@ pub struct Outbox {
     wake: Arc<Notify>,
     /// Events of the module declared `EventInfo::about_unit`: their payload must state `org_id`.
     unit_events: Arc<[&'static str]>,
+    /// Events of the module declared `EventInfo::of`: (name, Rust type of the payload).
+    payload_types: Arc<[(&'static str, &'static str)]>,
 }
 
 impl Outbox {
     pub(crate) fn with_wake(module: &'static str, wake: Arc<Notify>) -> Self {
-        Outbox { module, table: table_name(module).into(), wake, unit_events: Arc::new([]) }
+        Outbox {
+            module,
+            table: table_name(module).into(),
+            wake,
+            unit_events: Arc::new([]),
+            payload_types: Arc::new([]),
+        }
     }
 
     // Danh sách event "theo đơn vị" của module (lấy từ danh mục event lúc khởi động): `insert` từ chối payload
     // thiếu `org_id` của các event này. `standalone` (test của module) không kiểm.
-    pub(crate) fn checking(mut self, unit_events: Arc<[&'static str]>) -> Self {
+    // Cùng lúc đó: kiểu payload đã khai (`EventInfo::of`) — `insert` từ chối ghi event đó bằng kiểu khác.
+    pub(crate) fn checking(
+        mut self,
+        unit_events: Arc<[&'static str]>,
+        payload_types: Arc<[(&'static str, &'static str)]>,
+    ) -> Self {
         self.unit_events = unit_events;
+        self.payload_types = payload_types;
         self
     }
 
@@ -102,6 +116,17 @@ impl Outbox {
                 self.module,
                 E::NAME,
                 self.module
+            )));
+        }
+        // Lỗi của người viết module như trên: event khai kiểu payload (`EventInfo::of`) mà ghi bằng kiểu khác thì
+        // schema trong hợp đồng (`docs/events.json`) không còn tả thứ thật sự gửi đi.
+        if let Some((_, declared)) = self.payload_types.iter().find(|(name, _)| *name == E::NAME)
+            && *declared != std::any::type_name::<E>()
+        {
+            return Err(Error::internal(format!(
+                "event `{}` is declared with the payload type `{declared}` but recorded with `{}`",
+                E::NAME,
+                std::any::type_name::<E>()
             )));
         }
         let payload = serde_json::to_string(event).map_err(Error::internal)?;

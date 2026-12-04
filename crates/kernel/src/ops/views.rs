@@ -31,11 +31,12 @@ use crate::access::{OrgTarget, Permission, Principal};
 use crate::db::{Cond, Queries as _};
 use crate::error::{Error, FieldError};
 use crate::http::ValidJson;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::{OrgId, TenantContext};
+use sea_orm::sea_query::ExprTrait as _;
 
 mod entity;
 

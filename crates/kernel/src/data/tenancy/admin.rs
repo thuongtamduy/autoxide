@@ -54,9 +54,9 @@ pub const PLACEMENTS_READ: Permission = Permission::new(
 );
 
 pub(crate) const TENANT_CREATED: EventInfo =
-    EventInfo::new("kernel.tenant_created", "A tenant was created and is ready to use.");
+    EventInfo::of::<TenantCreated>("A tenant was created and is ready to use.");
 pub(crate) const TENANT_UPDATED: EventInfo =
-    EventInfo::new("kernel.tenant_updated", "A tenant was renamed, suspended or resumed.");
+    EventInfo::of::<TenantUpdated>("A tenant was renamed, suspended or resumed.");
 
 /// Seeds a module's initial data for a new tenant (e.g. role `admin`, lock rows). Must be safe to
 /// rerun: a tenant whose provisioning failed midway is rerun from the start.
@@ -501,20 +501,25 @@ const SUBSCRIPTION_STATES: [&str; 6] =
 /// What `expand` accepts.
 const EXPANSIONS: [&str; 3] = ["placement", "subscription", "usage"];
 
-#[derive(Debug, Serialize)]
+/// A tenant before and after a change (`null` when it did not exist).
+#[derive(Debug, Serialize, ToSchema)]
 struct TenantChanged {
+    /// The tenant before the change; `null` when it was created.
     before: Option<Tenant>,
+    /// The tenant after the change.
     after: Option<Tenant>,
     /// Reason given by the person making the change (only on an edit).
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
 }
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.tenant_created`.
+#[derive(Debug, Serialize, ToSchema)]
 #[serde(transparent)]
 struct TenantCreated(TenantChanged);
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.tenant_updated`.
+#[derive(Debug, Serialize, ToSchema)]
 #[serde(transparent)]
 struct TenantUpdated(TenantChanged);
 
