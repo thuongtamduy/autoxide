@@ -25,12 +25,13 @@ use crate::api::{
 };
 use crate::entity::{MethodRow, ParcelRow, ShipmentItemRow, ShipmentRow, TrackingEventRow};
 use crate::errors;
-use crate::events::{self, Change, RecordNamed};
+use crate::events::{self, record_shipment};
 use crate::jobs::{BookShipment, PostCod};
 use crate::permissions::{SHIPMENTS_MANAGE, SHIPMENTS_READ};
 use crate::service::{ShippingService, now};
 use crate::settings::{find_method, readable};
 use crate::status;
+use autoxide_kernel::event::Change;
 
 /// Nguồn của một bước hành trình.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -383,23 +384,18 @@ impl ShippingService {
         before: Option<&ShipmentRow>,
         after: &ShipmentRow,
     ) -> Result<(), Error> {
-        let after_value = serde_json::to_value(event_of(after)).map_err(Error::internal)?;
-        let before_value = before
-            .map(|row| serde_json::to_value(event_of(row)))
-            .transpose()
-            .map_err(Error::internal)?;
+        let change = Change::new(before.map(event_of), Some(event_of(after)));
         for name in names {
-            let change = Change { before: before_value.clone(), after: Some(after_value.clone()) };
-            self.outbox
-                .record_named(
-                    transaction,
-                    tenant,
-                    actor,
-                    name,
-                    events::shipment_subject(after.id),
-                    &change,
-                )
-                .await?;
+            record_shipment(
+                &self.outbox,
+                transaction,
+                tenant,
+                actor,
+                name,
+                events::shipment_subject(after.id),
+                &change,
+            )
+            .await?;
         }
         Ok(())
     }

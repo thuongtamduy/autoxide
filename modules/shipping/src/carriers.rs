@@ -23,10 +23,11 @@ use crate::api::{
 };
 use crate::entity::CarrierAccountRow;
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::CARRIERS_MANAGE;
 use crate::service::{ShippingService, check_length, now};
 use crate::settings::{readable, writable};
+use autoxide_kernel::event::Change;
 
 /// Mục đích của khoá mã hoá thông tin đăng nhập hãng.
 const PURPOSE: &str = "shipping.carrier_credentials";
@@ -88,16 +89,16 @@ fn parse_environment(problems: &mut Vec<FieldError>, raw: Option<&str>) -> Optio
     parsed
 }
 
-fn snapshot(row: &CarrierAccountRow) -> serde_json::Value {
-    serde_json::json!({
-        "id": row.id,
-        "org_id": row.org_id,
-        "carrier_code": row.carrier_code,
-        "name": row.name,
-        "environment": row.environment,
-        "active": row.active,
-        "check_status": row.check_status,
-    })
+fn snapshot(row: &CarrierAccountRow) -> events::CarrierAccountSnapshot {
+    events::CarrierAccountSnapshot {
+        id: row.id,
+        org_id: row.org_id,
+        carrier_code: row.carrier_code.clone(),
+        name: row.name.clone(),
+        environment: row.environment.clone(),
+        active: row.active,
+        check_status: row.check_status.clone(),
+    }
 }
 
 impl ShippingService {
@@ -265,8 +266,7 @@ impl ShippingService {
             updated_at: at,
         };
         transaction.insert(row.clone()).exec().await?;
-        let event =
-            events::CarrierAccountChanged(Change { before: None, after: Some(snapshot(&row)) });
+        let event = events::CarrierAccountChanged(Change::created(snapshot(&row)));
         self.outbox
             .record(
                 &transaction,
@@ -360,10 +360,8 @@ impl ShippingService {
             .filter(CarrierAccountRow::ID.eq(id))
             .exec()
             .await?;
-        let event = events::CarrierAccountChanged(Change {
-            before: Some(snapshot(&before)),
-            after: Some(snapshot(&row)),
-        });
+        let event =
+            events::CarrierAccountChanged(Change::updated(snapshot(&before), snapshot(&row)));
         self.outbox
             .record(
                 &transaction,

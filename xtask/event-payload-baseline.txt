@@ -11,5 +11,4 @@ event-payload-experimental 16 modules/inventory
 event-payload-experimental 21 modules/newsletter
 event-payload-experimental 32 modules/orders
 event-payload-experimental 17 modules/promotions
-event-payload-experimental 13 modules/shipping
 event-payload-experimental 14 modules/support
