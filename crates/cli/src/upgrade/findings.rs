@@ -1,6 +1,6 @@
 //! Việc không có một cách sửa máy móc: công cụ chỉ chỉ chỗ và trỏ tới mục của `docs/UPGRADING-1.0.md`.
 
-use crate::source::{find_word, is_ident_byte};
+use crate::source::{Source, find_word, is_ident_byte};
 
 use super::edit::Log;
 use super::endpoint::matching;
@@ -50,7 +50,7 @@ const PATTERNS: &[(&str, bool, &str, &str)] = &[
         "`TenantContext::database()` is gone: use `tenant.db().read()` / `.begin_write()`",
     ),
     (
-        "job.database",
+        "job.database.write()",
         false,
         "database",
         "a job reaches the database through `job.all_tenants(\"<reason>\")` (a database-wide job) or `job.tenant`, \
@@ -79,12 +79,6 @@ const PATTERNS: &[(&str, bool, &str, &str)] = &[
         true,
         "http",
         "`OpenApiRouter` is gone: build routes with `routes![…]` (`autoxide_kernel::http::Routes`)",
-    ),
-    (
-        "verify_webhook",
-        true,
-        "connectors",
-        "`verify_webhook(&HeaderMap, …)` is gone: implement `verify_signed(tenant, &Headers, body)`",
     ),
     (
         "verify_callback",
@@ -138,7 +132,8 @@ const LIBRARIES: &[(&str, &str)] = &[
 /// Hàm cũ của trait `Module` (0.21); 1.0 chỉ còn `manifest`, `configure`, `start`, `dormant`.
 const MODULE_FUNCTIONS: [&str; 4] = ["manifest", "configure", "start", "dormant"];
 
-pub(crate) fn scan(raw: &str, code: &str, log: &mut Log) {
+pub(crate) fn scan(raw: &str, code: &str, is_test: bool, log: &mut Log) {
+    let nontest = Source::new(raw).code;
     for (needle, word, section, message) in PATTERNS {
         let found = if *word {
             find_word(code, needle)
@@ -148,6 +143,14 @@ pub(crate) fn scan(raw: &str, code: &str, log: &mut Log) {
         for at in found {
             // `sea_orm` đứng sau `::` (đường dẫn của crate khác) không phải SeaORM của module.
             if *word && code[..at].ends_with("::") && !needle.contains("::") {
+                continue;
+            }
+            // `Permission::new(…).scoped()` (không đối số) là quyền theo phạm vi, không phải bộ lọc khách cũ.
+            if *needle == ".scoped(" && code[at + needle.len()..].starts_with(')') {
+                continue;
+            }
+            // Test (feature `testing` của testkit) vẫn với tới `TenantContext::database()`.
+            if *needle == "tenant.database()" && (is_test || !nontest[at..].starts_with(needle)) {
                 continue;
             }
             log.finding(raw, at, section, (*message).to_owned());
@@ -214,7 +217,7 @@ mod tests {
 
     fn sections(raw: &str) -> Vec<(usize, &'static str)> {
         let mut log = Log::default();
-        scan(raw, &mask(raw), &mut log);
+        scan(raw, &mask(raw), false, &mut log);
         log.findings.iter().map(|finding| (finding.line, finding.section)).collect()
     }
 

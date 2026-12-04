@@ -206,8 +206,10 @@ fn guide_url(section: &str) -> String {
 fn upgrade(dir: &Path, dry_run: bool, allow_dirty: bool) -> Result<ExitCode, String> {
     // Như `cargo fix`: sửa trên cây git sạch để `git diff` cho thấy đúng phần công cụ đổi, và lùi lại được.
     if !dry_run && !allow_dirty {
-        let status =
-            std::process::Command::new("git").args(["status", "--porcelain"]).current_dir(dir).output();
+        let status = std::process::Command::new("git")
+            .args(["status", "--porcelain"])
+            .current_dir(dir)
+            .output();
         if let Ok(output) = status
             && output.status.success()
             && !output.stdout.is_empty()
@@ -229,13 +231,19 @@ fn upgrade(dir: &Path, dry_run: bool, allow_dirty: bool) -> Result<ExitCode, Str
         let shown = result.path.strip_prefix(dir).unwrap_or(&result.path).display();
         if result.new_text.is_some() {
             changed += 1;
-            let what: Vec<String> =
-                result.changes.iter().map(|(change, count)| format!("{count} × {change}")).collect();
+            let what: Vec<String> = result
+                .changes
+                .iter()
+                .map(|(change, count)| format!("{count} × {change}"))
+                .collect();
             println!("{shown}: {verb}: {}", what.join("; "));
         }
         for finding in &result.findings {
             findings += 1;
-            eprintln!("{shown}:{}: [upgrade:{}] {}", finding.line, finding.section, finding.message);
+            eprintln!(
+                "{shown}:{}: [upgrade:{}] {}",
+                finding.line, finding.section, finding.message
+            );
             eprintln!("    how: {}", guide_url(finding.section));
         }
     }
@@ -245,8 +253,12 @@ fn upgrade(dir: &Path, dry_run: bool, allow_dirty: bool) -> Result<ExitCode, Str
         guide_url("")
     );
     if !dry_run && changed > 0 {
-        println!("Next: cargo fmt --all && cargo check --workspace --all-targets, then fix what the compiler reports");
-        println!("      with the guide; run `cargo autoxide upgrade` again until it lists nothing.");
+        println!(
+            "Next: cargo fmt --all && cargo check --workspace --all-targets, then fix what the compiler reports"
+        );
+        println!(
+            "      with the guide; run `cargo autoxide upgrade` again until it lists nothing."
+        );
     }
     let done = findings == 0 && (!dry_run || changed == 0);
     Ok(if done { ExitCode::SUCCESS } else { ExitCode::FAILURE })

@@ -15,7 +15,7 @@ pub(crate) struct Outcome {
     pub(crate) log: Log,
 }
 
-pub(crate) fn upgrade(raw: &str) -> Outcome {
+pub(crate) fn upgrade(raw: &str, is_test: bool) -> Outcome {
     let mut log = Log::default();
     let code = mask(raw);
     let statements = uses::statements(&code);
@@ -34,7 +34,7 @@ pub(crate) fn upgrade(raw: &str) -> Outcome {
 
     let second = rewrite_uses(&first, &rules, &mut log);
     let code = mask(&second);
-    findings::scan(&second, &code, &mut log);
+    findings::scan(&second, &code, is_test, &mut log);
     Outcome { text: second, log }
 }
 
@@ -107,20 +107,36 @@ fn status(
         item.alias.is_none()
             && (item.path == ["axum", "http", "StatusCode"] || item.path == ["http", "StatusCode"])
     });
-    if !from_library {
-        return (Vec::new(), Vec::new());
-    }
     let mut edits = Vec::new();
+    // `TestResponse::status()` bị gỡ: trong file test dùng testkit, `.status()` là của câu trả lời test.
     if !find_word(code, "autoxide_testkit").is_empty() {
+        // `reqwest` cũng có `.status()`: file dùng nó thì để người viết sửa.
+        let other_client = !find_word(code, "reqwest").is_empty();
         for (at, _) in code.match_indices(".status()") {
+            let receiver = code[..at].bytes().rev().take_while(|byte| is_ident_byte(*byte)).count();
+            let name = &code[at - receiver..at];
+            // Chỉ câu trả lời test: biến mà lần gán gần nhất trước đó là `….send()…`, hay chuỗi
+            // `….send().await.unwrap().status()`.
+            let chained = receiver == 0
+                && (code[..at].ends_with(".unwrap()") || code[..at].ends_with('?'))
+                && code[..at].rfind(".send()").is_some_and(|send| !code[send..at].contains(';'));
+            if other_client || !(chained || bound_to_send(&code[..at], name)) {
+                continue;
+            }
             edits.push(Edit::new(at, at + ".status()".len(), ".status_code()"));
             log.change("test response `.status()` → `.status_code()`");
+        }
+        if !from_library {
+            return (edits, Vec::new());
         }
         let rules = vec![
             Rule::new(&["axum", "http", "StatusCode"], &["autoxide_testkit", "http", "StatusCode"]),
             Rule::new(&["http", "StatusCode"], &["autoxide_testkit", "http", "StatusCode"]),
         ];
         return (edits, rules);
+    }
+    if !from_library {
+        return (edits, Vec::new());
     }
     let uses: Vec<usize> =
         find_word(code, "StatusCode").into_iter().filter(|at| !in_use(*at)).collect();
@@ -154,6 +170,22 @@ fn status(
         Rule::new(&["http", "StatusCode"], &["autoxide_kernel", "http", "NoContent"]),
     ];
     (edits, rules)
+}
+
+/// Lần gán gần nhất của `name` trong `before` (`let name = …;`) có gọi `.send()`.
+fn bound_to_send(before: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let last = [format!("let {name} ="), format!("let mut {name} =")]
+        .iter()
+        .filter_map(|binding| before.rfind(binding.as_str()))
+        .max();
+    last.is_some_and(|at| {
+        let statement = &before[at..];
+        let statement = statement.find(';').map_or(statement, |end| &statement[..end]);
+        statement.contains(".send()")
+    })
 }
 
 /// `schema_snapshot(x.write())` → `schema_snapshot(x)`: testkit nhận `&Database`.
@@ -273,7 +305,7 @@ mod tests {
     fn thuoc_tinh_va_derive_cua_thu_vien() {
         let raw = "use utoipa::ToSchema;\nuse validator::Validate;\n\n#[derive(Debug, Validate, ToSchema)]\nstruct A;\n\n\
                    #[async_trait::async_trait]\nimpl T for A {}\nfn f(Path(id): axum::extract::Path<Uuid>) {}\n";
-        let outcome = upgrade(raw);
+        let outcome = upgrade(raw, false);
         assert_eq!(
             outcome.text,
             "use autoxide_kernel::http::Schema;\nuse autoxide_kernel::http::Validate;\n\n\
@@ -288,7 +320,7 @@ mod tests {
         let raw = "use axum::http::StatusCode;\nasync fn d() -> Result<StatusCode, Error> {\n    \
                    Ok(StatusCode::NO_CONTENT)\n}\n";
         assert_eq!(
-            upgrade(raw).text,
+            upgrade(raw, false).text,
             "use autoxide_kernel::http::NoContent;\nasync fn d() -> Result<NoContent, Error> {\n    Ok(NoContent)\n}\n"
         );
     }
@@ -296,11 +328,13 @@ mod tests {
     #[test]
     fn test_dung_status_code_cua_testkit() {
         let raw = "use autoxide_testkit::TestApp;\nuse axum::http::StatusCode;\nfn t(r: R) {\n    \
-                   assert_eq!(r.status(), StatusCode::OK);\n    schema_snapshot(app.database().write());\n}\n";
+                   let r = app.get(\"/\").send().await.unwrap();\n    assert_eq!(r.status(), StatusCode::OK);\n    \
+                   assert_eq!(row.status(), Status::Done);\n    schema_snapshot(app.database().write());\n}\n";
         assert_eq!(
-            upgrade(raw).text,
+            upgrade(raw, false).text,
             "use autoxide_testkit::TestApp;\nuse autoxide_testkit::http::StatusCode;\nfn t(r: R) {\n    \
-             assert_eq!(r.status_code(), StatusCode::OK);\n    schema_snapshot(app.database());\n}\n"
+             let r = app.get(\"/\").send().await.unwrap();\n    assert_eq!(r.status_code(), StatusCode::OK);\n    \
+             assert_eq!(row.status(), Status::Done);\n    schema_snapshot(app.database());\n}\n"
         );
     }
 
@@ -309,7 +343,7 @@ mod tests {
         let raw = "//! Doc.\n\nuse autoxide_kernel::{error::Error, sync::SyncResource};\n\n\
                    #[utoipa::path(get, path = \"/\", extensions((\"x-public\" = json!(true))), responses())]\nfn g() {}\n\
                    fn h() -> autoxide_kernel::blocks::BlockType { todo() }\n";
-        let text = upgrade(raw).text;
+        let text = upgrade(raw, false).text;
         assert_eq!(
             text,
             "//! Doc.\n\nuse autoxide_kernel::error::Error;\nuse autoxide_kernel::unstable::sync::SyncResource;\n\

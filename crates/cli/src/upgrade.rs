@@ -38,7 +38,7 @@ pub struct FileResult {
 
 /// Rewrites one Rust source file; returns the new text and the findings.
 pub fn upgrade_rust(raw: &str) -> (String, Vec<Finding>) {
-    let outcome = rust::upgrade(raw);
+    let outcome = rust::upgrade(raw, false);
     (outcome.text, outcome.log.findings)
 }
 
@@ -62,10 +62,15 @@ pub fn plan(dir: &Path) -> Result<Vec<FileResult>, String> {
         let mut sources = Vec::new();
         collect_sources(crate_dir, true, &mut sources)?;
         let mut texts = Vec::new();
+        let mut lib_text = None;
         for source in sources {
             let original = read(&source)?;
-            let outcome = rust::upgrade(&original);
+            let is_test = crate::source::is_test_file(&source.to_string_lossy());
+            let outcome = rust::upgrade(&original, is_test);
             let new_text = (outcome.text != original).then(|| outcome.text.clone());
+            if source.ends_with("src/lib.rs") {
+                lib_text = Some(outcome.text.clone());
+            }
             results.push(file_result(source, &outcome.log, new_text));
             texts.push(outcome.text);
         }
@@ -79,7 +84,15 @@ pub fn plan(dir: &Path) -> Result<Vec<FileResult>, String> {
                 used_anywhere.push(name);
             }
         }
-        let module = texts.iter().find_map(|text| module_name(text));
+        // Crate chính thức `autoxide-<module>` lấy tên module từ tên crate; chỉ crate tên khác mới cần khai.
+        // Chỉ crate có bảng (`#[derive(Record)]`, hay entity SeaORM sắp thành record) cần khai; tên module đọc ở `src/lib.rs`.
+        let has_records = texts
+            .iter()
+            .any(|text| text.contains("derive(Record") || text.contains("DeriveEntityModel"));
+        let module =
+            lib_text.as_deref().and_then(module_name).filter(|_| has_records).filter(|module| {
+                !raw.contains(&format!("name = \"autoxide-{}\"", module.replace('_', "-")))
+            });
         let facts = manifest::Facts {
             still_used: &still_used,
             needs_unstable: texts.iter().any(|text| text.contains("autoxide_kernel::unstable")),
@@ -126,8 +139,28 @@ fn file_result(path: PathBuf, log: &edit::Log, new_text: Option<String>) -> File
             None => changes.push((change, 1)),
         }
     }
-    let mut findings = log.findings.clone();
-    findings.sort_by_key(|finding| finding.line);
+    // Cùng một lời nhắn nhiều dòng trong một file: giữ dòng đầu, ghi số dòng còn lại.
+    let mut findings: Vec<Finding> = Vec::new();
+    let mut sorted = log.findings.clone();
+    sorted.sort_by_key(|finding| finding.line);
+    let mut repeats: Vec<usize> = Vec::new();
+    for finding in sorted {
+        match findings
+            .iter()
+            .position(|kept| kept.section == finding.section && kept.message == finding.message)
+        {
+            Some(index) => repeats[index] += 1,
+            None => {
+                findings.push(finding);
+                repeats.push(0);
+            }
+        }
+    }
+    for (finding, more) in findings.iter_mut().zip(repeats) {
+        if more > 0 {
+            finding.message.push_str(&format!(" (also on {more} later line(s) of this file)"));
+        }
+    }
     FileResult { path, changes, findings, new_text }
 }
 
@@ -254,5 +287,77 @@ mod tests {
             Some("reading_lists")
         );
         assert_eq!(module_name("fn other() {}"), None);
+    }
+}
+
+// Đầu vào thật: `examples/external-module/bookmarks/src/{http,lib}.rs` của tag v0.21.0.
+#[cfg(test)]
+mod fixtures {
+    use super::*;
+
+    #[test]
+    fn http_cua_v0_21_thanh_hop_dong_moi() {
+        let (text, findings) = upgrade_rust(include_str!("upgrade/fixtures/http-0.21.rs.txt"));
+        assert_eq!(findings, Vec::new());
+        for gone in [
+            "utoipa",
+            "axum",
+            "validator",
+            "OpenApiRouter",
+            "operation_id",
+            "security((",
+            "StatusCode",
+        ] {
+            assert!(!text.contains(gone), "{gone} còn trong:\n{text}");
+        }
+        assert_eq!(text.matches("#[endpoint(").count(), 4);
+        assert_eq!(text.matches("permission = \"bookmarks.read\"").count(), 2);
+        assert_eq!(text.matches("permission = \"bookmarks.write\"").count(), 2);
+        assert!(
+            text.contains(
+                "routes![list_bookmarks, create_bookmark, get_bookmark, delete_bookmark]"
+            )
+        );
+        assert!(text.contains("-> Result<NoContent, Error>") && text.contains("Ok(NoContent)"));
+        for import in [
+            "use autoxide_kernel::http::endpoint;",
+            "use autoxide_kernel::routes;",
+            "use autoxide_kernel::http::{Path, Query, State};",
+            "use autoxide_kernel::http::Schema;",
+            "use autoxide_kernel::http::NoContent;",
+        ] {
+            assert!(text.contains(import), "thiếu {import}");
+        }
+        // Chạy lại không đổi gì nữa.
+        assert_eq!(upgrade_rust(&text).0, text);
+    }
+
+    #[test]
+    fn lib_cua_v0_21_doi_getter_va_liet_ke_ham_cu() {
+        let (text, findings) = upgrade_rust(include_str!("upgrade/fixtures/lib-0.21.rs.txt"));
+        assert!(text.contains("context.kernel::<autoxide_kernel::event::Outbox>()?"));
+        assert!(text.contains("use autoxide_kernel::http::Routes;"));
+        let old: Vec<&str> = findings
+            .iter()
+            .filter(|finding| finding.section == "module-trait")
+            .map(|finding| finding.message.split('`').nth(1).unwrap_or(""))
+            .collect();
+        assert_eq!(
+            old,
+            [
+                "Module::name",
+                "Module::description",
+                "Module::depends_on",
+                "Module::migrations",
+                "Module::permissions",
+                "Module::events",
+                "Module::translations",
+                "Module::subscriptions",
+                "Module::jobs",
+                "Module::schedules",
+                "Module::routes",
+                "Module::tools",
+            ]
+        );
     }
 }

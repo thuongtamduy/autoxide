@@ -68,21 +68,22 @@ fn function_name(code: &str, after: usize) -> Option<String> {
 }
 
 /// Các mục cấp ngoài cùng trong `(open, close)`: (đầu, cuối) đã cắt khoảng trắng.
-pub(crate) fn items(code: &str, open: usize, close: usize) -> Vec<(usize, usize)> {
+pub(crate) fn items(raw: &str, code: &str, open: usize, close: usize) -> Vec<(usize, usize)> {
     let mut found = Vec::new();
     let mut depth = 0i32;
     let mut item_start = open + 1;
     let bytes = code.as_bytes();
-    let mut push = |from: usize, to: usize, found: &mut Vec<(usize, usize)>| {
-        let text = &code[from..to];
+    let push = |from: usize, to: usize, found: &mut Vec<(usize, usize)>| {
+        // Cắt khoảng trắng trên bản nguyên văn: ở bản đã che, chuỗi thành dấu cách.
+        let text = &raw[from..to];
         let lead = text.len() - text.trim_start().len();
         let trail = text.len() - text.trim_end().len();
         if from + lead < to - trail {
             found.push((from + lead, to - trail));
         }
     };
-    for at in open + 1..close {
-        match bytes[at] {
+    for (at, byte) in bytes.iter().enumerate().take(close).skip(open + 1) {
+        match byte {
             b'(' | b'[' | b'{' => depth += 1,
             b')' | b']' | b'}' => depth -= 1,
             b',' if depth == 0 => {
@@ -153,7 +154,7 @@ fn attribute_edits(
     close: usize,
     function: Option<&str>,
 ) -> Result<Vec<Edit>, String> {
-    let items = items(code, open, close);
+    let items = items(raw, code, open, close);
     let mut remove = vec![false; items.len()];
     let mut edits = Vec::new();
     let mut has_access = false;
@@ -171,7 +172,7 @@ fn attribute_edits(
                 };
                 let mut access = Vec::new();
                 let mut kept = Vec::new();
-                for (entry_start, entry_end) in self::items(code, group_open, end - 1) {
+                for (entry_start, entry_end) in self::items(raw, code, group_open, end - 1) {
                     match read_entry(&raw[entry_start..entry_end])? {
                         Entry::Access(declaration) => access.push(declaration),
                         Entry::Keep => kept.push(raw[entry_start..entry_end].to_owned()),

@@ -47,9 +47,10 @@ const CONTRIBUTIONS: &[(&str, &str, bool)] = &[
     ("posting_verifier", "autoxide_kernel::access::PostingVerifier", true),
 ];
 
-/// Tên các tham số kiểu `&mut StartContext` trong file.
-fn context_names(code: &str) -> Vec<String> {
-    let mut names = Vec::new();
+/// Mỗi hàm nhận `&mut StartContext`: (tên tham số, đầu thân hàm, cuối thân hàm). Chỉ đổi lời gọi trong thân hàm
+/// đó — `dormant` cũng hay đặt tên tham số là `context`, nhưng `DormantContext` vẫn giữ `personal_data`, `tenancy`.
+fn context_functions(code: &str) -> Vec<(String, usize, usize)> {
+    let mut found = Vec::new();
     for at in find_word(code, "StartContext") {
         let before = code[..at].trim_end();
         let Some(before) = before.strip_suffix("&mut").map(str::trim_end) else {
@@ -60,17 +61,26 @@ fn context_names(code: &str) -> Vec<String> {
         };
         let start = before.bytes().rposition(|byte| !is_ident_byte(byte)).map_or(0, |p| p + 1);
         let name = &before[start..];
-        if !name.is_empty() && !names.iter().any(|known| known == name) {
-            names.push(name.to_owned());
+        let Some(open) = code[at..].find('{').map(|p| at + p) else {
+            continue;
+        };
+        let Some(close) = matching(code, open) else {
+            continue;
+        };
+        if !name.is_empty() {
+            found.push((name.to_owned(), open, close));
         }
     }
-    names
+    found
 }
 
 pub(crate) fn rewrite(raw: &str, code: &str, log: &mut Log) -> Vec<Edit> {
     let mut edits = Vec::new();
-    for name in context_names(code) {
+    for (name, body_start, body_end) in context_functions(code) {
         for at in find_word(code, &name) {
+            if at < body_start || at > body_end {
+                continue;
+            }
             let after = at + name.len();
             let Some(rest) = code[after..].strip_prefix('.') else {
                 continue;
@@ -119,7 +129,9 @@ mod tests {
     fn doi_getter_va_dang_ky() {
         let raw = "fn start(&mut self, ctx: &mut StartContext<'_>) -> Result<(), Error> {\n    \
                    let s = S::new(ctx.outbox()?, ctx.jobs());\n    ctx.personal_data(Arc::new(P))?;\n    \
-                   ctx.reference_source(Arc::new(R));\n    ctx.database();\n    Ok(())\n}\n";
+                   ctx.reference_source(Arc::new(R));\n    ctx.database();\n    Ok(())\n}\n\
+                   fn dormant(&self, ctx: &mut DormantContext<'_>) -> Result<(), Error> {\n    \
+                   ctx.personal_data(Arc::new(D))\n}\n";
         let mut log = Log::default();
         let out = super::super::edit::apply(raw, rewrite(raw, &mask(raw), &mut log));
         assert!(out.contains(
@@ -132,6 +144,7 @@ mod tests {
             "ctx.contribute::<dyn autoxide_kernel::unstable::usages::ReferenceSource>(Arc::new(R))?;"
         ));
         assert!(out.contains("ctx.database();"));
+        assert!(out.contains("ctx.personal_data(Arc::new(D))"));
         assert_eq!(log.changes.len(), 4);
     }
 }
