@@ -11,10 +11,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::entity::{CeremonyRow, PasskeyRow};
@@ -197,7 +197,9 @@ impl PasskeyService {
                 error
             }
         })?;
-        let event = events::PasskeyAdded { before: None, after: Some(json!({"name": row.name})) };
+        let event = events::PasskeyAdded(Change::created(events::PasskeySnapshot {
+            name: row.name.clone(),
+        }));
         self.outbox
             .record(
                 &transaction,
@@ -514,7 +516,7 @@ pub(super) fn now() -> Timestamp {
 /// `auth.mfa_disabled`).
 pub(super) fn removed_event(name: &str, by_admin: bool) -> events::PasskeyRemoved {
     events::PasskeyRemoved {
-        before: Some(json!({"name": name})),
-        after: by_admin.then(|| json!({"by_administrator": true})),
+        before: events::PasskeySnapshot { name: name.to_owned() },
+        after: by_admin.then_some(events::ByAdministrator { by_administrator: true }),
     }
 }

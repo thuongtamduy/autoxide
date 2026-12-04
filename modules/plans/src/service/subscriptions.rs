@@ -1,6 +1,7 @@
 //! Thuê bao của khách: đọc, liệt kê, gán gói (đổi gói, add-on, kỳ thanh toán).
 
 use super::*;
+use crate::events::SubscriptionSnapshot;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 
@@ -202,10 +203,11 @@ impl PlansService {
                     updated_at: at,
                 };
                 transaction.insert(row.clone()).exec().await?;
-                let event = events::SubscriptionCreated(json!({
-                    "tenant_id": tenant,
-                    "subscription": subscription_json(&row),
-                }));
+                let event = events::SubscriptionCreated {
+                    tenant_id: tenant.as_uuid(),
+                    subscription: SubscriptionSnapshot::of(&row),
+                    store: None,
+                };
                 self.record(&transaction, actor, subject.clone(), &event).await?;
                 row
             }
@@ -228,7 +230,7 @@ impl PlansService {
                         &old.amount_currency,
                     ));
                 }
-                let before = subscription_json(&current);
+                let before = SubscriptionSnapshot::of(&current);
                 let from_status = current.status.clone();
                 let mut update = transaction
                     .update::<subscription::Model>()
@@ -254,11 +256,13 @@ impl PlansService {
                         .returning()
                         .await?,
                 )?;
-                let event = events::SubscriptionPlanChanged(json!({
-                    "tenant_id": tenant,
-                    "before": before,
-                    "after": subscription_json(&row),
-                }));
+                let event = events::SubscriptionPlanChanged {
+                    tenant_id: tenant.as_uuid(),
+                    before,
+                    after: SubscriptionSnapshot::of(&row),
+                    store: None,
+                    scheduled: None,
+                };
                 self.record(&transaction, actor, subject.clone(), &event).await?;
                 if from_status != "canceled" {
                     voided = self
@@ -266,9 +270,11 @@ impl PlansService {
                         .await?;
                 }
                 if from_status != row.status {
-                    let event = events::SubscriptionStatusChanged(json!({
-                        "tenant_id": tenant, "from": from_status, "to": row.status,
-                    }));
+                    let event = events::SubscriptionStatusChanged {
+                        tenant_id: tenant.as_uuid(),
+                        from: from_status,
+                        to: row.status.clone(),
+                    };
                     self.record(&transaction, actor, subject.clone(), &event).await?;
                 }
                 row
@@ -292,7 +298,7 @@ impl PlansService {
                     .await?;
             }
         }
-        let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+        let event = events::EntitlementsChanged { tenant_id: tenant.as_uuid() };
         self.record(&transaction, actor, subject, &event).await?;
         transaction.commit().await?;
         self.cache.forget(tenant);
@@ -325,14 +331,4 @@ pub(crate) fn saved_subscription(
     rows: Vec<subscription::Model>,
 ) -> Result<subscription::Model, Error> {
     rows.into_iter().next().ok_or_else(subscription_not_found)
-}
-
-pub(crate) fn subscription_json(row: &subscription::Model) -> Value {
-    json!({
-        "id": row.id,
-        "plan_id": row.plan_id,
-        "price_id": row.price_id,
-        "status": row.status,
-        "current_period_end": row.current_period_end,
-    })
 }

@@ -5,6 +5,10 @@
 //!   sau (`docs/COMPATIBILITY.md`).
 //! - Đổi `scope` là phá vỡ: `unit` → khác thì payload thôi nêu `org_id`, người nhận giới hạn theo nhánh mất event.
 //! - Đổi permission nhận qua luồng (`stream_permission`) hay bỏ `audience`: cảnh báo (người đăng ký cũ có thể thôi nhận).
+//! - Payload (`payload`, JSON Schema của `data.payload`, khai bằng `EventInfo::of`) so theo chiều người nhận
+//!   (như response): bỏ trường, đổi kiểu, trường thành tuỳ chọn là phá vỡ; thêm trường tuỳ chọn không phá. Thêm
+//!   trường bắt buộc (hay trường cũ thành bắt buộc) cũng phá vỡ: event bản cũ ghi còn nằm trong outbox, giao sau khi
+//!   nâng cấp tới người nhận bản mới mà không có trường đó. Bỏ hẳn schema payload đã có là phá vỡ; khai lần đầu không.
 //! - Event của module thử nghiệm: phá vỡ chỉ là cảnh báo ([`super::relax_experimental`]).
 
 use super::*;
@@ -61,6 +65,7 @@ pub fn diff_events(old: &Value, new: &Value) -> Report {
                         "the people named in `audience` no longer receive it",
                     );
                 }
+                payload(&at, old_event, new_event, &mut inner);
                 if field(old_event, "deprecation").is_null()
                     && let Some(successor) =
                         new_event.pointer("/deprecation/successor").and_then(Value::as_str)
@@ -84,6 +89,44 @@ pub fn diff_events(old: &Value, new: &Value) -> Report {
         report.push(Level::Note, "", format!("event {name}"), "new event");
     }
     report
+}
+
+/// So schema payload của một event hai bản (xem đầu file).
+fn payload(at: &str, old_event: &Value, new_event: &Value, report: &mut Report) {
+    let schema = |event: &Value| event.get("payload").filter(|schema| !schema.is_null()).cloned();
+    let (Some(old), new) = (schema(old_event), schema(new_event)) else {
+        return;
+    };
+    let Some(new) = new else {
+        report.breaking_at(
+            "event.payload_removed",
+            format!("{at} payload"),
+            "The payload schema of the base version is gone",
+        );
+        return;
+    };
+    // Mỗi schema payload là văn bản độc lập: `$ref` trỏ tới `#/$defs/…` của chính nó.
+    let mut found = Report::default();
+    let mut compare =
+        Comparison { old_doc: &old, new_doc: &new, report: &mut found, visited: HashSet::new() };
+    compare.schema(&format!("{at} payload $"), &old, &new, Direction::Response, 0);
+    let mut incoming = Report::default();
+    let mut compare =
+        Comparison { old_doc: &old, new_doc: &new, report: &mut incoming, visited: HashSet::new() };
+    compare.schema(&format!("{at} payload $"), &old, &new, Direction::Request, 0);
+    found.findings.extend(incoming.findings.into_iter().filter(|finding| {
+        finding.level == Level::Breaking && finding.rule == "request.property_required"
+    }));
+    for finding in found.findings {
+        let rule = match (finding.level, finding.rule) {
+            (Level::Breaking, "response.property_removed") => "event.payload_property_removed",
+            (Level::Breaking, "request.property_required") => "event.payload_property_required",
+            (Level::Breaking, "response.property_optional") => "event.payload_property_optional",
+            (Level::Breaking, _) => "event.payload_changed",
+            (_, rule) => rule,
+        };
+        report.push(finding.level, rule, finding.at, finding.message);
+    }
 }
 
 #[cfg(test)]
@@ -131,6 +174,71 @@ mod tests {
         assert!(
             report.findings.iter().any(|finding| finding.message.contains("successor notes.a_v2"))
         );
+    }
+
+    fn with_payload(name: &str, payload: Value) -> Value {
+        let mut event = event(name);
+        event["payload"] = payload;
+        event
+    }
+
+    fn note(properties: Value, required: Value) -> Value {
+        json!({
+            "type": "object",
+            "properties": {"after": {"$ref": "#/$defs/Note"}},
+            "$defs": {"Note": {"type": "object", "properties": properties, "required": required}},
+        })
+    }
+
+    #[test]
+    fn payload_so_theo_chieu_nguoi_nhan() {
+        let base = note(json!({"title": {"type": "string"}}), json!(["title"]));
+        let same = with_payload("notes.a", base.clone());
+        assert!(rules(vec![same.clone()], vec![same.clone()]).is_empty());
+        // Thêm trường tuỳ chọn: không phá.
+        let optional = note(
+            json!({"title": {"type": "string"}, "body": {"type": ["string", "null"]}}),
+            json!(["title"]),
+        );
+        assert!(rules(vec![same.clone()], vec![with_payload("notes.a", optional)]).is_empty());
+        // Bỏ trường, đổi kiểu, thêm trường bắt buộc, trường thành tuỳ chọn: phá vỡ.
+        let removed = note(json!({}), json!([]));
+        assert!(
+            rules(vec![same.clone()], vec![with_payload("notes.a", removed)])
+                .contains(&"event.payload_property_removed")
+        );
+        let retyped = note(json!({"title": {"type": "integer"}}), json!(["title"]));
+        assert_eq!(
+            rules(vec![same.clone()], vec![with_payload("notes.a", retyped)]),
+            ["event.payload_changed"]
+        );
+        let required = note(
+            json!({"title": {"type": "string"}, "body": {"type": "string"}}),
+            json!(["title", "body"]),
+        );
+        assert_eq!(
+            rules(vec![same.clone()], vec![with_payload("notes.a", required)]),
+            ["event.payload_property_required"]
+        );
+        let loose = note(json!({"title": {"type": "string"}}), json!([]));
+        assert_eq!(
+            rules(vec![same.clone()], vec![with_payload("notes.a", loose)]),
+            ["event.payload_property_optional"]
+        );
+        // Bỏ schema đã có: phá vỡ; khai lần đầu: không.
+        assert_eq!(rules(vec![same.clone()], vec![event("notes.a")]), ["event.payload_removed"]);
+        assert!(rules(vec![event("notes.a")], vec![same]).is_empty());
+    }
+
+    #[test]
+    fn payload_cua_event_thu_nghiem_chi_canh_bao() {
+        let mut old =
+            with_payload("notes.a", note(json!({"title": {"type": "string"}}), json!([])));
+        old["stability"] = json!("experimental");
+        let new = with_payload("notes.a", note(json!({}), json!([])));
+        let report = diff_events(&catalog(vec![old]), &catalog(vec![new]));
+        assert_eq!(report.breaking().count(), 0);
+        assert!(report.findings.iter().any(|finding| finding.level == Level::Warning));
     }
 
     #[test]

@@ -228,7 +228,6 @@ async fn revoke_one(
 /// Event `auth.oauth_revoked` của grant `id`.
 pub(super) fn revoked_event(id: Uuid, reason: &'static str) -> events::OauthRevoked {
     events::OauthRevoked {
-        before: None,
-        after: Some(serde_json::json!({"grant_id": id, "reason": reason})),
+        after: events::RevokedOauthGrant { grant_id: id, reason: reason.to_owned() },
     }
 }

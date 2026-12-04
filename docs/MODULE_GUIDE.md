@@ -481,13 +481,46 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
 - Events are a contract too, kept in `docs/events.json` (`cargo xtask regen`). To change an
   event's name, scope or a field of its payload, publish a new event (e.g. `notes.note_created_v2`)
   next to it and declare the old one with
-  `EventInfo::new(…).deprecated("YYYY-MM-DD", "notes.note_created_v2")`; keep publishing the old
-  one until the next major release. Adding a payload field needs nothing.
+  `EventInfo::of::<NoteCreated>(…).deprecated("YYYY-MM-DD", "notes.note_created_v2")`; keep publishing the old
+  one until the next major release. Adding an optional payload field (`Option<T>`) needs nothing; a new
+  required field is a break, because events recorded before an upgrade are delivered after it.
 
 ### 6. Events and the audit log
 
-Declare events in `src/events.rs` and return them from `Manifest::events`. The payload is
-`{"before": …, "after": …}` (omit what does not apply) and never contains secrets. The
+Declare events in `src/events.rs` and return them from `Manifest::events`. Each event has a payload type
+that implements `Event` and derives `Serialize` and `Schema`; declare the event from that type with
+`EventInfo::of::<Payload>(description)`: its name is `Payload::NAME`, and its JSON Schema goes into
+`docs/events.json`, where `cargo xtask api-diff` compares it between releases. Record that same type with
+`Outbox::record` (the outbox refuses another type for the event). A change of a record is
+`autoxide_kernel::event::Change<Snapshot>` — `{"before": …, "after": …}`, each side omitted when it does not
+apply — with one snapshot type per kind of record, holding the fields worth telling and never a secret:
+
+```rust
+use autoxide_kernel::event::{Change, Event, EventInfo};
+use autoxide_kernel::http::Schema;
+use serde::Serialize;
+
+/// A note, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NoteSnapshot {
+    pub org_id: Option<uuid::Uuid>,
+    pub title: String,
+}
+
+/// Payload of `notes.note_created`: `after` is the new note.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct NoteCreated(pub Change<NoteSnapshot>);
+
+impl Event for NoteCreated {
+    const NAME: &'static str = "notes.note_created";
+}
+
+pub(crate) const NOTE_CREATED: EventInfo =
+    EventInfo::of::<NoteCreated>("A note was created.").about_unit();
+```
+
+`cargo xtask check` (rule `event-payload`) requires a payload type for every event of an official module;
+`EventInfo::new(name, description)` without one is only left in experimental modules. The
 `audit` module records every event; other modules subscribe through
 `StartContext::subscribe` and must accept receiving the same event twice.
 Each subscribing module gets the event on its own: when your handler returns an error, panics or

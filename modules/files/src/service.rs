@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, sum};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::storage::{ByteStream, Storage, TenantStorage};
@@ -224,7 +224,7 @@ impl FileService {
             transaction.rollback().await?;
             return Err(file_not_found(id));
         }
-        let event = events::FileDeleted { before: details(&file) };
+        let event = events::FileDeleted(Change::deleted(details(&file)));
         let actor = Actor::from(principal);
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
@@ -295,7 +295,7 @@ impl FileService {
             created_at: now(),
         };
         transaction.insert(file.clone()).exec().await?;
-        let event = events::FileUploaded { after: details(&file) };
+        let event = events::FileUploaded(Change::created(details(&file)));
         let actor = Actor::from(principal);
         self.outbox.record(&transaction, tenant, actor, events::file_subject(id), &event).await?;
         transaction.commit().await?;
@@ -512,14 +512,14 @@ async fn erase_deleted_user(
     Ok(())
 }
 
-pub(crate) fn details(file: &FileRecord) -> serde_json::Value {
-    json!({
-        "name": file.name,
-        "content_type": file.content_type,
-        "size": file.size,
-        "sha256": file.sha256,
-        "owner_id": file.owner_id,
-    })
+pub(crate) fn details(file: &FileRecord) -> crate::events::FileSnapshot {
+    crate::events::FileSnapshot {
+        name: file.name.clone(),
+        content_type: file.content_type.clone(),
+        size: file.size,
+        sha256: file.sha256.clone(),
+        owner_id: file.owner_id,
+    }
 }
 
 pub(crate) fn too_large(max: u64) -> Error {

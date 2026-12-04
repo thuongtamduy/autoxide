@@ -23,14 +23,12 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
 use autoxide_kernel::unstable::store::{AppStore, PurchaseState, StorePurchase, StorePurchases};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{plan, subscription};
-use crate::events;
+use crate::events::{self, SubscriptionSnapshot};
 use crate::service::{
-    PlansService, invalid_transition, key, now, plan_not_active, plan_not_found,
-    saved_subscription, subscription_json,
+    PlansService, invalid_transition, key, now, plan_not_active, plan_not_found, saved_subscription,
 };
 
 pub(crate) mod entity {
@@ -451,9 +449,11 @@ impl PlansService {
                     updated_at: at,
                 };
                 connection.insert(row.clone()).exec().await?;
-                let event = events::SubscriptionCreated(json!({
-                    "tenant_id": tenant, "subscription": subscription_json(&row), "store": bought.store.as_str(),
-                }));
+                let event = events::SubscriptionCreated {
+                    tenant_id: tenant.as_uuid(),
+                    subscription: SubscriptionSnapshot::of(&row),
+                    store: Some(bought.store.as_str().to_owned()),
+                };
                 self.record(connection, actor, subject.clone(), &event).await?;
             }
             (Some(sub), _) if sub.status == "deleted" => {
@@ -465,7 +465,7 @@ impl PlansService {
                 if plan_id != sub.plan_id {
                     check_store_plan(connection, plan_id).await?;
                 }
-                let before = subscription_json(&sub);
+                let before = SubscriptionSnapshot::of(&sub);
                 let from = sub.status.clone();
                 let renewing =
                     sub.status == "active" && sub.price_id.is_none() && sub.cancel_at_period_end;
@@ -492,9 +492,13 @@ impl PlansService {
                         .returning()
                         .await?,
                 )?;
-                let event = events::SubscriptionPlanChanged(json!({
-                    "tenant_id": tenant, "before": before, "after": subscription_json(&row), "store": bought.store.as_str(),
-                }));
+                let event = events::SubscriptionPlanChanged {
+                    tenant_id: tenant.as_uuid(),
+                    before,
+                    after: SubscriptionSnapshot::of(&row),
+                    store: Some(bought.store.as_str().to_owned()),
+                    scheduled: None,
+                };
                 self.record(connection, actor, subject.clone(), &event).await?;
                 self.status_event(connection, actor, &subject, tenant, &from, &row.status).await?;
             }
@@ -537,7 +541,7 @@ impl PlansService {
                 self.status_event(connection, actor, &subject, tenant, &from, &row.status).await?;
             }
         }
-        let event = events::EntitlementsChanged(json!({ "tenant_id": tenant }));
+        let event = events::EntitlementsChanged { tenant_id: tenant.as_uuid() };
         self.record(connection, actor, subject, &event).await
     }
 
@@ -553,8 +557,11 @@ impl PlansService {
         if from == to {
             return Ok(());
         }
-        let event =
-            events::SubscriptionStatusChanged(json!({"tenant_id": tenant, "from": from, "to": to}));
+        let event = events::SubscriptionStatusChanged {
+            tenant_id: tenant.as_uuid(),
+            from: from.to_owned(),
+            to: to.to_owned(),
+        };
         self.record(connection, actor, subject.to_owned(), &event).await
     }
 

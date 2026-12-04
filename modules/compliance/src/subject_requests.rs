@@ -260,10 +260,13 @@ impl ComplianceService {
             .one()
             .await?
             .ok_or_else(|| Error::internal("a subject request vanished"))?;
-        let event = events::SubjectRequestReceived(json!({
-            "request_id": saved.id, "kind": saved.kind, "channel": saved.channel, "due_at": saved.due_at,
-            "fulfil_due_at": saved.fulfil_due_at,
-        }));
+        let event = events::SubjectRequestReceived {
+            request_id: saved.id,
+            kind: saved.kind.clone(),
+            channel: saved.channel.clone(),
+            due_at: saved.due_at,
+            fulfil_due_at: saved.fulfil_due_at,
+        };
         self.outbox
             .record(
                 &transaction,
@@ -327,9 +330,12 @@ impl ComplianceService {
         if subject_request::save(&transaction, &row, guard).await? == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        let event = events::SubjectRequestUpdated(json!({
-            "request_id": row.id, "kind": row.kind, "status": row.status, "previous_status": before.status,
-        }));
+        let event = events::SubjectRequestUpdated {
+            request_id: row.id,
+            kind: row.kind.clone(),
+            status: row.status.clone(),
+            previous_status: before.status.clone(),
+        };
         self.outbox
             .record(
                 &transaction,

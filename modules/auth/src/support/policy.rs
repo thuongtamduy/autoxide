@@ -7,10 +7,9 @@
 use autoxide_kernel::access::{AccessPath, Principal};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::SupportService;
@@ -191,10 +190,10 @@ impl SupportService {
             }
         }
         if from != mode {
-            let event = events::SupportAccessModeChanged {
-                before: Some(json!({ "mode": from.as_str() })),
-                after: Some(json!({ "mode": mode.as_str() })),
-            };
+            let event = events::SupportAccessModeChanged(Change::updated(
+                events::SupportPolicySnapshot { mode: from.as_str().to_owned() },
+                events::SupportPolicySnapshot { mode: mode.as_str().to_owned() },
+            ));
             let subject = Some(format!("auth.support_policy:{}", tenant.id()));
             self.outbox
                 .record(&transaction, tenant, Actor::from(principal), subject, &event)

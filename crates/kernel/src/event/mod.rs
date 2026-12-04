@@ -61,6 +61,42 @@ pub struct EventInfo {
     scope: Option<EventScope>,
     /// Deprecated since `(date, successor event)`: still published, receivers should move to the successor.
     deprecated: Option<(&'static str, &'static str)>,
+    /// The Rust type of the payload, when declared with [`EventInfo::of`].
+    payload: Option<PayloadType>,
+}
+
+// Kiểu payload của một event, giữ dạng con trỏ hàm vì `EventInfo` là hằng (`const`) dựng lúc biên dịch: chưa gọi được
+// hàm sinh schema lúc đó, chỉ cất địa chỉ của nó. So sánh / thứ tự theo tên kiểu (con trỏ hàm không so được ổn định).
+#[derive(Clone, Copy)]
+struct PayloadType {
+    schema: fn() -> serde_json::Value,
+    type_name: fn() -> &'static str,
+}
+
+impl PartialEq for PayloadType {
+    fn eq(&self, other: &Self) -> bool {
+        (self.type_name)() == (other.type_name)()
+    }
+}
+
+impl Eq for PayloadType {}
+
+impl PartialOrd for PayloadType {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for PayloadType {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.type_name)().cmp((other.type_name)())
+    }
+}
+
+impl std::fmt::Debug for PayloadType {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str((self.type_name)())
+    }
 }
 
 /// What an event is about, as declared with [`EventInfo::about_unit`] or [`EventInfo::about_tenant`].
@@ -84,7 +120,54 @@ impl EventInfo {
             audience: false,
             scope: None,
             deprecated: None,
+            payload: None,
         }
+    }
+
+    /// The event whose payload is the type `E`: named `E::NAME`, with the JSON Schema of `E` as its payload contract
+    /// (`docs/events.json`; `cargo xtask api-diff` compares it between releases). The module's outbox (from
+    /// `StartContext`) refuses to record this event with a payload of another type, so the declared shape and the
+    /// recorded one cannot drift apart. A snapshot of a changed record is usually [`Change<T>`]. Events of official
+    /// modules must be declared this way.
+    ///
+    /// ```
+    /// use autoxide_kernel::event::{Change, Event, EventInfo};
+    /// use autoxide_kernel::http::Schema;
+    /// use serde::Serialize;
+    ///
+    /// /// What a note looked like.
+    /// #[derive(Serialize, Schema)]
+    /// struct NoteSnapshot {
+    ///     title: String,
+    /// }
+    ///
+    /// /// A note was created: `after` is the note.
+    /// #[derive(Serialize, Schema)]
+    /// struct NoteCreated(Change<NoteSnapshot>);
+    ///
+    /// impl Event for NoteCreated {
+    ///     const NAME: &'static str = "notes.note_created";
+    /// }
+    ///
+    /// const NOTE_CREATED: EventInfo = EventInfo::of::<NoteCreated>("A note was created.");
+    /// assert_eq!(NOTE_CREATED.name(), "notes.note_created");
+    /// assert!(NOTE_CREATED.payload_schema().is_some());
+    /// ```
+    pub const fn of<E: Event + crate::http::Schema>(description: &'static str) -> Self {
+        let payload =
+            PayloadType { schema: payload_schema::<E>, type_name: std::any::type_name::<E> };
+        EventInfo { payload: Some(payload), ..Self::new(E::NAME, description) }
+    }
+
+    /// The JSON Schema of the payload (a standalone document: child types under `$defs`), when the event is declared
+    /// with [`of`](Self::of); `None` for an event declared with [`new`](Self::new), whose payload has no contract.
+    pub fn payload_schema(&self) -> Option<serde_json::Value> {
+        self.payload.map(|payload| (payload.schema)())
+    }
+
+    // Tên kiểu Rust của payload đã khai (để `Outbox` so với kiểu được ghi).
+    pub(crate) fn payload_type_name(&self) -> Option<&'static str> {
+        self.payload.map(|payload| (payload.type_name)())
     }
 
     /// The event is about data of one organization unit: its payload states the unit as `org_id` - at the top,
@@ -178,6 +261,54 @@ impl EventInfo {
 
     pub fn description(&self) -> &'static str {
         self.description
+    }
+}
+
+// Hàm sinh schema của payload `E`, cất trong `EventInfo` (xem `PayloadType`).
+fn payload_schema<E: crate::http::Schema>() -> serde_json::Value {
+    crate::mcp::schema_document::<E>()
+}
+
+// Ảnh chụp bản ghi trước / sau một thay đổi: payload thường gặp nhất của event, một kiểu chung cho mọi loại bản ghi
+// (module chỉ khai kiểu snapshot `T` của mình). `///` dưới đây vào schema hợp đồng nên viết tiếng Anh, ngắn.
+// Ví dụ: `Change::created(json!({"title": "Hi"}))` thành `{"after": {"title": "Hi"}}`.
+/// A record before and after a change: `before` is absent when the record was created, `after` when it was
+/// deleted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, utoipa::ToSchema)]
+#[non_exhaustive]
+pub struct Change<T> {
+    /// The record before the change; absent when it was created.
+    #[serde(default = "none", skip_serializing_if = "Option::is_none")]
+    pub before: Option<T>,
+    /// The record after the change; absent when it was deleted.
+    #[serde(default = "none", skip_serializing_if = "Option::is_none")]
+    pub after: Option<T>,
+}
+
+// `#[serde(default)]` trên trường kiểu generic đòi `T: Default`; hàm này cho `None` mà không đòi gì ở `T`.
+fn none<T>() -> Option<T> {
+    None
+}
+
+impl<T> Change<T> {
+    /// A change with both sides given.
+    pub fn new(before: Option<T>, after: Option<T>) -> Self {
+        Change { before, after }
+    }
+
+    /// The record `after` was created.
+    pub fn created(after: T) -> Self {
+        Change { before: None, after: Some(after) }
+    }
+
+    /// The record changed from `before` to `after`.
+    pub fn updated(before: T, after: T) -> Self {
+        Change { before: Some(before), after: Some(after) }
+    }
+
+    /// The record `before` was deleted.
+    pub fn deleted(before: T) -> Self {
+        Change { before: Some(before), after: None }
     }
 }
 
@@ -502,6 +633,15 @@ impl EventCatalog {
             .collect()
     }
 
+    /// The events of `module` declared [`EventInfo::of`]: (name, Rust type of the payload).
+    pub(crate) fn payload_types(&self, module: &str) -> Arc<[(&'static str, &'static str)]> {
+        self.events
+            .iter()
+            .filter(|(owner, _)| *owner == module)
+            .filter_map(|(_, event)| Some((event.name, event.payload_type_name()?)))
+            .collect()
+    }
+
     /// Modules that emit at least one event (i.e. that have a `<module>_events` table).
     pub fn modules(&self) -> Vec<&'static str> {
         let modules: BTreeSet<&'static str> =
@@ -577,6 +717,43 @@ mod tests {
         )])
         .unwrap_err();
         assert_eq!(problems.len(), 3, "{problems:#?}");
+    }
+
+    /// What a note looked like.
+    #[derive(Serialize, crate::http::Schema)]
+    struct NoteSnapshot {
+        title: String,
+        org_id: Option<Uuid>,
+    }
+
+    /// A note was created.
+    #[derive(Serialize, crate::http::Schema)]
+    struct NoteCreated(Change<NoteSnapshot>);
+
+    impl Event for NoteCreated {
+        const NAME: &'static str = "notes.note_created";
+    }
+
+    const NOTE_CREATED: EventInfo =
+        EventInfo::of::<NoteCreated>("A note was created.").about_unit();
+
+    #[test]
+    fn event_khai_kieu_payload_co_schema() {
+        assert_eq!(NOTE_CREATED.name(), "notes.note_created");
+        assert_eq!(NOTE_CREATED.scope(), Some(EventScope::Unit));
+        let schema = NOTE_CREATED.payload_schema().unwrap();
+        assert_eq!(schema["title"], "NoteCreated");
+        let change = &schema["$defs"]["Change_NoteSnapshot"];
+        assert_eq!(change["properties"]["after"]["required"], serde_json::json!(["title"]));
+        assert_eq!(change["properties"]["after"]["properties"]["org_id"]["format"], "uuid");
+        assert_eq!(EventInfo::new("notes.x", "X.").payload_schema(), None);
+        // Cùng JSON như ảnh chụp viết tay `{"after": {...}}` trước đây.
+        let created =
+            NoteCreated(Change::created(NoteSnapshot { title: "Hi".into(), org_id: None }));
+        assert_eq!(
+            serde_json::to_value(&created).unwrap(),
+            serde_json::json!({"after": {"title": "Hi", "org_id": null}})
+        );
     }
 
     #[test]

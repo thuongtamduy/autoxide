@@ -37,15 +37,14 @@ pub(crate) use http::{routes, tools};
 use entity::{Column, Entity};
 
 /// Event: a record was shared (or an existing share got a new expiry).
-pub(crate) const SHARE_GRANTED: EventInfo = EventInfo::new(
-    "kernel.share_granted",
-    "A record was shared with a person, role, unit or API key.",
-);
+pub(crate) const SHARE_GRANTED: EventInfo =
+    EventInfo::of::<Granted>("A record was shared with a person, role, unit or API key.");
 /// Event: a share was revoked.
 pub(crate) const SHARE_REVOKED: EventInfo =
-    EventInfo::new("kernel.share_revoked", "A share of a record was revoked.");
+    EventInfo::of::<Revoked>("A share of a record was revoked.");
 
-#[derive(Debug, Serialize)]
+/// A record shared with someone, or no longer shared.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct ShareChanged {
     object_kind: String,
     object_id: Uuid,
@@ -55,11 +54,13 @@ struct ShareChanged {
     expires_at: Option<Timestamp>,
 }
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.share_granted`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(transparent)]
 struct Granted(ShareChanged);
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.share_revoked`.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 #[serde(transparent)]
 struct Revoked(ShareChanged);
 

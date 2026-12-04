@@ -4,11 +4,10 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::secret as token;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, ensure_serving};
 use autoxide_kernel::time::{Duration, Timestamp};
-use serde_json::json;
 use uuid::Uuid;
 
 use super::entity::ScimTokenRow;
@@ -38,6 +37,11 @@ pub(crate) struct CreatedScimToken {
 
 fn now() -> Timestamp {
     Timestamp::now()
+}
+
+/// Ảnh chụp token cho event: không bao giờ có token hay hash của nó.
+fn token_snapshot(row: &ScimTokenRow) -> events::ScimTokenSnapshot {
+    events::ScimTokenSnapshot { id: row.id, name: row.name.clone(), prefix: row.prefix.clone() }
 }
 
 pub(crate) fn token_not_found(id: Uuid) -> Error {
@@ -153,10 +157,7 @@ impl ScimService {
             .with_param("limit", MAX_TOKENS));
         }
         transaction.insert(row.clone()).exec().await?;
-        let event = events::ScimTokenCreated {
-            before: None,
-            after: Some(json!({"id": row.id, "name": row.name, "prefix": row.prefix})),
-        };
+        let event = events::ScimTokenCreated(Change::created(token_snapshot(&row)));
         let subject = Some(format!("auth.scim_token:{}", row.id));
         self.outbox.record(&transaction, tenant, Actor::from(principal), subject, &event).await?;
         transaction.commit().await?;
@@ -184,10 +185,7 @@ impl ScimService {
             transaction.rollback().await?;
             return Err(token_not_found(id));
         }
-        let event = events::ScimTokenRevoked {
-            before: Some(json!({"id": row.id, "name": row.name, "prefix": row.prefix})),
-            after: None,
-        };
+        let event = events::ScimTokenRevoked(Change::deleted(token_snapshot(&row)));
         let subject = Some(format!("auth.scim_token:{id}"));
         self.outbox.record(&transaction, tenant, Actor::from(principal), subject, &event).await?;
         transaction.commit().await?;
@@ -264,10 +262,7 @@ pub(crate) async fn revoke_created_by_in(
         .await?;
     for row in rows {
         transaction.delete::<ScimTokenRow>().filter(ScimTokenRow::ID.eq(row.id)).exec().await?;
-        let event = events::ScimTokenRevoked {
-            before: Some(json!({"id": row.id, "name": row.name, "prefix": row.prefix})),
-            after: None,
-        };
+        let event = events::ScimTokenRevoked(Change::deleted(token_snapshot(&row)));
         let subject = Some(format!("auth.scim_token:{}", row.id));
         outbox.record(transaction, tenant, actor, subject, &event).await?;
         tracing::info!(token_id = %row.id, %user_id, "SCIM token revoked with its creator's credentials");

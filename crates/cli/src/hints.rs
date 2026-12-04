@@ -81,6 +81,14 @@ const FIXES: &[(&str, &str)] = &[
         "Prefix the error code of a module with `<module>.` (for example `notes.title_taken`), in snake_case.",
     ),
     (
+        "event-payload",
+        "Declare the event with `EventInfo::of::<Payload>(description)`, where `Payload` implements `Event` and has `#[derive(Serialize, Schema)]` (a record snapshot is `autoxide_kernel::event::Change<Snapshot>`), record that same type with `Outbox::record`, then run `cargo xtask regen`.",
+    ),
+    (
+        "event-payload-experimental",
+        "Same fix as `event-payload`; an experimental module's old untyped events are counted in xtask/event-payload-baseline.txt, which may only go down.",
+    ),
+    (
         "exhaustive",
         "Add `#[non_exhaustive]` and a constructor (a type built by struct literal or matched exhaustively in another crate gets the constructor first); a type closed by nature goes in xtask/exhaustive-allow.txt as `<file> <Type> # <one-line reason>`.",
     ),

@@ -398,39 +398,39 @@ pub(crate) struct Bookmark {
     pub created_at: Timestamp,
 }
 
-file: bookmarks/src/events.rs 1469
+file: bookmarks/src/events.rs 1666
 //! Events the module emits, in the shape every module uses: `{"before": …, "after": …}`. The
 //! official `audit` module records them; `webhooks` delivers them. An event is written in the
-//! SAME transaction as the change it describes.
+//! SAME transaction as the change it describes. Each event is declared from its payload type
+//! (`EventInfo::of`), so its JSON Schema is part of the module's contract.
 
-use autoxide_kernel::event::{Event, EventInfo};
+use autoxide_kernel::event::{Change, Event, EventInfo};
+use autoxide_kernel::http::Schema;
 use serde::Serialize;
-use serde_json::Value;
 
 pub(crate) const BOOKMARK_CREATED: EventInfo =
-    EventInfo::new("bookmarks.bookmark_created", "A bookmark was created.");
+    EventInfo::of::<BookmarkCreated>("A bookmark was created.");
 pub(crate) const BOOKMARK_DELETED: EventInfo =
-    EventInfo::new("bookmarks.bookmark_deleted", "A bookmark was deleted.");
+    EventInfo::of::<BookmarkDeleted>("A bookmark was deleted.");
 
-#[derive(Debug, Default, Serialize)]
-pub(crate) struct Change {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub before: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub after: Option<Value>,
+/// A bookmark, as events tell it.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkSnapshot {
+    pub url: String,
+    pub title: String,
 }
 
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub(crate) struct BookmarkCreated(pub Change);
+/// Payload of `bookmarks.bookmark_created`: `after` is the new bookmark.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkCreated(pub Change<BookmarkSnapshot>);
 
 impl Event for BookmarkCreated {
     const NAME: &'static str = "bookmarks.bookmark_created";
 }
 
-#[derive(Debug, Serialize)]
-#[serde(transparent)]
-pub(crate) struct BookmarkDeleted(pub Change);
+/// Payload of `bookmarks.bookmark_deleted`: `before` is the deleted bookmark.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct BookmarkDeleted(pub Change<BookmarkSnapshot>);
 
 impl Event for BookmarkDeleted {
     const NAME: &'static str = "bookmarks.bookmark_deleted";
@@ -853,7 +853,7 @@ impl JobHandler for Cleanup {
     }
 }
 
-file: bookmarks/src/service.rs 8772
+file: bookmarks/src/service.rs 8728
 //! The service: ALL the logic lives here. REST handlers and MCP tools only take input, check the
 //! permission and call one method, so both ways give the same result.
 //!
@@ -865,17 +865,16 @@ file: bookmarks/src/service.rs 8772
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::deleted_user;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::Bookmarks;
 pub(crate) use crate::entity::Bookmark;
-use crate::events::{self, Change};
+use crate::events::{self, BookmarkSnapshot};
 
 /// Input for a new bookmark, not yet checked.
 #[derive(Debug, Clone)]
@@ -924,8 +923,7 @@ impl BookmarkService {
                 error
             }
         })?;
-        let event =
-            events::BookmarkCreated(Change { before: None, after: Some(snapshot(&bookmark)) });
+        let event = events::BookmarkCreated(Change::created(snapshot(&bookmark)));
         self.outbox
             .record(
                 &transaction,
@@ -992,8 +990,7 @@ impl BookmarkService {
             .await?
             .ok_or_else(|| not_found(id))?;
         transaction.delete::<Bookmark>().filter(Bookmark::ID.eq(id)).exec().await?;
-        let event =
-            events::BookmarkDeleted(Change { before: Some(snapshot(&bookmark)), after: None });
+        let event = events::BookmarkDeleted(Change::deleted(snapshot(&bookmark)));
         self.outbox
             .record(&transaction, tenant, Actor::from(principal), events::subject(id), &event)
             .await?;
@@ -1091,8 +1088,8 @@ fn not_found(id: Uuid) -> Error {
 }
 
 /// What the audit log keeps about a bookmark.
-fn snapshot(bookmark: &Bookmark) -> Value {
-    json!({"url": bookmark.url, "title": bookmark.title})
+fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
+    BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
 file: bookmarks/src/tests.rs 13777

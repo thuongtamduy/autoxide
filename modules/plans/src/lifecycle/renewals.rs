@@ -185,9 +185,8 @@ impl PlansService {
             .next()
             .ok_or_else(|| renewal_already_paid(start))?;
         let tenant = sub.tenant_id.as_uuid();
-        let event = events::BillingPeriodVoided(
-            json!({ "tenant_id": tenant, "reference": voided.reference }),
-        );
+        let event =
+            events::BillingPeriodVoided { tenant_id: tenant, reference: voided.reference.clone() };
         self.record_event(transaction, Actor::system(), tenant, &event).await?;
         if voided.invoice_id.is_some() {
             self.enqueue_void_invoice(transaction, voided.id).await?;
