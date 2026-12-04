@@ -1037,17 +1037,18 @@ mod tests {
     fn don_giu_nguyen_json() {
         let (id, tenant, org, variant) =
             (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let base = value(&order(id, tenant, org));
+        let snapshot = order(id, tenant, org);
+        let base = value(&snapshot);
         assert_eq!(base["order_id"], json!(id));
         assert_eq!(base["buyer_user_id"], Value::Null);
         assert_eq!(base["buyer_key"], Value::Null);
         assert_eq!(base["total"], json!({"amount": "100", "currency": "VND"}));
         assert!(base.get("cause").is_none() && base.get("delivered_lines").is_none());
 
-        let placed = OrderPlaced(OrderChange { before: None, after: order(id, tenant, org) });
+        let placed = OrderPlaced(OrderChange { before: None, after: snapshot.clone() });
         assert_eq!(value(&placed), json!({"after": base}));
 
-        let mut after = order(id, tenant, org);
+        let mut after = snapshot;
         after.cause = Some("paid".to_owned());
         after.delivered_lines = Some(vec![DeliveredLine {
             line_key: "l1".to_owned(),
