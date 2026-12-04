@@ -164,6 +164,11 @@ impl OrgService {
     ) -> Result<EffectiveSetting, Error> {
         principal.require(&SETTINGS_WRITE)?;
         let declared = self.catalog.get(key).copied().ok_or_else(|| setting_unknown(key))?;
+        // Cài đặt nới một kiểm soát (vd bỏ "người thứ hai duyệt"): phiên vừa xác nhận lại (step-up), luật tự động không
+        // đổi được.
+        if declared.requires_step_up() {
+            principal.require_fresh(&SETTINGS_WRITE)?;
+        }
         let checked = match &value {
             Some(value) => {
                 Some(declared.check(value).map_err(|reason| setting_invalid(key, &reason))?)

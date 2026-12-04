@@ -431,6 +431,16 @@ impl RoleService {
                 tracing::warn!(role_id = %id, permission, "role change beyond the editor refused");
                 return Err(grants::permission_beyond_you(&permission));
             }
+            // Thêm / nới / bỏ cấm permission nhạy cảm, hay bỏ đòi MFA của role rủi ro cao: là trao quyền cho mọi người
+            // giữ role (và mọi luật SCIM / OIDC trỏ tới nó) — người sửa vừa xác nhận lại (step-up).
+            let mut fresh = self.require_fresh_rules(authority, &held, &permissions);
+            if fresh.is_ok() && current.requires_mfa && !requires_mfa {
+                fresh = self.require_fresh_grant(&transaction, authority, [id], []).await;
+            }
+            if let Err(error) = fresh {
+                transaction.rollback().await?;
+                return Err(error);
+            }
         }
         let before = role_snapshot(&transaction, &current).await?;
         // Thêm permission cấm cho role đang được quản trị viên cuối cùng giữ thì không còn ai đủ
@@ -519,6 +529,11 @@ impl RoleService {
             let take = [(root_of(tenant.id()).as_uuid(), id)];
             if let Err(error) = require_grantable(&transaction, tenant, authority, &[], &take).await
             {
+                transaction.rollback().await?;
+                return Err(error);
+            }
+            // Xoá role cấm permission nhạy cảm là bỏ cấm cho mọi người giữ nó: người xoá vừa xác nhận lại (step-up).
+            if let Err(error) = self.require_fresh_grant(&transaction, authority, [], [id]).await {
                 transaction.rollback().await?;
                 return Err(error);
             }

@@ -1,7 +1,7 @@
 //! Quản trị duyệt API key (bước 54 P4, như GitHub cho chủ tổ chức duyệt token chi tiết): khách bật
 //! cấu hình `auth.api_keys.require_approval` thì key mới ở trạng thái `pending` — chưa dùng được —
-//! tới khi người có `auth.api_keys.approve` duyệt. Người giữ quyền duyệt tạo key thì key chạy
-//! ngay; key xoay vòng giữ trạng thái của key nó thay (cấu hình y hệt). Từ chối là thu hồi key.
+//! tới khi người có `auth.api_keys.approve` duyệt. Người giữ quyền duyệt tạo key trong phiên vừa xác nhận lại thì key
+//! chạy ngay; key xoay vòng giữ trạng thái của key nó thay (cấu hình y hệt). Từ chối là thu hồi key.
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
@@ -24,7 +24,8 @@ pub(crate) const PENDING: &str = "pending";
 pub(crate) const REQUIRE_APPROVAL: TenantSetting = TenantSetting::new(
     "auth.api_keys.require_approval",
     "`true`: a new API key waits for approval by someone with `auth.api_keys.approve` before it \
-     works (keys made by those people work at once). `false` (default): keys work at once.",
+     works (keys made by those people work at once when they confirmed it is them in the last few \
+     minutes, as for approving). `false` (default): keys work at once.",
 )
 .checked(check_flag)
 // Tắt bước duyệt là mở cửa cho mọi key mới: phiên cũ bị lấy cắp không được tắt nó (đòi step-up như bản thân việc duyệt).
@@ -49,13 +50,18 @@ impl ApiKeyService {
         tenant: &TenantContext,
         creator: &Principal,
     ) -> Result<&'static str, Error> {
-        if creator.has(&crate::permissions::API_KEYS_APPROVE) {
-            return Ok(ACTIVE);
-        }
         let Some(settings) = &self.settings else { return Ok(ACTIVE) };
         let required =
             parsed_setting(settings.as_ref(), tenant, &REQUIRE_APPROVAL, parse_flag).await?;
-        Ok(if required == Some(true) { PENDING } else { ACTIVE })
+        if required != Some(true) {
+            return Ok(ACTIVE);
+        }
+        // Người giữ quyền duyệt tạo key là tự duyệt nó: cần đúng điều kiện như duyệt (phiên vừa xác nhận lại, đủ mạnh
+        // theo `auth.step_up` — mật khẩu nhập lúc tạo key không thay được yếu tố thứ hai khi khách đòi `multi_factor`).
+        // Chưa đủ thì key chờ duyệt như key của người khác, không chặn việc tạo.
+        let approver = creator.has(&crate::permissions::API_KEYS_APPROVE)
+            && creator.require_fresh(&crate::permissions::API_KEYS_APPROVE).is_ok();
+        Ok(if approver { ACTIVE } else { PENDING })
     }
 
     /// Duyệt key `id` đang chờ. Cần `auth.api_keys.approve`, một phiên đăng nhập (API key không

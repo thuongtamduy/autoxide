@@ -242,7 +242,7 @@ async fn disable_totp(
 
 /// Turn off two-step sign-in for a user who lost their device.
 ///
-/// Requires `auth.users.manage`. The user signs in with the password alone and can
+/// Requires `auth.users.manage` and a recent sign-in (step-up). The user signs in with the password alone and can
 /// set up a new device. Check who is asking before using this.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
@@ -254,7 +254,7 @@ async fn disable_totp(
     params(("id" = Uuid, Path, description = "Id of the user.")),
     responses(
         (status = 204, description = "Two-step sign-in is off for this user (also when it was not on)."),
-        (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Missing permission `auth.users.manage` (code `permission_denied`), or the user has permissions you lack (code `auth.target_has_more_permissions`).", body = Problem),
         (status = 404, description = "No user has this id; code `auth.user_not_found`.", body = Problem),
     )
@@ -266,6 +266,8 @@ async fn reset_user_mfa(
     Path(id): Path<Uuid>,
 ) -> Result<NoContent, Error> {
     principal.require(&USERS_MANAGE)?;
+    // Gỡ yếu tố thứ hai của người khác mở đường vào tài khoản đó cho ai biết mật khẩu: phiên vừa xác nhận lại.
+    principal.require_fresh(&USERS_MANAGE)?;
     state.users.get(&tenant, id).await?.ok_or_else(|| crate::user::user_not_found(id))?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.mfa.reset(&tenant, Actor::from(&principal), id).await?;

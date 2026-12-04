@@ -95,6 +95,26 @@ pub(crate) struct StepUpPolicy {
 }
 
 impl StepUpPolicy {
+    /// Gắn danh sách permission khách đánh dấu (`auth.step_up_permissions`) vào quyền dựng lại không có phiên (người
+    /// luật tự động chạy thay, người được giao việc…), không đòi gì (`not_enforced`): để chỗ trao quyền nhận ra
+    /// permission khách đánh dấu là nhạy cảm (`Principal::is_sensitive`) cả khi người gọi là luật tự động.
+    pub(crate) async fn marked_only(
+        &self,
+        tenant: &TenantContext,
+        principal: Principal,
+    ) -> Result<Principal, Error> {
+        let Some(settings) = &self.settings else { return Ok(principal) };
+        let marked =
+            parsed_setting(settings.as_ref(), tenant, &STEP_UP_PERMISSIONS, parse_permissions)
+                .await?
+                .unwrap_or_default();
+        if marked.is_empty() {
+            return Ok(principal);
+        }
+        Ok(principal
+            .with_step_up(StepUp::new(None, self.window).with_marked(marked).not_enforced()))
+    }
+
     /// Gắn đòi hỏi xác nhận lại vào người gọi bằng phiên đăng nhập, trừ khi khách đã tắt. `authenticated_at`,
     /// `multi_factor`: lần xác thực gần nhất của phiên và mức của nó (`None`: không có lần nào — client OAuth).
     pub(crate) async fn apply(
