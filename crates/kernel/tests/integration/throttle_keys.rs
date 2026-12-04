@@ -1,6 +1,6 @@
 //! Bảng hạn mức (`<module>_throttle`) ở máy chủ thật (mô hình mối đe doạ 04/12): khoá đếm (IPv4, /64, số điện
 //! thoại…) lưu dạng HMAC dưới khoá của máy chủ, không phải SHA-256 trơn — bản sao bảng không đoán ngược được; job
-//! `kernel.purge_throttles` của kernel dọn mọi bảng hạn mức của mọi module, giữ dòng còn trong cửa sổ hay đang bị
+//! Lượt dọn hằng giờ của job worker dọn mọi bảng hạn mức của mọi module, giữ dòng còn trong cửa sổ hay đang bị
 //! chặn. Chạy trên cả SQLite và Postgres.
 
 use std::time::Duration;

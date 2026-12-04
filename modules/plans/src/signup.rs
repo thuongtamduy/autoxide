@@ -858,7 +858,7 @@ impl PlansService {
             .await?;
         self.guard.purge_nonces(&transaction, MODULE).await?;
         transaction.commit().await?;
-        // Bảng `plans_throttle` do kernel dọn (`kernel.purge_throttles`).
+        // Bảng `plans_throttle` do kernel dọn (lượt dọn hằng giờ của job worker, `throttle::purge_all`).
         if expired > 0 {
             tracing::info!(expired, "tenant sign-ups expired");
         }

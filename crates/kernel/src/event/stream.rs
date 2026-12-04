@@ -36,6 +36,7 @@ use crate::error::{Error, ErrorKind, FieldError};
 use crate::tenancy::{PlacementId, TenantContext, TenantId};
 
 mod connection;
+pub(crate) use connection::transient;
 
 use connection::Connection;
 pub(crate) use connection::Recheck;

@@ -77,7 +77,9 @@ impl Owner {
         principal: &Principal,
     ) -> Result<Self, Error> {
         if !is_branch(tenant, org) {
-            return Ok(Owner { id: None, credential: None, limit: None });
+            // Endpoint cả khách không có chủ (cấu hình của khách sống qua việc người tạo nghỉ), nhưng giữ API key /
+            // grant OAuth đã tạo / trỏ nó: key lộ bị thu hồi thì endpoint nó dựng cũng dừng. Phiên: không giữ gì.
+            return Ok(Owner { id: None, credential: principal.credential_id(), limit: None });
         }
         let limit = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
         Ok(Owner {
@@ -179,6 +181,22 @@ impl Owners {
                 Decision::Missing => return Ok(Verdict::Pause(PERMISSION_LOST)),
                 _ => return Ok(Verdict::Skip),
             }
+        }
+        Ok(Verdict::Deliver)
+    }
+
+    /// Endpoint cả khách: tạm dừng khi API key / grant OAuth đã tạo hay trỏ nó (`owner_credential`) bị thu hồi;
+    /// không thì giao như trước.
+    pub(crate) async fn tenant_verdict(
+        &self,
+        tenant: &TenantContext,
+        endpoint: &Endpoint,
+    ) -> Result<Verdict, Error> {
+        if let (Some(authenticator), Some(credential)) =
+            (&self.authenticator, endpoint.owner_credential)
+            && !authenticator.credential_active(tenant, credential).await?
+        {
+            return Ok(Verdict::Pause(CREDENTIAL_REVOKED));
         }
         Ok(Verdict::Deliver)
     }

@@ -155,7 +155,7 @@ impl Sweep<'_> {
             guard.purge_nonces(&write, MODULE).await?;
         }
         write.commit().await?;
-        // Bảng `newsletter_throttle` do kernel dọn (`kernel.purge_throttles`).
+        // Bảng `newsletter_throttle` do kernel dọn (lượt dọn hằng giờ của job worker, `throttle::purge_all`).
         if cleaned != Cleaned::default() {
             tracing::info!(
                 subscriptions = cleaned.subscriptions,

@@ -752,6 +752,9 @@ mod tests {
         assert!(error.contains("openssl rand -base64 48"), "{error}");
         check(&[https, ("AUTOXIDE_SECRET_KEY", key.as_str())]).unwrap();
         check(&[("AUTOXIDE_HTTP_PUBLIC_URL", "http://localhost:8080")]).unwrap();
+        // Lược đồ URL không phân biệt hoa thường: `HTTPS://` cũng là production.
+        let upper = check(&[("AUTOXIDE_HTTP_PUBLIC_URL", "HTTPS://api.example.com")]).unwrap_err();
+        assert!(upper.contains("AUTOXIDE_SECRET_KEY: is required in production"), "{upper}");
     }
 
     #[test]

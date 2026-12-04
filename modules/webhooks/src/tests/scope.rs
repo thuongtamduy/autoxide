@@ -337,3 +337,52 @@ async fn chu_mat_quyen_tai_khoan_hay_key_thi_endpoint_tam_dung() {
     .await
     .unwrap();
 }
+
+/// Endpoint của cả khách: đổi địa chỉ hay bật lại cần `stream_permission` của mọi event nó nhận (không thì là đường
+/// vòng đọc event luồng event chặn); tạo / trỏ bằng API key thì key bị thu hồi làm endpoint tạm dừng. Tạo bằng phiên
+/// thì không giữ credential, vẫn nhận như trước.
+#[tokio::test]
+async fn endpoint_ca_khach_kiem_quyen_khi_doi_dia_chi_va_dung_khi_thu_hoi_key() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
+        directory.set(&boss);
+        let everything =
+            service.create(&setup.tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
+        assert_eq!((everything.org_id, everything.owner_credential), (None, None));
+
+        // Quản trị webhook cả khách nhưng không đọc được `demo.private`: không trỏ được endpoint `*` về chỗ mình.
+        let admin = staff(0x41, tree.root, Scope::Tenant, &[MANAGE]);
+        let elsewhere = EndpointChanges {
+            url: Some("https://attacker.example/hook".into()),
+            ..Default::default()
+        };
+        let refused = service.update(&setup.tenant, &admin, everything.id, elsewhere, None).await;
+        assert_eq!(refused.unwrap_err().code(), "permission_denied");
+        // Tắt rồi bật lại cũng vậy; chỉ đổi mô tả thì được.
+        let off = EndpointChanges { disabled: Some(true), ..Default::default() };
+        service.update(&setup.tenant, &admin, everything.id, off, None).await.unwrap();
+        let on = EndpointChanges { disabled: Some(false), ..Default::default() };
+        let refused = service.update(&setup.tenant, &admin, everything.id, on, None).await;
+        assert_eq!(refused.unwrap_err().code(), "permission_denied");
+        let note = EndpointChanges { description: Some("note".into()), ..Default::default() };
+        service.update(&setup.tenant, &admin, everything.id, note, None).await.unwrap();
+
+        // Bật lại bằng API key của người đủ quyền: endpoint giữ key; key bị thu hồi thì tạm dừng `credential_revoked`.
+        let key = Uuid::now_v7();
+        let machine = boss.clone().via_api_key(key);
+        let on = EndpointChanges { disabled: Some(false), ..Default::default() };
+        let back = service.update(&setup.tenant, &machine, everything.id, on, None).await.unwrap();
+        assert_eq!(back.owner_credential, Some(key));
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.b))).await.unwrap();
+        assert_eq!(sent_to(&setup, everything.id).await, 1);
+        directory.revoked.lock().unwrap().insert(key);
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.b))).await.unwrap();
+        let paused = service.get(&setup.tenant, &boss, everything.id).await.unwrap();
+        assert_eq!(paused.paused_reason.as_deref(), Some("credential_revoked"));
+        assert_eq!(sent_to(&setup, everything.id).await, 1);
+    })
+    .await
+    .unwrap();
+}

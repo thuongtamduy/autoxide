@@ -77,7 +77,8 @@ pub(crate) struct EndpointResponse {
     disabled_at: Option<Timestamp>,
     /// Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
     /// longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
-    /// (the API key or app approval they used was revoked or expired). `null` when a person turned it off, or
+    /// (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+    /// the whole tenant). `null` when a person turned it off, or
     /// while it is on. Turning it on again makes you the person who answers for it.
     paused_reason: Option<String>,
     /// The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the

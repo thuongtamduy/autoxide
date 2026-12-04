@@ -81,6 +81,15 @@ impl Connection {
                 self.filter = filter;
                 true
             }
+            // Lỗi tạm (database chậm, giới hạn theo API key vừa chạm): giữ bộ lọc cũ, xét lại ở nhịp sau — không
+            // đóng stream của mọi người khi database trục trặc một lúc.
+            Err(error) if transient(&error) => {
+                tracing::warn!(
+                    code = error.code(),
+                    "event stream recheck failed; retried next time"
+                );
+                true
+            }
             Err(error) => {
                 tracing::info!(
                     code = error.code(),
@@ -140,5 +149,29 @@ impl Connection {
 
     async fn send(&self, frame: Frame) -> bool {
         self.sender.send(frame).await.is_ok()
+    }
+}
+
+/// A failure of the periodic recheck that says nothing about the caller (rate limit, server or database trouble):
+/// the stream stays open with what it was allowed, and the next recheck tries again. Only `401` / `403` close it.
+pub(crate) fn transient(error: &crate::error::Error) -> bool {
+    use crate::error::ErrorKind;
+    matches!(
+        error.kind(),
+        ErrorKind::TooManyRequests | ErrorKind::Internal | ErrorKind::Unavailable
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::error::Error;
+
+    /// Chỉ lỗi nói về người gọi (401 / 403) đóng stream; giới hạn, lỗi máy chủ, database chưa sẵn sàng thì giữ.
+    #[test]
+    fn loi_tam_khong_dong_stream() {
+        assert!(super::transient(&Error::too_many_requests("rate_limited", "slow down")));
+        assert!(super::transient(&Error::internal("database down")));
+        assert!(!super::transient(&Error::unauthenticated("token_revoked", "revoked")));
+        assert!(!super::transient(&Error::forbidden("permission_denied", "no")));
     }
 }

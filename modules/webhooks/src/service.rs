@@ -322,8 +322,15 @@ impl WebhookService {
             .ok_or_else(|| endpoint_not_found(id))?;
         visible(&transaction, tenant, principal, row.org_id, || endpoint_not_found(id)).await?;
         let before = Endpoint::from_row(row)?;
+        // Đổi nơi nhận, đổi event hay bật lại là trao lại luồng event cho địa chỉ đó: người làm phải tự xem được mọi
+        // event endpoint nhận (như lúc tạo) và nhận trách nhiệm (endpoint nhánh: thành chủ; cả khách: credential của
+        // họ). Endpoint nhánh: mọi thay đổi đều vậy.
         let branch = scope::is_branch(tenant, before.org_id);
-        if branch || events.is_some() {
+        let takes_over = branch
+            || url.is_some()
+            || events.is_some()
+            || (changes.disabled == Some(false) && before.disabled_at.is_some());
+        if takes_over {
             let wanted = events.as_deref().unwrap_or(&before.events);
             scope::authorize(&transaction, tenant, principal, before.org_id, wanted, &self.catalog)
                 .await?;
@@ -333,7 +340,7 @@ impl WebhookService {
             .update::<EndpointRow>()
             .set(EndpointRow::UPDATED_AT, now)
             .filter(EndpointRow::ID.eq(id));
-        if branch {
+        if takes_over {
             let owner = Owner::of(tenant, before.org_id, principal)?;
             update = update
                 .set(EndpointRow::OWNER_ID, owner.id)

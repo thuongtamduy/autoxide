@@ -389,7 +389,13 @@ pub(crate) async fn purge_all(database: &Database) -> Result<u64, Error> {
     for table in throttle_tables(database).await? {
         let throttle =
             Throttle { table, limit: 1, window: SignedDuration::ZERO, lock: SignedDuration::ZERO };
-        deleted += throttle.purge(database, before).await?;
+        // Một bảng lạ (module ngoài repo, khác cột) không chặn việc dọn các bảng khác.
+        match throttle.purge(database, before).await {
+            Ok(count) => deleted += count,
+            Err(error) => {
+                tracing::warn!(table = %throttle.table, error = %error, "purging a limiter table failed")
+            }
+        }
     }
     Ok(deleted)
 }

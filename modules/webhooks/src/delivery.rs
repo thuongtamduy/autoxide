@@ -79,17 +79,25 @@ impl EventHandler for Fanout {
             if !endpoint.wants(&event.name) {
                 continue;
             }
-            if scope::is_branch(tenant, endpoint.org_id) {
-                match self.owners.verdict(tenant, &endpoint, event).await? {
-                    Verdict::Deliver => {}
-                    Verdict::Skip => continue,
-                    Verdict::Pause(reason) => {
-                        self.pause(tenant, &endpoint, reason).await?;
-                        continue;
+            let verdict = if scope::is_branch(tenant, endpoint.org_id) {
+                self.owners.verdict(tenant, &endpoint, event).await
+            } else {
+                self.owners.tenant_verdict(tenant, &endpoint).await
+            };
+            // Lỗi khi xét một endpoint (bộ xác thực lỗi tạm, bản chụp hỏng, endpoint vừa đổi lúc tạm dừng) chỉ bỏ endpoint
+            // đó cho event này (đóng: không gửi khi không chắc), không chặn các endpoint khác của khách.
+            match verdict {
+                Ok(Verdict::Deliver) => targets.push(endpoint),
+                Ok(Verdict::Skip) => {}
+                Ok(Verdict::Pause(reason)) => {
+                    if let Err(error) = self.pause(tenant, &endpoint, reason).await {
+                        tracing::warn!(endpoint = %endpoint.id, error = %error, "pausing a webhook endpoint failed");
                     }
                 }
+                Err(error) => {
+                    tracing::warn!(endpoint = %endpoint.id, error = %error, "checking a webhook endpoint's owner failed; event skipped for it");
+                }
             }
-            targets.push(endpoint);
         }
         if targets.is_empty() {
             return Ok(());
@@ -103,9 +111,9 @@ impl EventHandler for Fanout {
 }
 
 impl Fanout {
-    /// Máy chủ tắt endpoint nhánh vì chủ không còn đứng sau nó được (`reason`), cùng transaction với event
+    /// Máy chủ tắt endpoint vì người / credential đứng sau nó không còn được (`reason`), cùng transaction với event
     /// `webhooks.endpoint_paused`. Chỉ khi endpoint chưa đổi từ lúc đọc: người vừa sửa / bật lại (thành chủ mới) thì
-    /// báo lỗi để event được giao lại và xét lại với chủ mới.
+    /// báo lỗi; bên gọi bỏ endpoint này cho event hiện tại (không gửi khi không chắc), event sau xét với chủ mới.
     async fn pause(
         &self,
         tenant: &TenantContext,

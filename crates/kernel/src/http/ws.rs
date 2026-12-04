@@ -352,8 +352,17 @@ impl Session {
     /// nothing left to receive with 4403; a changed filter replaces the hub stream (resuming after the last event
     /// sent), an unchanged one keeps it.
     async fn recheck(&mut self) -> Result<(), End> {
-        if let Err(error) = self.authenticate().await {
-            return Err(End::Close(CLOSE_UNAUTHENTICATED, error.code().to_owned()));
+        match self.authenticate().await {
+            Ok(()) => {}
+            // Lỗi tạm (429, database trục trặc): giữ quyền đang có, xét lại ở nhịp sau — không đóng 4401 oan.
+            Err(error) if crate::event::stream::transient(&error) => {
+                tracing::warn!(
+                    code = error.code(),
+                    "event socket recheck failed; retried next time"
+                );
+                return Ok(());
+            }
+            Err(error) => return Err(End::Close(CLOSE_UNAUTHENTICATED, error.code().to_owned())),
         }
         if self.names.is_empty() || self.receiver.is_none() {
             return Ok(());

@@ -20,3 +20,8 @@
 - `AUTOXIDE_SECRET_KEY` is required in production: the server refuses to start without it when
   `AUTOXIDE_HTTP_PUBLIC_URL` starts with `https://` (as with `AUTOXIDE_TENANCY_MODE=multi`); the error says how to
   make one. A development server (no public URL, or an `http://` one) still runs without it.
+- Webhook endpoints of the whole tenant: changing the address or the events, or turning one on again, needs the
+  `stream_permission` of every event it receives (as creating it does), and an endpoint created, pointed or turned
+  on with an API key or an MCP client approval is turned off (`credential_revoked`) once that credential is revoked.
+- An event stream whose periodic check fails for a passing reason (`429`, server or database trouble) stays open
+  with what it was allowed and is checked again next time; only `401` / `403` close it.
