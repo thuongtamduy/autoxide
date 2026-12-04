@@ -1093,6 +1093,7 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
 - [x] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI), viết theo code, liên kết từ README (8b370203)
   - [x] (04/12 e8b22e5e) Còn: đặc tả `docs/steps/54-authorization.md` lệch code — sửa đặc tả theo code (mã lỗi `read_only_access`,
+  - [ ] (Không chặn 1.0, theo sau e8b22e5e) Rủi ro thấp: lệnh `x-approval: agent` khai nhiều permission chỉ cần phủ một (gate cấm hay đòi phủ hết); test đồng thời `give_back` (hai request cùng một bản duyệt agent) trên cả hai database; test guardrail khi duyệt kích hoạt; support/requests.rs và role mặc định OIDC còn dựng quyền người duyệt gồm role kích hoạt tạm.
         `network_not_allowed`, `kernel.approval_self`, `auth.role_not_eligible`; tên bảng `auth_support_policy`,
         `auth_tenant_guardrails`, `auth_role_activation_*`, cột `effect`; `StartContext::shareable`; biến
         `AUTOXIDE_AUTH_STEP_UP_MINUTES`; `DataClass` không có `secret`); `Principal::grants()` không tự xét
