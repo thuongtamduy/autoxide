@@ -960,7 +960,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
         (tenant_id, supplier_id)
   - [x] Phiếu nhập trực tiếp đọc nhà cung cấp không kiểm `purchasing.read` — xong (32598bc6), cả trả hàng NCC (có từ trước; lỗi lệch tiền tệ lộ thêm tiền tệ
         của nhà cung cấp)
-  - [ ] Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
+  - [x] (04/12, 0fd9b0a6 + 92cd6320: lệnh `autoxide tenant stray-units`, `--attach-to`) Bản ghi đã gắn `org_id` không có trong cây từ trước PT-8: vẫn hiện trong danh sách của người có quyền toàn
         khách nhưng mở / sửa / xoá theo ID bị 404 / 403 — cần lệnh báo cáo và dọn (gắn về nút gốc hay nút đúng).
         Đã chọn thiết kế, chưa làm.
   - [x] `orders.payment_currency_mismatch` bỏ qua kiểm khi `PosPayment.currencies` rỗng (chỉ REST điền) — thêm
