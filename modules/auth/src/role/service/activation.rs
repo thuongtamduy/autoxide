@@ -142,7 +142,7 @@ impl RoleService {
 
     /// Đặt (`Some((phút tối đa, cần duyệt))`) hay bỏ (`None`) luật kích hoạt của role `role_id`. Người đặt phải cấp
     /// được role đó ở nút gốc (như gán role). Bỏ luật: membership đủ điều kiện của role không kích hoạt được nữa,
-    /// lần kích hoạt đang chạy giữ tới hết hạn.
+    /// lần kích hoạt đang chờ / đang chạy kết thúc ngay.
     pub(crate) async fn set_activation_rule(
         &self,
         tenant: &TenantContext,
@@ -210,6 +210,11 @@ impl RoleService {
             }
             None => None,
         };
+        // Bỏ luật: lần kích hoạt đang chờ / đang chạy của role kết thúc ngay (không giữ tới hết hạn).
+        if after.is_none() {
+            self.end_unbacked(&transaction, tenant, Actor::from(actor), Some(role_id), None, true)
+                .await?;
+        }
         let view = |row: &ActivationRuleRow| events::ActivationRuleSnapshot {
             role_id: row.role_id,
             role: role.name.clone(),
@@ -433,20 +438,75 @@ impl RoleService {
             transaction.rollback().await?;
             return Ok(row);
         }
-        row.status = if row.status == PENDING { CANCELLED } else { ENDED }.to_owned();
+        let row = self.end_one(&transaction, tenant, Actor::from(principal), row, now).await?;
+        transaction.commit().await?;
+        Ok(row)
+    }
+
+    // Kết thúc một lần kích hoạt còn sống (đang chờ duyệt → `cancelled`, đang chạy → `ended`) trong `transaction`: rút
+    // yêu cầu duyệt còn chờ của kernel (không ai duyệt được nữa), ghi event `auth.role_activation_ended`.
+    async fn end_one(
+        &self,
+        transaction: &autoxide_kernel::db::TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        mut row: ActivationRow,
+        now: Timestamp,
+    ) -> Result<ActivationRow, Error> {
+        let pending = row.status == PENDING;
+        row.status = if pending { CANCELLED } else { ENDED }.to_owned();
         row.ended_at = Some(now);
         transaction
             .update::<ActivationRow>()
             .set(ActivationRow::STATUS, row.status.clone())
             .set(ActivationRow::ENDED_AT, Some(now))
-            .filter(ActivationRow::ID.eq(id))
+            .filter(ActivationRow::ID.eq(row.id))
             .exec()
             .await?;
+        if pending && let Some(approval) = row.approval_id {
+            autoxide_kernel::unstable::approvals::withdraw(transaction, tenant, approval).await?;
+        }
         let event = events::RoleActivationEnded(Change::created(summary(&row, "")));
-        let subject = events::user_subject(user_id);
-        self.outbox.record(&transaction, tenant, Actor::from(principal), subject, &event).await?;
-        transaction.commit().await?;
+        let subject = events::user_subject(row.user_id);
+        self.outbox.record(transaction, tenant, actor, subject, &event).await?;
         Ok(row)
+    }
+
+    /// Kết thúc trong `transaction` mọi lần kích hoạt còn sống của role `role_id` (luật kích hoạt vừa bị bỏ, role bị
+    /// xoá) hay của người `user_id` (membership vừa viết lại) mà không còn membership đủ điều kiện khớp (role, nút):
+    /// quyền tạm không sống lâu hơn thứ cho phép nó, và không "sống lại" khi membership được thêm lại trong hạn.
+    pub(super) async fn end_unbacked(
+        &self,
+        transaction: &autoxide_kernel::db::TenantTx,
+        tenant: &TenantContext,
+        actor: Actor,
+        role_id: Option<Uuid>,
+        user_id: Option<Uuid>,
+        rule_removed: bool,
+    ) -> Result<(), Error> {
+        let now = now();
+        let mut select = transaction
+            .find::<ActivationRow>()
+            .filter(ActivationRow::STATUS.is_in([PENDING.to_owned(), ACTIVE.to_owned()]));
+        if let Some(role_id) = role_id {
+            select = select.filter(ActivationRow::ROLE_ID.eq(role_id));
+        }
+        if let Some(user_id) = user_id {
+            select = select.filter(ActivationRow::USER_ID.eq(user_id));
+        }
+        for row in select.for_update().all().await? {
+            if row.status == ACTIVE && row.expires_at.is_none_or(|at| at <= now) {
+                continue;
+            }
+            let backed = !rule_removed
+                && eligible_roles(transaction, row.user_id, row.org_id)
+                    .await?
+                    .contains(&row.role_id);
+            if !backed {
+                self.end_one(transaction, tenant, actor, row, now).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Kết quả duyệt (event `kernel.approval_decided` loại [`APPROVAL_KIND`]): duyệt → có hiệu lực từ lúc duyệt; từ

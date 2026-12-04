@@ -2280,7 +2280,8 @@ class Operations:
         """`DELETE /api/v1/auth/roles/{id}/activation`: Stop a role from being activated.
 
         Requires `auth.roles.manage`. Eligible memberships of the role can no longer be activated;
-        activations already in effect last until they expire. Emits `auth.role_activation_rule_set`.
+        activations waiting for approval or in effect end now (`auth.role_activation_ended`). Emits
+        `auth.role_activation_rule_set`.
         """
         return cast(
             'dict[str, Any] | None',
