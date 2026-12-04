@@ -943,7 +943,15 @@ impl InvoicesService {
                     source_module: saved.source_module.clone(),
                     source_id: saved.source_id.clone(),
                 };
-                outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{id}")), &event).await?;
+                outbox
+                    .record(
+                        &transaction,
+                        tenant,
+                        actor,
+                        Some(format!("invoices.document:{id}")),
+                        &event,
+                    )
+                    .await?;
                 transaction.commit().await?;
                 Ok(saved)
             })

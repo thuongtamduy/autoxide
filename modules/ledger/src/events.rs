@@ -10,10 +10,8 @@ use uuid::Uuid;
 pub(crate) const ENTRY_POSTED: EventInfo =
     EventInfo::of::<EntryPosted>("An entry was posted.").about_unit();
 
-pub(crate) const ENTRY_REVERSED: EventInfo = EventInfo::of::<EntryReversed>(
-    "An entry was reversed.",
-)
-.about_unit();
+pub(crate) const ENTRY_REVERSED: EventInfo =
+    EventInfo::of::<EntryReversed>("An entry was reversed.").about_unit();
 
 pub(crate) const PERIOD_CLOSED: EventInfo =
     EventInfo::of::<PeriodClosed>("An accounting period was closed.").about_unit();

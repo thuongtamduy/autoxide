@@ -476,11 +476,8 @@ impl TaxService {
             .exec()
             .await?;
         let platform = self.databases.default_tenant();
-        let event = events::PackImported {
-            code: parsed.code.clone(),
-            version,
-            rates: parsed.rates.len(),
-        };
+        let event =
+            events::PackImported { code: parsed.code.clone(), version, rates: parsed.rates.len() };
         self.outbox
             .record(
                 &transaction,

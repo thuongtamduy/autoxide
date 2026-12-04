@@ -6,11 +6,12 @@ use autoxide_kernel::http::Schema;
 use serde::Serialize;
 use uuid::Uuid;
 
-pub(crate) const PACK_IMPORTED: EventInfo = EventInfo::of::<PackImported>("A tax data pack was imported.")
-.about_tenant();
+pub(crate) const PACK_IMPORTED: EventInfo =
+    EventInfo::of::<PackImported>("A tax data pack was imported.").about_tenant();
 
-pub(crate) const PROFILE_CHANGED: EventInfo = EventInfo::of::<ProfileChanged>("The tax profile of an organization unit was set.")
-.about_unit();
+pub(crate) const PROFILE_CHANGED: EventInfo =
+    EventInfo::of::<ProfileChanged>("The tax profile of an organization unit was set.")
+        .about_unit();
 
 /// Payload of `tax.pack_imported`.
 #[derive(Debug, Serialize, Schema)]

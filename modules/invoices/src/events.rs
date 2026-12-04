@@ -8,23 +8,24 @@ use serde::Serialize;
 use serde_json::Value;
 use uuid::Uuid;
 
-pub(crate) const DOCUMENT_ISSUED: EventInfo = EventInfo::of::<DocumentIssued>("A document was issued.")
-.about_unit();
+pub(crate) const DOCUMENT_ISSUED: EventInfo =
+    EventInfo::of::<DocumentIssued>("A document was issued.").about_unit();
 
-pub(crate) const DOCUMENT_ACCEPTED: EventInfo = EventInfo::of::<DocumentAccepted>("The tax authority accepted an e-invoice.")
-.about_unit();
+pub(crate) const DOCUMENT_ACCEPTED: EventInfo =
+    EventInfo::of::<DocumentAccepted>("The tax authority accepted an e-invoice.").about_unit();
 
-pub(crate) const DOCUMENT_REJECTED: EventInfo = EventInfo::of::<DocumentRejected>("An e-invoice was refused; fix it and issue it again.")
-.about_unit();
+pub(crate) const DOCUMENT_REJECTED: EventInfo =
+    EventInfo::of::<DocumentRejected>("An e-invoice was refused; fix it and issue it again.")
+        .about_unit();
 
-pub(crate) const DOCUMENT_CANCELLED: EventInfo = EventInfo::of::<DocumentCancelled>("An issued document was cancelled.")
-.about_unit();
+pub(crate) const DOCUMENT_CANCELLED: EventInfo =
+    EventInfo::of::<DocumentCancelled>("An issued document was cancelled.").about_unit();
 
-pub(crate) const DOCUMENT_CORRECTED: EventInfo = EventInfo::of::<DocumentCorrected>("An issued document was adjusted or replaced.")
-.about_unit();
+pub(crate) const DOCUMENT_CORRECTED: EventInfo =
+    EventInfo::of::<DocumentCorrected>("An issued document was adjusted or replaced.").about_unit();
 
-pub(crate) const EXPORT_READY: EventInfo = EventInfo::of::<ExportReady>("An accounting export file is ready to download.")
-.about_unit();
+pub(crate) const EXPORT_READY: EventInfo =
+    EventInfo::of::<ExportReady>("An accounting export file is ready to download.").about_unit();
 
 /// Implements `Event` for a payload type.
 macro_rules! event {
