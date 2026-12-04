@@ -170,6 +170,9 @@ impl MfaService {
         let sealed =
             sealer.seal(tenant.id(), SECRET_PURPOSE, &id.to_string(), secret.as_bytes())?;
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng TRƯỚC dòng TOTP, cùng thứ tự với `confirm_totp` và link đăng nhập: thêm dòng TOTP
+        // (foreign key tới `auth_user`) giữa chừng phải chờ dòng người dùng, khoá ngược thứ tự thì deadlock trên Postgres.
+        crate::user::lock_row_in(&transaction, user_id).await?;
         let existing = totp_of(&transaction, user_id).await?;
         if existing.as_ref().is_some_and(|row| row.confirmed_at.is_some()) {
             return Err(mfa_already_enabled());
@@ -225,6 +228,9 @@ impl MfaService {
             self.matching_step(tenant, &row, code, unix_now()).await?.ok_or_else(invalid_code)?;
         let now = now();
         let transaction = tenant.db().begin_write().await?;
+        // Khoá dòng người dùng: link đăng nhập nhận tài khoản chưa xác minh (khoá cùng dòng) xét "đã bật TOTP chưa"
+        // rồi mới gỡ — không khoá thì TOTP vừa bật giữa hai bước đó bị gỡ mất mà phiên mở không hỏi mã.
+        crate::user::lock_row_in(&transaction, user_id).await?;
         let confirmed = transaction
             .update::<TotpRow>()
             .set(TotpRow::CONFIRMED_AT, Some(now))

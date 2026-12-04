@@ -461,13 +461,20 @@ pub(crate) async fn roles_blocked_by_mfa(
 /// nhập không qua yếu tố thứ hai từ chối tài khoản này (`auth.passkey_required`): chỉ passkey mở phiên
 /// (rà soát bảo mật 2026-11, M-8 của `docs/security/review-2026-11.md`).
 pub(crate) async fn passkey_required(tenant: &TenantContext, user_id: Uuid) -> Result<bool, Error> {
+    passkey_required_on(&tenant.db().read(), user_id).await
+}
+
+/// Như [`passkey_required`], đọc trên `read` (vd transaction ghi của bên gọi: đặt lại mật khẩu, khoá tài khoản).
+pub(crate) async fn passkey_required_on<H: Handle<Access = InTenant>>(
+    read: &H,
+    user_id: Uuid,
+) -> Result<bool, Error> {
     use crate::mfa::entity::TotpRow;
     use crate::passkey::entity::PasskeyRow;
-    let read = tenant.db().read();
     let holder = read
         .find::<UserRow>()
         .filter(UserRow::ID.eq(user_id))
-        .filter(holds_mfa_role(&read))
+        .filter(holds_mfa_role(read))
         .exists()
         .await?;
     if !holder {

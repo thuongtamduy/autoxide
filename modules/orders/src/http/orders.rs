@@ -69,8 +69,9 @@ pub(crate) struct CheckoutRequest {
     #[schema(value_type = Option<crate::http::invoices::InvoiceRequestBody>)]
     invoice_request: Option<serde_json::Value>,
     /// Where the payment partner sends the buyer back: an `https://` address on one of the shop's
-    /// verified domains, or on an origin listed in `ledger.payments.return_origins`; any other address
-    /// leaves the payment unstarted with `payment_actions[].error.code` `orders.return_url_not_allowed`.
+    /// verified domains, or on an origin listed in `ledger.payments.return_origins`. Any other address is
+    /// refused before anything is ordered: 422 `orders.return_url_not_allowed` (list its origin in
+    /// `ledger.payments.return_origins`) or `orders.return_url_invalid` (not an http(s) URL).
     #[validate(length(min = 1, max = 2000))]
     return_url: Option<String>,
     /// Values of the shop's buyer fields (custom fields of `orders.order` with visibility
@@ -135,7 +136,7 @@ pub(crate) struct InstallmentRequest {
         (status = 401, description = "Guest cart without the right `Cart-Token`; code `orders.cart_token_invalid`.", body = Problem),
         (status = 404, description = "No such cart; code `orders.cart_not_found`.", body = Problem),
         (status = 409, description = "Prices changed (`orders.quote_changed`) or the quote expired (`orders.quote_expired`), not enough stock (`orders.out_of_stock`), a promotion ran out (`orders.promotion_unavailable`), the cart was already ordered (`orders.cart_closed`), or the same key is still being processed (`orders.checkout_in_progress`) or failed (`orders.checkout_failed`), or a tender cannot pay (e.g. `customers.insufficient_points`).", body = Problem),
-        (status = 422, description = "Empty cart (`orders.cart_empty`), delivery missing (`orders.delivery_required`), payment method not usable (`orders.payment_method_unavailable`), a product not on sale (`orders.variant_unavailable`), a tender not accepted (`orders.tender_unavailable`), the store's pre-order advance terms are in another currency than the order (`orders.advance_currency_mismatch`), the key reused for another cart (`orders.idempotency_key_reused`), or invalid values (see `errors`).", body = Problem),
+        (status = 422, description = "Empty cart (`orders.cart_empty`), delivery missing (`orders.delivery_required`), payment method not usable (`orders.payment_method_unavailable`), `return_url` not one of the shop's addresses (`orders.return_url_not_allowed`) or not an http(s) URL (`orders.return_url_invalid`), a product not on sale (`orders.variant_unavailable`), a tender not accepted (`orders.tender_unavailable`), the store's pre-order advance terms are in another currency than the order (`orders.advance_currency_mismatch`), the key reused for another cart (`orders.idempotency_key_reused`), or invalid values (see `errors`).", body = Problem),
         (status = 428, description = "The `Idempotency-Key` header is missing; code `orders.idempotency_key_required`.", body = Problem),
     )
 )]

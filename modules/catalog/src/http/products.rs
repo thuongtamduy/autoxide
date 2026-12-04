@@ -594,24 +594,34 @@ async fn find_variants(
 #[serde(deny_unknown_fields)]
 #[schema(as = CatalogUpdateVariant)]
 pub(crate) struct UpdateVariantRequest {
+    /// New SKU, unique in the shop.
     pub sku: Option<String>,
+    /// New barcode; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>, nullable)]
     pub barcode: Option<Option<String>>,
+    /// Option values that define the variant (replaces the current ones).
     pub option_value_ids: Option<Vec<Uuid>>,
+    /// Whether the variant can be sold.
     pub active: Option<bool>,
+    /// `in_stock` or `preorder`; digital products and services are always `in_stock`.
     #[schema(inline)]
     pub sale_mode: Option<SaleModeDto>,
+    /// Expected availability date of a pre-order, after today; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Date>, nullable)]
     pub preorder_available_on: Option<Option<Date>>,
+    /// Total pre-order units, above 0; `null` removes the limit.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>, nullable)]
     pub preorder_limit: Option<Option<i64>>,
+    /// Pre-orders stop being taken at this time; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Timestamp>, nullable)]
     pub preorder_ends_at: Option<Option<Timestamp>>,
+    /// Public pre-order note per language, e.g. `{"en": "Ships from 15 December"}`; replaces the current notes.
     pub preorder_messages: Option<BTreeMap<String, String>>,
+    /// Shipping weight in grams; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>, nullable)]
     pub weight_grams: Option<Option<i64>>,
@@ -619,18 +629,23 @@ pub(crate) struct UpdateVariantRequest {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>, nullable)]
     pub net_quantity: Option<Option<i64>>,
+    /// Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`; `null` on both removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(inline, value_type = Option<crate::http::dto::NetUnitDto>, nullable)]
     pub net_unit: Option<Option<crate::http::dto::NetUnitDto>>,
+    /// Package length in millimetres; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>, nullable)]
     pub length_mm: Option<Option<i64>>,
+    /// Package width in millimetres; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>, nullable)]
     pub width_mm: Option<Option<i64>>,
+    /// Package height in millimetres; `null` removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<i64>, nullable)]
     pub height_mm: Option<Option<i64>>,
+    /// Main image of the variant (public media); `null` removes it.
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<Uuid>, nullable)]
     pub image_media_id: Option<Option<Uuid>>,

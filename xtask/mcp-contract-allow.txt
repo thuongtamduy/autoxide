@@ -1,3 +1,5 @@
 # Tool MCP còn trả JSON tự do (`serde_json::json!`), nên `outputSchema` không nói kết quả có gì (luật
-# `mcp-tool-contract`, xtask/src/mcp_contract.rs). Mỗi dòng: `<tool> # lý do`. Chỉ giảm: sửa tool trả một struct
-# derive `Schema` rồi xoá dòng.
+# `mcp-tool-contract`, xtask/src/mcp_contract.rs). Mỗi dòng: `<tool> # lý do` (kết quả tự do), hay `<tool> <đường dẫn tham số> # lý do`
+# (tham số lồng chưa có `///`). Chỉ giảm: sửa rồi xoá dòng.
+auth.create_role grants[].permission # RoleGrant (modules/auth/src/http/roles.rs) chưa có `///`; sửa ở phiên làm module auth
+auth.replace_role grants[].permission # như auth.create_role
