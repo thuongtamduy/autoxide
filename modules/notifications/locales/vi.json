@@ -65,6 +65,7 @@
   "text:A notification template draft was published as a new version and is now in use (`kind`, `channel`, `locale`, `version`).": "Bản nháp của một mẫu thông báo đã được xuất bản thành phiên bản mới và đang được dùng (`kind`, `channel`, `locale`, `version`).",
   "text:A person changed which notifications they get (`user_id`, `changes`).": "Một người vừa đổi loại thông báo mình nhận (`user_id`, `changes`).",
   "text:A published notification template is no longer in use; the default text applies again (`kind`, `channel`, `locale`).": "Một mẫu thông báo đã xuất bản thôi được dùng; câu chữ mặc định áp dụng lại (`kind`, `channel`, `locale`).",
+  "text:An emergency account signed in.": "Một tài khoản khẩn cấp vừa đăng nhập.",
   "text:An older published version of a notification template is in use again (`kind`, `channel`, `locale`, `version`).": "Một phiên bản đã xuất bản trước đó của mẫu thông báo được dùng lại (`kind`, `channel`, `locale`, `version`).",
   "text:Change the branding of the tenant's HTML emails (name, logo, colors, footer).": "Đổi thương hiệu của mail HTML của khách (tên, logo, màu, chân thư).",
   "text:Notification templates": "Mẫu thông báo",

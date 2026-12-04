@@ -223,9 +223,9 @@ async fn hai_luot_dong_thoi_khong_gieo_hai_lan() {
     .unwrap();
 }
 
-/// Lượt gieo không được dài quá thời hạn của một request (lệnh dời / tách khách bắt đầu ngay sau lần đọc trạng thái
-/// chỉ chờ chừng đó trước khi chép): quá hạn thì bỏ dở — bộ gieo không ghi gì sau hạn — báo lỗi, giữ dòng (đã trả
-/// lease) cho lượt sau; lượt sau trong hạn thì gieo đúng một lần.
+// Lượt gieo không được dài quá thời hạn của một request (lệnh dời / tách khách bắt đầu ngay sau lần đọc trạng thái
+// chỉ chờ chừng đó trước khi chép): quá hạn thì bỏ dở — bộ gieo không ghi gì sau hạn — báo lỗi, giữ dòng (đã trả
+// lease) cho lượt sau; lượt sau trong hạn thì gieo đúng một lần.
 #[tokio::test]
 async fn luot_gieo_qua_thoi_han_request_thi_bo_do_va_giu_dong() {
     TestDatabase::run(async |test| {
