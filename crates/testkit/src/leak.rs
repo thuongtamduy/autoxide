@@ -59,8 +59,10 @@ pub async fn leak_check(
         |body: &str| body.contains(marker) || ids.iter().any(|(_, id)| body.contains(id.as_str()));
     let mut violations = Vec::new();
 
-    for (path, item) in &app.openapi().paths.paths {
-        if item.get.is_none() {
+    let document = serde_json::to_value(app.openapi()).unwrap_or_default();
+    let paths = document.get("paths").and_then(Value::as_object).cloned().unwrap_or_default();
+    for (path, item) in &paths {
+        if item.get("get").is_none() {
             continue;
         }
         for uri in substitutions(path, ids) {

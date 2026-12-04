@@ -478,6 +478,11 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   a new tool (e.g. `create_note_v2`) and declare the old one with
   `Deprecation::tool("create_note", "YYYY-MM-DD").sunset(…).successor("create_note_v2")`
   in `Manifest::deprecations`: agents see it in `tools/list` and in every result.
+- Events are a contract too, kept in `docs/events.json` (`cargo xtask regen`). To change an
+  event's name, scope or a field of its payload, publish a new event (e.g. `notes.note_created_v2`)
+  next to it and declare the old one with
+  `EventInfo::new(…).deprecated("YYYY-MM-DD", "notes.note_created_v2")`; keep publishing the old
+  one until the next major release. Adding a payload field needs nothing.
 
 ### 6. Events and the audit log
 

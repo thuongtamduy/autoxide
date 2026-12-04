@@ -102,6 +102,7 @@ mod tenant_admin;
 mod tenant_cors;
 mod tenant_domains;
 mod tenant_exports;
+mod tenant_exports_jobs;
 mod tenant_links;
 mod tenant_logs;
 mod tenant_move;

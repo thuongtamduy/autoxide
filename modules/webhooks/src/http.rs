@@ -45,6 +45,19 @@ pub(crate) struct EventTypeResponse {
     #[schema(example = "auth.user_created")]
     name: String,
     description: String,
+    /// Set when the event is deprecated: it is still sent, but subscribe to `successor` instead.
+    deprecated: Option<EventDeprecation>,
+}
+
+/// The deprecation of an event kind.
+#[derive(Debug, Serialize, Deserialize, Schema)]
+pub(crate) struct EventDeprecation {
+    /// The day it was deprecated (`YYYY-MM-DD`, UTC).
+    #[schema(example = "2027-01-15")]
+    since: String,
+    /// The event that replaces it.
+    #[schema(example = "orders.order_placed_v2")]
+    successor: String,
 }
 
 /// A webhook endpoint: an address that receives events. Its secret is never listed.
@@ -249,6 +262,10 @@ async fn list_event_types(
         .map(|event| EventTypeResponse {
             name: event.name().to_owned(),
             description: service.describe(event.description(), language),
+            deprecated: event.deprecation().map(|(since, successor)| EventDeprecation {
+                since: since.to_owned(),
+                successor: successor.to_owned(),
+            }),
         })
         .collect();
     page_of(events, |event: &EventTypeResponse| event.name.clone(), &page)

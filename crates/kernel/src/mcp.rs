@@ -233,14 +233,14 @@ impl Tool {
     /// description `description` for AI agents to read, input type `I`, body `handler`.
     pub fn new<I, O, F, Fut>(name: &'static str, description: &'static str, handler: F) -> Self
     where
-        I: DeserializeOwned + crate::http::Validate + ToSchema + Send + 'static,
-        // `ToSchema` cho kết quả: schema kết quả (`outputSchema`) sinh từ chính kiểu trả về, như OpenAPI
+        I: DeserializeOwned + crate::http::Validate + crate::http::Schema + Send + 'static,
+        // `Schema` cho kết quả: schema kết quả (`outputSchema`) sinh từ chính kiểu trả về, như OpenAPI
         // sinh từ kiểu của handler — không viết tay, nên không lệch được với `structuredContent`.
-        O: Serialize + ToSchema + Send + 'static,
+        O: Serialize + crate::http::Schema + Send + 'static,
         F: Fn(TenantContext, Principal, I) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<O, Error>> + Send + 'static,
     {
-        let output_schema = output::envelope_schema::<O>();
+        let output_schema = output::envelope_schema::<O::__Described>();
         let untrusted = crate::untrusted::paths(&output_schema, None).into();
         Tool {
             name: name.to_owned(),
@@ -253,7 +253,7 @@ impl Tool {
             idempotent: false,
             open_world: false,
             secret: false,
-            input_schema: serde_json::to_value(<I as PartialSchema>::schema())
+            input_schema: serde_json::to_value(<I::__Described as PartialSchema>::schema())
                 .unwrap_or(Value::Null),
             output_schema,
             untrusted,

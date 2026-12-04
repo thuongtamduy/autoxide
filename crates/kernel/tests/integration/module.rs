@@ -144,7 +144,7 @@ impl Module for LateReader {
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         let later = context.later::<dyn UserDirectory>();
         // Trong `start` chưa điền: đọc lúc phục vụ.
-        assert!(later.get().is_none());
+        assert!(later.get().unwrap().is_none());
         *self.0.lock().unwrap() = Some(later);
         Ok(())
     }
@@ -159,13 +159,13 @@ async fn later_lay_trait_cua_module_dang_ky_sau() {
             Modules::new(vec![Box::new(LateReader(held.clone())), Box::new(Users)]).unwrap();
         modules.start(&db).unwrap();
         let later = held.lock().unwrap().clone().unwrap();
-        assert_eq!(later.get().unwrap().display_name(3), "user-3");
+        assert_eq!(later.get().unwrap().unwrap().display_name(3), "user-3");
 
         // Không module nào công bố: tay cầm trả `None`, khởi động vẫn được.
         let alone = Arc::new(Mutex::new(None));
         let mut modules = Modules::new(vec![Box::new(LateReader(alone.clone()))]).unwrap();
         modules.start(&db).unwrap();
-        assert!(alone.lock().unwrap().clone().unwrap().get().is_none());
+        assert!(alone.lock().unwrap().clone().unwrap().get().unwrap().is_none());
     })
     .await
     .unwrap();
@@ -363,7 +363,7 @@ async fn module_nhan_database_va_khai_route() {
         assert_eq!(names, ["kernel", "antispam", "users", "notes", "pinger", "me"]);
         let paths: Vec<Vec<String>> = routes
             .into_iter()
-            .map(|(_, router)| router.into_openapi().paths.paths.keys().cloned().collect())
+            .map(|(_, router)| router.openapi().paths().map(str::to_owned).collect())
             .collect();
         assert_eq!(
             paths,
@@ -561,10 +561,9 @@ fn khai_deprecated_sai_bi_tu_choi_luc_dang_ky() {
         fn manifest(&self) -> Manifest {
             Manifest::new("notes", "").deprecations({
                 use autoxide_kernel::http::Deprecation;
-                use axum::http::Method;
                 vec![
-                    Deprecation::new(Method::GET, "/{id}", "01/11/2026"),
-                    Deprecation::new(Method::GET, "/", "2026-11-01").sunset("2026-10-01"),
+                    Deprecation::get("/{id}", "01/11/2026"),
+                    Deprecation::get("/", "2026-11-01").sunset("2026-10-01"),
                 ]
             })
         }
@@ -627,7 +626,8 @@ async fn route_trung_giua_hai_lan_dang_ky_thi_khong_khoi_dong() {
         modules.start(&db).unwrap();
         let routes = modules.routes();
         let (_, router) = routes.iter().find(|(name, _)| *name == "both").unwrap();
-        let paths: Vec<&String> = router.get_openapi().paths.paths.keys().collect();
+        let document = router.openapi();
+        let paths: Vec<&str> = document.paths().collect();
         assert_eq!(paths, ["/", "/other"]);
     })
     .await
@@ -679,8 +679,8 @@ async fn webhook_trung_ten_giua_hai_lan_dang_ky_thi_khong_khoi_dong() {
         modules.start(&db).unwrap();
         let routes = modules.routes();
         let (_, router) = routes.iter().find(|(name, _)| *name == "hooks").unwrap();
-        let webhooks = router.get_openapi().webhooks.as_ref().unwrap();
-        let names: Vec<&String> = webhooks.paths.keys().collect();
+        let document = serde_json::to_value(router.openapi()).unwrap();
+        let names: Vec<&String> = document["webhooks"].as_object().unwrap().keys().collect();
         assert_eq!(names, ["event", "other"]);
     })
     .await
@@ -789,7 +789,7 @@ async fn tham_so_duoi_xung_dot_va_endpoint_cu_co_dau_deprecated() {
         modules.start(&db).unwrap();
         let routes = modules.routes();
         let (_, router) = routes.iter().find(|(name, _)| *name == "wildcard").unwrap();
-        let document = serde_json::to_value(router.get_openapi()).unwrap();
+        let document = serde_json::to_value(router.openapi()).unwrap();
         assert_eq!(document["paths"]["/{id}"]["delete"]["deprecated"], serde_json::json!(true));
         assert!(document["paths"]["/files/{*rest}"]["get"].is_object());
     })

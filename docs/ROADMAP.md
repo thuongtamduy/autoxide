@@ -141,13 +141,15 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
         - [ ] Đợt cuối: chuyển `modules/auth` (sau bước 54), đảo bộ chạy sang `Migration`, gỡ `MigrationTrait` / `SchemaManager` / cầu nối / re-export
               `sea_query` của prelude, chuyển `ops/shares.rs`, `security/keys/schema.rs` và test đường cũ; gỡ
               `manager.rs` khỏi baseline
-      - [ ] utoipa ở lớp HTTP / MCP: `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
+      - [x] utoipa ở lớp HTTP / MCP (04/12/2026, cd0591fa; `http::OpenApiDocument`, trait `http::Schema`): `http/mod.rs` (`build` nhận `OpenApiRouter`, `Api::openapi`), `health.rs`,
             `endpoint.rs`, `openapi.rs` (`lint`), `module.rs` / `registry/runtime.rs` (`routes`), `mcp.rs`,
             `mcp/resources.rs`, `ops/client_config.rs`; testkit `app.rs`, `coverage.rs`, `openapi_snapshot.rs` — cần
             kiểu tài liệu OpenAPI của kernel
-      - [ ] Kiểu của `http` / `axum`: `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
+      - [x] Kiểu của `http` / `axum` (04/12/2026, cd0591fa; `http::Headers`, header là `&str`): `config/http.rs`, `tenancy.rs`, `tenancy/request.rs`, `version.rs`,
             `body_limit.rs`, `deprecation.rs`, `request_id.rs`, `ops/telemetry.rs`; testkit `provider.rs` (`HeaderMap`,
             `Method`, `HeaderName`) — cần `http::Headers` / `Method` của kernel dùng ở chữ ký
+      - [ ] Theo sau lớp HTTP: `cargo test -p autoxide-host` chạy riêng không biên dịch (test dùng `AppRouter::into_axum`
+            cần feature `unstable` của kernel — thêm dev-dep); `crates/testkit/src/app.rs` 1027 dòng chưa tách
       - [ ] SeaORM còn lại: `tenancy/scope.rs` (`TenantScoped`), `security/access/decision.rs` (`scope_condition`),
             `job/claim.rs`; testkit `lib.rs` (`connect`, `backend`), `bench_seed.rs`, `ownership.rs`, `schema.rs`
       - [ ] `jiff` ở `values/time/date.rs` (`Date::to_jiff`) và re-export `time::SignedDuration` (testkit, vài test
@@ -421,8 +423,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         1.0 điều phối nhắc chủ dự án: gửi email help@crates.io xin nâng giới hạn crate mới (thư mẫu đã soạn 03/12),
         kiểm token npm / crates.io, đặt `PUBLISH_PACKAGES=true`
 
-- [ ] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
+- [x] Đánh phiên bản mọi hợp đồng, không chỉ REST: tên và payload event giữa module, payload webhook gửi đi, tên và schema
       tool MCP, schema `x-*` của OpenAPI; quy tắc thêm / đổi / bỏ, cách khai bản cũ sắp bỏ, test giữ hợp đồng (như api-diff)
+  - [x] `docs/events.json` sinh từ `EventCatalog` (`EventInfo::deprecated`), api-diff so event / webhook / phần mở rộng
+        `x-*`, hợp đồng thử nghiệm phá vỡ chỉ cảnh báo; `COMPATIBILITY.md` EN + VI (d824a0a6)
+  - [ ] Còn: payload riêng của từng event (`data.payload`, đa số `{before, after}` kiểu `Value`) chưa có schema nên api-diff
+        chưa so — cần payload có kiểu cho từng event (mục lớn, hiện giữ bằng rà soát); test HTTP cho trường `deprecated`
+        của `GET /webhooks/events`
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
       module, người nối AI agent qua MCP, người vận hành, chủ cửa hàng dùng API) dùng thử theo tài liệu công khai, vài vòng
       (dùng thử → sửa → vòng sau); vẫn mở kênh phản hồi cho người ngoài thật; tiêu chí chốt
@@ -1290,8 +1297,8 @@ Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này
 
 Repo đã công khai; CI, kiểm bảo mật, báo lỗ hổng riêng tư và workflow phát hành đã chạy (bản `v0.21.0`).
 
-- [ ] Chủ dự án xem trong Settings → Code security đã bật secret scanning, push protection, Dependabot alerts chưa
-      (token của agent không đọc được cài đặt này)
+- [x] Chủ dự án bật secret scanning, push protection, Dependabot alerts trong Settings → Code security (chủ dự án xác
+      nhận 04/12/2026)
 - [ ] Bản phát hành kế tiếp: xác nhận image `ghcr.io` để Public và `gh attestation verify` đọc được chứng thực nguồn gốc,
       SBOM
 

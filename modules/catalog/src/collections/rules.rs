@@ -159,7 +159,7 @@ impl CatalogService {
             return Err(rule_invalid(problems));
         }
         // Lọc "đang khuyến mại" cần giá khuyến mại do `promotions` tính.
-        if rules.on_promotion && self.sale_prices.get().is_none() {
+        if rules.on_promotion && self.sale_prices.get()?.is_none() {
             return Err(Error::new(
                 ErrorKind::Validation,
                 "catalog.rule_needs_module",

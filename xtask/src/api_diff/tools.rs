@@ -140,5 +140,21 @@ pub fn diff_tools(old: &Value, new: &Value, today: Date) -> Report {
     for name in new_tools.keys().filter(|name| !old_tools.contains_key(*name)) {
         report.push(Level::Note, "", name.clone(), "new tool");
     }
+    // Tool của module thử nghiệm (`stability: experimental` ở bản cũ): phá vỡ chỉ là cảnh báo.
+    let experimental: Vec<&String> = old_tools
+        .iter()
+        .filter(|(_, tool)| tool.get("stability").and_then(Value::as_str) == Some(EXPERIMENTAL))
+        .map(|(name, _)| name)
+        .collect();
+    let of_experimental = |finding: &Finding| {
+        experimental.iter().any(|name| {
+            finding.at == **name
+                || finding.at.strip_prefix(name.as_str()).is_some_and(|rest| rest.starts_with(' '))
+        })
+    };
+    let (relaxed, kept): (Vec<Finding>, Vec<Finding>) =
+        std::mem::take(&mut report.findings).into_iter().partition(of_experimental);
+    report.findings = kept;
+    report.extend(relax_experimental(relaxed));
     report
 }
