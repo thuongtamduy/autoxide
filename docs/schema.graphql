@@ -18197,6 +18197,20 @@ type Mutation {
 		idempotency_key: String
 	): EndedSessionsResponse
 	"""
+	End the view-as session of this token.
+	
+	Call it with the view-as token itself (`Authorization: Bearer <token>`); the only change such a token may make.
+	Ends at once.
+	
+	REST: `DELETE /api/v1/auth/view-as/current`.
+	"""
+	auth_end_view_as(
+		"""
+		Your key for this write (the `Idempotency-Key` header): sending it again with the same key answers what the first call answered.
+		"""
+		idempotency_key: String
+	): Boolean
+	"""
 	Finish linking a provider to your account.
 	
 	Needs the same session that started it. The `state` works once.
@@ -18277,6 +18291,20 @@ type Mutation {
 		"""
 		approval: ID,		input: SupportGrantRequestInput!
 	): SupportGrantResponse
+	"""
+	Allow support to view your account, read-only (customers).
+	
+	Makes a 6-digit code that works once, for 30 minutes; give it to the support person. A new code replaces the
+	old one.
+	
+	REST: `POST /api/v1/auth/me/view-as-consent`.
+	"""
+	auth_issue_view_as_consent(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!
+	): ViewAsConsentResponse
 	"""
 	Sign in with email and password.
 	
@@ -18366,6 +18394,23 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: OAuthClientRegistrationInput!
 	): OAuthClientRegistered
+	"""
+	View the workspace as another user, read-only.
+	
+	Requires `auth.view_as` and a recent sign-in or confirmation (`POST /api/v1/auth/me/reauth`). Staff: you
+	must hold every permission they hold, as widely; nobody views as an owner (role `admin` at the root unit).
+	Customers: only with the code they made. Platform staff: only under a running `support` grant. The returned
+	token shows what the user sees for at most 30 minutes; every change with it is refused. Both of you appear in
+	the audit log.
+	
+	REST: `POST /api/v1/auth/view-as`. Permission: `auth.view_as`.
+	"""
+	auth_open_view_as(
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: ViewAsRequestInput!
+	): ViewAsResponse
 	"""
 	Sign in with a passkey: finish the ceremony from `POST /api/v1/auth/login/passkey/options`.
 	
@@ -18968,6 +19013,19 @@ type Mutation {
 		"""
 		idempotency_key: String
 	): SupportGrantResponse
+	"""
+	Withdraw your consent (customers).
+	
+	The unused code stops working and any session viewing your account ends at once.
+	
+	REST: `DELETE /api/v1/auth/me/view-as-consent`.
+	"""
+	auth_revoke_view_as_consent(
+		"""
+		A random UUID that makes this request safe to retry: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice.
+		"""
+		idempotency_key: String
+	): Boolean
 	"""
 	Replace one of your API keys with a new one.
 	
@@ -63507,6 +63565,60 @@ input VerifySupportTicketRequestInput {
 	The ticket token.
 	"""
 	token: String!
+}
+
+"""
+A customer's consent code.
+"""
+type ViewAsConsentResponse {
+	"""
+	Give it to support; it works once, for 30 minutes.
+	"""
+	code: String
+	expires_at: String
+}
+
+"""
+Whom to view as.
+"""
+input ViewAsRequestInput {
+	"""
+	For a customer: the 6-digit code they made (`POST /api/v1/auth/me/view-as-consent`).
+	"""
+	consent_code: String
+	"""
+	The user to view as, in this workspace.
+	"""
+	target_user_id: ID!
+}
+
+"""
+An open view-as session.
+"""
+type ViewAsResponse {
+	"""
+	At most 30 minutes after opening.
+	"""
+	expires_at: String
+	session_id: ID
+	target: ViewAsTarget
+	"""
+	Send it as `Authorization: Bearer <token>` to see what the user sees. Every change is refused
+	(`read_only_access`); it cannot be refreshed.
+	"""
+	token: String
+}
+
+"""
+The viewed user.
+"""
+type ViewAsTarget {
+	id: ID
+	name: String
+	"""
+	`staff` or `customer`.
+	"""
+	realm: String
 }
 
 """

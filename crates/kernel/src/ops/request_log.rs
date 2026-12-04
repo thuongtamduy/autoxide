@@ -130,7 +130,8 @@ impl CallerSlot {
     /// Records the authenticated caller.
     pub(crate) fn note_principal(&self, principal: &Principal) {
         if let Ok(mut caller) = self.0.lock() {
-            caller.user_id = Some(principal.user_id());
+            // "Xem như" (bước 54 P13): người dùng của dòng nhật ký là người xem (người thật).
+            caller.user_id = Some(principal.viewer().unwrap_or_else(|| principal.user_id()));
             caller.tenant_of_user = Some(principal.tenant_id());
             // Credential uỷ quyền (API key hay grant OAuth; loại người gọi phân biệt).
             caller.api_key_id = principal.credential_id();
