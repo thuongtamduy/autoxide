@@ -3275,7 +3275,13 @@ input CatalogCreateProductTextInput {
 	minimal Markdown. HTML is not interpreted.
 	"""
 	description: String
+	"""
+	Page description for search engines (SEO). Optional.
+	"""
 	meta_description: String
+	"""
+	Page title for search engines (SEO). Optional.
+	"""
 	meta_title: String
 	"""
 	1 to 200 characters.
@@ -3305,17 +3311,26 @@ input CatalogCreateProductVariantInput {
 	right check digit. Unique in the tenant (`catalog.barcode_taken`).
 	"""
 	barcode: String
+	"""
+	Package height in millimetres (used to quote shipping).
+	"""
 	height_mm: Int64
 	"""
 	Main image of the variant (public media).
 	"""
 	image_media_id: ID
+	"""
+	Package length in millimetres (used to quote shipping).
+	"""
 	length_mm: Int64
 	"""
 	Net content, with `net_unit` (e.g. 500 and `g`): public pages show the price per base unit
 	(per kg, l, m or piece). Give both or neither.
 	"""
 	net_quantity: Int64
+	"""
+	Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither.
+	"""
 	net_unit: String
 	"""
 	One value id of each option of the product; empty when the product has no options.
@@ -3351,6 +3366,9 @@ input CatalogCreateProductVariantInput {
 	Shipping weight in grams (physical products and bundles).
 	"""
 	weight_grams: Int64
+	"""
+	Package width in millimetres (used to quote shipping).
+	"""
 	width_mm: Int64
 }
 
@@ -4820,7 +4838,13 @@ input CatalogTextInputInput {
 	minimal Markdown. HTML is not interpreted.
 	"""
 	description: String
+	"""
+	Page description for search engines (SEO). Optional.
+	"""
 	meta_description: String
+	"""
+	Page title for search engines (SEO). Optional.
+	"""
 	meta_title: String
 	"""
 	1 to 200 characters.
@@ -5001,28 +5025,73 @@ input CatalogUpdateProductInput {
 Changes to a variant. Omitted fields stay as they are; `null` clears an optional value.
 """
 input CatalogUpdateVariantInput {
+	"""
+	Whether the variant can be sold.
+	"""
 	active: Boolean
+	"""
+	New barcode; `null` removes it.
+	"""
 	barcode: String
+	"""
+	Package height in millimetres; `null` removes it.
+	"""
 	height_mm: Int64
+	"""
+	Main image of the variant (public media); `null` removes it.
+	"""
 	image_media_id: ID
+	"""
+	Package length in millimetres; `null` removes it.
+	"""
 	length_mm: Int64
 	"""
 	Net content, with `net_unit`; `null` on both removes it.
 	"""
 	net_quantity: Int64
+	"""
+	Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`; `null` on both removes it.
+	"""
 	net_unit: String
+	"""
+	Option values that define the variant (replaces the current ones).
+	"""
 	option_value_ids: [ID]
 	"""
 	Display order among the product's variants.
 	"""
 	position: Int
+	"""
+	Expected availability date of a pre-order, after today; `null` removes it.
+	"""
 	preorder_available_on: String
+	"""
+	Pre-orders stop being taken at this time; `null` removes it.
+	"""
 	preorder_ends_at: String
+	"""
+	Total pre-order units, above 0; `null` removes the limit.
+	"""
 	preorder_limit: Int64
+	"""
+	Public pre-order note per language, e.g. `{"en": "Ships from 15 December"}`; replaces the current notes.
+	"""
 	preorder_messages: JSON
+	"""
+	`in_stock` or `preorder`; digital products and services are always `in_stock`.
+	"""
 	sale_mode: String
+	"""
+	New SKU, unique in the shop.
+	"""
 	sku: String
+	"""
+	Shipping weight in grams; `null` removes it.
+	"""
 	weight_grams: Int64
+	"""
+	Package width in millimetres; `null` removes it.
+	"""
 	width_mm: Int64
 }
 
@@ -5133,17 +5202,26 @@ input CatalogVariantInputInput {
 	right check digit. Unique in the tenant (`catalog.barcode_taken`).
 	"""
 	barcode: String
+	"""
+	Package height in millimetres (used to quote shipping).
+	"""
 	height_mm: Int64
 	"""
 	Main image of the variant (public media).
 	"""
 	image_media_id: ID
+	"""
+	Package length in millimetres (used to quote shipping).
+	"""
 	length_mm: Int64
 	"""
 	Net content, with `net_unit` (e.g. 500 and `g`): public pages show the price per base unit
 	(per kg, l, m or piece). Give both or neither.
 	"""
 	net_quantity: Int64
+	"""
+	Unit of `net_quantity`: `g`, `kg`, `ml`, `l`, `m` or `piece`. Give both or neither.
+	"""
 	net_unit: String
 	"""
 	One value id of each option of the product; empty when the product has no options.
@@ -5179,6 +5257,9 @@ input CatalogVariantInputInput {
 	Shipping weight in grams (physical products and bundles).
 	"""
 	weight_grams: Int64
+	"""
+	Package width in millimetres (used to quote shipping).
+	"""
 	width_mm: Int64
 }
 
@@ -35053,8 +35134,9 @@ input OrdersCheckoutRequestInput {
 	quote_token: String!
 	"""
 	Where the payment partner sends the buyer back: an `https://` address on one of the shop's
-	verified domains, or on an origin listed in `ledger.payments.return_origins`; any other address
-	leaves the payment unstarted with `payment_actions[].error.code` `orders.return_url_not_allowed`.
+	verified domains, or on an origin listed in `ledger.payments.return_origins`. Any other address is
+	refused before anything is ordered: 422 `orders.return_url_not_allowed` (list its origin in
+	`ledger.payments.return_origins`) or `orders.return_url_invalid` (not an http(s) URL).
 	"""
 	return_url: String
 	"""
@@ -35920,6 +36002,9 @@ input OrdersReceivedLineRequestInput {
 	`restock` (sellable again) or `damaged`.
 	"""
 	condition: String!
+	"""
+	Id of the order line.
+	"""
 	line_id: ID!
 	"""
 	Units received (0 when missing).
@@ -58807,19 +58892,37 @@ input ShippingQuoteRequestInput {
 One line of the cart, with the figures of the variant (from the catalog).
 """
 input ShippingQuoteRequestItemsInputItem {
+	"""
+	Height of one item in millimetres.
+	"""
 	height_mm: Int64
+	"""
+	Length of one item in millimetres.
+	"""
 	length_mm: Int64
+	"""
+	Units of this item in the cart.
+	"""
 	quantity: Int64!
 	"""
 	`false` for digital goods and services: not weighed, not shipped.
 	"""
 	requires_shipping: Boolean
+	"""
+	SKU of the variant; optional.
+	"""
 	sku: String
+	"""
+	Id of the product variant.
+	"""
 	variant_id: ID!
 	"""
 	Weight of one item, grams.
 	"""
 	weight_grams: Int64
+	"""
+	Width of one item in millimetres.
+	"""
 	width_mm: Int64
 }
 
