@@ -23,11 +23,12 @@ pub(crate) const CONFIRM_MAIL: MailTemplate = MailTemplate::new(
      ignore this mail: nothing will be sent to you.\n",
 );
 
+// Thông tin người gửi (`{address}`) đặt LIỀN TRƯỚC phần từ chối: NĐ 91/2020/NĐ-CP Điều 19 khoản 2.
 pub(crate) const FOOTER: MailTemplate = MailTemplate::new(
     "newsletter.mail.footer",
     "Newsletter",
-    "You receive this mail because you subscribed to \"{list}\".\nUnsubscribe or choose your \
-     newsletters: {link}\n{address}",
+    "You receive this mail because you subscribed to \"{list}\".\n{address}\nUnsubscribe or \
+     choose your newsletters: {link}",
 );
 
 pub(crate) const NEW_POST: MailTemplate =

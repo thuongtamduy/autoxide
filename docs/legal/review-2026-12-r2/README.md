@@ -26,15 +26,15 @@ ngày hiệu lực (`modules/compliance/rules/vn.json`, `modules/tax/packs/vn.js
 
 ## Tóm tắt
 
-- **Đã sửa trong vòng này** (dữ liệu + tài liệu EN / VI, không đổi code): nhãn SMS quảng cáo `QC ` → `[QC] ` và giới
+- **Đã sửa trong vòng này** (dữ liệu + tài liệu EN / VI; code chỉ đổi thứ tự chân thư `newsletter`): nhãn SMS quảng cáo `QC ` → `[QC] ` và giới
   hạn 3 tin / 3 thư mỗi 24 giờ theo nguyên văn NĐ 91/2020 (R2-1, R2-3, quy tắc bản mới); căn cứ lưu dữ liệu tại Việt
   Nam theo NĐ 333/2026 (R2-5); hồ sơ chuyển dữ liệu ra nước ngoài không được miễn cho doanh nghiệp nhỏ (R2-6); nơi
   nhận và mẫu báo cáo sự cố 72 giờ; điều luật về dữ liệu trẻ em; căn cứ nhãn AI theo Luật 134/2025; thông tin người
-  gửi thư quảng cáo; căn cứ trong `docs/DECISIONS.md`.
+  gửi thư quảng cáo và thứ tự chân thư `newsletter` (Điều 19 khoản 2); căn cứ trong `docs/DECISIONS.md`.
 - **1 điểm chặn 1.0 còn mở:** SMS / email quảng cáo không có tin xác nhận sau khi người nhận từ chối, SMS quảng cáo
   không có hướng dẫn từ chối ở cuối tin (NĐ 91/2020 Điều 16, 20 — luật hiện hành) (R2-2). Tài liệu đã nói rõ; code cần
   phiên riêng.
-- **10 điểm nên sửa** (R2-3 phần code, R2-4, R2-6 phần code, R2-7 đến R2-14).
+- **12 điểm nên sửa** (R2-3 phần code, R2-4, R2-5, R2-6 phần code, R2-7 đến R2-14).
 - **Đúng từ trước, vẫn đúng:** giảm GTGT 2% hết 31/12/2026, chưa có văn bản gia hạn — gói thuế chuyển 10% từ
   01/01/2027 là đúng; hoá đơn điện tử theo NĐ 254/2026 + TT 91/2026 không huỷ được; ngưỡng hộ kinh doanh 1 tỷ; khấu
   trừ thay của sàn; thuế TTĐB bia theo năm; NĐ 248/2026 (danh sách kiểm, Điều 18, chuyển tiếp 30/6/2027); dòng tiền
@@ -87,7 +87,9 @@ ngày hiệu lực (`modules/compliance/rules/vn.json`, `modules/tax/packs/vn.js
 - **Hiện trạng:** `notifications` chỉ gắn nhãn SMS, không thêm phần từ chối; không module nào gửi tin / thư xác nhận
   sau khi rút đồng ý (`notifications` huỷ tin chờ; `newsletter` chuyển `unsubscribed`). Dùng theo hướng dẫn thì vi phạm
   ngay Điều 16 khoản 3, Điều 20 khoản 3.
-- **Đã làm:** tài liệu `NOTIFICATIONS*.md`, `NEWSLETTER*.md` nói rõ việc người vận hành phải tự làm.
+- **Đã làm:** tài liệu `NOTIFICATIONS*.md`, `NEWSLETTER*.md` nói rõ việc người vận hành phải tự làm. Chân thư của
+  `newsletter` đặt thông tin người gửi **liền trước** phần từ chối (Điều 19 khoản 2; trước đây đứng sau link huỷ),
+  có test thứ tự.
 - **Đề xuất (phiên riêng):** `notifications` và `newsletter` gửi tin / thư xác nhận một lần khi nhận event
   `compliance.consent_withdrawn` cho kênh quảng cáo (không quảng cáo, có hai mốc thời gian); SMS quảng cáo tự thêm
   dòng hướng dẫn từ chối (mẫu i18n, số / cú pháp từ cài đặt của khách); test cả hai database. Dự thảo thay NĐ 91 giữ
@@ -111,10 +113,13 @@ ngày hiệu lực (`modules/compliance/rules/vn.json`, `modules/tax/packs/vn.js
   của Bộ VHTTDL: Điều 110 khoản 1 điểm c (dịch vụ lưu trữ nội dung theo yêu cầu), Điều 111 (công cụ tiếp nhận yêu cầu,
   đầu mối liên lạc công khai), Điều 113 (cơ quan yêu cầu bằng văn bản: gỡ không chậm hơn 24 giờ, báo kết quả trong 24
   giờ), Điều 114 (chủ thể quyền gửi đủ chứng cứ: tạm gỡ trong 72 giờ và báo hai bên; sau 10 ngày làm việc không bị phản
-  đối thì gỡ hẳn; bị phản đối thì khôi phục trong 72 giờ và chuyển phản đối; phát trực tiếp: tạm gỡ ngay). Không làm
-  đúng thì liên đới bồi thường (Điều 112).
-- **Hiện trạng:** `cases.deadlines` cho `ip_infringement` trả lời 5, quyết 10 ngày làm việc; không có trạng thái "tạm
-  gỡ" / "phản đối" / "khôi phục"; tự ẩn chỉ khi khách bật `cases.auto_restrict`. Yêu cầu của cơ quan (24 giờ) đã đúng.
+  đối thì gỡ hẳn; bị phản đối thì khôi phục trong 72 giờ và chuyển phản đối; phát trực tiếp: tạm gỡ ngay khi chủ thể
+  quyền đã gửi chứng cứ trước buổi phát ít nhất 24 giờ — khoản 2). Không làm đúng thì liên đới bồi thường (Điều 112).
+- **Hiện trạng:** `cases.deadlines` cho `ip_infringement` trả lời 5, quyết 10 ngày làm việc; nhân viên ẩn / hiện lại
+  được đích của vụ việc khi vụ còn mở (`restrict_case_target` / `restore_case_target`, event `TARGET_RESTRICTED` /
+  `TARGET_RESTORED`), tự ẩn khi khách bật `cases.auto_restrict`. Thiếu: bước phản đối của bên bị yêu cầu, hạn tính bằng
+  giờ (72 giờ tạm gỡ, 72 giờ khôi phục), tự gỡ hẳn sau 10 ngày làm việc không bị phản đối. Yêu cầu của cơ quan (24 giờ)
+  đã đúng.
 - **Đề xuất:** vụ việc `ip_infringement` có luồng thông báo – phản đối theo Điều 114 (hạn tính bằng giờ, 10 ngày làm
   việc), quy tắc `cases.deadlines` bản mới; tài liệu cho khách vận hành sàn / bình luận. Chạm cách ly khách và dữ liệu
   cá nhân của hai bên — kiểm độc lập.

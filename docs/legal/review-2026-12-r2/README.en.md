@@ -13,7 +13,7 @@ Scope: the core and modules on `develop` on 2026-12-04 (commit `23b4012f5`). The
 data (compliance rules, tax pack, promotion limits, restricted goods), then looked for texts issued or coming into force
 around 1.0. Full table, legal bases and links: the Vietnamese report.
 
-## Fixed in this round (data and docs, no code change)
+## Fixed in this round (data and docs; the only code change is the order of the `newsletter` footer)
 
 - **Advertising SMS label.** Decree 91/2020/ND-CP Articles 15 and 18 (signed text) allow only `[QC]` or `[AD]` in first
   position; the rule sent `QC ` without brackets. Rule `notifications.marketing_labels` version 2 uses `[QC] `.
@@ -24,6 +24,8 @@ around 1.0. Full table, legal bases and links: the Vietnamese report.
   Articles 20, 38); where and how the 72-hour breach report goes; the children's data article (Law 91/2025 Article 24);
   AI transparency under the Law on Artificial Intelligence 134/2025/QH15 and Decree 142/2026/ND-CP; the sender details and
   refusal confirmation required for advertising email.
+- **Newsletter footer:** the sender's details now come right before the refusal part, as Article 19 clause 2 requires
+  (they came after the unsubscribe link).
 
 ## Still open
 
@@ -31,8 +33,9 @@ around 1.0. Full table, legal bases and links: the Vietnamese report.
 | --- | --- | --- |
 | R2-2 | **blocks 1.0** | Advertising SMS carry no refusal instructions, and no confirmation is sent after someone refuses (Decree 91/2020 Articles 16 and 20, in force). Documented for operators; needs code in `notifications` / `newsletter`. |
 | R2-3 | should fix | Enforce 3 advertising SMS / emails per recipient per 24 hours across modules. |
-| R2-4 | should fix | Copyright notice-and-takedown for hosted content: temporary removal within 72 hours, counter-notice, 10 working days (Decree 17/2023 as amended by Decree 134/2026, Articles 113–114, consolidated official text). |
+| R2-4 | should fix | Copyright notice-and-takedown for hosted content: the case flow can hide and restore a target but lacks the counter-notice step, deadlines in hours (72 hours to remove temporarily or to restore) and the final removal after 10 working days (Decree 17/2023 as amended by Decree 134/2026, Articles 113–114, consolidated official text). |
 | R2-5 | should fix | `doctor` warning when a Vietnamese tenant has no `VN` data residency; decide IP log retention (Decree 333/2026 mentions ≥ 12 months). |
+| R2-6 | should fix | Processors abroad (AI, mail, SMS, storage) are not added to the processing register by themselves (code planned after 1.0). |
 | R2-7 | should fix | Promotion data stricter than Decree 239/2026 (120-day cap and most notifications removed) — read the official text, import a new pack. |
 | R2-8 | should fix | Review hiding reason `unrelated` goes beyond the legal exception (Consumer Protection Law 19/2023 Article 10 clause 3 point c: only reviews that break the law or social ethics). |
 | R2-9 | should fix | Resolution 43/2026/QH16: 30% personal income tax reduction for 2026–2027 — check whether it applies to platform withholding. |

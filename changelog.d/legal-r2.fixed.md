@@ -5,3 +5,5 @@
   confirmation, sender details), data localisation under Decree 333/2026/ND-CP, the cross-border transfer assessment,
   the 72-hour breach report, children's data and AI transparency under Vietnamese law; second legal review by AI in
   `docs/legal/review-2026-12-r2/`.
+- Module `newsletter`: the campaign footer puts the sender's details right before the unsubscribe part, as Decree
+  91/2020/ND-CP Article 19 clause 2 requires (they came after the link).
