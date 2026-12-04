@@ -432,7 +432,7 @@ vận đơn; hoá đơn thuế; credential nhà cung cấp theo khách; secret c
 
 | STRIDE | Mối đe doạ | Control đang có | Rủi ro còn lại | Mức |
 | ------ | ---------- | --------------- | -------------- | --- |
-| S | Giả callback thanh toán, ngân hàng, vận chuyển hay KYC | Tìm khách trước từ mã định danh theo khách không đoán được trong URL, rồi kiểm chữ ký nhà cung cấp bằng secret của khách đó, so sánh thời gian hằng (`kernel/contracts/provider.rs`, `modules/momo/src/gateway.rs`, `modules/sepay/src/feed.rs`) | Route cũ không có `{hook}` và callback KYC lấy khách từ `Host` hay `Autoxide-Tenant` (`modules/ledger/src/http_payments.rs`, `modules/compliance/src/http_kyc.rs`); chữ ký vẫn kiểm bằng secret của khách đó. Chữ ký thật của nhà cung cấp chưa được test (chỉ bản giả) | Thấp |
+| S | Giả callback thanh toán, ngân hàng, vận chuyển hay KYC | Tìm khách trước từ mã định danh theo khách không đoán được trong URL, rồi kiểm chữ ký nhà cung cấp bằng secret của khách đó, so sánh thời gian hằng (`kernel/contracts/provider.rs`, `modules/momo/src/gateway.rs`, `modules/sepay/src/feed.rs`) | Route cũ không có `{hook}` lấy khách từ `Host` hay `Autoxide-Tenant` (`modules/ledger/src/http_payments.rs`); chữ ký vẫn kiểm bằng secret của khách đó. Callback KYC được kiểm bằng credential nhà cung cấp chung của máy chủ, không theo khách, và lưu vào khách do `Host` hay header nêu (`modules/compliance/src/kyc.rs`); job hỏi lại nhà cung cấp về lượt xác minh, còn việc gửi lại vào khách khác không khớp gì ở đó thì **(cần kiểm chứng)**. Chữ ký thật của nhà cung cấp chưa được test (chỉ bản giả) | Thấp |
 | S | Callback từ tài khoản hãng vận chuyển của người bán này cập nhật vận đơn của người bán khác | Cập nhật chỉ khớp vận đơn đặt qua đúng tài khoản hãng nhận callback (H-1, `modules/shipping/src/webhooks.rs`) | Chưa thấy | Thấp |
 | T | Callback gửi lại | Lưu trước khi xử lý với khoá unique và xử lý bằng job: thanh toán theo (khách, nhà cung cấp, id event của nhà cung cấp) (`modules/ledger/src/payments.rs`), tiền vào ngân hàng theo (khách, nhà cung cấp, id giao dịch) (`modules/ledger/src/bank.rs`), vận đơn theo `event_key` và bảng chuyển trạng thái (`modules/shipping/src/webhooks.rs`) | Chữ ký không gắn thời gian, nên một callback cũ với id event mới sẽ được nhận nếu nhà cung cấp từng ký như vậy; rà id của từng nhà cung cấp theo từng bộ nối **(cần kiểm chứng)** | Thấp |
 | T | Lệch số tiền, tiền tệ hay tài khoản mà vẫn quyết toán | Số tiền và tiền tệ so với thanh toán đã lưu; tiền vào phải tới đúng tài khoản ngân hàng của thanh toán (M-1); mục đối soát được nhận trước khi quyết toán (M-2); hoàn tiền không quá số đã thu (L-6); nhà cung cấp hoàn tiền phải khớp (I-1) | Thanh toán ngoại tệ sau đối soát vào dead letter mà chưa có hướng dẫn cho người vận hành (P17) | Thấp |
@@ -595,8 +595,8 @@ Control do thiết kế hay tài liệu mô tả nhưng chưa được lần the
 1. Mọi module giữ dữ liệu cá nhân đều đăng ký để xuất và xoá; chưa có gì ép module mới (B5).
 2. Sandbox chỉ chép cấu hình và sản phẩm, ở mọi module; mọi bộ chuyển khi đẩy sandbox về kiểm lại permission và bất
    biến (B4).
-3. Callback vào từ nhà cung cấp: id event hay id giao dịch của từng bộ nối đúng là id duy nhất của chính nhà cung cấp
-   (B7).
+3. Callback vào từ nhà cung cấp: id event hay id giao dịch của từng bộ nối đúng là id duy nhất của chính nhà cung cấp;
+   callback KYC có chữ ký gửi lại vào khách khác không khớp lượt xác minh nào ở đó (B7).
 4. Bản nháp AI lưu dạng chữ trơn: mọi trường đưa cho client đều ghi rõ là chữ, không phải HTML (B8).
 
 ## Giữ tài liệu này cập nhật

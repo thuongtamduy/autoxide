@@ -435,7 +435,7 @@ invoices; per-tenant provider credentials; outbound webhook secrets; the server'
 
 | STRIDE | Threat | Existing control | Residual risk | Level |
 | ------ | ------ | ---------------- | ------------- | ----- |
-| S | Forged payment, bank, carrier or KYC callbacks | Tenant found first from an unguessable per-tenant identifier in the URL, then the provider signature is checked with that tenant's secret, in constant time (`kernel/contracts/provider.rs`, `modules/momo/src/gateway.rs`, `modules/sepay/src/feed.rs`) | The older routes without `{hook}` and the KYC callback take the tenant from `Host` or `Autoxide-Tenant` (`modules/ledger/src/http_payments.rs`, `modules/compliance/src/http_kyc.rs`); the signature is still checked with that tenant's secret. Real provider signatures were not tested (fakes only) | Low |
+| S | Forged payment, bank, carrier or KYC callbacks | Tenant found first from an unguessable per-tenant identifier in the URL, then the provider signature is checked with that tenant's secret, in constant time (`kernel/contracts/provider.rs`, `modules/momo/src/gateway.rs`, `modules/sepay/src/feed.rs`) | The older routes without `{hook}` take the tenant from `Host` or `Autoxide-Tenant` (`modules/ledger/src/http_payments.rs`); the signature is still checked with that tenant's secret. The KYC callback is verified with the server's provider credential, not a per-tenant secret, and stored in the tenant named by `Host` or header (`modules/compliance/src/kyc.rs`); the job re-asks the provider about the session, and that a replay into another tenant matches nothing there is **(to verify)**. Real provider signatures were not tested (fakes only) | Low |
 | S | A callback from one seller's carrier account updates another seller's shipment | Updates only match shipments booked through the receiving carrier account (H-1, `modules/shipping/src/webhooks.rs`) | None known | Low |
 | T | Replayed callbacks | Stored before processing with a unique key and processed by a job: payments by (tenant, provider, provider event id) (`modules/ledger/src/payments.rs`), bank credits by (tenant, provider, transaction id) (`modules/ledger/src/bank.rs`), shipments by `event_key` and the status transition table (`modules/shipping/src/webhooks.rs`) | Signatures do not bind a time, so an old callback with a new event id would be accepted if the provider ever signed one; per-connector review of each provider's id **(to verify)** | Low |
 | T | Amount, currency or account mismatch settles a payment | Amount and currency checked against the stored payment; bank credit must reach the payment's bank account (M-1); reconciliation item claimed before settlement (M-2); refunds bounded by amount captured (L-6); refund provider must match (I-1) | Foreign-currency payment after reconciliation goes to dead letter without an operator guide (P17) | Low |
@@ -599,7 +599,8 @@ Controls described by the design or documentation but not traced end to end in t
    (B5).
 2. A sandbox copies configuration and products only, for every module; every sandbox promotion adapter re-checks
    permissions and invariants (B4).
-3. Inbound provider callbacks: that each connector's event or transaction id is the provider's own unique id (B7).
+3. Inbound provider callbacks: that each connector's event or transaction id is the provider's own unique id; that a
+   signed KYC callback replayed into another tenant matches no verification there (B7).
 4. AI drafts stored as plain text: that every client-facing field is documented as text, not HTML (B8).
 
 ## Keeping this document current
