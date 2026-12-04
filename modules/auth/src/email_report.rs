@@ -29,7 +29,6 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
 use autoxide_kernel::unstable::tenancy::link_token;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::events;
@@ -213,8 +212,8 @@ impl EmailVerifications {
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
         let after = if restored { old_email.clone() } else { current.clone() };
         let event = events::EmailChangeReported {
-            before: Some(json!({"email": current})),
-            after: Some(json!({"email": after, "restored": restored})),
+            before: events::EmailAddress { email: current.clone() },
+            after: events::ReportedEmail { email: after, restored },
         };
         self.outbox
             .record(&transaction, tenant, actor, events::user_subject(user_id), &event)

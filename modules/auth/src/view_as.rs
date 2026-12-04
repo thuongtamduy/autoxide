@@ -17,7 +17,6 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::time::{Duration, Timestamp};
-use serde_json::json;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -215,15 +214,14 @@ impl ViewAsService {
         };
         transaction.insert(session.clone()).exec().await?;
         let event = events::ViewAsStarted {
-            before: None,
-            after: Some(json!({
-                "session_id": session.id,
-                "actor_id": session.actor_id,
-                "target_id": session.target_id,
-                "target_realm": session.target_realm,
-                "support_grant_id": session.support_grant_id,
-                "expires_at": session.expires_at,
-            })),
+            after: events::ViewAsSession {
+                session_id: session.id,
+                actor_id: session.actor_id,
+                target_id: session.target_id,
+                target_realm: session.target_realm.clone(),
+                support_grant_id: session.support_grant_id,
+                expires_at: session.expires_at,
+            },
         };
         self.outbox
             .record(
@@ -408,8 +406,10 @@ impl ViewAsService {
                 .await?;
             if closed == 1 {
                 let event = events::ViewAsEnded {
-                    before: None,
-                    after: Some(json!({ "session_id": row.id, "ended_by": ended_by })),
+                    after: events::EndedViewAs {
+                        session_id: row.id,
+                        ended_by: ended_by.to_owned(),
+                    },
                 };
                 self.outbox
                     .record(
@@ -468,8 +468,7 @@ impl ViewAsService {
             .exec()
             .await?;
         let event = events::ViewAsConsentIssued {
-            before: None,
-            after: Some(json!({ "user_id": user, "expires_at": expires_at })),
+            after: events::ViewAsConsent { user_id: user, expires_at },
         };
         self.outbox
             .record(

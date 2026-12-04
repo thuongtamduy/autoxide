@@ -5,7 +5,6 @@ use autoxide_kernel::db::TenantTx;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::entity::TotpRow;
@@ -36,7 +35,7 @@ pub(crate) async fn remove_in(
 /// Event `auth.mfa_disabled`.
 pub(super) fn disabled(by_admin: bool) -> events::MfaDisabled {
     events::MfaDisabled {
-        before: Some(json!({"method": "totp"})),
-        after: Some(json!({"by_administrator": by_admin})),
+        before: events::MfaMethod { method: "totp".to_owned() },
+        after: events::ByAdministrator { by_administrator: by_admin },
     }
 }

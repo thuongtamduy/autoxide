@@ -246,11 +246,10 @@ impl UserService {
         crate::oidc::identity::delete_for_user(transaction, id).await?;
         for identity in linked {
             let event = events::IdentityUnlinked {
-                before: Some(serde_json::json!({
-                    "identity_id": identity.id,
-                    "provider_id": identity.provider_id,
-                })),
-                after: None,
+                before: events::IdentityLink {
+                    identity_id: identity.id,
+                    provider_id: identity.provider_id,
+                },
             };
             let subject = events::user_subject(id);
             self.outbox.record(transaction, tenant, actor, subject, &event).await?;

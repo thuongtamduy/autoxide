@@ -11,7 +11,6 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox, Subscription};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenancyMode, TenantContext, TenantId};
-use serde_json::json;
 use uuid::Uuid;
 
 use super::entity::GuardrailRow;
@@ -244,8 +243,11 @@ impl GuardrailService {
             .await?;
         transaction.commit().await?;
         self.forget();
-        let after = json!({"tenant_id": child, "max_permissions": permissions});
-        let event = events::GuardrailSet { before: None, after: Some(after) };
+        let after = events::Guardrail {
+            tenant_id: child,
+            max_permissions: permissions.iter().cloned().collect(),
+        };
+        let event = events::GuardrailSet { after };
         self.record(tenant, caller, child, &event).await?;
         tracing::info!(tenant_id = %child, set_by = %set_by, "tenant guardrail set");
         Ok(GuardrailView {
@@ -282,7 +284,7 @@ impl GuardrailService {
         }
         self.forget();
         let event =
-            events::GuardrailRemoved { before: Some(json!({"tenant_id": child})), after: None };
+            events::GuardrailRemoved { before: events::GuardrailTenant { tenant_id: child } };
         self.record(tenant, caller, child, &event).await
     }
 
