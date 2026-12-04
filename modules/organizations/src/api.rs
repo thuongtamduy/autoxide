@@ -2,7 +2,7 @@
 //! trait at startup: `context.require::<dyn OrgDirectory>()?`; that module registers AFTER
 //! `organizations` in `crates/app/src/modules.rs`.
 //!
-//! Filtering data by branch does not need this module: use the kernel's `Principal::scope_condition` /
+//! Filtering data by branch does not need this module: use the kernel's `Principal::scope` /
 //! `require_at` and `OrgTree`. The trait here covers the meaning of a node (name, kind, status)
 //! — e.g. `auth` checks that a node really exists when granting a membership.
 

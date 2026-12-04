@@ -159,7 +159,7 @@ impl TenantRelocations {
                         &crate::db::Raw::of(&transaction),
                         &context,
                         Actor::system(),
-                        Some(format!("kernel.table:{table}")),
+                        Some(format!("kernel.tenant:{tenant}")),
                         &event,
                     )
                     .await?;
