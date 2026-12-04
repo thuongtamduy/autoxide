@@ -1,0 +1,4315 @@
+{
+  "events": [
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A new official list of administrative units was imported (`dataset`: source, effective date, counts, units opened and closed).",
+      "module": "address",
+      "name": "address.dataset_imported",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Every way into a user account was cut (locked out, recovered by email, all sessions revoked with a password change, disabled or deleted); `after.user_id` is its id, `after.reason` one of `locked_out`, `recovered`, `sessions_revoked`, `disabled`, `deleted`. Modules stop what the account set up to act on its behalf until a person checks it.",
+      "module": "auth",
+      "name": "auth.access_revoked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An API key that waited for approval was approved and works from now on (`after`: owner, name, prefix).",
+      "module": "auth",
+      "name": "auth.api_key_approved",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An API key was created.",
+      "module": "auth",
+      "name": "auth.api_key_created",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An API key was revoked.",
+      "module": "auth",
+      "name": "auth.api_key_revoked",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "This tenant let holders of one of its roles work in a child tenant (`after`: child tenant, role, unit, expiry, reason).",
+      "module": "auth",
+      "name": "auth.delegation_granted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A delegation to a child tenant was revoked; holders of the role lose access at their next request.",
+      "module": "auth",
+      "name": "auth.delegation_revoked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user cancelled a pending email change; the link sent to the new address (`before.email`) stopped working.",
+      "module": "auth",
+      "name": "auth.email_change_cancelled",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The owner of an account reported an email change they did not make (from the mail sent to the old address): the account was signed out everywhere, its password, passkeys, API keys and two-step sign-in removed, and the old address restored when free (`before.email`, `after.email`).",
+      "module": "auth",
+      "name": "auth.email_change_reported",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A mail to confirm an email address was sent; `after.email` is that address.",
+      "module": "auth",
+      "name": "auth.email_verification_requested",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user confirmed an email address; when it was a new one, it replaced the old (`before.email`).",
+      "module": "auth",
+      "name": "auth.email_verified",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An account was marked as an emergency (break-glass) account, or the mark was removed (`after.emergency`).",
+      "module": "auth",
+      "name": "auth.emergency_account_set",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An emergency (break-glass) account signed in: every administrator should be told and check why.",
+      "module": "auth",
+      "name": "auth.emergency_sign_in",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "This tenant removed the guardrail it had set for a tenant below it (`before.tenant_id`).",
+      "module": "auth",
+      "name": "auth.guardrail_removed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "This tenant set or changed the most permissions a tenant below it can use (`after`: tenant, permissions).",
+      "module": "auth",
+      "name": "auth.guardrail_set",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A sign-in with an outside provider (Google, Microsoft, GitHub, OpenID Connect) was linked to an account (`after`: provider id and slug, identity id, `reason` `verified_email`, `signup` or `user`).",
+      "module": "auth",
+      "name": "auth.identity_linked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A sign-in with an outside provider was removed from an account (`before`: provider id, identity id).",
+      "module": "auth",
+      "name": "auth.identity_unlinked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An invitation was accepted: the person (`after.user_id`, created when new) got its roles at its unit.",
+      "module": "auth",
+      "name": "auth.invitation_accepted",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).",
+      "module": "auth",
+      "name": "auth.invitation_created",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An invitation was revoked; its link stopped working.",
+      "module": "auth",
+      "name": "auth.invitation_revoked",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user signed in with a link sent by email (two-step sign-in, when on, still followed).",
+      "module": "auth",
+      "name": "auth.login_link_used",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The organization units a user works in, or their roles there, changed.",
+      "module": "auth",
+      "name": "auth.memberships_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Two-step sign-in was turned off, by the user or by an administrator.",
+      "module": "auth",
+      "name": "auth.mfa_disabled",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user turned on two-step sign-in.",
+      "module": "auth",
+      "name": "auth.mfa_enabled",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A person approved an MCP / OAuth client to act for them (`after`: grant_id, user_id, client_id, client_name, resource, permissions, days). The client name is what the client called itself.",
+      "module": "auth",
+      "name": "auth.oauth_granted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An approval of an MCP / OAuth client was revoked (`after.grant_id`; `after.reason`: `revoked` by a person, `account` when the account was locked or signed out everywhere, `client_revoked`, `code_reused`, `refresh_reused`).",
+      "module": "auth",
+      "name": "auth.oauth_revoked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A sign-in provider was added to the tenant (`after`: slug, kind, name, issuer; never the client secret).",
+      "module": "auth",
+      "name": "auth.oidc_provider_created",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A sign-in provider was removed from the tenant, with every account link to it.",
+      "module": "auth",
+      "name": "auth.oidc_provider_deleted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A sign-in provider of the tenant was changed (`before` / `after` without the client secret; `after.secret_changed`).",
+      "module": "auth",
+      "name": "auth.oidc_provider_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user added a passkey; `after.name` is its name.",
+      "module": "auth",
+      "name": "auth.passkey_added",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A passkey was removed; `before.name` is its name, `after.by_administrator` is `true` when an administrator (or the server operator) removed it.",
+      "module": "auth",
+      "name": "auth.passkey_removed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user's password was changed; their sessions were ended.",
+      "module": "auth",
+      "name": "auth.password_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A password-reset mail was sent to a user.",
+      "module": "auth",
+      "name": "auth.password_reset_requested",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user made new recovery codes.",
+      "module": "auth",
+      "name": "auth.recovery_codes_replaced",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A used refresh token was sent again; the session was ended in case it was stolen.",
+      "module": "auth",
+      "name": "auth.refresh_token_reused",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An eligible role of a user took effect until `after.expires_at` (`after`: activation, role, unit, minutes, reason, approved_by).",
+      "module": "auth",
+      "name": "auth.role_activated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An activation of an eligible role ended (`after.status`: `ended` by the user, `expired`, `rejected`, `cancelled`).",
+      "module": "auth",
+      "name": "auth.role_activation_ended",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user asked to activate an eligible role and waits for approval (`after`: activation, role, unit, minutes, reason, approval).",
+      "module": "auth",
+      "name": "auth.role_activation_requested",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "How an eligible role is activated changed (`after`: role, max_minutes, requires_approval; `null` after: the role can no longer be activated).",
+      "module": "auth",
+      "name": "auth.role_activation_rule_set",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A role was created.",
+      "module": "auth",
+      "name": "auth.role_created",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A role was deleted.",
+      "module": "auth",
+      "name": "auth.role_deleted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A role's name, description or permissions changed.",
+      "module": "auth",
+      "name": "auth.role_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The identity provider created a SCIM group (`after`: id, name, member ids).",
+      "module": "auth",
+      "name": "auth.scim_group_created",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The identity provider deleted a SCIM group; its mapping rules went with it.",
+      "module": "auth",
+      "name": "auth.scim_group_deleted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A rule now gives the members of a SCIM group a role at a unit (`after`: rule id, group, unit, role).",
+      "module": "auth",
+      "name": "auth.scim_group_mapped",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A rule from a SCIM group to a role at a unit was removed (`before`: rule id, group, unit, role).",
+      "module": "auth",
+      "name": "auth.scim_group_unmapped",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The identity provider renamed a SCIM group or changed its members (`after`: name, `added`, `removed` user ids), or an administrator approved a waiting member (`after`: `member`, `added_by`, `approved`).",
+      "module": "auth",
+      "name": "auth.scim_group_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A SCIM token was created for the tenant's identity provider (`after`: id, name, prefix; never the token).",
+      "module": "auth",
+      "name": "auth.scim_token_created",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A SCIM token was revoked; the identity provider using it is refused from now on.",
+      "module": "auth",
+      "name": "auth.scim_token_revoked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Several sessions of a user were ended at once: by the user (`after.kept` is the session they kept) or by an administrator; `after.count` is how many.",
+      "module": "auth",
+      "name": "auth.sessions_revoked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user signed in; `after.method` says how (`password`, `password_and_mfa`, `passkey`, `email_link`, `oidc`…).",
+      "module": "auth",
+      "name": "auth.signed_in",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user signed out of one session; `after.session_id` names it when it was ended from the session list.",
+      "module": "auth",
+      "name": "auth.signed_out",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A support access grant to this tenant ran out; the staff lost access at its end.",
+      "module": "auth",
+      "name": "auth.support_access_expired",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Platform staff were granted time-limited access to this tenant's data (`after`: staff account, role, basis, reason, legal reference, expiry).",
+      "module": "auth",
+      "name": "auth.support_access_granted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The tenant changed how platform staff may enter its data (`before.mode` / `after.mode`: `disabled`, `per_request` or `standing`).",
+      "module": "auth",
+      "name": "auth.support_access_mode_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Platform staff asked to enter this tenant's data (`after`: request id, staff account and name, role, scope, hours, reason, ticket); it waits in the approval requests.",
+      "module": "auth",
+      "name": "auth.support_access_requested",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A support access grant was revoked (`after.revoked_by_tenant` is `true` when the tenant revoked it).",
+      "module": "auth",
+      "name": "auth.support_access_revoked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Platform staff entered this tenant's data for the first time under a support access grant.",
+      "module": "auth",
+      "name": "auth.support_access_started",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user account was created.",
+      "module": "auth",
+      "name": "auth.user_created",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user account was deleted; `before.id` is its id. Modules that keep data about users delete theirs when they receive it.",
+      "module": "auth",
+      "name": "auth.user_deleted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The roles of a user changed.",
+      "module": "auth",
+      "name": "auth.user_roles_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user account was renamed, disabled or enabled.",
+      "module": "auth",
+      "name": "auth.user_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An automation rule was created, changed, enabled, disabled or deleted.",
+      "module": "automations",
+      "name": "automations.rule_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An automation rule stopped by itself: it ran too often, or its author lost a permission it needs.",
+      "module": "automations",
+      "name": "automations.rule_paused",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A run of an automation rule failed at a step.",
+      "module": "automations",
+      "name": "automations.run_failed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A booking was cancelled.",
+      "module": "bookings",
+      "name": "bookings.booking_cancelled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The customer arrived.",
+      "module": "bookings",
+      "name": "bookings.booking_checked_in",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The service was given.",
+      "module": "bookings",
+      "name": "bookings.booking_completed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A booking was confirmed (deposit paid or approved).",
+      "module": "bookings",
+      "name": "bookings.booking_confirmed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A booking was made (held, pending or confirmed).",
+      "module": "bookings",
+      "name": "bookings.booking_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A held booking was released because the deposit was not paid in time.",
+      "module": "bookings",
+      "name": "bookings.booking_expired",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The customer did not come.",
+      "module": "bookings",
+      "name": "bookings.booking_no_show",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A booking moved to another time or resource.",
+      "module": "bookings",
+      "name": "bookings.booking_rescheduled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Time off or an extra shift was added.",
+      "module": "bookings",
+      "name": "bookings.exception_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Time off or an extra shift was removed.",
+      "module": "bookings",
+      "name": "bookings.exception_deleted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A staff member, room or equipment was added.",
+      "module": "bookings",
+      "name": "bookings.resource_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A staff member, room or equipment changed.",
+      "module": "bookings",
+      "name": "bookings.resource_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The weekly schedule of a resource was replaced.",
+      "module": "bookings",
+      "name": "bookings.schedule_replaced",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bookable service was created.",
+      "module": "bookings",
+      "name": "bookings.service_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A bookable service changed.",
+      "module": "bookings",
+      "name": "bookings.service_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A category was created, changed, moved or deleted.",
+      "module": "catalog",
+      "name": "catalog.category_changed",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product collection was created, changed, given other products or deleted.",
+      "module": "catalog",
+      "name": "catalog.collection_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The public price of a product on a website changed (unit, product, price before and after; `null` when not on sale there).",
+      "module": "catalog",
+      "name": "catalog.display_price_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Download rights of a digital product were given for a paid order (`after.grants`; never the download token).",
+      "module": "catalog",
+      "name": "catalog.downloads_issued",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Download rights of an order were revoked (order cancelled or refunded, or by staff).",
+      "module": "catalog",
+      "name": "catalog.downloads_revoked",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A CSV export finished (status, rows written).",
+      "module": "catalog",
+      "name": "catalog.export_completed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A CSV import finished (status, rows read, rows written, error count).",
+      "module": "catalog",
+      "name": "catalog.import_completed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The expected availability date of a pre-order variant changed.",
+      "module": "catalog",
+      "name": "catalog.preorder_date_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Prices were added to a price list (price list, variant, new price, start).",
+      "module": "catalog",
+      "name": "catalog.price_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A scheduled price started or a temporary price ended (variants, time window).",
+      "module": "catalog",
+      "name": "catalog.price_effective",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A price list was created or changed (name, priority, customer group, on / off).",
+      "module": "catalog",
+      "name": "catalog.price_list_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product was archived.",
+      "module": "catalog",
+      "name": "catalog.product_archived",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product was created.",
+      "module": "catalog",
+      "name": "catalog.product_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product that was never on sale was deleted.",
+      "module": "catalog",
+      "name": "catalog.product_deleted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product's sale status changed (draft, active, inactive, archived).",
+      "module": "catalog",
+      "name": "catalog.product_status_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product's details, texts or images changed.",
+      "module": "catalog",
+      "name": "catalog.product_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product variant was created.",
+      "module": "catalog",
+      "name": "catalog.variant_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product variant was deleted.",
+      "module": "catalog",
+      "name": "catalog.variant_deleted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A variant's SKU, barcode, sale mode, size or weight changed.",
+      "module": "catalog",
+      "name": "catalog.variant_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A person was banned from commenting (by user, email or network fingerprint; the value is not in the payload).",
+      "module": "comments",
+      "name": "comments.ban_created",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A ban was lifted.",
+      "module": "comments",
+      "name": "comments.ban_deleted",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A comment was stored, with its status (`published`, `pending` or `spam`). No text, name or email in the payload.",
+      "module": "comments",
+      "name": "comments.comment_created",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": "comments.moderate"
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A comment was deleted: by its author (`hard: false`, its place in the thread stays) or for good by a moderator (`hard: true`, with its replies when it starts a thread).",
+      "module": "comments",
+      "name": "comments.comment_deleted",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An author changed a comment (it may be held for approval again).",
+      "module": "comments",
+      "name": "comments.comment_edited",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A comment became visible: posted without approval, or approved.",
+      "module": "comments",
+      "name": "comments.comment_published",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A comment was approved, rejected, marked as spam, or held again after reports.",
+      "module": "comments",
+      "name": "comments.comment_status_changed",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Every comment written with one email address was cleared (a data subject request); the address is not in the payload.",
+      "module": "comments",
+      "name": "comments.comments_erased",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The daily job deleted comments that waited for approval or were spam for too long.",
+      "module": "comments",
+      "name": "comments.comments_expired",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A target stopped taking comments (by hand, or because its owner archived or deleted it); `hidden: true` also hides its comments.",
+      "module": "comments",
+      "name": "comments.target_closed",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A target takes comments again.",
+      "module": "comments",
+      "name": "comments.target_opened",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A case was decided (`case_id`, `kind`, `status`, `decision`, `target`, `restricted`).",
+      "module": "compliance",
+      "name": "compliance.case_decided",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A report of an infringement or a consumer complaint was received (`case_id`, `kind`, `status`, `target`, `reporter_kind`, `restricted`, `respondent_org_id`, `respondent_user_ids`).",
+      "module": "compliance",
+      "name": "compliance.case_opened",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An open case passed its deadline to acknowledge (`step` = `ack`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).",
+      "module": "compliance",
+      "name": "compliance.case_overdue",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A case changed: note, answer of the reported party, restriction, closing (`case_id`, `kind`, `status`, `previous_status`, `target`, `restricted`).",
+      "module": "compliance",
+      "name": "compliance.case_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A consent was given (`consent_id`, `purpose`, `scope`, `channel`).",
+      "module": "compliance",
+      "name": "compliance.consent_granted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A consent was withdrawn (`consent_id`, `purpose`, `scope`, `channel`).",
+      "module": "compliance",
+      "name": "compliance.consent_withdrawn",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Information about a seller or user was given to a competent authority (`disclosure_id`, `case_id`, `subject`, `fields` — names only, no values).",
+      "module": "compliance",
+      "name": "compliance.disclosure_recorded",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A legal document version was accepted (`document_id`, `version`, `subject_kind`, `subject_id`, `channel`).",
+      "module": "compliance",
+      "name": "compliance.document_accepted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A new version of a legal document was published (`document_id`, `kind`, `version`, `requires_reacceptance`).",
+      "module": "compliance",
+      "name": "compliance.document_version_published",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A personal data breach is not reported yet and a reminder milestone passed (`incident_id`, `hours_since_detection`, `report_due_at`).",
+      "module": "compliance",
+      "name": "compliance.incident_deadline_near",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A personal data breach was recorded (`incident_id`, `severity`, `status`, `report_due_at`).",
+      "module": "compliance",
+      "name": "compliance.incident_opened",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A personal data breach changed (`incident_id`, `severity`, `status`, `previous_status`).",
+      "module": "compliance",
+      "name": "compliance.incident_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A reviewer recorded seller details of an identity profile (`profile_id`, `subject_kind`, `subject_id`, `fields` — names only, no values).",
+      "module": "compliance",
+      "name": "compliance.kyc_details_recorded",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A verified identity reached its end date (`profile_id`, `subject_kind`, `subject_id`).",
+      "module": "compliance",
+      "name": "compliance.kyc_expired",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "More information was asked for a verification (`profile_id`, `subject_kind`, `subject_id`).",
+      "module": "compliance",
+      "name": "compliance.kyc_info_requested",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An identity verification was refused (`profile_id`, `subject_kind`, `subject_id`, `status`, `reason_code`).",
+      "module": "compliance",
+      "name": "compliance.kyc_rejected",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A verified identity was revoked (`profile_id`, `subject_kind`, `subject_id`, `reason_code`).",
+      "module": "compliance",
+      "name": "compliance.kyc_revoked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An identity verification started or documents were sent (`profile_id`, `subject_kind`, `subject_id`, `status`).",
+      "module": "compliance",
+      "name": "compliance.kyc_submitted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An identity was verified (`profile_id`, `subject_kind`, `subject_id`, `status`, `expires_at`).",
+      "module": "compliance",
+      "name": "compliance.kyc_verified",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A legal (owner) profile was created or changed (`profile_id`, `org_id`).",
+      "module": "compliance",
+      "name": "compliance.legal_profile_updated",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user removed their verified phone number (`user_id`).",
+      "module": "compliance",
+      "name": "compliance.phone_removed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An administrator unlocked sign-in codes for a phone number locked after too many wrong codes (`phone_key`: the tenant's key of the number, not the number).",
+      "module": "compliance",
+      "name": "compliance.phone_unlocked",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A user confirmed a phone number with a one-time code (`user_id`).",
+      "module": "compliance",
+      "name": "compliance.phone_verified",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A compliance policy of the tenant was set (`key`).",
+      "module": "compliance",
+      "name": "compliance.policy_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A processing purpose of the tenant was added or changed (`key`, `legal_basis`, `active`).",
+      "module": "compliance",
+      "name": "compliance.purpose_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Where the tenant must keep its data changed (`data_residency`, `previous`).",
+      "module": "compliance",
+      "name": "compliance.residency_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Legal rules were imported (`jurisdiction`, `rules`).",
+      "module": "compliance",
+      "name": "compliance.rules_imported",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A request of a data subject received through another channel was recorded (`request_id`, `kind`, `channel`, `due_at`).",
+      "module": "compliance",
+      "name": "compliance.subject_request_received",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A request of a data subject changed status (`request_id`, `kind`, `status`, `previous_status`).",
+      "module": "compliance",
+      "name": "compliance.subject_request_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The target of a case may be shown again (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).",
+      "module": "compliance",
+      "name": "compliance.target_restored",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The target of a case must be hidden by the module that owns it (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).",
+      "module": "compliance",
+      "name": "compliance.target_restricted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tracking tag or the cookie banner of a website changed (`org_id`, `tag_id`, `provider`, `status`, `action`).",
+      "module": "compliance",
+      "name": "compliance.tracking_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A website was added for the Ministry of Industry and Trade checklist (`website_id`, `org_id`, `domain`, `kind`).",
+      "module": "compliance",
+      "name": "compliance.website_created",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The notification / registration status of a website with the Ministry of Industry and Trade changed (`website_id`, `org_id`, `domain`, `kind`, `status`, `previous_status`).",
+      "module": "compliance",
+      "name": "compliance.website_status_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A website or its linked mandatory pages changed (`website_id`, `org_id`, `domain`, `kind`).",
+      "module": "compliance",
+      "name": "compliance.website_updated",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An AI request on a page finished: its result is a new draft (never published); `revision_id` holds it.",
+      "module": "content",
+      "name": "content.ai_draft_ready",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An author profile was created, changed or deleted.",
+      "module": "content",
+      "name": "content.author_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A banner was created, changed, reordered, archived (also when the promotion it links to ended) or deleted; a reorder names the unit (`org_id`) only when every banner of the placement belongs to one.",
+      "module": "content",
+      "name": "content.banner_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A post or page was taken down for good; its address answers 410.",
+      "module": "content",
+      "name": "content.entry_archived",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A post or page was created as a draft (also a new translation).",
+      "module": "content",
+      "name": "content.entry_created",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A post or page was deleted.",
+      "module": "content",
+      "name": "content.entry_deleted",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A page moved under another parent; its address and those of its subpages may have changed.",
+      "module": "content",
+      "name": "content.entry_moved",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A post or page was published, or its published version replaced.",
+      "module": "content",
+      "name": "content.entry_published",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": "content.read"
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A revision was copied back into the draft of a post or page.",
+      "module": "content",
+      "name": "content.entry_restored",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An archived post or page was brought back as a draft.",
+      "module": "content",
+      "name": "content.entry_unarchived",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A post or page was taken down; it is a draft again.",
+      "module": "content",
+      "name": "content.entry_unpublished",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The draft of a post or page changed.",
+      "module": "content",
+      "name": "content.entry_updated",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A display placement for banners was created, changed or deleted.",
+      "module": "content",
+      "name": "content.placement_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A redirect was created, changed or deleted by hand.",
+      "module": "content",
+      "name": "content.redirect_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The writer of a draft (often an AI agent) asked a person to review and publish it.",
+      "module": "content",
+      "name": "content.review_requested",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A review request was withdrawn.",
+      "module": "content",
+      "name": "content.review_withdrawn",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A schedule was canceled.",
+      "module": "content",
+      "name": "content.schedule_canceled",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Publishing or unpublishing was scheduled.",
+      "module": "content",
+      "name": "content.schedule_created",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A schedule could not run.",
+      "module": "content",
+      "name": "content.schedule_failed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A shared section was created, changed (every page using it changes too; `pages` counts them) or deleted.",
+      "module": "content",
+      "name": "content.shared_section_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A category or tag was created, changed or deleted.",
+      "module": "content",
+      "name": "content.term_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The theme of a website (colors, fonts, spacing, logo) was changed.",
+      "module": "content",
+      "name": "content.theme_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An AI translation could not be made; the request records why (`error_code`).",
+      "module": "content",
+      "name": "content.translation_failed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An AI translation of a post or page was asked for; it runs in the background.",
+      "module": "content",
+      "name": "content.translation_requested",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An AI translation finished; the translation's draft was created or updated (never published).",
+      "module": "content",
+      "name": "content.translation_succeeded",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A custom content type was created, changed (also switched off) or deleted.",
+      "module": "content",
+      "name": "content.type_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A call ended: direction, outcome, duration and whether it was recorded.",
+      "module": "conversations",
+      "name": "conversations.call_ended",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "A call of a conversation changed status (without phone numbers).",
+      "module": "conversations",
+      "name": "conversations.call_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.call"
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "A customer asked the shop to call them back (without the phone number).",
+      "module": "conversations",
+      "name": "conversations.callback_requested",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.call"
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A unit blocked a customer from writing, or lifted the block.",
+      "module": "conversations",
+      "name": "conversations.customer_blocked",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "A message was added to a conversation (without its text: read it over REST).",
+      "module": "conversations",
+      "name": "conversations.message_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.read"
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "The author of a message recalled it within the allowed time.",
+      "module": "conversations",
+      "name": "conversations.message_recalled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.read"
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A call recording was deleted (on request, at the end of its retention or with the account).",
+      "module": "conversations",
+      "name": "conversations.recording_deleted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Someone listened to a call recording.",
+      "module": "conversations",
+      "name": "conversations.recording_opened",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Someone reported a conversation or a message as abusive.",
+      "module": "conversations",
+      "name": "conversations.report_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.manage"
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A report of abuse was reviewed.",
+      "module": "conversations",
+      "name": "conversations.report_resolved",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "A conversation got a new assignee.",
+      "module": "conversations",
+      "name": "conversations.thread_assigned",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.read"
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "A conversation was closed.",
+      "module": "conversations",
+      "name": "conversations.thread_closed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.read"
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "A customer started a conversation with a unit.",
+      "module": "conversations",
+      "name": "conversations.thread_opened",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.read"
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "A conversation was read, handed to a person, given an AI draft or handed over as a ticket.",
+      "module": "conversations",
+      "name": "conversations.thread_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.read"
+    },
+    {
+      "audience": true,
+      "deprecation": null,
+      "description": "Someone is typing in a conversation (only for real-time display; never stored elsewhere).",
+      "module": "conversations",
+      "name": "conversations.typing",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": "conversations.read"
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The phone line of a unit was set up or changed (recording on or off).",
+      "module": "conversations",
+      "name": "conversations.voice_line_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An abandoned cart reminder was sent to a consenting buyer.",
+      "module": "customers",
+      "name": "customers.cart_reminder_sent",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A staff member looked at the full phone number and email of a customer (audit).",
+      "module": "customers",
+      "name": "customers.contact_revealed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A customer group was created, changed or deleted.",
+      "module": "customers",
+      "name": "customers.group_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A customer joined or left customer groups (`after.joined`, `after.left`).",
+      "module": "customers",
+      "name": "customers.group_membership_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Loyalty points were added or removed by staff or taken back after a refund.",
+      "module": "customers",
+      "name": "customers.points_adjusted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A customer earned loyalty points (a new lot with its own expiry).",
+      "module": "customers",
+      "name": "customers.points_earned",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Unused loyalty points of a lot expired.",
+      "module": "customers",
+      "name": "customers.points_expired",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Loyalty points paid part of a confirmed order.",
+      "module": "customers",
+      "name": "customers.points_redeemed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A customer profile was created (first order, registration at the counter or the buyer's first visit).",
+      "module": "customers",
+      "name": "customers.profile_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A customer profile kept by phone number was linked to the buyer's account after the buyer proved the number.",
+      "module": "customers",
+      "name": "customers.profile_linked",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A customer profile was changed.",
+      "module": "customers",
+      "name": "customers.profile_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A referred buyer's first order completed; both buyers were rewarded.",
+      "module": "customers",
+      "name": "customers.referral_rewarded",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A customer moved to another membership tier (or lost it).",
+      "module": "customers",
+      "name": "customers.tier_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A wishlist alert (back in stock or cheaper) was sent to a consenting buyer.",
+      "module": "customers",
+      "name": "customers.wishlist_alert_sent",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A file was deleted; `before` holds its details.",
+      "module": "files",
+      "name": "files.file_deleted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A file was uploaded; `after` holds its details.",
+      "module": "files",
+      "name": "files.file_uploaded",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A form was created.",
+      "module": "forms",
+      "name": "forms.form_created",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A form was deleted, with all its submissions.",
+      "module": "forms",
+      "name": "forms.form_deleted",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A form changed (a new `version` when its fields changed).",
+      "module": "forms",
+      "name": "forms.form_updated",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A submission was deleted by hand.",
+      "module": "forms",
+      "name": "forms.submission_deleted",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A submission reached the inbox: sent and accepted, or moved out of spam. Spam never raises it. No answers in the payload.",
+      "module": "forms",
+      "name": "forms.submission_received",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A submission was marked read, archived, spam or not spam.",
+      "module": "forms",
+      "name": "forms.submission_status_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Every submission of one email address was deleted (a data subject request); the address is not in the payload.",
+      "module": "forms",
+      "name": "forms.submissions_erased",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The daily job deleted submissions past their retention time.",
+      "module": "forms",
+      "name": "forms.submissions_expired",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A CSV export made in the background is ready (who asked, which form, how many rows); the file holds personal data, the payload does not.",
+      "module": "forms",
+      "name": "forms.submissions_exported",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The weighted average unit cost of a variant in a warehouse changed.",
+      "module": "inventory",
+      "name": "inventory.cost_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A stock count was applied: its differences were written to the ledger.",
+      "module": "inventory",
+      "name": "inventory.count_applied",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Goods were received into a warehouse with a goods receipt.",
+      "module": "inventory",
+      "name": "inventory.goods_received",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The stock of a variant in a warehouse changed (on hand, available).",
+      "module": "inventory",
+      "name": "inventory.level_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A lot passed its expiry date and its units were written off the stock.",
+      "module": "inventory",
+      "name": "inventory.lot_expired",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The available stock of a variant in a warehouse fell to its reorder point or below.",
+      "module": "inventory",
+      "name": "inventory.low_stock",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A line was added to the stock movement ledger (receipt, sale, return, adjustment…).",
+      "module": "inventory",
+      "name": "inventory.movement_recorded",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The available stock of a variant in a warehouse fell to zero or below.",
+      "module": "inventory",
+      "name": "inventory.out_of_stock",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Arrived stock was allocated to a pre-order line, in the order pre-orders were placed.",
+      "module": "inventory",
+      "name": "inventory.preorder_allocated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A stock reservation was confirmed: the order was placed.",
+      "module": "inventory",
+      "name": "inventory.reservation_confirmed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A stock reservation expired before the order was confirmed.",
+      "module": "inventory",
+      "name": "inventory.reservation_expired",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Stock was reserved for an order.",
+      "module": "inventory",
+      "name": "inventory.reservation_held",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A stock reservation was released (order cancelled, payment failed, released by hand).",
+      "module": "inventory",
+      "name": "inventory.reservation_released",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Goods were returned to a supplier.",
+      "module": "inventory",
+      "name": "inventory.supplier_returned",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Goods of a stock transfer arrived at the destination (all or part).",
+      "module": "inventory",
+      "name": "inventory.transfer_received",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A stock transfer left its source warehouse and is in transit.",
+      "module": "inventory",
+      "name": "inventory.transfer_shipped",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The tax authority accepted an e-invoice (`document_id`, `org_id`, `authority_code`).",
+      "module": "invoices",
+      "name": "invoices.document_accepted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An issued document was cancelled (`document_id`, `org_id`, `source_module`, `source_id`).",
+      "module": "invoices",
+      "name": "invoices.document_cancelled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An issued document was adjusted or replaced (`document_id`, `org_id`, `relation`, `by_document_id`).",
+      "module": "invoices",
+      "name": "invoices.document_corrected",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A document was issued (`document_id`, `org_id`, `kind`, `symbol`, `number`, `total`, `source_module`, `source_id`).",
+      "module": "invoices",
+      "name": "invoices.document_issued",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An e-invoice was refused (`document_id`, `org_id`, `reason`); fix it and issue it again.",
+      "module": "invoices",
+      "name": "invoices.document_rejected",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An accounting export file is ready to download (`export_id`, `org_id`, `profile`, `format`, `rows`).",
+      "module": "invoices",
+      "name": "invoices.export_ready",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A person approved or rejected a command an agent asked to run.",
+      "module": "kernel",
+      "name": "kernel.approval_decided",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A domain was added to the tenant and waits for its DNS record.",
+      "module": "kernel",
+      "name": "kernel.domain_added",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A domain of the tenant became `failed`: not verified within 7 days, or its DNS record was missing at 3 daily checks in a row; requests to it no longer reach the tenant.",
+      "module": "kernel",
+      "name": "kernel.domain_failed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A domain was removed from the tenant.",
+      "module": "kernel",
+      "name": "kernel.domain_revoked",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A domain of the tenant was attached to another node of the tenant's organization tree, or detached from it.",
+      "module": "kernel",
+      "name": "kernel.domain_updated",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A domain of the tenant was verified; requests to it now reach the tenant.",
+      "module": "kernel",
+      "name": "kernel.domain_verified",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, `effective_from`).",
+      "module": "kernel",
+      "name": "kernel.dual_control_threshold_set",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A background job someone asked for finished or failed for good.",
+      "module": "kernel",
+      "name": "kernel.job_finished",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A failed background job was put back in the queue.",
+      "module": "kernel",
+      "name": "kernel.job_retried",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An internal note was written on a record.",
+      "module": "kernel",
+      "name": "kernel.record_note_added",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The internal tags of a record changed.",
+      "module": "kernel",
+      "name": "kernel.record_tags_changed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A split or merge of tenants stopped before changing anything; the tenant works again.",
+      "module": "kernel",
+      "name": "kernel.relocation_failed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A split or merge of tenants finished: the rows moved to the target tenant.",
+      "module": "kernel",
+      "name": "kernel.relocation_finished",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A split or merge of tenants started; the tenant answers 503 until it is done.",
+      "module": "kernel",
+      "name": "kernel.relocation_started",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A sandbox of the tenant is ready (`sandbox_id`, `expires_at`, `role_id`).",
+      "module": "kernel",
+      "name": "kernel.sandbox_created",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A sandbox of the tenant was deleted, by hand or because it expired (`sandbox_id`).",
+      "module": "kernel",
+      "name": "kernel.sandbox_deleted",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A sandbox of the tenant got a new expiry date (`sandbox_id`, `expires_at`).",
+      "module": "kernel",
+      "name": "kernel.sandbox_extended",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Records tried in a sandbox were promoted to the tenant as drafts (`sandbox_id` and how many were `created_draft`, `updated_draft`, `unchanged`, `conflict`).",
+      "module": "kernel",
+      "name": "kernel.sandbox_promoted",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Someone read sensitive personal data (which records, which fields).",
+      "module": "kernel",
+      "name": "kernel.sensitive_data_read",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A setting of the tenant was set or removed; carries only its name.",
+      "module": "kernel",
+      "name": "kernel.setting_changed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A record was shared with a person, role, unit or API key.",
+      "module": "kernel",
+      "name": "kernel.share_granted",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A share of a record was revoked.",
+      "module": "kernel",
+      "name": "kernel.share_revoked",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tenant was created and is ready to use.",
+      "module": "kernel",
+      "name": "kernel.tenant_created",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tenant and its data were deleted for good (`tenant_id`, `slug`, `reason`, `rows`, `files`, `retained_tables`).",
+      "module": "kernel",
+      "name": "kernel.tenant_deleted",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A data export of the tenant was downloaded or got a download link (`export_id`, `via`: `download`, `link_created` or `link`).",
+      "module": "kernel",
+      "name": "kernel.tenant_export_accessed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A data export of the tenant was cancelled before it was ready (`export_id`).",
+      "module": "kernel",
+      "name": "kernel.tenant_export_cancelled",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An export of all the data of the tenant was requested (`export_id`, `reason`).",
+      "module": "kernel",
+      "name": "kernel.tenant_export_requested",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The tenant's data was moved to another placement (database).",
+      "module": "kernel",
+      "name": "kernel.tenant_moved",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tenant was renamed, suspended or resumed.",
+      "module": "kernel",
+      "name": "kernel.tenant_updated",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An entry was posted (`entry_id`, `book_id`, `org_id`, `effective_date`, `source_module`, `source_kind`, `source_id`, `reference`, `total`, `lines` — each `purpose`, `side`, `amount`).",
+      "module": "ledger",
+      "name": "ledger.entry_posted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An entry was reversed (`entry_id` of the reversal, `reversed_entry_id`, `book_id`, `org_id`, `effective_date`, `lines` — each `purpose`, `side`, `amount`).",
+      "module": "ledger",
+      "name": "ledger.entry_reversed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A difference needs a person (`exception_id`, `kind`, `subject`).",
+      "module": "ledger",
+      "name": "ledger.exception_opened",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A difference was resolved (`exception_id`, `kind`, `subject`, `resolution`).",
+      "module": "ledger",
+      "name": "ledger.exception_resolved",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Held seller money became available (`hold_id`, `org_id`, `seller_org_id`, `amount`, `source_module`, `source_id`).",
+      "module": "ledger",
+      "name": "ledger.hold_released",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A payment was created (`payment_id`, `org_id`, `provider`, `amount`, `source_module`, `source_id`, `reference`).",
+      "module": "ledger",
+      "name": "ledger.payment_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A payment failed or expired (`payment_id`, `org_id`, `reason`, `source_module`, `source_id`, `reference`).",
+      "module": "ledger",
+      "name": "ledger.payment_failed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A refund was paid back (`payment_id`, `org_id`, `refund_id`, `amount`, `source_module`, `source_id`).",
+      "module": "ledger",
+      "name": "ledger.payment_refunded",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The partner collected a payment (`payment_id`, `org_id`, `provider`, `provider_ref`, `amount`, `source_module`, `source_id`, `reference`).",
+      "module": "ledger",
+      "name": "ledger.payment_succeeded",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The payout partner refused a payout; the amount is back on the seller's available balance (`payout_id`, `org_id`, `payee_org_id`, `amount`, `provider`, `reason`).",
+      "module": "ledger",
+      "name": "ledger.payout_failed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The payout partner paid a seller (`payout_id`, `org_id`, `payee_org_id`, `amount`, `provider`).",
+      "module": "ledger",
+      "name": "ledger.payout_sent",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An accounting period was closed (`period_id`, `book_id`, `org_id`, `starts_on`, `ends_on`).",
+      "module": "ledger",
+      "name": "ledger.period_closed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A mail address bounced too many times and is now suppressed for this tenant; `bounce_id` is the record (`GET /api/v1/mail/bounces/{id}`).",
+      "module": "mail",
+      "name": "mail.address_suppressed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A mail was refused for good because of its recipient address (SMTP enhanced status 5.1.x or 5.2.x); `to` is the address, `dedupe_key` the sender's key, `enhanced` the enhanced status, `hard` whether the address itself does not work (5.1.1, 5.1.2, 5.1.3, 5.1.6, 5.1.10): stop mailing it only when `hard` is true.",
+      "module": "mail",
+      "name": "mail.delivery_failed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A suppressed mail address was taken off the suppression list; `bounce_id` is the record.",
+      "module": "mail",
+      "name": "mail.suppression_released",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A media folder was created.",
+      "module": "media",
+      "name": "media.folder_created",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An empty media folder was deleted.",
+      "module": "media",
+      "name": "media.folder_deleted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A media folder was renamed or moved.",
+      "module": "media",
+      "name": "media.folder_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The content of a media item was replaced; its id stayed.",
+      "module": "media",
+      "name": "media.item_content_replaced",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A media item was deleted for good.",
+      "module": "media",
+      "name": "media.item_purged",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A media item was restored from the trash.",
+      "module": "media",
+      "name": "media.item_restored",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A media item was moved to the trash.",
+      "module": "media",
+      "name": "media.item_trashed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The details of a media item (name, texts, folder, visibility) changed.",
+      "module": "media",
+      "name": "media.item_updated",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A media item was uploaded.",
+      "module": "media",
+      "name": "media.item_uploaded",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": "media.read"
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A media tag was deleted and removed from every item.",
+      "module": "media",
+      "name": "media.tag_deleted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A media tag was renamed.",
+      "module": "media",
+      "name": "media.tag_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A website menu was created.",
+      "module": "menus",
+      "name": "menus.menu_created",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A website menu was deleted.",
+      "module": "menus",
+      "name": "menus.menu_deleted",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The items of a website menu were replaced.",
+      "module": "menus",
+      "name": "menus.menu_replaced",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A campaign was cancelled; mails not sent yet are skipped.",
+      "module": "newsletter",
+      "name": "newsletter.campaign_cancelled",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A draft campaign was created (by hand or for a new post).",
+      "module": "newsletter",
+      "name": "newsletter.campaign_created",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A campaign that never sent was deleted.",
+      "module": "newsletter",
+      "name": "newsletter.campaign_deleted",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Sending was paused.",
+      "module": "newsletter",
+      "name": "newsletter.campaign_paused",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Sending resumed with the recipients left.",
+      "module": "newsletter",
+      "name": "newsletter.campaign_resumed",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A campaign was scheduled to start sending at `scheduled_at`.",
+      "module": "newsletter",
+      "name": "newsletter.campaign_scheduled",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Every recipient of a campaign was handled; counts by delivery status.",
+      "module": "newsletter",
+      "name": "newsletter.campaign_sent",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A campaign started sending.",
+      "module": "newsletter",
+      "name": "newsletter.campaign_started",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A draft or scheduled campaign changed. A scheduled one goes back to `draft` (see `status` and `scheduled_at` in `after`) and must be scheduled or sent again.",
+      "module": "newsletter",
+      "name": "newsletter.campaign_updated",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A list was created.",
+      "module": "newsletter",
+      "name": "newsletter.list_created",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A list was deleted, with its subscriptions.",
+      "module": "newsletter",
+      "name": "newsletter.list_deleted",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A list changed.",
+      "module": "newsletter",
+      "name": "newsletter.list_updated",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Everything about a subscriber was deleted (by an admin or a data subject request); the address is not in the payload.",
+      "module": "newsletter",
+      "name": "newsletter.subscriber_erased",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An admin changed a subscriber (name, language, blocked or not, attributes).",
+      "module": "newsletter",
+      "name": "newsletter.subscriber_updated",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Subscribers were imported into lists; counts only.",
+      "module": "newsletter",
+      "name": "newsletter.subscribers_imported",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A subscription is confirmed: by the confirmation link, at once on a list without double opt-in, by an import or from the preferences page.",
+      "module": "newsletter",
+      "name": "newsletter.subscription_confirmed",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Someone asked to join a list that needs confirming; a confirmation mail may be on its way. No address in the payload.",
+      "module": "newsletter",
+      "name": "newsletter.subscription_requested",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A subscriber left a list (one-click link, preferences page or an admin).",
+      "module": "newsletter",
+      "name": "newsletter.subscription_unsubscribed",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The daily job deleted subscriptions left unconfirmed too long.",
+      "module": "newsletter",
+      "name": "newsletter.subscriptions_expired",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An address was put on the suppression list (hard bounce, complaint, soft bounces or by hand); it gets no campaign mail. No address in the payload.",
+      "module": "newsletter",
+      "name": "newsletter.suppression_added",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An address was taken off the suppression list.",
+      "module": "newsletter",
+      "name": "newsletter.suppression_removed",
+      "scope": null,
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The branding of the tenant's HTML emails changed.",
+      "module": "notifications",
+      "name": "notifications.branding_updated",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Platform staff queued a notice to the admins of every tenant (`notice_id`, `category`).",
+      "module": "notifications",
+      "name": "notifications.platform_notice_queued",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A person changed which notifications they get (`user_id`, `changes`).",
+      "module": "notifications",
+      "name": "notifications.preferences_updated",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A browser or a mobile device was registered for push notifications (`id`, `user_id`, `channel`).",
+      "module": "notifications",
+      "name": "notifications.push_subscription_added",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A browser or a mobile device stopped getting push notifications (`id`, `user_id`, `channel`, `reason`).",
+      "module": "notifications",
+      "name": "notifications.push_subscription_removed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A notification template draft was published as a new version and is now in use (`kind`, `channel`, `locale`, `version`).",
+      "module": "notifications",
+      "name": "notifications.template_published",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An older published version of a notification template is in use again (`kind`, `channel`, `locale`, `version`).",
+      "module": "notifications",
+      "name": "notifications.template_rolled_back",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A published notification template is no longer in use; the default text applies again (`kind`, `channel`, `locale`).",
+      "module": "notifications",
+      "name": "notifications.template_unpublished",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The draft of a notification template was saved for the tenant (`kind`, `channel`, `locale`).",
+      "module": "notifications",
+      "name": "notifications.template_updated",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A buyer left a cart without placing an order.",
+      "module": "orders",
+      "name": "orders.cart_abandoned",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The cash-on-delivery block list changed.",
+      "module": "orders",
+      "name": "orders.cod_block_changed",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The buyer changed the delivery address of an order before it left the warehouse.",
+      "module": "orders",
+      "name": "orders.delivery_address_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "One shipment of an order reached the buyer; `after.lines` are the units it carried.",
+      "module": "orders",
+      "name": "orders.fulfillment_delivered",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A shipment was requested for an order; `after.shipment` is the shipment request.",
+      "module": "orders",
+      "name": "orders.fulfillment_requested",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An electronic invoice was linked to an order.",
+      "module": "orders",
+      "name": "orders.invoice_linked",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Serial numbers were recorded for an order line whose goods already reached the buyer.",
+      "module": "orders",
+      "name": "orders.line_serials_recorded",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order was cancelled; holds of stock and promotions are released.",
+      "module": "orders",
+      "name": "orders.order_cancelled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order was completed: the return window ended with nothing open.",
+      "module": "orders",
+      "name": "orders.order_completed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order was confirmed (paid, cash on delivery accepted, point of sale or channel); holds of stock and promotions are confirmed.",
+      "module": "orders",
+      "name": "orders.order_confirmed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order was delivered to the buyer.",
+      "module": "orders",
+      "name": "orders.order_delivered",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order was placed (pending payment or confirmed).",
+      "module": "orders",
+      "name": "orders.order_placed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The status of an order changed (any change).",
+      "module": "orders",
+      "name": "orders.order_status_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Guest orders were attached to the account of the buyer who proved the phone number.",
+      "module": "orders",
+      "name": "orders.orders_claimed",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A payment of an order was recorded. `late: true`: it arrived after the order was cancelled and is refunded. `superseded: true`: it is an attempt replaced by a newer one; it does not count towards the order and is refunded through the payment partner.",
+      "module": "orders",
+      "name": "orders.payment_recorded",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order waiting in store was not collected in time.",
+      "module": "orders",
+      "name": "orders.pickup_expired",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order to collect in store is ready; `after.pickup_code` is the code to show.",
+      "module": "orders",
+      "name": "orders.pickup_ready",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order waiting in store will stop being held within 24 hours.",
+      "module": "orders",
+      "name": "orders.pickup_reminder",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A cash register shift was closed.",
+      "module": "orders",
+      "name": "orders.pos_shift_closed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The balance of a pre-order paid in part was not paid in time.",
+      "module": "orders",
+      "name": "orders.preorder_balance_overdue",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The buyer was asked to pay the balance of a pre-order paid in part.",
+      "module": "orders",
+      "name": "orders.preorder_balance_requested",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Pre-order items not yet arrived were cancelled from an order and refunded.",
+      "module": "orders",
+      "name": "orders.preorder_cancelled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A pre-order item will arrive later than promised; the buyer may cancel for free.",
+      "module": "orders",
+      "name": "orders.preorder_delayed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A refund of an order was completed.",
+      "module": "orders",
+      "name": "orders.refund_completed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A carrier pickup was requested for a return; `after.shipment` is the shipment request.",
+      "module": "orders",
+      "name": "orders.return_pickup_requested",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Returned items arrived back at the warehouse (restocked or damaged).",
+      "module": "orders",
+      "name": "orders.return_received",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A buyer asked to return items of an order.",
+      "module": "orders",
+      "name": "orders.return_requested",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A return changed status (approved, rejected, received, refunded or closed).",
+      "module": "orders",
+      "name": "orders.return_status_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product review was hidden or reopened.",
+      "module": "orders",
+      "name": "orders.review_moderated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A product review was published.",
+      "module": "orders",
+      "name": "orders.review_published",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An order imported from a channel lacks stock.",
+      "module": "orders",
+      "name": "orders.stock_shortage",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A warranty claim changed status.",
+      "module": "orders",
+      "name": "orders.warranty_claim_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A unit group for reports was created.",
+      "module": "organizations",
+      "name": "organizations.group_created",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A unit group was deleted (report facts stay).",
+      "module": "organizations",
+      "name": "organizations.group_deleted",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Units were added to or removed from a unit group (`added`, `removed`).",
+      "module": "organizations",
+      "name": "organizations.group_members_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A unit group was renamed or its description changed.",
+      "module": "organizations",
+      "name": "organizations.group_updated",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The public profile of a unit changed (shown on websites: name, address, opening hours, pickup).",
+      "module": "organizations",
+      "name": "organizations.public_profile_updated",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A unit set or cleared a setting; units below that do not set it themselves follow.",
+      "module": "organizations",
+      "name": "organizations.setting_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An organization unit was created.",
+      "module": "organizations",
+      "name": "organizations.unit_created",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An organization unit, with everything below it, moved under another parent.",
+      "module": "organizations",
+      "name": "organizations.unit_moved",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An organization unit was approved, suspended, archived or reactivated.",
+      "module": "organizations",
+      "name": "organizations.unit_status_changed",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A unit type was created, renamed or deleted.",
+      "module": "organizations",
+      "name": "organizations.unit_type_changed",
+      "scope": "tenant",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An organization unit was renamed or its code changed.",
+      "module": "organizations",
+      "name": "organizations.unit_updated",
+      "scope": "unit",
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A billing period was opened (`tenant_id`, `kind`, `reference`, `amount`, `currency`, `due_at`).",
+      "module": "plans",
+      "name": "plans.billing_period_opened",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A billing period was paid (`tenant_id`, `reference`, `amount`, `currency`).",
+      "module": "plans",
+      "name": "plans.billing_period_paid",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A billing period was voided (`tenant_id`, `reference`).",
+      "module": "plans",
+      "name": "plans.billing_period_voided",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tenant set its billing profile (`tenant_id`); read it with `GET /api/v1/plans/tenants/{tenant_id}/billing-profile`.",
+      "module": "plans",
+      "name": "plans.billing_profile_updated",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "What a tenant may use changed because of its subscription, add-ons or overrides (`tenant_id`). Read `GET /api/v1/plans/entitlements` again.",
+      "module": "plans",
+      "name": "plans.entitlements_changed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An override of a tenant was removed (`tenant_id`, `override`).",
+      "module": "plans",
+      "name": "plans.override_removed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An override was set for a tenant (`tenant_id`, `override`).",
+      "module": "plans",
+      "name": "plans.override_set",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A plan was created (`plan`).",
+      "module": "plans",
+      "name": "plans.plan_created",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A plan is no longer sold (`plan`); tenants on it keep it.",
+      "module": "plans",
+      "name": "plans.plan_retired",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A plan or its prices changed (`before`, `after`). Tenants on the plan get the new entitlements within the cache time.",
+      "module": "plans",
+      "name": "plans.plan_updated",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A self sign-up ended with its tenant ready (`signup_id`, `plan_id`, `tenant_id`).",
+      "module": "plans",
+      "name": "plans.signup_completed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Someone asked to sign up a new tenant and was sent a confirmation mail (`signup_id`, `plan_id`).",
+      "module": "plans",
+      "name": "plans.signup_created",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A self sign-up was turned down (`signup_id`, `plan_id`, `reason`: `kyc_rejected`, `tenant_slug_taken`, …).",
+      "module": "plans",
+      "name": "plans.signup_rejected",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tenant got its first subscription (`tenant_id`, `subscription`).",
+      "module": "plans",
+      "name": "plans.subscription_created",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tenant moved to another plan or price, or changed its add-ons (`tenant_id`, `before`, `after`).",
+      "module": "plans",
+      "name": "plans.subscription_plan_changed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The status of a subscription changed (`tenant_id`, `from`, `to`).",
+      "module": "plans",
+      "name": "plans.subscription_status_changed",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The automatic sale price of some variants changed (for public product lists).",
+      "module": "promotions",
+      "name": "promotions.automatic_prices_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A promotion used up its budget.",
+      "module": "promotions",
+      "name": "promotions.budget_exhausted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A batch of coupon or claim codes was generated.",
+      "module": "promotions",
+      "name": "promotions.codes_generated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A promotion law data pack (limits, notice rules) was imported.",
+      "module": "promotions",
+      "name": "promotions.legal_data_imported",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A promotion notice was recorded as submitted to an authority.",
+      "module": "promotions",
+      "name": "promotions.notice_submitted",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A seller's application to join a platform promotion was approved or rejected.",
+      "module": "promotions",
+      "name": "promotions.participation_reviewed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A promotion was turned on (scheduled or running).",
+      "module": "promotions",
+      "name": "promotions.promotion_activated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A promotion was cancelled.",
+      "module": "promotions",
+      "name": "promotions.promotion_cancelled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A promotion was created as a draft.",
+      "module": "promotions",
+      "name": "promotions.promotion_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A promotion ended (end time reached or ended early).",
+      "module": "promotions",
+      "name": "promotions.promotion_ended",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A running promotion was paused.",
+      "module": "promotions",
+      "name": "promotions.promotion_paused",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A scheduled promotion reached its start time.",
+      "module": "promotions",
+      "name": "promotions.promotion_started",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A promotion's rules, texts, targets or limits changed.",
+      "module": "promotions",
+      "name": "promotions.promotion_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The promotion usage held for an order was confirmed.",
+      "module": "promotions",
+      "name": "promotions.redemption_confirmed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The promotion usage held for an order was given back.",
+      "module": "promotions",
+      "name": "promotions.redemption_released",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A voucher was put into a user's wallet.",
+      "module": "promotions",
+      "name": "promotions.voucher_issued",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A voucher was used for an order.",
+      "module": "promotions",
+      "name": "promotions.voucher_used",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The carrier refused a booking; the shipment is pending again.",
+      "module": "shipping",
+      "name": "shipping.booking_failed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A carrier account was connected or changed (never with its credentials).",
+      "module": "shipping",
+      "name": "shipping.carrier_account_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The carrier collected the cash on delivery of a shipment.",
+      "module": "shipping",
+      "name": "shipping.cod_collected",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A cash-on-delivery discrepancy was resolved with a reason code.",
+      "module": "shipping",
+      "name": "shipping.cod_discrepancy_resolved",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A carrier statement does not match a shipment, or a delivered shipment is missing from statements for too long.",
+      "module": "shipping",
+      "name": "shipping.cod_mismatch",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A carrier statement settled the cash on delivery of a shipment; carries `seller_org_id` and where the money was paid.",
+      "module": "shipping",
+      "name": "shipping.cod_settled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A shipment was booked with its carrier and has a tracking number.",
+      "module": "shipping",
+      "name": "shipping.shipment_booked",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A shipment was cancelled before pickup.",
+      "module": "shipping",
+      "name": "shipping.shipment_cancelled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A shipment was created (pending), from an order or by staff.",
+      "module": "shipping",
+      "name": "shipping.shipment_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A shipment was delivered to the buyer.",
+      "module": "shipping",
+      "name": "shipping.shipment_delivered",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A delivery attempt failed.",
+      "module": "shipping",
+      "name": "shipping.shipment_delivery_failed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A shipment came back to the shop.",
+      "module": "shipping",
+      "name": "shipping.shipment_returned",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The status of a shipment changed (any change).",
+      "module": "shipping",
+      "name": "shipping.shipment_status_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "An approved answer or an answer from exact data was sent automatically (without its text).",
+      "module": "support",
+      "name": "support.auto_replied",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A saved reply stopped being used for automatic answers (reported wrong too often).",
+      "module": "support",
+      "name": "support.auto_reply_disabled",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A message, internal note or system line was added to a support ticket (without its text).",
+      "module": "support",
+      "name": "support.message_added",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A message of a support ticket was hidden.",
+      "module": "support",
+      "name": "support.message_hidden",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A customer rated the support of a ticket.",
+      "module": "support",
+      "name": "support.satisfaction_recorded",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Support teams, team members or routing rules changed.",
+      "module": "support",
+      "name": "support.settings_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A support ticket got a new assignee or team.",
+      "module": "support",
+      "name": "support.ticket_assigned",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A support ticket missed its first-response or resolution deadline.",
+      "module": "support",
+      "name": "support.ticket_breached",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A support ticket was opened.",
+      "module": "support",
+      "name": "support.ticket_created",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A support ticket was handed over as a consumer complaint or to the platform.",
+      "module": "support",
+      "name": "support.ticket_escalated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A record was linked to or unlinked from a support ticket.",
+      "module": "support",
+      "name": "support.ticket_linked",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A support ticket changed status (open, pending, solved, closed).",
+      "module": "support",
+      "name": "support.ticket_status_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The priority, category or assignee of a support ticket changed.",
+      "module": "support",
+      "name": "support.ticket_updated",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "Guest tickets were attached to the account that verified the same email or phone number.",
+      "module": "support",
+      "name": "support.tickets_claimed",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A tax data pack was imported (`code`, `version`, `rates`).",
+      "module": "tax",
+      "name": "tax.pack_imported",
+      "scope": "tenant",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "The tax profile of an organization unit was set (`org_id`, `regime`, `created`).",
+      "module": "tax",
+      "name": "tax.profile_changed",
+      "scope": "unit",
+      "stability": "experimental",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A webhook delivery was sent again by hand.",
+      "module": "webhooks",
+      "name": "webhooks.delivery_redelivered",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A webhook endpoint was created.",
+      "module": "webhooks",
+      "name": "webhooks.endpoint_created",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A webhook endpoint was deleted.",
+      "module": "webhooks",
+      "name": "webhooks.endpoint_deleted",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    },
+    {
+      "audience": false,
+      "deprecation": null,
+      "description": "A webhook endpoint's address, events or state changed, or its secret was replaced.",
+      "module": "webhooks",
+      "name": "webhooks.endpoint_updated",
+      "scope": null,
+      "stability": "official",
+      "stream_permission": null
+    }
+  ],
+  "manifest_version": 1
+}

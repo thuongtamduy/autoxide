@@ -1,5 +1,7 @@
-//! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (đặc tả 31 A1), tool MCP
-//! (`docs/mcp-tools.json`) và dòng lệnh `autoxide` (`docs/cli.json`, [`cli`]).
+//! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (đặc tả 31 A1) kèm phần mở rộng
+//! `x-*` của operation ([`extensions`]) và request webhook gửi đi ([`webhooks`]), tool MCP (`docs/mcp-tools.json`),
+//! danh mục event (`docs/events.json`, [`events`]) và dòng lệnh `autoxide` (`docs/cli.json`, [`cli`]). Hợp đồng
+//! thử nghiệm (`x-stability` / `stability: experimental`) chỉ được cảnh báo.
 //!
 //! Công tắc theo phiên bản, cùng luật với `cargo xtask semver` ([`crate::semver::mode`]):
 //! `version` của workspace còn `0.x` thì phá vỡ chỉ được in ra (log, tóm tắt job CI, cảnh báo) và lệnh vẫn thành công;
@@ -30,11 +32,17 @@ use serde_json::Value;
 use crate::semver::Mode;
 
 mod cli;
+mod events;
+mod extensions;
 mod schema;
 mod tools;
+mod webhooks;
 pub use cli::*;
+pub use events::*;
+use extensions::*;
 use schema::*;
 pub use tools::*;
+pub use webhooks::*;
 
 /// File ngoại lệ có chủ đích, ở gốc `xtask/`.
 const ALLOW_FILE: &str = "xtask/api-breaking-allow.json";
@@ -143,6 +151,39 @@ fn hint(rule: &str, detail: &str) -> String {
         "tool.parameter_type_changed" | "tool.constraint_tightened" => {
             "Values the old version accepted are now refused. Keep accepting them, or add a new tool."
         }
+        "operation.sign_in_required" | "operation.buyers_removed" => {
+            "Callers that used it without signing in (or as a buyer) now fail. Keep it open to them, or add a new \
+             endpoint."
+        }
+        "operation.approval_added" => {
+            "Agents running unattended now get `approval_required`. Add a new endpoint that needs approval \
+             instead."
+        }
+        "operation.idempotency_required" => {
+            "Clients built for the old version do not send `Idempotency-Key`. Keep it optional, or add a new \
+             endpoint."
+        }
+        "operation.became_experimental" => {
+            "Stable operations stay stable within a major version. Add the experimental behaviour as a new \
+             endpoint."
+        }
+        "webhook.removed" | "webhook.header_removed" | "webhook.header_optional" => {
+            "Receivers verify and route deliveries with it. Keep sending it until the next major release."
+        }
+        "webhook.payload_property_removed"
+        | "webhook.payload_property_optional"
+        | "webhook.payload_changed" => {
+            "Receivers parse the body as before. Keep the field and its type; only add fields."
+        }
+        "event.removed" => {
+            "Modules and webhooks listen to it by name. Keep publishing it until the next major release; \
+             publish the new shape under a new name (e.g. `<name>_v2`) and declare the old one with \
+             EventInfo::deprecated."
+        }
+        "event.scope_changed" => {
+            "Receivers limited to one branch read `org_id` as before. Publish the new scope under a new event \
+             name and deprecate this one."
+        }
         "tool.no_longer_read_only" => {
             "Clients call read-only tools without asking the user. Keep it read-only and add a new \
              tool that writes."
@@ -183,6 +224,15 @@ impl Report {
         }
     }
 
+    /// Thêm các phát hiện, bỏ trùng.
+    fn extend(&mut self, findings: impl IntoIterator<Item = Finding>) {
+        for finding in findings {
+            if !self.findings.contains(&finding) {
+                self.findings.push(finding);
+            }
+        }
+    }
+
     fn breaking_at(
         &mut self,
         rule: &'static str,
@@ -209,19 +259,21 @@ pub fn diff(old: &Value, new: &Value, today: Date) -> Report {
     let new_ops = operations(new);
     for (key, old_op) in &old_ops {
         let label = format!("{} {}", key.0.to_uppercase(), old_op.path);
+        // Mỗi operation so vào báo cáo riêng: operation vốn thử nghiệm thì phá vỡ hạ xuống cảnh báo.
+        let mut inner = Report::default();
         match new_ops.get(key) {
             None => {
                 if let Some(sunset) = sunset_of(old_op.operation)
                     && sunset <= today
                 {
-                    report.push(
+                    inner.push(
                         Level::Note,
                         "",
                         label,
                         format!("removed after its sunset date {sunset}"),
                     );
                 } else {
-                    report.breaking_at(
+                    inner.breaking_at(
                         "operation.removed",
                         label,
                         "This operation of the base version is gone",
@@ -232,11 +284,17 @@ pub fn diff(old: &Value, new: &Value, today: Date) -> Report {
                 let mut compare = Comparison {
                     old_doc: old,
                     new_doc: new,
-                    report: &mut report,
+                    report: &mut inner,
                     visited: HashSet::new(),
                 };
                 compare.operation(&label, old_op.operation, new_op.operation);
+                diff_extensions(&mut inner, &label, old_op.operation, new_op.operation);
             }
+        }
+        if is_experimental(old_op.operation) {
+            report.extend(relax_experimental(inner.findings));
+        } else {
+            report.extend(inner.findings);
         }
     }
     for (key, new_op) in &new_ops {
@@ -249,6 +307,7 @@ pub fn diff(old: &Value, new: &Value, today: Date) -> Report {
             );
         }
     }
+    report.findings.extend(diff_webhooks(old, new).findings);
     report
 }
 
@@ -377,6 +436,18 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
             report.findings.extend(diff_tools(&old, &new, today).findings);
         }
     }
+    match git(root, &["show", &format!("{base}:docs/events.json")]) {
+        Err(_) => println!("api-diff: no event catalog in {base}; nothing to compare"),
+        Ok(old_text) => {
+            let old: Value = serde_json::from_str(&old_text)
+                .map_err(|error| format!("docs/events.json in {base} is not JSON: {error}"))?;
+            let new_text = std::fs::read_to_string(root.join("docs/events.json"))
+                .map_err(|error| format!("cannot read docs/events.json: {error}"))?;
+            let new: Value = serde_json::from_str(&new_text)
+                .map_err(|error| format!("docs/events.json is not JSON: {error}"))?;
+            report.findings.extend(diff_events(&old, &new).findings);
+        }
+    }
     match git(root, &["show", &format!("{base}:docs/cli.json")]) {
         Err(_) => println!("api-diff: no command-line contract in {base}; nothing to compare"),
         Ok(old_text) => {
@@ -400,7 +471,7 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
     }
     if breaking.is_empty() {
         println!(
-            "api-diff: no breaking change to /api/v1, the MCP tools or the CLI since {base}{}",
+            "api-diff: no breaking change to /api/v1, the MCP tools, events, webhooks or the CLI since {base}{}",
             if skipped > 0 {
                 format!(" ({skipped} allowed in {ALLOW_FILE})")
             } else {
@@ -429,11 +500,11 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
 pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
     match mode {
         Mode::Report => format!(
-            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools or the CLI since {base} \
+            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools, events, webhooks or the CLI since {base} \
              (reported only: before 1.0 breaking changes are allowed)."
         ),
         Mode::Deny => format!(
-            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools or the CLI since {base}. An intended \
+            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools, events, webhooks or the CLI since {base}. An intended \
              break needs an entry in {ALLOW_FILE} with a short reason."
         ),
     }
@@ -442,7 +513,7 @@ pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
 /// Mục Markdown cho tóm tắt của job CI.
 pub fn summary(breaking: &[&Finding], base: &str) -> String {
     let mut text = format!(
-        "## Breaking changes to /api/v1, the MCP tools and the CLI since {base}\n\n\
+        "## Breaking changes to /api/v1, the MCP tools, events, webhooks and the CLI since {base}\n\n\
          Before 1.0 this is a report, not a failure. \
          From 1.0 each one needs an entry in `{ALLOW_FILE}`.\n\n"
     );

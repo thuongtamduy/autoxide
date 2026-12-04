@@ -59,6 +59,8 @@ pub struct EventInfo {
     audience: bool,
     /// Whether the event is about data of one organization unit; `None`: not declared.
     scope: Option<EventScope>,
+    /// Deprecated since `(date, successor event)`: still published, receivers should move to the successor.
+    deprecated: Option<(&'static str, &'static str)>,
 }
 
 /// What an event is about, as declared with [`EventInfo::about_unit`] or [`EventInfo::about_tenant`].
@@ -74,7 +76,15 @@ pub enum EventScope {
 impl EventInfo {
     /// `name`: `<module>.<action>` (lowercase, digits, `_`). `description`: an English sentence.
     pub const fn new(name: &'static str, description: &'static str) -> Self {
-        EventInfo { name, description, activity: None, stream: None, audience: false, scope: None }
+        EventInfo {
+            name,
+            description,
+            activity: None,
+            stream: None,
+            audience: false,
+            scope: None,
+            deprecated: None,
+        }
     }
 
     /// The event is about data of one organization unit: its payload states the unit as `org_id` - at the top,
@@ -129,6 +139,21 @@ impl EventInfo {
     pub const fn to_audience(mut self) -> Self {
         self.audience = true;
         self
+    }
+
+    /// The event is deprecated since `since` (`YYYY-MM-DD`, UTC) in favour of the event `successor`, declared by
+    /// the same or another module. A deprecated event keeps being published, with the same payload, until the
+    /// next major release; it is marked in `docs/events.json` and in `GET /api/v1/webhooks/events`, so receivers
+    /// move to the successor. Changing the name or the payload of an event is done this way: publish the new shape
+    /// under a new name (e.g. `orders.order_placed_v2`) and deprecate the old one.
+    pub const fn deprecated(mut self, since: &'static str, successor: &'static str) -> Self {
+        self.deprecated = Some((since, successor));
+        self
+    }
+
+    /// `(since, successor)` when the event is [`deprecated`](Self::deprecated).
+    pub fn deprecation(&self) -> Option<(&'static str, &'static str)> {
+        self.deprecated
     }
 
     /// Event khai [`to_audience`](Self::to_audience).
@@ -425,6 +450,22 @@ impl EventCatalog {
                 events.push((module, event));
             }
         }
+        // Sau vòng trên mới biết đủ tên: event thay thế có thể do module khai sau khai.
+        for (_, event) in &events {
+            let Some((since, successor)) = event.deprecated else { continue };
+            if crate::time::Date::parse_from_str(since, "%Y-%m-%d").is_err() {
+                problems.push(format!(
+                    "event `{}` is deprecated since `{since}`, which is not a date `YYYY-MM-DD`",
+                    event.name
+                ));
+            }
+            if successor == event.name || !seen.contains(successor) {
+                problems.push(format!(
+                    "event `{}` is deprecated in favour of `{successor}`, which is not another declared event",
+                    event.name
+                ));
+            }
+        }
         if !problems.is_empty() {
             return Err(problems);
         }
@@ -439,6 +480,11 @@ impl EventCatalog {
     /// Every kind of event, in name order.
     pub fn iter(&self) -> impl Iterator<Item = &EventInfo> {
         self.events.iter().map(|(_, event)| event)
+    }
+
+    /// Every kind of event with the module that emits it, in name order.
+    pub fn with_modules(&self) -> impl Iterator<Item = (&'static str, &EventInfo)> {
+        self.events.iter().map(|(module, event)| (*module, event))
     }
 
     /// Streamable events (step 40 P5): (emitting module, event), in name order.
@@ -500,6 +546,36 @@ mod tests {
         )])
         .unwrap_err();
         assert_eq!(problems.len(), 4, "{problems:#?}");
+    }
+
+    #[test]
+    fn event_sap_bo_phai_co_ngay_va_event_thay_the() {
+        let catalog = EventCatalog::new(vec![(
+            "notes",
+            vec![
+                EventInfo::new("notes.note_created", "Created.")
+                    .deprecated("2027-01-15", "notes.note_created_v2"),
+                EventInfo::new("notes.note_created_v2", "Created."),
+            ],
+        )])
+        .unwrap();
+        let old = catalog.iter().next().unwrap();
+        assert_eq!(old.deprecation(), Some(("2027-01-15", "notes.note_created_v2")));
+        assert_eq!(
+            catalog.with_modules().map(|(module, _)| module).collect::<Vec<_>>(),
+            ["notes", "notes"]
+        );
+
+        let problems = EventCatalog::new(vec![(
+            "notes",
+            vec![
+                EventInfo::new("notes.a", "A.").deprecated("15/01/2027", "notes.b"),
+                EventInfo::new("notes.b", "B.").deprecated("2027-01-15", "notes.missing"),
+                EventInfo::new("notes.c", "C.").deprecated("2027-01-15", "notes.c"),
+            ],
+        )])
+        .unwrap_err();
+        assert_eq!(problems.len(), 3, "{problems:#?}");
     }
 
     #[test]
