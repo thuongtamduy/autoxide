@@ -4,11 +4,11 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::{
@@ -18,7 +18,7 @@ use super::{
 use crate::entity::banner::BannerRow;
 use crate::entity::placement::PlacementRow;
 use crate::entity::set_fields;
-use crate::events::{self, Change};
+use crate::events::{self, PlacementSnapshot};
 use crate::permissions::{CONTENT_BANNERS, CONTENT_MANAGE};
 use crate::service::{ContentService, check_length, now};
 
@@ -243,11 +243,8 @@ impl ContentService {
         after: Option<&Placement>,
     ) -> Result<(), Error> {
         let id = after.or(before).map(|row| row.id).unwrap_or_default();
-        let event = events::PlacementChanged(Change {
-            before: before.map(snapshot),
-            after: after.map(snapshot),
-            published: None,
-        });
+        let event =
+            events::PlacementChanged(Change::new(before.map(snapshot), after.map(snapshot)));
         self.outbox
             .record(
                 connection,
@@ -268,8 +265,8 @@ pub(crate) fn require_read(principal: &Principal) -> Result<(), Error> {
     principal.require(&CONTENT_MANAGE)
 }
 
-fn snapshot(row: &Placement) -> Value {
-    json!({"key": row.key, "display": row.display, "active": row.active})
+fn snapshot(row: &Placement) -> PlacementSnapshot {
+    PlacementSnapshot { key: row.key.clone(), display: row.display.clone(), active: row.active }
 }
 
 fn placement_exists() -> Error {

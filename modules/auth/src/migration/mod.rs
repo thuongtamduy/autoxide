@@ -53,9 +53,9 @@ mod m0054_support_requests;
 mod m0055_view_as;
 pub(crate) mod u0001_seal_totp;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_user::Migration),
         Box::new(m0002_create_refresh_token::Migration),

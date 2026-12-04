@@ -12,10 +12,9 @@ use std::sync::Arc;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
-use serde_json::json;
 
 use crate::entity::banner::BannerRow;
-use crate::events::{self, Change};
+use crate::events::{self, BannerArchived, BannerArchivedStatus, BannerStatus};
 use crate::service::{ContentService, now};
 
 /// Loại đối tượng chương trình khuyến mại trong sổ đối tượng.
@@ -78,12 +77,13 @@ impl ContentService {
             .exec()
             .await?;
         for row in &rows {
-            let event = events::BannerChanged(Change {
-                before: Some(json!({"org_id": row.org_id, "status": row.status})),
-                after: Some(
-                    json!({"org_id": row.org_id, "status": "archived", "reason": "link_target_ended"}),
-                ),
-                published: None,
+            let event = events::BannerChanged::Archived(BannerArchived {
+                before: BannerStatus { org_id: row.org_id, status: row.status.clone() },
+                after: BannerArchivedStatus {
+                    org_id: row.org_id,
+                    status: "archived".to_owned(),
+                    reason: "link_target_ended",
+                },
             });
             self.outbox
                 .record(

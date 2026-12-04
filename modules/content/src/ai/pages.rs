@@ -9,7 +9,7 @@ use autoxide_kernel::access::{Principal, PrincipalSnapshot};
 use autoxide_kernel::ai::{Effort, Part, Prompt};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
@@ -22,7 +22,7 @@ use crate::entity::revision::RevisionRow;
 use crate::entity::set_fields;
 use crate::entries::revisions::{self, Reason, Snapshot};
 use crate::entries::{EntryFields, body, layout, patch};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions;
 use crate::service::{ContentService, invalid, now};
 
@@ -446,13 +446,13 @@ impl ContentService {
         .await?;
         if succeeded {
             let org_id = crate::entries::entry_org(&transaction, after.entry_id).await?;
-            let event = events::AiDraftReady(Change {
-                before: None,
-                after: Some(
-                    json!({"turn_id": after.id, "entry_id": after.entry_id, "org_id": org_id, "kind": after.kind, "revision_id": after.revision_id}),
-                ),
-                published: None,
-            });
+            let event = events::AiDraftReady(Change::created(events::AiDraft {
+                turn_id: after.id,
+                entry_id: after.entry_id,
+                org_id,
+                kind: after.kind.clone(),
+                revision_id: after.revision_id,
+            }));
             self.outbox
                 .record(
                     &transaction,

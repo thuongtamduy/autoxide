@@ -232,7 +232,8 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     /// At most `limit` rows. A list returned to a client is a [`page`](Self::page), never a bare limit.
     #[must_use]
     pub fn limit(mut self, limit: u64) -> Self {
-        self.statement.limit(limit);
+        // Hai database đọc `LIMIT` là số có dấu 64 bit; cầu nối sang sqlx panic với `u64` lớn hơn, nên kẹp lại.
+        self.statement.limit(limit.min(i64::MAX.unsigned_abs()));
         self.shaped = true;
         self
     }

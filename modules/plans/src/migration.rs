@@ -14,7 +14,7 @@ mod m0016_list_indexes;
 mod m0017_billing_period_payment;
 mod m0018_created_tenant;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreatePlans),
         autoxide_kernel::event::outbox_migration("m0002_create_events", "plans"),

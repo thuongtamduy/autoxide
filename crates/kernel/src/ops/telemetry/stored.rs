@@ -17,7 +17,6 @@ use sea_orm::{ConnectionTrait as _, DbBackend};
 use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 
 use crate::migration::HelperTable;
-use crate::migration::prelude::*;
 use crate::migration::schema;
 use crate::migration::{Alter, Plan};
 
@@ -133,7 +132,7 @@ pub fn trace_context_migration(
     name: &'static str,
     module: &'static str,
     tables: &[HelperTable],
-) -> Box<dyn MigrationTrait> {
+) -> Box<dyn crate::migration::Migration> {
     Box::new(TraceContextMigration {
         name,
         module,

@@ -508,9 +508,11 @@ impl ComplianceService {
                 // Như `update()` của SeaORM trước đây: dòng biến mất giữa lúc đọc và lúc ghi là lỗi nội bộ.
                 .ok_or_else(|| Error::internal("a processing purpose vanished"))?
         };
-        let event = events::PurposeUpdated(json!({
-            "key": saved.key, "legal_basis": saved.legal_basis, "active": saved.active,
-        }));
+        let event = events::PurposeUpdated {
+            key: saved.key.clone(),
+            legal_basis: saved.legal_basis.clone(),
+            active: saved.active,
+        };
         self.outbox
             .record(
                 &transaction,
@@ -744,9 +746,10 @@ impl ComplianceService {
         if before.required != after.required {
             let tenant = self.databases.tenant(target).await?;
             let transaction = tenant.db().begin_write().await?;
-            let event = events::ResidencyChanged(json!({
-                "data_residency": after.required, "previous": before.required,
-            }));
+            let event = events::ResidencyChanged {
+                data_residency: after.required.clone(),
+                previous: before.required.clone(),
+            };
             self.outbox.record(&transaction, &tenant, Actor::from(principal), None, &event).await?;
             transaction.commit().await?;
         }

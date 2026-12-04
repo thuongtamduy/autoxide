@@ -188,14 +188,27 @@ impl ComplianceService {
                 .into_iter()
                 .next()
                 .ok_or_else(|| Error::internal("a consent vanished"))?;
-            let payload = json!({
-                "consent_id": saved.id, "purpose": saved.purpose, "scope": saved.scope, "channel": saved.channel,
-            });
+            let payload = events::ConsentSnapshot {
+                consent_id: saved.id,
+                purpose: saved.purpose.clone(),
+                scope: saved.scope.clone(),
+                channel: saved.channel.clone(),
+            };
             let subject = Some(format!("compliance.consent:{}", saved.id));
             if action == "grant" {
-                outbox.record(&transaction, tenant, actor, subject, &events::ConsentGranted(payload)).await?;
+                outbox
+                    .record(&transaction, tenant, actor, subject, &events::ConsentGranted(payload))
+                    .await?;
             } else {
-                outbox.record(&transaction, tenant, actor, subject, &events::ConsentWithdrawn(payload)).await?;
+                outbox
+                    .record(
+                        &transaction,
+                        tenant,
+                        actor,
+                        subject,
+                        &events::ConsentWithdrawn(payload),
+                    )
+                    .await?;
             }
             transaction.commit().await?;
             Ok(describe_consent(&saved))

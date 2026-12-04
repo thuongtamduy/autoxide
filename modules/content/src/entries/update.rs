@@ -118,12 +118,8 @@ impl ContentService {
             revisions::record(&transaction, tenant, &after, reason, Some(principal.user_id()), now)
                 .await?;
         }
-        let mut after_summary = summary(&after);
-        if let (Some(revision), Some(object)) = (restored_from, after_summary.as_object_mut()) {
-            object.insert("restored_from".to_owned(), json!(revision));
-        }
-        let change =
-            Change { before: Some(summary(&before)), after: Some(after_summary), published: None };
+        let after_summary = EntrySnapshot { restored_from, ..summary(&after) };
+        let change = Change::updated(summary(&before), after_summary);
         self.enqueue_index(tenant, &transaction, id).await?;
         let actor = Actor::from(principal);
         let subject = events::entry_subject(id);
@@ -133,7 +129,13 @@ impl ContentService {
                 .await?;
         } else {
             self.outbox
-                .record(&transaction, tenant, actor, subject, &events::EntryUpdated(change))
+                .record(
+                    &transaction,
+                    tenant,
+                    actor,
+                    subject,
+                    &events::EntryUpdated::Draft(Box::new(change)),
+                )
                 .await?;
         }
         transaction.commit().await?;

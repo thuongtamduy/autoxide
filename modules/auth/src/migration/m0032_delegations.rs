@@ -3,51 +3,38 @@
 //! và thu hồi cùng transaction với event của mình; khách con đọc qua database của cha.
 
 use autoxide_kernel::migration::prelude::*;
+use autoxide_kernel::migration::{Index, Plan, Table};
 
 pub(crate) struct Migration;
 
-impl MigrationName for Migration {
-    fn name(&self) -> &str {
+impl autoxide_kernel::migration::Migration for Migration {
+    fn name(&self) -> &'static str {
         "m0032_delegations"
     }
-}
 
-#[autoxide_kernel::async_trait]
-impl MigrationTrait for Migration {
-    async fn up(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager
-            .create_table(
-                Table::create()
-                    .table("auth_delegation")
-                    .col(schema::uuid("tenant_id"))
-                    .col(schema::uuid("id"))
-                    .col(schema::uuid("child_tenant_id"))
-                    .col(schema::uuid("role_id"))
-                    .col(schema::uuid("org_id"))
-                    .col(schema::string_len("reason", 500))
-                    .col(schema::uuid_null("granted_by"))
-                    .col(schema::timestamp_with_time_zone_null("expires_at"))
-                    .col(schema::timestamp_with_time_zone_null("revoked_at"))
-                    .col(schema::uuid_null("revoked_by"))
-                    .col(schema::timestamp_with_time_zone("created_at"))
-                    .primary_key(Index::create().col("tenant_id").col("id"))
-                    .to_owned(),
-            )
-            .await?;
-        manager
-            .create_index(
-                Index::create()
-                    .name("auth_delegation_child_idx")
-                    .table("auth_delegation")
-                    .col("tenant_id")
-                    .col("child_tenant_id")
-                    .col("revoked_at")
-                    .to_owned(),
-            )
-            .await
+    fn up(&self, plan: &mut Plan) {
+        plan.create_table(
+            Table::new("auth_delegation")
+                .column(schema::uuid("tenant_id"))
+                .column(schema::uuid("id"))
+                .column(schema::uuid("child_tenant_id"))
+                .column(schema::uuid("role_id"))
+                .column(schema::uuid("org_id"))
+                .column(schema::string_len("reason", 500))
+                .column(schema::uuid_null("granted_by"))
+                .column(schema::timestamp_with_time_zone_null("expires_at"))
+                .column(schema::timestamp_with_time_zone_null("revoked_at"))
+                .column(schema::uuid_null("revoked_by"))
+                .column(schema::timestamp_with_time_zone("created_at"))
+                .primary_key(["tenant_id", "id"]),
+        );
+        plan.create_index(
+            Index::new("auth_delegation_child_idx")
+                .on("auth_delegation", ["tenant_id", "child_tenant_id", "revoked_at"]),
+        );
     }
 
-    async fn down(&self, manager: &SchemaManager) -> Result<(), DbErr> {
-        manager.drop_table(Table::drop().table("auth_delegation").to_owned()).await
+    fn down(&self, plan: &mut Plan) {
+        plan.drop_table("auth_delegation");
     }
 }

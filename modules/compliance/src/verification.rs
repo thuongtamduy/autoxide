@@ -507,7 +507,7 @@ impl ComplianceService {
             )
             .exec()
             .await?;
-        let event = events::PhoneVerified(json!({"user_id": user_id}));
+        let event = events::PhoneVerified { user_id };
         self.outbox
             .record(
                 &transaction,
@@ -541,7 +541,7 @@ impl ComplianceService {
             .exec()
             .await?;
         if changed > 0 {
-            let event = events::PhoneRemoved(json!({"user_id": user_id}));
+            let event = events::PhoneRemoved { user_id };
             self.outbox
                 .record(
                     &transaction,

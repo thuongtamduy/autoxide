@@ -104,9 +104,7 @@ impl NotificationsService {
                 EnqueueOptions::default().unique_key(format!("platform_notice:{notice_id}")),
             )
             .await?;
-        let event = events::PlatformNoticeQueued(
-            json!({"notice_id": notice_id, "category": input.category}),
-        );
+        let event = events::PlatformNoticeQueued { notice_id, category: input.category.clone() };
         self.outbox
             .record(
                 &transaction,

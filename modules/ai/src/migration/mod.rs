@@ -3,10 +3,10 @@
 
 mod m0001_create_usage;
 
-use autoxide_kernel::migration::prelude::MigrationTrait;
+use autoxide_kernel::migration::Migration;
 use autoxide_kernel::tenancy::migration::TenantTable;
 
-pub(crate) fn all() -> Vec<Box<dyn MigrationTrait>> {
+pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(m0001_create_usage::Migration),
         // Bảng `ai_jobs` (job queue): dọn số đếm cũ.

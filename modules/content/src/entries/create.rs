@@ -203,13 +203,9 @@ impl ContentService {
                 entry.created_at,
             )
             .await?;
-            let mut after = summary(&entry);
-            if let (Some(source), Some(object)) = (source, after.as_object_mut()) {
-                object.insert("translation_of".to_owned(), json!(source));
-            }
+            let after = EntrySnapshot { translation_of: source, ..summary(&entry) };
             self.enqueue_index(tenant, &transaction, entry.id).await?;
-            let event =
-                events::EntryCreated(Change { before: None, after: Some(after), published: None });
+            let event = events::EntryCreated(Change::created(after));
             self.outbox
                 .record(
                     &transaction,

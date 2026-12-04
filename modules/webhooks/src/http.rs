@@ -47,6 +47,9 @@ pub(crate) struct EventTypeResponse {
     description: String,
     /// Set when the event is deprecated: it is still sent, but subscribe to `successor` instead.
     deprecated: Option<EventDeprecation>,
+    /// The JSON Schema (2020-12) of `data.payload` for this event, child types under `$defs`; `null` for an event of
+    /// an experimental module whose payload has no contract yet.
+    payload_schema: Option<serde_json::Value>,
 }
 
 /// The deprecation of an event kind.
@@ -266,6 +269,7 @@ async fn list_event_types(
                 since: since.to_owned(),
                 successor: successor.to_owned(),
             }),
+            payload_schema: event.payload_schema(),
         })
         .collect();
     page_of(events, |event: &EventTypeResponse| event.name.clone(), &page)

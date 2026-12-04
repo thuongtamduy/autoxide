@@ -274,7 +274,7 @@ impl PlansService {
             .exec()
             .await?;
         // Event không mang dữ liệu cá nhân (email, số điện thoại): chỉ khách bị đổi.
-        let event = events::BillingProfileUpdated(json!({ "tenant_id": tenant.as_uuid() }));
+        let event = events::BillingProfileUpdated { tenant_id: tenant.as_uuid() };
         self.record_event(&transaction, actor, tenant.as_uuid(), &event).await?;
         transaction.commit().await?;
         self.billing_profile(tenant)

@@ -5,13 +5,13 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use uuid::Uuid;
 
 use crate::entries::{Entry, summary};
-use crate::events::{self, Change};
+use crate::events::{self, EntrySnapshot};
 use crate::permissions;
 use crate::service::{ContentService, now};
 
@@ -44,18 +44,12 @@ impl ContentService {
         }
         after.updated_at = now;
         let after = self.save_state(&transaction, &current, &after).await?;
-        let mut before_summary = summary(&current);
-        let mut after_summary = summary(&after);
-        for (value, row) in [(&mut before_summary, &current), (&mut after_summary, &after)] {
-            if let Some(object) = value.as_object_mut() {
-                object.insert(
-                    "review_requested_at".to_owned(),
-                    serde_json::json!(row.review_requested_at),
-                );
-            }
-        }
-        let change =
-            Change { before: Some(before_summary), after: Some(after_summary), published: None };
+        // `Some(None)`: khoá `review_requested_at` vẫn có, giá trị `null` (không chờ duyệt).
+        let with_review = |row: &Entry| EntrySnapshot {
+            review_requested_at: Some(row.review_requested_at),
+            ..summary(row)
+        };
+        let change = Change::updated(with_review(&current), with_review(&after));
         let actor = Actor::from(principal);
         let subject = events::entry_subject(id);
         if withdraw {

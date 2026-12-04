@@ -463,15 +463,14 @@ impl NotificationsService {
             )
             .exec()
             .await?;
-        let payload = json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale, "draft": true});
+        let payload = events::TemplateUpdated {
+            kind: kind.key().to_owned(),
+            channel: channel.as_str().to_owned(),
+            locale: locale.to_owned(),
+            draft: true,
+        };
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                reference(&kind),
-                &events::TemplateUpdated(payload),
-            )
+            .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         let saved = transaction
             .find::<TemplateDraft>()
@@ -557,15 +556,14 @@ impl NotificationsService {
             .filter(TemplateVersion::VERSION.lte(version.version - KEEP_VERSIONS))
             .exec()
             .await?;
-        let payload = json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale, "version": version.version});
+        let payload = events::TemplatePublished(events::TemplateVersionRef {
+            kind: kind.key().to_owned(),
+            channel: channel.as_str().to_owned(),
+            locale: locale.to_owned(),
+            version: version.version,
+        });
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                reference(&kind),
-                &events::TemplatePublished(payload),
-            )
+            .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         transaction.commit().await?;
         Ok(version)
@@ -591,15 +589,14 @@ impl NotificationsService {
             .ok_or_else(version_not_found)?;
         set_live(&transaction, tenant, principal, (kind.key(), channel.as_str(), locale), version)
             .await?;
-        let payload = json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale, "version": version});
+        let payload = events::TemplateRolledBack(events::TemplateVersionRef {
+            kind: kind.key().to_owned(),
+            channel: channel.as_str().to_owned(),
+            locale: locale.to_owned(),
+            version,
+        });
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                reference(&kind),
-                &events::TemplateRolledBack(payload),
-            )
+            .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         transaction.commit().await?;
         Ok(found)
@@ -624,15 +621,13 @@ impl NotificationsService {
         if deleted == 0 {
             return Err(not_published());
         }
-        let payload = json!({"kind": kind.key(), "channel": channel.as_str(), "locale": locale});
+        let payload = events::TemplateUnpublished(events::TemplateRef {
+            kind: kind.key().to_owned(),
+            channel: channel.as_str().to_owned(),
+            locale: locale.to_owned(),
+        });
         self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                reference(&kind),
-                &events::TemplateUnpublished(payload),
-            )
+            .record(&transaction, tenant, Actor::from(principal), reference(&kind), &payload)
             .await?;
         transaction.commit().await?;
         Ok(())

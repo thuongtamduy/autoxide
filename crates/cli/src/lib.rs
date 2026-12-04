@@ -3,7 +3,8 @@
 //! The product is the binary: `cargo autoxide new` creates the repository of an Autoxide module from the template
 //! embedded in it, and `cargo autoxide check` checks a module against the rules of the core. This library is the
 //! code the binary shares with the developer tooling of the Autoxide repository (`cargo xtask check` runs the same
-//! rules on the core); its API is not stable and may change in any release.
+//! rules on the core); its API is not stable and may change in any release. `cargo autoxide upgrade` moves a module
+//! written against 0.21 to the 1.0 contract ([`upgrade`]).
 
 // Luật của `cargo xtask check` (chuyển từ `xtask` sang đây để binary `cargo-autoxide` dùng chung mà không cần mã
 // nguồn core). Chú thích bên trong viết tiếng Việt như phần còn lại của xtask.
@@ -19,4 +20,5 @@ pub mod source;
 pub mod template;
 pub mod tenancy;
 pub mod tenant_scope;
+pub mod upgrade;
 pub mod workspace;

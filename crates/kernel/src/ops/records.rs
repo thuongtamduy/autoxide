@@ -30,7 +30,7 @@ use crate::error::{Error, FieldError};
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::http::ValidJson;
 use crate::i18n::Language;
-use crate::migration::prelude::*;
+use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{
     NaturalOrderPageQuery, Page, PageQuery, PageRequest, Pagination, fetch_statement_page,
@@ -39,6 +39,7 @@ use crate::pagination::{
 use crate::resource::{RecordHistory, ResourceDirectory};
 use crate::response::{Created, Data, Problem};
 use crate::tenancy::TenantContext;
+use sea_orm::sea_query::*;
 
 const TABLE: &str = "kernel_record_notes";
 /// A note is at most this many characters long.
@@ -48,9 +49,10 @@ const MAX_MENTIONS: usize = 20;
 
 /// Event: someone wrote a note on a record (carries the mentioned people, for the notifications module to send).
 pub(crate) const RECORD_NOTE_ADDED: EventInfo =
-    EventInfo::new("kernel.record_note_added", "An internal note was written on a record.");
+    EventInfo::of::<RecordNoteAdded>("An internal note was written on a record.");
 
-#[derive(Debug, Serialize)]
+/// Payload of `kernel.record_note_added`: the record (`kind`, `record_id`), the note and the people it mentions.
+#[derive(Debug, Serialize, utoipa::ToSchema)]
 struct RecordNoteAdded {
     kind: String,
     record_id: String,

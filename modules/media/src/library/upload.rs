@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::storage::{ByteStream, Storage as _};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use futures_util::StreamExt as _;
@@ -21,7 +21,7 @@ use uuid::Uuid;
 use crate::config::{Limits, normalize_type};
 use crate::entity::item::{self, storage_key};
 use crate::entity::stored_folder;
-use crate::events::{self, Change};
+use crate::events::{self, ItemSnapshot};
 use crate::library::sniff;
 use crate::permissions::MEDIA_WRITE;
 use crate::service::{
@@ -272,8 +272,8 @@ impl MediaService {
             crate::library::tags::set_item_tags(transaction, tenant, id, &tags).await?
         };
         self.enqueue_variants(transaction, tenant, &item).await?;
-        let after = crate::service::with_tags(snapshot(&item), &tags);
-        let event = events::ItemUploaded(Change { before: None, after: Some(after) });
+        let after = ItemSnapshot { tags: Some(tags), ..snapshot(&item) };
+        let event = events::ItemUploaded(Change::created(after));
         let actor = Actor::from(principal);
         self.outbox.record(transaction, tenant, actor, events::item_subject(id), &event).await?;
         Ok(item)
@@ -332,7 +332,7 @@ impl MediaService {
             .exec()
             .await?;
         self.enqueue_variants(&transaction, tenant, &after).await?;
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::updated(snapshot(&before), snapshot(&after));
         let event = events::ItemContentReplaced(change);
         let actor = Actor::from(principal);
         self.outbox.record(&transaction, tenant, actor, events::item_subject(id), &event).await?;
