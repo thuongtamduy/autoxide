@@ -28,6 +28,8 @@ pub struct OrgSetting {
     /// Shape of the value, written as JSON Schema (e.g. `{"type":"boolean"}`): the UI builds the right kind of
     /// input. The validator remains the place that decides which values are valid.
     schema: Option<&'static str>,
+    /// Changing it needs the session's recent authentication ([`OrgSetting::needs_step_up`]).
+    step_up: bool,
 }
 
 impl std::fmt::Debug for OrgSetting {
@@ -39,7 +41,7 @@ impl std::fmt::Debug for OrgSetting {
 impl OrgSetting {
     /// Setting `key` (`<module>.<name>`), with an English description for the administrator.
     pub const fn new(key: &'static str, description: &'static str) -> Self {
-        OrgSetting { key, description, default: None, check: None, schema: None }
+        OrgSetting { key, description, default: None, check: None, schema: None, step_up: false }
     }
 
     /// Default value when no node sets it, written as JSON: `.with_default("\"UTC\"")`.
@@ -59,6 +61,19 @@ impl OrgSetting {
     pub const fn with_schema(mut self, json: &'static str) -> Self {
         self.schema = Some(json);
         self
+    }
+
+    /// Changing (or deleting) the setting needs the session's recent authentication (step 54 P5), whatever the
+    /// permission of the service that stores it: for a setting that loosens a control (e.g. turns off "a second
+    /// person approves"). An automation rule cannot change it (`step_up_not_automatable`).
+    pub const fn needs_step_up(mut self) -> Self {
+        self.step_up = true;
+        self
+    }
+
+    /// Whether changing it needs the session's recent authentication ([`needs_step_up`](Self::needs_step_up)).
+    pub fn requires_step_up(&self) -> bool {
+        self.step_up
     }
 
     /// JSON Schema of the value; `None` when the module does not declare one.

@@ -120,14 +120,37 @@ hand access to someone else ask explicitly in the service, for REST and MCP alik
 (`auth.api_keys.approve`), deciding a module-raised approval (support access, role activation, two-person
 commands), changing the support access mode, opening a view-as session, changing sensitive tenant settings
 (`auth.step_up`, `auth.step_up_permissions`, `auth.api_keys.require_approval`, provider connections). An automation
-rule never does these explicitly-asked actions (403 `step_up_not_automatable`). Approving an agent's command whose
-permission is `destructive`, `money` or tenant-marked also needs step-up. To protect exports or reads too, add
+rule never does these explicitly-asked actions (403 `step_up_not_automatable`). Approving any agent command also
+needs step-up (the agent itself is never asked). Setting another user's first password
+(`PUT /users/{id}/password`), turning off their two-step sign-in (`DELETE /users/{id}/mfa`), enabling a disabled
+account (`PATCH /users/{id}`), creating a webhook endpoint or changing its `url` / `events` (it receives
+personal data; `webhooks.manage` is `sensitive_data`) and changing `kernel.public_url` or a mail-link / domain setting (`auth.link.*`,
+`auth.passkey_rp_id` — where reset and sign-in links open) ask too. To protect exports or reads too, add
 their permissions to `auth.step_up_permissions`.
+
+**Giving high-risk access needs step-up too** (the error names `auth.roles.grant`). A role is high-risk when it is
+`admin` or holds a `destructive`, `money`, `sensitive_data` or tenant-marked permission, or the approver permission
+of a two-person command (wider than for using it yourself: an accomplice account always passes step-up with its own
+new session, so the check is at giving). Asked when a person: gives such a role
+(`PUT /users/{id}/roles`, `PUT /users/{id}/memberships` — also as eligible, or changing its conditions or
+eligibility), invites with it, adds or widens such a permission in a role or lifts a ban on one
+(`PUT /roles/{id}`, even if nobody holds the role yet: SCIM and OIDC rules may point at it), drops `requires_mfa`
+of such a role, deletes or takes away a role that bans such a permission, or sets its activation rule. SCIM group
+mappings and tokens, OIDC providers, delegations, platform support grants and guardrails need a `destructive`
+permission, so they always ask; SCIM syncs and OIDC sign-ins then follow the saved rules (no person to ask).
+Sharing a record with a relation that carries such a permission asks too. Per-unit settings that loosen a
+two-person control (`catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor`) need
+step-up to change, and so does moving a unit while such settings exist (it changes inherited values). An automation-rule step calling a tool whose permission is `destructive`, `money` or
+tenant-marked waits for a person's approval on every run.
 
 Tenant settings (`PUT /api/v1/kernel/settings/{name}`, `kernel.settings.manage` at the root):
 `auth.step_up` = `true` (default) / `multi_factor` (needs `acr = mfa`, TOTP or passkey) / `false`;
 `auth.step_up_permissions` = extra permission names to protect. **API keys are not asked** — sensitive work by
-an agent goes through the approval above; keep `kernel.settings.manage` away from keys.
+an agent goes through the approval above; keep `kernel.settings.manage` away from keys. `false` switches the
+question off for every caller of the tenant, OAuth clients included; while it is on, an OAuth client (which never
+has a recent sign-in) cannot do these actions — do them in a signed-in session. With
+`auth.api_keys.require_approval` on, a key made by someone holding `auth.api_keys.approve` works at once only when
+their session would pass step-up (as for approving); otherwise it waits for approval.
 
 ### Field-level access (personal data)
 

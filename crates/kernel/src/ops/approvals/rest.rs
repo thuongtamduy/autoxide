@@ -18,6 +18,9 @@ pub(crate) struct RejectRequest {
     pub reason: String,
 }
 
+// Tên việc trong lỗi xác nhận lại khi duyệt lệnh của agent không khai permission nào.
+const AGENT_COMMAND: &str = "kernel.approvals.agent_command";
+
 #[derive(Clone)]
 pub(crate) struct ApprovalsState {
     pub outbox: Outbox,
@@ -145,25 +148,14 @@ pub(super) async fn decide(
     {
         principal.require_fresh_named(permission)?;
     }
-    // Lệnh của agent: duyệt là cho lệnh chạy, nên lệnh rủi ro cao (permission `destructive` / `money` hay khách đánh
-    // dấu) đòi người duyệt vừa xác nhận lại, như khi tự làm lệnh đó. Rủi ro tính theo MỌI permission của lệnh, không
-    // chỉ cái người duyệt giữ; không có danh mục permission thì chọn chặt hơn (đòi). Từ chối không mở gì nên không đòi.
+    // Lệnh của agent: duyệt là cho một chương trình làm lệnh đó — chương trình (API key, client OAuth) không bao giờ bị
+    // hỏi xác nhận lại, nên lần duyệt là chỗ duy nhất một người xác nhận. Đòi người duyệt vừa xác nhận lại (step-up) cho
+    // MỌI lệnh, không chỉ lệnh có permission `destructive` / `money`: lệnh trao quyền (`PUT /users/{id}/roles` với
+    // role `admin`…) chỉ mang permission thường, kernel không biết lệnh nào trao quyền rủi ro cao. Từ chối không mở gì
+    // nên không đòi.
     if approval.kind.is_none() && status == "approved" {
-        let risky = |name: &String| match &state.permissions {
-            Some(catalog) => {
-                catalog.iter().any(|permission| {
-                    permission.name() == name.as_str()
-                        && matches!(
-                            permission.risk(),
-                            crate::access::Risk::Destructive | crate::access::Risk::Money
-                        )
-                }) || principal.step_up().is_some_and(|step_up| step_up.is_marked(name))
-            }
-            None => true,
-        };
-        if let Some(name) = approval.permissions.iter().find(|name| risky(name)) {
-            principal.require_fresh_named(name)?;
-        }
+        let name = approval.permissions.first().map_or(AGENT_COMMAND, String::as_str);
+        principal.require_fresh_named(name)?;
     }
     let reason_text = reason.clone();
     let transaction = tenant.database().begin_write().await?;
@@ -211,8 +203,8 @@ pub(super) async fn decide(
 
 /// Approve an agent's command.
 ///
-/// A person holding one of the command's permissions, at least as widely as the agent that asked; a command
-/// whose permission is `destructive`, `money` or marked by the tenant also needs a recent sign-in (step-up).
+/// A person holding one of the command's permissions, at least as widely as the agent that asked, signed in
+/// recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
 /// The agent may then send the command again,
 /// once, before `expires_at`. Emits `kernel.approval_decided`.
 #[utoipa::path(
@@ -224,7 +216,7 @@ pub(super) async fn decide(
     params(("id" = Uuid, Path, description = "Id of the request.")),
     responses(
         (status = 200, description = "Approved.", body = Data<ApprovalView>),
-        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the command is high-risk and the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
+        (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
         (status = 403, description = "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending (decided or expired); code `kernel.approval_decided`.", body = Problem),

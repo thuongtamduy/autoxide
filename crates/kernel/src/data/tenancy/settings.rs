@@ -68,7 +68,10 @@ pub const PUBLIC_URL: TenantSetting = TenantSetting::new(
      verified (or the platform's own host); a value stored before that no longer meets this is \
      ignored and flagged with `problem`. With one tenant, `https` except on `localhost`.",
 )
-.checked(site_origin);
+.checked(site_origin)
+// Đổi nơi link trong mail (đặt lại mật khẩu, đăng nhập bằng link) mở ra là đổi chỗ cửa vào tài khoản đi tới: phiên cũ bị
+// lấy cắp không được trỏ nó về tên miền của kẻ chiếm (step-up).
+.needs_step_up();
 
 fn site_origin(raw: &str) -> Result<(), FieldError> {
     if origin_of(raw.trim()).is_some_and(|origin| origin == raw.trim().trim_end_matches('/')) {
@@ -715,11 +718,15 @@ impl SettingsService {
     }
 }
 
-/// A partner connection field (group `connection`: where money arrives, where data goes) and a setting marked
+/// A partner connection field (group `connection`: where money arrives, where data goes), a link in mail or a domain
+/// of the tenant (groups `link`, `domain`: where password-reset and sign-in links open) and a setting marked
 /// [`TenantSetting::needs_step_up`] need the session's recent authentication, though `kernel.settings.manage` is
 /// not a high-risk kind.
 fn connection_step_up(setting: &TenantSetting, principal: &Principal) -> Result<(), Error> {
-    if setting.group == Some(CONNECTION_GROUP) || setting.step_up {
+    let sensitive_group = [CONNECTION_GROUP, LINK_GROUP, DOMAIN_GROUP]
+        .iter()
+        .any(|group| setting.group == Some(*group));
+    if sensitive_group || setting.step_up {
         principal.require_fresh(&SETTINGS_MANAGE)?;
     }
     Ok(())

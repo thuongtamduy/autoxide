@@ -92,6 +92,10 @@ async fn gui_moi_nguoi_mot_lan_kem_header_huy_mot_cham() {
         assert_eq!(header("List-Unsubscribe-Post"), "List-Unsubscribe=One-Click");
         assert!(mail.text.contains("https://www.example.com/preferences?token="), "{}", mail.text);
         assert!(mail.text.contains("Example Ltd"), "{}", mail.text);
+        // NĐ 91/2020 Điều 19 khoản 2: thông tin người gửi đứng liền trước phần từ chối.
+        let sender = mail.text.find("Example Ltd").unwrap();
+        let refusal = mail.text.find("https://www.example.com/preferences?token=").unwrap();
+        assert!(sender < refusal, "{}", mail.text);
         assert!(
             mail.html
                 .as_deref()

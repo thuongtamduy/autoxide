@@ -435,6 +435,11 @@ impl OrgService {
         id: Uuid,
         parent_id: Uuid,
     ) -> Result<UnitRow, Error> {
+        // Dời nhánh đổi giá trị kế thừa của mọi cài đặt theo nút, kể cả cài đặt nới kiểm soát (`needs_step_up`, vd "người
+        // thứ hai duyệt"): có cài đặt như vậy thì dời cũng đòi phiên vừa xác nhận lại, như đặt thẳng giá trị.
+        if self.catalog.iter().any(|setting| setting.requires_step_up()) {
+            principal.require_fresh(&UNITS_WRITE)?;
+        }
         let transaction = tenant.db().begin_write().await?;
         OrgTree::lock(&transaction, tenant.id()).await?;
         let before = find(&transaction, id).await?;
