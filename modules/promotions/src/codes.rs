@@ -14,16 +14,16 @@ use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{code, promotion};
 use crate::evaluate::code_key;
-use crate::events::{self, Change};
+use crate::events;
 use crate::model::{Purpose, Trigger};
 use crate::permissions::CODES_MANAGE;
 use crate::programs::not_found;
 use crate::service::{PromotionsService, now, readable, writable};
+use autoxide_kernel::event::Change;
 
 /// Bảng chữ của mã sinh: không có `0`, `O`, `1`, `I`, `L`.
 const ALPHABET: &[u8] = b"23456789ABCDEFGHJKMNPQRSTUVWXYZ";
@@ -274,9 +274,11 @@ impl PromotionsService {
                 tenant,
                 actor,
                 crate::events::promotion_subject(promotion_id),
-                &events::CodesGenerated(Change::after(
-                    json!({"id": promotion_id, "org_id": org_id, "count": count}),
-                )),
+                &events::CodesGenerated(Change::created(events::CodesGeneratedSnapshot {
+                    id: promotion_id,
+                    org_id,
+                    count,
+                })),
             )
             .await
     }

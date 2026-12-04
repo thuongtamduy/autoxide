@@ -15,7 +15,6 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{Redemption, RedemptionStatus, ReserveRequest};
@@ -24,9 +23,10 @@ use crate::entity::{
     voucher,
 };
 use crate::evaluate::{Options, Outcome, canonical_cart};
-use crate::events::{self, Change};
+use crate::events;
 use crate::model::{Kind, Period};
 use crate::service::{PromotionsService, now};
+use autoxide_kernel::event::Change;
 
 /// Một bộ đếm cần cộng khi giữ.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -334,9 +334,10 @@ impl PromotionsService {
                             tenant,
                             Actor::system(),
                             events::promotion_subject(promotion_id),
-                            &events::BudgetExhausted(Change::after(
-                                json!({"id": promotion_id, "org_id": org_id}),
-                            )),
+                            &events::BudgetExhausted(Change::created(events::PromotionRef {
+                                id: promotion_id,
+                                org_id,
+                            })),
                         )
                         .await?;
                 }
@@ -384,7 +385,10 @@ impl PromotionsService {
         database
             .write_with_retry(move || async move {
                 let transaction = database.begin_write().await?;
-                let row = transaction.find::<redemption::Model>().filter(redemption::Model::ORDER_ID.eq(order_id)).one()
+                let row = transaction
+                    .find::<redemption::Model>()
+                    .filter(redemption::Model::ORDER_ID.eq(order_id))
+                    .one()
                     .await?
                     .ok_or_else(redemption_not_found)?;
                 match row.status.as_str() {
@@ -422,7 +426,11 @@ impl PromotionsService {
                             tenant,
                             Actor::system(),
                             Some(format!("promotions.voucher:{voucher_id}")),
-                            &events::VoucherUsed(Change::after(json!({"id": voucher_id, "org_id": row.org_id, "order_id": order_id}))),
+                            &events::VoucherUsed(Change::created(events::VoucherUsedSnapshot {
+                                id: voucher_id,
+                                org_id: row.org_id,
+                                order_id,
+                            })),
                         )
                         .await?;
                 }
@@ -434,12 +442,19 @@ impl PromotionsService {
                         tenant,
                         Actor::system(),
                         Some(format!("promotions.redemption:{}", row.id)),
-                        &events::RedemptionConfirmed(Change::after(json!({
-                            "order_id": order_id,
-                            "org_id": row.org_id,
-                            "total_discount": redemption.evaluation.total_discount,
-                            "promotions": redemption.evaluation.applied.iter().map(|found| found.promotion_id).collect::<Vec<_>>(),
-                        }))),
+                        &events::RedemptionConfirmed(Change::created(
+                            events::RedemptionConfirmedSnapshot {
+                                order_id,
+                                org_id: row.org_id,
+                                total_discount: redemption.evaluation.total_discount,
+                                promotions: redemption
+                                    .evaluation
+                                    .applied
+                                    .iter()
+                                    .map(|found| found.promotion_id)
+                                    .collect(),
+                            },
+                        )),
                     )
                     .await?;
                 transaction.commit().await?;
@@ -521,10 +536,14 @@ impl PromotionsService {
                         tenant,
                         Actor::system(),
                         Some(format!("promotions.redemption:{}", row.id)),
-                        &events::RedemptionReleased(Change::after(json!({
-                            "order_id": order_id, "org_id": row.org_id, "status": next,
-                            "was_confirmed": was_confirmed,
-                        }))),
+                        &events::RedemptionReleased(Change::created(
+                            events::RedemptionReleasedSnapshot {
+                                order_id,
+                                org_id: row.org_id,
+                                status: next.to_owned(),
+                                was_confirmed,
+                            },
+                        )),
                     )
                     .await?;
                 transaction.commit().await?;
