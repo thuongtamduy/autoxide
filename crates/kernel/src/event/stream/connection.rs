@@ -166,7 +166,7 @@ pub(crate) fn transient(error: &crate::error::Error) -> bool {
 mod tests {
     use crate::error::Error;
 
-    /// Chỉ lỗi nói về người gọi (401 / 403) đóng stream; giới hạn, lỗi máy chủ, database chưa sẵn sàng thì giữ.
+    // Chỉ lỗi nói về người gọi (401 / 403) đóng stream; giới hạn, lỗi máy chủ, database chưa sẵn sàng thì giữ.
     #[test]
     fn loi_tam_khong_dong_stream() {
         assert!(super::transient(&Error::too_many_requests("rate_limited", "slow down")));
