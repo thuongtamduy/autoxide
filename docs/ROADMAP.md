@@ -520,24 +520,24 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         cửa hàng trong sandbox; `shop.md` và `PROMOTIONS.md` thêm bước còn thiếu (phí ship thủ công, hồ sơ thuế, dãy hoá
         đơn, tạo mã, tỉnh thông báo, luật giá tham chiếu, Order-Token của khách vãng lai) — #594; 03/12 chạy lại trọn luồng
         trên binary + SQLite, sửa Idempotency-Key thiếu và bước `return_origins` / giao tay / mã SMS (cadba44f)
-    - [ ] Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
+    - [x] (04/12, 9ae24c89: 422 `orders.return_url_*` trước mọi lệnh ghi) Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
           `return_origins` xong phải gọi `payment-link` để tạo lại thanh toán — xét đổi thành lỗi 4xx rõ ràng (đổi hợp đồng)
   - [x] UT-5: tool MCP đủ để agent làm việc nhiều bước: mô tả cho mọi tham số (gate kiểm), `catalog.list_price_lists`,
         kiểm `tax_category`, giá trị lọc sai (`readiness`, `module`, `subject`) báo lỗi, `version` nhận cả hai dạng, thông
         báo `precondition_failed` riêng cho MCP, ẩn tool luôn lỗi với API key, cách idempotency của MCP ghi trong `mcp.md`,
         lỗi `Idempotency-Key` trùng thành lỗi tool, gom lỗi của `invoices.create_draft`, tên key trong audit
         — xong (f42bfe87, kiểm độc lập đã sửa); tên key trong audit: sửa tài liệu (dòng audit mang `actor_api_key_id`)
-    - [ ] Fingerprint idempotency của `/mcp` băm cả `id` JSON-RPC (client đánh id mới mỗi lần thử nhận
+    - [x] (04/12, 9ae24c89) Fingerprint idempotency của `/mcp` băm cả `id` JSON-RPC (client đánh id mới mỗi lần thử nhận
           `idempotency_key_reused`): chuẩn hoá `id` khi băm; lỗi đó qua MCP luôn tiếng Anh
-    - [ ] Test e2e: `tools/list` ẩn `create_api_key` với API key, idempotency trùng qua `/mcp`, `precondition_failed` MCP
+    - [x] (04/12, 9ae24c89: `crates/app/src/e2e/mcp_trial.rs`) Test e2e: `tools/list` ẩn `create_api_key` với API key, idempotency trùng qua `/mcp`, `precondition_failed` MCP
           en/vi; gate mô tả tham số kiểm cả trường lồng (`lines[]`, `prices[]`)
   - [x] UT-6: `payment_id` của checkout / `payment-link` dùng được ở API ledger; header `Idempotent-Replayed` cho checkout
         và huỷ đơn khách; `payment-link` gọi lại sau lần lỗi; cách gỡ khoản `needs_review` — thêm `ledger_payment_id`,
         header ở mọi thao tác vãng lai gửi lại, lần thử mới (`superseded`) và hoàn lượt cũ thu muộn qua đối tác, tài liệu
         gỡ `needs_review`
-    - [ ] Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
+    - [x] (04/12, 9ae24c89: `PaymentGateway::cancel_payment`, `Ledger::cancel_at_partner`) Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
-  - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
+  - [x] (04/12, 9ae24c89: số đo trong writing-a-module.md) UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
         bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
     - Hướng dẫn đã nêu con số ~30 phút debug / 4 lõi và cách giữ cache (57bb8e3d); còn: đo lại trên máy rảnh cho G9, thử
       bản release và `sccache`
