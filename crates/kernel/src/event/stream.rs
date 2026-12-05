@@ -252,6 +252,9 @@ impl StreamHub {
         let events = catalog
             .streamable()
             .into_iter()
+            // Event mang dữ liệu cá nhân (`EventInfo::personal`) không bao giờ đi qua luồng: một permission không nói
+            // được "cả hai".
+            .filter(|(_, event)| event.personal_permission().is_none())
             .filter_map(|(module, event)| {
                 event
                     .stream_permission()

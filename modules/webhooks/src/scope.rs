@@ -128,7 +128,9 @@ pub(crate) async fn authorize<D: Executor>(
         if !all && !events.iter().any(|event| event.trim() == info.name()) {
             continue;
         }
-        if let Some(permission) = info.stream_permission() {
+        // `stream_permission` của event, cộng quyền dữ liệu cá nhân khi payload mang email, số điện thoại…
+        // (`EventInfo::personal`): endpoint chuyển payload ra ngoài, nên người tạo phải tự đọc được nó không che.
+        for permission in info.stream_permission().into_iter().chain(info.personal_permission()) {
             principal.require_at(transaction, &permission, target).await?;
         }
     }
@@ -150,8 +152,8 @@ pub(crate) struct Owners {
     /// Bộ xác thực module `auth` công bố (`None`: không có — chủ không tra được, endpoint nhánh tạm dừng).
     pub authenticator: Option<Arc<dyn Authenticator>>,
     pub permissions: PermissionCatalog,
-    /// Tên event → `stream_permission`.
-    pub stream: HashMap<&'static str, Permission>,
+    /// Tên event → `stream_permission` và quyền dữ liệu cá nhân (`EventInfo::personal`) của nó.
+    pub stream: HashMap<&'static str, Vec<Permission>>,
 }
 
 impl Owners {
@@ -162,7 +164,15 @@ impl Owners {
     ) -> Self {
         let stream = catalog
             .iter()
-            .filter_map(|info| info.stream_permission().map(|permission| (info.name(), permission)))
+            .map(|info| {
+                let needed: Vec<Permission> = info
+                    .stream_permission()
+                    .into_iter()
+                    .chain(info.personal_permission())
+                    .collect();
+                (info.name(), needed)
+            })
+            .filter(|(_, needed)| !needed.is_empty())
             .collect();
         Owners { authenticator, permissions, stream }
     }
@@ -191,9 +201,9 @@ impl Owners {
             return Ok(Verdict::Pause(PERMISSION_LOST));
         }
         // Và được thấy event ở nút nơi nó xảy ra: `webhooks.manage` ở đó (nút con có thể ngoài độ sâu của họ), cộng
-        // `stream_permission` của event nếu có. Thiếu hẳn permission (mọi nút): tạm dừng; chỉ ngoài phạm vi: bỏ qua.
+        // `stream_permission` và quyền dữ liệu cá nhân của event nếu có. Thiếu hẳn permission (mọi nút): tạm dừng; chỉ ngoài phạm vi: bỏ qua.
         let mut needed = vec![WEBHOOKS_MANAGE];
-        needed.extend(self.stream.get(event.name.as_str()).copied());
+        needed.extend(self.stream.get(event.name.as_str()).into_iter().flatten().copied());
         for permission in &needed {
             match owner.check(&read, permission, OrgTarget::new(event_org, None)).await? {
                 Decision::Allow => {}
