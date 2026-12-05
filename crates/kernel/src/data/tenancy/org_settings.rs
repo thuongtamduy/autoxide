@@ -85,7 +85,7 @@ impl OrgSetting {
     /// `permission` at the node, besides the permission of the service that stores settings: for a setting that is
     /// part of a control the module guards with its own permission (e.g. the cash difference above which a second
     /// person approves a shift close needs the permission of that second person, not merely the right to edit
-    /// settings).
+    /// settings). Startup fails when no module declares `permission` (`Manifest::permissions`).
     pub const fn guarded_by(mut self, permission: &'static crate::access::Permission) -> Self {
         self.guard = Some(permission);
         self
@@ -207,6 +207,28 @@ pub(crate) fn declaration_problems(
     problems
 }
 
+/// The permission guarding a setting ([`OrgSetting::guarded_by`]) must be one some module declares
+/// (`Manifest::permissions`, or the kernel's own): otherwise nobody could ever be granted it, and the setting
+/// could never be changed.
+pub(crate) fn guard_problems(
+    module: &str,
+    declared: &[OrgSetting],
+    permissions: &crate::access::PermissionCatalog,
+) -> Vec<String> {
+    declared
+        .iter()
+        .filter_map(|setting| Some((setting.key, setting.guard?.name())))
+        .filter(|(_, permission)| !permissions.contains(permission))
+        .map(|(key, permission)| {
+            format!(
+                "organization setting `{key}` of module `{module}` is guarded by permission \
+                 `{permission}`, which no module declares; declare it in `Manifest::permissions` \
+                 of the module that owns it, or remove `guarded_by`"
+            )
+        })
+        .collect()
+}
+
 /// The schema must be a JSON object with a `type` among the JSON Schema types; the default (if any) matches
 /// `type`.
 fn schema_problem(key: &str, json: &str, default: Option<Value>) -> Option<String> {
@@ -280,5 +302,40 @@ mod tests {
         let keys: Vec<&str> = catalog.iter().map(OrgSetting::key).collect();
         assert_eq!(keys, ["shop.check", "shop.code"]);
         assert!(catalog.get("shop.code").is_some());
+    }
+
+    const GUARD: crate::access::Permission =
+        crate::access::Permission::new("shop.cash.approve", "Approve a large cash difference.");
+
+    /// A module whose setting is guarded by `GUARD`, declaring that permission or not.
+    struct Guarded {
+        declares: bool,
+    }
+
+    impl crate::module::Module for Guarded {
+        fn manifest(&self) -> crate::module::Manifest {
+            let manifest =
+                crate::module::Manifest::new("shop", "").org_settings([OrgSetting::new(
+                    "shop.cash_limit",
+                    "Cash difference above which a second person approves.",
+                )
+                .with_default("100")
+                .guarded_by(&GUARD)]);
+            if self.declares { manifest.permissions([GUARD]) } else { manifest }
+        }
+    }
+
+    // Permission canh cài đặt mà không module nào khai thì không ai được cấp: cài đặt không bao giờ sửa được.
+    // Khởi động phải dừng, nói rõ cài đặt nào, permission nào, sửa ra sao.
+    #[test]
+    fn permission_canh_cai_dat_phai_duoc_khai_luc_khoi_dong() {
+        use crate::module::Modules;
+        let error = Modules::new(vec![Box::new(Guarded { declares: false })]).unwrap_err();
+        let message = error.to_string();
+        assert!(message.contains("`shop.cash_limit`"), "{message}");
+        assert!(message.contains("`shop.cash.approve`, which no module declares"), "{message}");
+        assert!(message.contains("Manifest::permissions"), "{message}");
+        let modules = Modules::new(vec![Box::new(Guarded { declares: true })]).unwrap();
+        assert!(modules.permissions().contains("shop.cash.approve"));
     }
 }
