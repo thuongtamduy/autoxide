@@ -223,7 +223,7 @@ fn compare_exit_codes(report: &mut Report, old: &Value, new: &Value) {
 }
 
 /// Mảng chuỗi `key` của `value` (không có: rỗng).
-fn strings(value: &Value, key: &str) -> Vec<String> {
+pub(super) fn strings(value: &Value, key: &str) -> Vec<String> {
     value
         .get(key)
         .and_then(Value::as_array)

@@ -38,6 +38,7 @@ pub const MIGRATE_ON_START: Setting = Setting::new(
      production prefer running `autoxide migrate up --all` once per deployment, before starting \
      the servers.",
 )
+.stable()
 .with_default("false");
 
 pub const BOOTSTRAP_ADMIN_EMAIL: Setting = Setting::new(
@@ -49,6 +50,7 @@ pub const BOOTSTRAP_ADMIN_EMAIL: Setting = Setting::new(
      written once to AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT (never to the log). Needs the \
      migrations applied (see AUTOXIDE_MIGRATE_ON_START).",
 )
+.stable()
 .with_example("admin@example.com");
 
 pub const BOOTSTRAP_ADMIN_PASSWORD: Setting = Setting::new(
@@ -56,6 +58,7 @@ pub const BOOTSTRAP_ADMIN_PASSWORD: Setting = Setting::new(
     "Password of the administrator AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL creates. Only used while no \
      administrator exists; change it after the first sign-in.",
 )
+.stable()
 .secret();
 
 pub const BOOTSTRAP_ADMIN_PASSWORD_FILE: Setting = Setting::new(
@@ -63,7 +66,8 @@ pub const BOOTSTRAP_ADMIN_PASSWORD_FILE: Setting = Setting::new(
     "File whose first line is the password of the administrator AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL \
      creates (e.g. a Docker secret under /run/secrets). Use this or \
      AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD, not both.",
-);
+)
+.stable();
 
 pub const BOOTSTRAP_ADMIN_PASSWORD_OUT: Setting = Setting::new(
     "AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT",
@@ -82,6 +86,7 @@ pub const STARTUP_TASKS: Setting = Setting::new(
      `address.import,tax.import_pack,promotions.load_legal_data` loads the reference data shipped \
      with the server and changes nothing the second time. Empty: none.",
 )
+.stable()
 .with_example("address.import,tax.import_pack,promotions.load_legal_data");
 
 pub const UNCHECKED_PLACEMENTS: Setting = Setting::new(
@@ -103,7 +108,7 @@ pub const UPDATE_CHECK: Setting = Setting::new(
      `false` to turn it off). One HTTPS request of at most 3 seconds, made only by `doctor` (never by `serve`), \
      that sends nothing about this installation: no version, no host name, no identifier. Set \
      `false` on servers without Internet access or when you track releases another way.",
-)
+).stable()
 .with_default("true");
 
 /// Chờ tiến trình khác migrate xong tối đa chừng này: migration lớn trên bảng nhiều dòng có thể

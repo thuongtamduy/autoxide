@@ -10,12 +10,14 @@ pub const ROLE: Setting = Setting::new(
      health checks). Split them to scale the API and the workers separately; run at least one \
      process with `all` or `worker`, or background work never happens.",
 )
+.stable()
 .with_default("all");
 
 pub const JOB_CONCURRENCY: Setting = Setting::new(
     "AUTOXIDE_JOBS_CONCURRENCY",
     "Jobs one worker process runs at the same time, per module (1 to 256).",
 )
+.stable()
 .with_default("4");
 
 pub const JOB_BLOCKED_DELAY_SECONDS: Setting = Setting::new(

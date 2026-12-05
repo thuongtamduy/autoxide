@@ -13,6 +13,7 @@ pub const DATABASE_URL: Setting = Setting::new(
      created when missing). PostgreSQL (19 recommended; 16 and 18 supported): \
      `postgres://user:password@host:5432/database`.",
 )
+.stable()
 .with_default("sqlite://data/autoxide.sqlite")
 // URL của Postgres chứa mật khẩu.
 .secret();
@@ -24,6 +25,7 @@ pub const DATABASE_READ_URL: Setting = Setting::new(
      (at most the smaller of AUTOXIDE_DATABASE_READ_CONNECTIONS and \
      AUTOXIDE_DATABASE_WRITE_CONNECTIONS connections).",
 )
+.stable()
 .with_example("postgres://user:password@replica:5432/database")
 .secret();
 
@@ -32,12 +34,14 @@ pub const WRITE_CONNECTIONS: Setting = Setting::new(
     "Maximum number of connections used for writes. SQLite always uses exactly one, \
      because SQLite allows a single writer at a time.",
 )
+.stable()
 .with_default("10");
 
 pub const READ_CONNECTIONS: Setting = Setting::new(
     "AUTOXIDE_DATABASE_READ_CONNECTIONS",
     "Maximum number of connections used for read queries.",
 )
+.stable()
 .with_default("10");
 
 pub const WAIT_SECONDS: Setting = Setting::new(

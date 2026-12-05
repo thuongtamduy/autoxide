@@ -55,6 +55,7 @@ pub(crate) const SECRET_KEY: Setting = Setting::new(
      in the database. Changing it invalidates tokens already handed out (they live minutes, not \
      days).",
 )
+.stable()
 .secret()
 .with_example("change-me-to-a-long-random-value-from-openssl-rand");
 
@@ -63,7 +64,7 @@ pub(crate) const SECRET_KEY_PREVIOUS: Setting = Setting::new(
     "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored \
      encrypted with an old key stay readable until `autoxide secrets reseal` encrypts them again \
      with the current one. Remove them after that.",
-)
+).stable()
 .secret();
 
 /// Reads `AUTOXIDE_SECRET_KEY_PREVIOUS` (optional): a comma-separated list.
