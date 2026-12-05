@@ -12,6 +12,7 @@ const MODE: Setting = Setting::new(
     "`single` (one customer: the default, nothing else to set) or `multi` (many customers, told \
      apart by domain, credentials or the `Autoxide-Tenant` header; needs `AUTOXIDE_SECRET_KEY`).",
 )
+.stable()
 .with_default("single");
 
 const CACHE_SECONDS: Setting = Setting::new(
@@ -46,6 +47,7 @@ const SQLITE_DIR: Setting = Setting::new(
     "Directory of the SQLite file of each tenant with its own database. Default: `tenants/` next \
      to the file of DATABASE_URL.",
 )
+.stable()
 .with_example("data/tenants");
 
 const WORKER_PLACEMENTS: Setting = Setting::new(
