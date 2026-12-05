@@ -747,3 +747,20 @@
     UNIQUE index ledger_exceptions_dedupe_idx (tenant_id, dedupe_key)
     index ledger_exceptions_status_idx (tenant_id, status, created_at)
     index ledger_exceptions_status_sweep_idx (status, updated_at)
+
+## m0016_withholding_years
++ table ledger_withholding_years
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column book_id uuid_text NOT NULL
+    column org_id uuid_text NOT NULL
+    column seller_org_id uuid_text NOT NULL
+    column year integer NOT NULL
+    column currency varchar(3) NOT NULL
+    column revenue_minor integer NOT NULL
+    column reduced_minor integer NOT NULL
+    column prior_unknown boolean NOT NULL DEFAULT FALSE
+    column created_at timestamp_with_timezone_text NOT NULL
+    column updated_at timestamp_with_timezone_text NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index ledger_withholding_years_key_unique (tenant_id, book_id, seller_org_id, year, currency)

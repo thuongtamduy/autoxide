@@ -62,7 +62,20 @@ the highest rates (Article 5 clause 2 point c), so `other` and `digital_content`
 2026-06-30. Asset leasing and insurance, lottery and multi-level sales agents (PIT 5%) are not in the pack yet: do
 not withhold them as `services`. A business line not in the table withholds
 nothing; a platform that cannot tell the business line must withhold the
-highest rate — pass that line. Businesses declare themselves: nothing is withheld. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
+highest rate — pass that line. Businesses declare themselves: nothing is withheld.
+
+**30% PIT reduction (2026 and 2027 tax years).** From 2026-10-29 to 2027-12-31 the PIT withheld from a
+resident household business is reduced by 30% while its revenue for the calendar year in the platform's withholding
+scope, this payment included, is at most 10 billion VND (Resolution 43/2026/QH16; Decree 398/2026/ND-CP Article 2
+clause 4; pack rule `withholding.reduction`; VAT is not reduced). `POST /api/v1/tax/withholding` returns the full
+components plus `reductions`, each with its `annual_revenue_cap`: the caller that tracks the seller's yearly revenue
+applies it. `ledger` does: it adds every `TaxWithheld` revenue to the seller's yearly total on the platform's book
+and reduces only while the total stays within the cap; the payment that goes above it and every later one that year
+withhold in full, and the reduction the seller got earlier that year is theirs to pay back (Form 03). A tax profile
+with `tax_resident: false` gets no reduction. PIT withheld at the full rate before 2026-10-29 is not refunded by the
+platform: the seller claims it in their own declaration. When the ledger starts counting (on upgrade), a seller who
+already has withholding entries in the current year has an unknown yearly revenue, so nothing is reduced for them
+that year (`prior_unknown`); the next year starts clean. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
 when a settlement asks for it (`ledger`, entry `TaxWithheld`). What it does **not** do yet (with the
 marketplace module, after 1.0): withhold by itself on every payout to a household seller, issue the
 withholding certificate (`withholding_certificate` exists as a document kind, nothing creates it), and

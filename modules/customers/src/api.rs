@@ -17,6 +17,11 @@ use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Consent purpose (in the `compliance` consent register) a buyer grants for the server to keep the products they
+/// viewed (`/me/recently-viewed`). Linked to an account, a viewing history is sensitive personal data; without this
+/// consent nothing is kept, and withdrawing it deletes the list.
+pub const RECENTLY_VIEWED_PURPOSE: &str = "customers.recently_viewed";
+
 /// Names of the events `customers` emits.
 pub mod events {
     pub const PROFILE_CREATED: &str = "customers.profile_created";

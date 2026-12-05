@@ -57,7 +57,18 @@ Thuế TNCN 109/2025/QH15:
 Trước 01/7/2026 NĐ 117/2025/NĐ-CP chỉ có ba nhóm đầu; giao dịch ngoài ba nhóm khấu trừ mức cao nhất (Điều 5 khoản 2
 điểm c), nên `other` và `digital_content` khấu trừ GTGT 5% + TNCN 2% tới hết 30/6/2026. Cho thuê tài sản, đại lý bảo
 hiểm, xổ số, đa cấp (TNCN 5%) chưa có trong gói: đừng khấu trừ chúng như `services`. Ngành không có trong bảng thì không khấu trừ gì; sàn không xác định được ngành thì luật buộc khấu trừ mức cao nhất —
-truyền ngành đó. Doanh nghiệp tự kê khai: không khấu trừ. Core hiện làm:
+truyền ngành đó. Doanh nghiệp tự kê khai: không khấu trừ.
+
+**Giảm 30% TNCN (kỳ tính thuế 2026, 2027).** Từ 29/10/2026 tới hết 31/12/2027, TNCN khấu trừ của hộ kinh doanh cư
+trú được giảm 30% khi doanh thu trong năm dương lịch thuộc phạm vi khấu trừ của sàn, tính cả lần trả này, không quá
+10 tỷ đồng (NQ 43/2026/QH16; NĐ 398/2026/NĐ-CP Điều 2 khoản 4; quy tắc gói `withholding.reduction`; GTGT không
+giảm). `POST /api/v1/tax/withholding` trả thành phần đủ mức kèm `reductions`, mỗi mục có `annual_revenue_cap`: bên
+gọi theo dõi doanh thu năm của người bán thì áp. `ledger` làm việc đó: cộng doanh thu của mọi lần `TaxWithheld` vào
+tổng năm của người bán trên sổ của sàn và chỉ giảm khi tổng còn trong trần; lần làm vượt trần và mọi lần sau trong
+năm khấu trừ đủ, phần đã được giảm trước đó trong năm người bán tự nộp lại (Mẫu 03). Hồ sơ thuế có
+`tax_resident: false` không được giảm. TNCN đã khấu trừ đủ mức trước 29/10/2026 sàn không hoàn: người bán tự đề nghị
+trong tờ khai của mình. Khi sổ bắt đầu cộng (lúc nâng cấp), người bán đã có bút toán khấu trừ thay trong năm hiện tại
+thì doanh thu năm không biết, nên cả năm đó không giảm cho họ (`prior_unknown`); năm sau tính lại từ đầu. Core hiện làm:
 tính số tiền (`POST /api/v1/tax/withholding`) và ghi sổ khi một lần quyết toán yêu cầu (`ledger`, bút toán
 `TaxWithheld`). Core **chưa** làm (cùng module sàn, sau 1.0): tự khấu trừ ở mỗi lần chi trả cho người bán là hộ kinh
 doanh, lập chứng từ khấu trừ (loại chứng từ `withholding_certificate` có nhưng chưa ai tạo), và chuẩn bị dữ liệu tờ

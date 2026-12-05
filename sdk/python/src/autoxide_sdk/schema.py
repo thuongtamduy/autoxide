@@ -28589,6 +28589,10 @@ class TaxProfile(TypedDict):
     #: as tax code.
     tax_code: NotRequired[str | None]
 
+    #: `true` (the default): the unit (or the person behind a household business) is a tax resident. Some
+    #: reductions are for residents only (Vietnam: the 30% PIT reduction of Resolution 43/2026/QH16).
+    tax_resident: NotRequired[bool]
+
 
 class TaxProfileRequest(TypedDict):
     """The whole tax profile of a unit."""
@@ -28611,6 +28615,10 @@ class TaxProfileRequest(TypedDict):
     #: 10 or 13 digits (`0101234567-001` for a branch), or a 12-digit personal id used as tax
     #: code.
     tax_code: NotRequired[str | None]
+
+    #: Whether the unit (or the person behind a household business) is a tax resident; default `true`. A
+    #: non-resident gets no reduction meant for residents (Vietnam: the 30% PIT reduction on withholding).
+    tax_resident: NotRequired[bool | None]
 
 
 class TaxProfileResponse(TypedDict):
@@ -28637,6 +28645,10 @@ class TaxProfileResponse(TypedDict):
     #: Tax code: 10 or 13 digits (`0101234567-001` for a branch), or a 12-digit personal id used
     #: as tax code.
     tax_code: NotRequired[str | None]
+
+    #: `true` (the default): the unit (or the person behind a household business) is a tax resident. Some
+    #: reductions are for residents only (Vietnam: the 30% PIT reduction of Resolution 43/2026/QH16).
+    tax_resident: NotRequired[bool]
 
     #: `true` when the profile is the unit's own; `false` when it comes from a unit above.
     own: bool
@@ -28776,6 +28788,9 @@ class TaxWithholdingInput(TypedDict):
     #: The payee's regime: `household`… (a business declares itself: nothing is withheld).
     payee_regime: str
 
+    #: Whether the payee is a tax resident; default `true`. Reductions for residents only skip a non-resident.
+    payee_resident: NotRequired[bool | None]
+
     #: `marketplace` or `affiliate`.
     payer_kind: str
 
@@ -28806,6 +28821,32 @@ class TaxWithholdingRateResponse(TypedDict):
     tax_kind: str
 
     threshold: NotRequired[Money | None]
+
+
+class TaxWithholdingReduction(TypedDict):
+    """A reduction of one withheld tax that holds only while the payee's revenue for the calendar year stays within a
+    cap (Vietnam: PIT withheld from a resident household business is reduced by 30% for the 2026 and 2027 tax years
+    while its revenue in the withholding scope is at most 10 billion VND — Resolution 43/2026/QH16, Decree
+    398/2026/ND-CP).
+
+    The reduction applies when the payee's revenue withheld by this payer in the calendar year of the payment,
+    counting this payment, is at most `annual_revenue_cap`: then withhold the component of `tax_kind` minus
+    `amount`. A payer that does not track that revenue withholds the components in full.
+    """
+
+    #: Amount taken off the component (rounded down: never more than `percent`).
+    amount: Money
+
+    #: Highest revenue for the year, this payment included, that still gets the reduction.
+    annual_revenue_cap: Money
+
+    legal_basis: str
+
+    #: Share of the component taken off, in percent as a decimal string.
+    percent: str
+
+    #: The component it reduces, e.g. `pit`.
+    tax_kind: str
 
 
 class TaxableLine(TypedDict):
@@ -30647,10 +30688,15 @@ class WishlistItemInput(TypedDict):
 class WithholdingQuote(TypedDict):
     """Taxes to withhold."""
 
+    #: Taxes to withhold in full, before any of `reductions`.
     components: list[TaxComponent]
+
+    #: Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies.
+    reductions: NotRequired[list[TaxWithholdingReduction]]
 
     snapshot: dict[str, Any]
 
+    #: Sum of `components`, before any of `reductions`.
     total: Money
 
 
