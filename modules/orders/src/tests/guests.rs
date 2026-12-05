@@ -138,7 +138,7 @@ pub(super) async fn access_token(guests: &Guests, number: &str) -> String {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{sent}");
-    assert_eq!(sent["data"]["phone"], "090•••567");
+    assert_eq!(sent["data"]["phone"], "+84•••567");
     let lookup = sent["data"]["lookup_id"].as_str().unwrap();
     let code = last_code(&guests.sms);
     let (status, access) = public(

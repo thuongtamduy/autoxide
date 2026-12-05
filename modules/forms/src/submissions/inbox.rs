@@ -5,12 +5,12 @@ use autoxide_kernel::db::{AcceptedBy, Cond, Queries, count};
 use autoxide_kernel::time::Timestamp;
 use std::collections::{HashMap, HashSet};
 
-use autoxide_kernel::access::Principal;
+use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Order, Page, PageRequest};
-use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -68,6 +68,8 @@ pub(crate) struct Submission {
     pub fields: Vec<Field>,
     pub data: Map<String, Value>,
     pub consent: Option<Value>,
+    /// Đã che cho người xem này (thiếu `forms.read_personal`): REST trả ETag biến thể riêng (`version::Masked`).
+    pub masked: bool,
 }
 
 impl Submission {
@@ -177,8 +179,9 @@ impl FormsService {
                 .filter(submission::Model::STATUS.ne(SubmissionStatus::Spam.as_str().to_owned())),
         };
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
-            // Tìm trong câu trả lời làm lộ câu trả lời (bước 54 P8): đòi `forms.read_personal`.
+            // Tìm trong câu trả lời làm lộ câu trả lời (bước 54 P8): đòi `forms.read_personal` ở đơn vị của form.
             principal.require(&FORMS_READ_PERSONAL)?;
+            self.require_personal_at_form(tenant, principal, form_id).await?;
             // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
             select = select.filter(
                 submission::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)),
@@ -190,22 +193,43 @@ impl FormsService {
     }
 
     /// Bài gửi cho người xem `principal` (bước 54 P8) — ở service, nên REST và tool MCP như nhau: thiếu
-    /// `forms.read_personal` thì câu trả lời và email đã che; có thì lần đọc được ghi audit (dữ liệu nhạy cảm, Luật
-    /// 91/2025/QH15) trước khi trả.
+    /// `forms.read_personal` ở đơn vị của form thì câu trả lời, email, địa chỉ trang (bỏ phần query) và dấu vân tay mạng
+    /// đã che; có thì lần đọc được ghi audit (dữ liệu nhạy cảm, Luật 91/2025/QH15) trước khi trả. Có quyền mà phiên cần
+    /// xác nhận lại: lỗi `step_up_required`, không che lặng lẽ.
     pub(crate) async fn shown(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         found: Vec<Submission>,
     ) -> Result<Vec<Submission>, Error> {
-        if principal.require(&FORMS_READ_PERSONAL).is_ok() {
-            let ids: Vec<Uuid> = found.iter().map(|submission| submission.row.id).collect();
-            self.sensitive
-                .record(tenant, principal, "forms", "forms.submission", &ids, &["data", "email"])
-                .await?;
-            return Ok(found);
+        // `forms.read_personal` theo nút: hỏi một lần cho mỗi đơn vị có trong trang (thường một form, một đơn vị).
+        let read = tenant.db().read();
+        let mut seen: Vec<(Option<Uuid>, bool)> = Vec::new();
+        let mut shown = Vec::with_capacity(found.len());
+        let mut read_ids = Vec::new();
+        for submission in found {
+            let personal = match seen.iter().find(|(org, _)| *org == submission.org_id) {
+                Some((_, personal)) => *personal,
+                None => {
+                    let org = submission.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
+                    let target = OrgTarget::new(org, None);
+                    let personal =
+                        principal.sees_personal_at(&read, &FORMS_READ_PERSONAL, target).await?;
+                    seen.push((submission.org_id, personal));
+                    personal
+                }
+            };
+            if personal {
+                read_ids.push(submission.row.id);
+                shown.push(submission);
+            } else {
+                shown.push(masked(submission));
+            }
         }
-        Ok(found.into_iter().map(masked).collect())
+        self.sensitive
+            .record(tenant, principal, "forms", "forms.submission", &read_ids, &["data", "email"])
+            .await?;
+        Ok(shown)
     }
 
     /// Bài gửi `id`. Cần `forms.read`.
@@ -271,6 +295,8 @@ impl FormsService {
         expected: Option<Timestamp>,
     ) -> Result<Submission, Error> {
         principal.require(&FORMS_REVIEW)?;
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        principal.sees_personal(&FORMS_READ_PERSONAL)?;
         let before = self.find_submission(tenant, id).await?;
         self.check_submission(tenant, principal, &FORMS_REVIEW, &before).await?;
         if expected.is_some_and(|expected| expected != before.row.updated_at) {
@@ -377,6 +403,7 @@ impl FormsService {
         // Câu trả lời đầy đủ, có thể của người khác nhắc tới email này (bước 54 P8): cần `forms.read_personal`, có audit.
         principal.require(&FORMS_READ_PERSONAL)?;
         self.require_whole_tenant(tenant, principal, &FORMS_EXPORT).await?;
+        self.require_whole_tenant(tenant, principal, &FORMS_READ_PERSONAL).await?;
         let email = checked_email(email)?;
         let mut rows = rows_of_email(&tenant.db().read(), &email).await?;
         rows.sort_by_key(|row| row.id);
@@ -544,6 +571,7 @@ impl FormsService {
                     consent: row.consent.as_deref().map(from_json).transpose()?,
                     fields,
                     row,
+                    masked: false,
                 })
             })
             .collect()
@@ -661,11 +689,21 @@ fn checked_email(email: &str) -> Result<String, Error> {
 
 /// Bài gửi đã che: mỗi câu trả lời thành `•••` (giữ khoá trường), email thành `a•••@example.com`.
 fn masked(mut found: Submission) -> Submission {
-    use autoxide_kernel::privacy::{MASK, mask_email};
+    use autoxide_kernel::privacy::{MASK, mask_email, mask_url};
     for value in found.data.values_mut() {
         *value = Value::String(MASK.to_owned());
     }
     found.row.data = Value::Object(found.data.clone()).to_string();
     found.row.email = found.row.email.as_deref().map(mask_email);
+    found.masked = true;
+    found.row.page_url = found.row.page_url.as_deref().map(mask_url);
+    found.row.referrer = found.row.referrer.as_deref().map(mask_url);
+    found.row.ip_fingerprint = found.row.ip_fingerprint.as_ref().map(|_| MASK.to_owned());
+    if let Some(Value::Object(consent)) = found.consent.as_mut()
+        && let Some(fingerprint) = consent.get_mut("ip_fingerprint")
+        && !fingerprint.is_null()
+    {
+        *fingerprint = Value::String(MASK.to_owned());
+    }
     found
 }

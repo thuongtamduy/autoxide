@@ -274,11 +274,23 @@ impl Invitations {
         if let Some(status) = status {
             select = select.filter(InvitationRow::STATUS.eq(status.to_owned()));
         }
-        select.page_keyed(InvitationRow::ID, |row| row.id, page).await
+        let personal = crate::http::users::sees_personal(principal)?;
+        let found = select.page_keyed(InvitationRow::ID, |row| row.id, page).await?;
+        Ok(found.map(|row| shown(personal, row)))
     }
 
-    /// Thu hồi: link đã gửi hết dùng được. Đã thu hồi: giữ nguyên.
+    /// Thu hồi: link đã gửi hết dùng được. Đã thu hồi: giữ nguyên. Email người được mời che như ở [`list`](Self::list).
     pub(crate) async fn revoke(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Invitation, Error> {
+        let personal = crate::http::users::sees_personal(principal)?;
+        Ok(shown(personal, self.revoke_row(tenant, principal, id).await?))
+    }
+
+    async fn revoke_row(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
@@ -328,6 +340,8 @@ impl Invitations {
         id: Uuid,
         language: Language,
     ) -> Result<Invitation, Error> {
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        let personal = crate::http::users::sees_personal(principal)?;
         let current = self.managed(tenant, principal, id).await?;
         if current.status != "pending" {
             return Err(not_pending(id));
@@ -345,7 +359,7 @@ impl Invitations {
         let job = InvitationJob { invitation_id: id, language: language.tag().to_owned() };
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
         transaction.commit().await?;
-        self.find(tenant, id).await
+        Ok(shown(personal, self.find(tenant, id).await?))
     }
 
     /// Job: phát token và gửi mail cho lời mời còn chờ.
@@ -452,16 +466,12 @@ impl Invitations {
                 None
             }
             None => {
-                let name = name
-                    .map(|name| name.trim().to_owned())
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or_else(|| {
-                        if invitation.name.is_empty() {
-                            invitation.email.clone()
-                        } else {
-                            invitation.name.clone()
-                        }
-                    });
+                // Tên người nhận tự gõ; không thì tên trong lời mời; không thì phần trước `@` — không bao giờ là email
+                // đầy đủ (tên hiển thị không che).
+                let name = match name.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+                    Some(name) => name.to_owned(),
+                    None => crate::user::display_name(Some(&invitation.name), &invitation.email),
+                };
                 // Kiểm đầu vào và hash mật khẩu NGOÀI transaction; chưa ghi gì.
                 let input = NewUser { email: invitation.email.clone(), name, password };
                 Some(self.users.prepare_new(&tenant, input, Realm::Staff).await?)
@@ -696,6 +706,19 @@ impl crate::api::Invitations for Invitations {
             expires_at: row.expires_at,
         })
     }
+}
+
+/// Lời mời cho người quản lý xem (bước 54 P8): email người được mời là dữ liệu cá nhân của người ngoài — che khi thiếu
+/// `auth.read_personal` (`personal` = [`crate::http::users::sees_personal`]); tên người mời gõ mà là một địa chỉ email
+/// cũng che như email.
+fn shown(personal: bool, mut row: Invitation) -> Invitation {
+    if !personal {
+        row.email = autoxide_kernel::privacy::mask_email(&row.email);
+        if row.name.contains('@') {
+            row.name = autoxide_kernel::privacy::mask_email(&row.name);
+        }
+    }
+    row
 }
 
 #[cfg(test)]

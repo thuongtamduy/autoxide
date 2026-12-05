@@ -252,6 +252,9 @@ impl StreamHub {
         let events = catalog
             .streamable()
             .into_iter()
+            // Event mang dữ liệu cá nhân (`EventInfo::personal`) không bao giờ đi qua luồng: một permission không nói
+            // được "cả hai".
+            .filter(|(_, event)| event.personal_permission().is_none())
             .filter_map(|(module, event)| {
                 event
                     .stream_permission()
@@ -705,9 +708,9 @@ fn time_of(id: Uuid) -> Option<Timestamp> {
 
 /// How far the caller sees an event that needs `permission`; `None`: does not see it.
 fn reach(principal: &Principal, permission: &Permission) -> Option<Reach> {
+    // `grants()` đã đóng permission bị rào của key chỉ bản ghi đã chọn (luồng không xét chia sẻ).
     let grants = principal.grants(permission);
-    // Key chỉ bản ghi đã chọn: event của loại chia sẻ được đóng (luồng không xét chia sẻ).
-    if grants.is_empty() || principal.fenced_out(permission) {
+    if grants.is_empty() {
         None
     } else if grants.iter().any(|grant| grant.scope == Scope::Tenant) && principal.fence().is_none()
     {
@@ -718,10 +721,17 @@ fn reach(principal: &Principal, permission: &Permission) -> Option<Reach> {
 }
 
 fn permission_error(principal: &Principal, permission: &Permission) -> Error {
-    principal
-        .require(permission)
-        .err()
-        .unwrap_or_else(|| Error::internal("a permission without grants passed its check"))
+    // Có permission mà không có grant nào ở đây: key chỉ bản ghi đã chọn (permission của loại chia sẻ được) — luồng
+    // không xét chia sẻ nên đóng; báo như ngoài phạm vi, không phải lỗi máy chủ.
+    principal.require(permission).err().unwrap_or_else(|| {
+        Error::forbidden(
+            "permission_denied",
+            "This action needs the permission `{permission}`. Ask an administrator for a role that \
+             has it.",
+        )
+        .with_param("permission", permission.name())
+        .with_reason("records_only_key")
+    })
 }
 
 fn unknown_event(name: &str) -> Error {

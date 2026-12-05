@@ -179,10 +179,10 @@ async fn ban_tin_ca_nhan_hoa_moi_nguoi_nhan() {
         send(&h, created.row.id).await;
         drain(&h).await;
         let an = h.mailer.to("an@example.com").pop().unwrap();
-        assert_eq!(an.subject, "Hi a***@example.com");
-        assert!(an.text.starts_with("News of weekly news for a***@example.com."), "{}", an.text);
-        assert!(an.html.unwrap().contains("<p>a***@example.com</p>"));
-        assert_eq!(h.mailer.to("binh@example.com").pop().unwrap().subject, "Hi b***@example.com");
+        assert_eq!(an.subject, "Hi a•••@example.com");
+        assert!(an.text.starts_with("News of weekly news for a•••@example.com."), "{}", an.text);
+        assert!(an.html.unwrap().contains("<p>a•••@example.com</p>"));
+        assert_eq!(h.mailer.to("binh@example.com").pop().unwrap().subject, "Hi b•••@example.com");
     })
     .await
     .unwrap();

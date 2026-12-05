@@ -11,7 +11,7 @@
 
 use uuid::Uuid;
 
-use crate::access::Principal;
+use crate::access::{Decision, OrgTarget, Permission, Principal};
 use crate::error::Error;
 use crate::event::{Actor, EventInfo, Outbox};
 use crate::tenancy::TenantContext;
@@ -54,20 +54,70 @@ pub fn mask_email(email: &str) -> String {
     }
 }
 
-/// `0901234567` → `090•••567`; `+84901234567` → `+84•••567`. Shorter than 8 characters: masked entirely.
+/// `0901234567` → `090•••567`; `+84901234567` → `+84•••567`; `090 123 4567` → `090•••567` (spaces, dots, dashes and
+/// brackets are ignored). Fewer than 8 digits: masked entirely. The one phone mask of every module.
 pub fn mask_phone(phone: &str) -> String {
-    let chars: Vec<char> = phone.chars().collect();
-    if chars.len() < 8 {
+    // Số quốc tế: dấu `+` đứng trước chữ số đầu tiên (`(+84) 90…` cũng vậy).
+    let plus = phone.chars().find(|c| c.is_ascii_digit() || *c == '+') == Some('+');
+    let digits: Vec<char> = phone.chars().filter(char::is_ascii_digit).collect();
+    if digits.len() < 8 {
         return MASK.to_owned();
     }
-    let head: String = chars[..3].iter().collect();
-    let tail: String = chars[chars.len() - 3..].iter().collect();
-    format!("{head}{MASK}{tail}")
+    let head: String = digits[..if plus { 2 } else { 3 }].iter().collect();
+    let tail: String = digits[digits.len() - 3..].iter().collect();
+    format!("{}{head}{MASK}{tail}", if plus { "+" } else { "" })
+}
+
+/// A web address: keeps the scheme, host and path, drops sign-in details (`user@`), the query and the fragment —
+/// where forms, trackers and links put emails, phone numbers and tokens. `https://ada@shop.example/contact?email=a@b`
+/// → `https://shop.example/contact`. A value that is not an absolute address masks entirely.
+pub fn mask_url(url: &str) -> String {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return MASK.to_owned();
+    };
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    if scheme.is_empty() || host.is_empty() {
+        return MASK.to_owned();
+    }
+    format!("{scheme}://{host}{path}")
 }
 
 /// Any other text: masked entirely.
 pub fn mask_text(_text: &str) -> String {
     MASK.to_owned()
+}
+
+impl Principal {
+    /// Whether the caller sees personal data guarded by `permission` (`<module>.read_personal`) unmasked, for data
+    /// that belongs to no organization unit: `Ok(false)` without the permission (the service masks), `Ok(true)` with
+    /// it. When the caller holds it but the tenant asks for a recent sign-in to use it and the session is too old,
+    /// the answer is the error `step_up_required` (401) — never a silent masked answer the client cannot tell from
+    /// "you lack the permission". A person's own data is not masked whatever this answers (the service decides).
+    pub fn sees_personal(&self, permission: &Permission) -> Result<bool, Error> {
+        if !self.has(permission) {
+            return Ok(false);
+        }
+        // Có permission: `require` chỉ còn có thể đòi xác nhận lại (step-up) — trả lỗi đó, không che lặng lẽ.
+        self.require(permission)?;
+        Ok(true)
+    }
+
+    /// [`sees_personal`](Self::sees_personal) for a record at unit `target`: `permission` must also reach that unit
+    /// (declare it `scoped` so a role grants it at some units only). A caller reading a page asks once per distinct
+    /// unit.
+    pub async fn sees_personal_at<D: crate::db::Executor>(
+        &self,
+        db: &D,
+        permission: &Permission,
+        target: OrgTarget,
+    ) -> Result<bool, Error> {
+        if !self.sees_personal(permission)? {
+            return Ok(false);
+        }
+        Ok(self.check(db, permission, target).await? == Decision::Allow)
+    }
 }
 
 /// Event: someone read sensitive personal data unmasked.
@@ -153,6 +203,26 @@ impl SensitiveReads {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::access::StepUp;
+
+    // Có `read_personal` mà phiên cần xác nhận lại: lỗi `step_up_required`, không trả "không thấy" (che lặng lẽ).
+    #[test]
+    fn sees_personal_bao_step_up_ro_rang() {
+        const PERSONAL: Permission = Permission::new("forms.read_personal", "See personal data.");
+        let window = crate::time::Duration::from_mins(15);
+        let marked = || StepUp::new(None, window).with_marked(["forms.read_personal".to_owned()]);
+        let holder = Principal::new(Uuid::now_v7(), ["forms.read_personal".to_owned()]);
+        assert!(holder.sees_personal(&PERSONAL).unwrap());
+        let stale = holder.clone().with_step_up(marked());
+        assert_eq!(stale.sees_personal(&PERSONAL).unwrap_err().code(), "step_up_required");
+        let fresh = holder.with_step_up(
+            StepUp::new(Some(crate::time::Timestamp::now()), window)
+                .with_marked(["forms.read_personal".to_owned()]),
+        );
+        assert!(fresh.sees_personal(&PERSONAL).unwrap());
+        let without = Principal::new(Uuid::now_v7(), Vec::<String>::new()).with_step_up(marked());
+        assert!(!without.sees_personal(&PERSONAL).unwrap());
+    }
 
     #[test]
     fn che_email_so_dien_thoai_van_ban() {
@@ -162,7 +232,16 @@ mod tests {
         assert_eq!(mask_phone("0901234567"), "090•••567");
         assert_eq!(mask_phone("+84901234567"), "+84•••567");
         assert_eq!(mask_phone("12345"), "•••");
+        assert_eq!(mask_phone("090 123-4567"), "090•••567");
+        assert_eq!(mask_phone("(+84) 90.123.4567"), "+84•••567");
         assert_eq!(mask_text("Nguyễn Văn A"), "•••");
+        assert_eq!(
+            mask_url("https://ada:pw@shop.example/contact?email=a@b.vn#top"),
+            "https://shop.example/contact"
+        );
+        assert_eq!(mask_url("https://shop.example"), "https://shop.example");
+        assert_eq!(mask_url("/relative?x=1"), "•••");
+        assert_eq!(mask_url("https://?q=1"), "•••");
         assert_eq!(DataClass::Sensitive.as_str(), "sensitive");
     }
 }

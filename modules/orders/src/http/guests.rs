@@ -71,7 +71,7 @@ pub(crate) struct CodeSentResponse {
     expires_at: Timestamp,
     /// Seconds to wait before asking for another code.
     resend_after: i64,
-    /// Where the code went, masked (`090•••567`).
+    /// Where the code went, masked (`+84•••567`).
     phone: String,
 }
 
@@ -181,7 +181,7 @@ pub(crate) async fn confirm_lookup(
 pub(crate) struct MaskedContactResponse {
     /// Initials of family and middle names, then the given name (`N. V. An`).
     name: String,
-    /// First 3 and last 3 digits (`090•••567`).
+    /// First 3 and last 3 digits (`090•••567`; `+84•••567` for an international number).
     phone: String,
 }
 

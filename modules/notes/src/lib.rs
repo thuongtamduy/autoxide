@@ -17,6 +17,8 @@ mod tools;
 #[cfg(test)]
 mod branch_tests;
 #[cfg(test)]
+mod share_plan_tests;
+#[cfg(test)]
 mod share_tests;
 #[cfg(test)]
 mod sync_tests;

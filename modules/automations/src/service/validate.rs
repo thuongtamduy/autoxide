@@ -53,17 +53,15 @@ impl Automations {
             return Err(Error::validation(errors));
         };
         self.check_trigger(&body.trigger, &mut errors);
-        // Lần chạy mang `event` (đọc lại được qua API lần chạy): người lưu phải được tự xem event đó
-        // qua luồng event, như webhook — không thì luật thành
-        // đường vòng đọc event mà luồng event chặn (rà soát bảo mật 2026-11).
+        // Lần chạy mang `event` (đọc lại được qua API lần chạy): người lưu phải được tự xem payload của event
+        // đó, như webhook (`EventInfo::reader_permissions`: quyền luồng event, cộng quyền dữ liệu cá nhân khi payload
+        // mang email…) — không thì luật thành đường vòng đọc event mà luồng event / phần che chặn.
         if let Trigger::Event { event } = &body.trigger
-            && let Some(permission) = self
-                .events
-                .iter()
-                .find(|info| info.name() == event.as_str())
-                .and_then(|info| info.stream_permission())
+            && let Some(info) = self.events.iter().find(|info| info.name() == event.as_str())
         {
-            principal.require(&permission)?;
+            for permission in info.reader_permissions() {
+                principal.require(&permission)?;
+            }
         }
         for (index, action) in body.actions.iter().enumerate() {
             let field = format!("actions.{index}");

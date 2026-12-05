@@ -32,6 +32,10 @@ const DEMO_EVENT: &str = "demo.thing_happened";
 const PRIVATE_EVENT: &str = "demo.secret_noted";
 const DEMO_READ: autoxide_kernel::access::Permission =
     autoxide_kernel::access::Permission::new("demo.read", "Read demo things.");
+/// Event mang dữ liệu cá nhân (`EventInfo::personal`): đăng ký webhook cần thêm `demo.read_personal`.
+pub(crate) const PERSONAL_EVENT: &str = "demo.person_added";
+pub(crate) const DEMO_PERSONAL: autoxide_kernel::access::Permission =
+    autoxide_kernel::access::Permission::new("demo.read_personal", "See emails of demo people.");
 
 /// Máy nhận: ghi lại mọi request, trả lần lượt các mã trong `answers` (hết thì 200).
 #[derive(Clone, Default)]
@@ -947,13 +951,38 @@ async fn dang_ky_event_can_quyen_xem_event() {
             events,
         };
         let manager = person(&["webhooks.manage"]);
-        let reader = person(&["webhooks.manage", "demo.read"]);
+        let reader = person(&["webhooks.manage", "demo.read", "demo.read_personal"]);
         for events in [vec![PRIVATE_EVENT.to_owned()], vec!["*".to_owned()]] {
             let error =
                 service.create(&setup.tenant, &manager, new(events.clone())).await.unwrap_err();
             assert_eq!(error.code(), "permission_denied", "{events:?}");
             service.create(&setup.tenant, &reader, new(events)).await.unwrap();
         }
+        // Payload mang dữ liệu cá nhân: `webhooks.manage` (kể cả có quyền đọc khác) không đủ để chuyển nó ra ngoài.
+        let catalog = EventCatalog::new(vec![(
+            "demo",
+            vec![
+                EventInfo::new(DEMO_EVENT, "Something happened."),
+                EventInfo::new(PRIVATE_EVENT, "Something only readers see.").streamable(DEMO_READ),
+                EventInfo::new(PERSONAL_EVENT, "A person was added (with their email).")
+                    .personal(DEMO_PERSONAL),
+            ],
+        )])
+        .unwrap();
+        let secrets = autoxide_kernel::secret::SecretKey::new(setup.database.clone(), None);
+        let outbox = Outbox::standalone("webhooks", crate::events::all());
+        let service = &WebhookService::new(secrets, outbox, catalog, false, false);
+        let no_personal = person(&["webhooks.manage", "demo.read"]);
+        for events in [vec![PERSONAL_EVENT.to_owned()], vec!["*".to_owned()]] {
+            let error =
+                service.create(&setup.tenant, &no_personal, new(events.clone())).await.unwrap_err();
+            assert_eq!(
+                (error.code(), error.to_string().contains("demo.read_personal")),
+                ("permission_denied", true),
+                "{events:?}"
+            );
+        }
+        service.create(&setup.tenant, &reader, new(vec![PERSONAL_EVENT.to_owned()])).await.unwrap();
         // Event không có `stream_permission`: như trước.
         service.create(&setup.tenant, &manager, new(vec![DEMO_EVENT.to_owned()])).await.unwrap();
     })

@@ -11,11 +11,13 @@
 
 use autoxide_kernel::event::{Event, EventInfo};
 
-/// Khai một event: hằng `EventInfo` (cho `Manifest::events`) từ kiểu payload của nó (`accounts`, `access`).
+/// Khai một event: hằng `EventInfo` (cho `Manifest::events`) từ kiểu payload của nó (`accounts`, `access`). `+ personal`:
+/// payload mang email (dữ liệu cá nhân) — webhook chỉ nhận khi người tạo có `auth.read_personal` (`EventInfo::personal`).
 macro_rules! events {
-    ($($info:ident, $kind:ident, $scope:ident, $name:literal, $description:literal;)*) => {
+    ($($info:ident, $kind:ident, $scope:ident $(+ $personal:ident)?, $name:literal, $description:literal;)*) => {
         $(
-            pub(crate) const $info: EventInfo = EventInfo::of::<$kind>($description).$scope();
+            pub(crate) const $info: EventInfo = EventInfo::of::<$kind>($description)
+                .$scope()$(.$personal(crate::permissions::READ_PERSONAL))?;
 
             impl Event for $kind {
                 const NAME: &'static str = $name;
@@ -30,8 +32,8 @@ macro_rules! events {
 }
 
 events! {
-    USER_CREATED, UserCreated, about_tenant, "auth.user_created", "A user account was created.";
-    USER_UPDATED, UserUpdated, about_tenant, "auth.user_updated", "A user account was renamed, disabled or enabled.";
+    USER_CREATED, UserCreated, about_tenant + personal, "auth.user_created", "A user account was created.";
+    USER_UPDATED, UserUpdated, about_tenant + personal, "auth.user_updated", "A user account was renamed, disabled or enabled.";
     ACCESS_REVOKED, AccessRevoked, about_tenant, "auth.access_revoked", "Every way into a user account was cut (locked out, recovered by email, all sessions revoked with a password change, disabled or deleted); `after.user_id` is its id, `after.reason` one of `locked_out`, `recovered`, `sessions_revoked`, `disabled`, `deleted`. Modules stop what the account set up to act on its behalf until a person checks it.";
     USER_DELETED, UserDeleted, about_tenant, "auth.user_deleted", "A user account was deleted; `before.id` is its id. Modules that keep data about users delete theirs when they receive it.";
     PASSWORD_CHANGED, PasswordChanged, about_tenant, "auth.password_changed", "A user's password was changed; their sessions were ended.";
@@ -54,17 +56,17 @@ events! {
     MFA_ENABLED, MfaEnabled, about_tenant, "auth.mfa_enabled", "A user turned on two-step sign-in.";
     MFA_DISABLED, MfaDisabled, about_tenant, "auth.mfa_disabled", "Two-step sign-in was turned off, by the user or by an administrator.";
     PASSWORD_RESET_REQUESTED, PasswordResetRequested, about_tenant, "auth.password_reset_requested", "A password-reset mail was sent to a user.";
-    EMAIL_VERIFICATION_REQUESTED, EmailVerificationRequested, about_tenant, "auth.email_verification_requested", "A mail to confirm an email address was sent; `after.email` is that address.";
-    EMAIL_VERIFIED, EmailVerified, about_tenant, "auth.email_verified", "A user confirmed an email address; when it was a new one, it replaced the old (`before.email`).";
+    EMAIL_VERIFICATION_REQUESTED, EmailVerificationRequested, about_tenant + personal, "auth.email_verification_requested", "A mail to confirm an email address was sent; `after.email` is that address.";
+    EMAIL_VERIFIED, EmailVerified, about_tenant + personal, "auth.email_verified", "A user confirmed an email address; when it was a new one, it replaced the old (`before.email`).";
     PASSKEY_ADDED, PasskeyAdded, about_tenant, "auth.passkey_added", "A user added a passkey; `after.name` is its name.";
-    EMAIL_CHANGE_REPORTED, EmailChangeReported, about_tenant, "auth.email_change_reported", "The owner of an account reported an email change they did not make (from the mail sent to the old address): the account was signed out everywhere, its password, passkeys, API keys and two-step sign-in removed, and the old address restored when free (`before.email`, `after.email`).";
-    EMAIL_CHANGE_CANCELLED, EmailChangeCancelled, about_tenant, "auth.email_change_cancelled", "A user cancelled a pending email change; the link sent to the new address (`before.email`) stopped working.";
+    EMAIL_CHANGE_REPORTED, EmailChangeReported, about_tenant + personal, "auth.email_change_reported", "The owner of an account reported an email change they did not make (from the mail sent to the old address): the account was signed out everywhere, its password, passkeys, API keys and two-step sign-in removed, and the old address restored when free (`before.email`, `after.email`).";
+    EMAIL_CHANGE_CANCELLED, EmailChangeCancelled, about_tenant + personal, "auth.email_change_cancelled", "A user cancelled a pending email change; the link sent to the new address (`before.email`) stopped working.";
     PASSKEY_REMOVED, PasskeyRemoved, about_tenant, "auth.passkey_removed", "A passkey was removed; `before.name` is its name, `after.by_administrator` is `true` when an administrator (or the server operator) removed it.";
     RECOVERY_CODES_REPLACED, RecoveryCodesReplaced, about_tenant, "auth.recovery_codes_replaced", "A user made new recovery codes.";
     LOGIN_LINK_USED, LoginLinkUsed, about_tenant, "auth.login_link_used", "A user signed in with a link sent by email (two-step sign-in, when on, still followed).";
-    INVITATION_CREATED, InvitationCreated, about_unit, "auth.invitation_created", "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).";
+    INVITATION_CREATED, InvitationCreated, about_unit + personal, "auth.invitation_created", "Someone was invited by email to work at a unit with given roles (`after`: email, unit, roles, expiry).";
     INVITATION_ACCEPTED, InvitationAccepted, about_unit, "auth.invitation_accepted", "An invitation was accepted: the person (`after.user_id`, created when new) got its roles at its unit.";
-    INVITATION_REVOKED, InvitationRevoked, about_unit, "auth.invitation_revoked", "An invitation was revoked; its link stopped working.";
+    INVITATION_REVOKED, InvitationRevoked, about_unit + personal, "auth.invitation_revoked", "An invitation was revoked; its link stopped working.";
     SUPPORT_ACCESS_GRANTED, SupportAccessGranted, about_tenant, "auth.support_access_granted", "Platform staff were granted time-limited access to this tenant's data (`after`: staff account, role, basis, reason, legal reference, expiry).";
     SUPPORT_ACCESS_STARTED, SupportAccessStarted, about_tenant, "auth.support_access_started", "Platform staff entered this tenant's data for the first time under a support access grant.";
     SUPPORT_ACCESS_REVOKED, SupportAccessRevoked, about_tenant, "auth.support_access_revoked", "A support access grant was revoked (`after.revoked_by_tenant` is `true` when the tenant revoked it).";
