@@ -76,9 +76,9 @@ pub(super) async fn log_requests(
         tenant_id = tracing::field::Empty,
     );
     request.extensions_mut().insert(RequestSpan(span.clone(), Default::default()));
-    // Request mang `traceparent` thì span này nối vào trace của bên gọi. Không bật
-    // xuất trace thì lời gọi này không có tác dụng.
-    let _ = span.set_parent(crate::telemetry::remote_context(request.headers()));
+    // Request mang `traceparent`: span gắn link tới trace của bên gọi, hay nhận nó làm cha khi người vận hành tin bên
+    // gọi (`AUTOXIDE_OTEL_TRUST_TRACEPARENT`). Không bật xuất trace thì lời gọi này không có tác dụng.
+    crate::telemetry::join_caller(&span, request.headers());
     let started = Instant::now();
     // `instrument`: mọi log phát ra trong lúc chạy phần còn lại đều thuộc span này.
     let response = next.run(request).instrument(span.clone()).await;

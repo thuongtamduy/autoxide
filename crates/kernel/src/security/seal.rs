@@ -10,8 +10,10 @@
 //!   row, another tenant or another purpose cannot be opened.
 //! - Key rotation: old keys can still open values; [`Sealer::needs_reseal`] tells which values need
 //!   re-encrypting with the current key (`autoxide secrets reseal`).
-//! - A value without the `sealed:` prefix is plaintext from an older version: [`Sealer::open`] returns it
-//!   verbatim (only during the transition) and [`Sealer::needs_reseal`] is `true`.
+//! - A value without the `sealed:` prefix is refused by [`Sealer::open`]: accepting it would let anyone who can write
+//!   the column (a bug, a hand edit, a restored old dump) plant a secret that skips the AAD binding. Plaintext from an
+//!   older version is sealed by the module's data upgrade (`u0001_seal_*`) before the new version serves;
+//!   [`Sealer::needs_reseal`] is `true` for it.
 
 use std::sync::Arc;
 
@@ -93,7 +95,7 @@ impl Sealer {
     }
 
     /// Opens a value `sealed` encrypted with [`seal`](Self::seal) with the same tenant, purpose and row.
-    /// A plaintext value from an older version (no `sealed:` prefix) is returned verbatim.
+    /// A value without the `sealed:` prefix is an error, never returned verbatim.
     pub fn open(
         &self,
         tenant: TenantId,
@@ -101,8 +103,14 @@ impl Sealer {
         row: &str,
         sealed: &str,
     ) -> Result<Zeroizing<Vec<u8>>, Error> {
+        // Chữ trơn không dấu `sealed:` bị từ chối: trước đây trả nguyên văn (chuyển tiếp từ bản cũ), nên ai ghi được cột
+        // là cài được secret bỏ qua ràng buộc AAD (khách, mục đích, dòng). Dữ liệu cũ đã được upgrade `u0001_seal_*`
+        // của module mã hoá trước khi bản mới phục vụ.
         if !is_sealed(sealed) {
-            return Ok(Zeroizing::new(sealed.as_bytes().to_vec()));
+            return Err(Error::internal(format!(
+                "a stored `{purpose}` secret is not sealed (no `sealed:` prefix): it was written by hand or by \
+                 an older version without its data upgrade; set it again through the API"
+            )));
         }
         let rest = sealed.strip_prefix(PREFIX).ok_or_else(|| unreadable(purpose))?;
         let (id, packed) = rest.split_once(':').ok_or_else(|| unreadable(purpose))?;
@@ -189,8 +197,9 @@ mod tests {
         let tampered: String = tampered.into_iter().collect();
         assert!(sealer.open(DEFAULT_TENANT, "demo.secret", "row-1", &tampered).is_err());
         assert!(!sealer.needs_reseal(&sealed));
-        // Chữ thường cũ: đọc được, cần mã hoá.
-        assert_eq!(sealer.open(DEFAULT_TENANT, "p", "r", "plain").unwrap().as_slice(), b"plain");
+        // Chữ trơn không dấu `sealed:` (ghi tay, bản cũ chưa upgrade): bị từ chối, không trả nguyên văn.
+        let error = sealer.open(DEFAULT_TENANT, "p", "r", "plain").unwrap_err();
+        assert!(error.to_string().contains("not sealed"), "{error}");
         assert!(sealer.needs_reseal("plain"));
     }
 

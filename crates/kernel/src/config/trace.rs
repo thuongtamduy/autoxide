@@ -42,6 +42,18 @@ pub const METRIC_EXPORT_INTERVAL: Setting = Setting::new(
 )
 .with_default("60000");
 
+// Mặc định không tin: `traceparent` của client lạ làm cha span thì người ngoài chọn được trace id (và cờ lấy mẫu) trong
+// hệ thống trace của người vận hành. W3C Trace Context (§ Security considerations) và OpenTelemetry khuyên: bên gọi
+// không tin được thì mở trace mới và chỉ gắn link tới ngữ cảnh của họ.
+pub const TRUST_TRACEPARENT: Setting = Setting::new(
+    "AUTOXIDE_OTEL_TRUST_TRACEPARENT",
+    "Make a request's `traceparent` header the parent of its span, so the request joins the caller's trace. \
+     Turn on only when every request comes through your own gateway or services, which set or strip the header. \
+     Off: each request starts its own trace and only links to the caller's context, so outsiders cannot choose \
+     trace ids or force sampling in your tracing backend.",
+)
+.with_default("false");
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct TraceConfig {
@@ -54,6 +66,8 @@ pub struct TraceConfig {
     pub export_logs: bool,
     /// Time between two metric exports.
     pub metric_export_interval: Duration,
+    /// A request's `traceparent` becomes its span's parent; otherwise the span only links to it.
+    pub trust_traceparent: bool,
 }
 
 impl TraceConfig {
@@ -66,6 +80,7 @@ impl TraceConfig {
             export_metrics: false,
             export_logs: false,
             metric_export_interval: Duration::from_secs(60),
+            trust_traceparent: false,
         }
     }
 
@@ -84,6 +99,13 @@ impl TraceConfig {
         self
     }
 
+    /// Trust the `traceparent` of incoming requests: it becomes the parent of the request's span.
+    #[must_use]
+    pub fn with_trusted_traceparent(mut self) -> Self {
+        self.trust_traceparent = true;
+        self
+    }
+
     pub fn read(reader: &mut ConfigReader) -> Result<Self, Invalid> {
         let otlp_endpoint = reader.optional_with(&OTLP_ENDPOINT, |raw| {
             let host = raw.strip_prefix("http://").unwrap_or_default();
@@ -97,6 +119,7 @@ impl TraceConfig {
         let service_name = reader.get::<String>(&SERVICE_NAME);
         let mut export_metrics = reader.get_with(&OTLP_METRICS, parse_bool);
         let mut export_logs = reader.get_with(&OTLP_LOGS, parse_bool);
+        let mut trust_traceparent = reader.get_with(&TRUST_TRACEPARENT, parse_bool);
         // Từ 1 giây tới 1 giờ: ngắn hơn thì dồn tải lên collector, dài hơn thì số đo mất ý nghĩa.
         let interval_ms = reader
             .get_with(&METRIC_EXPORT_INTERVAL, |raw| parse_in_range(raw, 1_000u64, 3_600_000));
@@ -114,6 +137,12 @@ impl TraceConfig {
                     "needs OTEL_EXPORTER_OTLP_ENDPOINT: set the collector address, or turn this off",
                 );
             }
+            if matches!(&trust_traceparent, Ok(true)) {
+                trust_traceparent = reader.reject(
+                    &TRUST_TRACEPARENT,
+                    "needs OTEL_EXPORTER_OTLP_ENDPOINT: set the collector address, or turn this off",
+                );
+            }
         }
         Ok(TraceConfig {
             otlp_endpoint: otlp_endpoint?,
@@ -121,6 +150,7 @@ impl TraceConfig {
             export_metrics: export_metrics?,
             export_logs: export_logs?,
             metric_export_interval: Duration::from_millis(interval_ms?),
+            trust_traceparent: trust_traceparent?,
         })
     }
 }
@@ -144,6 +174,19 @@ mod tests {
         assert_eq!(config.service_name, "autoxide");
         assert!(!config.export_metrics && !config.export_logs);
         assert_eq!(config.metric_export_interval, Duration::from_secs(60));
+        assert!(!config.trust_traceparent, "client traceparent not trusted by default");
+    }
+
+    #[test]
+    fn tin_traceparent_chi_khi_bat_va_co_collector() {
+        let config = read(&[
+            ("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector:4318"),
+            ("AUTOXIDE_OTEL_TRUST_TRACEPARENT", "true"),
+        ])
+        .unwrap();
+        assert!(config.trust_traceparent);
+        let message = read(&[("AUTOXIDE_OTEL_TRUST_TRACEPARENT", "true")]).unwrap_err();
+        assert!(message.contains("AUTOXIDE_OTEL_TRUST_TRACEPARENT: needs"), "{message}");
     }
 
     #[test]

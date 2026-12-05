@@ -196,6 +196,19 @@ async fn setup(test: &TestDatabase, schedules: Vec<Schedule>, placement: bool) -
         let (other, _) = connect(&url).await;
         prepare(&modules, &other, "p1").await;
         let now = Timestamp::now();
+        let id = Uuid::now_v7();
+        // URL lưu đã niêm phong như `Placements::add` ghi: chữ trơn bị từ chối.
+        let url = autoxide_kernel::secret::SecretKey::new(control.clone(), None)
+            .sealer()
+            .await
+            .unwrap()
+            .seal(
+                autoxide_kernel::tenancy::NO_TENANT,
+                autoxide_kernel::tenancy::PLACEMENT_URL,
+                &id.to_string(),
+                url.as_bytes(),
+            )
+            .unwrap();
         let insert = Query::insert()
             .into_table(Alias::new("kernel_placements"))
             .columns(
@@ -212,7 +225,7 @@ async fn setup(test: &TestDatabase, schedules: Vec<Schedule>, placement: bool) -
                 .map(Alias::new),
             )
             .values_panic([
-                Uuid::now_v7().into(),
+                id.into(),
                 "p1".into(),
                 "dedicated".into(),
                 format!("{:?}", test.backend()).to_lowercase().into(),
