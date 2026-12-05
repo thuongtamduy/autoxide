@@ -30,8 +30,11 @@ pub(crate) struct IntrospectionCache {
     entries: std::sync::Mutex<VecDeque<(String, Bytes)>>,
     // Single-flight: mỗi khoá đang được dựng một khoá chờ, kèm số request đang giữ hay chờ nó; request cùng khoá chờ
     // lần dựng đầu rồi đọc cache. Mục bị gỡ khi số đó về 0.
-    flights: std::sync::Mutex<HashMap<String, (Arc<tokio::sync::Mutex<()>>, usize)>>,
+    flights: std::sync::Mutex<HashMap<String, Slot>>,
 }
+
+// Khoá chờ của một khoá cache và số request đang giữ hay chờ nó.
+type Slot = (Arc<tokio::sync::Mutex<()>>, usize);
 
 // Lượt dựng của một khoá: có ngay khi bắt đầu chờ, nên request bị huỷ lúc đang chờ (client ngắt, hết giờ) cũng trả
 // lại phần của nó. Bỏ đi thì nhả khoá chờ và gỡ mục khỏi bảng khi không còn ai giữ hay chờ.
