@@ -215,5 +215,8 @@
   "text:Collection": "Bộ sưu tập",
   "text:Use to show the products of a collection the shop prepared, in the collection's order.": "Dùng để hiện sản phẩm của một bộ sưu tập cửa hàng đã soạn, theo thứ tự của bộ sưu tập.",
   "field:must be comma-separated language codes like `en` or `pt-BR`": "phải là các mã ngôn ngữ cách nhau bằng dấu phẩy, như `en` hay `pt-BR`",
-  "field:must be the `next_cursor` value of a previous page of the same list and sort, unchanged": "phải là giá trị `next_cursor` nguyên vẹn của một trang trước, cùng danh sách và cùng cách sắp"
+  "field:must be the `next_cursor` value of a previous page of the same list and sort, unchanged": "phải là giá trị `next_cursor` nguyên vẹn của một trang trước, cùng danh sách và cùng cách sắp",
+  "catalog.preorder_stop_denied": "Biến thể này đang nhận đặt trước: ngừng bán hay xoá nó sẽ huỷ đơn và hoàn tiền cho người mua đang chờ, việc này cần `catalog.preorders.stop` ở nút của sản phẩm.",
+  "catalog.agent_cannot_stop_preorder": "Biến thể này đang nhận đặt trước: ngừng bán hay xoá nó sẽ hoàn tiền cho người mua đang chờ, AI agent không tự làm được. Hãy nhờ một người làm bước này.",
+  "text:Stop or delete the pre-order variants in your scope; buyers still waiting are cancelled and refunded automatically.": "Ngừng bán hay xoá biến thể đặt trước trong phạm vi của bạn; người mua đang chờ được huỷ đơn và hoàn tiền tự động."
 }
