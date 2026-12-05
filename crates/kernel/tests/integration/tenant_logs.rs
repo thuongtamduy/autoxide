@@ -37,11 +37,7 @@ async fn log_request_mang_tenant_id() {
         let app = TestApp::builder(test).build().await.unwrap();
         let buffer = LogBuffer::default();
         let subscriber = json_subscriber(LevelFilter::INFO, buffer.clone());
-        // Xem giải thích ở `http.rs` (`logged`): giữ một bộ nhận rỗng sống suốt process.
-        static KEEP_MANY: std::sync::OnceLock<tracing::Dispatch> = std::sync::OnceLock::new();
-        KEEP_MANY
-            .get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default()));
-        let guard = tracing::subscriber::set_default(subscriber);
+        let guard = autoxide_testkit::thread_subscriber(subscriber);
         let response = app.get("/api/v1/kernel/public/texts").send().await.unwrap();
         drop(guard);
         assert_eq!(response.status_code(), autoxide_testkit::http::StatusCode::OK);
