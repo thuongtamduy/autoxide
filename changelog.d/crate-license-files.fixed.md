@@ -1,0 +1,1 @@
+- Every published crate now carries the `LICENSE-MIT` and `LICENSE-APACHE` texts of the dual license, so the package on crates.io is complete without the repository.

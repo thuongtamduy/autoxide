@@ -403,6 +403,12 @@ jobs:
             anchor="$(printf '%s' "$version" | tr -d '.')"
             released="$(grep -m1 "^## \\[$version\\]" CHANGELOG.md | sed 's/.* - //')"
             {
+              # Giữ dòng cảnh báo bản thử: bản `1.0.0-rc.1` có mục changelog dài hơn giới hạn, nên chắc chắn rơi vào nhánh này.
+              if [ "$PRERELEASE" = true ]; then
+                echo "> **Release candidate** of ${version%%-*}, for testing before the final release: do not use it in"
+                echo "> production. Report problems as issues (security problems: SECURITY.md)."
+                echo
+              fi
               echo "Docker image: \`ghcr.io/${GITHUB_REPOSITORY,,}:$version\` (linux/amd64, linux/arm64)."
               echo
               echo "The list of changes is too long for this page; see"
