@@ -518,6 +518,8 @@ mod tests {
                 ("compliance.moit_readiness", "warning"),
                 // Chưa nạp dữ liệu luật khuyến mại (bước 43): cảnh báo, không hỏng.
                 ("promotions.promotion_limits", "warning"),
+                // Khách theo luật Việt Nam chưa đặt nơi lưu `VN` (Luật 116/2025, NĐ 333/2026): cảnh báo.
+                ("compliance.data_residency", "warning"),
             ] {
                 assert!(found.contains(&expected), "{expected:?} not in {found:?}");
             }
@@ -526,7 +528,7 @@ mod tests {
             assert!(text.contains("→ Run `autoxide user create"), "{text}");
             assert!(text.contains("→ Set AUTOXIDE_AUTH_TOKEN_SECRET"), "{text}");
             assert!(
-                text.ends_with("No failed checks; 9 warning(s) to look at before going live.\n"),
+                text.ends_with("No failed checks; 10 warning(s) to look at before going live.\n"),
                 "{text}"
             );
 

@@ -14,7 +14,7 @@ use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// A fake consent ledger for other modules' tests (feature `testing`).
+/// Fakes of the consent ledger and the advertising count for other modules' tests (feature `testing`).
 #[cfg(feature = "testing")]
 pub mod testing;
 
@@ -372,6 +372,39 @@ pub trait ConsentLedger: Send + Sync {
     ) -> Result<Vec<bool>, Error>;
 
     async fn get(&self, tenant: TenantId, consent_id: Uuid) -> Result<Option<Consent>, Error>;
+}
+
+/// Answer of [`MarketingLimits::reserve`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MarketingAllowance {
+    /// The message may go now; it is counted (or the channel has no limit).
+    Allowed,
+    /// The recipient already got the most advertising messages the rule allows on this channel in the last 24
+    /// hours; a slot frees at `retry_at`.
+    LimitReached { retry_at: Timestamp },
+}
+
+/// The shared count of advertising messages per recipient address, under the limit of rule
+/// `notifications.send_windows` (`max_marketing_per_day`, a sliding 24 hours per channel). Every module that sends
+/// advertising (e.g. `notifications`, `newsletter`) asks here right before sending, so the limit holds across
+/// modules. Only a keyed hash of the address is stored.
+#[autoxide_kernel::async_trait]
+pub trait MarketingLimits: Send + Sync {
+    /// Counts one advertising message to `address` (an email address or E.164 number) on `channel` (`email`,
+    /// `sms`…) at `at`, unless the limit is reached. The same `reference` again (a retried job) answers
+    /// `Allowed` without counting twice. No rule, or no limit for the channel: `Allowed`, nothing counted.
+    async fn reserve(
+        &self,
+        tenant: TenantId,
+        channel: &str,
+        address: &str,
+        reference: &str,
+        at: Timestamp,
+    ) -> Result<MarketingAllowance, Error>;
+
+    /// Gives back the slot counted under `reference`: the message was not sent after all.
+    async fn release(&self, tenant: TenantId, reference: &str) -> Result<(), Error>;
 }
 
 /// A legal rule in force.

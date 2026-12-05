@@ -43,6 +43,8 @@ pub(crate) struct NewsletterService {
     pub(crate) links: autoxide_kernel::tenancy::SiteLinks,
     /// Sổ đồng ý của `compliance`; `None` khi chương trình không có `compliance`.
     pub(crate) consents: Option<Arc<dyn autoxide_compliance::api::ConsentLedger>>,
+    /// Trần thư quảng cáo 24 giờ dùng chung với `notifications` (NĐ 91/2020 Điều 13 khoản 5).
+    pub(crate) marketing_limits: Option<Arc<dyn autoxide_compliance::api::MarketingLimits>>,
     /// Bộ dựng mẫu của kernel (chiến dịch `format = template`).
     pub(crate) templates: autoxide_kernel::template::TemplateEngine,
     /// Cấu hình theo khách (`newsletter.postal_address`); `None` trong test dựng tay.
@@ -80,10 +82,20 @@ impl NewsletterService {
             config,
             links: Default::default(),
             consents: None,
+            marketing_limits: None,
             templates: Default::default(),
             settings: None,
             legal: None,
         }
+    }
+
+    /// Đếm thư quảng cáo vào trần 24 giờ chung của `compliance`.
+    pub(crate) fn with_marketing_limits(
+        mut self,
+        limits: Option<Arc<dyn autoxide_compliance::api::MarketingLimits>>,
+    ) -> Self {
+        self.marketing_limits = limits;
+        self
     }
 
     /// Dùng sổ đồng ý chung của `compliance`.

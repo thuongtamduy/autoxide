@@ -54,9 +54,12 @@ Kênh bị bỏ qua có trong kết quả (`skipped`) và trong nhật ký gửi
   `notifications.marketing_labels` (`[QC] ` trước nội dung SMS, tiêu đề email và thông báo đẩy — Nghị định
   91/2020/NĐ-CP Điều 15, 18 cho dạng `[QC]` hoặc `[AD]` ở vị trí đầu tiên). Nhân sự nền tảng nhập bản mới
   bằng `POST /api/v1/compliance/rules`.
-- Nghị định 91/2020/NĐ-CP còn đòi những việc Autoxide **chưa** làm (hãy đưa vào mẫu tin và quy trình của
-  bạn): tối đa 3 SMS và 3 email quảng cáo tới một người nhận trong 24 giờ trừ khi đã thoả thuận khác (Điều 13
-  khoản 5; quy tắc ghi con số, ở đây chưa có gì chặn — `newsletter` tự chặn phần của nó), và từ chối **qua gọi
+- **Tối đa 3 SMS và 3 email quảng cáo tới một người nhận trong 24 giờ** (NĐ 91/2020/NĐ-CP Điều 13 khoản 5;
+  `max_marketing_per_day` của quy tắc `notifications.send_windows`). Bộ đếm dùng chung với `newsletter`, do
+  `compliance` giữ (24 giờ trượt theo số điện thoại hay địa chỉ email và kênh): ngay trước khi gửi, tin vượt
+  trần chờ tới khi có chỗ trống, không gửi được trong 24 giờ thì bỏ (`skipped`, `marketing_limit`). Tin gửi hỏng
+  hẳn trả lại chỗ. Autoxide không ghi nhận thoả thuận gửi nhiều hơn ("trừ khi đã thoả thuận khác"), nên luôn áp trần.
+- Nghị định 91/2020/NĐ-CP còn đòi việc Autoxide **chưa** làm (hãy đưa vào quy trình của bạn): từ chối **qua gọi
   điện thoại** (Điều 16 khoản 2, Điều 20 khoản 2: người nhận phải từ chối được cả bằng cách gọi cho bạn). Ngày
   04/12/2026, nghị định thay 91/2020 còn là dự thảo (dự kiến hiệu lực 01/01/2027); khi ban hành sẽ có bản quy
   tắc mới.

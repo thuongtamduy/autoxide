@@ -6072,6 +6072,15 @@ type ComplianceCase {
 	"""
 	kind: String
 	"""
+	When the reported party objected (the target was shown again).
+	"""
+	objected_at: String
+	"""
+	The reported party may object until this time; with no objection the case is decided `upheld`
+	(removed for good) by itself afterwards.
+	"""
+	objection_due_at: String
+	"""
 	`true` while open and past `decide_by`.
 	"""
 	overdue: Boolean
@@ -6099,6 +6108,11 @@ type ComplianceCase {
 	Users who may answer: the owners of the target.
 	"""
 	respondent_user_ids: [ID]
+	"""
+	A rights holder's copyright request: temporarily remove the target before this time (Decree
+	17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+	"""
+	restrict_due_at: String
 	"""
 	The target is hidden while the case is handled (or after an upheld decision).
 	"""
@@ -6193,8 +6207,8 @@ type ComplianceCaseEntry {
 	files: [ID]
 	id: ID
 	"""
-	`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-	party), `decision` or `disclosure`.
+	`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+	reported party), `decision` or `disclosure`.
 	"""
 	kind: String
 }
@@ -7862,6 +7876,12 @@ type ComplianceRespondentCase {
 	entries: [ComplianceCaseEntry]
 	id: ID
 	kind: String
+	objected_at: String
+	"""
+	Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+	before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+	"""
+	objection_due_at: String
 	reference: String
 	reporter_kind: String
 	"""
@@ -21782,6 +21802,26 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ComplianceWebsitePageRequestInput!
 	): ComplianceWebsitePage
+	"""
+	Object to the temporary removal of your content at a rights holder's request.
+	
+	Signed in, as the reported party (see `GET /respondent/cases`), while the content is temporarily removed and
+	before `objection_due_at`. Give your reasons and evidence and state that you take legal responsibility for the
+	objection. The content is shown again at once and your objection is sent to the reporter (Decree
+	17/2023/ND-CP Article 114); without an objection the content is removed for good after the period.
+	
+	REST: `POST /api/v1/compliance/cases/{id}/objections`.
+	"""
+	compliance_object_compliance_case(
+		"""
+		Id of the case.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: ComplianceCaseResponseRequestInput!
+	): ComplianceCaseEntry
 	"""
 	Record a case received outside the public forms.
 	

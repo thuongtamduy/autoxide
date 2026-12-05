@@ -196,10 +196,15 @@ async fn mo_ta_san_pham_va_tom_tat_danh_gia_bi_tu_choi() {
         // Ẩn đánh giá qua quy tắc luật của `compliance` thật (LG-12): mọi lý do sẵn có của `orders` ẩn được; mã
         // khách tự thêm vào danh sách thì luật không cho.
         let moderation = format!("/api/v1/orders/reviews/{}/moderation", id(&review));
-        for reason in ["unlawful_content", "personal_data", "abusive_language", "spam_or_advertising", "not_about_product"] {
+        for reason in ["unlawful_content", "personal_data", "abusive_language", "spam_or_advertising"] {
             expect(&app, "POST", &moderation, ADMIN, Some(json!({"action": "hide", "reason": reason})), 200).await;
             expect(&app, "POST", &moderation, ADMIN, Some(json!({"action": "reopen"})), 200).await;
         }
+        // Quy tắc bản 2 (R2-8): "không liên quan" không còn là lý do ẩn hợp lệ, kể cả khi khách tự thêm lại mã cũ.
+        let old = json!({"labels": {"vi": "Không liên quan sản phẩm", "en": "Not about the product"}});
+        expect(&app, "PUT", "/api/v1/kernel/reasons/orders.review_hidden/not_about_product", ADMIN, Some(old), 200).await;
+        let refused = expect(&app, "POST", &moderation, ADMIN, Some(json!({"action": "hide", "reason": "not_about_product"})), 422).await;
+        assert_eq!(refused["code"], "compliance.hide_reason_not_allowed", "{refused}");
         let own = json!({"labels": {"vi": "Đánh giá tiêu cực", "en": "Negative review"}});
         expect(&app, "PUT", "/api/v1/kernel/reasons/orders.review_hidden/negative_review", ADMIN, Some(own), 200).await;
         let refused = expect(&app, "POST", &moderation, ADMIN, Some(json!({"action": "hide", "reason": "negative_review"})), 422).await;

@@ -250,6 +250,33 @@ async fn noi_luu_chi_dat_duoc_khi_placement_dap_ung() {
     .unwrap();
 }
 
+#[tokio::test]
+async fn doctor_canh_bao_khach_vn_chua_dat_noi_luu() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let check = || {
+            app.modules()
+                .checks()
+                .into_iter()
+                .find(|(module, check)| *module == "compliance" && check.name == "data_residency")
+                .unwrap()
+                .1
+        };
+        // Khách mặc định theo luật Việt Nam, chưa đặt nơi lưu: cảnh báo (Luật 116/2025 Điều 25, NĐ 333/2026).
+        let finding = check().run().await;
+        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Warning, "{finding:?}");
+        assert!(finding.message.contains("has no data residency VN"), "{finding:?}");
+        app.set_placement_country("main", Some("VN")).await.unwrap();
+        let (status, set) =
+            call(&app, "PUT", "/residency", "admin", Some(json!({"data_residency": "VN"}))).await;
+        assert_eq!(status, StatusCode::OK, "{set}");
+        let finding = check().run().await;
+        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Ok, "{finding:?}");
+    })
+    .await
+    .unwrap();
+}
+
 #[derive(Serialize)]
 struct Deadlines;
 

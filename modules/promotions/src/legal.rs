@@ -736,7 +736,12 @@ mod tests {
                 .max_bp,
             10_000
         );
-        assert!(data.rule("VN", "purchase_voucher", day("2026-11-18")).unwrap().notice_required);
+        // Bản 3: NĐ 239/2026 bỏ thông báo phiếu mua hàng và trần số ngày giảm giá mỗi năm từ 26/6/2026, giữ trần 50%.
+        assert!(data.rule("VN", "purchase_voucher", day("2026-06-25")).unwrap().notice_required);
+        assert!(!data.rule("VN", "purchase_voucher", day("2026-11-18")).unwrap().notice_required);
+        let now =
+            data.limit("VN", "price_reduction", ProgramKind::Regular, day("2026-11-18")).unwrap();
+        assert_eq!((now.max_days_per_year, now.max_bp), (None, 5000));
     }
 
     #[test]

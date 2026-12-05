@@ -58,10 +58,14 @@ Skipped channels are listed in the result (`skipped`) and in the send log with a
   `notifications.marketing_labels` (`[QC] ` before SMS texts, email subjects and push titles — Decree
   91/2020/ND-CP Articles 15 and 18 allow `[QC]` or `[AD]` in first position). Platform staff import new
   versions with `POST /api/v1/compliance/rules`.
-- Decree 91/2020/ND-CP also asks, and Autoxide does **not** do yet (write it into your templates and
-  processes): at most 3 advertising SMS and 3 advertising emails to one recipient in 24 hours unless agreed
-  otherwise (Article 13 clause 5; the rule records the numbers, nothing enforces them here — `newsletter`
-  enforces its own), and refusal **by phone call** (Article 16 clause 2, Article 20 clause 2: the person must
+- **At most 3 advertising SMS and 3 advertising emails to one recipient in 24 hours** (Decree 91/2020/ND-CP
+  Article 13 clause 5; `max_marketing_per_day` of the rule `notifications.send_windows`). The count is shared
+  with `newsletter` and kept by `compliance` (a sliding 24 hours per phone number or email address and
+  channel): right before sending, a message over the limit waits until a slot frees, and is dropped
+  (`skipped`, `marketing_limit`) if it cannot go within 24 hours. A message that fails for good gives its slot
+  back. Autoxide does not record an agreement for more ("unless agreed otherwise"), so the limit always applies.
+- Decree 91/2020/ND-CP also asks, and Autoxide does **not** do yet (write it into your processes): refusal
+  **by phone call** (Article 16 clause 2, Article 20 clause 2: the person must
   also be able to refuse by calling you). A decree replacing 91/2020 was in draft on 2026-12-04 (planned for
   2027-01-01); when it is issued, new rule versions follow.
 - **Refusal instructions at the end of every advertising SMS** (Article 16 clause 1). The text sent is

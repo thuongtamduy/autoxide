@@ -25,6 +25,7 @@ use crate::permissions::{CASES_READ, DISCLOSURES_MANAGE};
 use crate::service::ComplianceService;
 
 mod disclosures;
+mod objections;
 mod public;
 
 pub(crate) use public::ComplaintChannelResponse;
@@ -41,6 +42,7 @@ pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
         close_case,
         respondent_cases,
         respond_case,
+        objections::object_case,
         disclosures::list_disclosures,
         disclosures::record_disclosure,
         public::public_report,
@@ -58,8 +60,8 @@ pub(crate) fn routes() -> Routes<Arc<ComplianceService>> {
 #[schema(as = ComplianceCaseEntry)]
 pub(crate) struct CaseEntryResponse {
     pub id: Uuid,
-    /// `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-    /// party), `decision` or `disclosure`.
+    /// `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+    /// reported party), `decision` or `disclosure`.
     pub kind: String,
     /// `staff`, `respondent` or `system`.
     pub author_kind: String,
@@ -131,6 +133,14 @@ pub(crate) struct CaseResponse {
     pub decide_by: Timestamp,
     /// `true` while open and past `decide_by`.
     pub overdue: bool,
+    /// A rights holder's copyright request: temporarily remove the target before this time (Decree
+    /// 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+    pub restrict_due_at: Option<Timestamp>,
+    /// The reported party may object until this time; with no objection the case is decided `upheld`
+    /// (removed for good) by itself afterwards.
+    pub objection_due_at: Option<Timestamp>,
+    /// When the reported party objected (the target was shown again).
+    pub objected_at: Option<Timestamp>,
     pub decided_at: Option<Timestamp>,
     pub decided_by: Option<Uuid>,
     /// Why the anti-spam checks held it; `null` when not held.
@@ -178,6 +188,9 @@ pub(crate) fn describe_case(
         acknowledged_at: row.acknowledged_at,
         respond_by: row.respond_by,
         decide_by: row.decide_by,
+        restrict_due_at: row.restrict_due_at,
+        objection_due_at: row.objection_due_at,
+        objected_at: row.objected_at,
         decided_at: row.decided_at,
         decided_by: row.decided_by,
         held_reason: row.spam_reason,
@@ -215,6 +228,10 @@ pub(crate) struct RespondentCaseResponse {
     /// Answer with `POST /cases/{id}/responses` before this time.
     pub respond_by: Timestamp,
     pub decide_by: Timestamp,
+    /// Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+    /// before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+    pub objection_due_at: Option<Timestamp>,
+    pub objected_at: Option<Timestamp>,
     pub created_at: Timestamp,
     /// Status changes, restrictions, answers and the decision, oldest first.
     pub entries: Vec<CaseEntryResponse>,
@@ -231,7 +248,10 @@ fn describe_for_respondent(detail: CaseDetail) -> RespondentCaseResponse {
             .entries
             .into_iter()
             .filter(|item| {
-                matches!(item.kind.as_str(), "status" | "restriction" | "response" | "decision")
+                matches!(
+                    item.kind.as_str(),
+                    "status" | "restriction" | "response" | "objection" | "decision"
+                )
             })
             .map(CaseEntryResponse::from)
             .collect(),
@@ -247,6 +267,8 @@ fn describe_for_respondent(detail: CaseDetail) -> RespondentCaseResponse {
         decision_reason: row.decision_reason,
         respond_by: row.respond_by,
         decide_by: row.decide_by,
+        objection_due_at: row.objection_due_at,
+        objected_at: row.objected_at,
         created_at: row.created_at,
     }
 }

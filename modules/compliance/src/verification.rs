@@ -598,8 +598,16 @@ pub(crate) async fn purge_challenge_records(
         .filter(phone_failure::Model::UPDATED_AT.lt(stale))
         .exec()
         .await?;
+    // Sổ đếm tin quảng cáo 24 giờ: chỉ cần trong cửa sổ đếm.
+    let counted = Timestamp::now()
+        - autoxide_kernel::time::Duration::from_hours(crate::marketing_limits::KEEP_HOURS);
+    let marketing = transaction
+        .delete::<crate::marketing_limits::record::Model>()
+        .filter(crate::marketing_limits::record::Model::SENT_AT.lt(counted))
+        .exec()
+        .await?;
     transaction.commit().await?;
-    Ok(challenges + clients + failures)
+    Ok(challenges + clients + failures + marketing)
 }
 
 #[cfg(test)]

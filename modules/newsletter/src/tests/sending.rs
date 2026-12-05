@@ -218,6 +218,43 @@ async fn tam_dung_roi_tiep_tuc_gui_dung_phan_con_lai() {
     .unwrap();
 }
 
+/// Trần chung của `compliance` (3 thư quảng cáo / 24 giờ, cộng cả tin của `notifications`): địa chỉ đã nhận đủ ở
+/// module khác thì thư bị bỏ qua (`advertising_limit`); thư không quảng cáo không đếm (NĐ 91/2020 Điều 13 khoản 5).
+#[tokio::test]
+async fn tran_quang_cao_chung_voi_module_khac() {
+    TestDatabase::run(async |test| {
+        use autoxide_compliance::api::MarketingLimits as _;
+        let limits =
+            Arc::new(autoxide_compliance::api::testing::FakeMarketingLimits::new(&[("email", 3)]));
+        let h = crate::testing::service_with_limits(test, config(), limits.clone()).await;
+        // `notifications` đã gửi hai thư quảng cáo tới ada trong 24 giờ.
+        for index in 0..2 {
+            let reference = format!("notifications:{index}");
+            let at = autoxide_kernel::time::Timestamp::now();
+            limits
+                .reserve(h.tenant.id(), "email", "ada@example.com", &reference, at)
+                .await
+                .unwrap();
+        }
+        let deals = list(&h, "deals", true).await;
+        import(&h, deals.row.id, &["ada@example.com".to_owned()]).await;
+        for _ in 0..2 {
+            let ad = campaign(&h, deals.row.id, true).await;
+            send(&h, ad.row.id).await;
+            drain(&h).await;
+        }
+        assert_eq!(h.mailer.to("ada@example.com").len(), 1, "2 + 1 = 3 advertising mails a day");
+        assert_eq!(limits.references().len(), 3);
+        let news = campaign(&h, deals.row.id, false).await;
+        send(&h, news.row.id).await;
+        drain(&h).await;
+        assert_eq!(h.mailer.to("ada@example.com").len(), 2, "not advertising: not counted");
+        assert_eq!(limits.references().len(), 3);
+    })
+    .await
+    .unwrap();
+}
+
 /// Thư quảng cáo: nhãn đầu tiêu đề, tối đa N thư mỗi 24 giờ cho một địa chỉ; thiếu địa chỉ người
 /// gửi thì không gửi được.
 #[tokio::test]

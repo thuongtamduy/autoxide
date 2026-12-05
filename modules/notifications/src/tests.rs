@@ -140,6 +140,8 @@ struct Fixture {
     mails: Arc<FakeMailer>,
     ledger: Arc<FakeConsentLedger>,
     rules: Arc<Rules>,
+    /// Trần tin quảng cáo 24 giờ dùng chung (bản giả của `compliance`): 3 email, 3 SMS.
+    limits: Arc<autoxide_compliance::api::testing::FakeMarketingLimits>,
     sms: Arc<FakeSmsSender>,
     web_push: Arc<FakeWebPushSender>,
     mobile_push: Arc<FakeMobilePushSender>,
@@ -167,6 +169,11 @@ async fn fixture_full(test: &TestDatabase, per_hour: &str, unsubscribe_page: boo
             json!({"utc_offset_minutes": 0, "marketing": {"sms": null, "email": null}}),
         ),
     ]))));
+    let limits = Arc::new(autoxide_compliance::api::testing::FakeMarketingLimits::new(&[
+        ("email", 3),
+        ("sms", 3),
+    ]));
+    let marketing: Arc<dyn autoxide_compliance::api::MarketingLimits> = limits.clone();
     let sms = Arc::new(FakeSmsSender::new());
     let web_push = Arc::new(FakeWebPushSender::new());
     let mobile_push = Arc::new(FakeMobilePushSender::new());
@@ -196,6 +203,7 @@ async fn fixture_full(test: &TestDatabase, per_hour: &str, unsubscribe_page: boo
         .provide::<dyn Mailer>(mailer)
         .provide::<dyn ConsentLedger>(consents)
         .provide::<dyn ComplianceRules>(compliance)
+        .provide::<dyn autoxide_compliance::api::MarketingLimits>(marketing)
         .provide::<dyn SmsSender>(sender)
         .provide::<dyn WebPushSender>(browser)
         .provide::<dyn MobilePushSender>(mobile)
@@ -207,7 +215,7 @@ async fn fixture_full(test: &TestDatabase, per_hour: &str, unsubscribe_page: boo
     for kind in [SHIPPED, SIGN_IN, PROMO, INVITE, PUSHED] {
         notifier.declare(kind).unwrap();
     }
-    Fixture { app, notifier, mails, ledger, rules, sms, web_push, mobile_push }
+    Fixture { app, notifier, mails, ledger, rules, limits, sms, web_push, mobile_push }
 }
 
 async fn fixture(test: &TestDatabase) -> Fixture {
@@ -448,6 +456,52 @@ async fn age(app: &TestApp, key: &str, hours: i64) {
         .await
         .unwrap();
     transaction.commit().await.unwrap();
+}
+
+/// Trần 3 thư quảng cáo / 24 giờ tới một địa chỉ (NĐ 91/2020 Điều 13 khoản 5, đếm chung ở `compliance`): thư thứ tư
+/// hoãn tới khi có chỗ trống, chờ quá 24 giờ thì bỏ (`marketing_limit`).
+#[tokio::test]
+async fn qua_tran_quang_cao_trong_ngay_thi_hoan_roi_bo() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.ledger.allow(
+            ConsentSubject::Email("bob@example.com".to_owned()),
+            ConsentKey::new("marketing", "", "email"),
+        );
+        let promo = |key: &str| {
+            Notification::new(
+                PROMO.key(),
+                Recipient::Email("bob@example.com".to_owned()),
+                json!({"percent": 10}),
+                key,
+            )
+        };
+        for key in ["ad-1", "ad-2", "ad-3"] {
+            fx.notifier.notify(DEFAULT_TENANT, promo(key)).await.unwrap();
+        }
+        run_jobs(&fx.app).await;
+        assert_eq!(fx.mails.sent().len(), 3);
+        // Thư thứ tư tạo sau ba thư đã gửi: chỗ trống mở lại trong 24 giờ kể từ lúc tạo, nên chờ.
+        fx.notifier.notify(DEFAULT_TENANT, promo("ad-4")).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert_eq!(fx.mails.sent().len(), 3);
+        assert_eq!(fx.limits.references().len(), 3);
+        let (_, page) = call(&fx.app, "GET", "/messages?status=deferred", "admin", None).await;
+        assert_eq!(page["data"].as_array().unwrap().len(), 1, "{page}");
+        let not_before: Timestamp =
+            page["data"][0]["not_before"].as_str().unwrap().parse().unwrap();
+        assert!(not_before > Timestamp::now() + Span::from_hours(23), "{not_before}");
+        // Tin đã chờ hơn 24 giờ mà vẫn chưa có chỗ: bỏ.
+        age(&fx.app, "ad-4", 30).await;
+        run_jobs(&fx.app).await;
+        assert_eq!(
+            statuses(&fx.app, "ad-4").await["email"],
+            ("skipped".to_owned(), "marketing_limit".to_owned())
+        );
+        assert_eq!(fx.mails.sent().len(), 3);
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

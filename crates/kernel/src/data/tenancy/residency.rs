@@ -17,6 +17,7 @@ use super::admin::{PlacementRow, TenantRow, plane};
 use super::{DatabaseRegistry, Placements, TenantId, errors};
 use crate::db::Queries as _;
 use crate::error::{Error, FieldError};
+use uuid::Uuid;
 
 /// Where a tenant's data is stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -119,19 +120,47 @@ impl DatabaseRegistry {
         Ok(Residency { required: country, ..current })
     }
 
-    /// The storage location of every tenant that has a requirement (for `autoxide doctor`), by id.
+    /// The storage location of every tenant that is not deleted and not a sandbox, with or without a requirement
+    /// (for `autoxide doctor`: a requirement that is not met, or a tenant under a law that needs one but has
+    /// none), by id.
     pub async fn residencies(&self) -> Result<Vec<Residency>, Error> {
-        let rows = plane(self.control())
-            .read()
+        let plane = plane(self.control());
+        let read = plane.read();
+        let rows = read
             .find::<TenantRow>()
-            .filter(TenantRow::DATA_RESIDENCY.is_not_null())
             .filter(TenantRow::STATUS.ne(super::TenantStatus::Deleted.as_str().to_owned()))
             .order_asc(TenantRow::ID)
             .all()
             .await?;
+        // Sandbox (bản thử của một khách) không có yêu cầu nơi lưu riêng: bỏ qua.
+        let sandboxes: std::collections::HashSet<Uuid> = read
+            .find::<super::sandbox::entity::SandboxRow>()
+            .filter(super::sandbox::entity::SandboxRow::KIND.eq("sandbox".to_owned()))
+            .select((super::sandbox::entity::SandboxRow::ID,))
+            .all()
+            .await?
+            .into_iter()
+            .map(|(id,)| id)
+            .collect();
+        // Mọi placement một lần (ít dòng), không hỏi lại theo từng khách.
+        let placements: std::collections::HashMap<Uuid, PlacementRow> = read
+            .find::<PlacementRow>()
+            .all()
+            .await?
+            .into_iter()
+            .map(|placement| (placement.id, placement))
+            .collect();
         let mut all = Vec::with_capacity(rows.len());
-        for row in rows {
-            all.push(self.residency_of(row).await?);
+        for row in rows.into_iter().filter(|row| !sandboxes.contains(&row.id)) {
+            let placement = placements
+                .get(&row.placement_id)
+                .ok_or_else(|| Error::internal("a tenant points to a missing placement"))?;
+            all.push(Residency {
+                tenant: TenantId::from_uuid(row.id),
+                required: row.data_residency,
+                placement: placement.name.clone(),
+                placement_country: placement.country_code.clone(),
+            });
         }
         Ok(all)
     }

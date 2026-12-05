@@ -19,6 +19,7 @@ async fn app(test: &TestDatabase) -> TestApp {
     let mut builder = TestApp::builder(test)
         .setting("AUTOXIDE_MAIL_FILE_DIR", &dir.join("mail").display().to_string())
         .user("ops", 1, &["analytics.read"])
+        .user("dpo", 2, &["compliance.privacy.read"])
         .user("buyer", 9, &[]);
     for module in crate::modules::all() {
         builder = builder.boxed_module(module);
@@ -120,6 +121,28 @@ async fn website_gui_su_kien_bao_cao_doc_so_gop_dong_y_that() {
         assert_eq!(linked(&app).await, 0);
         let answer = app.get("/api/v1/analytics/overview").token("ops").send().await.unwrap();
         assert_eq!(answer.json()["data"]["views"], 3);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn su_kien_gan_tai_khoan_la_du_lieu_nhay_cam() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        // Sổ hạn lưu của `compliance` liệt kê mọi loại dữ liệu module khai: sự kiện thô (gắn tài khoản khi có đồng ý
+        // riêng) là lịch sử hoạt động trực tuyến — nhạy cảm theo NĐ 356/2025/NĐ-CP Điều 4 khoản 1 (R2-10).
+        let answer = app.get("/api/v1/compliance/retention").token("dpo").send().await.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        let items = answer.json()["data"].clone();
+        let events = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["name"] == "analytics.events")
+            .unwrap()
+            .clone();
+        assert_eq!(events["category"], "sensitive", "{events}");
     })
     .await
     .unwrap();
