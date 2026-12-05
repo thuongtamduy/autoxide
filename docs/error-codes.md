@@ -66,6 +66,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="graphql_too_many_errors"></a>`graphql_too_many_errors` | [400](#status-400) | {omitted} more errors were left out; fix the errors above and send the query again. | Còn {omitted} lỗi nữa bị lược bỏ; hãy sửa các lỗi ở trên rồi gửi lại truy vấn. |
 | <a id="graphql_too_many_fields"></a>`graphql_too_many_fields` | [400](#status-400) | The query selects more than {max} top-level fields; split it into several requests. | Truy vấn chọn hơn {max} field ở tầng gốc; hãy tách thành nhiều request. |
 | <a id="graphql_too_many_parts"></a>`graphql_too_many_parts` | [400](#status-400) | The query writes more than {max} fields, fragments, variables, directives and arguments; split it into several requests. | Truy vấn viết hơn {max} field, fragment, biến, directive và đối số; hãy tách thành nhiều request. |
+| <a id="graphql_too_many_tokens"></a>`graphql_too_many_tokens` | [400](#status-400) | The query has more than {max} names, values and punctuation marks; split it into several requests. | Truy vấn có hơn {max} tên, giá trị và dấu câu; hãy tách thành nhiều request. |
 | <a id="headers_too_large"></a>`headers_too_large` | [431](#status-431) | — | Phần header của request quá lớn. |
 | <a id="http_error"></a>`http_error` | — | — | Request không xử lý được. |
 | <a id="idempotency_key_in_progress"></a>`idempotency_key_in_progress` | [409](#status-409) | A request with this `Idempotency-Key` is still running. Retry in a moment to get its result. | Một request mang `Idempotency-Key` này vẫn đang chạy. Hãy thử lại sau chốc lát để nhận kết quả của nó. |
@@ -1161,6 +1162,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="orders.summary_not_found"></a>`orders.summary_not_found` | [404](#status-404) | No review summary with this id. | Không tìm thấy bản tóm tắt đánh giá. |
 | <a id="orders.support_unavailable"></a>`orders.support_unavailable` | [404](#status-404) | This shop has no customer support turned on. | Cửa hàng chưa bật hỗ trợ khách hàng. |
 | <a id="orders.tender_unavailable"></a>`orders.tender_unavailable` | [422](#status-422) | The shop does not accept `{kind}` as a way to pay. | Cửa hàng không nhận `{kind}` làm cách trả tiền. |
+| <a id="orders.too_many_codes"></a>`orders.too_many_codes` | [429](#status-429) | Too many codes were asked for. Wait {seconds} seconds, then try again. | Đã xin quá nhiều mã. Hãy chờ {seconds} giây rồi thử lại. |
 | <a id="orders.variant_unavailable"></a>`orders.variant_unavailable` | [422](#status-422) | The product {sku} is not on sale now. | Sản phẩm {sku} hiện không bán. |
 | <a id="orders.vouchers_need_account"></a>`orders.vouchers_need_account` | [403](#status-403) | Vouchers live in the wallet of an account: sign in to use them. | Voucher nằm trong ví của tài khoản: hãy đăng nhập để dùng. |
 | <a id="orders.warranty_claim_not_found"></a>`orders.warranty_claim_not_found` | [404](#status-404) | No warranty claim with this id. | Không tìm thấy phiếu bảo hành. |

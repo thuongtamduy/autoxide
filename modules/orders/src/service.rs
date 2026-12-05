@@ -34,6 +34,7 @@ pub(crate) struct Parts {
     pub reasons: ReasonCodes,
     pub media: Option<Arc<dyn Media>>,
     pub sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
+    pub sms_codes: autoxide_kernel::throttle::SmsCodeBudget,
     pub support: Option<Arc<dyn SupportIntake>>,
     pub translations: Translations,
     pub settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
@@ -59,6 +60,8 @@ pub(crate) struct OrdersService {
     pub media: Option<Arc<dyn Media>>,
     /// Gửi mã một lần cho người mua vãng lai (chưa cài bộ gửi SMS: không tra đơn được).
     pub sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
+    /// Ngân sách mã SMS chung của kernel (theo mạng, trần cả khách), tiêu trước mỗi lần gửi mã.
+    pub sms_codes: autoxide_kernel::throttle::SmsCodeBudget,
     /// Mở phiếu hỗ trợ từ trang đơn (chưa cài `support`: 404).
     pub support: Option<Arc<dyn SupportIntake>>,
     pub translations: Translations,
@@ -95,6 +98,7 @@ impl OrdersService {
             reasons: parts.reasons,
             media: parts.media,
             sms: parts.sms,
+            sms_codes: parts.sms_codes,
             support: parts.support,
             translations: parts.translations,
             settings: parts.settings,

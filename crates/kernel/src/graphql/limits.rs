@@ -87,23 +87,39 @@ pub(crate) fn longest_name(query: &str) -> usize {
     scan(query).longest_name
 }
 
+// Số token (tên, số, chuỗi, dấu câu; không tính khoảng trắng, dấu phẩy, comment) — chạy TRƯỚC khi parse: parser của
+// `async-graphql` tốn CPU và bộ nhớ theo số token (mỗi `[]` một nút cây), nên thân lớn toàn dấu ngoặc ngắn tốn hàng trăm
+// ms mỗi request trước mọi trần khác (kiểm độc lập).
+pub(crate) fn tokens(query: &str) -> usize {
+    scan(query).tokens
+}
+
 struct Scan {
     deepest: usize,
     longest_name: usize,
+    tokens: usize,
 }
 
 fn scan(query: &str) -> Scan {
     let bytes = query.as_bytes();
     let (mut depth, mut deepest, mut index) = (0usize, 0usize, 0usize);
     let (mut name, mut longest_name) = (0usize, 0usize);
+    let mut tokens = 0usize;
     while index < bytes.len() {
         if bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_' {
+            if name == 0 {
+                tokens += 1;
+            }
             name += 1;
             longest_name = longest_name.max(name);
             index += 1;
             continue;
         }
         name = 0;
+        // Chuỗi, dấu câu: mỗi cái một token (khoảng trắng, dấu phẩy, comment không tính; `...` tính ba — thừa vô hại).
+        if !matches!(bytes[index], b' ' | b'\t' | b'\n' | b'\r' | b',' | b'#') {
+            tokens += 1;
+        }
         match bytes[index] {
             b'#' => {
                 while index < bytes.len() && bytes[index] != b'\n' && bytes[index] != b'\r' {
@@ -135,7 +151,7 @@ fn scan(query: &str) -> Scan {
         }
         index += 1;
     }
-    Scan { deepest, longest_name }
+    Scan { deepest, longest_name, tokens }
 }
 
 // Vị trí bắt đầu của `"""` đóng chuỗi khối mở trước `from` (`\"""` là ba dấu nháy viết thoát), hay `None`.
@@ -458,6 +474,16 @@ mod tests {
         assert_eq!(longest_name("{ f(x: \"aaaaaaaaaa\") } # bbbbbbbbbbbb"), 1);
         let long = format!("query {}($v: Int) {{ a }}", "N".repeat(30_000));
         assert_eq!(longest_name(&long), 30_000);
+    }
+
+    #[test]
+    fn dem_token_truoc_khi_parse() {
+        // `{`, `a`, `(`, `x`, `:`, `[`, `[`, `]`, `[`, `]`, `]`, `)`, `}`
+        assert_eq!(tokens("{ a(x: [[], []]) }"), 13);
+        // Chuỗi một token; khoảng trắng, dấu phẩy, comment không tính.
+        assert_eq!(tokens("{ a(x: \"[[[ ]]]\") } # [[[["), 8);
+        assert_eq!(tokens("{ b(x: \"\"\"[[]]\"\"\") }"), 8);
+        assert_eq!(tokens(&"[] ".repeat(1000)), 2000);
     }
 
     #[test]

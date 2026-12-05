@@ -831,6 +831,28 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
             .unwrap();
         let answer: Value = copies.json();
         assert_refused_early(&answer);
+        // Biến là một chuỗi lớn (một nút JSON) dùng lại nhiều lần: tính theo cỡ, không theo số nút.
+        let big = "a".repeat(60_000);
+        let refs = "$v ".repeat(495);
+        for query in [
+            format!("query($v: Boolean) {{ a @skip(if: [{refs}]) }}"),
+            format!("query($v: String) {{ b(x: [{refs}]) }}"),
+            format!(
+                "query($v: Boolean) {{ {} }} fragment F on Query {{ a @skip(if: $v) }}",
+                "...F ".repeat(10)
+            ),
+        ] {
+            let answer = graphql(&app, "", &query, json!({"v": big})).await;
+            assert_eq!(first_code(&answer), "graphql_too_many_parts", "{query}: {answer}");
+        }
+        // Biến không gửi lên mà có giá trị mặc định lớn: tính theo cỡ giá trị mặc định.
+        let defaulted = format!("query($d: String = \"{big}\") {{ b(x: [{}]) }}", "$d ".repeat(495));
+        let answer = graphql(&app, "", &defaulted, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_parts", "{answer}");
+        // Dùng một lần thì không bị chặn vì cỡ (lỗi kiểu là chuyện khác).
+        let answer =
+            graphql(&app, "", "query($v: Boolean) { __typename @skip(if: $v) }", json!({"v": big})).await;
+        assert_ne!(first_code(&answer), "graphql_too_many_parts", "{answer}");
         // Fragment toả nhánh (`F1 { ...F0 ...F0 }`…): field gốc tính theo mỗi lần xuất hiện.
         let mut fan = String::from("{ ...F10 } fragment F0 on Query { __typename }");
         for index in 1..=10 {
@@ -868,6 +890,30 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
         let last = &errors[50];
         assert_eq!(last["extensions"]["code"], "graphql_too_many_errors", "{answer}");
         assert!(last["message"].as_str().unwrap().contains("250"), "{last}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tran_token_truoc_khi_parse() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_GRAPHQL_MAX_BODY_BYTES", "262144")
+            .build()
+            .await
+            .unwrap();
+        // Thân lớn toàn dấu ngoặc ngắn: từ chối trước khi parse.
+        let many = format!("{{ b(x: [{}]) }}", "[]".repeat(40_000));
+        let started = std::time::Instant::now();
+        let answer = graphql(&app, "", &many, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_tokens", "{answer}");
+        assert_eq!(answer["errors"].as_array().map(Vec::len), Some(1), "{answer}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // Dưới trần thì đi tiếp tới các bước kiểm sau.
+        let fewer = format!("{{ b(x: [{}]) }}", "[]".repeat(30_000));
+        let answer = graphql(&app, "", &fewer, json!({})).await;
+        assert_ne!(first_code(&answer), "graphql_too_many_tokens", "{answer}");
     })
     .await
     .unwrap();

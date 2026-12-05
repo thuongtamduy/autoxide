@@ -249814,7 +249814,7 @@
                 }
               }
             },
-            "description": "Too many lookups (`orders.lookup_too_many`) or a code was sent too recently (`orders.lookup_resend_too_soon`); see `Retry-After`.",
+            "description": "Too many lookups (`orders.lookup_too_many`), a code was sent too recently (`orders.lookup_resend_too_soon`), or too many codes were asked for from this network or this shop (`orders.too_many_codes`); see `Retry-After`.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -250303,7 +250303,7 @@
                 }
               }
             },
-            "description": "A code was sent too recently; code `orders.lookup_resend_too_soon`, see `Retry-After`.",
+            "description": "A code was sent too recently (`orders.lookup_resend_too_soon`), or too many codes were asked for from this network or this shop (`orders.too_many_codes`); see `Retry-After`.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"

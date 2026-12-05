@@ -79,7 +79,7 @@ pub(super) async fn guests(test: &TestDatabase, with_support: bool) -> Guests {
 }
 
 /// Một đơn vãng lai COD ở cửa hàng A (đã xác nhận); trả (id, số đơn).
-async fn guest_order(shop: &Shop) -> (String, String) {
+pub(super) async fn guest_order(shop: &Shop) -> (String, String) {
     let shirt = shop.catalog.add(shop.tree.a, 200_000);
     shop.inventory.stock(shop.tree.a, shirt, 5);
     let guest = Call::as_guest(shop, None);
@@ -93,7 +93,7 @@ async fn guest_order(shop: &Shop) -> (String, String) {
 }
 
 /// Mã 6 số trong tin SMS cuối gửi tới `PHONE`.
-fn last_code(sms: &FakeSmsSender) -> String {
+pub(super) fn last_code(sms: &FakeSmsSender) -> String {
     let text = sms.last_text(PHONE).unwrap();
     text.split(|c: char| !c.is_ascii_digit() && c != '-')
         .find(|word| word.len() == 6 && word.bytes().all(|b| b.is_ascii_digit()))

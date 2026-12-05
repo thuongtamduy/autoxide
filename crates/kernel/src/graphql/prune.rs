@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use async_graphql::Name;
 use async_graphql::Positioned;
 use async_graphql::parser::types::{
-    DocumentOperations, ExecutableDocument, FragmentDefinition, Selection, SelectionSet,
+    Directive, DocumentOperations, ExecutableDocument, FragmentDefinition, Selection, SelectionSet,
 };
 
 // Document chỉ còn operation sẽ chạy và fragment nó với tới. `None` khi không chọn được operation (nhiều operation
@@ -253,19 +253,70 @@ pub(crate) fn spread_depth(document: &ExecutableDocument) -> usize {
     deepest
 }
 
-// Số bản sao giá trị biến thư viện sẽ dựng: rule kiểm kiểu đối số chép toàn bộ giá trị của biến (từ `variables` của
-// request) MỖI lần biến đó được dùng, nên `[$v $v …]` với `$v` là list lớn thành hàng nghìn bản sao trong bộ nhớ (kiểm
-// độc lập). Lần dùng đầu của mỗi biến miễn phí (một bản sao, cỡ đã bị giới hạn bởi thân request); mỗi lần sau tính số nút
-// JSON của giá trị. Cộng bão hoà tới `cap`.
+// Cỡ các bản sao giá trị biến thư viện sẽ dựng: rule kiểm kiểu đối số chép toàn bộ giá trị của biến (từ `variables` của
+// request) MỖI lần biến đó xuất hiện trong cây đã mở (một fragment spread N lần là N lần), nên `[$v $v …]` hay một
+// fragment chứa `$v` mở nhiều lần thành hàng nghìn bản sao trong bộ nhớ (kiểm độc lập). Mỗi lần dùng tính theo cỡ giá
+// trị (`json_weight`: số nút + số byte chuỗi / 64), nên một chuỗi 1 MB nặng như 16 nghìn phần. Lần dùng đầu của mỗi biến
+// miễn phí (một bản sao, cỡ đã bị giới hạn bởi thân request). Cộng bão hoà tới `cap`; trần `cap` phần ⇒ tổng các bản sao
+// thêm không quá `cap` × 64 byte.
 pub(crate) fn variable_copies(
     document: &ExecutableDocument,
     variables: &serde_json::Map<String, serde_json::Value>,
     cap: usize,
 ) -> usize {
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut walk = CopyWalk {
+        document,
+        variables,
+        cap,
+        defaults: default_weights(document),
+        used: HashSet::new(),
+        memo: HashMap::new(),
+        busy: HashSet::new(),
+    };
     let mut total = 0usize;
-    // Trả số nút phải tính cho các biến trong `text` (dạng chữ của một giá trị đối số).
-    let mut charge = |text: String| -> usize {
+    for (_, operation) in document.operations.iter() {
+        total = total
+            .saturating_add(walk.directives(&operation.node.directives))
+            .saturating_add(walk.set(&operation.node.selection_set.node));
+        if total > cap.saturating_add(walk.free()) {
+            return total.saturating_sub(walk.free());
+        }
+    }
+    // Directive trên định nghĩa fragment: thư viện duyệt một lần, không theo từng lần mở.
+    for fragment in document.fragments.values() {
+        total = total.saturating_add(walk.directives(&fragment.node.directives));
+    }
+    total.saturating_sub(walk.free())
+}
+
+struct CopyWalk<'a> {
+    document: &'a ExecutableDocument,
+    variables: &'a serde_json::Map<String, serde_json::Value>,
+    cap: usize,
+    // Cỡ giá trị mặc định của biến (`$d: String = "…"`): biến không gửi trong `variables` thì lúc chạy thư viện chép giá
+    // trị mặc định cho MỖI lần dùng, như giá trị gửi lên.
+    defaults: HashMap<String, usize>,
+    // Biến đã gặp: lần dùng đầu của mỗi biến được trừ ra ở cuối (`free`).
+    used: HashSet<String>,
+    // Cỡ đã mở của mỗi fragment (không phụ thuộc chỗ spread nên nhớ được).
+    memo: HashMap<&'a str, usize>,
+    busy: HashSet<&'a str>,
+}
+
+impl<'a> CopyWalk<'a> {
+    fn weight_of(&self, name: &str) -> usize {
+        match self.variables.get(name) {
+            Some(value) => json_weight(value),
+            None => self.defaults.get(name).copied().unwrap_or(1),
+        }
+    }
+
+    fn free(&self) -> usize {
+        self.used.iter().map(|name| self.weight_of(name)).fold(0, usize::saturating_add)
+    }
+
+    // Tổng cỡ các biến trong `text` (dạng chữ của một giá trị đối số), mỗi lần xuất hiện một lần.
+    fn charge(&mut self, text: &str) -> usize {
         let mut added = 0usize;
         let bytes = text.as_bytes();
         let mut index = 0;
@@ -279,8 +330,9 @@ pub(crate) fn variable_copies(
                     end += 1;
                 }
                 let name = &text[start..end];
-                if !seen.insert(name.to_owned()) {
-                    added = added.saturating_add(variables.get(name).map_or(1, json_nodes));
+                added = added.saturating_add(self.weight_of(name));
+                if !self.used.contains(name) {
+                    self.used.insert(name.to_owned());
                 }
                 index = end;
             } else {
@@ -288,62 +340,95 @@ pub(crate) fn variable_copies(
             }
         }
         added
-    };
-    let mut sets: Vec<&SelectionSet> = Vec::new();
-    for (_, operation) in document.operations.iter() {
-        for directive in &operation.node.directives {
-            directive.node.arguments.iter().for_each(|(_, value)| {
-                total = total.saturating_add(charge(value.node.to_string()))
-            });
-        }
-        sets.push(&operation.node.selection_set.node);
     }
-    for fragment in document.fragments.values() {
-        for directive in &fragment.node.directives {
-            directive.node.arguments.iter().for_each(|(_, value)| {
-                total = total.saturating_add(charge(value.node.to_string()))
-            });
-        }
-        sets.push(&fragment.node.selection_set.node);
+
+    fn arguments<V: std::fmt::Display>(
+        &mut self,
+        list: &[(Positioned<Name>, Positioned<V>)],
+    ) -> usize {
+        list.iter()
+            .map(|(_, value)| self.charge(&value.node.to_string()))
+            .fold(0, usize::saturating_add)
     }
-    while let Some(set) = sets.pop() {
+
+    fn directives(&mut self, list: &[Positioned<Directive>]) -> usize {
+        list.iter()
+            .map(|directive| self.arguments(&directive.node.arguments))
+            .fold(0, usize::saturating_add)
+    }
+
+    fn set(&mut self, set: &'a SelectionSet) -> usize {
+        let mut total = 0usize;
         for selection in &set.items {
-            let (arguments, directives) = match &selection.node {
-                Selection::Field(field) => {
-                    sets.push(&field.node.selection_set.node);
-                    (Some(&field.node.arguments), &field.node.directives)
+            let part = match &selection.node {
+                Selection::Field(field) => self
+                    .arguments(&field.node.arguments)
+                    .saturating_add(self.directives(&field.node.directives))
+                    .saturating_add(self.set(&field.node.selection_set.node)),
+                Selection::InlineFragment(fragment) => self
+                    .directives(&fragment.node.directives)
+                    .saturating_add(self.set(&fragment.node.selection_set.node)),
+                Selection::FragmentSpread(spread) => {
+                    let directives = self.directives(&spread.node.directives);
+                    let name = spread.node.fragment_name.node.as_str();
+                    let body = match self.memo.get(name) {
+                        Some(known) => *known,
+                        // Fragment đang mở (vòng lặp — lỗi kiểm hợp lệ sẽ báo): không đếm thêm.
+                        None if !self.busy.insert(name) => 0,
+                        None => {
+                            let document = self.document;
+                            let found = document
+                                .fragments
+                                .get(name)
+                                .map_or(0, |fragment| self.set(&fragment.node.selection_set.node));
+                            self.busy.remove(name);
+                            self.memo.insert(name, found);
+                            found
+                        }
+                    };
+                    directives.saturating_add(body)
                 }
-                Selection::InlineFragment(fragment) => {
-                    sets.push(&fragment.node.selection_set.node);
-                    (None, &fragment.node.directives)
-                }
-                Selection::FragmentSpread(spread) => (None, &spread.node.directives),
             };
-            for (_, value) in arguments.into_iter().flatten() {
-                total = total.saturating_add(charge(value.node.to_string()));
-            }
-            for directive in directives {
-                directive.node.arguments.iter().for_each(|(_, value)| {
-                    total = total.saturating_add(charge(value.node.to_string()))
-                });
+            total = total.saturating_add(part);
+            // Trần thô (chưa trừ phần miễn phí) để dừng sớm với fragment bomb; phần miễn phí không vượt cỡ thân request.
+            if total > self.cap.saturating_mul(64).max(1 << 20) {
+                return total;
             }
         }
-        if total > cap {
-            break;
-        }
+        total
     }
-    total
 }
 
-// Số nút của một giá trị JSON (mỗi phần tử, mỗi trường, mỗi giá trị lá một nút).
-fn json_nodes(value: &serde_json::Value) -> usize {
+// Cỡ giá trị mặc định của mỗi biến khai trong các operation (sau `prune` chỉ còn một), cùng thang với `json_weight`:
+// một nút mỗi `[`, `{`, `,` của dạng chữ (mỗi phần tử list / object một nút; đếm cả ký tự trong chuỗi — thừa vô hại),
+// cộng một mỗi 64 byte, cộng một.
+fn default_weights(document: &ExecutableDocument) -> HashMap<String, usize> {
+    let mut found = HashMap::new();
+    for (_, operation) in document.operations.iter() {
+        for variable in &operation.node.variable_definitions {
+            if let Some(value) = &variable.node.default_value {
+                let text = value.node.to_string();
+                let nodes = text.bytes().filter(|byte| matches!(byte, b'[' | b'{' | b',')).count();
+                let weight = 1usize.saturating_add(nodes).saturating_add(text.len() / 64);
+                let slot = found.entry(variable.node.name.node.to_string()).or_insert(0usize);
+                *slot = (*slot).max(weight);
+            }
+        }
+    }
+    found
+}
+
+// Cỡ một giá trị JSON: mỗi phần tử, trường, giá trị lá một nút, cộng mỗi 64 byte chuỗi (cả tên trường) thêm một.
+fn json_weight(value: &serde_json::Value) -> usize {
     match value {
         serde_json::Value::Array(items) => {
-            items.iter().map(json_nodes).fold(1, usize::saturating_add)
+            items.iter().map(json_weight).fold(1, usize::saturating_add)
         }
-        serde_json::Value::Object(fields) => {
-            fields.values().map(json_nodes).fold(1, usize::saturating_add)
-        }
+        serde_json::Value::Object(fields) => fields
+            .iter()
+            .map(|(key, value)| (key.len() / 64).saturating_add(json_weight(value)))
+            .fold(1, usize::saturating_add),
+        serde_json::Value::String(text) => 1 + text.len() / 64,
         _ => 1,
     }
 }
@@ -420,6 +505,19 @@ mod tests {
         let repeated = parse("{ a(x: [$v, $v, $v]) b @skip(if: $w) c @skip(if: $w) }");
         // Hai lần dùng lại `$v` (5 nút mỗi lần) + một lần dùng lại `$w` không có giá trị (1).
         assert_eq!(variable_copies(&repeated, &variables, 1000), 11);
+        // Chuỗi lớn tính theo byte; fragment mở nhiều lần tính mỗi lần.
+        variables.insert("s".to_owned(), serde_json::json!("a".repeat(6400)));
+        assert_eq!(variable_copies(&parse("{ a(x: $s) }"), &variables, 1000), 0);
+        assert_eq!(variable_copies(&parse("{ a(x: [$s, $s]) }"), &variables, 1000), 101);
+        let spreads = parse("{ ...F ...F ...F } fragment F on Query { a(x: $s) }");
+        assert_eq!(variable_copies(&spreads, &variables, 1000), 202);
+        // Biến không gửi lên mà có giá trị mặc định: tính theo cỡ giá trị mặc định.
+        let big = "a".repeat(6400);
+        let defaulted = parse(&format!("query($d: String = \"{big}\") {{ a(x: [$d, $d]) }}"));
+        assert_eq!(variable_copies(&defaulted, &variables, 1000), 101);
+        // List rỗng lồng: mỗi phần tử một nút như `json_weight`.
+        let lists = format!("query($d: [[Int]] = [{}]) {{ a(x: [$d, $d]) }}", "[] ".repeat(100));
+        assert!(variable_copies(&parse(&lists), &variables, 1000) >= 100);
     }
 
     #[test]

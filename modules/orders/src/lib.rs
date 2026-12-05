@@ -160,6 +160,8 @@ impl Module for OrdersModule {
             // Ảnh kèm yêu cầu trả: hỏi `media` ai đã tải lên (chưa cài: không nhận ảnh).
             media: context.require::<dyn autoxide_media::api::Media>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
+            // Ngân sách mã SMS chung (kernel luôn cung cấp): chặn dội SMS qua tra đơn / đổi địa chỉ.
+            sms_codes: (*context.require::<autoxide_kernel::throttle::SmsCodeBudget>()?).clone(),
             // `support` đăng ký trước `orders`; chưa cài thì nút "mở hỗ trợ" trả 404.
             support: context.require::<dyn autoxide_support::api::SupportIntake>().ok(),
             translations: context.translations().clone(),

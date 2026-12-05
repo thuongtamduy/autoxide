@@ -23,7 +23,7 @@ use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantSetting};
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::throttle::{SmsCodeUse, Throttle};
 use autoxide_kernel::unstable::sms::{
     SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, tenant_sms_text,
 };
@@ -295,10 +295,11 @@ impl OrdersService {
             return Err(errors::lookup_too_many(retry_after));
         }
         let row = self.order_for_lookup(tenant, number, &phone).await?;
-        self.send_code(tenant, &row, PURPOSE_LOOKUP, None, &phone).await
+        self.send_code(tenant, &row, PURPOSE_LOOKUP, None, &phone, client).await
     }
 
-    /// Gửi một mã mục đích `purpose` cho đơn `row` tới `phone`; mã trước còn mới quá thì 429.
+    /// Gửi một mã mục đích `purpose` cho đơn `row` tới `phone`; mã trước còn mới quá thì 429. Yêu
+    /// cầu từ `client` (`None`: không rõ địa chỉ) tiêu ngân sách mã SMS chung của kernel.
     async fn send_code(
         &self,
         tenant: &TenantContext,
@@ -306,6 +307,7 @@ impl OrdersService {
         purpose: &str,
         token_id: Option<Uuid>,
         phone: &PhoneNumber,
+        client: Option<IpAddr>,
     ) -> Result<CodeSent, Error> {
         let sender = self.sms.clone().ok_or_else(errors::sms_unavailable)?;
         let at = now();
@@ -325,6 +327,13 @@ impl OrdersService {
             if wait > 0 {
                 return Err(errors::lookup_resend_too_soon(u64::try_from(wait).unwrap_or(1)));
             }
+        }
+        // Ngân sách mã SMS chung của kernel (mạng /48 · /24, trần cả khách), tiêu sau hạn mức riêng
+        // của module ở trên: xoay địa chỉ trong một mạng hay dội nhiều đơn vẫn không vượt trần.
+        if let autoxide_kernel::throttle::Outcome::Limited { retry_after } =
+            self.sms_codes.spend(tenant, client, SmsCodeUse::Guest).await?
+        {
+            return Err(errors::too_many_codes(retry_after));
         }
         let code = random_code()?;
         let id = Uuid::now_v7();
@@ -609,13 +618,14 @@ impl OrdersService {
         tenant: &TenantContext,
         access: &GuestAccess,
         id: Uuid,
+        client: Option<IpAddr>,
     ) -> Result<CodeSent, Error> {
         let row = self.guest_order(tenant, access, id).await?;
         self.ensure_address_editable(tenant, &row).await?;
         let contact: Contact = serde_json::from_str(&row.contact).map_err(Error::internal)?;
         let phone = PhoneNumber::parse(&contact.phone, DEFAULT_COUNTRY)
             .ok_or_else(errors::lookup_token_invalid)?;
-        self.send_code(tenant, &row, PURPOSE_ADDRESS, Some(access.token_id), &phone).await
+        self.send_code(tenant, &row, PURPOSE_ADDRESS, Some(access.token_id), &phone, client).await
     }
 
     /// Đơn còn đổi được địa chỉ giao: có hàng phải giao, trước `shipping`, chưa yêu cầu vận đơn.
