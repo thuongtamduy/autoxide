@@ -46,6 +46,15 @@ pub(crate) fn introspection_repeated(document: &ExecutableDocument) -> bool {
     trees.into_values().any(|sets| repeated(document, sets))
 }
 
+// `true` khi query có field gốc `__schema` hay `__type` (mở fragment): dựng câu trả lời tốn CPU theo cỡ schema.
+pub(crate) fn asks_schema(document: &ExecutableDocument) -> bool {
+    let mut roots = Vec::new();
+    for (_, operation) in document.operations.iter() {
+        collect(document, &operation.node.selection_set.node, &mut roots, &mut Vec::new());
+    }
+    roots.iter().any(|field| matches!(field.name.node.as_str(), "__schema" | "__type"))
+}
+
 // Độ sâu tối đa trong cây introspection: query chuẩn của graphql-js (GraphiQL, Apollo, codegen) lồng `ofType` 7–9
 // tầng dưới `__schema > types > fields > args > type`, sâu tới 15 field — hơn độ sâu mặc định của field dữ liệu (10).
 // Cỡ kết quả vẫn bị ngân sách đầu ra chặn (`IntrospectionBudget`).
