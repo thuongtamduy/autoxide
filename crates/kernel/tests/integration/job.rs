@@ -458,7 +458,7 @@ async fn job_cham_khong_giu_cac_job_khac() {
 #[tokio::test]
 async fn panic_va_tien_trinh_chet_vao_dead_letter_queue() {
     TestDatabase::run(async |test| {
-        let (database, modules, _) = setup(test, Vec::new()).await;
+        let (database, modules, recorder) = setup(test, Vec::new()).await;
         let once = || EnqueueOptions::default().max_attempts(1);
         enqueue(&database, "panic", once()).await;
         let worker = modules.worker(4).unwrap();
@@ -466,6 +466,12 @@ async fn panic_va_tien_trinh_chet_vao_dead_letter_queue() {
         let failed = worker.list("reports", JobStatus::Failed, 10).await.unwrap();
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].last_error.as_deref(), Some("the job handler panicked"));
+        // Panic ở lượt thử cuối: móc `gave_up` chạy đúng một lần.
+        {
+            let hooks = recorder.gave_up.lock().unwrap();
+            assert_eq!(hooks.len(), 1);
+            assert_eq!(hooks[0].1, "the job handler panicked");
+        }
 
         // Chạy hết lượt mà tiến trình chết: còn giữ, hết hạn giữ, chưa ghi kết quả.
         let stuck = enqueue(&database, "ada", once()).await.unwrap();
@@ -482,6 +488,13 @@ async fn panic_va_tien_trinh_chet_vao_dead_letter_queue() {
         assert_eq!(fresh.run_once().await.unwrap(), 0, "not claimed again");
         let failed = fresh.list("reports", JobStatus::Failed, 10).await.unwrap();
         assert!(failed.iter().any(|job| job.id == stuck), "{failed:?}");
+        // Tiến trình chết ở lượt thử cuối: lượt dọn vẫn gọi móc `gave_up` (không chỉ đưa vào dead-letter queue), đúng
+        // một lần — các vòng sau không gọi lại.
+        assert_eq!(fresh.run_once().await.unwrap(), 0);
+        let hooks = recorder.gave_up.lock().unwrap();
+        assert_eq!(hooks.len(), 2, "{hooks:?}");
+        assert_eq!(hooks[1].0, stuck);
+        assert!(hooks[1].1.contains("worker stopped"), "{}", hooks[1].1);
     })
     .await
     .unwrap();

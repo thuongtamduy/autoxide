@@ -266,7 +266,7 @@ impl TenantExports {
     }
 
     /// The kernel's handle on the control database.
-    fn plane(&self) -> crate::db::ControlPlane {
+    pub(super) fn plane(&self) -> crate::db::ControlPlane {
         super::admin::plane(self.control())
     }
 
@@ -517,7 +517,7 @@ impl TenantExports {
         Ok(rows.map(Into::into))
     }
 
-    fn store(&self, tenant: &TenantContext) -> Result<TenantStorage, Error> {
+    pub(super) fn store(&self, tenant: &TenantContext) -> Result<TenantStorage, Error> {
         let shared = self.registry.shared_storage().ok_or_else(|| {
             Error::unavailable(
                 "kernel.export_storage_unavailable",
@@ -528,7 +528,12 @@ impl TenantExports {
     }
 
     /// Sets the fields of export `id` of tenant `tenant` that `change` names, and `updated_at`.
-    async fn set(&self, tenant: TenantId, id: Uuid, change: Change) -> Result<(), Error> {
+    pub(super) async fn set(
+        &self,
+        tenant: TenantId,
+        id: Uuid,
+        change: Change,
+    ) -> Result<(), Error> {
         let write = self.plane().tenant(tenant).begin_write().await?;
         let mut update = write
             .update::<ExportRow>()
@@ -648,86 +653,10 @@ impl TenantExports {
         }
         Ok(response)
     }
-
-    /// Deletes the files of exports past their retention; returns the number of exports cleaned. Also fails runs
-    /// still unfinished [`STALE_AFTER`] after they were asked for: their job ended without marking them (the worker
-    /// stopped right before `gave_up` ran), and an unfinished run blocks every new request of the tenant.
-    pub(crate) async fn clean(&self, at: Timestamp) -> Result<usize, Error> {
-        // Quét mọi khách: việc dọn theo thời gian, không theo một khách.
-        let plane = self.plane();
-        let sweep = plane.all_tenants("clean up the exports of every tenant");
-        // Lượt chưa xong quá lâu: job đã hết (lượt chạy sớm nhất cũng đã thất bại sau `REQUESTED_EVENT_WINDOW`).
-        let write = sweep.begin_write().await?;
-        write
-            .update::<ExportRow>()
-            .set(ExportRow::STATUS, "failed".to_owned())
-            .set(
-                ExportRow::ERROR,
-                Some("the export job stopped without finishing; request a new export".to_owned()),
-            )
-            .set(ExportRow::UPDATED_AT, at)
-            .filter(ExportRow::STATUS.is_in(unfinished_states()))
-            .filter(ExportRow::CREATED_AT.lt(at - STALE_AFTER))
-            .exec()
-            .await?;
-        write.commit().await?;
-        // Lượt vừa đặt `failed` có thể còn file dở của lần chạy đã chết: đọc lại SAU lệnh cập nhật và chỉ xoá lượt thật sự
-        // `failed` (một lượt xong `ready` giữa chừng không bị xoá file). Lỗi xoá chỉ ghi log.
-        let stale = sweep
-            .read_latest()
-            .find::<ExportRow>()
-            .filter(ExportRow::STATUS.eq("failed".to_owned()))
-            .filter(ExportRow::UPDATED_AT.eq(at))
-            .filter(ExportRow::CREATED_AT.lt(at - STALE_AFTER))
-            .limit(200)
-            .all()
-            .await?;
-        for row in &stale {
-            self.discard_file(TenantId::from_uuid(row.tenant_id.as_uuid()), row.id).await;
-        }
-        // Lượt đã huỷ: xoá file có thể còn sót (worker dừng giữa chừng, xoá lỗi), một lần.
-        let cancelled = sweep
-            .read()
-            .find::<ExportRow>()
-            .filter(ExportRow::STATUS.eq("cancelled".to_owned()))
-            .filter(ExportRow::EXPIRES_AT.lte(Some(at)))
-            .limit(200)
-            .all()
-            .await?;
-        for row in &cancelled {
-            let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
-            if let Ok(context) = self.registry.tenant(tenant).await
-                && let Err(error) = self.store(&context)?.delete(&key(row.id)).await
-            {
-                tracing::warn!(export_id = %row.id, error = %error, "cannot delete a cancelled export");
-                continue;
-            }
-            self.set(tenant, row.id, Change::ForgetFile).await?;
-        }
-        let due = sweep
-            .read()
-            .find::<ExportRow>()
-            .filter(ExportRow::STATUS.eq("ready".to_owned()))
-            .filter(ExportRow::EXPIRES_AT.lte(Some(at)))
-            .limit(200)
-            .all()
-            .await?;
-        for row in &due {
-            let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
-            if let Ok(context) = self.registry.tenant(tenant).await
-                && let Err(error) = self.store(&context)?.delete(&key(row.id)).await
-            {
-                tracing::warn!(export_id = %row.id, error = %error, "cannot delete an expired export");
-                continue;
-            }
-            self.set(tenant, row.id, Change::Expire).await?;
-        }
-        Ok(due.len())
-    }
 }
 
 /// What [`TenantExports::set`] changes on an export row.
-enum Change {
+pub(super) enum Change {
     /// A new download link.
     Link { hash: String, expires_at: Timestamp },
     /// The file is gone (a cancelled export's leftovers cleaned): nothing to clean again.
@@ -796,25 +725,12 @@ fn export_link_invalid() -> Error {
     )
 }
 
-/// Runner of the job `kernel.clean_exports`.
-pub(crate) struct CleanRunner(pub(crate) Arc<TenantExports>);
-
-#[async_trait::async_trait]
-impl JobHandler for CleanRunner {
-    async fn run(&self, _job: &JobContext) -> Result<(), Error> {
-        self.0.clean(now()).await.map(|_| ())
-    }
-}
-
-pub(crate) fn schedule() -> crate::job::Schedule {
-    crate::job::Schedule::new(CLEAN_EXPORTS, CLEAN_EXPORTS, std::time::Duration::from_secs(86_400))
-        .on_control_only()
-}
-
+mod clean;
 mod format;
 mod rest;
 mod run;
 mod schema;
+pub(crate) use clean::{CleanRunner, schedule};
 pub(crate) use rest::{routes, tools};
 pub(crate) use run::ExportRunner;
 pub(crate) use schema::{AddTenantExportUnfinished, CreateTenantExports};

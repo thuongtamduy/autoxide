@@ -55,9 +55,11 @@ impl Job for ExportTenant {
 }
 
 impl TenantExports {
-    /// Whether export `id` was cancelled (read errors count as "not cancelled": the next check retries).
-    async fn was_cancelled(&self, id: Uuid) -> bool {
-        matches!(self.find_any(id).await, Ok(Some(row)) if row.status == "cancelled")
+    /// Whether export `id` was stopped from outside — cancelled, or marked `failed` while this run still wrote (the
+    /// worker lost its lease, the job gave up): its file must not stay. Read errors count as "not stopped": the next
+    /// check retries.
+    async fn was_stopped(&self, id: Uuid) -> bool {
+        matches!(self.find_any(id).await, Ok(Some(row)) if stopped(&row.status))
     }
 
     /// Export `id` whatever its tenant (the job knows only the export), on the latest committed data.
@@ -151,22 +153,23 @@ impl TenantExports {
             // Bị huỷ giữa lúc đọc và lúc bắt đầu.
             return Ok(());
         }
-        // `select!`: ghi file và vòng kiểm "đã bị huỷ chưa" chạy song song; huỷ thì bỏ (drop) việc ghi.
-        let cancelled = async {
+        // `select!`: ghi file và vòng kiểm "đã bị dừng chưa" chạy song song; bị huỷ / bị đánh dấu thất bại thì bỏ (drop)
+        // việc ghi.
+        let stopped = async {
             loop {
                 tokio::time::sleep(CANCEL_POLL).await;
-                if self.was_cancelled(id).await {
+                if self.was_stopped(id).await {
                     return;
                 }
             }
         };
         let written = tokio::select! {
             written = self.write_file(tenant, id) => Some(written),
-            () = cancelled => None,
+            () = stopped => None,
         };
         let Some(written) = written else {
             self.discard_file(tenant, id).await;
-            tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export stopped: cancelled");
+            tracing::info!(tenant_id = %tenant, export_id = %id, "tenant export stopped: cancelled or failed");
             return Ok(());
         };
         match written {
@@ -176,9 +179,10 @@ impl TenantExports {
                 let ready =
                     self.finish_running(id, Ending::Ready { tables, size, expires }).await?;
                 if !ready {
-                    // Không còn `running`: bị huỷ thì xoá file; còn lại là một lần chạy khác của cùng job đã
-                    // kết thúc lượt này (file của nó là file thật, không được xoá).
-                    if self.was_cancelled(id).await {
+                    // Không còn `running`: bị huỷ, hay đã `failed` trong lúc lần chạy này còn ghi (worker mất lease, job
+                    // hết lượt thử và `give_up` đã xoá file) thì xoá file vừa ghi nốt — không ai tải được nó; còn lại là
+                    // một lần chạy khác của cùng job đã kết thúc lượt này (file của nó là file thật, không được xoá).
+                    if self.was_stopped(id).await {
                         self.discard_file(tenant, id).await;
                     }
                     return Ok(());
@@ -191,8 +195,14 @@ impl TenantExports {
                 // Giữ `running` (lần chạy lại tiếp tục được), chỉ ghi lỗi để người xem thấy; job hết lượt thử thì
                 // `give_up` đặt `failed` — kể cả khi worker chết giữa lượt cuối.
                 let still_running = self.finish_running(id, Ending::Error(message)).await?;
-                // Đã bị huỷ: không phải lỗi, không chạy lại.
-                if still_running { Err(error) } else { Ok(()) }
+                if still_running {
+                    return Err(error);
+                }
+                // Đã bị huỷ / đã thất bại: không phải lỗi, không chạy lại; phần file dở (nếu nơi lưu để lại) xoá đi.
+                if self.was_stopped(id).await {
+                    self.discard_file(tenant, id).await;
+                }
+                Ok(())
             }
         }
     }
@@ -242,7 +252,8 @@ impl TenantExports {
             }
         }
         // Lượt thất bại có thể để lại file dở (worker mất lease giữa lúc ghi, lượt thử cuối hết giờ): xoá, không ai
-        // tải được file của lượt `failed`. Xoá thứ không có cũng không sao; lỗi chỉ ghi log (lượt dọn không quét lại).
+        // tải được file của lượt `failed`. Xoá thứ không có cũng không sao; lỗi chỉ ghi log (lượt dọn hằng ngày quét kho
+        // tìm file không còn dòng nào cần).
         if let Ok(Some(row)) = self.find_any(id).await
             && row.status == "failed"
         {
@@ -327,6 +338,11 @@ impl TenantExports {
             .collect();
         Ok((tables, i64::try_from(size).unwrap_or(i64::MAX)))
     }
+}
+
+/// An export in this state was ended from outside the run: its file is not (or no longer) wanted.
+fn stopped(status: &str) -> bool {
+    status == "cancelled" || status == "failed"
 }
 
 /// Runner of the job `kernel.export_tenant`.

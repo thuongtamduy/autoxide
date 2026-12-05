@@ -111,6 +111,7 @@ mod tenant_cors;
 mod tenant_domains;
 mod tenant_erasure_race;
 mod tenant_exports;
+mod tenant_exports_files;
 mod tenant_exports_jobs;
 mod tenant_links;
 mod tenant_logs;
