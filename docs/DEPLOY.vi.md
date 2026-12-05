@@ -1053,27 +1053,6 @@ Mặc định giới hạn request đếm theo từng tiến trình: với N má
 (một phần tư `AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST`), nên mỗi phút một key được vượt giới hạn
 nhiều nhất một lô cho mỗi máy chủ. Giới hạn theo địa chỉ vẫn đếm theo từng tiến trình.
 
-### Bản sao chỉ đọc (`DATABASE_READ_URL`)
-
-Chỉ PostgreSQL: SQLite không có bản sao và không cần bước này. Trỏ `DATABASE_READ_URL` tới một bản sao
-đọc (read replica) thì Autoxide gửi câu đọc sang đó; câu ghi, và câu đọc cần thấy bản vừa commit, vẫn ở
-`DATABASE_URL`. Cho nó một role riêng chỉ đọc được, để lỗi phần mềm hay URL bị lộ cũng không sửa được
-dữ liệu. Tạo role trên máy chính — replication vật lý chép role và quyền sang bản sao — bằng chủ của các
-bảng Autoxide (user trong `DATABASE_URL`), để quyền mặc định phủ cả bảng do migration sau này tạo:
-
-```sql
-CREATE ROLE autoxide_read LOGIN PASSWORD 'chon-mot-mat-khau-dai-ngau-nhien';
-GRANT CONNECT ON DATABASE autoxide TO autoxide_read;
-GRANT USAGE ON SCHEMA public TO autoxide_read;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO autoxide_read;
--- Bảng do migration sau này tạo (chạy bằng cùng chủ bảng):
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO autoxide_read;
-```
-
-Rồi đặt `DATABASE_READ_URL=postgres://autoxide_read:<mật khẩu>@<bản sao>:5432/autoxide`. Thay
-`autoxide` và `public` bằng tên database và schema của bạn. Migration chạy bằng user khác với chủ bảng
-thì thêm `FOR ROLE <user đó>` sau `ALTER DEFAULT PRIVILEGES`.
-
 ## Kubernetes
 
 [`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml) là một ví dụ tối thiểu, có chú

@@ -1096,28 +1096,6 @@ up to N times its limit. To share the limit per API key between servers, set
 in small lots (a quarter of `AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST`), so a key gets at most one
 lot per server more than its limit each minute. The limit per address stays per process.
 
-### A read replica (`DATABASE_READ_URL`)
-
-PostgreSQL only: SQLite has no replica and needs none of this. Point `DATABASE_READ_URL` at a read
-replica and Autoxide sends read queries there; writes, and reads that must see the latest commit, stay on
-`DATABASE_URL`. Give it its own role that can only read, so a bug or a leaked URL cannot change data.
-Create the role on the primary — physical replication copies roles and grants to the replica — as the
-owner of Autoxide's tables (the user in `DATABASE_URL`), so the default privileges cover tables later
-migrations create:
-
-```sql
-CREATE ROLE autoxide_read LOGIN PASSWORD 'choose-a-long-random-password';
-GRANT CONNECT ON DATABASE autoxide TO autoxide_read;
-GRANT USAGE ON SCHEMA public TO autoxide_read;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO autoxide_read;
--- Tables created by later migrations (run as the same owner):
-ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO autoxide_read;
-```
-
-Then set `DATABASE_READ_URL=postgres://autoxide_read:<password>@<replica>:5432/autoxide`. Replace
-`autoxide` and `public` with your database and schema names. If migrations run as a different user than
-the one that owns the tables, add `FOR ROLE <that user>` after `ALTER DEFAULT PRIVILEGES`.
-
 ## Kubernetes
 
 [`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml) is a minimal, commented
