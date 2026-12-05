@@ -910,6 +910,23 @@ async fn tran_token_truoc_khi_parse() {
         assert_eq!(first_code(&answer), "graphql_too_many_tokens", "{answer}");
         assert_eq!(answer["errors"].as_array().map(Vec::len), Some(1), "{answer}");
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // Chuỗi khối không đóng: từ chối trước khi parse, một lượt quét.
+        let unclosed = format!("{{ a }} {}", "\\\"\"\"".repeat(25_000));
+        let started = std::time::Instant::now();
+        let answer = graphql(&app, "", &unclosed, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_invalid_query", "{answer}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(answer.to_string().contains("block string"), "{answer}");
+        let answer = graphql(&app, "", "{ a(x: [\"\"\"x\"]) }", json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_invalid_query", "{answer}");
+        assert!(answer.to_string().contains("block string"), "{answer}");
+        // Lỗi cú pháp thường: vẫn một lỗi, có vị trí.
+        let answer = graphql(&app, "", "{ a(", json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_invalid_query", "{answer}");
+        assert!(
+            answer["errors"][0]["locations"].as_array().is_some_and(|list| !list.is_empty()),
+            "{answer}"
+        );
         // Dưới trần thì đi tiếp tới các bước kiểm sau.
         let fewer = format!("{{ b(x: [{}]) }}", "[]".repeat(30_000));
         let answer = graphql(&app, "", &fewer, json!({})).await;
