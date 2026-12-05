@@ -496,6 +496,7 @@
   "graphql_too_many_errors": "Còn {omitted} lỗi nữa bị lược bỏ; hãy sửa các lỗi ở trên rồi gửi lại truy vấn.",
   "graphql_too_many_parts": "Truy vấn viết hơn {max} field, fragment, biến, directive và đối số; hãy tách thành nhiều request.",
   "graphql_too_many_tokens": "Truy vấn có hơn {max} tên, giá trị và dấu câu; hãy tách thành nhiều request.",
+  "graphql_introspection_repeated": "Truy vấn hỏi schema nhiều lần: chọn `__schema` hay `__type` một lần, không đặt alias khác nhau cho cùng một field bên trong.",
   "graphql_too_many_fields": "Truy vấn chọn hơn {max} field ở tầng gốc; hãy tách thành nhiều request.",
   "graphql_too_many_calls": "Truy vấn này gọi quá nhiều lời gọi REST (field gốc và lô quan hệ); hãy tách thành nhiều request.",
   "graphql_response_too_large": "Kết quả quá lớn; hãy chọn ít field hơn hoặc lấy trang nhỏ hơn.",

@@ -421,6 +421,15 @@ async fn graphql(
                 .with_param("max", max_parts),
             ));
         }
+        // Introspection không đi qua trần byte đầu ra của field dữ liệu: mỗi alias của nó là một bản sao schema.
+        if crate::graphql::introspection_repeated(document) {
+            return Ok(refuse(Error::new(
+                ErrorKind::BadRequest,
+                "graphql_introspection_repeated",
+                "The query asks for the schema more than once: select `__schema` or `__type` once, without aliases \
+                 for the same field inside it.",
+            )));
+        }
     }
     // Credential gửi kèm mà hỏng (hết hạn, bị thu hồi): trả 401 / 403 như REST ngay, để client làm mới token rồi gửi
     // lại, thay vì mỗi field một lỗi trong response 200. Kết quả xác thực không đi theo các field (`Caller::new`).
@@ -443,8 +452,9 @@ async fn graphql(
         None => schema.execute(request.data(caller)).await,
     };
     classify_errors(&mut response.errors);
-    let omitted = crate::graphql::trim_errors(&mut response.errors, MAX_ERRORS);
+    // Dịch trước khi cắt: câu dịch dựng lại từ lỗi gốc với đủ tham số (đoạn query parser chép vào), nên phải cắt sau.
     crate::graphql::localize(&mut response.errors, &state.translations, language);
+    let omitted = crate::graphql::trim_errors(&mut response.errors, MAX_ERRORS);
     if omitted > 0 {
         let error = Error::new(
             ErrorKind::BadRequest,
@@ -499,7 +509,8 @@ const MAX_PARTS: usize = 10_000;
 // Tên dài nhất trong query (operation, biến, kiểu, field…): câu lỗi lặp lại tên, nên tên dài nhân số lỗi (PT2-L2).
 const MAX_NAME_BYTES: usize = 256;
 // Trần số token trước khi parse: parser tốn CPU và bộ nhớ theo token, thân 1 MiB toàn `[]` tốn hàng trăm ms. 65 536 token
-// (~40 ms) rộng hơn mọi query viết tay; thân mặc định 64 KiB hầu như không chạm tới.
+// (đo bản release: ~40 ms toàn `[]`, ~70 ms toàn tên) rộng hơn mọi query viết tay; thân mặc định 64 KiB hầu như không
+// chạm tới. Dấu cách, tab, dấu phẩy không tính: thân 1 MiB toàn các ký tự đó parse dưới 30 ms.
 const MAX_TOKENS: usize = 65_536;
 
 // Request bị từ chối trước khi chạy: một lỗi GraphQL có `code`, không có `data`.
