@@ -256,7 +256,7 @@ async fn run(
     } else if let Some(slot) = settings.detached.try_slot() {
         slot
     } else {
-        if let Err(error) = settings.store.abandon(&tenant, id).await {
+        if let Err(error) = abandon(&settings, &tenant, id, save_by).await {
             tracing::warn!(error = %error, "cannot release the idempotency key of a command not started");
         }
         return Err(super::timeout::not_started().with_retry_after(1));
