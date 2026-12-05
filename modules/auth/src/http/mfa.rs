@@ -95,6 +95,9 @@ pub(crate) struct CodeRequest {
 }
 
 /// Get your two-step sign-in settings.
+///
+/// Whether sign-in asks for a code from an authenticator app, and how many unused recovery codes
+/// are left. Turn it on with `POST /api/v1/auth/me/mfa/totp`.
 #[endpoint(
     get,
     path = "/me/mfa",
