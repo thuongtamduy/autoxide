@@ -397,7 +397,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
         Thông tin 6; chủ yếu chạy SQLite. Còn vòng cuối trên RC
   - [x] (04/12: kiểm lại vùng A đạt hết trên SQLite sau 2821ad11; Postgres chỉ qua test tự động; còn chờ chủ dự án quyết công bố) **(Chặn 1.0)** PT2-H1 (báo kín): bản sửa vào develop 2821ad11 (kiểm độc lập 7 vòng); kiểm độc lập, chạy lại
         `scripts/area-a/*.py` trên cả SQLite và Postgres, công bố chi tiết vào README của vòng 2
-  - [ ] (04/12: L1, L2 xong ở eb548cc6; M1+L3 xong ở 2e295d72; M3+I2+I5 xong ở ae9b6b7a; OTP khách của orders vào ngân sách SMS chung ở efbdde47) Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
+  - [x] (04/12: L1, L2 xong ở eb548cc6; M1+L3 xong ở 2e295d72; M3+I2+I5 xong ở ae9b6b7a; OTP khách của orders vào ngân sách SMS chung ở efbdde47) Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
         chỉ theo /64 — thêm ngân sách theo khách và khối rộng hơn), PT2-L1 (sandbox nhận `role_id` của khách khác), PT2-L2
         (GraphQL khuếch đại lỗi kiểm), PT2-L3 (`customers.phone_taken` nêu id hồ sơ nhánh khác); PT2-M2 nằm trong rủi ro
         Trung bình #1 (webhook theo nhánh); L4–L6 đã biết; xét I1–I6 (I5: bật TOTP không kết thúc phiên cũ; I6 chưa tái hiện)
@@ -409,14 +409,14 @@ Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r
       nhận (không quảng cáo, nêu lúc nhận yêu cầu và lúc ngừng gửi) — NĐ 91/2020 Đ16, Đ20; `notifications` +
       `newsletter` nghe `compliance.consent_withdrawn`, test cả hai database
 - Nên sửa (trước 1.0 nếu kịp, còn lại sau 1.0):
-  - [ ] R2-3: `notifications` đọc và chặn `max_marketing_per_day` (24 giờ trượt, cộng chung với newsletter)
-  - [ ] R2-4: luồng thông báo – phản đối quyền tác giả NĐ 17/2023 Đ114 trong `compliance` cases (kiểm độc lập)
-  - [ ] R2-5: `doctor` cảnh báo khách vùng `vn` chưa đặt `data_residency=VN`; quyết thời hạn giữ log IP (NĐ 333 Đ20,
+  - [x] (05/12, c29da915: `compliance::api::MarketingLimits` + `compliance_marketing_sends`, kiểm độc lập không có Trung bình+; theo sau Thấp giao phiên R2-9) R2-3: `notifications` đọc và chặn `max_marketing_per_day` (24 giờ trượt, cộng chung với newsletter)
+  - [x] (05/12, c29da915, kiểm độc lập; còn: chữ ký số / đính kèm chứng cứ, lịch Tết 2027 chính thức) R2-4: luồng thông báo – phản đối quyền tác giả NĐ 17/2023 Đ114 trong `compliance` cases (kiểm độc lập)
+  - [x] (05/12, c29da915: doctor `compliance.data_residency`; log IP 12 tháng chưa kết luận, giữ mặc định, tài liệu nhắc người vận hành) R2-5: `doctor` cảnh báo khách vùng `vn` chưa đặt `data_residency=VN`; quyết thời hạn giữ log IP (NĐ 333 Đ20,
         Đ22 — đọc bản gốc)
-  - [ ] R2-7: gói khuyến mại theo NĐ 239/2026 (đọc bản Công báo, nhập bản 3)
-  - [ ] R2-8: `moderation.hide_reasons` bỏ hay hẹp `unrelated` (Luật 19/2023 Đ10.3.c)
-  - [ ] R2-9: NQ 43/2026/QH16 giảm 30% TNCN 2026–2027 — xem có áp vào khấu trừ sàn (kiểm độc lập)
-  - [ ] R2-10: dữ liệu nhạy cảm NĐ 356 Đ4 (lịch sử trực tuyến, vị trí, ngân hàng) — phân loại lại, đồng ý riêng
+  - [x] (05/12, c29da915: gói promotions vn bản 3; giữ trần 50% vì nguồn vênh) R2-7: gói khuyến mại theo NĐ 239/2026 (đọc bản Công báo, nhập bản 3)
+  - [x] (05/12, c29da915: hide_reasons bản 2 bỏ `unrelated`, orders bỏ `not_about_product`) R2-8: `moderation.hide_reasons` bỏ hay hẹp `unrelated` (Luật 19/2023 Đ10.3.c)
+  - [ ] (CHẶN 1.0, mức Cao; đang làm 05/12, nhánh `claude/legal-r2-9-pit`) R2-9: NQ 43/2026/QH16 giảm 30% TNCN 2026–2027 — xem có áp vào khấu trừ sàn (kiểm độc lập)
+  - [x] (05/12, c29da915: `analytics.events` xếp `sensitive`; còn khai `customers` record_view + ledger ngân hàng — cùng phiên R2-9) R2-10: dữ liệu nhạy cảm NĐ 356 Đ4 (lịch sử trực tuyến, vị trí, ngân hàng) — phân loại lại, đồng ý riêng
         analytics gắn tài khoản (kiểm độc lập)
   - [ ] R2-11: TTĐB nước giải khát có đường 8% từ 01/01/2027, 10% từ 2028 (Luật 66/2025) vào gói thuế (kiểm độc lập)
   - [ ] R2-12: NĐ 37/2026 thay NĐ 43/2017 (nhãn hàng hoá) — gói restrictions bản mới
