@@ -117,6 +117,27 @@ struct Blob {
     text: String,
 }
 
+/// One item of a long list.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+struct Item {
+    kind: String,
+}
+
+/// A long list of small objects.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+struct Many {
+    items: Vec<Item>,
+}
+
+/// Read a long list.
+#[autoxide_kernel::http::endpoint(get, path = "/many", permission = "probe.read",
+    responses((status = 200, description = "Items.", body = autoxide_kernel::response::Data<Many>)))]
+async fn read_many(principal: Principal) -> Result<autoxide_kernel::response::Data<Many>, Error> {
+    principal.require(&PROBE_READ)?;
+    let items = (0..20_000).map(|_| Item { kind: "p".to_owned() }).collect();
+    Ok(autoxide_kernel::response::Data { data: Many { items } })
+}
+
 /// Số lần endpoint chậm bắt đầu chạy (đo việc gửi lại sau khi hết giờ không chạy hai lần).
 static SLOW_RUNS: AtomicUsize = AtomicUsize::new(0);
 
@@ -149,7 +170,13 @@ impl Module for Probe {
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
-        context.routes(autoxide_kernel::routes![list_people, list_posts, read_blob, run_slow])?;
+        context.routes(autoxide_kernel::routes![
+            list_people,
+            list_posts,
+            read_blob,
+            read_many,
+            run_slow
+        ])?;
         Ok(())
     }
 }
@@ -656,6 +683,35 @@ async fn tran_loi_goi_va_ngan_sach_dau_ra() {
         // Ít alias: trong ngân sách.
         let fine = graphql(&app, "ann", "{ probe_read_blob { a: text b: text } }", json!({})).await;
         assert!(fine.get("errors").is_none());
+
+        // Danh sách dài phần tử nhỏ, chọn `__typename` dưới nhiều alias (thư viện tự trả, không resolver nào tính):
+        // mỗi phần tử là một object với ngần ấy mục — tính theo phần tử × số field chọn, vượt ngân sách.
+        let names: String = (0..60).map(|index| format!("a{index}: __typename ")).collect();
+        let answer = graphql(
+            &app,
+            "ann",
+            &format!("{{ probe_read_many {{ items {{ {names} }} }} }}"),
+            json!({}),
+        )
+        .await;
+        let codes: Vec<&str> = answer["errors"]
+            .as_array()
+            .unwrap_or_else(|| panic!("data of {} bytes", answer.to_string().len()))
+            .iter()
+            .filter_map(|error| error["extensions"]["code"].as_str())
+            .collect();
+        assert!(codes.contains(&"graphql_response_too_large"), "{codes:?}");
+        assert!(
+            answer["data"]["probe_read_many"]["items"].is_null(),
+            "{}",
+            answer.to_string().len()
+        );
+        // Cùng danh sách, ít field: trả đủ.
+        let fine =
+            graphql(&app, "ann", "{ probe_read_many { items { kind __typename } } }", json!({}))
+                .await;
+        assert!(fine.get("errors").is_none(), "{}", fine["errors"]);
+        assert_eq!(fine["data"]["probe_read_many"]["items"].as_array().map(Vec::len), Some(20_000));
     })
     .await
     .unwrap();

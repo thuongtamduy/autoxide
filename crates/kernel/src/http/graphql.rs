@@ -450,6 +450,15 @@ async fn graphql(
         Some(error) => async_graphql::Response::from_errors(vec![error]),
         None => schema.execute(request.data(caller)).await,
     };
+    // Lớp chặn cuối: cỡ `data` trước khi serialize (thư viện tự trả introspection và `__typename`, không qua ngân sách
+    // byte của các field). Vượt thì bỏ `data`, một lỗi `graphql_response_too_large`.
+    if crate::graphql::json_size(&response.data, MAX_RESPONSE_BYTES) > MAX_RESPONSE_BYTES {
+        return Ok(refuse(Error::new(
+            ErrorKind::PayloadTooLarge,
+            "graphql_response_too_large",
+            "The answer is too large; select fewer fields or ask for smaller pages.",
+        )));
+    }
     classify_errors(&mut response.errors);
     // Dịch trước khi cắt: câu dịch dựng lại từ lỗi gốc với đủ tham số (đoạn query parser chép vào), nên phải cắt sau.
     crate::graphql::localize(&mut response.errors, &state.translations, language);
@@ -501,6 +510,10 @@ const MAX_ERRORS: usize = 50;
 
 // Chuỗi fragment spread sâu nhất (như trần đệ quy của thư viện).
 const MAX_SPREAD_DEPTH: usize = 32;
+
+// Cỡ JSON lớn nhất của `data` một response (đo trước khi serialize). Rộng hơn ngân sách dựng giá trị của các field
+// (32 MiB, `graphql/execute.rs`) và introspection đầy đủ không alias (đo trên schema đầy đủ ~11 MB).
+const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
 
 // Trần trên của số phần viết ra / bước kiểm hợp lệ, dù `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` lớn tới đâu.
 const MAX_PARTS: usize = 10_000;

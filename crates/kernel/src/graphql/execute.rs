@@ -322,13 +322,15 @@ fn rest_request(
 
 // Giá trị field từ thân REST theo kiểu kết quả.
 // Số byte giá trị mà field gốc dựng ra từ `body` (trang: các phần tử được tính khi chọn `nodes` / `edges`).
-pub(super) fn result_bytes(body: &Json, result: &ResultKind) -> usize {
+// `selected`: số field con được chọn trên field gốc (`shape::copied_bytes`).
+pub(super) fn result_bytes(body: &Json, result: &ResultKind, selected: usize) -> usize {
     match result {
-        ResultKind::Empty | ResultKind::Page(_) => shape::PER_VALUE,
-        ResultKind::Whole(kind) => shape::copied_bytes(body, kind),
-        ResultKind::Data(kind) => {
-            body.get("data").map_or(shape::PER_VALUE, |data| shape::copied_bytes(data, kind))
-        }
+        ResultKind::Empty => shape::PER_VALUE,
+        ResultKind::Page(_) => shape::object_bytes(selected),
+        ResultKind::Whole(kind) => shape::copied_bytes(body, kind, selected),
+        ResultKind::Data(kind) => body
+            .get("data")
+            .map_or(shape::PER_VALUE, |data| shape::copied_bytes(data, kind, selected)),
     }
 }
 
