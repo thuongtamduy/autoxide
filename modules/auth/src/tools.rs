@@ -550,6 +550,8 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                         disabled: input.disabled,
                         ..Default::default()
                     };
+                    // Phiên cần xác nhận lại: báo trước khi ghi.
+                    crate::http::users::masked_for(&principal, input.id)?;
                     let user = state
                         .users
                         .update(&tenant, Actor::from(&principal), input.id, changes, None)

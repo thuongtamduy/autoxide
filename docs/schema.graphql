@@ -1062,11 +1062,12 @@ type AuditEntryResponse {
 	"""
 	actor_user_id: ID
 	"""
-	State after the change, when it applies.
+	State after the change, when it applies; `null` like `before`.
 	"""
 	after: JSON
 	"""
-	State before the change, when it applies.
+	State before the change, when it applies. `null` for an event whose payload carries personal data
+	(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
 	"""
 	before: JSON
 	"""
@@ -5489,8 +5490,8 @@ type CommentBan {
 	"""
 	until: String
 	"""
-	User id, email address or `ip_fingerprint`. An email address is masked
-	(`a•••@example.com`) in lists without `comments.read_personal`.
+	User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked
+	(`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.
 	"""
 	value: String
 }
@@ -5577,7 +5578,8 @@ type CommentDetail {
 	id: ID
 	"""
 	Keyed hash of the author's network block (never the address itself); use it to ban;
-	cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.
+	cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except
+	on your own comments.
 	"""
 	ip_fingerprint: String
 	"""
@@ -10592,7 +10594,7 @@ type CustomerProfile {
 	"""
 	org_id: ID
 	"""
-	Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.
+	Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.
 	"""
 	phone_masked: String
 	"""
@@ -17283,6 +17285,11 @@ An event a module emits.
 type ModuleEvent {
 	description: String
 	name: String
+	"""
+	The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,
+	and the event is never streamed. Absent when the payload holds none.
+	"""
+	personal_permission: String
 	"""
 	The event also reaches, without `stream_permission`, the users it names as its audience
 	(e.g. the customer and the assigned agent of a conversation).
@@ -33148,7 +33155,7 @@ type Mutation {
 	Create a webhook endpoint.
 	
 	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
-	(`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an
+	and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
 	endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
 	and only while you can still see them: if you lose the permissions, your account or the credential you used, the
 	server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
@@ -35415,7 +35422,7 @@ type OrdersCodeSent {
 	lookup_id: ID
 	order_id: ID
 	"""
-	Where the code went, masked (`090•••567`).
+	Where the code went, masked (`+84•••567`).
 	"""
 	phone: String
 	"""
@@ -60029,7 +60036,8 @@ type SubmissionResponse {
 	answers: [AnswerResponse]
 	"""
 	Proof of consent when the form has a `consent` field: `{text, version, at, source,
-	field, ip_fingerprint}` — the exact text shown, the form version, when.
+	field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+	`ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
 	"""
 	consent: JSON
 	created_at: String
@@ -60052,7 +60060,7 @@ type SubmissionResponse {
 	id: ID
 	"""
 	Keyed hash of the sender's network block (never the address itself); cleared after
-	`AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+	`AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
 	"""
 	ip_fingerprint: String
 	"""
@@ -60060,11 +60068,13 @@ type SubmissionResponse {
 	"""
 	locale: String
 	"""
-	Page the form was sent from.
+	Page the form was sent from. Without `forms.read_personal` only its scheme and host
+	(`https://shop.example`): the path, query and fragment may carry personal data.
 	"""
 	page_url: String
 	"""
-	Page that led the sender to the form, when the website sends it.
+	Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+	without `forms.read_personal`.
 	"""
 	referrer: String
 	"""
@@ -60213,7 +60223,7 @@ A subscriber (one per email address).
 """
 type SubscriberResponse {
 	"""
-	Set by admins (and imports).
+	Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`.
 	"""
 	attributes: JSON
 	blocked_reason: String
@@ -60227,6 +60237,9 @@ type SubscriberResponse {
 	Language of the confirmation mail.
 	"""
 	locale: String
+	"""
+	Masked (`•••`) without `newsletter.read_personal`.
+	"""
 	name: String
 	"""
 	Soft bounces since the address was last taken off the suppression list.
@@ -60281,7 +60294,8 @@ A subscription of a subscriber to one list.
 type SubscriptionResponse {
 	confirmed_at: String
 	"""
-	Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded.
+	Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded; `ip_fingerprint` is masked (`•••`)
+	without `newsletter.read_personal`.
 	"""
 	consent: JSON
 	"""

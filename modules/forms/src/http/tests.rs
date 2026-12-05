@@ -215,6 +215,8 @@ async fn vong_doi_qua_http() {
         assert_eq!(one.json()["data"]["answers"][0]["value"], "•••");
         let full = send(&app, "GET", &format!("/forms/submissions/{submission}"), Some("admin"), &[], None).await;
         assert_eq!(full.json()["data"]["email"], "ada@example.com");
+        // Bản che và bản đầy đủ: hai biểu diễn, hai ETag (ETag của bản che vẫn dùng được cho `If-Match` bên dưới).
+        assert_ne!(one.header("etag"), full.header("etag"));
         // Đọc câu trả lời đầy đủ (dữ liệu nhạy cảm) có dấu vết audit: ai, bản ghi nào, trường nào.
         use autoxide_kernel::db::Queries as _;
         let audited: Vec<(String, String)> = autoxide_testkit::all_tenants(app.database())

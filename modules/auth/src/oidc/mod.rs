@@ -759,15 +759,9 @@ impl OidcService {
         if realm == Realm::Staff && provider.default_role_id.is_some() {
             self.require_configurer_grants_default(tenant, provider).await?;
         }
-        let fallback = email.split('@').next().unwrap_or_default().to_owned();
-        let name: String = external
-            .name
-            .clone()
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or(fallback)
-            .chars()
-            .take(100)
-            .collect();
+        // Nhà cung cấp hay để `name` = email: tên hiển thị không che, nên không bao giờ là email đầy đủ.
+        let name: String =
+            crate::user::display_name(external.name.as_deref(), &email).chars().take(100).collect();
         let input = NewUser { email: email.clone(), name, password: None };
         let user = match realm {
             Realm::Customer => self.users.create_customer(tenant, Actor::system(), input).await?,

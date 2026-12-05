@@ -88,7 +88,7 @@ impl NewsletterService {
         page: &PageRequest,
     ) -> Result<Page<SuppressionRow>, Error> {
         principal.require(&NEWSLETTER_READ)?;
-        let personal = principal.require(&NEWSLETTER_READ_PERSONAL).is_ok();
+        let personal = principal.sees_personal(&NEWSLETTER_READ_PERSONAL)?;
         let read = tenant.db().read();
         let mut select = read.find::<SuppressionRow>();
         if let Some(email) =

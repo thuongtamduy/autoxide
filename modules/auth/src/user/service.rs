@@ -51,6 +51,17 @@ pub(crate) struct NewUser {
     pub password: Option<String>,
 }
 
+/// Tên hiển thị cho tài khoản tạo không qua người dùng tự gõ (lời mời, đăng nhập OIDC): tên được đưa (`given`) nếu có
+/// và không phải một địa chỉ email; không thì phần trước `@` của `email`. Tên hiển thị ai trong khách cũng thấy (không
+/// che), nên không bao giờ được là email đầy đủ — email chỉ người có `auth.read_personal` thấy (bước 54 P8).
+pub(crate) fn display_name(given: Option<&str>, email: &str) -> String {
+    let given = given.map(str::trim).filter(|name| !name.is_empty() && !name.contains('@'));
+    match given {
+        Some(name) => name.to_owned(),
+        None => email.split('@').next().unwrap_or_default().to_owned(),
+    }
+}
+
 /// Thay đổi cho một người dùng; trường `None` giữ nguyên.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct UserChanges {

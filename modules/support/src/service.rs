@@ -179,27 +179,8 @@ pub(crate) fn body_html(body: &str) -> String {
     html
 }
 
-/// Che email cho người không phải nhân viên có quyền (`a•••@example.com`).
-pub(crate) fn mask_email(email: &str) -> String {
-    match email.split_once('@') {
-        Some((name, domain)) => {
-            let first: String = name.chars().take(1).collect();
-            format!("{first}•••@{domain}")
-        }
-        None => "•••".to_owned(),
-    }
-}
-
-/// Che số điện thoại: giữ 3 số đầu và 3 số cuối (`090•••567`).
-pub(crate) fn mask_phone(phone: &str) -> String {
-    let digits: Vec<char> = phone.chars().collect();
-    if digits.len() <= 6 {
-        return "•••".to_owned();
-    }
-    let head: String = digits[..3].iter().collect();
-    let tail: String = digits[digits.len() - 3..].iter().collect();
-    format!("{head}•••{tail}")
-}
+// Che email / số điện thoại: hàm chung của kernel (một hàm che cho mọi module).
+pub(crate) use autoxide_kernel::privacy::{mask_email, mask_phone};
 
 #[cfg(test)]
 mod tests {

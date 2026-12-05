@@ -368,6 +368,34 @@ async fn luat_theo_event_doi_quyen_xem_event() {
             .await
             .unwrap_err();
         assert_eq!(error.code(), "permission_denied", "{error:?}");
+
+        // Event mang dữ liệu cá nhân (`EventInfo::personal`): lần chạy giữ payload (có email) nên người lưu luật còn
+        // phải có quyền đọc không che của module.
+        let joined = json!({"type": "event", "event": "shop.customer_joined"});
+        let actions =
+            json!([{"tool": "shop.tag_order", "arguments": {"order_id": "x", "tag": "vip"}}]);
+        let reader =
+            person(6, &["automations.read", "automations.manage", "shop.write", "shop.read"]);
+        let error = harness
+            .rule_by(&reader, joined.clone(), json!(null), actions.clone())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            (error.code(), error.to_string().contains("shop.read_personal")),
+            ("permission_denied", true),
+            "{error:?}"
+        );
+        let allowed = person(
+            6,
+            &[
+                "automations.read",
+                "automations.manage",
+                "shop.write",
+                "shop.read",
+                "shop.read_personal",
+            ],
+        );
+        harness.rule_by(&allowed, joined, json!(null), actions).await.unwrap();
     })
     .await
     .unwrap();

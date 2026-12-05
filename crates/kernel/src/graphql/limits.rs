@@ -340,6 +340,40 @@ pub(crate) fn trim_errors(errors: &mut Vec<ServerError>, max: usize) -> usize {
     omitted
 }
 
+// Cỡ JSON (byte, gần đúng) của `value` khi serialize, dừng đếm khi vượt `cap`. Duyệt bằng ngăn xếp (không đệ quy:
+// giá trị lồng sâu không làm tràn stack). Lớp chặn cuối trước khi serialize: các field tính phí lúc dựng
+// (`Caller::charge`), nhưng phần thư viện tự trả (introspection, `__typename`) hay chỗ tính thiếu vẫn bị chặn ở đây.
+pub(crate) fn json_size(value: &async_graphql::Value, cap: usize) -> usize {
+    use async_graphql::Value;
+    let mut stack = vec![value];
+    let mut total = 0usize;
+    while let Some(value) = stack.pop() {
+        if total > cap {
+            break;
+        }
+        // Dấu phân cách / ngoặc: một byte mỗi giá trị.
+        total = total.saturating_add(1);
+        match value {
+            Value::Null | Value::Boolean(_) => total = total.saturating_add(4),
+            Value::Number(_) | Value::Enum(_) => total = total.saturating_add(20),
+            Value::String(text) => total = total.saturating_add(text.len().saturating_add(2)),
+            Value::Binary(bytes) => total = total.saturating_add(bytes.len().saturating_mul(4)),
+            Value::List(items) => {
+                total = total.saturating_add(1);
+                stack.extend(items.iter());
+            }
+            Value::Object(map) => {
+                total = total.saturating_add(1);
+                for (key, value) in map {
+                    total = total.saturating_add(key.len().saturating_add(3));
+                    stack.push(value);
+                }
+            }
+        }
+    }
+    total
+}
+
 // Một câu lỗi dài nhất, và tổng độ dài câu lỗi của một response (phần còn lại gộp thành `graphql_too_many_errors`).
 const MAX_MESSAGE_BYTES: usize = 1024;
 const MAX_ERROR_BYTES: usize = 64 * 1024;
@@ -471,6 +505,19 @@ mod tests {
         assert_eq!(scan("{ f(x: \"aaaaaaaaaa\") } # bbbbbbbbbbbb").longest_name, 1);
         let long = format!("query {}($v: Int) {{ a }}", "N".repeat(30_000));
         assert_eq!(scan(&long).longest_name, 30_000);
+    }
+
+    #[test]
+    fn co_json_cua_gia_tri() {
+        let value =
+            async_graphql::Value::from_json(serde_json::json!({"a": ["xy", 1, null]})).unwrap();
+        let exact = serde_json::to_string(&value).unwrap().len();
+        let counted = json_size(&value, usize::MAX);
+        assert!(counted >= exact, "{counted} < {exact}");
+        // Dừng sớm khi vượt trần (không duyệt hết).
+        let big = async_graphql::Value::List(vec![async_graphql::Value::from("x"); 1_000_000]);
+        assert!(json_size(&big, 1000) > 1000);
+        assert!(json_size(&big, 1000) < 2000);
     }
 
     #[test]

@@ -10,7 +10,7 @@ use serde_json::Value as Json;
 
 use super::super::execute::{self, Operation, Place, ResultKind};
 use super::super::relation::Relation;
-use super::super::shape::{PER_VALUE, Shape, borrowed, copied_bytes, json_bytes};
+use super::super::shape::{PER_VALUE, Shape, borrowed, copied_bytes, json_bytes, object_bytes};
 use super::{INT64, PAGE_INFO, Projector};
 
 impl Projector<'_> {
@@ -30,7 +30,7 @@ impl Projector<'_> {
             .field(Field::new("node", item.type_ref(false), move |ctx| {
                 let edge = ctx.parent_value.downcast_ref::<execute::EdgeValue>();
                 FieldFuture::Value(
-                    edge.filter(|edge| within_budget(&ctx, copied_bytes(&edge.node, &node)))
+                    edge.filter(|edge| within_budget(&ctx, copied_bytes(&edge.node, &node, selected(&ctx))))
                         .and_then(|edge| borrowed(&edge.node, &node)),
                 )
             }))
@@ -51,6 +51,13 @@ impl Projector<'_> {
             .description("One page of a list, paged forward with `first` / `after` (keyset paging of the REST API).")
             .field(Field::new("edges", TypeRef::named_nn_list_nn(edge_name), |ctx| {
                 let page = ctx.parent_value.downcast_ref::<execute::PageValue>();
+                // Mỗi edge là một object dựng ra với các field được chọn (kể cả alias `__typename`).
+                let page = page.filter(|page| {
+                    let bytes = object_bytes(selected(&ctx))
+                        .saturating_mul(page.edges.len())
+                        .saturating_add(PER_VALUE);
+                    within_budget(&ctx, bytes)
+                });
                 FieldFuture::Value(page.map(|page| {
                     FieldValue::list(page.edges.iter().map(|edge| FieldValue::borrowed_any(edge)))
                 }))
@@ -59,7 +66,8 @@ impl Projector<'_> {
                 let page = ctx.parent_value.downcast_ref::<execute::PageValue>();
                 let nodes = nodes.clone();
                 let page = page.filter(|page| {
-                    let bytes = page.edges.iter().map(|edge| copied_bytes(&edge.node, &nodes)).fold(0, usize::saturating_add);
+                    let selected = selected(&ctx);
+                    let bytes = page.edges.iter().map(|edge| copied_bytes(&edge.node, &nodes, selected)).fold(PER_VALUE, usize::saturating_add);
                     within_budget(&ctx, bytes)
                 });
                 FieldFuture::Value(page.map(|page| {
@@ -100,7 +108,11 @@ impl Projector<'_> {
                         let body =
                             execute::call(caller, &operation, ctx.args.as_index_map()).await?;
                         // Giá trị lá / `JSON` của field gốc bị chép như mọi field: tính vào ngân sách đầu ra.
-                        caller.charge(execute::result_bytes(&body, &operation.result))?;
+                        caller.charge(execute::result_bytes(
+                            &body,
+                            &operation.result,
+                            selected(&ctx),
+                        ))?;
                         execute::field_value(body, &operation.result)
                     };
                     Ok(null_on_error(&ctx, run.await))
@@ -170,9 +182,14 @@ impl Projector<'_> {
                     let parent = ctx.parent_value.try_downcast_ref::<Json>()?;
                     let caller = ctx.data::<Arc<execute::Caller>>()?;
                     let found = execute::related(caller, &target, &relation, parent).await?;
-                    // Bản ghi liên quan được chép cho từng cha (và từng alias): tính vào ngân sách đầu ra.
+                    // Bản ghi liên quan được chép cho từng cha (và từng alias), và mỗi bản ghi thành một object với các
+                    // field được chọn: tính vào ngân sách đầu ra.
+                    let each = object_bytes(selected(&ctx));
                     caller.charge(
-                        found.iter().map(json_bytes).fold(PER_VALUE, usize::saturating_add),
+                        found
+                            .iter()
+                            .map(|record| json_bytes(record).saturating_add(each))
+                            .fold(PER_VALUE, usize::saturating_add),
                     )?;
                     Ok(execute::related_value(found, &item, relation.many))
                 };
@@ -241,10 +258,16 @@ pub(super) fn property_field(property: &str, shape: Shape) -> Field {
     let key = property.to_owned();
     Field::new(property, shape.type_ref(false), move |ctx| {
         let value = ctx.parent_value.downcast_ref::<Json>().and_then(|parent| parent.get(&key));
-        let bytes = value.map_or(PER_VALUE, |value| copied_bytes(value, &shape));
+        let bytes = value.map_or(PER_VALUE, |value| copied_bytes(value, &shape, selected(&ctx)));
         let value = value.filter(|_| within_budget(&ctx, bytes));
         FieldFuture::Value(value.and_then(|value| borrowed(value, &shape)))
     })
+}
+
+// Số field con được chọn trên field đang chạy (mở fragment; đếm cả alias và `__typename`). Thư viện chạy riêng từng
+// lần field xuất hiện (không gộp selection của các field cùng tên trả về), nên đếm theo chính field này là đủ.
+fn selected(ctx: &async_graphql::dynamic::ResolverContext<'_>) -> usize {
+    ctx.field().selection_set().count()
 }
 
 // Trừ `bytes` vào ngân sách đầu ra của request (`Caller::charge`); vượt thì field thành `null` kèm lỗi

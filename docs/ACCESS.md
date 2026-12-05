@@ -169,9 +169,13 @@ their session would pass step-up (as for approving); otherwise it waits for appr
 Response fields are classified in OpenAPI with `x-data-class` (`personal`, `sensitive`, `financial`). Without
 `<module>.read_personal` the **service** returns them masked (`a•••@example.com`, `090•••567`, `•••`), so REST,
 MCP and GraphQL agree; you always see your own data unmasked. Filtering or sorting on a classified field needs
-the same permission. Today `read_personal` exists in `auth`, `comments`, `forms` and `newsletter` (it is not
-per unit). Reading `sensitive` fields of form submissions writes the event `kernel.sensitive_data_read`
-(module, kind, ids, fields).
+the same permission. Today `read_personal` exists in `auth`, `comments`, `forms` and `newsletter`; in `forms` it is
+granted per unit and unmasks only submissions of forms at the units it reaches. If you hold it but the tenant asks for
+a recent sign-in to use it and your session is too old, you get `401 step_up_required`, never a silently masked
+answer. A masked body carries its own `ETag` (`"…-masked"`); `If-Match` accepts it. Reading `sensitive` fields of form
+submissions writes the event `kernel.sensitive_data_read` (module, kind, ids, fields). Events whose payload carries
+personal data list a `personal_permission` in `GET /api/v1/kernel/modules`: a webhook endpoint subscribes to them only
+when its creator holds it, and they are never streamed.
 
 ### Sharing a record (with an expiry)
 
@@ -303,12 +307,15 @@ default comes from the name (`….read` → `read`, otherwise `write`). `destruc
 for a `sensitive_data` action that hands out access, call `principal.require_fresh(&PERMISSION)?` in the service.
 
 **Field classes**: `#[schema(extensions(("x-data-class" = json!("personal"))))]` on a field; mask it in the
-service when the caller lacks `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`, `mask_phone`,
-`mask_text`; `SensitiveReads::record` for the audit event), never in the handler.
+service when the caller lacks `<module>.read_personal` — ask `principal.sees_personal(&READ_PERSONAL)?`
+(`sees_personal_at` for data at a unit) — with `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`,
+`mask_text`; `SensitiveReads::record` for the audit event), never in the handler; wrap a masked `Tagged` in
+`version::Masked`. An event whose payload holds personal data declares `EventInfo::personal(READ_PERSONAL)`.
 
 **Shares**: `ShareKind::new("notes.note", NOTES_WRITE, &[ShareRelation::new("viewer", &[NOTES_READ]), ShareRelation::new("editor", &[NOTES_READ, NOTES_WRITE])])`,
-registered with `StartContext::shareable(kind, target)` in `start`. Anyone who lists by `Principal::grants()`
-instead of `scope_on` must honour `has_record_fence()` themselves.
+registered with `StartContext::shareable(kind, target)` in `start`; `ShareTarget` reads with `read_latest()`.
+`Principal::grants()` returns no grant for a fenced permission of an API key "for selected records only", so a module
+listing by grants instead of `scope_on` fails closed (it still applies the key's unit fence itself).
 
 **Two-person command**: in the service call `unstable::approvals::second_person(…)` with a
 `SecondPersonCheck`; it returns `NotNeeded`, `Pending(id)` or `Approved`. No product module uses it yet.

@@ -373,7 +373,7 @@ impl CommentsService {
                 let row = comment::Model { root_id: root_id.unwrap_or(row.id), ..row };
                 let edit_token = if guest { Some(random_token(32)?) } else { None };
                 return Ok(Posted {
-                    comment: Comment { row, name: shown_name },
+                    comment: Comment { row, name: shown_name, masked: false },
                     shown: Status::Pending,
                     edit_token,
                 });
@@ -523,7 +523,11 @@ impl CommentsService {
                 }
                 let shown =
                     if status == Status::Published { Status::Published } else { Status::Pending };
-                Ok(Posted { comment: Comment { row, name: shown_name }, shown, edit_token })
+                Ok(Posted {
+                    comment: Comment { row, name: shown_name, masked: false },
+                    shown,
+                    edit_token,
+                })
             }
             Claim::Replay { result } => {
                 transaction.rollback().await?;

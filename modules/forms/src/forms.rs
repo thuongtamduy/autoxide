@@ -175,6 +175,12 @@ impl FormsService {
         // cần nó cho cả khách.
         let at = OrgTarget::new(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
         principal.require_write_at(&transaction, &FORMS_MANAGE, at).await?;
+        if sets_notify {
+            // `forms.read_personal` theo nút: phải phủ đơn vị của form mới cho thư báo mang câu trả lời đầy đủ.
+            principal
+                .require_at(&transaction, &crate::permissions::FORMS_READ_PERSONAL, at)
+                .await?;
+        }
         if key_taken(&transaction, &candidate.row.key, None).await? {
             return Err(key_conflict(&candidate.row.key));
         }
@@ -246,6 +252,26 @@ impl FormsService {
     ) -> Result<(), Error> {
         let at = OrgTarget::new(root_of(tenant.id()), None);
         principal.require_at(&tenant.db().read(), permission, at).await
+    }
+
+    /// `forms.read_personal` phủ đơn vị của form `form_id` (người gọi đã thấy form qua quyền khác): không phủ → 403 nêu
+    /// tên permission (`permission_denied` / `org_out_of_scope`), không phải 404 — họ biết form có, cần biết phải xin gì.
+    pub(crate) async fn require_personal_at_form(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        form_id: Uuid,
+    ) -> Result<(), Error> {
+        let read = tenant.db().read();
+        let row = read
+            .find::<form::Model>()
+            .filter(form::Model::ID.eq(form_id))
+            .one()
+            .await?
+            .ok_or_else(form_not_found)?;
+        principal
+            .require_at(&read, &crate::permissions::FORMS_READ_PERSONAL, form_target(tenant, &row))
+            .await
     }
 
     /// `permission` phủ form `row`; không phủ → như không có form (404, không lộ form tồn tại).
@@ -368,6 +394,8 @@ impl FormsService {
         if notify_given && (candidate.notify_emails != before.notify_emails || notify_problem) {
             principal.require(&FORMS_READ)?;
             principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
+            // Theo nút: `forms.read_personal` phải phủ đơn vị của form.
+            self.require_personal_at_form(tenant, principal, before.row.id).await?;
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));

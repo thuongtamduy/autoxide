@@ -113,7 +113,10 @@ impl CommentsService {
         let Page { data, pagination } = select.page(comment::Model::ID, page).await?;
         let data = self.named(tenant, data).await?;
         Ok(Page {
-            data: data.into_iter().map(|found| shown(principal, found)).collect(),
+            data: data
+                .into_iter()
+                .map(|found| shown(principal, found))
+                .collect::<Result<_, _>>()?,
             pagination,
         })
     }
@@ -126,7 +129,7 @@ impl CommentsService {
         id: Uuid,
     ) -> Result<Comment, Error> {
         principal.require(&COMMENTS_READ)?;
-        Ok(shown(principal, self.find_named(tenant, id).await?))
+        shown(principal, self.find_named(tenant, id).await?)
     }
 
     /// Đổi trạng thái bình luận `id`: `published` (duyệt / khôi phục), `rejected`, `spam`,
@@ -140,6 +143,8 @@ impl CommentsService {
         expected: Option<Timestamp>,
     ) -> Result<Comment, Error> {
         principal.require(&COMMENTS_MODERATE)?;
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        principal.sees_personal(&COMMENTS_READ_PERSONAL)?;
         if to == Status::Deleted {
             return Err(Error::validation(vec![FieldError::new(
                 "status",
@@ -159,7 +164,7 @@ impl CommentsService {
             return Err(crate::restriction::restricted());
         }
         if from == to {
-            return Ok(shown(principal, self.find_named(tenant, id).await?));
+            return shown(principal, self.find_named(tenant, id).await?);
         }
         let now = now();
         let mut row = before.clone();
@@ -199,7 +204,7 @@ impl CommentsService {
         transaction.commit().await?;
         tracing::info!(comment_id = %id, from = from.as_str(), to = to.as_str(), "comment moderated");
         let found = self.named(tenant, vec![after]).await?.into_iter().next();
-        Ok(shown(principal, found.ok_or_else(|| comment_not_found(id))?))
+        shown(principal, found.ok_or_else(|| comment_not_found(id))?)
     }
 
     /// Xoá hẳn bình luận `id` (bình luận gốc: cả luồng). Cần `comments.moderate`. Trả số bình
@@ -306,12 +311,15 @@ impl CommentsService {
             );
         }
         let Page { data, pagination } = select.page(ban::Model::ID, page).await?;
-        let personal = principal.require(&COMMENTS_READ_PERSONAL).is_ok();
+        let personal = principal.sees_personal(&COMMENTS_READ_PERSONAL)?;
         let data = data
             .into_iter()
             .map(|mut row| {
                 if row.kind == "email" && !personal {
                     row.value = autoxide_kernel::privacy::mask_email(&row.value);
+                }
+                if row.kind == "ip" && !personal {
+                    row.value = autoxide_kernel::privacy::MASK.to_owned();
                 }
                 row
             })
@@ -535,11 +543,16 @@ fn checked_email(email: &str) -> Result<String, Error> {
 
 /// Bình luận cho người xem quản trị `principal` (bước 54 P8): thiếu `comments.read_personal` thì email người viết bị che
 /// — ở service, nên REST và tool MCP như nhau. Người viết luôn thấy email của chính mình.
-pub(crate) fn shown(principal: &Principal, mut found: Comment) -> Comment {
+/// Có quyền mà phiên cần xác nhận lại (step-up): lỗi `step_up_required`, không che lặng lẽ.
+pub(crate) fn shown(principal: &Principal, mut found: Comment) -> Result<Comment, Error> {
     let own = found.row.user_id.is_some_and(|user| user == principal.user_id());
-    if !own && principal.require(&COMMENTS_READ_PERSONAL).is_err() {
+    if !own && !principal.sees_personal(&COMMENTS_READ_PERSONAL)? {
+        found.masked = found.row.author_email.is_some() || found.row.ip_fingerprint.is_some();
         found.row.author_email =
             found.row.author_email.as_deref().map(autoxide_kernel::privacy::mask_email);
+        // Vân tay mạng (băm khối IP) như ở `forms`: thiếu quyền thì che.
+        found.row.ip_fingerprint =
+            found.row.ip_fingerprint.as_ref().map(|_| autoxide_kernel::privacy::MASK.to_owned());
     }
-    found
+    Ok(found)
 }

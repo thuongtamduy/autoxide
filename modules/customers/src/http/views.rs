@@ -23,7 +23,7 @@ pub(crate) struct CustomerResponse {
     /// The buyer account of the profile, if linked.
     pub user_id: Option<Uuid>,
     pub full_name: Option<String>,
-    /// Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.
+    /// Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.
     pub phone_masked: Option<String>,
     /// Masked email, e.g. `n•••@gmail.com`.
     pub email_masked: Option<String>,

@@ -91,7 +91,7 @@ async fn phone_profile_links_only_to_verified_phone_account() {
         let (status, created) = call(&shop, "POST", "", "boss", Some(body.clone())).await;
         assert_eq!(status, StatusCode::CREATED, "{created}");
         let counter = created["data"]["id"].as_str().unwrap().to_owned();
-        assert_eq!(created["data"]["phone_masked"], "09•• ••• 412");
+        assert_eq!(created["data"]["phone_masked"], "+84•••412");
         // Cùng số lần hai → 409 kèm ID hồ sơ có sẵn.
         let (status, taken) = call(&shop, "POST", "", "boss", Some(body)).await;
         assert_eq!(status, StatusCode::CONFLICT);
@@ -126,7 +126,7 @@ async fn contact_is_masked_and_reveal_is_audited() {
 
         let (_, list) = call(&shop, "GET", "?q=nam", "reader", None).await;
         let row = &list["data"][0];
-        assert_eq!(row["phone_masked"], "09•• ••• 412");
+        assert_eq!(row["phone_masked"], "+84•••412");
         assert_eq!(row["email_masked"], "n•••@gmail.com");
         assert!(row.get("phone").is_none() && row.get("email").is_none(), "{row}");
         // Tìm theo số (dạng khác) và theo email.
