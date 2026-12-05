@@ -1,13 +1,11 @@
 //! Check `kernel.keys` of `autoxide doctor`: every tenant key the databases recorded is in the key store with
-//! the same check value; the key store is private; the master key that wraps tenant keys and the audit chain's
-//! keys is not kept in the database (production refuses to start without `AUTOXIDE_SECRET_KEY`, so this warns on
-//! other installations).
+//! the same check value; the key store is private; the master key that wraps it is not kept in the database.
 
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 use uuid::Uuid;
 
-use super::schema::{DATA_KEYS, TENANT_KEYS};
+use super::schema::TENANT_KEYS;
 use super::store::{DataKeys, TenantKeyState};
 use crate::doctor::{Finding, Probe};
 use crate::tenancy::{DatabaseRegistry, TenantId};
@@ -27,22 +25,7 @@ impl Probe for KeysProbe {
             Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
         };
         let mut recorded = 0;
-        // Khoá bọc bằng khoá của bản cài (chuỗi audit, ký checkpoint): sống nhờ khoá gốc, không nhờ kho khoá.
-        let mut installation_wrapped = false;
         for (_, name, database) in databases {
-            let chained = Query::select()
-                .column(Alias::new("id"))
-                .from(Alias::new(DATA_KEYS))
-                // tenant-scope: bước kiểm của doctor chỉ hỏi "có khoá nào như vậy không", ở mọi khách.
-                .and_where(Expr::col(Alias::new("kind")).is_in(["chain", "sign"]))
-                .limit(1)
-                .to_owned();
-            match database.read().query_one(&chained).await {
-                Ok(found) => installation_wrapped |= found.is_some(),
-                Err(error) => {
-                    return Finding::failed(format!("cannot read data keys on `{name}`: {error}"));
-                }
-            }
             let query = Query::select()
                 .column(Alias::new("tenant_id"))
                 .from(Alias::new(TENANT_KEYS))
@@ -101,14 +84,13 @@ impl Probe for KeysProbe {
                     return Finding::failed(format!("cannot read the key store: {error}"));
                 }
             }
-        }
-        if !self.master_configured && (installation_wrapped || recorded > 0) {
-            return Finding::warning(
-                "Keys are wrapped with a master key kept in the database: whoever can write to the \
-                 database can sign audit entries (the audit hash chain no longer proves anything), and a \
-                 copy of the database with the key store opens every encrypted field.",
-            )
-            .with_hint("Set AUTOXIDE_SECRET_KEY, then run `autoxide keys rotate-kek`.");
+            if recorded > 0 && !self.master_configured {
+                return Finding::warning(
+                    "Tenant keys are wrapped with a master key kept in the database: a copy of the \
+                     database and of the key store together open every encrypted field.",
+                )
+                .with_hint("Set AUTOXIDE_SECRET_KEY, then run `autoxide keys rotate-kek`.");
+            }
         }
         Finding::ok(format!("{recorded} tenant key(s) match the key store."))
     }

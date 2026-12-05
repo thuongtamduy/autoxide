@@ -320,35 +320,3 @@ async fn kho_khoa_nguoi_khac_doc_duoc_thi_khong_khoi_dong() {
     .await
     .unwrap();
 }
-
-/// Doctor `kernel.keys`: khoá gốc nằm trong database (không đặt `AUTOXIDE_SECRET_KEY`) mà đã có khoá chuỗi audit bọc
-/// bằng nó thì cảnh báo, kể cả khi chưa có tenant key nào.
-#[tokio::test]
-async fn doctor_canh_bao_khoa_chuoi_dua_vao_khoa_goc_trong_database() {
-    TestDatabase::run(async |test| {
-        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
-        let mut reader = ConfigReader::new(&source);
-        let config = Config::read(&mut reader);
-        let mut modules = Modules::new(Vec::new()).unwrap();
-        let configured = modules.configure(&mut reader);
-        let (config, _) =
-            reader.finish(config.and_then(|config| configured.map(|_| config))).unwrap();
-        let database = Database::connect(&config.database).await.unwrap();
-        modules.migrator().unwrap().up(&database).await.unwrap();
-        modules.start(&database).unwrap();
-        let check = modules
-            .checks()
-            .into_iter()
-            .find(|(module, check)| *module == "kernel" && check.name == "keys")
-            .unwrap()
-            .1;
-        assert_eq!(check.run().await.status, autoxide_kernel::doctor::Status::Ok);
-        let keys = modules.api::<DataKeys>().unwrap();
-        keys.active(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain).await.unwrap();
-        let finding = check.run().await;
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Warning, "{}", finding.message);
-        assert!(finding.message.contains("master key kept in the database"), "{}", finding.message);
-    })
-    .await
-    .unwrap();
-}
