@@ -299,6 +299,7 @@ pub fn build(
         translations: Arc::new(extras.translations.clone()),
         schema: std::sync::OnceLock::new(),
         router: std::sync::OnceLock::new(),
+        introspection: crate::graphql::IntrospectionCache::default(),
     });
     root = root.merge(graphql::routes(graphql_state.clone()));
     let mut graphql_routes = Vec::new();

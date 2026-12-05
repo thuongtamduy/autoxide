@@ -133,6 +133,18 @@ async fn tran_loi_goi_va_ngan_sach_dau_ra() {
             errors.contains(&("b".to_owned(), "graphql_budget_not_started".to_owned())),
             "{errors:?}"
         );
+        // Lệnh `a` đã chạy, cây con bị cắt giữa chừng: một lỗi "đã làm, bỏ kết quả" ở path của field gốc, không lỗi
+        // "quá lớn" ở field con (client sẽ tưởng lệnh thất bại và gửi lại).
+        let at_a: Vec<(serde_json::Value, &str)> = answer["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|error| error["path"][0] == "a")
+            .map(|error| {
+                (error["path"].clone(), error["extensions"]["code"].as_str().unwrap_or_default())
+            })
+            .collect();
+        assert_eq!(at_a, [(json!(["a"]), "graphql_result_omitted")]);
         assert_eq!(TEXT_WRITES.load(Ordering::SeqCst) - before, 1);
 
         // Danh sách dài phần tử nhỏ, chọn `__typename` dưới nhiều alias (thư viện tự trả, không resolver nào tính):
@@ -275,6 +287,80 @@ async fn chan_introspection_lap_va_cac_duong_dem_le() {
             answer["errors"][0]["path"].as_array().is_some_and(|path| !path.is_empty()),
             "{answer}"
         );
+    })
+    .await
+    .unwrap();
+}
+
+/// Nơi ghi log vào bộ nhớ, để test đếm số lần câu introspection được dựng hay lấy từ cache.
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
+    type Writer = LogBuffer;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
+#[tokio::test]
+async fn cache_cau_introspection() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).build().await.unwrap();
+        async fn send(app: &TestApp, query: &str) -> String {
+            let response = app
+                .post("/api/v1/graphql")
+                .without_idempotency_key()
+                .json(json!({ "query": query }))
+                .send()
+                .await
+                .unwrap();
+            let text = response.text();
+            assert_eq!(response.status_code(), StatusCode::OK, "{text}");
+            text
+        }
+        let buffer = LogBuffer::default();
+        let guard = autoxide_testkit::thread_subscriber(crate::http_log::json_subscriber(
+            tracing::level_filters::LevelFilter::DEBUG,
+            buffer.clone(),
+        ));
+        let first = send(&app, INTROSPECTION_QUERY).await;
+        assert!(!first.contains("\"errors\""), "{first}");
+        // Cùng câu, và cùng câu viết lại (dấu cách, dấu phẩy, comment, tên operation khác): cùng câu trả lời, lấy từ
+        // cache — không dựng lại.
+        let rewritten = format!(
+            "# viết lại\n{}",
+            INTROSPECTION_QUERY.replace("IntrospectionQuery", "Other").replace('\n', " , ")
+        );
+        for query in [INTROSPECTION_QUERY, rewritten.as_str(), INTROSPECTION_QUERY] {
+            assert_eq!(send(&app, query).await, first);
+        }
+        // Câu introspection khác: dựng riêng, câu trả lời khác.
+        let other = send(&app, "{ __schema { queryType { name } } }").await;
+        drop(guard);
+        assert_ne!(other, first);
+        assert!(other.contains("queryType"), "{other}");
+        let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+        let count = |message: &str| {
+            text.lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter(|line| line["message"] == message)
+                .count()
+        };
+        assert_eq!(count("graphql introspection answer cached"), 2, "{text}");
+        assert_eq!(count("graphql introspection answered from cache"), 3, "{text}");
     })
     .await
     .unwrap();

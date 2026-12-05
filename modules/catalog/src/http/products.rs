@@ -682,7 +682,8 @@ impl From<UpdateVariantRequest> for VariantChanges {
 /// Change a variant.
 ///
 /// Requires `catalog.products.write` covering its product. Moving the date of a pre-order also
-/// emits `catalog.preorder_date_changed`.
+/// emits `catalog.preorder_date_changed`. Turning off a selling pre-order variant cancels and refunds
+/// the buyers still waiting, so it also needs `catalog.preorders.stop` there, and an AI agent cannot do it.
 #[endpoint(
     patch,
     path = "/variants/{id}",
@@ -693,7 +694,7 @@ impl From<UpdateVariantRequest> for VariantChanges {
     responses(
         (status = 200, description = "The variant after the change.", body = Data<VariantResponse>, headers(("ETag" = String, description = "Version of the record."))),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`.", body = Problem),
+        (status = 403, description = "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`. Turning off a selling pre-order variant without `catalog.preorders.stop`: `catalog.preorder_stop_denied`; by an AI agent: `catalog.agent_cannot_stop_preorder`.", body = Problem),
         (status = 404, description = "No variant with this id in your scope; code `catalog.variant_not_found`.", body = Problem),
         (status = 409, description = "The SKU, barcode or option combination is used already (`catalog.sku_taken`, `catalog.barcode_taken`, `catalog.option_combination_taken`).", body = Problem),
         (status = 412, description = "`If-Match` does not match; code `precondition_failed`.", body = Problem),
@@ -717,6 +718,8 @@ async fn update_variant(
 /// Delete a variant.
 ///
 /// Requires `catalog.products.write` covering its product. A product keeps at least one variant.
+/// Deleting a pre-order variant cancels and refunds the buyers still waiting, so it also needs
+/// `catalog.preorders.stop` there, and an AI agent cannot do it.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
@@ -729,7 +732,7 @@ async fn update_variant(
     responses(
         (status = 204, description = "Deleted."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`.", body = Problem),
+        (status = 403, description = "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`. A pre-order variant without `catalog.preorders.stop`: `catalog.preorder_stop_denied`; by an AI agent: `catalog.agent_cannot_stop_preorder`.", body = Problem),
         (status = 404, description = "No variant with this id in your scope; code `catalog.variant_not_found`.", body = Problem),
         (status = 409, description = "It is the last variant of the product; code `catalog.last_variant`.", body = Problem),
     )

@@ -130,6 +130,8 @@ pub(crate) struct Caller {
     // chính danh sách lỗi lại phình — hàng chục nghìn lỗi bị bỏ vẫn tốn RAM và CPU).
     overrun: std::sync::atomic::AtomicBool,
     bodies: AtomicUsize,
+    // Request là mutation: cây con của field gốc bị cắt vì ngân sách thì báo "đã làm, kết quả bị bỏ" ở field gốc.
+    mutation: bool,
 }
 
 impl Caller {
@@ -165,7 +167,18 @@ impl Caller {
             output: AtomicUsize::new(0),
             overrun: std::sync::atomic::AtomicBool::new(false),
             bodies: AtomicUsize::new(0),
+            mutation: false,
         }
+    }
+
+    // Đánh dấu request là mutation (xem trường `mutation`).
+    pub(crate) fn for_mutation(mut self, mutation: bool) -> Self {
+        self.mutation = mutation;
+        self
+    }
+
+    pub(crate) fn is_mutation(&self) -> bool {
+        self.mutation
     }
 
     // Trừ `bytes` vào ngân sách byte đầu ra của request: alias lặp một field chữ dài trên trang 200 phần tử nhân bản

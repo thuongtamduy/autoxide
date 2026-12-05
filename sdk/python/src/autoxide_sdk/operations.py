@@ -4602,6 +4602,8 @@ class Operations:
         """`DELETE /api/v1/catalog/variants/{id}`: Delete a variant.
 
         Requires `catalog.products.write` covering its product. A product keeps at least one variant.
+        Deleting a pre-order variant cancels and refunds the buyers still waiting, so it also needs
+        `catalog.preorders.stop` there, and an AI agent cannot do it.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
 
@@ -5947,7 +5949,8 @@ class Operations:
         """`PATCH /api/v1/catalog/variants/{id}`: Change a variant.
 
         Requires `catalog.products.write` covering its product. Moving the date of a pre-order also
-        emits `catalog.preorder_date_changed`.
+        emits `catalog.preorder_date_changed`. Turning off a selling pre-order variant cancels and refunds
+        the buyers still waiting, so it also needs `catalog.preorders.stop` there, and an AI agent cannot do it.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
