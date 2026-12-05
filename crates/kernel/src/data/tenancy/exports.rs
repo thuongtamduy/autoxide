@@ -621,11 +621,21 @@ impl TenantExports {
             .one()
             .await?
             .ok_or_else(missing)?;
-        let valid = row.link_hash.as_deref() == Some(crate::secret::sha256(raw).as_str())
-            && row.link_expires_at.is_some_and(|until| until > now())
+        // So mã băm theo thời gian hằng: thời gian trả lời không lộ bao nhiêu ký tự đầu khớp.
+        let hashed = crate::secret::sha256(raw);
+        let valid = row.link_hash.as_deref().is_some_and(|stored| {
+            crate::provider::constant_time_eq(stored.as_bytes(), hashed.as_bytes())
+        }) && row.link_expires_at.is_some_and(|until| until > now())
             && origin.is_none_or(|owner| owner.as_uuid() == row.tenant_id.as_uuid());
         if !valid {
             return Err(missing());
+        }
+        // Link không qua lớp chặn khách tạm khoá của request đã đăng nhập: tự kiểm. Khách đã xoá / gộp: như link sai.
+        let context = self.registry.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
+        match context.status() {
+            super::TenantStatus::Suspended => return Err(errors::tenant_suspended()),
+            super::TenantStatus::Deleted | super::TenantStatus::Merged => return Err(missing()),
+            _ => {}
         }
         let response = self.stream(&row).await?;
         // Link không mang người dùng: bên tạo link đã ghi ở `link_created`.

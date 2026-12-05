@@ -213584,6 +213584,16 @@
             },
             "description": "The file."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is suspended; code `tenant_suspended`."
+          },
           "404": {
             "content": {
               "application/problem+json": {

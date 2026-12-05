@@ -275,6 +275,7 @@ struct LinkQuery {
     params(LinkQuery),
     responses(
         (status = 200, description = "The file.", body = String, content_type = "application/x-ndjson"),
+        (status = 403, description = "The tenant is suspended; code `tenant_suspended`.", body = Problem),
         (status = 404, description = "The link is wrong, replaced or expired; code `kernel.export_link_invalid`.", body = Problem),
         (status = 409, description = "The export was deleted after its retention days; code `kernel.export_not_ready`.", body = Problem),
     )

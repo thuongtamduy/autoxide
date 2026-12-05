@@ -138,3 +138,40 @@ async fn luot_don_xoa_file_xuat_mo_coi() {
     .await
     .unwrap();
 }
+
+/// Link tải của khách đang tạm khoá: bị từ chối (`tenant_suspended`); mở lại khách thì link dùng được.
+#[tokio::test]
+async fn link_tai_cua_khach_tam_khoa_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let storage = Arc::new(MemoryStorage::new());
+        let app = app_with(test, storage.clone()).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let exports = app.api::<TenantExports>().unwrap();
+        let ready = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let link = exports.link(Actor::system(), acme.id(), ready.id).await.unwrap();
+        let set_status = async |status: &str| {
+            let update = Query::update()
+                .table(Alias::new("kernel_tenants"))
+                .value(Alias::new("status"), status)
+                .and_where(Expr::col(Alias::new("id")).eq(acme.id().as_uuid()))
+                .to_owned();
+            app.database().write().execute(&update).await.unwrap();
+            app.registry().invalidate(acme.id());
+        };
+        set_status("suspended").await;
+        let refused = app.get(&link.url).send().await.unwrap();
+        assert_eq!(refused.status_code(), 403, "{}", refused.text());
+        assert_eq!(refused.json()["code"], "tenant_suspended");
+        set_status("active").await;
+        let opened = app.get(&link.url).send().await.unwrap();
+        assert_eq!(opened.status_code(), 200, "{}", opened.text());
+        // Token sai (cùng độ dài) vẫn là 404 như mọi link sai.
+        let (path, token) = link.url.rsplit_once('.').unwrap();
+        let wrong = format!("{path}.{}", "0".repeat(token.len()));
+        assert_eq!(app.get(&wrong).send().await.unwrap().status_code(), 404);
+    })
+    .await
+    .unwrap();
+}

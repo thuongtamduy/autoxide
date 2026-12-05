@@ -47022,6 +47022,7 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; query: { token: string }; };
       responses: {
         200: string;
+        403: Problem;
         404: Problem;
         409: Problem;
         429: Problem;
