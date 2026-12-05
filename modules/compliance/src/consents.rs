@@ -4,7 +4,7 @@
 //! giá trị gốc giữ để gửi tin, bỏ khi xoá theo yêu cầu.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::{Queries as _, TenantKey, TenantRead};
+use autoxide_kernel::db::{Queries as _, TenantKey, TenantLatest};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
@@ -259,7 +259,7 @@ impl ComplianceService {
     }
 
     async fn candidates(
-        read: &TenantRead<'_>,
+        read: &TenantLatest<'_>,
         subject: &ConsentSubject,
         key: &ConsentKey,
     ) -> Result<Vec<consent::Model>, Error> {
@@ -301,7 +301,9 @@ impl ComplianceService {
         subject: &ConsentSubject,
         key: &ConsentKey,
     ) -> Result<bool, Error> {
-        let rows = Self::candidates(&tenant.db().read(), subject, key).await?;
+        // Đọc bản vừa commit, không bản đọc có thể trễ: rút đồng ý phải có hiệu lực ngay với mọi bên hỏi (bên lưu dữ
+        // liệu kiểm lại sau khi ghi, gửi quảng cáo...) — trả lời "còn đồng ý" từ bản trễ là xử lý dữ liệu trái ý người.
+        let rows = Self::candidates(&tenant.db().read_latest(), subject, key).await?;
         Ok(Self::granted(&rows))
     }
 

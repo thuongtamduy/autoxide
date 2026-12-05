@@ -1626,6 +1626,11 @@ changes the database in two steps ("expand, then contract"):
 before starting the new servers, then replace the old ones as in
 "Updating without dropping requests".
 
+Exception: the release that adds the yearly withholding totals of `ledger` (the 30% PIT reduction, see
+[`TAX.md`](TAX.md)). Old servers book `TaxWithheld` entries without adding them to the seller's yearly
+revenue, so a rolling update can under-count it and reduce a payment that should be withheld in full.
+Stop every server of the old version before starting the new one for this release.
+
 ### Upgrading with one command
 
 `autoxide upgrade`, run with the binary of the new release once its servers are about to start,

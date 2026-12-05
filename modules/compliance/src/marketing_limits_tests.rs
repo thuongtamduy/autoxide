@@ -169,3 +169,36 @@ async fn tran_dem_rieng_tung_khach() {
     .await
     .unwrap();
 }
+
+/// Thử lại cùng khoá nhưng với địa chỉ mới (người nhận đổi email): đếm cho địa chỉ mới — địa chỉ mới đã đủ trần thì
+/// chặn; còn chỗ thì cho, và chỗ chuyển khỏi địa chỉ cũ.
+#[tokio::test]
+async fn thu_lai_voi_dia_chi_moi_dem_cho_dia_chi_moi() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let limits = app.api::<dyn MarketingLimits>().unwrap();
+        let at = Timestamp::now();
+        let reserve = |address: &'static str, reference: &'static str| {
+            let limits = limits.clone();
+            async move { limits.reserve(DEFAULT_TENANT, "email", address, reference, at).await.unwrap() }
+        };
+        // Địa chỉ mới đã nhận đủ 3 thư.
+        for reference in ["n:0", "n:1", "n:2"] {
+            assert_eq!(reserve("new@example.com", reference).await, MarketingAllowance::Allowed);
+        }
+        assert_eq!(reserve("old@example.com", "r:1").await, MarketingAllowance::Allowed);
+        // Thử lại `r:1` với địa chỉ mới: không được coi là "đã đếm".
+        let moved = reserve("new@example.com", "r:1").await;
+        assert!(matches!(moved, MarketingAllowance::LimitReached { .. }), "{moved:?}");
+        // Còn chỗ ở địa chỉ mới: cho, và địa chỉ cũ được trả chỗ (gửi được 3 thư mới).
+        limits.release(DEFAULT_TENANT, "n:0").await.unwrap();
+        assert_eq!(reserve("new@example.com", "r:1").await, MarketingAllowance::Allowed);
+        let full = reserve("new@example.com", "n:3").await;
+        assert!(matches!(full, MarketingAllowance::LimitReached { .. }), "{full:?}");
+        for reference in ["o:0", "o:1", "o:2"] {
+            assert_eq!(reserve("old@example.com", reference).await, MarketingAllowance::Allowed);
+        }
+    })
+    .await
+    .unwrap();
+}

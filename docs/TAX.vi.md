@@ -69,7 +69,11 @@ năm khấu trừ đủ, phần đã được giảm trước đó trong năm ng
 `tax_resident: false` không được giảm (`PUT` không gửi trường này thì giữ giá trị cũ). Doanh thu khác loại tiền với
 lần khấu trừ đầu năm làm tổng năm không biết: không giảm tới hết năm đó. TNCN đã khấu trừ đủ mức trước 29/10/2026 sàn không hoàn: người bán tự đề nghị
 trong tờ khai của mình. Khi sổ bắt đầu cộng (lúc nâng cấp), người bán đã có bút toán khấu trừ thay trong năm hiện tại
-thì doanh thu năm không biết, nên cả năm đó không giảm cho họ (`revenue_unknown`); năm sau tính lại từ đầu. Core hiện làm:
+thì doanh thu năm không biết, nên cả năm đó không giảm cho họ (`revenue_unknown`); năm sau tính lại từ đầu. Dừng
+hẳn mọi máy chủ bản cũ trước khi bật bản này (không cập nhật cuốn chiếu): máy chủ cũ ghi khấu trừ mà không cộng, tổng
+năm sẽ thiếu ([`DEPLOY.vi.md`](DEPLOY.vi.md#cập-nhật-khi-hai-phiên-bản-cùng-chạy)). Mỗi sổ cái là một phạm vi khấu
+trừ: tổng năm thuộc về (sổ, người bán, năm), nên sàn đổi sang sổ khác giữa năm thì người bán bắt đầu từ 0 ở sổ mới, không
+cộng doanh thu của sổ cũ. Core hiện làm:
 tính số tiền (`POST /api/v1/tax/withholding`) và ghi sổ khi một lần quyết toán yêu cầu (`ledger`, bút toán
 `TaxWithheld`). Core **chưa** làm (cùng module sàn, sau 1.0): tự khấu trừ ở mỗi lần chi trả cho người bán là hộ kinh
 doanh, lập chứng từ khấu trừ (loại chứng từ `withholding_certificate` có nhưng chưa ai tạo), và chuẩn bị dữ liệu tờ
