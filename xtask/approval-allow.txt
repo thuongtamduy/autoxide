@@ -83,6 +83,8 @@ mcp-approval TOOL content.unpublish # gỡ bài, đăng lại được
 mcp-approval TOOL inventory.release_reservation # nhả giữ hàng, giữ lại được
 mcp-approval TOOL orders.transition_order # như REST: huỷ đơn còn tiền chưa hoàn bị từ chối với agent
 mcp-approval TOOL orders.decide_return # như REST: bước `refund` có tiền bị từ chối với agent
+mcp-approval TOOL orders.cancel_order # huỷ đơn còn tiền chưa hoàn bị từ chối với agent (`orders.agent_cannot_refund`); đơn chưa trả như `transition_order`
+mcp-approval TOOL orders.refund_return # bước `refund` có tiền bị từ chối với agent (`orders.agent_cannot_refund_return`)
 mcp-approval TOOL organizations.change_unit_status # đổi trạng thái đơn vị, đổi lại được
 
 # Module đang được phiên 3B/3C chuyển sang lớp kernel: gắn duyệt sau khi phiên đó merge (tránh xung đột).
