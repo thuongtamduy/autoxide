@@ -46,22 +46,27 @@ pub(super) fn borrowed<'a>(value: &'a Json, shape: &Shape) -> Option<FieldValue<
     }
 }
 
-// Số byte `borrowed` chép ra cho `value` (gần đúng): object và danh sách object chỉ được mượn (0); giá trị lá và
-// scalar `JSON` bị chép thành `async_graphql::Value`.
-// Chi phí tối thiểu của một giá trị field dựng ra (kể cả `null`).
+// Số byte giá trị mà response dựng ra cho `value` (gần đúng, cận dưới): giá trị lá và scalar `JSON` bị chép thành
+// `async_graphql::Value`; object chỉ được mượn, nhưng response dựng cho MỖI object một map với `selected` mục (số
+// field con được chọn, đếm cả alias và `__typename` — `__typename` do thư viện tự trả, không resolver nào của ta tính
+// nó). Không nhân theo số field chọn thì alias lặp trên danh sách dài nhân đầu ra mà ngân sách không thấy.
 // Đo bằng `size_of`: một `async_graphql::Value` chiếm 72 byte, một mục của object (`IndexMap`) khoảng 96 byte;
 // thư viện còn chép giá trị thêm khi dựng response, nên đây là cận dưới.
 pub(super) const PER_VALUE: usize = 72;
-const PER_ENTRY: usize = 96;
+pub(super) const PER_ENTRY: usize = 96;
 
-pub(super) fn copied_bytes(value: &Json, shape: &Shape) -> usize {
+// Chi phí một object dựng ra với `selected` field được chọn.
+pub(super) fn object_bytes(selected: usize) -> usize {
+    PER_VALUE.saturating_add(selected.saturating_mul(PER_ENTRY))
+}
+
+pub(super) fn copied_bytes(value: &Json, shape: &Shape, selected: usize) -> usize {
     match (value, shape) {
-        // Object được mượn, nhưng mỗi giá trị field dựng ra vẫn tốn: tính một chi phí cố định cho mỗi object và mỗi
-        // phần tử danh sách, để alias lặp một danh sách dài (kể cả chỉ chọn `__typename`) cũng bị tính.
-        (_, Shape::Object(_)) => PER_VALUE,
+        (Json::Null, _) => PER_VALUE,
+        (_, Shape::Object(_)) => object_bytes(selected),
         (Json::Array(items), Shape::List(item)) => items
             .iter()
-            .map(|value| copied_bytes(value, item))
+            .map(|value| copied_bytes(value, item, selected))
             .fold(PER_VALUE, usize::saturating_add),
         _ => json_bytes(value),
     }

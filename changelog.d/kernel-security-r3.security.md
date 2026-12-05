@@ -8,7 +8,7 @@
   at most twice `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` (never more than 10,000) fields, fragments, variables, directives and
   arguments, a large variable reused counting again by its size each time, also through every fragment spread (`graphql_too_many_parts`). Unknown fields no longer get
   name suggestions. A response lists at most 50 errors (duplicates removed, long messages cut, also once translated), then one
-  `graphql_too_many_errors` saying how many were left out.
+  `graphql_too_many_errors` saying how many were left out. The output budget counts each object with every field selected on it (aliases and `__typename` included), and a response's `data` is capped at 64 MiB before it is sent (`graphql_response_too_large`). A field that could not start before the request ran out of time now fails with `request_not_started` (nothing was done; send it again), as in REST; `request_timeout` stays for a field cut midway.
 - Events: only events declared about one unit carry a unit (`Delivered::org_id`); a field named `org_id` in the payload
   of another event no longer makes branch-limited receivers (a unit's webhooks, a child unit's automations) take it.
 - WebSocket topics (`join`): the caller's right to stay in each joined topic is checked again with the periodic
