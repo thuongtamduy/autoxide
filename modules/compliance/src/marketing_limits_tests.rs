@@ -1,10 +1,11 @@
 //! Trần tin quảng cáo 24 giờ dùng chung (`MarketingLimits`, NĐ 91/2020 Điều 13 khoản 5) với quy tắc đi kèm gói `vn`
 //! (`notifications.send_windows`: 3 SMS, 3 email): đếm theo địa chỉ và kênh, gọi lại cùng khoá không đếm hai lần,
-//! trả chỗ, chỗ trống mở lại sau 24 giờ tính từ tin cũ nhất, gọi đồng thời không vượt trần. Cả SQLite và Postgres.
+//! trả chỗ, chỗ trống mở lại sau 24 giờ tính từ tin cũ nhất (lần thử lại dời mốc tới lúc gửi thật), gọi đồng thời không
+//! vượt trần, khách này đủ trần không chặn khách khác cùng địa chỉ. Cả SQLite và Postgres.
 
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::time::{Duration, Timestamp};
-use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{TestApp, TestDatabase};
 
 use crate::api::{MarketingAllowance, MarketingLimits};
 use crate::tests::app;
@@ -88,6 +89,82 @@ async fn goi_dong_thoi_khong_vuot_tran() {
             }
         }
         assert_eq!(allowed, 3);
+    })
+    .await
+    .unwrap();
+}
+
+/// Job thử lại cùng khoá muộn hơn: mốc của tin dời tới lần gửi thật, chỗ trống mở lại 24 giờ sau lần đó.
+#[tokio::test]
+async fn thu_lai_doi_moc_toi_lan_gui_that() {
+    TestDatabase::run(async |test| {
+        let (app, _) = app(test).await;
+        let limits = app.api::<dyn MarketingLimits>().unwrap();
+        let start = Timestamp::now();
+        let address = "late@example.com";
+        let first = limits.reserve(DEFAULT_TENANT, "email", address, "r:0", start).await.unwrap();
+        assert_eq!(first, MarketingAllowance::Allowed);
+        // Lần giữ chỗ đầu hỏng, job thử lại 30 phút sau rồi gửi được.
+        let retried = start + Duration::from_mins(30);
+        let again = limits.reserve(DEFAULT_TENANT, "email", address, "r:0", retried).await;
+        assert_eq!(again.unwrap(), MarketingAllowance::Allowed);
+        for index in 1..3 {
+            let at = retried + Duration::from_mins(index);
+            let answer =
+                limits.reserve(DEFAULT_TENANT, "email", address, &format!("r:{index}"), at).await;
+            assert_eq!(answer.unwrap(), MarketingAllowance::Allowed);
+        }
+        let full = limits
+            .reserve(DEFAULT_TENANT, "email", address, "r:3", retried + Duration::from_mins(5))
+            .await
+            .unwrap();
+        assert_eq!(
+            full,
+            MarketingAllowance::LimitReached { retry_at: retried + Duration::from_hours(24) }
+        );
+        // Thử lại trễ hơn 24 giờ: lần giữ chỗ cũ đã ra khỏi cửa sổ, đếm lại như tin mới.
+        let other = "stale@example.com";
+        let t0 = start;
+        let reserve = |reference: &'static str, at: Timestamp| {
+            let limits = limits.clone();
+            async move { limits.reserve(DEFAULT_TENANT, "email", other, reference, at).await.unwrap() }
+        };
+        assert_eq!(reserve("x:0", t0).await, MarketingAllowance::Allowed);
+        assert_eq!(reserve("x:1", t0 + Duration::from_hours(1)).await, MarketingAllowance::Allowed);
+        assert_eq!(reserve("x:2", t0 + Duration::from_hours(1)).await, MarketingAllowance::Allowed);
+        let day = t0 + Duration::from_hours(24);
+        assert_eq!(reserve("x:3", day + Duration::from_mins(1)).await, MarketingAllowance::Allowed);
+        let late = reserve("x:0", day + Duration::from_mins(5)).await;
+        assert!(matches!(late, MarketingAllowance::LimitReached { .. }), "{late:?}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Đếm theo khách: khách mặc định gửi đủ trần tới một địa chỉ, khách `acme` vẫn gửi được tới chính địa chỉ đó.
+#[tokio::test]
+async fn tran_dem_rieng_tung_khach() {
+    TestDatabase::run(async |test| {
+        let app =
+            TestApp::builder(test).tenant("acme").module(crate::module()).build().await.unwrap();
+        let acme = app.tenant("acme").await.unwrap().id();
+        let limits = app.api::<dyn MarketingLimits>().unwrap();
+        let at = Timestamp::now();
+        for index in 0..3 {
+            let answer = limits
+                .reserve(DEFAULT_TENANT, "sms", "+84911111111", &format!("d:{index}"), at)
+                .await;
+            assert_eq!(answer.unwrap(), MarketingAllowance::Allowed);
+        }
+        let full = limits.reserve(DEFAULT_TENANT, "sms", "+84911111111", "d:3", at).await.unwrap();
+        assert!(matches!(full, MarketingAllowance::LimitReached { .. }), "{full:?}");
+        for index in 0..3 {
+            let answer =
+                limits.reserve(acme, "sms", "+84911111111", &format!("a:{index}"), at).await;
+            assert_eq!(answer.unwrap(), MarketingAllowance::Allowed, "acme {index}");
+        }
+        let acme_full = limits.reserve(acme, "sms", "+84911111111", "a:3", at).await.unwrap();
+        assert!(matches!(acme_full, MarketingAllowance::LimitReached { .. }), "{acme_full:?}");
     })
     .await
     .unwrap();

@@ -736,10 +736,9 @@ pub trait Ledger: Send + Sync {
     /// listed in the tenant setting `ledger.payments.return_origins`), otherwise a validation error with the
     /// field `return_url` (code `format` or `ledger.return_url_not_allowed`). A source module calls it before
     /// it records anything that a later refused collection would leave behind (an order, a held stock).
-    /// Reads; do not call inside a write transaction. The default accepts every address.
-    async fn check_return_url(&self, _tenant: &TenantContext, _url: &str) -> Result<(), Error> {
-        Ok(())
-    }
+    /// Reads; do not call inside a write transaction. No default: an implementation that skipped the check would
+    /// let a payment send the buyer to any site.
+    async fn check_return_url(&self, tenant: &TenantContext, url: &str) -> Result<(), Error>;
 
     /// Refunds (part of) a collected payment; not more than what remains.
     async fn refund(

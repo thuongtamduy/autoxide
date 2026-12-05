@@ -208,6 +208,15 @@ impl CustomersService {
         user: Uuid,
         page: &PageRequest,
     ) -> Result<Page<recent_view::Model>, Error> {
+        // Không (còn) đồng ý: không trả lịch sử xem, kể cả dòng lưu trước khi cần đồng ý.
+        if !self.recent_views_allowed(tenant, user).await? {
+            // Danh sách rỗng (không đọc database): `page_of` cho đúng dạng trang.
+            return autoxide_kernel::pagination::page_of(
+                Vec::new(),
+                |row: &recent_view::Model| row.product_id.to_string(),
+                page,
+            );
+        }
         let profile = self.me(tenant, user).await?;
         let db = tenant.db();
         let read = db.read();
@@ -233,13 +242,18 @@ impl CustomersService {
             .await
     }
 
-    /// Ghi một lần xem (xem lại: đưa lên đầu); giữ tối đa `RECENT_VIEWS_MAX` sản phẩm.
+    /// Ghi một lần xem (xem lại: đưa lên đầu); giữ tối đa `RECENT_VIEWS_MAX` sản phẩm. Chỉ khi người mua đồng ý
+    /// `customers.recently_viewed` (lịch sử xem là dữ liệu nhạy cảm, xem `recent_views.rs`); không thì không lưu gì,
+    /// trả `false`.
     pub(crate) async fn record_view(
         &self,
         tenant: &TenantContext,
         user: Uuid,
         product: Uuid,
-    ) -> Result<(), Error> {
+    ) -> Result<bool, Error> {
+        if !self.recent_views_allowed(tenant, user).await? {
+            return Ok(false);
+        }
         let profile = self.me(tenant, user).await?;
         let transaction = tenant.db().begin_write().await?;
         transaction
@@ -280,7 +294,12 @@ impl CustomersService {
                 .await?;
         }
         transaction.commit().await?;
-        Ok(())
+        // Người mua rút đồng ý đúng lúc đang ghi (event rút đã chạy trước khi dòng này commit): hỏi lại, xoá nếu đã rút.
+        if !self.recent_views_allowed(tenant, user).await? {
+            self.forget_views_of(tenant, user).await?;
+            return Ok(false);
+        }
+        Ok(true)
     }
 
     /// Xoá lần xem cũ hơn `RECENT_VIEWS_DAYS` của mọi khách trong database (job hằng ngày).
@@ -626,6 +645,11 @@ impl EventHandler for EngagementEvents {
                 Ok(())
             }
             autoxide_compliance::api::CONSENT_WITHDRAWN => {
+                if event.payload["purpose"].as_str() == Some(crate::api::RECENTLY_VIEWED_PURPOSE) {
+                    let consent =
+                        event.payload["consent_id"].as_str().and_then(|id| id.parse::<Uuid>().ok());
+                    self.0.forget_withdrawn_views(tenant, consent).await?;
+                }
                 self.0.consent_withdrawn(tenant, &event.payload).await?;
                 self.0.alert_consent_withdrawn(tenant, &event.payload).await
             }

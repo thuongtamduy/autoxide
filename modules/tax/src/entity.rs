@@ -122,6 +122,8 @@ pub(crate) struct Profile {
     pub business_lines: String,
     pub annual_revenue_minor: Option<i64>,
     pub annual_revenue_currency: Option<String>,
+    /// Cư trú thuế (mặc định `true`): một số mức giảm chỉ cho người cư trú.
+    pub tax_resident: bool,
     pub legal_name: Option<String>,
     /// JSON `Address`, hay `None`.
     pub address: Option<String>,

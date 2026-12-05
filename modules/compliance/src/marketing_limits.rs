@@ -102,7 +102,19 @@ impl ComplianceService {
             .await?;
         let seen =
             write.find::<Sent>().filter(Sent::REFERENCE.eq(reference.to_owned())).one().await?;
-        if seen.is_some() {
+        // Lần giữ chỗ cũ đã ra khỏi cửa sổ (job thử lại trễ hơn 24 giờ): không còn chiếm chỗ, đếm lại như tin mới.
+        let stale = seen.as_ref().filter(|seen| seen.sent_at <= since).map(|seen| seen.id);
+        if let Some(seen) = seen.filter(|seen| seen.sent_at > since) {
+            // Job thử lại cùng khoá: không đếm thêm, nhưng dời mốc tới lần gửi thật (`at` muộn hơn lần giữ chỗ đầu)
+            // — không thì chỗ trống mở lại sớm hơn 24 giờ tính từ lúc tin thật sự đi. Chỉ dời về sau: chặt hơn.
+            if at > seen.sent_at {
+                write
+                    .update::<Sent>()
+                    .set(Sent::SENT_AT, at)
+                    .filter(Sent::ID.eq(seen.id))
+                    .exec()
+                    .await?;
+            }
             write.commit().await?;
             return Ok(MarketingAllowance::Allowed);
         }
@@ -124,6 +136,12 @@ impl ComplianceService {
             return Ok(MarketingAllowance::LimitReached {
                 retry_at: oldest + Duration::from_hours(WINDOW_HOURS),
             });
+        }
+        if let Some(id) = stale {
+            // Giữ dòng cũ (khoá `reference` duy nhất), dời mốc tới lần gửi này.
+            write.update::<Sent>().set(Sent::SENT_AT, at).filter(Sent::ID.eq(id)).exec().await?;
+            write.commit().await?;
+            return Ok(MarketingAllowance::Allowed);
         }
         write
             .insert(Sent {
