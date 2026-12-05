@@ -141,6 +141,66 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn don_client_oauth_dang_ky_dong_khong_dung_giu_client_con_dung() {
+        TestDatabase::run(async |test| {
+            let services = crate::testing::services(test).await;
+            let tenant = services.tenant.clone();
+            let database = services.database.clone();
+            let now = Timestamp::now();
+            let days = |count: i64| now - Duration::from_days(count);
+            // (tên, tạo lúc, dùng lần cuối, còn sau khi dọn)
+            let cases = [
+                ("fresh", now, None, true),
+                ("never-used", days(31), None, false),
+                ("in-use", days(100), Some(days(10)), true),
+                ("abandoned", days(100), Some(days(91)), false),
+            ];
+            let transaction = tenant.db().begin_write().await.unwrap();
+            for (name, created_at, last_used_at, _) in cases {
+                transaction
+                    .insert(ClientRow {
+                        tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                        id: Uuid::now_v7(),
+                        client_id: format!("client-{name}"),
+                        client_name: name.to_owned(),
+                        redirect_uris: "[]".to_owned(),
+                        created_at,
+                        last_used_at,
+                    })
+                    .exec()
+                    .await
+                    .unwrap();
+            }
+            transaction.commit().await.unwrap();
+
+            let context =
+                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1);
+            Cleanup.run(&context).await.unwrap();
+
+            let mut left: Vec<String> = tenant
+                .db()
+                .read()
+                .find::<ClientRow>()
+                .all()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|row| row.client_name)
+                .collect();
+            left.sort();
+            let mut kept: Vec<String> = cases
+                .iter()
+                .filter(|case| case.3)
+                .map(|case| case.0.to_owned())
+                .collect();
+            kept.sort();
+            assert_eq!(left, kept);
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
     async fn don_du_lieu_het_han_giu_du_lieu_con_dung() {
         TestDatabase::run(async |test| {
             let services = crate::testing::services(test).await;
