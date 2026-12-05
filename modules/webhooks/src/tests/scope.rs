@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Authenticator, Grant, Principal, Scope};
+use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventCatalog, EventHandler as _, Outbox};
 use autoxide_kernel::job::JobQueue;
@@ -530,6 +531,15 @@ async fn m0009_tam_dung_endpoint_cu_cho_ra_lai() {
         let steps = u32::try_from(all.len() - from).unwrap();
         let migrator = Migrator::new(vec![ModuleMigrations::new("webhooks", all)]).unwrap();
         migrator.down(&setup.database, "webhooks", steps).await.unwrap();
+        migrator.up(&setup.database).await.unwrap();
+
+        // Quay lui sau khi đã tạm dừng: endpoint bị `up` tạm dừng bật lại (bản cũ không có `paused_reason`), endpoint
+        // người tắt vẫn tắt; rồi chạy lại `up` như trên.
+        migrator.down(&setup.database, "webhooks", steps).await.unwrap();
+        let sql = "SELECT COUNT(*) FROM webhooks_endpoint WHERE disabled_at IS NULL";
+        let enabled: Vec<(i64,)> =
+            autoxide_testkit::all_tenants(&setup.database).read().sql(sql).all().await.unwrap();
+        assert_eq!(enabled, vec![(1,)], "only the endpoint the migration paused is enabled again");
         migrator.up(&setup.database).await.unwrap();
 
         let paused = service.get(&setup.tenant, &boss, on.id).await.unwrap();
