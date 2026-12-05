@@ -175,21 +175,8 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Số điện thoại che cho response xem đơn bằng token: giữ 3 số đầu, 3 số cuối (`090•••567`).
-pub(crate) fn mask_phone(raw: &str) -> String {
-    let digits: Vec<char> = raw.chars().filter(char::is_ascii_digit).collect();
-    // Số dạng `+84…`: hiện như người mua quen nhìn (`0…`).
-    let local: Vec<char> = match (raw.trim_start().starts_with('+'), digits.as_slice()) {
-        (true, ['8', '4', rest @ ..]) => std::iter::once('0').chain(rest.iter().copied()).collect(),
-        _ => digits,
-    };
-    if local.len() <= 6 {
-        return "•••".to_owned();
-    }
-    let head: String = local[..3].iter().collect();
-    let tail: String = local[local.len() - 3..].iter().collect();
-    format!("{head}•••{tail}")
-}
+/// Số điện thoại che cho response xem đơn bằng token: hàm che chung của kernel (`090•••567`, `+84•••567`).
+pub(crate) use autoxide_kernel::privacy::mask_phone;
 
 /// Tên che: họ và tên đệm chỉ còn chữ cái đầu, giữ tên (`Nguyễn Văn An` → `N. V. An`).
 pub(crate) fn mask_name(raw: &str) -> String {
@@ -1033,7 +1020,7 @@ mod tests {
     #[test]
     fn che_so_dien_thoai_ten_va_dia_chi() {
         assert_eq!(mask_phone("0901234567"), "090•••567");
-        assert_eq!(mask_phone("+84901234567"), "090•••567");
+        assert_eq!(mask_phone("+84901234567"), "+84•••567");
         assert_eq!(mask_phone("12"), "•••");
         assert_eq!(mask_name("Nguyễn Văn An"), "N. V. An");
         assert_eq!(mask_name("An"), "An");

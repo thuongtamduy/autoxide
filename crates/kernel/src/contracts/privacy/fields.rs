@@ -54,15 +54,17 @@ pub fn mask_email(email: &str) -> String {
     }
 }
 
-/// `0901234567` → `090•••567`; `+84901234567` → `+84•••567`. Shorter than 8 characters: masked entirely.
+/// `0901234567` → `090•••567`; `+84901234567` → `+84•••567`; `090 123 4567` → `090•••567` (spaces, dots, dashes and
+/// brackets are ignored). Fewer than 8 digits: masked entirely. The one phone mask of every module.
 pub fn mask_phone(phone: &str) -> String {
-    let chars: Vec<char> = phone.chars().collect();
-    if chars.len() < 8 {
+    let plus = phone.trim_start().starts_with('+');
+    let digits: Vec<char> = phone.chars().filter(char::is_ascii_digit).collect();
+    if digits.len() < 8 {
         return MASK.to_owned();
     }
-    let head: String = chars[..3].iter().collect();
-    let tail: String = chars[chars.len() - 3..].iter().collect();
-    format!("{head}{MASK}{tail}")
+    let head: String = digits[..if plus { 2 } else { 3 }].iter().collect();
+    let tail: String = digits[digits.len() - 3..].iter().collect();
+    format!("{}{head}{MASK}{tail}", if plus { "+" } else { "" })
 }
 
 /// A web address: keeps the scheme, host and path, drops sign-in details (`user@`), the query and the fragment —
@@ -229,6 +231,8 @@ mod tests {
         assert_eq!(mask_phone("0901234567"), "090•••567");
         assert_eq!(mask_phone("+84901234567"), "+84•••567");
         assert_eq!(mask_phone("12345"), "•••");
+        assert_eq!(mask_phone("090 123-4567"), "090•••567");
+        assert_eq!(mask_phone("(+84) 90.123.4567"), "+84•••567");
         assert_eq!(mask_text("Nguyễn Văn A"), "•••");
         assert_eq!(
             mask_url("https://ada:pw@shop.example/contact?email=a@b.vn#top"),
