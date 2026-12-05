@@ -34,8 +34,10 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.data(PauseForReview);
     }
 
-    // Endpoint đã tạm dừng giữ nguyên khi quay lại: bản cũ đọc `disabled_at` như endpoint người tắt.
+    // Endpoint do migration `up` tạm dừng được bật lại khi quay về: bản cũ không có `paused_reason`, đọc `disabled_at`
+    // như endpoint người tắt. Bước dữ liệu phải chạy TRƯỚC khi bỏ cột `paused_reason` (nó đọc cột đó).
     fn down(&self, plan: &mut Plan) {
+        plan.data(ResumePaused);
         plan.drop_index(INDEX, TABLE);
         for column in ["paused_reason", "owner_limit", "owner_credential", "owner_id", "org_id"] {
             plan.alter_table(Alter::table(TABLE).drop_column(column));
@@ -61,6 +63,21 @@ impl DataStep for PauseForReview {
         .bind("reason", crate::scope::REVIEW_AFTER_UPGRADE.to_owned())
         .execute()
         .await?;
+        Ok(())
+    }
+}
+
+/// Trả `disabled_at` về NULL cho endpoint bị `PauseForReview` tạm dừng (còn nguyên lý do): trước nâng cấp chúng đang bật.
+struct ResumePaused;
+
+#[autoxide_kernel::async_trait]
+impl DataStep for ResumePaused {
+    async fn run(&self, db: &MigrationDb<'_>) -> Result<(), Error> {
+        // tenant-scope: migration quay lui cho endpoint của mọi khách.
+        db.sql("UPDATE webhooks_endpoint SET disabled_at = NULL WHERE paused_reason = :reason")
+            .bind("reason", crate::scope::REVIEW_AFTER_UPGRADE.to_owned())
+            .execute()
+            .await?;
         Ok(())
     }
 }

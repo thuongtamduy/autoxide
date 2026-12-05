@@ -83,7 +83,11 @@ impl EventHandler for PreorderEvents {
                 self.0.preorder_delayed(tenant, variant, day).await
             }
             VARIANT_UPDATED => {
-                let stopped = before["sale_mode"] == "preorder" && after["active"] == false;
+                // Chỉ lúc biến thể đặt trước đang bán bị tắt (catalog đòi `catalog.preorders.stop` đúng lúc này); sửa
+                // biến thể đã tắt từ trước không huỷ hay hoàn gì thêm.
+                let stopped = before["sale_mode"] == "preorder"
+                    && before["active"] == true
+                    && after["active"] == false;
                 match (stopped, uuid_at(after, "id")) {
                     (true, Some(variant)) => self.0.preorder_stopped(tenant, variant).await,
                     _ => Ok(()),

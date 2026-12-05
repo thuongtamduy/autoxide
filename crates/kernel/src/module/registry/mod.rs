@@ -287,6 +287,11 @@ impl Modules {
                 &declared,
                 &mut seen,
             ));
+            problems.extend(crate::tenancy::org_settings::guard_problems(
+                module.name(),
+                &declared,
+                &permissions,
+            ));
             declared_org_settings.extend(declared);
         }
         let org_settings = crate::tenancy::OrgSettingCatalog::new(declared_org_settings);

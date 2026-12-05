@@ -390,6 +390,61 @@ mod tests {
         }
     }
 
+    /// A fake authenticator whose standing principal (`principal_of`) and acting principal
+    /// (`acting_principal_of`) differ, to tell which one a wrapper forwards.
+    struct TwoFaces;
+
+    #[async_trait::async_trait]
+    impl Authenticator for TwoFaces {
+        async fn authenticate(
+            &self,
+            _: Option<&str>,
+            _: &crate::tenancy::TenantHint,
+        ) -> Result<Principal, Error> {
+            Ok(Principal::new(Uuid::from_u128(1), Vec::<String>::new()))
+        }
+
+        async fn principal_of(
+            &self,
+            _: &crate::tenancy::TenantContext,
+            user_id: Uuid,
+        ) -> Result<Option<Principal>, Error> {
+            Ok(Some(Principal::new(user_id, ["standing".to_owned()])))
+        }
+
+        async fn acting_principal_of(
+            &self,
+            _: &crate::tenancy::TenantContext,
+            user_id: Uuid,
+        ) -> Result<Option<Principal>, Error> {
+            Ok(Some(Principal::new(user_id, ["acting".to_owned()])))
+        }
+    }
+
+    // Lớp giới hạn API key bọc ngoài bộ xác thực thật: nó phải chuyển `acting_principal_of` vào trong,
+    // không rơi về mặc định của trait (gọi `principal_of`) — nếu không, luật tự động chạy ngoài khung giờ
+    // của membership vẫn mang đủ quyền.
+    #[tokio::test]
+    async fn api_key_limited_chuyen_tiep_acting_principal_of() {
+        use crate::database::Database;
+        use crate::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+        let tenant = TenantContext::new(
+            TenantId::from_uuid(Uuid::now_v7()),
+            "acme",
+            "Acme",
+            TenantStatus::Active,
+            MAIN_PLACEMENT,
+            Database::detached(),
+        );
+        let limited =
+            ApiKeyLimited::wrap(Arc::new(TwoFaces), RateLimit { per_minute: 60, burst: 2 });
+        let user = Uuid::from_u128(7);
+        let acting = limited.acting_principal_of(&tenant, user).await.unwrap().unwrap();
+        assert_eq!(acting.permissions(), ["acting"]);
+        let standing = limited.principal_of(&tenant, user).await.unwrap().unwrap();
+        assert_eq!(standing.permissions(), ["standing"]);
+    }
+
     #[test]
     fn tat_thi_khong_co_bo_gioi_han() {
         assert!(RateLimiter::new(RateLimit { per_minute: 0, burst: 10 }).is_none());
