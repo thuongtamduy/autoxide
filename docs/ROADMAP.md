@@ -1056,10 +1056,9 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 - [x] Xác thực lại cho việc nhạy cảm (passkey / MFA gần đây, RFC 9470); điều kiện theo IP và khung giờ
       trên gán role — xong (eb16746b): `acr`, `auth.step_up` = `multi_factor`, `auth.step_up_permissions`, `conditions`
       trên membership kiểm mỗi request (kể cả API key, OAuth, SCIM, uỷ quyền); kiểm độc lập 3 vòng, đã sửa hết (a79610cf)
-  - [ ] Rủi ro còn lại của điều kiện membership: quyền vào hỗ trợ không theo điều kiện; WebSocket hub không lọc lại topic
-        khi điều kiện hết thoả giữa chừng; dời khách có thể để nút có điều kiện lẫn nhau; múi giờ khung giờ nhập trên điều
-        kiện, không đọc từ nút; đường không có request (job, `principal_of`, người mời, owner SCIM) coi điều kiện là thoả;
-        API key có `kernel.settings.manage` đổi được `auth.step_up` (đúng đặc tả: key không step-up)
+  - [x] Rủi ro còn lại của điều kiện membership (a07f95e7, 05/12): vào hỗ trợ xét điều kiện; WebSocket đã lọc lại topic
+        (`recheck_topics`); dời khách chép nguyên dòng nên không lẫn; luật automation xét khung giờ qua
+        `acting_principal_of`; múi giờ giữ trong điều kiện (ghi DECISIONS); key đổi `auth.step_up` đúng đặc tả
 - [x] Chia sẻ bản ghi có hạn cho người, nhóm, nút, key (module khai quan hệ `viewer` / `editor`…), không
       trao quyền mình không có — xong (1ef72197): `kernel_shares`, `StartContext::shareable`, `Principal::check_on` /
       `scope_on`, REST `/kernel/shares` + tool MCP (agent cần duyệt), `notes` là module mẫu; kiểm độc lập 2 lần đã sửa
@@ -1102,7 +1101,8 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
 - [x] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI), viết theo code, liên kết từ README (8b370203)
   - [x] (04/12 e8b22e5e) Còn: đặc tả `docs/steps/54-authorization.md` lệch code — sửa đặc tả theo code (mã lỗi `read_only_access`,
-  - [ ] (Không chặn 1.0, theo sau e8b22e5e) Rủi ro thấp: lệnh `x-approval: agent` khai nhiều permission chỉ cần phủ một (gate cấm hay đòi phủ hết); test đồng thời `give_back` (hai request cùng một bản duyệt agent) trên cả hai database; test guardrail khi duyệt kích hoạt; support/requests.rs và role mặc định OIDC còn dựng quyền người duyệt gồm role kích hoạt tạm.
+  - [x] (a07f95e7, 05/12) Rủi ro thấp `x-approval: agent`: người duyệt phải phủ mọi permission; test đồng thời một bản
+        duyệt chạy đúng một lần; duyệt kích hoạt / hỗ trợ xét quyền người bấm lúc bấm; OIDC chỉ tính quyền thường trực
         `network_not_allowed`, `kernel.approval_self`, `auth.role_not_eligible`; tên bảng `auth_support_policy`,
         `auth_tenant_guardrails`, `auth_role_activation_*`, cột `effect`; `StartContext::shareable`; biến
         `AUTOXIDE_AUTH_STEP_UP_MINUTES`; `DataClass` không có `secret`); `Principal::grants()` không tự xét
@@ -1117,12 +1117,12 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
         người, API key tự tạo, duyệt mọi lệnh agent; luật tự động chờ duyệt mỗi lần với tool money / destructive); "rủi ro
         cao khi trao" = admin, destructive / money / sensitive_data, khách đánh dấu, quyền duyệt dual control; bốn vòng
         kiểm độc lập (2377ca4d). Gồm cả các mục "Còn (thấp)" cũ
-  - [ ] Còn: kiểm soát hai người tiền két POS dùng `orders.pos.shift` (quyền hằng ngày) và `organizations.settings.write`
-        / `units.write` không rủi ro → cần permission duyệt riêng (vd `orders.pos.approve`, money); `orders.refund` chưa khai
-        `Risk::Money` (rà phân loại rủi ro của module nghiệp vụ); mẫu thông báo tự soạn có `body_html` không lọc + biến
-        `{{ link }}` / `{{ code }}` (chèn ảnh ngoài lộ mã của mail security, thấp); trao role / membership vô hại kèm share
-        có sẵn trên role / nút không hỏi (thấp); test `marked_only` chưa đi qua `RequestAuthenticator::principal_of` thật;
-        `crates/kernel/src/ops/shares.rs` 865 dòng (>800, tách khi dọn `fetch_page` cuối)
+  - [x] (a07f95e7, 05/12) Duyệt ca POS bằng `orders.pos.approve` (Money); `orders.refund` / `vouchers.grant` /
+        `cod.manage` gắn `Risk::Money`; cài đặt có permission canh (`OrgSetting::guarded_by`); huỷ đơn đã trả cần
+        `orders.refund` (tool MCP riêng); mẫu tin Security không cho tự soạn
+    - [ ] Còn: preorder của catalog chưa qua kiểm hoàn tiền mới; kiểm khai permission của guard lúc khởi động; test
+          chuyển tiếp ở rate_limit; tách `organizations/src/service.rs` (phiên phân quyền đang làm); trao role / membership
+          kèm share có sẵn không hỏi (thấp); `crates/kernel/src/ops/shares.rs` 865 dòng
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [x] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: chế độ `disabled` / `per_request` (mặc định) / `standing`
