@@ -549,7 +549,7 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path.join(&name)).unwrap(), "kek:v1:new");
     }
 
-    /// Xoay KEK và xoá khách chạy cùng lúc nhiều lần: khoá đã huỷ không bao giờ quay lại.
+    // Xoay KEK và xoá khách chạy cùng lúc nhiều lần: khoá đã huỷ không bao giờ quay lại.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn xoay_kek_dong_thoi_voi_huy_khoa() {
         let (_dir, path) = store();
