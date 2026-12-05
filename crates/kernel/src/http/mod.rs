@@ -500,7 +500,7 @@ pub fn build(
 
     // `None` khi rate limiting bị tắt; lớp vẫn có mặt và cho mọi request đi qua.
     let body_limits = Arc::new(body_limit::BodyLimits::new(config.body_limit, &extras.body_limits));
-    let detached = DetachedTasks::default();
+    let detached = DetachedTasks::limited(config.max_connections);
     let idempotency = extras.idempotency.map(|store| {
         Arc::new(idempotency::Settings {
             store,

@@ -20,6 +20,8 @@ use crate::startup;
 
 mod detached;
 mod open_files;
+#[cfg(test)]
+mod shutdown_tests;
 
 pub fn run() -> ExitCode {
     let settings = match settings::load() {
@@ -366,6 +368,8 @@ where
     // hết hạn khoá.
     let deadline =
         closing.await.unwrap_or_else(|_| tokio::time::Instant::now()) + config.http.shutdown_grace;
+    // Máy chủ đã ngừng: request còn sót (khi hết `shutdown_grace`) không được mở lệnh mới trong lúc đóng database.
+    detached.close();
     let finished = detached::wait(&detached, deadline).await;
     let _ = stop_background.send(true);
     while let Some(result) = background.join_next().await {

@@ -139,6 +139,50 @@ mod song_song {
         .await
         .unwrap();
     }
+
+    // Kiểm quyền ở đơn vị dưới nhánh được cấp đọc cây tổ chức trong database: tìm qua năm nguồn (bốn chung
+    // `shop.read`) tốn đúng số câu đọc cây như qua một nguồn — chi phí kiểm quyền không tăng theo số nguồn (kiểm mỗi
+    // permission một lần trong `find`, và người gọi nhớ đơn vị đã tra).
+    #[tokio::test]
+    async fn kiem_quyen_khong_tang_theo_so_nguon() {
+        use autoxide_kernel::access::Scope;
+        use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+        TestDatabase::run(async |test| {
+            let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+            let shop = OrgId::from_uuid(uuid::Uuid::now_v7());
+            let gauge = Arc::new(Gauge::default());
+            let app = TestApp::builder(test)
+                // Hai người cùng quyền: mỗi lần đo một người (người gọi giữ sẵn kết quả tra cây đã biết).
+                .member("north", 1, branch, &[("shop.read", Scope::Subtree)])
+                .member("east", 2, branch, &[("shop.read", Scope::Subtree)])
+                .module(Shop(gauge.clone()))
+                .build()
+                .await
+                .unwrap();
+            let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+            let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+            OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+            OrgTree::insert(&write, DEFAULT_TENANT, shop, branch, 8).await.unwrap();
+            write.commit().await.unwrap();
+            // Tìm ở cửa hàng dưới nhánh được cấp: mỗi lần kiểm `shop.read` tra cây xem cửa hàng có trong nhánh không.
+            let org_reads = async |query: &str, who: &str| {
+                let path = format!("/api/v1/kernel/find?q={query}&org_id={}", shop.as_uuid());
+                let (answer, statements) = app.statements(app.get(&path).token(who).send()).await;
+                assert_eq!(answer.unwrap().status_code().as_u16(), 200);
+                statements.iter().filter(|sql| sql.contains("kernel_org")).count()
+            };
+            // Một nguồn (`is:a`): một permission được kiểm.
+            let one = org_reads("lamp%20is:a", "north").await;
+            assert!(one > 0, "kiểm quyền ở nhánh phải đọc cây tổ chức");
+            // Năm nguồn (bốn chung `shop.read`, một cần `shop.secret.read` người gọi không có — không cần tra cây):
+            // vẫn chừng ấy câu.
+            let all = org_reads("lamp", "east").await;
+            assert_eq!(all, one, "{all} câu đọc cây cho 5 nguồn, {one} cho 1 nguồn");
+            assert_eq!(gauge.asked.load(Ordering::SeqCst), 1 + 4);
+        })
+        .await
+        .unwrap();
+    }
 }
 
 mod goi {

@@ -12,6 +12,7 @@
 //! 64 KiB body, no batching, no subscriptions. Guide: `docs/guides/graphql.md`.
 
 mod execute;
+mod introspection;
 mod limits;
 mod project;
 mod prune;
@@ -20,6 +21,7 @@ mod settings;
 mod shape;
 
 pub(crate) use execute::Caller;
+pub(crate) use introspection::introspection_repeated;
 pub(crate) use limits::{
     classify_errors, expanded_size, localize, root_fields, scan, trim_errors, written_parts,
 };

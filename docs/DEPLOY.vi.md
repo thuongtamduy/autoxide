@@ -1053,6 +1053,30 @@ Mặc định giới hạn request đếm theo từng tiến trình: với N má
 (một phần tư `AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST`), nên mỗi phút một key được vượt giới hạn
 nhiều nhất một lô cho mỗi máy chủ. Giới hạn theo địa chỉ vẫn đếm theo từng tiến trình.
 
+### Đọc qua một role chỉ đọc
+
+`DATABASE_READ_URL` (chỉ PostgreSQL) đưa các câu đọc sang một kết nối khác: một read replica, hay chính database
+chính. Autoxide đã mở mọi kết nối đọc ở chế độ chỉ đọc (`default_transaction_read_only`), nhưng đó là một thiết lập
+của phiên: hãy để chính database từ chối ghi bằng cách cho phía đọc kết nối bằng một role không có quyền ghi. Chạy
+trên database chính, bằng role sở hữu database (ở đây là `autoxide`); replica streaming tự chép role sang:
+
+```sql
+CREATE ROLE autoxide_read WITH LOGIN PASSWORD 'chon-mot-mat-khau-dai-khac';
+ALTER ROLE autoxide_read SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE autoxide TO autoxide_read;
+GRANT USAGE ON SCHEMA public TO autoxide_read;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO autoxide_read;
+-- Bảng do các migration sau này tạo (chúng chạy bằng `autoxide`):
+ALTER DEFAULT PRIVILEGES FOR ROLE autoxide IN SCHEMA public GRANT SELECT ON TABLES TO autoxide_read;
+-- Cũng không bảng tạm: mặc định mọi role có TEMPORARY qua PUBLIC.
+REVOKE TEMPORARY ON DATABASE autoxide FROM PUBLIC;
+GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
+```
+
+Rồi đặt `DATABASE_READ_URL=postgres://autoxide_read:…@<replica hay database chính>:5432/autoxide` và giữ
+`DATABASE_URL` ở role sở hữu (migration và câu ghi cần nó). `autoxide doctor` kiểm cả hai kết nối. Câu đọc lỗi
+`permission denied for table …` nghĩa là có bảng do role khác tạo: chạy lại dòng `GRANT SELECT ON ALL TABLES`.
+
 ## Kubernetes
 
 [`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml) là một ví dụ tối thiểu, có chú
