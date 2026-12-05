@@ -185,7 +185,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - `docs/events.json` mang `payload` (JSON Schema độc lập, kiểu con ở `$defs`; `null` = chưa có hợp đồng). `api-diff` so payload theo chiều người nhận: bỏ trường, đổi kiểu, trường thành tuỳ chọn, bỏ schema đã có = phá vỡ; thêm trường bắt buộc hay trường cũ thành bắt buộc cũng phá vỡ, vì event bản cũ còn trong outbox giao sau nâng cấp tới người nhận bản mới; thêm trường tuỳ chọn không phá. Luật `event-payload` (`cargo xtask check`): event của kernel và module core / official bắt buộc có schema, không danh sách miễn; event thử nghiệm chưa có kiểu đếm theo module ở `xtask/event-payload-baseline.txt` (luật `event-payload-experimental`, chỉ giảm).
 
 ### Stream event (SSE, WebSocket)
-- Chỉ stream event module chủ động khai `EventInfo::streamable(permission)`, không stream thay đổi theo bảng. Tắt mặc định (`AUTOXIDE_EVENTS_STREAM`). Không có tool MCP tương ứng.
+- Chỉ stream event module chủ động khai `EventInfo::streamable(permission)` và không khai `personal`, không stream thay đổi theo bảng. Tắt mặc định (`AUTOXIDE_EVENTS_STREAM`). Không có tool MCP tương ứng.
 - Mỗi tiến trình một `StreamHub` hỏi vòng bảng outbox (`AUTOXIDE_EVENTS_STREAM_POLL_MS`, lùi 5 giây rồi khử trùng để không sót transaction commit muộn); không LISTEN/NOTIFY. Nối lại bằng `Last-Event-ID`; quá 7 ngày hay bù quá 10 000 event → `event: reset`.
 - Quyền: permission của event; phạm vi cả khách thấy mọi event, hẹp hơn chỉ thấy event mình gây ra hay mình là người nhận; event khai `to_audience()` tới thêm người trong `audience` của payload (trường này bị bỏ trước khi gửi). Kết nối sống tối đa 30 phút; SSE cũng xét lại người gọi mỗi `AUTOXIDE_EVENTS_RECHECK_SECONDS` (xác thực lại request rồi dựng lại bộ lọc; hỏng (401 / 403) hay không còn event nào được nhận → đóng; lỗi máy chủ 500 / 503 giữ stream với bộ lọc cũ, xét lại nhịp sau, tối đa 2 lần liền rồi đóng; 429 đóng như 401 — người giữ key tự làm cạn hạn mức được để giữ quyền đã bị gỡ; lần xét lại đi qua bộ xác thực nên tính một lượt vào giới hạn theo API key — 6 lượt / phút / stream, chấp nhận) — kiểm định kỳ thay vì nghe event thu hồi, vì điều kiện membership (giờ, địa chỉ) hết hiệu lực không phát event nào; giá: một lần xác thực mỗi stream mỗi chu kỳ (1000 stream / 10 giây ≈ 100 lần đọc mỗi giây). Mỗi user 5, mỗi khách 200, tổng 1000 → 429 `kernel.stream_too_many`.
 - WebSocket `GET /api/v1/kernel/events/ws` dùng chung `StreamHub` và bộ lọc quyền của SSE, chỉ nhận lệnh điều khiển JSON (không ghi dữ liệu), thân ≤ 16 KiB; xét lại xác thực VÀ quyền mỗi `AUTOXIDE_EVENTS_RECHECK_SECONDS` (mặc định 10 giây, chung với SSE; hỏng → đóng 4401, không còn event nào được nhận → 4403, quyền hẹp đi → dựng lại bộ lọc). Tín hiệu tạm ("đang gõ", online) chỉ trong một tiến trình; module góp `SignalTopics` quyết ai được vào.
@@ -434,7 +434,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Chia sẻ bản ghi (bước 54): quan hệ MỘT bước bản ghi → người / role / nút (đúng nút đó, không gồm nút con) / API key, lưu
   `kernel_shares` (cấp khách, `expires_at` NULL = tới khi thu hồi). Module khai `ShareKind` (quan hệ → permission, permission
   quản lý) qua `StartContext::shareable` cùng `ShareTarget`; kiểm bằng `Principal::check_on` / `require_on` / `scope_on` —
-  một mô tả luật cho danh sách (câu con có index `kernel_shares_subject_idx`) và từng bản ghi. Chia sẻ chỉ mở rộng **bản ghi
+  một mô tả luật cho danh sách (câu con dò `kernel_shares` bằng index; đo ở `notes` `share_plan_tests`) và từng bản ghi. Chia sẻ chỉ mở rộng **bản ghi
   nào** một permission với tới, không bao giờ thêm permission (người nhận vẫn phải có permission đó ở đâu đó, như Salesforce
   profile + sharing): giữ nguyên deny, rào khách, 403 `permission_denied`, và gate độ phủ quyền; rào nút của API key vẫn áp
   lên bản ghi được chia. Chỉ người tự với tới bản ghi bằng PHẠM VI của mình (không nhờ chia sẻ) mới quản lý chia sẻ của
@@ -445,8 +445,10 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   `notes.write` nên xoá được ghi chú. Lệnh chia (`POST /kernel/shares`, tool `share_record`) khi AI agent gọi chờ người
   duyệt; thu hồi thì không. Chia cho API key chỉ qua lúc tạo key (`records`). Event `kernel.share_granted` /
   `kernel.share_revoked` cho audit. Xoá bản ghi / key / role / tài khoản thì xoá chia sẻ của nó (`Shares::forget_object`
-  / `forget_subject`, cùng transaction). Tách / gộp khách: `kernel_shares` ở lại khách nguồn (bản ghi dời đi mất chia sẻ).
-- `Principal::grants(permission)` chỉ là grant role cấp: không áp rào nút (`fence`) hay rào bản ghi (`has_record_fence`) của API key — dùng để chọn mặc định (nút của bản ghi mới), không để quyết quyền; quyết quyền qua `check` / `scope` / `*_on`, nơi cả hai rào áp. Giữ vậy thay vì cho `grants` tự xét rào: rào bản ghi không viết được thành grant, và chọn nút mặc định cần grant thật.
+  / `forget_subject`, cùng transaction). Nút tổ chức không xoá được (chỉ `archived`, mở lại được) nên chia sẻ cho nút giữ
+  nguyên. `ShareTarget` và thu hồi đọc `read_latest()` (chia ngay sau khi tạo bản ghi không 404 vì bản sao đọc trễ). Tách /
+  gộp khách: `kernel_shares` ở lại khách nguồn (bản ghi dời đi mất chia sẻ).
+- `Principal::grants(permission)` là grant role cấp, KHÔNG áp rào nút (`fence`) của API key, nhưng trả rỗng cho permission bị rào bản ghi (key chỉ bản ghi đã chọn, permission của loại chia sẻ được): module tự lọc theo grant đóng sẵn, không phải tự nhớ xét `has_record_fence`. Quyết định của kernel và nút mặc định (`home_org`) dùng `role_grants` riêng. Quyết quyền vẫn nên qua `check` / `scope` / `*_on`, nơi cả hai rào áp.
 - `bounded_by` (cắt theo bản chụp) so `own` theo chủ bản ghi: `own` chỉ giữ được khi bản chụp cùng người có `own` ở cùng nút hay `tenant`; giao "bản ghi của mình trong nhánh" không viết được thành một grant nên bỏ (phía chặt).
 - `Principal::in_tenant` dời grant ở gốc khách cũ sang gốc khách mới; `require_at_root` chỉ nhận gốc của chính khách và gốc khách nhà của nhân sự nền tảng.
 - Đặt / bỏ cài đặt cấp khách (`PUT` / `DELETE /kernel/settings/{name}`, tool tương ứng) cần `kernel.settings.manage` qua grant ở nút gốc, không rào; không thì 403 `org_out_of_scope`. Event `kernel.setting_changed` không mang giá trị.
@@ -462,8 +464,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   không tạo bản ghi mới của loại đó), và quyền dựng lại từ bản chụp (`bounded_by`, luật tự động hoá) giữ rào. Thiếu dịch vụ
   chia sẻ thì từ chối key. Xoay vòng chép cờ và bản ghi (không còn bản ghi thì key mới không thấy gì); bản ghi của key cũ
   hết hạn cùng key cũ. Đổi bản ghi = tạo key mới. Đóng theo TÊN permission ở mọi đường (kể cả stream SSE, tìm kiếm của
-  kernel): permission của quan hệ còn gác thứ khác thì key đó mất luôn thứ đó — hướng an toàn. Module tự lọc bằng
-  `Principal::grants()` phải tự xét `has_record_fence` (hôm nay chưa module chia sẻ được nào làm vậy).
+  kernel, `Principal::grants()`): permission của quan hệ còn gác thứ khác thì key đó mất luôn thứ đó — hướng an toàn.
 - Luồng thay đổi cho app ngoại tuyến (`SyncLog`) không xét chia sẻ: người chỉ thấy bản ghi nhờ chia sẻ không nhận nó qua
   sync (đóng, không lộ); key chỉ bản ghi đã chọn nhận rỗng.
 - Duyệt key: cài đặt khách `auth.api_keys.require_approval` (mặc định tắt) → key mới `pending`, dùng thì 401 `auth.api_key_pending` tới khi người có `auth.api_keys.approve` duyệt (`POST /all-api-keys/{id}/approve`, chỉ bằng phiên, không tool MCP); người giữ quyền duyệt tạo key thì active ngay; key xoay vòng giữ trạng thái key cũ; từ chối = `DELETE /all-api-keys/{id}`.
@@ -851,17 +852,28 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Quyền theo trường dữ liệu (bước 54): trường trả về chứa dữ liệu cá nhân mang `x-data-class` trong OpenAPI (`personal`:
   email, số điện thoại, địa chỉ; `sensitive`: giấy tờ, sức khoẻ, câu trả lời tự do có thể chứa chúng; `financial`). Thiếu
   `<module>.read_personal` (hay `read_financial`) thì SERVICE trả bản đã che (`autoxide_kernel::privacy::mask_email` →
-  `a•••@example.com`, `mask_phone` → `090•••567`, còn lại `•••`), nên REST và MCP như nhau; chính chủ luôn thấy dữ liệu của
-  mình. Lọc / sắp / tìm theo trường đã phân loại đòi cùng quyền, kiểm trước khi truy vấn (thứ tự và kết quả lọc làm lộ giá
+  `a•••@example.com`, `mask_phone` → `090•••567` / `+84•••567` — hàm che duy nhất, `orders` / `support` dùng chung —,
+  `mask_url` bỏ query / fragment, còn lại `•••`), nên REST và MCP như nhau; chính chủ luôn thấy dữ liệu của mình. Service hỏi
+  `Principal::sees_personal` (`sees_personal_at` cho dữ liệu theo nút): có quyền mà khách đánh dấu cần xác nhận lại và phiên
+  đã cũ thì trả 401 `step_up_required`, không che lặng lẽ. Bản đã che trả qua `version::Masked`: ETag `"…-masked"`, để
+  `If-None-Match` không trả 304 chéo giữa bản che và bản đầy đủ (`If-Match` đọc ra cùng phiên bản; `version` của tool MCP
+  vẫn là ETag thường). Lọc / sắp / tìm theo trường đã phân loại đòi cùng quyền, kiểm trước khi truy vấn (thứ tự và kết quả lọc làm lộ giá
   trị). Đọc dữ liệu `sensitive` không che ghi event `kernel.sensitive_data_read` (ai, lúc nào, bản ghi, trường) qua
   `SensitiveReads`; ghi hỏng thì việc đọc hỏng. Đã áp: `auth` (email trong danh sách / chi tiết người dùng, người mua,
   `/find`, danh sách mọi API key; tìm theo chữ; duyệt thành viên SCIM đòi quyền vì người duyệt bảo lãnh email), `comments`
   (email người viết, email bị cấm), `forms` (câu trả lời — `sensitive` — và email; yêu cầu xuất CSV, lấy link tải, `/forms/data`
   và đặt `notify_emails` đều cần `forms.read_personal`; link tải và `/forms/data` có audit), `newsletter` (email người đăng
-  ký / bị chặn; lọc, sắp theo email). `read_personal` không theo nút (có là cả khách). Chưa che (việc sau): tên hiển thị,
-  email trong lời mời, `attributes` tự do của người đăng ký, `page_url` / `referrer` / `consent` của bài gửi, tên hiển thị lấy từ email (lời mời, OIDC), dữ liệu trong event / webhook
-  / thông báo; bản xuất dữ liệu cho chính chủ không che (cố ý). `mask_phone` của kernel và hàm che riêng của `orders` còn hai
-  cách — gộp khi đụng `orders`. Căn cứ: Luật BVDLCN 91/2025/QH15 (hiệu lực
+  ký / bị chặn, tên và giá trị `attributes`; lọc, sắp theo email), `auth` thêm email người được mời. `forms.read_personal`
+  theo nút (`scoped`): chỉ bỏ che bài gửi của form ở đơn vị nó phủ, cả tìm / xuất / `notify_emails`; `page_url` /
+  `referrer` che bằng `mask_url`, `ip_fingerprint` (cả trong `consent`) che. `read_personal` của module không có dữ liệu
+  theo nút vẫn là cả khách. Tên hiển thị của NHÂN SỰ không che (đồng nghiệp cần tên để làm việc cùng), nên tên hiển thị
+  không bao giờ được là email: tài khoản tạo từ lời mời / OIDC lấy phần trước `@` (`auth::user::display_name`); tên người
+  ngoài (người đăng ký newsletter) che. Event có payload mang dữ liệu cá nhân khai `EventInfo::personal(<module>.read_personal)`:
+  đăng ký webhook (kể cả `*`) đòi thêm quyền đó ở nút của endpoint, endpoint nhánh dừng nhận khi chủ mất quyền, event không
+  bao giờ đi qua luồng thời gian thực; `auth` khai cho mọi event mang email (test bắt event mới quên khai). Thông báo tới
+  quản trị viên khách (tài khoản khẩn cấp đăng nhập) được mang email; audit log mang payload đầy đủ vì `audit.read` là quyền
+  đọc mọi thứ. Bản xuất dữ liệu cho chính chủ không che (cố ý). Audit mỗi lần đọc `sensitive` là một transaction ghi ngắn:
+  đo 05/12/2026 thêm ~0,2–0,5 ms/lần trên cả hai database, không nghẽn khi đọc song song — giữ. Căn cứ: Luật BVDLCN 91/2025/QH15 (hiệu lực
   01/01/2026) — biện pháp bảo vệ, phân quyền truy cập và ghi nhật ký xử lý dữ liệu cá nhân nhạy cảm; NĐ 356/2025/NĐ-CP hướng
   dẫn. Do AI rà, cần đối chiếu văn bản gốc / người có chuyên môn pháp lý (điều khoản cụ thể chưa xác nhận).
 - Sổ mục đích = quy tắc `privacy.default_purposes` ∪ mục khách thêm / ghi đè, có bên nhận (tên, nước); nhà cung cấp mã theo dõi đang bật tự vào bên nhận.

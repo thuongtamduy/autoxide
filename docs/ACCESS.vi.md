@@ -150,8 +150,12 @@ step-up (như khi duyệt); không thì chờ duyệt.
 Trường của response được phân loại trong OpenAPI bằng `x-data-class` (`personal`, `sensitive`, `financial`). Thiếu
 `<module>.read_personal` thì **service** trả trường đã che (`a•••@example.com`, `090•••567`, `•••`), nên REST, MCP và
 GraphQL như nhau; người dùng luôn thấy dữ liệu của chính mình không che. Lọc hay sắp theo trường đã phân loại cũng đòi
-cùng permission. Hiện `read_personal` có ở `auth`, `comments`, `forms`, `newsletter` (không theo nút). Đọc trường
-`sensitive` của bài gửi biểu mẫu ghi event `kernel.sensitive_data_read` (module, kind, id, trường).
+cùng permission. Hiện `read_personal` có ở `auth`, `comments`, `forms`, `newsletter`; ở `forms` nó được trao theo nút và
+chỉ bỏ che bài gửi của form ở các nút nó phủ. Có quyền mà khách đòi đăng nhập gần đây để dùng nó và phiên đã cũ thì nhận
+`401 step_up_required`, không bao giờ là câu trả lời bị che lặng lẽ. Bản đã che có `ETag` riêng (`"…-masked"`); `If-Match`
+nhận nó. Đọc trường `sensitive` của bài gửi biểu mẫu ghi event `kernel.sensitive_data_read` (module, kind, id, trường).
+Event có payload mang dữ liệu cá nhân nêu `personal_permission` trong `GET /api/v1/kernel/modules`: endpoint webhook chỉ
+đăng ký được khi người tạo có quyền đó, và event không bao giờ đi qua luồng thời gian thực.
 
 ### Chia sẻ bản ghi (có hạn)
 
@@ -274,12 +278,15 @@ tên (`….read` → `read`, còn lại `write`). `destructive` và `money` kíc
 vào thì gọi `principal.require_fresh(&PERMISSION)?` trong service.
 
 **Phân loại trường**: `#[schema(extensions(("x-data-class" = json!("personal"))))]` trên trường; che ở service khi người
-gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`, `mask_phone`, `mask_text`;
-`SensitiveReads::record` cho event audit), không che ở handler.
+gọi thiếu `<module>.read_personal` — hỏi `principal.sees_personal(&READ_PERSONAL)?` (`sees_personal_at` cho dữ liệu theo
+nút) — bằng `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`, `mask_text`; `SensitiveReads::record` cho
+event audit), không che ở handler; bọc `Tagged` đã che trong `version::Masked`. Event có payload mang dữ liệu cá nhân khai
+`EventInfo::personal(READ_PERSONAL)`.
 
 **Chia sẻ**: `ShareKind::new("notes.note", NOTES_WRITE, &[ShareRelation::new("viewer", &[NOTES_READ]), ShareRelation::new("editor", &[NOTES_READ, NOTES_WRITE])])`,
-đăng ký bằng `StartContext::shareable(kind, target)` trong `start`. Ai lọc danh sách bằng `Principal::grants()` thay vì
-`scope_on` thì tự phải xét `has_record_fence()`.
+đăng ký bằng `StartContext::shareable(kind, target)` trong `start`; `ShareTarget` đọc bằng `read_latest()`.
+`Principal::grants()` không trả grant nào cho permission bị rào của API key "chỉ bản ghi đã chọn", nên module lọc danh sách
+bằng grant thay vì `scope_on` tự đóng (rào nút của key thì module vẫn tự áp).
 
 **Lệnh hai người**: trong service gọi `unstable::approvals::second_person(…)` với `SecondPersonCheck`; trả `NotNeeded`,
 `Pending(id)` hay `Approved`. Chưa module sản phẩm nào dùng.
