@@ -369,6 +369,9 @@ async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
     TestDatabase::run(async |test| {
         let (setup, services) = setup_in(test).await;
         let id = requested(&setup).await;
+        // Bấm duyệt thật (kernel giữ quyền người duyệt lúc bấm), chưa chạy event: rồi giao kết quả hai lần cùng lúc.
+        let (status, approved) = decide(&setup, &id, "approve", None).await;
+        assert_eq!(status, StatusCode::OK, "{approved}");
         let (_, me) = call(&setup, "GET", "/me", &setup.shop_admin, None, None).await;
         let owner = me["data"]["id"].as_str().unwrap().to_owned();
         let support = crate::support::SupportService {
@@ -377,7 +380,6 @@ async fn nhan_lai_ket_qua_duyet_dong_thoi_chi_cap_mot_lan() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            roles: services.roles.clone(),
         };
         let decision: autoxide_kernel::unstable::approvals::ApprovalDecided =
             serde_json::from_value(json!({
@@ -450,7 +452,6 @@ async fn luot_quet_ghi_het_han() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            roles: services.roles.clone(),
         };
         support.sweep().await.unwrap();
         support.sweep().await.unwrap();
@@ -481,7 +482,6 @@ fn service(setup: &Setup, services: &crate::testing::Services) -> crate::support
         max_hours: 8,
         catalog: services.roles.catalog().clone(),
         jobs: autoxide_kernel::job::JobQueue::new("auth"),
-        roles: services.roles.clone(),
     }
 }
 
@@ -641,6 +641,76 @@ async fn nhan_su_nen_tang_xem_nhu_bang_lan_cap_ho_tro() {
         assert_eq!(status, StatusCode::OK);
         let (status, ended) = call(&setup, "GET", "/me", &view, None, None).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{ended}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Người duyệt yêu cầu vào hỗ trợ xét theo quyền LÚC BẤM DUYỆT (kernel giữ lại): `lead` có
+/// `auth.support_access.approve` ở một nhánh (không điều kiện — đủ để kernel cho bấm) và ở nút gốc chỉ qua membership có
+/// điều kiện IP. Request không biết địa chỉ → điều kiện không thoả lúc bấm → từ chối `approver_out_of_scope`. Trước đây
+/// dựng lại quyền ngoài request (điều kiện coi như thoả) nên được duyệt.
+#[tokio::test]
+async fn duyet_vao_ho_tro_theo_quyen_luc_bam_duyet() {
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup_in(test).await;
+        let shop = setup.shop.id();
+        let write =
+            autoxide_testkit::all_tenants(setup.app.database()).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, shop).await.unwrap();
+        let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+        OrgTree::insert(&write, shop, branch, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let approver = RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: "approver".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.support_access.approve".to_owned()],
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&setup.shop, Actor::system(), approver).await.unwrap().id;
+        let input = crate::user::NewUser {
+            email: "lead@shop.example".to_owned(),
+            name: "Lead".to_owned(),
+            password: Some("correct horse battery staple".to_owned()),
+        };
+        let lead_id = services.users.create(&setup.shop, Actor::system(), input).await.unwrap().id;
+        let memberships = json!({"memberships": [
+            {"org_id": branch.as_uuid(), "role_ids": [role]},
+            {"org_id": root.as_uuid(), "role_ids": [role],
+             "conditions": {"allowed_ips": ["203.0.113.0/24"]}},
+        ]});
+        let path = format!("/users/{lead_id}/memberships");
+        let (status, saved) =
+            call(&setup, "PUT", &path, &setup.shop_admin, Some("shop"), Some(memberships)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let login = setup
+            .app
+            .post("/api/v1/auth/login")
+            .header("autoxide-tenant", "shop")
+            .json(json!({"email": "lead@shop.example", "password": "correct horse battery staple"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(login.status_code(), StatusCode::OK, "{}", login.json());
+        let lead = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
+
+        let id = requested(&setup).await;
+        let answer = setup
+            .app
+            .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+            .token(&lead)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        settle(&setup.app).await;
+        let path = format!("/support-requests/{id}");
+        let (_, request) = call(&setup, "GET", &path, &setup.platform_admin, None, None).await;
+        assert_eq!(request["data"]["status"], "rejected", "{request}");
+        assert_eq!(request["data"]["reject_reason"], "approver_out_of_scope");
     })
     .await
     .unwrap();

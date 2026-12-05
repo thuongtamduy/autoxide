@@ -17,7 +17,8 @@ pub struct NewApproval {
     pub summary: String,
     /// Who asks; they cannot decide it.
     pub requested_by: Uuid,
-    /// Any of these permissions decides it (at least one).
+    /// Any of these permissions decides it (at least one); with [`NewApproval::reach`], the person must hold every
+    /// one of them the reach holds, as widely.
     pub permissions: Vec<String>,
     /// How long it waits for a decision.
     pub lifetime: crate::time::Duration,
@@ -57,8 +58,9 @@ impl NewApproval {
         self
     }
 
-    /// The person who decides must hold one of the permissions at least as widely as `reach` (e.g. the unit of the
-    /// record the command acts on), not merely somewhere: a branch manager does not approve for another branch.
+    /// The person who decides must hold every permission `reach` holds among `permissions`, at least as widely as
+    /// `reach` (e.g. the unit of the record the command acts on), not merely somewhere: a branch manager does not
+    /// approve for another branch.
     #[must_use]
     pub fn reach(mut self, reach: &Principal) -> Self {
         self.requester = serde_json::to_string(&reach.snapshot()).ok();

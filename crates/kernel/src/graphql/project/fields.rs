@@ -105,14 +105,16 @@ impl Projector<'_> {
                 FieldFuture::new(async move {
                     let run = async {
                         let caller = ctx.data::<Arc<execute::Caller>>()?;
+                        if caller.spent() {
+                            return Ok(None);
+                        }
                         let body =
                             execute::call(caller, &operation, ctx.args.as_index_map()).await?;
                         // Giá trị lá / `JSON` của field gốc bị chép như mọi field: tính vào ngân sách đầu ra.
-                        caller.charge(execute::result_bytes(
-                            &body,
-                            &operation.result,
-                            selected(&ctx),
-                        ))?;
+                        let bytes = execute::result_bytes(&body, &operation.result, selected(&ctx));
+                        if !within_budget(&ctx, bytes) {
+                            return Ok(None);
+                        }
                         execute::field_value(body, &operation.result)
                     };
                     Ok(null_on_error(&ctx, run.await))
@@ -181,16 +183,20 @@ impl Projector<'_> {
                 let run = async {
                     let parent = ctx.parent_value.try_downcast_ref::<Json>()?;
                     let caller = ctx.data::<Arc<execute::Caller>>()?;
+                    if caller.spent() {
+                        return Ok(None);
+                    }
                     let found = execute::related(caller, &target, &relation, parent).await?;
                     // Bản ghi liên quan được chép cho từng cha (và từng alias), và mỗi bản ghi thành một object với các
                     // field được chọn: tính vào ngân sách đầu ra.
                     let each = object_bytes(selected(&ctx));
-                    caller.charge(
-                        found
-                            .iter()
-                            .map(|record| json_bytes(record).saturating_add(each))
-                            .fold(PER_VALUE, usize::saturating_add),
-                    )?;
+                    let bytes = found
+                        .iter()
+                        .map(|record| json_bytes(record).saturating_add(each))
+                        .fold(PER_VALUE, usize::saturating_add);
+                    if !within_budget(&ctx, bytes) {
+                        return Ok(None);
+                    }
                     Ok(execute::related_value(found, &item, relation.many))
                 };
                 Ok(null_on_error(&ctx, run.await))
@@ -270,17 +276,22 @@ fn selected(ctx: &async_graphql::dynamic::ResolverContext<'_>) -> usize {
     ctx.field().selection_set().count()
 }
 
-// Trừ `bytes` vào ngân sách đầu ra của request (`Caller::charge`); vượt thì field thành `null` kèm lỗi
-// `graphql_response_too_large`.
+// Trừ `bytes` vào ngân sách đầu ra của request (`Caller::charge`); vượt thì field thành `null`, lần vượt đầu tiên kèm
+// lỗi `graphql_response_too_large` (các lần sau im lặng).
 fn within_budget(ctx: &async_graphql::dynamic::ResolverContext<'_>, bytes: usize) -> bool {
     if bytes == 0 {
         return true;
     }
-    let charged = ctx.data::<Arc<execute::Caller>>().and_then(|caller| caller.charge(bytes));
-    match charged {
+    let Ok(caller) = ctx.data::<Arc<execute::Caller>>() else {
+        return true;
+    };
+    match caller.charge(bytes) {
         Ok(()) => true,
-        Err(error) => {
-            ctx.add_error(ctx.set_error_path(error.into_server_error(ctx.item.pos)));
+        Err(first) => {
+            if first {
+                let error = execute::overrun_error().into_server_error(ctx.item.pos);
+                ctx.add_error(ctx.set_error_path(error));
+            }
             false
         }
     }

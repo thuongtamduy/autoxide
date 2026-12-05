@@ -8,6 +8,8 @@
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Index, Plan, Table};
 
+mod m0007_profile_tax_resident;
+
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
         Box::new(CreateTax),
@@ -32,6 +34,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Cư trú thuế của hồ sơ: mức giảm khấu trừ thay chỉ cho người cư trú.
+        Box::new(m0007_profile_tax_resident::Migration),
     ]
 }
 

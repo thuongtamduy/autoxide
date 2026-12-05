@@ -229,7 +229,7 @@ async fn get_draft(
         (status = 200, description = "The saved draft.", body = Data<DraftResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `notifications.templates.manage`; code `permission_denied`.", body = Problem),
-        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule).", body = Problem),
+        (status = 422, description = "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation and every `security` message (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule).", body = Problem),
     )
 )]
 async fn put_draft(

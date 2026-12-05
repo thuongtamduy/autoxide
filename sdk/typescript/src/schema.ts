@@ -15258,8 +15258,12 @@ export type Data_WishlistAlerts = {
 export type Data_WithholdingQuote = {
   /** Taxes to withhold. */
   data: {
+    /** Taxes to withhold in full, before any of `reductions`. */
     components: TaxComponent[];
+    /** Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies. */
+    reductions?: TaxWithholdingReduction[];
     snapshot: Record<string, unknown>;
+    /** Sum of `components`, before any of `reductions`. */
     total: Money;
   };
 };
@@ -33923,6 +33927,11 @@ export type TaxProfile = {
    * as tax code.
    */
   tax_code?: string | null;
+  /**
+   * `true` (the default): the unit (or the person behind a household business) is a tax resident. Some
+   * reductions are for residents only (Vietnam: the 30% PIT reduction of Resolution 43/2026/QH16).
+   */
+  tax_resident?: boolean;
 };
 
 /** The whole tax profile of a unit. */
@@ -33941,6 +33950,12 @@ export type TaxProfileRequest = {
    * code.
    */
   tax_code?: string | null;
+  /**
+   * Whether the unit (or the person behind a household business) is a tax resident. Left out: the value the
+   * unit's profile already has (`true` for a new profile). A non-resident gets no reduction meant for residents
+   * (Vietnam: the 30% PIT reduction on withholding).
+   */
+  tax_resident?: boolean | null;
 };
 
 /** The tax profile that applies to a unit. */
@@ -34037,6 +34052,8 @@ export type TaxWithholdingInput = {
   on: string;
   /** The payee's regime: `household`… (a business declares itself: nothing is withheld). */
   payee_regime: string;
+  /** Whether the payee is a tax resident; default `true`. Reductions for residents only skip a non-resident. */
+  payee_resident?: boolean | null;
   /** `marketplace` or `affiliate`. */
   payer_kind: string;
 };
@@ -34056,6 +34073,28 @@ export type TaxWithholdingRateResponse = {
   /** `vat` or `pit`. */
   tax_kind: string;
   threshold?: Money | null;
+};
+
+/**
+ * A reduction of one withheld tax that holds only while the payee's revenue for the calendar year stays within a
+ * cap (Vietnam: PIT withheld from a resident household business is reduced by 30% for the 2026 and 2027 tax years
+ * while its revenue in the withholding scope is at most 10 billion VND — Resolution 43/2026/QH16, Decree
+ * 398/2026/ND-CP).
+ * 
+ * The reduction applies when the payee's revenue withheld by this payer in the calendar year of the payment,
+ * counting this payment, is at most `annual_revenue_cap`: then withhold the component of `tax_kind` minus
+ * `amount`. A payer that does not track that revenue withholds the components in full.
+ */
+export type TaxWithholdingReduction = {
+  /** Amount taken off the component (rounded down: never more than `percent`). */
+  amount: Money;
+  /** Highest revenue for the year, this payment included, that still gets the reduction. */
+  annual_revenue_cap: Money;
+  legal_basis: string;
+  /** Share of the component taken off, in percent as a decimal string. */
+  percent: string;
+  /** The component it reduces, e.g. `pit`. */
+  tax_kind: string;
 };
 
 /** One line to tax. */
@@ -35374,8 +35413,12 @@ export type WishlistItemInput = {
 
 /** Taxes to withhold. */
 export type WithholdingQuote = {
+  /** Taxes to withhold in full, before any of `reductions`. */
   components: TaxComponent[];
+  /** Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies. */
+  reductions?: TaxWithholdingReduction[];
   snapshot: Record<string, unknown>;
+  /** Sum of `components`, before any of `reductions`. */
   total: Money;
 };
 

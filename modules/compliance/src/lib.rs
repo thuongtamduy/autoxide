@@ -379,6 +379,16 @@ impl ComplianceModule {
                 Keep::Days(1825),
             ),
             RetentionPolicy::new(
+                "compliance.marketing_sends",
+                "Count of marketing messages sent to one phone number or email address in the last 24 hours \
+                 (a keyed hash of the address, never the address), deleted after 2 days.",
+                // Khoá HMAC của địa chỉ vẫn nhận ra một người khi có khoá: dữ liệu cá nhân cơ bản, giữ ngắn.
+                DataCategory::Basic,
+                Keep::Days(
+                    u32::try_from((marketing_limits::KEEP_HOURS + 23) / 24).unwrap_or(u32::MAX),
+                ),
+            ),
+            RetentionPolicy::new(
                 "compliance.cases",
                 "Reports of infringements and consumer complaints with the reporter's name and \
                  contact, the log and the record of disclosures to authorities, kept to answer \

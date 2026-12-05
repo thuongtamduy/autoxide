@@ -135,6 +135,11 @@ impl Ledger for FakeLedger {
         missing("entry")
     }
 
+    /// The fake accepts every address: tests of the check itself use the real module.
+    async fn check_return_url(&self, _: &TenantContext, _: &str) -> Result<(), Error> {
+        Ok(())
+    }
+
     async fn create_payment(
         &self,
         _: &TenantContext,

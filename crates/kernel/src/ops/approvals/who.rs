@@ -40,9 +40,10 @@ pub(super) fn requester_snapshot(
     serde_json::to_string(&only.snapshot()).map_err(Error::internal)
 }
 
-/// Whether `approver` holds one of the command's permissions everywhere the agent held it when it asked: a branch
-/// manager does not approve what an agent with tenant-wide reach may do across every branch. A request recorded
-/// before the reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
+/// Whether `approver` holds every one of the command's permissions the agent held, everywhere the agent held it
+/// when it asked: a branch manager does not approve what an agent with tenant-wide reach may do across every
+/// branch, and holding one of two permissions the agent runs with is not enough. A request recorded before the
+/// reach was kept (`requester` empty), or a command that needs no permission: nothing more to check.
 //
 // Người duyệt "có permission ở một đơn vị nào đó" là chưa đủ: lệnh của agent chạy với phạm vi của agent. Mỗi grant của
 // agent phải được grant của người duyệt phủ — một grant phủ, hay nhiều grant hẹp cùng phủ cả nhánh (`covered`); `own`
@@ -86,8 +87,9 @@ pub(super) async fn covers_requester(
         })
     };
     let same_user = agent.user_id() == approver.user_id();
-    // Chỉ xét permission agent thật sự giữ: người duyệt giữ một permission agent không có thì không "phủ" gì cả.
-    let mut held = false;
+    // Lệnh khai nhiều permission: agent chạy với MỌI permission nó giữ trong số đó, nên người duyệt phải phủ từng cái
+    // (phủ một cái là chưa đủ — vd agent giữ `a` cả khách, `b` một nhánh; quản lý nhánh có `b` không được duyệt).
+    // Permission agent không giữ thì bỏ qua: nó không mở thêm gì cho lệnh.
     for permission in &approval.permissions {
         let mut wanted = grants_of(&agent, permission);
         // Key agent gắn một nhánh (fence) chỉ với tới trong nhánh đó: cắt grant theo nhánh trước khi so, để quản lý
@@ -98,27 +100,21 @@ pub(super) async fn covers_requester(
         if wanted.is_empty() {
             continue;
         }
-        held = true;
         if !approver.allows(permission) {
-            continue;
+            return Ok(false);
         }
         if !scoped(permission) {
-            return Ok(true);
+            continue;
         }
         let mine = grants_of(approver, permission);
-        let mut all = true;
         for grant in wanted {
             if !crate::access::covered(tenant, &mine, grant, same_user).await? {
-                all = false;
-                break;
+                return Ok(false);
             }
         }
-        if all {
-            return Ok(true);
-        }
     }
-    // Agent không giữ permission nào của lệnh: handler từ chối nó, duyệt không mở thêm gì.
-    Ok(!held)
+    // Phủ hết mọi permission agent giữ (hay agent không giữ cái nào: handler từ chối nó, duyệt không mở thêm gì).
+    Ok(true)
 }
 
 /// Only a person signed in with a session decides approvals: never an API key, an OAuth client or an automation

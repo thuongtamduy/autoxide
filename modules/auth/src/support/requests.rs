@@ -343,7 +343,8 @@ impl SupportService {
     }
 
     /// Kết quả duyệt ở khách `tenant`. Người duyệt phải là người của khách, có `auth.support_access.approve` ở nút
-    /// gốc (kernel đã kiểm permission và step-up; kiểm lại ở đây vì kernel không biết đây là chủ quyền của khách);
+    /// gốc theo quyền lúc bấm duyệt (kernel đã kiểm permission và step-up; kiểm lại ở đây vì kernel không biết đây là
+    /// chủ quyền của khách);
     /// không đủ, hay khách đã tắt vào hỗ trợ → coi như từ chối.
     pub(crate) async fn decided(
         &self,
@@ -362,10 +363,21 @@ impl SupportService {
         let mut approved = decision.status == APPROVED;
         let mut refusal = decision.reason.clone();
         if approved {
-            let decider = match decision.decided_by {
-                Some(user) => self.roles.user_principal(tenant, user).await?.map(|(_, p)| p),
-                None => None,
-            };
+            // Quyền của người duyệt LÚC BẤM DUYỆT, kernel giữ lại (đã qua rào của khách cha, điều kiện membership của
+            // request đó). Không dựng lại ở đây: ngoài request thì điều kiện IP / giờ coi như thoả và không có rào.
+            // Không có bản kernel giữ (hay khác người quyết) → coi như không đủ quyền (phía chặt).
+            // Đọc trên kết nối ghi: bản sao đọc có thể chưa kịp có cột vừa ghi lúc bấm duyệt.
+            let read = tenant.db().begin_write().await?;
+            let kept = autoxide_kernel::unstable::approvals::decider(
+                &read,
+                tenant,
+                APPROVAL_KIND,
+                decision.approval_id,
+            )
+            .await?;
+            read.rollback().await?;
+            let decider =
+                kept.filter(|kept| decision.decided_by.is_some_and(|id| id == kept.user_id()));
             if !decider
                 .is_some_and(|decider| decider.require_at_root(&SUPPORT_ACCESS_APPROVE).is_ok())
             {

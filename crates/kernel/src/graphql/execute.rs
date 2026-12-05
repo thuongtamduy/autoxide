@@ -126,6 +126,9 @@ pub(crate) struct Caller {
     calls: AtomicUsize,
     permits: tokio::sync::Semaphore,
     output: AtomicUsize,
+    // Lỗi vượt ngân sách đầu ra đã báo chưa: chỉ báo một lần, các field sau thành `null` im lặng (mỗi lá một lỗi thì
+    // chính danh sách lỗi lại phình — hàng chục nghìn lỗi bị bỏ vẫn tốn RAM và CPU).
+    overrun: std::sync::atomic::AtomicBool,
     bodies: AtomicUsize,
 }
 
@@ -160,23 +163,35 @@ impl Caller {
             calls: AtomicUsize::new(0),
             permits: tokio::sync::Semaphore::new(MAX_CONCURRENT_CALLS),
             output: AtomicUsize::new(0),
+            overrun: std::sync::atomic::AtomicBool::new(false),
             bodies: AtomicUsize::new(0),
         }
     }
 
     // Trừ `bytes` vào ngân sách byte đầu ra của request: alias lặp một field chữ dài trên trang 200 phần tử nhân bản
-    // giá trị nhiều lần mà độ phức tạp không thấy (mỗi field tính 1).
-    pub(super) fn charge(&self, bytes: usize) -> Result<(), async_graphql::Error> {
+    // giá trị nhiều lần mà độ phức tạp không thấy (mỗi field tính 1). `Err(true)` lần vượt đầu tiên (báo lỗi), sau đó
+    // `Err(false)` (field thành `null`, không thêm lỗi).
+    pub(crate) fn charge(&self, bytes: usize) -> Result<(), bool> {
         let used = self.output.fetch_add(bytes, Ordering::Relaxed).saturating_add(bytes);
         if used > MAX_OUTPUT_BYTES {
-            return Err(graphql_error(Error::new(
-                ErrorKind::PayloadTooLarge,
-                "graphql_response_too_large",
-                "The answer is too large; select fewer fields or ask for smaller pages.",
-            )));
+            return Err(!self.overrun.swap(true, Ordering::Relaxed));
         }
         Ok(())
     }
+
+    // Ngân sách đã hết: field chưa chạy thì khỏi chạy (không gọi REST, không dựng giá trị).
+    pub(crate) fn spent(&self) -> bool {
+        self.output.load(Ordering::Relaxed) > MAX_OUTPUT_BYTES
+    }
+}
+
+// Lỗi vượt ngân sách đầu ra (báo một lần mỗi request, xem `Caller::charge`).
+pub(crate) fn overrun_error() -> async_graphql::Error {
+    graphql_error(Error::new(
+        ErrorKind::PayloadTooLarge,
+        "graphql_response_too_large",
+        "The answer is too large; select fewer fields or ask for smaller pages.",
+    ))
 }
 
 // Gửi `operation` với đối số `args` qua router REST; trả thân JSON (`Null` khi không thân).

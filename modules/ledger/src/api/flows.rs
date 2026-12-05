@@ -127,7 +127,8 @@ pub enum FlowEvent {
     /// Withholding and paying tax on the seller's behalf on revenue `revenue` (Decree 117/2025/ND-CP until
     /// 2026-06-30, Decree 252/2026/ND-CP from 2026-07-01 — verify against the original text): the ledger asks
     /// `TaxEngine`; only household / individual businesses are withheld, businesses self-declare (no entry
-    /// produced). `business_line`: `goods`, `services`, `production_transport`, `other`, `digital_content`.
+    /// produced). The ledger adds `revenue` to the seller's yearly total on the book and applies a PIT reduction the
+    /// engine offers only while that total stays within its cap (see [`Settled::withholding_year`]). `business_line`: `goods`, `services`, `production_transport`, `other`, `digital_content`.
     TaxWithheld { revenue: Money, business_line: String },
     /// Refund to the buyer. Before the return window ends: reduces the held amount. Split-at-gateway mode:
     /// `amounts.gross` is the portion returned out of the marketplace's share.
@@ -188,6 +189,29 @@ pub struct Settled {
     pub entry: Option<Entry>,
     /// The held amount of the sale, after this task.
     pub hold: Option<Hold>,
+    /// For a [`FlowEvent::TaxWithheld`] that produced an entry: the seller's withholding totals for the year on this
+    /// book, this task included (to declare reductions and to tell the seller when the cap is passed).
+    pub withholding_year: Option<WithholdingYear>,
+}
+
+/// A seller's revenue withheld on one book in one calendar year, and the PIT reductions granted on it (Vietnam: 30%
+/// while the revenue stays at most 10 billion VND — Resolution 43/2026/QH16, Decree 398/2026/ND-CP).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct WithholdingYear {
+    pub year: i32,
+    /// Revenue withheld this year, this task included (in the currency of the year's first withholding).
+    pub revenue: Money,
+    /// PIT reductions granted this year, this task included. Once the revenue goes above the cap the seller pays
+    /// these back in their own declaration.
+    pub reduced: Money,
+    /// PIT reduction granted on this task (zero when none).
+    pub reduced_now: Money,
+    /// `true`: the real yearly revenue is unknown — the seller already had withholding entries this year before the
+    /// ledger started counting it (data from before an upgrade), or had revenue in another currency — so no reduction
+    /// is granted for the rest of the year (withheld in full; the seller claims the reduction in their own
+    /// declaration).
+    pub revenue_unknown: bool,
 }
 
 /// The seller's share of a sale held until the return window ends.

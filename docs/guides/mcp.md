@@ -330,12 +330,14 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `notifications.send_notification` | `notifications.send` | writes |
 | `notifications.update_inbox_item` | — | writes |
 | `notifications.update_template_draft` | `notifications.templates.manage` | writes |
+| `orders.cancel_order` | `orders.refund` | destructive |
 | `orders.decide_return` | `orders.returns.manage` | destructive |
 | `orders.get_order` | `orders.read` | read-only |
 | `orders.list_orders` | `orders.read` | read-only |
 | `orders.list_returns` | `orders.read` | read-only |
 | `orders.lookup_warranty` | `orders.warranty.manage` | writes |
 | `orders.refund_order` | `orders.refund` | destructive |
+| `orders.refund_return` | `orders.refund` | destructive |
 | `orders.request_shipment` | `orders.manage` | writes |
 | `orders.transition_order` | `orders.manage` | destructive |
 | `orders.update_warranty_claim` | `orders.warranty.manage` | writes |

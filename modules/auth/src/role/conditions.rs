@@ -73,11 +73,19 @@ fn end_of(raw: &str) -> Option<Option<TimeOfDay>> {
 pub(crate) struct RequestFacts {
     pub client: Option<IpAddr>,
     pub now: Timestamp,
+    // `false`: việc chạy ngầm thay người dùng (luật tự động), không có địa chỉ máy khách — điều kiện IP không xét
+    // (không có nơi gửi để so), khung giờ vẫn xét theo lúc chạy.
+    pub from_client: bool,
 }
 
 impl RequestFacts {
     pub(crate) fn new(client: Option<IpAddr>) -> Self {
-        RequestFacts { client, now: Timestamp::now() }
+        RequestFacts { client, now: Timestamp::now(), from_client: true }
+    }
+
+    /// Việc chạy ngầm thay người dùng lúc này (xem `Authenticator::acting_principal_of`).
+    pub(crate) fn background() -> Self {
+        RequestFacts { client: None, now: Timestamp::now(), from_client: false }
     }
 }
 
@@ -181,9 +189,9 @@ impl Conditions {
     }
 
     /// Request có địa chỉ và thời điểm `facts` thoả mọi điều kiện. Không biết địa chỉ mà có điều kiện IP: không
-    /// thoả (không đoán).
+    /// thoả (không đoán). Việc chạy ngầm (`RequestFacts::background`): chỉ xét khung giờ.
     pub(crate) fn hold(&self, facts: &RequestFacts) -> bool {
-        if !self.allowed_ips.is_empty() {
+        if !self.allowed_ips.is_empty() && facts.from_client {
             let inside = facts.client.is_some_and(|ip| {
                 self.allowed_ips
                     .iter()
@@ -238,6 +246,26 @@ pub(crate) async fn holds_conditions<H: Handle<Access = InTenant>>(
         )
         .exists()
         .await
+}
+
+/// Có membership nào của người dùng `user_id` mang điều kiện mà request `facts` không thoả. Cho đường cấp quyền không
+/// đi qua membership (nhân sự nền tảng vào khách bằng lần cấp hỗ trợ): người bị giới hạn nơi / lúc làm việc ở khách nhà
+/// thì ngoài giới hạn đó không vào khách khác được — phía chặt: một membership nào đó không thoả là không vào.
+pub(crate) async fn any_unmet<H: Handle<Access = InTenant>>(
+    connection: &H,
+    user_id: Uuid,
+    facts: &RequestFacts,
+) -> Result<bool, Error> {
+    let rows = connection
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::CONDITIONS.is_not_null())
+        .all()
+        .await?;
+    Ok(rows
+        .iter()
+        .filter_map(|row| Conditions::from_stored(row.conditions.as_deref()))
+        .any(|conditions| !conditions.hold(facts)))
 }
 
 /// Điều kiện (cột `conditions`) đang áp cho membership của người dùng `user_id` ở nút `org_id`: mọi dòng ở một
@@ -306,6 +334,7 @@ mod tests {
         RequestFacts {
             client: Some(client.parse().unwrap()),
             now: Timestamp::parse_rfc3339(rfc3339).unwrap(),
+            from_client: true,
         }
     }
 
@@ -336,8 +365,16 @@ mod tests {
         // Thứ Bảy.
         assert!(!office.hold(&at("2026-12-05T02:00:00Z", "203.0.113.7")));
         // Không biết địa chỉ: không đoán.
-        let unknown = RequestFacts { client: None, now: Timestamp::now() };
+        let unknown = RequestFacts { client: None, now: Timestamp::now(), from_client: true };
         assert!(!office.hold(&unknown));
+        // Việc chạy ngầm (luật tự động): không có địa chỉ để so nên dải IP không xét, khung giờ vẫn xét.
+        let run = |rfc3339: &str| RequestFacts {
+            client: None,
+            now: Timestamp::parse_rfc3339(rfc3339).unwrap(),
+            from_client: false,
+        };
+        assert!(office.hold(&run("2026-12-02T02:00:00Z")), "trong giờ");
+        assert!(!office.hold(&run("2026-12-02T11:00:00Z")), "ngoài giờ");
         // Lưu rồi đọc lại.
         let stored = office.stored().unwrap();
         assert_eq!(Conditions::from_stored(Some(&stored)), Some(office));

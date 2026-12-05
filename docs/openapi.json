@@ -47927,8 +47927,16 @@
             "description": "Taxes to withhold.",
             "properties": {
               "components": {
+                "description": "Taxes to withhold in full, before any of `reductions`.",
                 "items": {
                   "$ref": "#/components/schemas/TaxComponent"
+                },
+                "type": "array"
+              },
+              "reductions": {
+                "description": "Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies.",
+                "items": {
+                  "$ref": "#/components/schemas/TaxWithholdingReduction"
                 },
                 "type": "array"
               },
@@ -47936,7 +47944,8 @@
                 "type": "object"
               },
               "total": {
-                "$ref": "#/components/schemas/Money"
+                "$ref": "#/components/schemas/Money",
+                "description": "Sum of `components`, before any of `reductions`."
               }
             },
             "required": [
@@ -107835,6 +107844,10 @@
               "null"
             ],
             "x-autoxide-untrusted": true
+          },
+          "tax_resident": {
+            "description": "`true` (the default): the unit (or the person behind a household business) is a tax resident. Some\nreductions are for residents only (Vietnam: the 30% PIT reduction of Resolution 43/2026/QH16).",
+            "type": "boolean"
           }
         },
         "required": [
@@ -107905,6 +107918,13 @@
               "null"
             ],
             "x-autoxide-untrusted": true
+          },
+          "tax_resident": {
+            "description": "Whether the unit (or the person behind a household business) is a tax resident. Left out: the value the\nunit's profile already has (`true` for a new profile). A non-resident gets no reduction meant for residents\n(Vietnam: the 30% PIT reduction on withholding).",
+            "type": [
+              "boolean",
+              "null"
+            ]
           }
         },
         "required": [
@@ -108244,6 +108264,13 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "payee_resident": {
+            "description": "Whether the payee is a tax resident; default `true`. Reductions for residents only skip a non-resident.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "payer_kind": {
             "description": "`marketplace` or `affiliate`.",
             "example": "marketplace",
@@ -108329,6 +108356,43 @@
           "tax_kind",
           "rate_percent",
           "effective_from",
+          "legal_basis"
+        ],
+        "type": "object"
+      },
+      "TaxWithholdingReduction": {
+        "description": "A reduction of one withheld tax that holds only while the payee's revenue for the calendar year stays within a\ncap (Vietnam: PIT withheld from a resident household business is reduced by 30% for the 2026 and 2027 tax years\nwhile its revenue in the withholding scope is at most 10 billion VND — Resolution 43/2026/QH16, Decree\n398/2026/ND-CP).\n\nThe reduction applies when the payee's revenue withheld by this payer in the calendar year of the payment,\ncounting this payment, is at most `annual_revenue_cap`: then withhold the component of `tax_kind` minus\n`amount`. A payer that does not track that revenue withholds the components in full.",
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Amount taken off the component (rounded down: never more than `percent`)."
+          },
+          "annual_revenue_cap": {
+            "$ref": "#/components/schemas/Money",
+            "description": "Highest revenue for the year, this payment included, that still gets the reduction."
+          },
+          "legal_basis": {
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "percent": {
+            "description": "Share of the component taken off, in percent as a decimal string.",
+            "example": "30",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          },
+          "tax_kind": {
+            "description": "The component it reduces, e.g. `pit`.",
+            "example": "pit",
+            "type": "string",
+            "x-autoxide-untrusted": true
+          }
+        },
+        "required": [
+          "tax_kind",
+          "percent",
+          "amount",
+          "annual_revenue_cap",
           "legal_basis"
         ],
         "type": "object"
@@ -112232,8 +112296,16 @@
         "description": "Taxes to withhold.",
         "properties": {
           "components": {
+            "description": "Taxes to withhold in full, before any of `reductions`.",
             "items": {
               "$ref": "#/components/schemas/TaxComponent"
+            },
+            "type": "array"
+          },
+          "reductions": {
+            "description": "Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies.",
+            "items": {
+              "$ref": "#/components/schemas/TaxWithholdingReduction"
             },
             "type": "array"
           },
@@ -112241,7 +112313,8 @@
             "type": "object"
           },
           "total": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/Money",
+            "description": "Sum of `components`, before any of `reductions`."
           }
         },
         "required": [
@@ -193613,7 +193686,7 @@
         "x-stability": "experimental"
       },
       "post": {
-        "description": "Any signed-in buyer. Looking again moves it to the top.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Any signed-in buyer. Kept only when you consented to the purpose `customers.recently_viewed` in the consent\nregister (a viewing history linked to your account is sensitive personal data); otherwise nothing is stored and\nthe answer is still `204`. Looking again moves it to the top.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "customers_record_my_view",
         "parameters": [
           {
@@ -193654,7 +193727,7 @@
         },
         "responses": {
           "204": {
-            "description": "Recorded."
+            "description": "Recorded, or ignored without the consent `customers.recently_viewed`."
           },
           "401": {
             "content": {
@@ -210457,7 +210530,7 @@
     },
     "/api/v1/kernel/approvals/{id}/approve": {
       "post": {
-        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked, signed in\nrecently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
+        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
         "operationId": "kernel_approve_request",
         "parameters": [
           {
@@ -210525,7 +210598,7 @@
                 }
               }
             },
-            "description": "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
+            "description": "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -210568,7 +210641,7 @@
     },
     "/api/v1/kernel/approvals/{id}/reject": {
       "post": {
-        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked;\n`reason` is shown to the agent. Emits\n`kernel.approval_decided`.",
+        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked; `reason` is shown to the agent. Emits\n`kernel.approval_decided`.",
         "operationId": "kernel_reject_request",
         "parameters": [
           {
@@ -210646,7 +210719,7 @@
                 }
               }
             },
-            "description": "Not a person signed in with a session (code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
+            "description": "Not a person signed in with a session (code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -243851,7 +243924,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule)."
+            "description": "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation and every `security` message (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -249377,7 +249450,7 @@
     },
     "/api/v1/orders/pos/shifts/{id}/approve": {
       "post": {
-        "description": "Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `orders.pos.approve` at the store (not the everyday `orders.pos.shift`), and being someone else than\nwho closed the shift.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "orders_approve_pos_shift",
         "parameters": [
           {
@@ -249455,7 +249528,7 @@
                 }
               }
             },
-            "description": "Missing `orders.pos.shift` (`permission_denied`) or you closed the shift (`orders.shift_approval_self`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `orders.pos.approve` (`permission_denied`) or you closed the shift (`orders.shift_approval_self`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -249498,7 +249571,7 @@
         ],
         "x-approval": "agent",
         "x-permissions": [
-          "orders.pos.shift"
+          "orders.pos.approve"
         ],
         "x-stability": "experimental"
       }
@@ -252247,7 +252320,7 @@
                 }
               }
             },
-            "description": "Missing `orders.returns.manage` at the order's shop (code `permission_denied`), or an AI agent asked for `refund` with money due back (code `orders.agent_cannot_refund_return`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `orders.returns.manage` at the order's shop, or `orders.refund` there for `refund` (code `permission_denied`), or an AI agent asked for `refund` with money due back (code `orders.agent_cannot_refund_return`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -255695,7 +255768,7 @@
                 }
               }
             },
-            "description": "Missing `orders.manage` at the order's shop (code `permission_denied`), or an AI agent tried to cancel an order that still holds money (code `orders.agent_cannot_refund`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `orders.manage` at the order's shop (code `permission_denied`), cancelling a paid order without `orders.refund` there (code `permission_denied` or `orders.cancel_needs_refund`), or an AI agent tried to cancel an order that still holds money (code `orders.agent_cannot_refund`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {

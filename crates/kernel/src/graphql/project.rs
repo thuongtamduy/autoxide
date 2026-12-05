@@ -147,7 +147,9 @@ pub(crate) fn project(
     if writes > 0 {
         builder = builder.register(mutation);
     }
-    if !setup.config.introspection {
+    if setup.config.introspection {
+        builder = builder.extension(super::introspection::IntrospectionBudget);
+    } else {
         builder = builder.disable_introspection();
     }
     for object in projector.objects.into_values() {

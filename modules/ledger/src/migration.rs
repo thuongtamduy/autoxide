@@ -6,6 +6,7 @@ use autoxide_kernel::migration::{Alter, ForeignKey, Index, Plan, Table};
 
 mod m0014_refund_retry_index;
 mod m0015_exception_claims;
+mod m0016_withholding_years;
 
 pub(crate) fn all() -> Vec<Box<dyn Migration>> {
     vec![
@@ -42,6 +43,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         ),
         // Mục `resolving` nhớ thanh toán đang ghi thu; quét mục kẹt để hoàn tất.
         Box::new(m0015_exception_claims::Migration),
+        // Doanh thu năm của người bán đã qua khấu trừ thay: trần của mức giảm TNCN.
+        Box::new(m0016_withholding_years::Migration),
     ]
 }
 

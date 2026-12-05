@@ -606,7 +606,7 @@ impl OidcService {
             return Ok(true);
         }
         let Some(configured_by) = provider.configured_by else { return Ok(false) };
-        let Some((by, actor)) = self.roles.user_principal(tenant, configured_by).await? else {
+        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
             return Ok(false);
         };
         // Người cấu hình phải còn hoạt động, là nhân sự và CÒN `auth.oidc.manage` lúc dùng: mất quyền
@@ -622,6 +622,20 @@ impl OidcService {
         } else {
             target.permissions().iter().all(|permission| actor.allows(permission))
         })
+    }
+
+    /// Người cấu hình `user_id` và quyền LÂU DÀI của họ (bỏ role đủ điều kiện, kể cả đang kích hoạt): nhà cung cấp
+    /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình
+    /// (như luật nhóm SCIM).
+    async fn configurer(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<(crate::api::User, autoxide_kernel::access::Principal)>, Error> {
+        let Some((user, _)) = self.roles.user_principal(tenant, user_id).await? else {
+            return Ok(None);
+        };
+        Ok(self.roles.lasting_principal(tenant, user_id).await?.map(|principal| (user, principal)))
     }
 
     /// Người cấu hình nhà cung cấp `provider` hiện tại còn trao được role mặc định của nó không; không
@@ -642,7 +656,7 @@ impl OidcService {
         else {
             return Err(refused());
         };
-        let Some((by, actor)) = self.roles.user_principal(tenant, configured_by).await? else {
+        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
             return Err(refused());
         };
         if !by.is_active()

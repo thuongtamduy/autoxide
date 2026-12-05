@@ -246,6 +246,13 @@ pub(crate) fn parse_pack(text: &str) -> Result<Pack, Error> {
         if found.code == crate::service::CANCEL_RULE && !found.value["allowed"].is_boolean() {
             problems.push(format!("{what}: `value.allowed` must be true or false"));
         }
+        if found.code == crate::service::REDUCTION_RULE {
+            problems.extend(
+                crate::service::reduction_problems(&found.value)
+                    .into_iter()
+                    .map(|problem| format!("{what}: {problem}")),
+            );
+        }
         if found.code == crate::service::NOT_DECLARED_RULE {
             not_declared_problems(found, &what, &categories, &pack.rates, &mut problems);
         }

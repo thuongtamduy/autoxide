@@ -9,6 +9,7 @@ mod farm_produce;
 mod listing;
 mod migrations;
 mod pages;
+mod pit_reduction;
 mod tenants;
 mod vn_2026;
 

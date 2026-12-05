@@ -137,8 +137,8 @@ pub(super) async fn decide(
     if !covers_requester(state, tenant, principal, &approval, requester.as_deref()).await? {
         return Err(Error::forbidden(
             "kernel.approval_out_of_scope",
-            "The agent asked with {permissions} over a wider part of the organization than you hold it: \
-             someone who holds it at least as widely decides.",
+            "The agent asked with {permissions}: you lack one of them, or hold it over a narrower part of the \
+             organization than the agent; someone who holds every one at least as widely decides.",
         )
         .with_param("permissions", approval.permissions.join(", ")));
     }
@@ -211,8 +211,8 @@ pub(super) async fn decide(
 
 /// Approve an agent's command.
 ///
-/// A person holding one of the command's permissions, at least as widely as the agent that asked, signed in
-/// recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
+/// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+/// asked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
 /// The agent may then send the command again,
 /// once, before `expires_at`. Emits `kernel.approval_decided`.
 #[utoipa::path(
@@ -225,7 +225,7 @@ pub(super) async fn decide(
     responses(
         (status = 200, description = "Approved.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in (see `GET /api/v1/auth/me` for the codes), or the sign-in is not recent: code `step_up_required`, confirm with `POST /api/v1/auth/me/reauth` and retry.", body = Problem),
-        (status = 403, description = "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
+        (status = 403, description = "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending (decided or expired); code `kernel.approval_decided`.", body = Problem),
     )
@@ -241,8 +241,8 @@ pub(super) async fn approve_request(
 
 /// Reject an agent's command.
 ///
-/// A person holding one of the command's permissions, at least as widely as the agent that asked;
-/// `reason` is shown to the agent. Emits
+/// A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+/// asked; `reason` is shown to the agent. Emits
 /// `kernel.approval_decided`.
 #[utoipa::path(
     post,
@@ -255,7 +255,7 @@ pub(super) async fn approve_request(
     responses(
         (status = 200, description = "Rejected.", body = Data<ApprovalView>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
-        (status = 403, description = "Not a person signed in with a session (code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
+        (status = 403, description = "Not a person signed in with a session (code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`).", body = Problem),
         (status = 404, description = "No such request for you; code `kernel.approval_not_found`.", body = Problem),
         (status = 409, description = "Not pending; code `kernel.approval_decided`.", body = Problem),
         (status = 422, description = "`reason` is empty or too long; see `errors`.", body = Problem),

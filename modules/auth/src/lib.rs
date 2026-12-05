@@ -312,7 +312,6 @@ impl Module for AuthModule {
             max_hours: config.support_max_hours,
             catalog: context.permissions().clone(),
             jobs: jobs.clone(),
-            roles: roles.clone(),
         });
         let guardrails = Arc::new(guardrail::GuardrailService::new(
             databases.clone(),

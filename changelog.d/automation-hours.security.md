@@ -1,0 +1,1 @@
+- An automation rule running as a user now meets that user's membership working hours at the time it runs: outside the hours it lacks the permissions of that membership (IP ranges are not checked for a run, which has no client address). New `Authenticator::acting_principal_of` for modules that run something as a user.
