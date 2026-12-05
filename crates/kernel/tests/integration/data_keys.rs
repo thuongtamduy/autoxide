@@ -261,3 +261,90 @@ async fn xoay_khoa_cua_ban_cai_boc_lai_khong_doi_khoa() {
     .await
     .unwrap();
 }
+
+/// Khách mới tạo khi đã có kho khoá có tenant key ngay lúc khởi tạo (trước đây phải chạy lại `autoxide keys init`).
+#[tokio::test]
+async fn khach_moi_tu_co_tenant_key_khi_co_kho_khoa() {
+    TestDatabase::run(async |test| {
+        let store = Scratch::new();
+        let app = autoxide_testkit::TestApp::builder(test)
+            .setting("AUTOXIDE_SECRET_KEY", SECRET)
+            .setting("AUTOXIDE_KEY_STORE", store.path())
+            .tenant("acme")
+            .build()
+            .await
+            .unwrap();
+        let keys = app.api::<DataKeys>().unwrap();
+        let acme = app.tenant("acme").await.unwrap();
+        assert_eq!(
+            keys.tenant_key_state(acme.database(), acme.id()).await.unwrap(),
+            TenantKeyState::Ready
+        );
+        // Khoá dữ liệu bọc bằng tenant key dùng được ngay.
+        keys.active(acme.database(), acme.id(), "demo.secret", KeyKind::Data).await.unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Kho khoá người khác đọc được: chương trình từ chối khởi động (không chỉ doctor báo).
+#[cfg(unix)]
+#[tokio::test]
+async fn kho_khoa_nguoi_khac_doc_duoc_thi_khong_khoi_dong() {
+    use std::os::unix::fs::PermissionsExt as _;
+    TestDatabase::run(async |test| {
+        let store = Scratch::new();
+        std::fs::create_dir_all(&store.0).unwrap();
+        std::fs::set_permissions(&store.0, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let source = ConfigSource::from_pairs([
+            ("DATABASE_URL", test.url()),
+            ("AUTOXIDE_SECRET_KEY", SECRET),
+            ("AUTOXIDE_KEY_STORE", store.path()),
+        ]);
+        let mut reader = ConfigReader::new(&source);
+        let config = Config::read(&mut reader);
+        let mut modules = Modules::new(Vec::new()).unwrap();
+        let configured = modules.configure(&mut reader);
+        let errors =
+            reader.finish(config.and_then(|config| configured.map(|_| config))).unwrap_err();
+        let shown = format!("{errors:?}");
+        assert!(shown.contains("AUTOXIDE_KEY_STORE") && shown.contains("755"), "{shown}");
+
+        std::fs::set_permissions(&store.0, std::fs::Permissions::from_mode(0o700)).unwrap();
+        start(test, &[("AUTOXIDE_SECRET_KEY", SECRET), ("AUTOXIDE_KEY_STORE", store.path())]).await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Doctor `kernel.keys`: khoá gốc nằm trong database (không đặt `AUTOXIDE_SECRET_KEY`) mà đã có khoá chuỗi audit bọc
+/// bằng nó thì cảnh báo, kể cả khi chưa có tenant key nào.
+#[tokio::test]
+async fn doctor_canh_bao_khoa_chuoi_dua_vao_khoa_goc_trong_database() {
+    TestDatabase::run(async |test| {
+        let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+        let mut reader = ConfigReader::new(&source);
+        let config = Config::read(&mut reader);
+        let mut modules = Modules::new(Vec::new()).unwrap();
+        let configured = modules.configure(&mut reader);
+        let (config, _) =
+            reader.finish(config.and_then(|config| configured.map(|_| config))).unwrap();
+        let database = Database::connect(&config.database).await.unwrap();
+        modules.migrator().unwrap().up(&database).await.unwrap();
+        modules.start(&database).unwrap();
+        let check = modules
+            .checks()
+            .into_iter()
+            .find(|(module, check)| *module == "kernel" && check.name == "keys")
+            .unwrap()
+            .1;
+        assert_eq!(check.run().await.status, autoxide_kernel::doctor::Status::Ok);
+        let keys = modules.api::<DataKeys>().unwrap();
+        keys.active(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain).await.unwrap();
+        let finding = check.run().await;
+        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Warning, "{}", finding.message);
+        assert!(finding.message.contains("master key kept in the database"), "{}", finding.message);
+    })
+    .await
+    .unwrap();
+}
