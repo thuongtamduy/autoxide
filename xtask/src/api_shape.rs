@@ -1,6 +1,6 @@
 //! Hình dạng thống nhất của `/api/v1`, kiểm trên `docs/openapi.json`.
 //!
-//! Học một endpoint là biết các endpoint còn lại (CLAUDE.md, "Thân thiện với AI"). Bảy luật:
+//! Học một endpoint là biết các endpoint còn lại (CLAUDE.md, "Thân thiện với AI"). Tám luật:
 //!
 //! - `api-closed-body`: thân request JSON là object thì đóng (`additionalProperties: false`, tức
 //!   kiểu Rust có `#[serde(deny_unknown_fields)]`): trường lạ hay gõ sai tên bị trả 422
@@ -22,6 +22,9 @@
 //!   SDK sinh `& Record<string, unknown>`). Kiểm trên cả `docs/openapi.json` và
 //!   `docs/mcp-tools.json`. Hình của `#[serde(flatten)]` một map (phần object rỗng ĐỨNG ĐẦU, mọi phần sau là thân
 //!   struct có `properties`, như `PersonalDataResponse`) được nhận ra theo cấu trúc; luật này không có dòng cho phép.
+//!
+//! - `api-operation-description`: mọi operation dưới `/api/v1` (cả SCIM) có `description` ngoài `summary` — đoạn
+//!   sau dòng tóm tắt của doc `///` trên handler: làm gì, ai gọi được, gọi gì tiếp. Không có dòng cho phép.
 //!
 //! SCIM 2.0 (`/api/v1/auth/scim/v2/…`) theo RFC 7643 / 7644 — thân lỗi riêng
 //! (`application/scim+json`) và client gửi kèm thuộc tính chỉ đọc (`id`, `meta`, `schemas`) mà máy
@@ -64,6 +67,7 @@ pub fn check(root: &Path) -> Result<Report, String> {
     let tools: Value =
         serde_json::from_str(&tools_text).map_err(|error| format!("{MCP_FILE}: {error}"))?;
     found.extend(find_tools(&tools));
+    found.extend(undescribed_operations(&document));
     found.extend(inline_field_docs(&document, "OPENAPI"));
     found.extend(inline_field_docs(&tools, "MCP"));
     let mut used = BTreeSet::new();
@@ -133,6 +137,32 @@ fn parse_allow(text: &str) -> Result<BTreeSet<Key>, String> {
         entries.insert((*rule, (*method).to_owned(), (*path).to_owned()));
     }
     Ok(entries)
+}
+
+/// Operation dưới `/api/v1` không có `description` (chỉ có câu tóm tắt): luật `api-operation-description`.
+fn undescribed_operations(document: &Value) -> Vec<(Key, String)> {
+    let Some(paths) = document.get("paths").and_then(Value::as_object) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for (path, operations) in paths.iter().filter(|(path, _)| path.starts_with("/api/v1/")) {
+        for method in METHODS {
+            let Some(operation) = operations.get(*method) else { continue };
+            let described = operation
+                .get("description")
+                .and_then(Value::as_str)
+                .is_some_and(|text| !text.trim().is_empty());
+            if !described {
+                found.push((
+                    ("api-operation-description", method.to_uppercase(), path.clone()),
+                    "has a summary but no description; add a paragraph after the summary line of the \
+                     handler's `///` doc comment (what it does, who may call it, what to call next)"
+                        .to_owned(),
+                ));
+            }
+        }
+    }
+    found
 }
 
 /// Mọi vi phạm của tài liệu, theo thứ tự đường dẫn.
@@ -513,6 +543,31 @@ mod tests {
         assert!(found.contains(&get("kind")));
         assert!(!found.contains(&get("q")));
         assert_eq!(found.len(), 4, "GET and POST, two parameters each");
+    }
+
+    #[test]
+    fn operation_thieu_mo_ta_bi_bao_ca_scim() {
+        let doc = json!({"paths": {
+            "/api/v1/x": {"get": {"summary": "Get x.", "description": "Long."}, "post": {"summary": "Make x."}},
+            "/api/v1/auth/scim/v2/Users/{id}": {"get": {"summary": "Get a User.", "description": " "}},
+            "/healthz": {"get": {"summary": "Health."}}
+        }});
+        let mut found: Vec<(&str, String, String)> = undescribed_operations(&doc)
+            .into_iter()
+            .map(|((rule, method, path), _)| (rule, method, path))
+            .collect();
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                (
+                    "api-operation-description",
+                    "GET".to_owned(),
+                    "/api/v1/auth/scim/v2/Users/{id}".to_owned()
+                ),
+                ("api-operation-description", "POST".to_owned(), "/api/v1/x".to_owned()),
+            ]
+        );
     }
 
     #[test]

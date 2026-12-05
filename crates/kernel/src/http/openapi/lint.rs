@@ -68,13 +68,6 @@ pub fn lint(document: &OpenApiDocument) -> Vec<String> {
                     "{endpoint}: no summary — add a `///` doc comment to the handler"
                 ));
             }
-            // Câu tóm tắt thôi không đủ cho người gọi (agent đọc OpenAPI): cần thêm đoạn mô tả.
-            if operation.description.as_deref().is_none_or(|text| text.trim().is_empty()) {
-                problems.push(format!(
-                    "{endpoint}: no description — add a paragraph after the summary line of the \
-                     handler's `///` doc comment (what it does, who may call it, what to call next)"
-                ));
-            }
             if operation.tags.as_ref().is_none_or(Vec::is_empty) {
                 problems.push(format!("{endpoint}: no tag"));
             }
