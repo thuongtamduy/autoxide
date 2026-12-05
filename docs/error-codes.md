@@ -1157,6 +1157,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | <a id="orders.summary_not_found"></a>`orders.summary_not_found` | [404](#status-404) | No review summary with this id. | Không tìm thấy bản tóm tắt đánh giá. |
 | <a id="orders.support_unavailable"></a>`orders.support_unavailable` | [404](#status-404) | This shop has no customer support turned on. | Cửa hàng chưa bật hỗ trợ khách hàng. |
 | <a id="orders.tender_unavailable"></a>`orders.tender_unavailable` | [422](#status-422) | The shop does not accept `{kind}` as a way to pay. | Cửa hàng không nhận `{kind}` làm cách trả tiền. |
+| <a id="orders.too_many_codes"></a>`orders.too_many_codes` | [429](#status-429) | Too many codes were asked for. Wait {seconds} seconds, then try again. | Đã xin quá nhiều mã. Hãy chờ {seconds} giây rồi thử lại. |
 | <a id="orders.variant_unavailable"></a>`orders.variant_unavailable` | [422](#status-422) | The product {sku} is not on sale now. | Sản phẩm {sku} hiện không bán. |
 | <a id="orders.vouchers_need_account"></a>`orders.vouchers_need_account` | [403](#status-403) | Vouchers live in the wallet of an account: sign in to use them. | Voucher nằm trong ví của tài khoản: hãy đăng nhập để dùng. |
 | <a id="orders.warranty_claim_not_found"></a>`orders.warranty_claim_not_found` | [404](#status-404) | No warranty claim with this id. | Không tìm thấy phiếu bảo hành. |

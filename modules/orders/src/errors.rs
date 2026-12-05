@@ -325,6 +325,15 @@ pub(crate) fn lookup_too_many(retry_after: u64) -> Error {
     .with_retry_after(retry_after)
 }
 
+pub(crate) fn too_many_codes(retry_after: u64) -> Error {
+    Error::too_many_requests(
+        "orders.too_many_codes",
+        "Too many codes were asked for. Wait {seconds} seconds, then try again.",
+    )
+    .with_param("seconds", retry_after)
+    .with_retry_after(retry_after)
+}
+
 pub(crate) fn payment_retry_too_many(retry_after: u64) -> Error {
     Error::too_many_requests(
         "orders.payment_retry_too_many",

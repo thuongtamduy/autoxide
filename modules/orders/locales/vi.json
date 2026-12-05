@@ -96,6 +96,7 @@
   "orders.lookup_resend_too_soon": "Hãy chờ {retry_after} giây trước khi xin mã khác.",
   "orders.lookup_token_invalid": "Mã xem đơn không có, không đúng hoặc đã hết hạn. Hãy tra lại đơn bằng số đơn và số điện thoại, rồi gửi mã trong header `Order-Token`.",
   "orders.lookup_too_many": "Tra đơn quá nhiều lần. Hãy thử lại sau {retry_after} giây.",
+  "orders.too_many_codes": "Đã xin quá nhiều mã. Hãy chờ {seconds} giây rồi thử lại.",
   "orders.moderation_reason_invalid": "Ẩn đánh giá cần lý do thuộc danh sách `orders.review_hidden`.",
   "orders.nothing_to_ship": "Chưa có gì của đơn sẵn sàng để giao: hàng đặt trước chưa về, hoặc mọi món đã được yêu cầu giao.",
   "orders.order_cancelled.body": "Đơn {number} của bạn đã bị huỷ. Số tiền đã trả (nếu có) được hoàn về cách bạn đã thanh toán.",
