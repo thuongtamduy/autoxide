@@ -292,15 +292,28 @@ async fn graphql(
     );
     let refuse =
         |error: Error| refused(&state.translations.message(&error, language), error.code());
+    // Một lượt quét chữ cho mọi trần trước khi parse.
+    let shape = crate::graphql::scan(&input.query);
+    // Chuỗi khối không đóng: parser dò tới hết thân ở mỗi chỗ như vậy (bậc hai theo thân); query thật không có.
+    if shape.unclosed_block {
+        return Ok(refuse(
+            Error::new(
+                ErrorKind::BadRequest,
+                "graphql_invalid_query",
+                "The query is invalid: {detail}",
+            )
+            .with_param("detail", "a block string is not closed"),
+        ));
+    }
     let nesting_cap = state.config.max_depth.saturating_mul(2).saturating_add(16).max(64);
-    if crate::graphql::nesting(&input.query) > nesting_cap {
+    if shape.deepest > nesting_cap {
         return Ok(refuse(Error::new(
             ErrorKind::BadRequest,
             "graphql_too_deep",
             "The query nests brackets too deeply.",
         )));
     }
-    if crate::graphql::longest_name(&input.query) > MAX_NAME_BYTES {
+    if shape.longest_name > MAX_NAME_BYTES {
         return Ok(refuse(
             Error::new(
                 ErrorKind::BadRequest,
@@ -310,7 +323,7 @@ async fn graphql(
             .with_param("max", MAX_NAME_BYTES),
         ));
     }
-    if crate::graphql::tokens(&input.query) > MAX_TOKENS {
+    if shape.tokens > MAX_TOKENS {
         return Ok(refuse(
             Error::new(
                 ErrorKind::BadRequest,
@@ -324,15 +337,17 @@ async fn graphql(
     if let Some(name) = &input.operation_name {
         request = request.operation_name(name.clone());
     }
-    // Giữ một bản biến để tính số bản sao thư viện sẽ dựng (cỡ đã bị giới hạn bởi thân request).
+    // Cỡ từng biến để tính số bản sao thư viện sẽ dựng; giá trị chuyển hẳn vào request, không giữ bản thứ hai.
     let variables = input.variables.unwrap_or_default();
+    let variable_weights = crate::graphql::variable_weights(&variables);
     if !variables.is_empty() {
-        request = request.variables(async_graphql::Variables::from_json(
-            serde_json::Value::Object(variables.clone()),
-        ));
+        request = request
+            .variables(async_graphql::Variables::from_json(serde_json::Value::Object(variables)));
     }
     // Chỉ giữ operation sẽ chạy và fragment nó với tới: nhiều rule kiểm hợp lệ chạy trên cả document, theo từng
     // operation × mọi fragment, và thư viện giữ mọi lỗi trong bộ nhớ (PT2-L2).
+    // Lỗi cú pháp: giữ lỗi của lần parse này và trả nó, không chạy `execute` (thư viện không nhớ lỗi, sẽ parse lại).
+    let mut syntax_error = None;
     let pruned = match request.parsed_query() {
         Ok(document) => match crate::graphql::prune(document, input.operation_name.as_deref()) {
             Some(pruned) => Some(pruned),
@@ -345,13 +360,17 @@ async fn graphql(
                 )));
             }
         },
-        // Lỗi cú pháp: thư viện báo một lỗi như trước.
-        Err(_) => None,
+        Err(error) => {
+            syntax_error = Some(error);
+            None
+        }
     };
     if let Some(pruned) = pruned {
         request.set_parsed_query(pruned);
     }
-    if let Ok(document) = request.parsed_query() {
+    if syntax_error.is_none()
+        && let Ok(document) = request.parsed_query()
+    {
         // Trước mọi phép đếm đệ quy theo chuỗi spread (chuỗi dài làm tràn stack); thư viện cũng từ chối > 32 tầng.
         if crate::graphql::spread_depth(document) > MAX_SPREAD_DEPTH {
             return Ok(refuse(Error::new(
@@ -390,7 +409,7 @@ async fn graphql(
         let max_parts = state.config.max_complexity.saturating_mul(2).min(MAX_PARTS);
         if crate::graphql::written_parts(document, max_parts) > max_parts
             || crate::graphql::merge_cost(document, max_parts) > max_parts
-            || crate::graphql::variable_copies(document, &variables, max_parts) > max_parts
+            || crate::graphql::variable_copies(document, &variable_weights, max_parts) > max_parts
         {
             return Ok(refuse(
                 Error::new(
@@ -419,7 +438,10 @@ async fn graphql(
         deadline,
         state.request_timeout,
     ));
-    let mut response = schema.execute(request.data(caller)).await;
+    let mut response = match syntax_error {
+        Some(error) => async_graphql::Response::from_errors(vec![error]),
+        None => schema.execute(request.data(caller)).await,
+    };
     classify_errors(&mut response.errors);
     let omitted = crate::graphql::trim_errors(&mut response.errors, MAX_ERRORS);
     crate::graphql::localize(&mut response.errors, &state.translations, language);
