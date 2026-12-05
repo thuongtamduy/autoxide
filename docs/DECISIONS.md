@@ -113,12 +113,14 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Đọc "phải thấy dữ liệu vừa commit" trong kernel đi qua `Database::fresh_connection`: pool đọc khi không có replica; khi có replica (có thể trễ), một pool chỉ đọc riêng trên database chính (`autoxide-latest`, `default_transaction_read_only=on`, trần = số nhỏ hơn giữa pool đọc và pool ghi) — mỗi câu một lượt khứ hồi thay vì bọc `BEGIN` / `SET TRANSACTION READ ONLY` / `COMMIT` trên pool ghi (đo qua proxy đếm thông điệp giao thức: 4 lượt → 1), và không lấy kết nối của pool ghi. Cách trước đó (`BEGIN READ ONLY` qua sqlx trên pool ghi) còn 3 lượt và vẫn mượn kết nối ghi.
 - Kết nối trong pool chỉ được thử (ping) trước khi dùng khi đã rảnh từ 30 giây (`test_before_acquire_if_idle_for`), không ở mọi lần lấy — vì ping mỗi lần thêm một vòng hỏi-đáp cho mỗi câu (đo: list 50 dòng trên Postgres +23% request/s).
 - Module đọc "bản vừa commit" bằng `read_latest()` (`db::Latest`), không bằng `begin_write()` rồi rollback: cùng kết nối `fresh_connection`, không transaction ghi (SQLite không lấy kết nối ghi duy nhất — đo: dưới tải ghi, `begin_write` + rollback p50 ~6,6 ms, `read_latest` ~0,15 ms). Cấm ghi hai lớp: không có `insert`/`update`/`delete`, không là `Executor`; database từ chối (mọi kết nối nó dùng đều chỉ đọc). Mỗi câu một lượt đọc, không snapshot giữa các câu.
-- Câu đọc có trần thời gian (`Sql::within`, transaction chỉ đọc riêng để `SET LOCAL statement_timeout`) chạy thẳng
-  trên sqlx qua `db/direct.rs`: mở bằng một `BEGIN READ ONLY`, gắn giá trị bằng `sea-query-sqlx` `SqlxValues` (kiểm
-  trước `u64` quá `i64`, vì cầu đó `unwrap`). Vì SeaORM 2 mở transaction chỉ đọc bằng `BEGIN` rồi `SET TRANSACTION
-  READ ONLY` (thêm một lượt khứ hồi). Transaction đọc NHIỀU câu (`Snapshot`, snapshot của việc dời khách) vẫn là
-  `DatabaseTransaction` của SeaORM qua `begin_with_config`, vì mọi bộ dựng câu của handle chạy trên nó; gộp hai đường
-  này là đổi lớp `db` sang sqlx, không làm trước 1.0.
+- Kernel mở transaction chỉ đọc bằng đúng một cách: `database::begin_read_only` (SeaORM `begin_with_config(…,
+  ReadOnly)` trên pool đọc; Postgres `BEGIN` + `SET TRANSACTION … READ ONLY`, SQLite transaction đọc thường trên pool
+  chỉ đọc) — cho `Snapshot`, snapshot của việc dời khách và câu đọc có trần thời gian (`Sql::within`, thêm `SET LOCAL
+  statement_timeout`). Trước đây câu có trần chạy thẳng trên sqlx (`BEGIN READ ONLY`, ít hơn một lượt khứ hồi) nên có
+  hai đường và hàm theo dõi câu SQL (`observe_statements`) không thấy nó; một lượt khứ hồi chỉ ở đường tìm kiếm công
+  khai, chưa đo thấy chậm — đổi lấy một cách làm. Riêng SQLite, câu có trần vẫn chạy trên sqlx (progress handler phải
+  gắn đúng kết nối, SeaORM không mở nó ra), gắn giá trị bằng `sea-query-sqlx` `SqlxValues` (kiểm trước `u64` quá
+  `i64`, vì cầu đó `unwrap`) và tự báo câu cho hàm theo dõi.
 - Xung đột tạm thời (Postgres `40001`/`40P01`, SQLite `BUSY`/`LOCKED`) chạy lại bằng `write_with_retry` (tối đa 5 lần, 10–80 ms + jitter; closure tự `begin_write` / `commit`); lỗi khác, kể cả vi phạm unique, trả ngay.
 
 ### Lớp dữ liệu `autoxide_kernel::db`

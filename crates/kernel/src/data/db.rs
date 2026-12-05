@@ -131,7 +131,6 @@
 
 mod bounded;
 mod check;
-mod direct;
 mod grouped;
 mod guard;
 mod handle;
