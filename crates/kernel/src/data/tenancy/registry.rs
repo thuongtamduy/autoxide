@@ -614,11 +614,11 @@ impl DatabaseRegistry {
         Some(target_key(&url))
     }
 
-    /// Opens an encrypted placement URL. An unencrypted value (copied into the table by hand) is returned verbatim.
+    /// Opens an encrypted placement URL. A value without the `sealed:` prefix is refused ([`Sealer::open`]): a URL
+    /// written into the table by hand would otherwise point a tenant's pool at any database without the key.
+    ///
+    /// [`Sealer::open`]: crate::secret::Sealer::open
     async fn unseal(&self, id: PlacementId, purpose: &str, sealed: &str) -> Result<String, Error> {
-        if !crate::secret::is_sealed(sealed) {
-            return Ok(sealed.to_owned());
-        }
         let plain = self.sealer().await?.open(NO_TENANT, purpose, &id.to_string(), sealed)?;
         String::from_utf8(plain.to_vec())
             .map_err(|_| Error::internal(format!("placement {id}: the stored URL is not text")))
