@@ -67,14 +67,16 @@ highest rate — pass that line. Businesses declare themselves: nothing is withh
 **30% PIT reduction (2026 and 2027 tax years).** From 2026-10-29 to 2027-12-31 the PIT withheld from a
 resident household business is reduced by 30% while its revenue for the calendar year in the platform's withholding
 scope, this payment included, is at most 10 billion VND (Resolution 43/2026/QH16; Decree 398/2026/ND-CP Article 2
-clause 4; pack rule `withholding.reduction`; VAT is not reduced). `POST /api/v1/tax/withholding` returns the full
+clause 4 point b, checked by AI on 2026-12-05 against the signed texts on vanban.chinhphu.vn; pack rule
+`withholding.reduction`; VAT is not reduced). `POST /api/v1/tax/withholding` returns the full
 components plus `reductions`, each with its `annual_revenue_cap`: the caller that tracks the seller's yearly revenue
 applies it. `ledger` does: it adds every `TaxWithheld` revenue to the seller's yearly total on the platform's book
 and reduces only while the total stays within the cap; the payment that goes above it and every later one that year
 withhold in full, and the reduction the seller got earlier that year is theirs to pay back (Form 03). A tax profile
 with `tax_resident: false` gets no reduction (a `PUT` without the field keeps the value it had). Revenue in another
 currency than the year's first withholding makes the yearly total unknown: no reduction for the rest of that year. PIT withheld at the full rate before 2026-10-29 is not refunded by the
-platform: the seller claims it in their own declaration. When the ledger starts counting (on upgrade), a seller who
+platform: the decree has no transition rule for it, and the seller adjusts their own declaration or claims the
+reduction at the yearly settlement (Article 2 clause 4 point d). When the ledger starts counting (on upgrade), a seller who
 already has withholding entries in the current year has an unknown yearly revenue, so nothing is reduced for them
 that year (`revenue_unknown`); the next year starts clean. Stop every server of the old version before starting
 this release (no rolling update): an old server books withholding without counting it, so the yearly total would
