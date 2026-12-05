@@ -342,14 +342,14 @@ async fn khau_tru_truoc_nang_cap_khong_giam_ca_nam() {
             .unwrap()
             .into_inner();
         assert_eq!(pit_withheld(&app, market).await - before, 5_000);
-        assert!(done.withholding_year.unwrap().prior_unknown);
+        assert!(done.withholding_year.unwrap().revenue_unknown);
         let fresh = ledger
             .settle(&tenant, Actor::system(), withholding(other, "P-3", 1_000_000, november))
             .await
             .unwrap()
             .into_inner();
         let fresh = fresh.withholding_year.unwrap();
-        assert!(!fresh.prior_unknown);
+        assert!(!fresh.revenue_unknown);
         assert_eq!(fresh.reduced_now.minor(), 1_500);
         let next_year = Date::new(2027, 1, 5).unwrap();
         let next = ledger

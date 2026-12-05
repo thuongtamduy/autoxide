@@ -3,7 +3,7 @@
   VND (Resolution 43/2026/QH16, Decree 398/2026/ND-CP). `POST /tax/withholding` returns `reductions` (full components
   stay as they were); `ledger` keeps each seller's yearly revenue per book and applies the reduction only within the
   cap (a seller who already had withholding that year before the upgrade gets no reduction that year). Tax profiles
-  have `tax_resident` (default `true`); non-residents get no reduction.
+  have `tax_resident` (default `true`; a `PUT` without it keeps the stored value); non-residents get no reduction.
 - `POST /customers/me/recently-viewed` stores the view, and `GET` returns the list, only with the consent
   `customers.recently_viewed`; withdrawing it deletes the list. Retention item `customers.recent_views` is `sensitive`; `ledger.bank_accounts`,
   `ledger.bank_transactions` (bank account data, kept as accounting records), `ledger.entries`,

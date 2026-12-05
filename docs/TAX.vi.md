@@ -66,9 +66,10 @@ giảm). `POST /api/v1/tax/withholding` trả thành phần đủ mức kèm `re
 gọi theo dõi doanh thu năm của người bán thì áp. `ledger` làm việc đó: cộng doanh thu của mọi lần `TaxWithheld` vào
 tổng năm của người bán trên sổ của sàn và chỉ giảm khi tổng còn trong trần; lần làm vượt trần và mọi lần sau trong
 năm khấu trừ đủ, phần đã được giảm trước đó trong năm người bán tự nộp lại (Mẫu 03). Hồ sơ thuế có
-`tax_resident: false` không được giảm. TNCN đã khấu trừ đủ mức trước 29/10/2026 sàn không hoàn: người bán tự đề nghị
+`tax_resident: false` không được giảm (`PUT` không gửi trường này thì giữ giá trị cũ). Doanh thu khác loại tiền với
+lần khấu trừ đầu năm làm tổng năm không biết: không giảm tới hết năm đó. TNCN đã khấu trừ đủ mức trước 29/10/2026 sàn không hoàn: người bán tự đề nghị
 trong tờ khai của mình. Khi sổ bắt đầu cộng (lúc nâng cấp), người bán đã có bút toán khấu trừ thay trong năm hiện tại
-thì doanh thu năm không biết, nên cả năm đó không giảm cho họ (`prior_unknown`); năm sau tính lại từ đầu. Core hiện làm:
+thì doanh thu năm không biết, nên cả năm đó không giảm cho họ (`revenue_unknown`); năm sau tính lại từ đầu. Core hiện làm:
 tính số tiền (`POST /api/v1/tax/withholding`) và ghi sổ khi một lần quyết toán yêu cầu (`ledger`, bút toán
 `TaxWithheld`). Core **chưa** làm (cùng module sàn, sau 1.0): tự khấu trừ ở mỗi lần chi trả cho người bán là hộ kinh
 doanh, lập chứng từ khấu trừ (loại chứng từ `withholding_certificate` có nhưng chưa ai tạo), và chuẩn bị dữ liệu tờ

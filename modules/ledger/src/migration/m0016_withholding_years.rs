@@ -26,13 +26,12 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::string_len("currency", 3))
                 .column(schema::big_integer("revenue_minor"))
                 .column(schema::big_integer("reduced_minor"))
-                .column(schema::boolean("prior_unknown").default(false))
+                .column(schema::boolean("revenue_unknown").default(false))
                 .column(schema::timestamp_with_time_zone("created_at"))
                 .column(schema::timestamp_with_time_zone("updated_at")),
         );
         plan.create_index(
-            Index::unique(UNIQUE)
-                .on(TABLE, ["tenant_id", "book_id", "seller_org_id", "year", "currency"]),
+            Index::unique(UNIQUE).on(TABLE, ["tenant_id", "book_id", "seller_org_id", "year"]),
         );
     }
 

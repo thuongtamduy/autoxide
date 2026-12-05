@@ -152,7 +152,8 @@ pub(crate) struct ProfileInput {
     pub regime: String,
     pub business_lines: Vec<String>,
     pub annual_revenue: Option<Money>,
-    pub tax_resident: bool,
+    /// `None`: giữ giá trị đang có của hồ sơ (hồ sơ mới: cư trú).
+    pub tax_resident: Option<bool>,
     pub legal_name: Option<String>,
     pub address: Option<autoxide_address::api::AddressInput>,
 }
@@ -751,7 +752,11 @@ impl TaxService {
             annual_revenue_currency: input
                 .annual_revenue
                 .map(|money| money.currency().code().to_owned()),
-            tax_resident: input.tax_resident,
+            // Thiếu trường thì giữ giá trị cũ: client không biết trường này không được lặng lẽ biến người không cư trú
+            // thành cư trú (họ sẽ được giảm sai).
+            tax_resident: input
+                .tax_resident
+                .unwrap_or_else(|| current.as_ref().is_none_or(|current| current.tax_resident)),
             legal_name,
             address,
             updated_by: Some(principal.user_id()),

@@ -49,7 +49,7 @@ async fn giam_30_phan_tram_tncn_tu_29_10_2026_toi_het_2027() {
     .unwrap();
 }
 
-/// Hồ sơ thuế mặc định cư trú; đặt `tax_resident: false` thì giữ lại.
+/// Hồ sơ thuế mặc định cư trú; đặt `tax_resident: false` thì giữ lại, kể cả khi PUT sau không gửi trường này.
 #[tokio::test]
 async fn ho_so_thue_co_cu_tru() {
     TestDatabase::run(async |test| {
@@ -64,6 +64,11 @@ async fn ho_so_thue_co_cu_tru() {
         assert_eq!(status, StatusCode::OK, "{body}");
         let (_, body) = call(&app, "GET", &uri, "ops", None).await;
         assert_eq!(body["data"]["tax_resident"], false, "{body}");
+        // PUT không gửi `tax_resident` (client cũ): giữ không cư trú, không lặng lẽ đặt lại cư trú.
+        let unaware = json!({"jurisdiction": "VN", "tax_code": "001234567890", "regime": "household",
+                             "business_lines": ["services"]});
+        let (status, body) = call(&app, "PUT", &uri, "ops", Some(unaware)).await;
+        assert_eq!((status, body["data"]["tax_resident"].as_bool()), (StatusCode::OK, Some(false)), "{body}");
     })
     .await
     .unwrap();

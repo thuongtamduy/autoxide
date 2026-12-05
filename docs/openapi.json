@@ -107893,7 +107893,7 @@
             "x-autoxide-untrusted": true
           },
           "tax_resident": {
-            "description": "Whether the unit (or the person behind a household business) is a tax resident; default `true`. A\nnon-resident gets no reduction meant for residents (Vietnam: the 30% PIT reduction on withholding).",
+            "description": "Whether the unit (or the person behind a household business) is a tax resident. Left out: the value the\nunit's profile already has (`true` for a new profile). A non-resident gets no reduction meant for residents\n(Vietnam: the 30% PIT reduction on withholding).",
             "type": [
               "boolean",
               "null"

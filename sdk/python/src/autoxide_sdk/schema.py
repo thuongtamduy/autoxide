@@ -28616,8 +28616,9 @@ class TaxProfileRequest(TypedDict):
     #: code.
     tax_code: NotRequired[str | None]
 
-    #: Whether the unit (or the person behind a household business) is a tax resident; default `true`. A
-    #: non-resident gets no reduction meant for residents (Vietnam: the 30% PIT reduction on withholding).
+    #: Whether the unit (or the person behind a household business) is a tax resident. Left out: the value the
+    #: unit's profile already has (`true` for a new profile). A non-resident gets no reduction meant for residents
+    #: (Vietnam: the 30% PIT reduction on withholding).
     tax_resident: NotRequired[bool | None]
 
 

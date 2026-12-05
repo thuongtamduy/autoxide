@@ -113,7 +113,7 @@ impl LedgerService {
     }
 }
 
-/// Dòng doanh thu năm của `seller` trên sổ `book` cho năm và loại tiền của `withheld`, tạo nếu chưa có, khoá tới hết
+/// Dòng doanh thu năm của `seller` trên sổ `book` cho năm của `withheld` (loại tiền của lần đầu), tạo nếu chưa có, khoá tới hết
 /// `transaction` (hai lần khấu trừ đồng thời của cùng người bán xếp hàng, lần sau thấy doanh thu của lần trước).
 pub(crate) async fn lock_year(
     transaction: &TenantTx,
@@ -134,10 +134,10 @@ pub(crate) async fn lock_year(
             org_id: book.org_id,
             seller_org_id: seller.as_uuid(),
             year,
-            currency: currency.clone(),
+            currency,
             revenue_minor: 0,
             reduced_minor: 0,
-            prior_unknown: false,
+            revenue_unknown: false,
             created_at: at,
             updated_at: at,
         })
@@ -146,7 +146,6 @@ pub(crate) async fn lock_year(
             WithholdingYear::BOOK_ID.key(),
             WithholdingYear::SELLER_ORG_ID.key(),
             WithholdingYear::YEAR.key(),
-            WithholdingYear::CURRENCY.key(),
         ])
         .exec()
         .await?;
@@ -155,11 +154,10 @@ pub(crate) async fn lock_year(
     if inserted > 0 && withheld_before(transaction, book, seller, withheld.on.year()).await? {
         transaction
             .update::<WithholdingYear>()
-            .set(WithholdingYear::PRIOR_UNKNOWN, true)
+            .set(WithholdingYear::REVENUE_UNKNOWN, true)
             .filter(WithholdingYear::BOOK_ID.eq(book.id))
             .filter(WithholdingYear::SELLER_ORG_ID.eq(seller.as_uuid()))
             .filter(WithholdingYear::YEAR.eq(year))
-            .filter(WithholdingYear::CURRENCY.eq(currency.clone()))
             .exec()
             .await?;
     }
@@ -168,7 +166,6 @@ pub(crate) async fn lock_year(
         .filter(WithholdingYear::BOOK_ID.eq(book.id))
         .filter(WithholdingYear::SELLER_ORG_ID.eq(seller.as_uuid()))
         .filter(WithholdingYear::YEAR.eq(year))
-        .filter(WithholdingYear::CURRENCY.eq(currency))
         .for_update()
         .one()
         .await?
@@ -184,10 +181,29 @@ pub(crate) async fn apply_year(
     withheld: &Withheld,
 ) -> Result<(Money, crate::api::WithholdingYear), Error> {
     let at = now();
-    let revenue =
-        Money::from_columns(row.revenue_minor, &row.currency)?.checked_add(withheld.revenue)?;
+    let before = Money::from_columns(row.revenue_minor, &row.currency)?;
+    if withheld.revenue.currency() != before.currency() {
+        // Doanh thu năm có loại tiền khác (chưa quy đổi được về một tổng): tổng năm không biết → lần này khấu trừ đủ
+        // và cả năm không giảm nữa (đếm thiếu sẽ giảm cho người thực tế đã vượt trần).
+        transaction
+            .update::<WithholdingYear>()
+            .set(WithholdingYear::REVENUE_UNKNOWN, true)
+            .set(WithholdingYear::UPDATED_AT, at)
+            .filter(WithholdingYear::ID.eq(row.id))
+            .exec()
+            .await?;
+        let totals = crate::api::WithholdingYear {
+            year: row.year,
+            revenue: before,
+            reduced: Money::from_columns(row.reduced_minor, &row.currency)?,
+            reduced_now: Money::zero(withheld.pit.currency()),
+            revenue_unknown: true,
+        };
+        return Ok((withheld.pit, totals));
+    }
+    let revenue = before.checked_add(withheld.revenue)?;
     let reduced = match withheld.reduction {
-        Some((amount, cap)) if !row.prior_unknown && revenue.minor() <= cap.minor() => amount,
+        Some((amount, cap)) if !row.revenue_unknown && revenue.minor() <= cap.minor() => amount,
         _ => Money::zero(withheld.pit.currency()),
     };
     let total_reduced =
@@ -205,7 +221,7 @@ pub(crate) async fn apply_year(
         revenue,
         reduced: total_reduced,
         reduced_now: reduced,
-        prior_unknown: row.prior_unknown,
+        revenue_unknown: row.revenue_unknown,
     };
     Ok((withheld.pit.checked_sub(reduced)?, totals))
 }
@@ -265,4 +281,80 @@ async fn withheld_before(
         }
     }
     Ok(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::db::{Queries as _, TenantKey};
+    use autoxide_kernel::money::{Currency, Money};
+    use autoxide_kernel::time::Date;
+    use autoxide_testkit::{TestApp, TestDatabase};
+    use uuid::Uuid;
+
+    use super::{Withheld, apply_year};
+    use crate::entity::WithholdingYear;
+
+    fn vnd(minor: i64) -> Money {
+        Money::new(minor, Currency::VND)
+    }
+
+    /// Doanh thu năm có loại tiền khác dòng năm (chưa quy đổi về một tổng): lần đó khấu trừ đủ, dòng năm thành "không
+    /// biết doanh thu" và mọi lần sau trong năm cũng đủ — không giảm dựa trên tổng VND thiếu.
+    #[tokio::test]
+    async fn khac_loai_tien_thi_khong_giam_ca_nam() {
+        TestDatabase::run(async |test| {
+            let app = TestApp::builder(test).module(crate::module()).build().await.unwrap();
+            let tenant = app.default_tenant();
+            let day = Date::new(2026, 11, 10).unwrap();
+            let withheld = |revenue: Money, pit: Money| Withheld {
+                vat: Money::zero(revenue.currency()),
+                pit,
+                revenue,
+                on: day,
+                reduction: Some((vnd(1_500), vnd(10_000_000_000))),
+                reduction_percent: "30".to_owned(),
+            };
+            let at = autoxide_kernel::time::Timestamp::now();
+            let row = WithholdingYear {
+                id: Uuid::now_v7(),
+                tenant_id: TenantKey::new(tenant.id()),
+                book_id: Uuid::now_v7(),
+                org_id: Uuid::now_v7(),
+                seller_org_id: Uuid::now_v7(),
+                year: 2026,
+                currency: "VND".to_owned(),
+                revenue_minor: 1_000_000,
+                reduced_minor: 1_500,
+                revenue_unknown: false,
+                created_at: at,
+                updated_at: at,
+            };
+            let write = tenant.db().begin_write().await.unwrap();
+            write.insert(row.clone()).exec().await.unwrap();
+            let usd = Money::new(10_000, Currency::USD);
+            let (pit, totals) =
+                apply_year(&write, row.clone(), &withheld(usd, Money::new(50, Currency::USD)))
+                    .await
+                    .unwrap();
+            assert_eq!(pit, Money::new(50, Currency::USD));
+            assert!(totals.revenue_unknown);
+            assert_eq!(totals.revenue, vnd(1_000_000));
+            let stored = write
+                .find::<WithholdingYear>()
+                .filter(WithholdingYear::ID.eq(row.id))
+                .one()
+                .await
+                .unwrap()
+                .unwrap();
+            assert!(stored.revenue_unknown);
+            // Lần VND sau đó: đủ mức.
+            let (pit, totals) =
+                apply_year(&write, stored, &withheld(vnd(1_000_000), vnd(5_000))).await.unwrap();
+            assert_eq!(pit, vnd(5_000));
+            assert!(!totals.reduced_now.is_positive());
+            write.commit().await.unwrap();
+        })
+        .await
+        .unwrap();
+    }
 }

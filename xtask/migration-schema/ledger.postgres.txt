@@ -759,8 +759,8 @@
     column currency character varying(3) NOT NULL
     column revenue_minor bigint NOT NULL
     column reduced_minor bigint NOT NULL
-    column prior_unknown boolean NOT NULL DEFAULT false
+    column revenue_unknown boolean NOT NULL DEFAULT false
     column created_at timestamp with time zone NOT NULL
     column updated_at timestamp with time zone NOT NULL
     UNIQUE index (auto) (id)
-    UNIQUE index ledger_withholding_years_key_unique (tenant_id, book_id, seller_org_id, year, currency)
+    UNIQUE index ledger_withholding_years_key_unique (tenant_id, book_id, seller_org_id, year)

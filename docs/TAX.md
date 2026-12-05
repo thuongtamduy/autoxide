@@ -72,10 +72,11 @@ components plus `reductions`, each with its `annual_revenue_cap`: the caller tha
 applies it. `ledger` does: it adds every `TaxWithheld` revenue to the seller's yearly total on the platform's book
 and reduces only while the total stays within the cap; the payment that goes above it and every later one that year
 withhold in full, and the reduction the seller got earlier that year is theirs to pay back (Form 03). A tax profile
-with `tax_resident: false` gets no reduction. PIT withheld at the full rate before 2026-10-29 is not refunded by the
+with `tax_resident: false` gets no reduction (a `PUT` without the field keeps the value it had). Revenue in another
+currency than the year's first withholding makes the yearly total unknown: no reduction for the rest of that year. PIT withheld at the full rate before 2026-10-29 is not refunded by the
 platform: the seller claims it in their own declaration. When the ledger starts counting (on upgrade), a seller who
 already has withholding entries in the current year has an unknown yearly revenue, so nothing is reduced for them
-that year (`prior_unknown`); the next year starts clean. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
+that year (`revenue_unknown`); the next year starts clean. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
 when a settlement asks for it (`ledger`, entry `TaxWithheld`). What it does **not** do yet (with the
 marketplace module, after 1.0): withhold by itself on every payout to a household seller, issue the
 withholding certificate (`withholding_certificate` exists as a document kind, nothing creates it), and

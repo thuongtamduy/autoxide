@@ -584,8 +584,9 @@ pub(crate) struct ProfileRequest {
     business_lines: Vec<String>,
     /// Estimated revenue a year (thresholds such as cash register invoices).
     annual_revenue: Option<Money>,
-    /// Whether the unit (or the person behind a household business) is a tax resident; default `true`. A
-    /// non-resident gets no reduction meant for residents (Vietnam: the 30% PIT reduction on withholding).
+    /// Whether the unit (or the person behind a household business) is a tax resident. Left out: the value the
+    /// unit's profile already has (`true` for a new profile). A non-resident gets no reduction meant for residents
+    /// (Vietnam: the 30% PIT reduction on withholding).
     tax_resident: Option<bool>,
     /// Up to 200 characters.
     legal_name: Option<String>,
@@ -683,7 +684,7 @@ async fn put_profile(
         regime: input.regime,
         business_lines: input.business_lines,
         annual_revenue: input.annual_revenue,
-        tax_resident: input.tax_resident.unwrap_or(true),
+        tax_resident: input.tax_resident,
         legal_name: input.legal_name,
         address: input.address,
     };
