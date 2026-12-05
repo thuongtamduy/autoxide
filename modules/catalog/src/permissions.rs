@@ -70,6 +70,15 @@ pub(crate) const COLLECTIONS_MANAGE: Permission = Permission::new(
 )
 .scoped();
 
+// `money`: ngừng bán hay xoá biến thể đặt trước làm module orders tự huỷ phần chưa có hàng và hoàn tiền cho người mua
+// đang chờ — cùng hạng với `orders.refund`: dùng và trao đều cần phiên vừa xác nhận lại.
+pub(crate) const PREORDERS_STOP: Permission = Permission::new(
+    "catalog.preorders.stop",
+    "Stop or delete the pre-order variants in your scope; buyers still waiting are cancelled and refunded automatically.",
+)
+.scoped()
+.with_risk(autoxide_kernel::access::Risk::Money);
+
 pub(crate) fn all() -> Vec<Permission> {
     vec![
         PRODUCTS_READ,
@@ -84,5 +93,6 @@ pub(crate) fn all() -> Vec<Permission> {
         EXPORT,
         DOWNLOADS_MANAGE,
         COLLECTIONS_MANAGE,
+        PREORDERS_STOP,
     ]
 }

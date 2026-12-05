@@ -13,6 +13,7 @@ mod from_images;
 mod mcp_tools;
 mod media_alts;
 mod pages;
+mod preorder_stop;
 mod pricing;
 mod products;
 mod public;

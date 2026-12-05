@@ -72,7 +72,17 @@ chuyển tiếp cho phần này, người bán tự khai điều chỉnh tờ kh
 khoản 4 điểm d). Khi sổ bắt đầu cộng (lúc nâng cấp), người bán đã có bút toán khấu trừ thay trong năm hiện tại
 thì doanh thu năm không biết, nên cả năm đó không giảm cho họ (`revenue_unknown`); năm sau tính lại từ đầu. Dừng
 hẳn mọi máy chủ bản cũ trước khi bật bản này (không cập nhật cuốn chiếu): máy chủ cũ ghi khấu trừ mà không cộng, tổng
-năm sẽ thiếu ([`DEPLOY.vi.md`](DEPLOY.vi.md#cập-nhật-khi-hai-phiên-bản-cùng-chạy)). Mỗi sổ cái là một phạm vi khấu
+năm sẽ thiếu ([`DEPLOY.vi.md`](DEPLOY.vi.md#cập-nhật-khi-hai-phiên-bản-cùng-chạy)). Doanh thu tính gì (NĐ 398/2026/NĐ-CP
+Điều 2 khoản 3 dẫn Điều 4, 5 NĐ 68/2026/NĐ-CP; NĐ 141/2026/NĐ-CP chỉ đổi ngưỡng 500 triệu ở Điều 4, không sửa Điều 5;
+do AI rà 05/12/2026 trên bản ký): toàn bộ tiền bán hàng, cung ứng dịch vụ kể cả trợ giá, phụ thu, phụ trội, chiết
+khấu thanh toán, khoản thưởng, hỗ trợ đạt doanh số, khuyến mại (cả không bằng tiền), bồi thường người bán được hưởng,
+đã thu tiền hay chưa, **không** gồm chiết khấu thương mại, giảm giá hàng bán và hàng bán bị trả lại (Điều 5 khoản 1);
+bán trả góp, trả chậm tính giá trả một lần, không gồm lãi (khoản 2 điểm b). Phí sàn không được trừ. `revenue` bên gọi
+gửi kèm `TaxWithheld` nên là số đó; sổ không trừ tiền hoàn khỏi tổng năm (đếm dư doanh thu nên ít lần giảm hơn — hướng
+an toàn cho sàn; người bán lấy lại phần chênh khi tự quyết toán theo NĐ 68/2026 Điều 12). Doanh thu thuộc năm chuyển
+giao quyền sở hữu, quyền sử dụng hàng hoá hay hoàn thành dịch vụ (Điều 5 khoản 3): ngày đó khác ngày quyết toán thì
+truyền nó làm ngày hiệu lực của lần quyết toán. NĐ 68/2026 không nói về doanh thu bằng ngoại tệ, nên sổ không quy đổi
+(xem trên: không giảm). Mỗi sổ cái là một phạm vi khấu
 trừ: tổng năm thuộc về (sổ, người bán, năm), nên sàn đổi sang sổ khác giữa năm thì người bán bắt đầu từ 0 ở sổ mới, không
 cộng doanh thu của sổ cũ. Core hiện làm:
 tính số tiền (`POST /api/v1/tax/withholding`) và ghi sổ khi một lần quyết toán yêu cầu (`ledger`, bút toán
