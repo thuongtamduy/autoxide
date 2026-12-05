@@ -171,6 +171,14 @@ async fn khong_xoa_khach_khi_luot_xuat_con_ghi() {
         app.database().write().execute(&aged).await.unwrap();
         let (code, body) = erase(&app, id).await;
         assert_eq!(code, 200, "{body}");
+        // Khách đã xoá (sổ khách chỉ còn bia mộ): không xin xuất được nữa (trước đây `plans` xin được, job ghi lại event
+        // và file sau khi xoá).
+        app.registry().invalidate(tenant);
+        let refused = exports
+            .request(autoxide_kernel::event::Actor::system(), tenant, "manual")
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), "tenant_not_found");
     })
     .await
     .unwrap();

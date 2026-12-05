@@ -92,10 +92,12 @@ impl DataUpgrade for SignChainHeads {
                 chain::HeadState::Downgraded
                     if rows_intact(&transaction, *tenant, keys).await? => {}
                 chain::HeadState::Signed(from) if matches!(verdict, Verdict::Intact(_)) => {
+                    // Khoá đang hoạt động; không có thì chính khoá đã ký đầu chuỗi (nó ký được ở số thứ tự này) — không
+                    // lấy bừa một khoá đã nghỉ sớm hơn (dấu "đã lùi" ký bằng nó sẽ bị coi là sửa).
                     let signer = keys
                         .values()
                         .find(|key| !key.is_retired())
-                        .or_else(|| keys.values().next())
+                        .or_else(|| head.key_id.and_then(|id| keys.get(&id)))
                         .ok_or_else(|| tampered(*tenant, "it has no chain key"))?;
                     downgrade(&transaction, *tenant, from, signer).await?;
                 }

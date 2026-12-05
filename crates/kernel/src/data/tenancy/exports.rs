@@ -282,8 +282,12 @@ impl TenantExports {
         tenant: TenantId,
         reason: &str,
     ) -> Result<TenantExport, Error> {
-        // Khách phải tồn tại.
-        self.registry.tenant(tenant).await?;
+        // Khách phải tồn tại và còn phục vụ: sổ khách vẫn trả bia mộ của khách đã xoá / gộp — xuất cho họ sẽ ghi lại
+        // event và file sau khi đã xoá.
+        let context = self.registry.tenant(tenant).await?;
+        if gone(&context) {
+            return Err(errors::tenant_not_found(&tenant.as_uuid().to_string()));
+        }
         // Unique index một phần (mỗi khách một lượt chưa xong) chặn lần xin thứ hai cùng lúc: bên thua đọc lại lượt
         // của bên thắng. Lượt đó có thể vừa xong giữa hai câu: thử lại (vài lần là đủ).
         let mut tries = 0;
@@ -733,4 +737,5 @@ mod schema;
 pub(crate) use clean::{CleanRunner, schedule};
 pub(crate) use rest::{routes, tools};
 pub(crate) use run::ExportRunner;
+use run::gone;
 pub(crate) use schema::{AddTenantExportUnfinished, CreateTenantExports};

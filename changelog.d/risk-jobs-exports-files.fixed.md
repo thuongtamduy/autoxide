@@ -4,3 +4,5 @@
 - Erasing a tenant is refused (`tenant_export_running`) while one of its exports is `pending` / `running`, or was
   cancelled or failed less than 10 minutes ago: the export job could otherwise write its file after the erasure
   cleaned the tenant's storage. A running export whose row disappeared stops and deletes its file.
+- A deleted or merged tenant can no longer be exported (`tenant_not_found`; a queued run fails): the export would
+  have written new events and a file after the erasure.

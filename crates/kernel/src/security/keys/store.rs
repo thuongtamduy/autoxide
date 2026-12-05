@@ -152,9 +152,9 @@ struct Inner {
     provider: OnceCell<Arc<dyn KeyProvider>>,
     // Khoá đã mở, theo (id, khách, purpose, loại) — đúng phần AAD đã kiểm khi mở: dòng khoá bị chuyển sang khách khác
     // không lấy được khoá từ cache. Nội dung không đổi, nên giữ được tới khi tiến trình dừng.
-    // Kèm cách bọc mà dòng khai (đang hoạt động / đã nghỉ tới số thứ tự nào): dòng bị sửa trong database thì không lấy
-    // được khoá đã mở trước đó.
-    opened: Mutex<HashMap<(Uuid, ActiveSlot, Sealing), OpenedKey>>,
+    // Kèm cách bọc mà dòng khai (đang hoạt động / đã nghỉ tới số thứ tự nào) và chính giá trị đã bọc: dòng bị sửa trong
+    // database (kể cả sửa về một cách bọc đã từng thấy) thì không lấy được khoá đã mở trước đó.
+    opened: Mutex<HashMap<(Uuid, ActiveSlot, Sealing, String), OpenedKey>>,
     // Khách đã đối chiếu khoá của kho với dấu vân tay trong database trong tiến trình này.
     verified: Mutex<HashSet<TenantId>>,
     // Khoá đang hoạt động, giữ [`ACTIVE_TTL`]: đường ghi (mỗi event của audit) không phải hỏi database mỗi lần.
@@ -355,7 +355,15 @@ impl DataKeys {
         lock(&self.0.active).remove(&(tenant, purpose.to_owned(), kind));
         let mut retired = 0;
         for update in self.retirement(database, tenant, purpose, kind, last_sequence).await? {
-            retired += database.write().execute(&update).await?.rows_affected();
+            let changed = database.write().execute(&update).await?.rows_affected();
+            if changed == 0 {
+                return Err(Error::conflict(
+                    "kernel.data_key_changed",
+                    "The key changed while it was being retired (another server or `autoxide keys \
+                     rotate-kek`); retry.",
+                ));
+            }
+            retired += changed;
         }
         Ok(retired)
     }
@@ -586,7 +594,14 @@ impl DataKeys {
                 async move {
                     let transaction = database.begin_write().await?;
                     for retire in &retiring {
-                        transaction.execute(retire).await?;
+                        // Dòng vừa đổi (`rotate-kek` bọc lại, máy chủ khác cho nghỉ): không lặng lẽ trả khoá cũ.
+                        if transaction.execute(retire).await?.rows_affected() == 0 {
+                            return Err(Error::conflict(
+                                "kernel.data_key_changed",
+                                "The key changed while it was being retired (another server or `autoxide keys \
+                                 rotate-kek`); retry.",
+                            ));
+                        }
                     }
                     transaction.execute(&insert).await?;
                     transaction.commit().await?;
@@ -614,7 +629,8 @@ impl DataKeys {
             Sealing::Active => (false, None),
             Sealing::Retired(sequence) => (true, sequence),
         };
-        let slot = (id, (tenant, purpose.to_owned(), kind), sealing);
+        let sealed: String = row.try_get("", "sealed_key")?;
+        let slot = (id, (tenant, purpose.to_owned(), kind), sealing, sealed.clone());
         if let Some(key) = lock(&self.0.opened).get(&slot).cloned() {
             return Ok(DataKey { id, key, retired, retired_sequence });
         }
@@ -622,7 +638,6 @@ impl DataKeys {
         if let WrapKey::Tenant(_) = with {
             self.verify_tenant_key(database, tenant).await?;
         }
-        let sealed: String = row.try_get("", "sealed_key")?;
         let (opened, _) = self.unseal(id, tenant, purpose, kind, sealing, &sealed).await?;
         let bytes: [u8; 32] = opened
             .as_slice()

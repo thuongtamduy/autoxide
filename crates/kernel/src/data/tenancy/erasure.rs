@@ -235,6 +235,13 @@ impl TenantAdmin {
             .map_err(|error| Error::internal(error.to_string()))?;
         transaction.commit().await?;
         // File: nơi lưu chung (bản xuất, file của module) và nơi lưu riêng của placement nếu có.
+        // Lượt xuất của khách: bỏ TRƯỚC khi xoá file. Job còn chạy (bắt đầu sau lần kiểm ở đầu) thấy dòng đã mất thì xoá
+        // file của mình; lượt đã xong `ready` trước bước này có file nằm dưới tiền tố, bị xoá ngay dưới đây.
+        let exports = Query::delete()
+            .from_table(Alias::new("kernel_tenant_exports"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(row.id))
+            .to_owned();
+        self.registry().control().write().execute(&exports).await?;
         let prefix = format!("tenants/{}/", row.id);
         let mut files = 0;
         let mut stores: Vec<Arc<dyn Storage>> = Vec::new();

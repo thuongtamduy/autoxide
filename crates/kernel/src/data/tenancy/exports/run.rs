@@ -127,7 +127,13 @@ impl TenantExports {
         let tenant = TenantId::from_uuid(row.tenant_id.as_uuid());
         if ["pending", "running"].contains(&row.status.as_str()) {
             // Khách đang dời: ghi event hay đọc dữ liệu bây giờ là ở nguồn cũ — chờ dời xong.
-            self.tenant_not_moving(tenant).await?;
+            let context = self.tenant_not_moving(tenant).await?;
+            // Khách đã xoá / gộp: không ghi event, không xuất gì nữa.
+            if gone(&context) {
+                self.fail_unfinished(id, "the tenant was deleted".to_owned(), true).await?;
+                self.discard_file(tenant, id).await;
+                return Ok(());
+            }
         }
         // Job xếp trước khi payload có người xin (`None`): lần xin đã ghi event rồi.
         if let Some(requester) = requester
@@ -342,6 +348,14 @@ impl TenantExports {
             .collect();
         Ok((tables, i64::try_from(size).unwrap_or(i64::MAX)))
     }
+}
+
+/// Tenant `context` was erased or merged: only its tombstone is left in the registry.
+pub(super) fn gone(context: &TenantContext) -> bool {
+    matches!(
+        context.status(),
+        super::super::TenantStatus::Deleted | super::super::TenantStatus::Merged
+    )
 }
 
 /// An export in this state was ended from outside the run: its file is not (or no longer) wanted.
