@@ -22,8 +22,12 @@ async fn app(test: &TestDatabase) -> TestApp {
 }
 
 pub(super) async fn app_with(test: &TestDatabase, storage: Arc<MemoryStorage>) -> TestApp {
+    app_with_store(test, storage).await
+}
+
+/// Như [`app_with`], với nơi lưu bất kỳ (test bọc nơi lưu để chặn giữa lúc ghi).
+pub(super) async fn app_with_store(test: &TestDatabase, storage: Arc<dyn Storage>) -> TestApp {
     // Bản xuất cần nơi lưu file (ở bản thật: module `files`).
-    let storage: Arc<dyn Storage> = storage;
     TestApp::builder(test)
         .provide::<dyn Storage>(storage)
         .tenant("acme")

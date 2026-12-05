@@ -50,7 +50,13 @@ pub(crate) fn kernel_relocation() -> Relocation {
         // Khoá của khách nguồn bọc theo id khách nguồn: ở lại cả khi tách lẫn khi gộp (chuỗi audit của nguồn vẫn kiểm
         // được); khách đích dùng khoá của chính nó.
         .ephemeral(&["kernel_tenant_keys", "kernel_data_keys"])
-        .sealed("kernel_tenant_settings", "value", crate::tenancy::settings::PURPOSE, "name")
+        .sealed_when(
+            "kernel_tenant_settings",
+            "value",
+            crate::tenancy::settings::PURPOSE,
+            "name",
+            "secret",
+        )
         .ephemeral(&[
             "kernel_user_flags",
             "kernel_work_states",

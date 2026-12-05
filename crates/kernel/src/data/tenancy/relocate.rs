@@ -206,6 +206,8 @@ pub struct SealedColumn {
     pub purpose: &'static str,
     /// The row-identifying column used when encrypting (usually `id`).
     pub row_column: &'static str,
+    /// A boolean column: only rows where it is true hold a sealed value (`None`: every row).
+    pub when: Option<&'static str>,
 }
 
 /// Split / merge policy of a module ([`Manifest::relocation`](crate::module::Manifest::relocation)). Work the
@@ -347,7 +349,21 @@ impl Relocation {
         purpose: &'static str,
         row_column: &'static str,
     ) -> Self {
-        self.sealed.push(SealedColumn { table, column, purpose, row_column });
+        self.sealed.push(SealedColumn { table, column, purpose, row_column, when: None });
+        self
+    }
+
+    /// Like [`sealed`](Self::sealed), for a column that holds a sealed value only where the boolean column `when`
+    /// is true (plain values elsewhere).
+    pub fn sealed_when(
+        mut self,
+        table: &'static str,
+        column: &'static str,
+        purpose: &'static str,
+        row_column: &'static str,
+        when: &'static str,
+    ) -> Self {
+        self.sealed.push(SealedColumn { table, column, purpose, row_column, when: Some(when) });
         self
     }
 

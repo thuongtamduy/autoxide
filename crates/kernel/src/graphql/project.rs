@@ -139,7 +139,6 @@ pub(crate) fn project(
                 .validator(|value| matches!(value, async_graphql::Value::Number(number) if number.is_i64() || number.is_u64())),
         )
         .register(page_info())
-        .limit_depth(setup.config.max_depth)
         .limit_complexity(setup.config.max_complexity)
         // Gợi ý "Did you mean" tính khoảng cách chữ từ mỗi field lạ tới mọi field của kiểu (hàng trăm): một query đầy
         // tên lạ tốn hàng giây CPU (kiểm độc lập PT2-L2). Lỗi vẫn nêu field lạ; danh sách field có ở OpenAPI.

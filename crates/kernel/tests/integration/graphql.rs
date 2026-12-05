@@ -18,6 +18,9 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+// Trần đầu ra, ngân sách byte và introspection: tách riêng cho file ngắn.
+mod budget;
+
 const PROBE_READ: Permission = Permission::new("probe.read", "Read the probe.");
 
 /// Số lần endpoint danh sách người được gọi (đo việc nạp theo lô).
@@ -159,6 +162,29 @@ async fn read_controls(
     Ok(autoxide_kernel::response::Data { data: Blob { text: "\u{1}".repeat(100_000) } })
 }
 
+/// Số lần lệnh ghi trả chữ dài chạy (đo field gốc bị bỏ vì hết ngân sách không chạy).
+static TEXT_WRITES: AtomicUsize = AtomicUsize::new(0);
+
+/// Write something and answer with a large text.
+#[autoxide_kernel::http::endpoint(post, path = "/text", permission = "probe.read",
+    responses((status = 200, description = "Text.", body = autoxide_kernel::response::Data<String>)))]
+async fn write_text(
+    principal: Principal,
+) -> Result<autoxide_kernel::response::Data<String>, Error> {
+    principal.require(&PROBE_READ)?;
+    TEXT_WRITES.fetch_add(1, Ordering::SeqCst);
+    Ok(autoxide_kernel::response::Data { data: "x".repeat(3_900_000) })
+}
+
+/// Write something and answer with an object holding a large text.
+#[autoxide_kernel::http::endpoint(post, path = "/blob-writes", permission = "probe.read",
+    responses((status = 200, description = "Text.", body = autoxide_kernel::response::Data<Blob>)))]
+async fn write_blob(principal: Principal) -> Result<autoxide_kernel::response::Data<Blob>, Error> {
+    principal.require(&PROBE_READ)?;
+    TEXT_WRITES.fetch_add(1, Ordering::SeqCst);
+    Ok(autoxide_kernel::response::Data { data: Blob { text: "x".repeat(3_900_000) } })
+}
+
 /// Do something slow.
 #[autoxide_kernel::http::endpoint(post, path = "/slow", permission = "probe.read",
     responses((status = 200, description = "Done.", body = autoxide_kernel::response::Data<bool>)))]
@@ -186,7 +212,9 @@ impl Module for Probe {
             read_blob,
             read_controls,
             read_many,
-            run_slow
+            run_slow,
+            write_blob,
+            write_text
         ])?;
         Ok(())
     }
@@ -383,14 +411,22 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).user("ann", 1, &[]).build().await.unwrap();
 
-        let many: String = (0..21).map(|index| format!("f{index}: kernel_list_tags {{ nodes {{ id }} }} ")).collect();
+        let many: String = (0..21)
+            .map(|index| format!("f{index}: kernel_list_tags {{ nodes {{ id }} }} "))
+            .collect();
         let answer = graphql(&app, "ann", &format!("{{ {many} }}"), json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
         assert!(answer.get("data").is_none(), "{answer}");
 
-        let deep = "{ __schema { types { fields { type { ofType { ofType { ofType { ofType { ofType { \
-                    ofType { name } } } } } } } } } } }";
+        // Field dữ liệu: sâu quá `AUTOXIDE_GRAPHQL_MAX_DEPTH` (10).
+        let deep =
+            "{ kernel_list_tags { a { b { c { d { e { f { g { h { i { j } } } } } } } } } } }";
         let answer = graphql(&app, "ann", deep, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
+        // Cây introspection: tới 16 tầng (query chuẩn của client cần ~13), sâu hơn thì từ chối.
+        let of_type = "ofType { ".repeat(13) + "name" + &" }".repeat(13);
+        let deep = format!("{{ __schema {{ types {{ fields {{ type {{ {of_type} }} }} }} }} }}");
+        let answer = graphql(&app, "ann", &deep, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
 
         let broken = graphql(&app, "ann", "{ kernel_list_tags { ", json!({})).await;
@@ -408,7 +444,10 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         assert_eq!(batch.status_code(), StatusCode::BAD_REQUEST);
         assert_eq!(batch.json()["code"], "graphql_batch_unsupported");
 
-        let huge = format!("{{\"query\": \"{{ kernel_list_tags {{ nodes {{ id }} }} }}\", \"x\": \"{}\"}}", "a".repeat(70_000));
+        let huge = format!(
+            "{{\"query\": \"{{ kernel_list_tags {{ nodes {{ id }} }} }}\", \"x\": \"{}\"}}",
+            "a".repeat(70_000)
+        );
         let too_large = app
             .post("/api/v1/graphql")
             .token("ann")
@@ -651,95 +690,6 @@ async fn chan_cac_duong_tu_choi_dich_vu_kiem_doc_lap_neu() {
             assert_eq!(response.status_code(), StatusCode::OK, "{}", response.text());
             assert!(response.json().get("errors").is_none(), "{}", response.text());
         }
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn tran_loi_goi_va_ngan_sach_dau_ra() {
-    TestDatabase::run(async |test| {
-        let app = TestApp::builder(test)
-            .setting("AUTOXIDE_GRAPHQL_MAX_ROOT_FIELDS", "50")
-            .user("ann", 1, &["probe.read"])
-            .module(Probe)
-            .build()
-            .await
-            .unwrap();
-        // 50 field gốc (50 lời gọi) cộng lô quan hệ của chúng (gom chung một lô): 51 lời gọi REST > 50.
-        let many: String = (0..50)
-            .map(|index| format!("p{index}: probe_list_posts {{ nodes {{ author {{ name }} }} }} "))
-            .collect();
-        let answer = graphql(&app, "ann", &format!("{{ {many} }}"), json!({})).await;
-        let refused = answer["errors"]
-            .as_array()
-            .unwrap_or_else(|| panic!("{answer}"))
-            .iter()
-            .filter(|error| error["extensions"]["code"] == "graphql_too_many_calls")
-            .count();
-        assert!(refused > 0, "{answer}");
-
-        // Một lời gọi REST 3,9 MB, chọn lại cùng field chữ 9 lần: vượt ngân sách 32 MiB.
-        let aliases: String = (0..9).map(|index| format!("t{index}: text ")).collect();
-        let answer =
-            graphql(&app, "ann", &format!("{{ probe_read_blob {{ {aliases} }} }}"), json!({}))
-                .await;
-        let codes: Vec<&str> = answer["errors"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .filter_map(|error| error["extensions"]["code"].as_str())
-            .collect();
-        assert!(codes.contains(&"graphql_response_too_large"), "{codes:?}");
-        // Ít alias: trong ngân sách.
-        let fine = graphql(&app, "ann", "{ probe_read_blob { a: text b: text } }", json!({})).await;
-        assert!(fine.get("errors").is_none());
-
-        // Chuỗi ký tự điều khiển: 100 KB trong bộ nhớ nhưng 600 KB khi viết ra JSON. 70 alias: 7 MB theo độ dài
-        // chuỗi, 42 MB sau escape — vượt ngân sách; lỗi chỉ báo một lần dù mọi alias sau đó đều vượt.
-        let aliases: String = (0..70).map(|index| format!("t{index}: text ")).collect();
-        let answer =
-            graphql(&app, "ann", &format!("{{ probe_read_controls {{ {aliases} }} }}"), json!({}))
-                .await;
-        let codes: Vec<&str> = answer["errors"]
-            .as_array()
-            .unwrap_or_else(|| panic!("data of {} bytes", answer.to_string().len()))
-            .iter()
-            .filter_map(|error| error["extensions"]["code"].as_str())
-            .collect();
-        assert_eq!(codes, ["graphql_response_too_large"]);
-        let fine = graphql(&app, "ann", "{ probe_read_controls { a: text } }", json!({})).await;
-        assert!(fine.get("errors").is_none(), "{}", fine["errors"]);
-        assert_eq!(fine["data"]["probe_read_controls"]["a"].as_str().map(str::len), Some(100_000));
-
-        // Danh sách dài phần tử nhỏ, chọn `__typename` dưới nhiều alias (thư viện tự trả, không resolver nào tính):
-        // mỗi phần tử là một object với ngần ấy mục — tính theo phần tử × số field chọn, vượt ngân sách.
-        let names: String = (0..60).map(|index| format!("a{index}: __typename ")).collect();
-        let answer = graphql(
-            &app,
-            "ann",
-            &format!("{{ probe_read_many {{ items {{ {names} }} }} }}"),
-            json!({}),
-        )
-        .await;
-        let codes: Vec<&str> = answer["errors"]
-            .as_array()
-            .unwrap_or_else(|| panic!("data of {} bytes", answer.to_string().len()))
-            .iter()
-            .filter_map(|error| error["extensions"]["code"].as_str())
-            .collect();
-        assert!(codes.contains(&"graphql_response_too_large"), "{codes:?}");
-        assert!(
-            answer["data"]["probe_read_many"]["items"].is_null(),
-            "{}",
-            answer.to_string().len()
-        );
-        // Cùng danh sách, ít field: trả đủ.
-        let fine =
-            graphql(&app, "ann", "{ probe_read_many { items { kind __typename } } }", json!({}))
-                .await;
-        assert!(fine.get("errors").is_none(), "{}", fine["errors"]);
-        assert_eq!(fine["data"]["probe_read_many"]["items"].as_array().map(Vec::len), Some(20_000));
     })
     .await
     .unwrap();
@@ -1038,100 +988,6 @@ async fn tran_token_truoc_khi_parse() {
         let fewer = format!("{{ b(x: [{}]) }}", "[]".repeat(30_000));
         let answer = graphql(&app, "", &fewer, json!({})).await;
         assert_ne!(first_code(&answer), "graphql_too_many_tokens", "{answer}");
-    })
-    .await
-    .unwrap();
-}
-
-#[tokio::test]
-async fn chan_introspection_lap_va_cac_duong_dem_le() {
-    TestDatabase::run(async |test| {
-        let app = TestApp::builder(test)
-            .user("ann", 1, &[])
-            .setting("AUTOXIDE_GRAPHQL_MAX_BODY_BYTES", "262144")
-            .build()
-            .await
-            .unwrap();
-        // Introspection một lần: trả lời như thường.
-        let once =
-            graphql(&app, "", "{ __schema { types { name fields { name } } } }", json!({})).await;
-        assert!(
-            once["data"]["__schema"]["types"].as_array().is_some_and(|types| !types.is_empty())
-        );
-        // Cùng field introspection dưới nhiều alias (mỗi alias một bản sao schema): từ chối trước khi chạy.
-        let copies: String =
-            (0..40).map(|index| format!("t{index}: types {{ name fields {{ name }} }} ")).collect();
-        let answer = graphql(&app, "", &format!("{{ __schema {{ {copies} }} }}"), json!({})).await;
-        assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
-        assert!(answer.get("data").is_none_or(Value::is_null), "{answer}");
-        let answer = graphql(
-            &app,
-            "",
-            "{ a: __schema { queryType { name } } b: __schema { queryType { name } } }",
-            json!({}),
-        )
-        .await;
-        assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
-        let answer = graphql(
-            &app,
-            "",
-            "{ __schema { types { a: fields { name } b: fields { name } } } }",
-            json!({}),
-        )
-        .await;
-        assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
-
-        // `__typename` dưới nhiều alias trong cây introspection (mỗi alias thêm một mục cho mọi field của schema).
-        let names: String = (0..40).map(|index| format!("a{index}: __typename ")).collect();
-        let answer = graphql(
-            &app,
-            "",
-            &format!("{{ __schema {{ types {{ fields {{ name {names} }} }} }} }}"),
-            json!({}),
-        )
-        .await;
-        assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
-        // Một `__typename` mỗi tầng: trả lời như thường.
-        let once = graphql(
-            &app,
-            "",
-            "{ __schema { __typename types { __typename name fields { __typename name } } } }",
-            json!({}),
-        )
-        .await;
-        assert!(once.get("errors").is_none(), "{once}");
-        assert_eq!(once["data"]["__schema"]["types"][0]["__typename"], "__Type");
-
-        // Câu lỗi dịch vẫn bị cắt: lỗi cú pháp chép cả dòng nguồn vào câu.
-        let line = format!("{{ a {} (", "b ".repeat(20_000));
-        let answer = graphql_vi(&app, &line).await;
-        assert_eq!(first_code(&answer), "graphql_invalid_query", "{answer}");
-        let message = answer["errors"][0]["message"].as_str().unwrap();
-        assert!(message.starts_with("Truy vấn GraphQL không hợp lệ: "), "{message}");
-        assert!(message.len() <= 1024 + '…'.len_utf8(), "{}", message.len());
-
-        // Comment và xuống dòng tính vào trần token.
-        let comments = format!("{{ a {}}}", "#\n".repeat(70_000));
-        let answer = graphql(&app, "", &comments, json!({})).await;
-        assert_eq!(first_code(&answer), "graphql_too_many_tokens", "{answer}");
-
-        // Văn bản dài viết thẳng trong đối số (dấu phẩy, `$`, ngoặc trong chuỗi) không làm query "quá phức tạp".
-        let text = "a, $b: [c] {d}, ".repeat(1_500);
-        let answer = graphql(
-            &app,
-            "ann",
-            &format!("mutation {{ kernel_create_tag(input: {{name: \"{text}\"}}) {{ id }} }}"),
-            json!({}),
-        )
-        .await;
-        assert!(
-            !["graphql_too_complex", "graphql_too_many_parts"].contains(&first_code(&answer)),
-            "{answer}"
-        );
-        assert!(
-            answer["errors"][0]["path"].as_array().is_some_and(|path| !path.is_empty()),
-            "{answer}"
-        );
     })
     .await
     .unwrap();

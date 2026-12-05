@@ -47,6 +47,17 @@ impl Row {
         }
     }
 
+    /// A boolean column (`true` / non-zero integer, as each database stores it).
+    pub(crate) fn flag(&self, column: &str) -> bool {
+        match self.get(column) {
+            Some(Value::Bool(Some(value))) => *value,
+            Some(Value::SmallInt(Some(value))) => *value != 0,
+            Some(Value::Int(Some(value))) => *value != 0,
+            Some(Value::BigInt(Some(value))) => *value != 0,
+            _ => false,
+        }
+    }
+
     pub(crate) fn text(&self, column: &str) -> Option<&str> {
         match self.get(column) {
             Some(Value::String(Some(text))) => Some(text.as_str()),
