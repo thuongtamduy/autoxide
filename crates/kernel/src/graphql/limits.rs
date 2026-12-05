@@ -81,8 +81,8 @@ pub(crate) struct Scan {
     // tính — đếm thừa vô hại): câu lỗi kiểm hợp lệ lặp lại tên (tên operation trong mỗi lỗi "biến không dùng"…), nên
     // một tên 30 KB nhân với hàng nghìn lỗi thành hàng trăm MB trước khi danh sách lỗi kịp bị cắt (PT2-L2).
     pub(crate) longest_name: usize,
-    // Số token (tên, số, chuỗi, dấu câu; không tính khoảng trắng, dấu phẩy, comment): parser tốn CPU và bộ nhớ theo số
-    // token (mỗi `[]` một nút cây).
+    // Số token (tên, số, chuỗi, dấu câu, comment, xuống dòng; không tính dấu cách, tab, dấu phẩy): parser tốn CPU và
+    // bộ nhớ theo số token (mỗi `[]` một nút cây, mỗi `#` hay xuống dòng một cặp nút).
     pub(crate) tokens: usize,
     // Có `"""` không đóng (quét dừng ở đó; các số trên chỉ tính phần trước).
     pub(crate) unclosed_block: bool,
@@ -104,8 +104,9 @@ pub(crate) fn scan(query: &str) -> Scan {
             continue;
         }
         name = 0;
-        // Chuỗi, dấu câu: mỗi cái một token (khoảng trắng, dấu phẩy, comment không tính; `...` tính ba — thừa vô hại).
-        if !matches!(bytes[index], b' ' | b'\t' | b'\n' | b'\r' | b',' | b'#') {
+        // Chuỗi, dấu câu, comment (cùng xuống dòng kết thúc nó), xuống dòng: mỗi cái một token (parser dựng nút cho mỗi
+        // comment và mỗi xuống dòng); dấu cách, tab, dấu phẩy không tính. `...` tính ba, `\r\n` tính hai — thừa vô hại.
+        if !matches!(bytes[index], b' ' | b'\t' | b',') {
             tokens += 1;
         }
         match bytes[index] {
@@ -476,8 +477,13 @@ mod tests {
     fn dem_token_truoc_khi_parse() {
         // `{`, `a`, `(`, `x`, `:`, `[`, `[`, `]`, `[`, `]`, `]`, `)`, `}`
         assert_eq!(scan("{ a(x: [[], []]) }").tokens, 13);
-        // Chuỗi một token; khoảng trắng, dấu phẩy, comment không tính.
-        assert_eq!(scan("{ a(x: \"[[[ ]]]\") } # [[[[").tokens, 8);
+        // Chuỗi một token; dấu cách, dấu phẩy không tính; comment một token (phần trong comment không tính).
+        assert_eq!(scan("{ a(x: \"[[[ ]]]\") } # [[[[").tokens, 9);
+        // Mỗi comment (cùng xuống dòng kết thúc nó) và mỗi xuống dòng trần một token: thân toàn `#` và xuống dòng chạm
+        // trần như mọi token khác.
+        assert_eq!(scan(&"#\n".repeat(1000)).tokens, 1000);
+        assert_eq!(scan(&"\n".repeat(1000)).tokens, 1000);
+        assert_eq!(scan(&format!("{{ a }}{}", " ,\t".repeat(1000))).tokens, 3);
         assert_eq!(scan("{ b(x: \"\"\"[[]]\"\"\") }").tokens, 8);
         assert_eq!(scan(&"[] ".repeat(1000)).tokens, 2000);
     }

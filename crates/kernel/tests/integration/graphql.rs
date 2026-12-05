@@ -935,3 +935,76 @@ async fn tran_token_truoc_khi_parse() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn chan_introspection_lap_va_cac_duong_dem_le() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("ann", 1, &[])
+            .setting("AUTOXIDE_GRAPHQL_MAX_BODY_BYTES", "262144")
+            .build()
+            .await
+            .unwrap();
+        // Introspection một lần: trả lời như thường.
+        let once =
+            graphql(&app, "", "{ __schema { types { name fields { name } } } }", json!({})).await;
+        assert!(
+            once["data"]["__schema"]["types"].as_array().is_some_and(|types| !types.is_empty())
+        );
+        // Cùng field introspection dưới nhiều alias (mỗi alias một bản sao schema): từ chối trước khi chạy.
+        let copies: String =
+            (0..40).map(|index| format!("t{index}: types {{ name fields {{ name }} }} ")).collect();
+        let answer = graphql(&app, "", &format!("{{ __schema {{ {copies} }} }}"), json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
+        assert!(answer.get("data").is_none_or(Value::is_null), "{answer}");
+        let answer = graphql(
+            &app,
+            "",
+            "{ a: __schema { queryType { name } } b: __schema { queryType { name } } }",
+            json!({}),
+        )
+        .await;
+        assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
+        let answer = graphql(
+            &app,
+            "",
+            "{ __schema { types { a: fields { name } b: fields { name } } } }",
+            json!({}),
+        )
+        .await;
+        assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
+
+        // Câu lỗi dịch vẫn bị cắt: lỗi cú pháp chép cả dòng nguồn vào câu.
+        let line = format!("{{ a {} (", "b ".repeat(20_000));
+        let answer = graphql_vi(&app, &line).await;
+        assert_eq!(first_code(&answer), "graphql_invalid_query", "{answer}");
+        let message = answer["errors"][0]["message"].as_str().unwrap();
+        assert!(message.starts_with("Truy vấn GraphQL không hợp lệ: "), "{message}");
+        assert!(message.len() <= 1024 + '…'.len_utf8(), "{}", message.len());
+
+        // Comment và xuống dòng tính vào trần token.
+        let comments = format!("{{ a {}}}", "#\n".repeat(70_000));
+        let answer = graphql(&app, "", &comments, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_tokens", "{answer}");
+
+        // Văn bản dài viết thẳng trong đối số (dấu phẩy, `$`, ngoặc trong chuỗi) không làm query "quá phức tạp".
+        let text = "a, $b: [c] {d}, ".repeat(1_500);
+        let answer = graphql(
+            &app,
+            "ann",
+            &format!("mutation {{ kernel_create_tag(input: {{name: \"{text}\"}}) {{ id }} }}"),
+            json!({}),
+        )
+        .await;
+        assert!(
+            !["graphql_too_complex", "graphql_too_many_parts"].contains(&first_code(&answer)),
+            "{answer}"
+        );
+        assert!(
+            answer["errors"][0]["path"].as_array().is_some_and(|path| !path.is_empty()),
+            "{answer}"
+        );
+    })
+    .await
+    .unwrap();
+}
