@@ -4000,8 +4000,8 @@ class CommentBan(TypedDict):
     #: When it ends; `null`: never.
     until: NotRequired[str | None]
 
-    #: User id, email address or `ip_fingerprint`. An email address is masked
-    #: (`a•••@example.com`) in lists without `comments.read_personal`.
+    #: User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked
+    #: (`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.
     value: str
 
 
@@ -4059,7 +4059,8 @@ class CommentDetail(TypedDict):
     id: str
 
     #: Keyed hash of the author's network block (never the address itself); use it to ban;
-    #: cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.
+    #: cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except
+    #: on your own comments.
     ip_fingerprint: NotRequired[str | None]
 
     #: `en` or `vi`.
@@ -8107,7 +8108,7 @@ class CustomerProfile(TypedDict):
     #: Unit where the customer registered or first bought.
     org_id: str
 
-    #: Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.
+    #: Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.
     phone_masked: NotRequired[str | None]
 
     #: Membership tier code.
@@ -27356,8 +27357,8 @@ class SubmissionResponse(TypedDict):
     #: Language the sender saw: `en` or `vi`.
     locale: NotRequired[str | None]
 
-    #: Page the form was sent from. Without `forms.read_personal` only its scheme, host and path
-    #: (`https://shop.example/contact`): the query and fragment may carry personal data.
+    #: Page the form was sent from. Without `forms.read_personal` only its scheme and host
+    #: (`https://shop.example`): the path, query and fragment may carry personal data.
     page_url: NotRequired[str | None]
 
     #: Page that led the sender to the form, when the website sends it. Shortened like `page_url`
@@ -27514,7 +27515,8 @@ class SubscriptionResponse(TypedDict):
 
     confirmed_at: NotRequired[str | None]
 
-    #: Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded.
+    #: Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded; `ip_fingerprint` is masked (`•••`)
+    #: without `newsletter.read_personal`.
     consent: NotRequired[dict[str, Any] | None]
 
     #: Why the anti-spam checks held the sign-up (it then needed confirming by mail).
