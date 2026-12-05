@@ -778,6 +778,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `Vulnerabilities` (ba RUSTSEC đã chấp nhận có lý do trong `deny.toml`, chỉ đi qua `webauthn_rp`),
       `CII-Best-Practices` (chưa đăng ký huy hiệu OpenSSF Best Practices — việc của chủ dự án nếu muốn). Tên file test
       đã xong ở #688
+- [ ] Bộ nhớ khi đọc entry lớn của content: GET REST một entry ≈460 KB tốn ≈23 MB RSS; qua GraphQL (20 alias,
+      4 lời gọi đồng thời) ≈135 MB mỗi request, chưa có trần toàn cục số request GraphQL đồng thời (kiểm độc lập
+      GraphQL vòng 6, 05/12). Đo rồi giảm cấp phát ở handler content; cân nhắc trần đồng thời cho GraphQL
 
 ### G18 — Thu hẹp bề mặt ổn định 1.0 (chủ dự án 05/12/2026)
 
@@ -1137,9 +1140,11 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
   - [x] (a07f95e7, 05/12) Duyệt ca POS bằng `orders.pos.approve` (Money); `orders.refund` / `vouchers.grant` /
         `cod.manage` gắn `Risk::Money`; cài đặt có permission canh (`OrgSetting::guarded_by`); huỷ đơn đã trả cần
         `orders.refund` (tool MCP riêng); mẫu tin Security không cho tự soạn
-    - [ ] Còn: preorder của catalog chưa qua kiểm hoàn tiền mới; kiểm khai permission của guard lúc khởi động; test
-          chuyển tiếp ở rate_limit; tách `organizations/src/service.rs` (phiên phân quyền đang làm); trao role / membership
-          kèm share có sẵn không hỏi (thấp); `crates/kernel/src/ops/shares.rs` 865 dòng
+    - [x] (1457a0e9, 05/12) Preorder catalog: `catalog.preorders.stop` (Money, step-up, agent bị chặn) khi tắt / xoá
+          biến thể đặt trước, kiểm độc lập; khởi động báo lỗi khi `guarded_by` trỏ permission chưa khai; test chuyển
+          tiếp ở rate_limit và mẫu Security cũ; tách `organizations/src/service.rs` (751 dòng)
+    - [ ] Còn (thấp): trao role / membership kèm share có sẵn không hỏi; `crates/kernel/src/ops/shares.rs` 865 dòng;
+          test preorder với người giữ quyền ở nhánh khác
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Endpoint theo chuẩn OpenID AuthZEN Authorization API 1.0; agent hành động thay người dùng có vết
       `on_behalf_of`; số đo quyết định quyền; hướng dẫn `docs/ACCESS.md` (EN + VI)
 - [x] Khách duyệt từng lần khi nhân sự nền tảng xin vào dữ liệu: chế độ `disabled` / `per_request` (mặc định) / `standing`
