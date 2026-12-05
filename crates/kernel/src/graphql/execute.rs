@@ -229,6 +229,10 @@ pub(super) async fn call(
              several requests.",
         )));
     }
+    // Thân REST đọc về đã quá trần: lời gọi sau không chạy (lệnh ghi không được chạy rồi bỏ kết quả).
+    if caller.bodies.load(Ordering::Relaxed) > MAX_BODY_BYTES_TOTAL {
+        return Err(budget_not_started());
+    }
     let mut request = rest_request(caller, operation, args)?;
     let _permit = caller.permits.acquire().await.map_err(|_| internal("permits closed"))?;
     if tokio::time::Instant::now() >= caller.deadline {
@@ -250,11 +254,18 @@ pub(super) async fn call(
         .get(header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
-    let bytes = axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES)
-        .await
-        .map_err(|_| internal("the REST answer is too large for GraphQL"))?;
+    // Lệnh ghi thành công mà thân trả về quá trần: đã thực hiện, chỉ bỏ kết quả — nói rõ để client không gửi lại.
+    let done = operation.method != axum::http::Method::GET && status.is_success();
+    let bytes = match axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(_) if done => return Err(result_omitted()),
+        Err(_) => return Err(internal("the REST answer is too large for GraphQL")),
+    };
     let read = caller.bodies.fetch_add(bytes.len(), Ordering::Relaxed).saturating_add(bytes.len());
     if read > MAX_BODY_BYTES_TOTAL {
+        if done {
+            return Err(result_omitted());
+        }
         return Err(graphql_error(Error::new(
             ErrorKind::PayloadTooLarge,
             "graphql_response_too_large",

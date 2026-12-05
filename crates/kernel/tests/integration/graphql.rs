@@ -173,6 +173,15 @@ async fn write_text(
     Ok(autoxide_kernel::response::Data { data: "x".repeat(3_900_000) })
 }
 
+/// Write something and answer with an object holding a large text.
+#[autoxide_kernel::http::endpoint(post, path = "/blob-writes", permission = "probe.read",
+    responses((status = 200, description = "Text.", body = autoxide_kernel::response::Data<Blob>)))]
+async fn write_blob(principal: Principal) -> Result<autoxide_kernel::response::Data<Blob>, Error> {
+    principal.require(&PROBE_READ)?;
+    TEXT_WRITES.fetch_add(1, Ordering::SeqCst);
+    Ok(autoxide_kernel::response::Data { data: Blob { text: "x".repeat(3_900_000) } })
+}
+
 /// Do something slow.
 #[autoxide_kernel::http::endpoint(post, path = "/slow", permission = "probe.read",
     responses((status = 200, description = "Done.", body = autoxide_kernel::response::Data<bool>)))]
@@ -201,6 +210,7 @@ impl Module for Probe {
             read_controls,
             read_many,
             run_slow,
+            write_blob,
             write_text
         ])?;
         Ok(())
@@ -398,14 +408,22 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).user("ann", 1, &[]).build().await.unwrap();
 
-        let many: String = (0..21).map(|index| format!("f{index}: kernel_list_tags {{ nodes {{ id }} }} ")).collect();
+        let many: String = (0..21)
+            .map(|index| format!("f{index}: kernel_list_tags {{ nodes {{ id }} }} "))
+            .collect();
         let answer = graphql(&app, "ann", &format!("{{ {many} }}"), json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_many_fields", "{answer}");
         assert!(answer.get("data").is_none(), "{answer}");
 
-        let deep = "{ __schema { types { fields { type { ofType { ofType { ofType { ofType { ofType { \
-                    ofType { name } } } } } } } } } } }";
+        // Field dữ liệu: sâu quá `AUTOXIDE_GRAPHQL_MAX_DEPTH` (10).
+        let deep =
+            "{ kernel_list_tags { a { b { c { d { e { f { g { h { i { j } } } } } } } } } } }";
         let answer = graphql(&app, "ann", deep, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
+        // Cây introspection: tới 16 tầng (query chuẩn của client cần ~13), sâu hơn thì từ chối.
+        let of_type = "ofType { ".repeat(13) + "name" + &" }".repeat(13);
+        let deep = format!("{{ __schema {{ types {{ fields {{ type {{ {of_type} }} }} }} }} }}");
+        let answer = graphql(&app, "ann", &deep, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_too_deep", "{answer}");
 
         let broken = graphql(&app, "ann", "{ kernel_list_tags { ", json!({})).await;
@@ -423,7 +441,10 @@ async fn gioi_han_chong_tu_choi_dich_vu() {
         assert_eq!(batch.status_code(), StatusCode::BAD_REQUEST);
         assert_eq!(batch.json()["code"], "graphql_batch_unsupported");
 
-        let huge = format!("{{\"query\": \"{{ kernel_list_tags {{ nodes {{ id }} }} }}\", \"x\": \"{}\"}}", "a".repeat(70_000));
+        let huge = format!(
+            "{{\"query\": \"{{ kernel_list_tags {{ nodes {{ id }} }} }}\", \"x\": \"{}\"}}",
+            "a".repeat(70_000)
+        );
         let too_large = app
             .post("/api/v1/graphql")
             .token("ann")
@@ -745,8 +766,8 @@ async fn tran_loi_goi_va_ngan_sach_dau_ra() {
             .collect();
         assert_eq!(codes, ["graphql_response_too_large"]);
 
-        // Mutation: lệnh đã chạy mà kết quả vượt ngân sách báo `graphql_result_omitted` ở path của nó; lệnh sau không
-        // chạy, báo `graphql_budget_not_started` ở path của nó.
+        // Mutation (field gốc chạy lần lượt): lệnh đã chạy mà kết quả vượt trần (16 MiB thân REST) báo
+        // `graphql_result_omitted` ở path của nó; lệnh sau không chạy, mỗi lệnh báo `graphql_budget_not_started`.
         let before = TEXT_WRITES.load(Ordering::SeqCst);
         let writes: String = (0..10).map(|index| format!("w{index}: probe_write_text ")).collect();
         let answer = graphql(&app, "ann", &format!("mutation {{ {writes} }}"), json!({})).await;
@@ -761,15 +782,48 @@ async fn tran_loi_goi_va_ngan_sach_dau_ra() {
                 )
             })
             .collect();
-        assert_eq!(
-            errors,
-            [
-                ("w8".to_owned(), "graphql_result_omitted".to_owned()),
-                ("w9".to_owned(), "graphql_budget_not_started".to_owned()),
-            ]
+        let expected: Vec<(String, String)> = (4..10)
+            .map(|index| {
+                let code = if index == 4 {
+                    "graphql_result_omitted"
+                } else {
+                    "graphql_budget_not_started"
+                };
+                (format!("w{index}"), code.to_owned())
+            })
+            .collect();
+        assert_eq!(errors, expected);
+        assert_eq!(TEXT_WRITES.load(Ordering::SeqCst) - before, 5);
+        assert_eq!(answer["data"]["w3"].as_str().map(str::len), Some(3_900_000));
+
+        // Hết ngân sách đầu ra ở field lồng của lệnh đầu (alias chữ dài): lệnh sau không chạy, lỗi ở path của nó.
+        let before = TEXT_WRITES.load(Ordering::SeqCst);
+        let aliases: String = (0..9).map(|index| format!("t{index}: text ")).collect();
+        let answer = graphql(
+            &app,
+            "ann",
+            &format!(
+                "mutation {{ a: probe_write_blob {{ {aliases} }} b: probe_write_blob {{ text }} }}"
+            ),
+            json!({}),
+        )
+        .await;
+        let errors: Vec<(String, String)> = answer["errors"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{}", answer.to_string().len()))
+            .iter()
+            .map(|error| {
+                (
+                    error["path"][0].as_str().unwrap_or_default().to_owned(),
+                    error["extensions"]["code"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect();
+        assert!(
+            errors.contains(&("b".to_owned(), "graphql_budget_not_started".to_owned())),
+            "{errors:?}"
         );
-        assert_eq!(TEXT_WRITES.load(Ordering::SeqCst) - before, 9);
-        assert_eq!(answer["data"]["w7"].as_str().map(str::len), Some(3_900_000));
+        assert_eq!(TEXT_WRITES.load(Ordering::SeqCst) - before, 1);
 
         // Danh sách dài phần tử nhỏ, chọn `__typename` dưới nhiều alias (thư viện tự trả, không resolver nào tính):
         // mỗi phần tử là một object với ngần ấy mục — tính theo phần tử × số field chọn, vượt ngân sách.
