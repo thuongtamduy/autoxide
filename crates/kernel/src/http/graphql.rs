@@ -482,7 +482,9 @@ async fn graphql(
     // hạn theo địa chỉ, như REST hết lượt thì `429 rate_limited`.
     let asks_schema = syntax_error.is_none()
         && request.parsed_query().ok().is_some_and(crate::graphql::asks_schema);
+    // Introspection tắt thì không dựng gì: không tính thêm.
     if asks_schema
+        && state.config.introspection
         && let Some(limiter) = state.limiter.get().and_then(Option::as_ref)
         && let Some(wait) = limiter.charge(parts.extensions.get(), SCHEMA_WEIGHT - 1)
     {
@@ -593,9 +595,11 @@ async fn graphql(
 }
 
 // Số lượt của giới hạn theo địa chỉ mà một lần dựng introspection tính (request đó đã tính một lượt, nên thêm
-// `SCHEMA_WEIGHT - 1`). Dựng câu introspection chuẩn tốn ~170 ms CPU (bản release, schema đầy đủ) so với vài ms của
-// một request thường: ở mặc định 600 lượt / phút, một địa chỉ dựng được ~30 lần / phút (~5 s CPU / phút) thay vì 600.
-// Câu trúng cache không tính thêm.
+// `SCHEMA_WEIGHT - 1`). Dựng câu introspection chuẩn tốn cỡ hàng trăm ms CPU (ƯỚC LƯỢNG ~170 ms cho schema đầy đủ,
+// suy từ bản debug và cỡ câu trả lời ~2 MB; chưa đo bằng bản release) so với vài ms của một request thường. Trọng số
+// chọn theo con số đó: ở mặc định 600 lượt / phút, một địa chỉ dựng được ~30 lần / phút thay vì 600. Đo lại: dựng bản
+// release, gửi câu introspection chuẩn khác văn bản (để không trúng cache) nhiều lần, lấy thời gian CPU của tiến trình
+// chia số lần. Câu trúng cache không tính thêm.
 const SCHEMA_WEIGHT: u32 = 20;
 
 // Số lỗi nhiều nhất trong một response (sau khi bỏ lỗi trùng); phần thừa gộp thành một lỗi `graphql_too_many_errors`.

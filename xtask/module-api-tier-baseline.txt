@@ -1,4 +1,0 @@
-# Chỗ cũ của luật `module-api-tier`: `api` của module core / official đã lộ kiểu thử nghiệm
-# của kernel (`autoxide_kernel::unstable::…`) trước khi có luật. Chỉ giảm: sửa bằng kiểu của chính module (hay đưa
-# kiểu kernel lên hạng ổn định bằng một quyết định), hay module chuyển hạng thử nghiệm; không thêm dòng mới.
-# Định dạng như xtask/security-baseline.txt: `<luật> <số chỗ tối đa> <file>`.

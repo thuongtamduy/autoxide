@@ -380,26 +380,15 @@ async fn dung_introspection_tinh_nang_vao_gioi_han_theo_dia_chi() {
             .build()
             .await
             .unwrap();
-        // Request không đăng nhập từ một địa chỉ cố định (như qua socket thật).
-        async fn send(app: &TestApp, query: &str) -> (StatusCode, Value) {
-            use tower::ServiceExt;
-            let mut request = axum::http::Request::post("/api/v1/graphql")
-                .header("content-type", "application/json")
-                .body(axum::body::Body::from(json!({ "query": query }).to_string()))
-                .unwrap();
-            let address = std::net::SocketAddr::from(([198, 51, 100, 7], 40000));
-            request.extensions_mut().insert(axum::extract::ConnectInfo(address));
-            let response = app.router().into_axum().oneshot(request).await.unwrap();
-            let status = StatusCode::from_u16(response.status().as_u16()).unwrap();
-            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-            (status, serde_json::from_slice(&body).unwrap())
-        }
         let first = "{ __type(name: \"Query\") { name } }";
-        let (status, answer) = send(&app, first).await;
+        let (status, answer, limits) = from_address(&app, first).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
+        // Header RateLimit đọc sau lần dựng: đã trừ 20 lượt (60 − 20 = 40), không phải 59.
+        assert_eq!(limits.len(), 1, "{limits:?}");
+        assert!(limits[0].starts_with("\"address\";a=40;"), "{limits:?}");
         // Câu trúng cache chỉ tính một lượt như request thường: 30 lần đều được (tính 20 lượt mỗi lần thì đã vượt).
         for _ in 0..30 {
-            let (status, answer) = send(&app, first).await;
+            let (status, answer, _) = from_address(&app, first).await;
             assert_eq!(status, StatusCode::OK, "{answer}");
             assert_eq!(answer["data"]["__type"]["name"], "Query");
         }
@@ -407,19 +396,66 @@ async fn dung_introspection_tinh_nang_vao_gioi_han_theo_dia_chi() {
         // `429 rate_limited` như đường thường (với một lượt mỗi lần thì cả 8 câu đều lọt).
         let mut limited = None;
         for index in 0..8 {
-            let (status, answer) =
-                send(&app, &format!("{{ __type(name: \"T{index}\") {{ name }} }}")).await;
+            let (status, answer, limits) =
+                from_address(&app, &format!("{{ __type(name: \"T{index}\") {{ name }} }}")).await;
             if status == StatusCode::TOO_MANY_REQUESTS {
                 assert_eq!(answer["code"], "rate_limited", "{answer}");
+                // Một mục `address` duy nhất: của lỗi, không thêm mục cũ của lớp ngoài.
+                assert_eq!(limits.len(), 1, "{limits:?}");
+                assert!(limits[0].starts_with("\"address\";a=0;"), "{limits:?}");
                 limited = Some(index);
                 break;
             }
             assert_eq!(status, StatusCode::OK, "{answer}");
         }
         assert!(limited.is_some_and(|index| index >= 1), "{limited:?}");
+
+        // Introspection tắt: không dựng gì nên không tính thêm — 8 câu khác văn bản đều qua lớp giới hạn.
+        let off = TestApp::builder(test)
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "600")
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_BURST", "60")
+            .setting("AUTOXIDE_GRAPHQL_INTROSPECTION", "false")
+            .build()
+            .await
+            .unwrap();
+        for index in 0..8 {
+            let (status, answer, limits) =
+                from_address(&off, &format!("{{ __type(name: \"T{index}\") {{ name }} }}")).await;
+            assert_ne!(status, StatusCode::TOO_MANY_REQUESTS, "{answer}");
+            // Mỗi câu chỉ một lượt (tính 20 lượt thì sau 3 câu đã dưới 50).
+            let available: u32 = limits[0]
+                .strip_prefix("\"address\";a=")
+                .and_then(|rest| rest.split(';').next())
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert!(available >= 59 - index, "{limits:?}");
+        }
     })
     .await
     .unwrap();
+}
+
+/// Request GraphQL không đăng nhập từ một địa chỉ cố định (như qua socket thật): status, thân, các giá trị header
+/// `RateLimit`.
+async fn from_address(app: &TestApp, query: &str) -> (StatusCode, Value, Vec<String>) {
+    use tower::ServiceExt;
+    let mut request = axum::http::Request::post("/api/v1/graphql")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(json!({ "query": query }).to_string()))
+        .unwrap();
+    let address = std::net::SocketAddr::from(([198, 51, 100, 7], 40000));
+    request.extensions_mut().insert(axum::extract::ConnectInfo(address));
+    let response = app.router().into_axum().oneshot(request).await.unwrap();
+    let status = StatusCode::from_u16(response.status().as_u16()).unwrap();
+    let limits = response
+        .headers()
+        .get_all("ratelimit")
+        .iter()
+        .map(|value| value.to_str().unwrap().to_owned())
+        .collect();
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap(), limits)
 }
 
 /// `getIntrospectionQuery()` của graphql-js 16 (mô tả, directive lặp, `ofType` lồng 7 tầng).

@@ -255,7 +255,9 @@ Everything else public in `autoxide-kernel` and `autoxide-testkit` is **unstable
 of every module crate (core and official included) is not a contract: use a module through its REST API,
 MCP tools and events. Before 1.0 the unstable items move under `autoxide_kernel::unstable::…` (see
 [Contract tiers](#contract-tiers-of-the-rust-api)); until then the table above is the promise, whatever
-path an item has today.
+path an item has today. The list is kept in [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) and enforced by
+`cargo xtask stable-signatures`: a new `pub` item outside it fails the gate, and signatures are checked only for listed
+items; `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide`.
 
 Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.html):
 
@@ -266,8 +268,9 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
 - New features for modules arrive as new builder functions of `Manifest` or new registration functions
   of `StartContext` (see [Declaring a module](MODULE_GUIDE.md#declaring-a-module)), so existing modules
   compile unchanged.
-- `cargo-semver-checks` compares these crates with the previous release on every pull request that
-  touches them and on every release pull request; from 1.0 a break fails the check.
+- `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide` with the previous release
+  on every pull request that touches them and on every release pull request; from 1.0 a break in the listed
+  paths fails the check (an item outside the list is outside the promise).
 - A new major version of a third-party library does **not** force a major release of Autoxide, and
   does not force modules to change their code. Modules reach the database, HTTP, OpenAPI, input
   checks, migrations and time through the kernel's own layers (`autoxide_kernel::db`, `http`,
@@ -326,13 +329,12 @@ Without the feature these paths do not exist, and the stable items that take or 
 (`Manifest::unstable`, the `StartContext` getters of experimental registries…) are not compiled either. Since
 0.22, `cargo semver-checks` runs with the default features, so the unstable tier is outside its report; `cargo
 xtask stable-signatures` checks that no stable item exposes an experimental type or a type of a library the kernel
-wraps (`xtask/wrapped-libraries.txt`), and `cargo xtask check` that the `api` of a core or official module never
-names `unstable::` (rule `module-api-tier`). The helpers of the benchmark data commands moved from
+wraps (`xtask/wrapped-libraries.txt`) in the listed paths. The helpers of the benchmark data commands moved from
 `autoxide_kernel::bench_seed` to `autoxide_testkit::bench_seed`. The old paths are listed in the changelog under
 **Breaking (Rust)**.
 
 The tier of a **module** (`official` / `experimental`, [`docs/MODULES.md`](MODULES.md)) is separate from the tier of
-the kernel API: an official module may use experimental kernel items inside, but its `api` never exposes them.
+the kernel API; the Rust `api` of a module crate is not part of the promise at all.
 
 Public enums and structs of the stable tier that are expected to grow are `#[non_exhaustive]` (build structs with
 their constructor, add a `_ =>` arm when matching enums); adding a variant or a field to them is not a break. Today

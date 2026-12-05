@@ -10,8 +10,7 @@
 //! `cargo semver-checks`, which runs with the default features. Moving an item to the stable tier is a new decision:
 //! the stable path is added and the `unstable::` path stays as a deprecated alias for one minor release.
 //!
-//! A module whose own `api` is stable may use these parts internally, but must not expose their types in its `api`
-//! (`cargo xtask check`, rule `module-api-tier`).
+//! A module that uses these parts turns the `unstable` feature on (`cargo xtask check`, rule `unstable-feature`).
 
 // Mô-đun gốc vẫn nằm ở nhóm riêng của nó (`contracts/`, `data/`, `ops/`); ở đây chỉ mở đường công khai. Trong kernel
 // vẫn viết `crate::blocks::…` như cũ (lib.rs giữ `pub(crate) use`), nên bật hay tắt feature không đổi code bên trong.
