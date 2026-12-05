@@ -17,7 +17,7 @@ use std::net::IpAddr;
 use autoxide_address::api::AddressInput;
 use autoxide_kernel::db::{Bounds, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::reference::{Submitted, fingerprint};
@@ -41,7 +41,9 @@ use crate::entity::lookup_code::Model as LookupCode;
 use crate::entity::lookup_token::Model as LookupToken;
 use crate::entity::order::{self, Model as Order};
 use crate::errors;
-use crate::events::{Change, DeliveryAddressChanged, OrdersClaimed};
+use crate::events::{
+    AddressChangedSnapshot, ClaimedSnapshot, DeliveryAddressChanged, OrdersClaimed,
+};
 use crate::lifecycle;
 use crate::service::{OrdersService, now};
 
@@ -750,10 +752,14 @@ impl OrdersService {
                     &print,
                 )
                 .await?;
-                let event = DeliveryAddressChanged(Change::after(json!({
-                    "order_id": id, "tenant_id": saved.tenant_id.as_uuid(), "org_id": saved.org_id,
-                    "channel": saved.channel, "number": saved.number, "by": "buyer",
-                })));
+                let event = DeliveryAddressChanged(Change::created(AddressChangedSnapshot {
+                    order_id: id,
+                    tenant_id: saved.tenant_id.as_uuid(),
+                    org_id: saved.org_id,
+                    channel: saved.channel.clone(),
+                    number: saved.number.clone(),
+                    by: "buyer".to_owned(),
+                }));
                 outbox.record(&transaction, tenant, Actor::public(), subject(id), &event).await?;
                 transaction.commit().await?;
                 Ok(saved)
@@ -961,9 +967,11 @@ impl OrdersService {
                     .exec()
                     .await?;
                 if claimed > 0 {
-                    let event = OrdersClaimed(Change::after(json!({
-                        "tenant_id": tenant.id(), "buyer_user_id": buyer, "order_ids": ids,
-                    })));
+                    let event = OrdersClaimed(Change::created(ClaimedSnapshot {
+                        tenant_id: tenant.id().as_uuid(),
+                        buyer_user_id: buyer,
+                        order_ids: ids.clone(),
+                    }));
                     outbox.record(&transaction, tenant, Actor::user(buyer), None, &event).await?;
                 }
                 transaction.commit().await?;

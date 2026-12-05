@@ -5,7 +5,7 @@
 
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Delivered, EventHandler};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
@@ -20,7 +20,7 @@ use crate::entity::advance_plan::Model as AdvancePlan;
 use crate::entity::order::Model as Order;
 use crate::entity::payment::Model as Payment;
 use crate::errors;
-use crate::events::{Change, PaymentRecorded};
+use crate::events::{PaymentRecorded, PaymentSnapshot};
 use crate::lifecycle::{self, Applied, Cause, Transition};
 use crate::service::OrdersService;
 
@@ -477,9 +477,14 @@ impl OrdersService {
                             .await?;
                     }
                 }
-                let event = PaymentRecorded(Change::after(json!({
-                    "order_id": order_id, "org_id": org_id, "payment_id": payment_id, "amount": amount, "late": late,
-                })));
+                let event = PaymentRecorded(Change::created(PaymentSnapshot {
+                    order_id,
+                    org_id,
+                    payment_id,
+                    amount,
+                    late,
+                    superseded: false,
+                }));
                 outbox
                     .record(
                         &transaction,

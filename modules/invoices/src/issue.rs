@@ -773,10 +773,13 @@ impl InvoicesService {
                 };
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             } else {
+                // Nhánh `rejected` luôn mang lý do (trạng thái `Rejected` của nhà cung cấp có `reason`).
                 let event = events::DocumentRejected {
                     document_id: id,
                     org_id: row.org_id,
-                    reason: reason.clone(),
+                    reason: reason
+                        .clone()
+                        .ok_or_else(|| Error::internal("rejected e-invoice without a reason"))?,
                 };
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             }

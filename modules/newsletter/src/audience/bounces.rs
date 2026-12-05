@@ -17,15 +17,15 @@ use autoxide_kernel::http::Schema;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::campaigns::sending::DeliveryStatus;
 use crate::entity::{DeliveryRow, SubscriberRow, SuppressionRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_READ_PERSONAL};
 use crate::service::{NewsletterService, now, suppression_not_found};
 use crate::text;
+use autoxide_kernel::event::Change;
 
 /// Why an address is suppressed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Schema)]
@@ -164,10 +164,10 @@ impl NewsletterService {
             .filter(SubscriberRow::EMAIL.eq(row.email.clone()))
             .exec()
             .await?;
-        let event = events::SuppressionRemoved(Change {
-            before: Some(json!({"id": row.id, "reason": row.reason})),
-            after: None,
-        });
+        let event = events::SuppressionRemoved(Change::new(
+            Some(events::SuppressionSnapshot { id: row.id, reason: row.reason.clone() }),
+            None,
+        ));
         self.outbox
             .record(
                 &transaction,
@@ -276,10 +276,10 @@ impl NewsletterService {
             .await?
             .ok_or_else(|| Error::internal("suppression row vanished"))?;
         if inserted > 0 {
-            let event = events::SuppressionAdded(Change {
-                before: None,
-                after: Some(json!({"id": row.id, "reason": row.reason})),
-            });
+            let event = events::SuppressionAdded(Change::new(
+                None,
+                Some(events::SuppressionSnapshot { id: row.id, reason: row.reason.clone() }),
+            ));
             self.outbox
                 .record(transaction, tenant, actor, events::suppression_subject(row.id), &event)
                 .await?;

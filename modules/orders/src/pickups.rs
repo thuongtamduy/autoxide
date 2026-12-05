@@ -7,7 +7,7 @@
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use serde_json::{Value, json};
@@ -18,7 +18,9 @@ use crate::checkout::Contact;
 use crate::entity::order::Model as Order;
 use crate::entity::pickup::Model as Pickup;
 use crate::errors;
-use crate::events::{Change, PickupExpired, PickupReady, PickupReminder};
+use crate::events::{
+    PickupExpired, PickupExpiredSnapshot, PickupReady, PickupReminder, PickupSnapshot,
+};
 use crate::jobs::BATCH;
 use crate::lifecycle::{self, Applied, Cause, Transition};
 use crate::permissions::MANAGE;
@@ -143,12 +145,17 @@ impl OrdersService {
                 updated_at: now,
             };
             transaction.insert(saved.clone()).exec().await?;
-            let event = PickupReady(Change::after(json!({
-                "order_id": id, "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
-                "channel": current.channel, "number": current.number,
-                "buyer_user_id": current.buyer_user_id, "pickup_org_id": pickup_org,
-                "pickup_code": saved.code, "hold_until": saved.hold_until,
-            })));
+            let event = PickupReady(Change::created(PickupSnapshot {
+                order_id: id,
+                tenant_id: current.tenant_id.as_uuid(),
+                org_id: current.org_id,
+                channel: current.channel.clone(),
+                number: current.number.clone(),
+                buyer_user_id: current.buyer_user_id,
+                pickup_org_id: pickup_org,
+                pickup_code: Some(saved.code.clone()),
+                hold_until: saved.hold_until,
+            }));
             outbox.record(&transaction, tenant, actor, subject(id), &event).await?;
             transaction.commit().await?;
             Ok(saved)
@@ -305,12 +312,15 @@ impl OrdersService {
                     .filter(Pickup::ORDER_ID.eq(latest.order_id))
                     .exec()
                     .await?;
-                let event = PickupExpired(Change::after(json!({
-                    "order_id": id, "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
-                    "channel": current.channel, "number": current.number,
-                    "buyer_user_id": current.buyer_user_id,
-                    "action": if cancel { "cancel_refund" } else { "keep_waiting" },
-                })));
+                let event = PickupExpired(Change::created(PickupExpiredSnapshot {
+                    order_id: id,
+                    tenant_id: current.tenant_id.as_uuid(),
+                    org_id: current.org_id,
+                    channel: current.channel.clone(),
+                    number: current.number.clone(),
+                    buyer_user_id: current.buyer_user_id,
+                    action: if cancel { "cancel_refund" } else { "keep_waiting" }.to_owned(),
+                }));
                 outbox.record(&transaction, tenant, Actor::system(), subject(id), &event).await?;
                 transaction.commit().await?;
                 Ok(changed)
@@ -342,12 +352,17 @@ impl OrdersService {
             if changed == 0 {
                 return Ok(false);
             }
-            let event = PickupReminder(Change::after(json!({
-                "order_id": row.id, "tenant_id": row.tenant_id.as_uuid(), "org_id": row.org_id,
-                "channel": row.channel, "number": row.number,
-                "buyer_user_id": row.buyer_user_id, "pickup_org_id": stored.pickup_org_id,
-                "hold_until": stored.hold_until,
-            })));
+            let event = PickupReminder(Change::created(PickupSnapshot {
+                order_id: row.id,
+                tenant_id: row.tenant_id.as_uuid(),
+                org_id: row.org_id,
+                channel: row.channel.clone(),
+                number: row.number.clone(),
+                buyer_user_id: row.buyer_user_id,
+                pickup_org_id: stored.pickup_org_id,
+                pickup_code: None,
+                hold_until: stored.hold_until,
+            }));
             outbox.record(&transaction, tenant, Actor::system(), subject(row.id), &event).await?;
             transaction.commit().await?;
             Ok(true)
