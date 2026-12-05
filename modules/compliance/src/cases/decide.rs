@@ -25,10 +25,16 @@ impl ComplianceService {
         if before.restricted {
             return Ok(before);
         }
+        Self::check_objection_right(&before, true)?;
         let mut after = before.clone();
         let mut entries = Vec::new();
         self.acknowledge(&mut after, &mut entries, tenant);
         after.restricted = true;
+        // Luồng thông báo – phản đối (NĐ 17/2023 Điều 114): đã tạm gỡ thì hết hạn tạm gỡ, mở hạn phản đối.
+        if let Some(due) = self.objection_due(tenant, &before, now()).await? {
+            after.objection_due_at = Some(due);
+        }
+        after.restrict_due_at = None;
         entries.push(entry(
             tenant,
             id,
@@ -38,8 +44,13 @@ impl ComplianceService {
             format!("restricted: {}", reason.trim()),
             &[],
         ));
-        self.save_case(tenant, Actor::from(principal), &before, after, entries, Some(true), false)
-            .await
+        let saved = self
+            .save_case(tenant, Actor::from(principal), &before, after, entries, Some(true), false)
+            .await?;
+        if saved.objection_due_at.is_some() {
+            self.mail_takedown(tenant, &saved).await;
+        }
+        Ok(saved)
     }
 
     /// Hiện lại đích trước khi quyết định. Cần `compliance.cases.handle`.
@@ -65,6 +76,8 @@ impl ComplianceService {
         let mut entries = Vec::new();
         self.acknowledge(&mut after, &mut entries, tenant);
         after.restricted = false;
+        // Người xử lý tự hiện lại: không còn gì để gỡ hẳn khi hết hạn phản đối.
+        after.objection_due_at = None;
         entries.push(entry(
             tenant,
             id,
@@ -111,6 +124,7 @@ impl ComplianceService {
         if !OPEN.contains(&before.status.as_str()) {
             return Err(state_invalid(&before.status));
         }
+        Self::check_objection_right(&before, decision != "rejected")?;
         let mut after = before.clone();
         let mut entries = Vec::new();
         self.acknowledge(&mut after, &mut entries, tenant);
@@ -135,6 +149,7 @@ impl ComplianceService {
             ));
         }
         after.status = "decided".to_owned();
+        after.objection_due_at = None;
         after.decision = decision.to_owned();
         after.decision_reason = Some(reason.trim().to_owned());
         after.decided_at = Some(now());

@@ -153,7 +153,8 @@ fn poisoned() -> Error {
 pub enum DataCategory {
     /// Basic personal data (name, email, phone number, address…).
     Basic,
-    /// Sensitive personal data (identity documents, biometrics, location…).
+    /// Sensitive personal data (identity documents, biometrics, location, bank account and card data, a history of
+    /// online activity linked to a person…).
     Sensitive,
     /// Security traces (sessions, tokens, sign-in logs, hashed IP addresses).
     Security,

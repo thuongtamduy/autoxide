@@ -67,6 +67,8 @@ pub(crate) struct NotificationsService {
     pub settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
     pub consents: Option<Arc<dyn ConsentLedger>>,
     pub rules: Option<Arc<dyn ComplianceRules>>,
+    /// Bộ đếm tin quảng cáo 24 giờ dùng chung với `newsletter` (NĐ 91/2020 Điều 13 khoản 5).
+    pub marketing_limits: Option<Arc<dyn autoxide_compliance::api::MarketingLimits>>,
     pub mailer: Option<Arc<dyn Mailer>>,
     pub sms: Option<Arc<dyn SmsSender>>,
     pub zns: Option<Arc<dyn ZnsSender>>,

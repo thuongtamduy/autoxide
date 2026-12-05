@@ -7524,6 +7524,25 @@ class Operations:
             self._call('get', '/api/v1/compliance/public/purposes', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
         )
 
+    def compliance_object_compliance_case(
+        self,
+        id: str,
+        *,
+        body: ComplianceCaseResponseRequest,
+        idempotency_key: str | None = None,
+    ) -> ComplianceCaseEntry:
+        """`POST /api/v1/compliance/cases/{id}/objections`: Object to the temporary removal of your content at a rights holder's request.
+
+        Signed in, as the reported party (see `GET /respondent/cases`), while the content is temporarily removed and
+        before `objection_due_at`. Give your reasons and evidence and state that you take legal responsibility for the
+        objection. The content is shown again at once and your objection is sent to the reporter (Decree
+        17/2023/ND-CP Article 114); without an objection the content is removed for good after the period.
+        """
+        return cast(
+            'ComplianceCaseEntry',
+            self._call('post', '/api/v1/compliance/cases/{id}/objections', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
+        )
+
     def compliance_open_compliance_case(
         self,
         *,
