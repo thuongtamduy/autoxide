@@ -45,6 +45,18 @@ async fn insert(database: &Database, table: &str, columns: &[&str], values: Vec<
 async fn placement(database: &Database, name: &str, dir: &std::path::Path) -> Uuid {
     let id = Uuid::now_v7();
     let url = format!("sqlite://{}", dir.join(format!("{name}.db")).display());
+    // URL lưu đã niêm phong như `Placements::add` ghi: chữ trơn bị từ chối.
+    let url = autoxide_kernel::secret::SecretKey::new(database.clone(), None)
+        .sealer()
+        .await
+        .unwrap()
+        .seal(
+            autoxide_kernel::tenancy::NO_TENANT,
+            autoxide_kernel::tenancy::PLACEMENT_URL,
+            &id.to_string(),
+            url.as_bytes(),
+        )
+        .unwrap();
     let now = Timestamp::now();
     insert(
         database,
@@ -159,6 +171,9 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
         std::fs::create_dir_all(&dir).unwrap();
         let config = TenancyConfig::with_mode(TenancyMode::Multi).with_max_open_databases(2);
         let registry = autoxide_kernel::host::tenancy::registry(database.clone(), base, config);
+        // Khoá gốc để mở URL nơi đặt đã niêm phong (như `serve` đặt lúc khởi động).
+        let modules = Modules::new(Vec::new()).unwrap();
+        autoxide_kernel::host::tenancy::placements(&modules, &registry).unwrap();
 
         let places = [
             placement(&database, "p1", &dir).await,

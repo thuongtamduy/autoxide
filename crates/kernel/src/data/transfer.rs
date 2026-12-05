@@ -563,6 +563,10 @@ impl TenantTables {
 
 /// Columns left out of a tenant's data export (step 35): password / token hashes, secrets,
 /// sealed data. They do not help the tenant when taking their data away, and only add risk if the export leaks.
+///
+/// The name rule only catches one-way hashes and conventionally named columns. Every secret a module must read back
+/// is sealed ([`Sealer`](crate::secret::Sealer)), and the export also writes `null` for any value carrying the
+/// `sealed:` marker, whatever its column is called.
 pub fn is_secret_column(name: &str) -> bool {
     name.ends_with("_hash")
         || name.ends_with("_token")
@@ -574,7 +578,7 @@ pub fn is_secret_column(name: &str) -> bool {
 impl TenantTables {
     /// Exports every row of tenant `tenant` at `source` as JSON Lines (`{"table": …, "row": {…}}` per
     /// line), sending ~64 KiB chunks through `sink`. Leaves out job queues / outboxes and secret columns
-    /// ([`is_secret_column`]). Bytes are written as base64, times as RFC 3339 UTC, dates as `YYYY-MM-DD`.
+    /// ([`is_secret_column`]), and writes `null` for every sealed value. Bytes are written as base64, times as RFC 3339 UTC, dates as `YYYY-MM-DD`.
     /// Returns the row count per table.
     pub async fn export(
         &self,
@@ -617,7 +621,11 @@ impl TenantTables {
                                 Date::from_sql_value(value)
                                     .map(|day| serde_json::Value::from(day.to_string()))
                             }),
-                        Value::String(value) => value.map(serde_json::Value::from),
+                        // Giá trị mang dấu `sealed:` là secret theo chính dấu phân loại `Sealer` ghi lên nó: bỏ, dù
+                        // cột tên gì (vd `notifications_device_tokens.token` không khớp luật tên ở trên).
+                        Value::String(value) => value
+                            .filter(|text| !crate::secret::is_sealed(text))
+                            .map(serde_json::Value::from),
                         Value::SmallInt(value) => value.map(serde_json::Value::from),
                         Value::Int(value) => value.map(serde_json::Value::from),
                         Value::BigInt(value) => value.map(serde_json::Value::from),

@@ -33,9 +33,10 @@ use uuid::Uuid;
 
 use crate::definition::{Action, Condition as RuleCondition};
 use crate::entity::{rule, run, run_key};
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::rules::{ACTIVE, PAUSED, Rule, parse_json, snapshot};
 use crate::service::{Automations, now};
+use autoxide_kernel::event::Change;
 
 /// Loại job chạy một lần chạy của luật.
 pub(crate) const RUN_JOB: &str = "automations.run";
@@ -309,14 +310,14 @@ impl Automations {
                 .await?;
         }
         for run in pending {
-            let failure = json!({
-                "run_id": run.id,
-                "rule_id": run.rule_id,
-                "org_id": run.org_id,
-                "error_code": error.code(),
-                "error_message": error.message(),
-            });
-            let change = Change { before: None, after: Some(failure) };
+            let failure = events::RunFailure {
+                run_id: run.id,
+                rule_id: run.rule_id,
+                org_id: run.org_id,
+                error_code: Some(error.code().to_owned()),
+                error_message: Some(error.message()),
+            };
+            let change = Change::new(None, Some(failure));
             self.outbox
                 .record(
                     connection,
@@ -354,9 +355,9 @@ impl Automations {
         // người bật lại sau này.
         self.close_pending_runs(connection, tenant, rule.id, PAUSED).await?;
         let mut after = snapshot(rule);
-        after["status"] = Value::from(PAUSED);
-        after["status_reason"] = Value::from(reason);
-        let change = Change { before: Some(snapshot(rule)), after: Some(after) };
+        after.status = PAUSED.to_owned();
+        after.status_reason = Some(reason.to_owned());
+        let change = Change::new(Some(snapshot(rule)), Some(after));
         self.outbox
             .record(
                 connection,
@@ -578,14 +579,14 @@ impl Automations {
         run.updated_at = now;
         save(connection, run).await?;
         if status == FAILED {
-            let failure = json!({
-                "run_id": run.id,
-                "rule_id": run.rule_id,
-                "org_id": run.org_id,
-                "error_code": run.error_code,
-                "error_message": run.error_message,
-            });
-            let change = Change { before: None, after: Some(failure) };
+            let failure = events::RunFailure {
+                run_id: run.id,
+                rule_id: run.rule_id,
+                org_id: run.org_id,
+                error_code: run.error_code.clone(),
+                error_message: run.error_message.clone(),
+            };
+            let change = Change::new(None, Some(failure));
             self.outbox
                 .record(
                     connection,

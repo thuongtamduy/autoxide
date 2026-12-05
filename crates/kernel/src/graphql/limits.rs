@@ -68,39 +68,27 @@ fn count<'a>(
         .fold(0, usize::saturating_add)
 }
 
-// Độ lồng lớn nhất của `{`, `[`, `(` trong chữ của query, bỏ qua chuỗi và comment `#` ĐÚNG như parser đọc chúng.
-// Chạy TRƯỚC khi parse: parser của `async-graphql` đệ quy theo độ lồng của giá trị (list / object viết trong đối số)
-// không giới hạn — vài nghìn tầng làm tràn stack, cả tiến trình chết (kiểm độc lập G7). Chỗ nào không chắc thì đếm
-// THỪA (từ chối nhầm vô hại), không bao giờ đếm thiếu:
-// - `"""` chỉ là chuỗi khối khi có `"""` đóng phía sau; không có thì parser (PEG, thử lần lượt) đọc nó thành `""`
-//   rồi dấu `"` thứ ba mở một chuỗi thường;
+// Một lượt quét chữ của query TRƯỚC khi parse, bỏ qua chuỗi và comment `#` ĐÚNG như parser đọc chúng. Chỗ nào không
+// chắc thì đếm THỪA (từ chối nhầm vô hại), không bao giờ đếm thiếu:
+// - `"""` chỉ là chuỗi khối khi có `"""` đóng phía sau; không có thì dừng quét, `unclosed_block` (endpoint từ chối:
+//   parser dò tới hết thân ở mỗi `"""` không đóng, query thật không bao giờ có);
 // - chuỗi thường dừng ở `"` hay ở xuống dòng (chuỗi thường không được chứa xuống dòng; parser báo lỗi ở đó).
-pub(crate) fn nesting(query: &str) -> usize {
-    scan(query).deepest
+pub(crate) struct Scan {
+    // Độ lồng lớn nhất của `{`, `[`, `(`: parser của `async-graphql` đệ quy theo độ lồng của giá trị (list / object
+    // viết trong đối số) không giới hạn — vài nghìn tầng làm tràn stack, cả tiến trình chết (kiểm độc lập G7).
+    pub(crate) deepest: usize,
+    // Tên dài nhất (chuỗi liền chữ / số / `_`: tên operation, fragment, biến, kiểu, field, alias, directive; số cũng
+    // tính — đếm thừa vô hại): câu lỗi kiểm hợp lệ lặp lại tên (tên operation trong mỗi lỗi "biến không dùng"…), nên
+    // một tên 30 KB nhân với hàng nghìn lỗi thành hàng trăm MB trước khi danh sách lỗi kịp bị cắt (PT2-L2).
+    pub(crate) longest_name: usize,
+    // Số token (tên, số, chuỗi, dấu câu, comment, xuống dòng; không tính dấu cách, tab, dấu phẩy): parser tốn CPU và
+    // bộ nhớ theo số token (mỗi `[]` một nút cây, mỗi `#` hay xuống dòng một cặp nút).
+    pub(crate) tokens: usize,
+    // Có `"""` không đóng (quét dừng ở đó; các số trên chỉ tính phần trước).
+    pub(crate) unclosed_block: bool,
 }
 
-// Tên dài nhất (chuỗi liền chữ / số / `_` ngoài chuỗi và comment: tên operation, fragment, biến, kiểu, field, alias,
-// directive; số cũng tính — đếm thừa vô hại). Chạy TRƯỚC khi parse: câu lỗi kiểm hợp lệ của `async-graphql` lặp lại tên
-// (tên operation trong mỗi lỗi "biến không dùng", tên kiểu trong lỗi kiểu…), nên một tên 30 KB nhân với hàng nghìn lỗi
-// thành hàng trăm MB trong bộ nhớ trước khi danh sách lỗi kịp bị cắt (kiểm độc lập PT2-L2).
-pub(crate) fn longest_name(query: &str) -> usize {
-    scan(query).longest_name
-}
-
-// Số token (tên, số, chuỗi, dấu câu; không tính khoảng trắng, dấu phẩy, comment) — chạy TRƯỚC khi parse: parser của
-// `async-graphql` tốn CPU và bộ nhớ theo số token (mỗi `[]` một nút cây), nên thân lớn toàn dấu ngoặc ngắn tốn hàng trăm
-// ms mỗi request trước mọi trần khác (kiểm độc lập).
-pub(crate) fn tokens(query: &str) -> usize {
-    scan(query).tokens
-}
-
-struct Scan {
-    deepest: usize,
-    longest_name: usize,
-    tokens: usize,
-}
-
-fn scan(query: &str) -> Scan {
+pub(crate) fn scan(query: &str) -> Scan {
     let bytes = query.as_bytes();
     let (mut depth, mut deepest, mut index) = (0usize, 0usize, 0usize);
     let (mut name, mut longest_name) = (0usize, 0usize);
@@ -116,8 +104,9 @@ fn scan(query: &str) -> Scan {
             continue;
         }
         name = 0;
-        // Chuỗi, dấu câu: mỗi cái một token (khoảng trắng, dấu phẩy, comment không tính; `...` tính ba — thừa vô hại).
-        if !matches!(bytes[index], b' ' | b'\t' | b'\n' | b'\r' | b',' | b'#') {
+        // Chuỗi, dấu câu, comment (cùng xuống dòng kết thúc nó), xuống dòng: mỗi cái một token (parser dựng nút cho mỗi
+        // comment và mỗi xuống dòng); dấu cách, tab, dấu phẩy không tính. `...` tính ba, `\r\n` tính hai — thừa vô hại.
+        if !matches!(bytes[index], b' ' | b'\t' | b',') {
             tokens += 1;
         }
         match bytes[index] {
@@ -129,8 +118,10 @@ fn scan(query: &str) -> Scan {
             b'"' if bytes[index..].starts_with(b"\"\"\"") => match block_end(bytes, index + 3) {
                 // Trỏ vào dấu `"` cuối của `"""` đóng; vòng ngoài bước qua nó.
                 Some(end) => index = end + 2,
-                // Không đóng: `""` rỗng; dấu `"` thứ ba xử lý ở lượt sau như chuỗi thường.
-                None => index += 1,
+                // Không đóng: dừng (quét tiếp thì mỗi `"""` sau lại dò tới hết thân — bậc hai).
+                None => {
+                    return Scan { deepest, longest_name, tokens, unclosed_block: true };
+                }
             },
             b'"' => {
                 index += 1;
@@ -151,7 +142,7 @@ fn scan(query: &str) -> Scan {
         }
         index += 1;
     }
-    Scan { deepest, longest_name, tokens }
+    Scan { deepest, longest_name, tokens, unclosed_block: false }
 }
 
 // Vị trí bắt đầu của `"""` đóng chuỗi khối mở trước `from` (`\"""` là ba dấu nháy viết thoát), hay `None`.
@@ -409,19 +400,25 @@ mod tests {
 
     #[test]
     fn do_long_bo_qua_chuoi_va_comment() {
-        assert_eq!(nesting("{ a { b } }"), 2);
-        assert_eq!(nesting("{ a(x: [[1]]) }"), 4);
-        assert_eq!(nesting("{ a(x: \"[[[[{{\\\"\") }"), 2);
-        assert_eq!(nesting("# {{{{{\n{ a }"), 1);
-        assert_eq!(nesting("{ a(x: \"\"\"[[[ \\\"\"\" [[[\"\"\") }"), 2);
+        assert_eq!(scan("{ a { b } }").deepest, 2);
+        assert_eq!(scan("{ a(x: [[1]]) }").deepest, 4);
+        assert_eq!(scan("{ a(x: \"[[[[{{\\\"\") }").deepest, 2);
+        assert_eq!(scan("# {{{{{\n{ a }").deepest, 1);
+        assert_eq!(scan("{ a(x: \"\"\"[[[ \\\"\"\" [[[\"\"\") }").deepest, 2);
         let deep = format!("{{ a(x: {}1{}) }}", "[".repeat(5000), "]".repeat(5000));
-        assert_eq!(nesting(&deep), 5002);
-        // `"""` không đóng: parser đọc `""` rồi một chuỗi thường; ngoặc sau đó vẫn phải đếm (kiểm độc lập G7).
+        assert_eq!(scan(&deep).deepest, 5002);
+        // `"""` không đóng: dừng quét ngay ở đó, báo `unclosed_block` (endpoint từ chối trước khi parse).
         let unclosed =
             format!("{{ a(x: [\"\"\" \" {}1{} ]) }}", "[".repeat(3000), "]".repeat(3000));
-        assert!(nesting(&unclosed) >= 3000);
+        assert!(scan(&unclosed).unclosed_block);
+        assert!(!scan("{ a(x: \"\"\"x\"\"\") }").unclosed_block);
+        // Nhiều `"""` không đóng nối nhau (`\"""` là dấu nháy thoát trong chuỗi khối): một lượt tuyến tính.
+        let many = format!("{{ a }} {}", "\\\"\"\"".repeat(200_000));
+        let started = std::time::Instant::now();
+        assert!(scan(&many).unclosed_block);
+        assert!(started.elapsed() < std::time::Duration::from_millis(500));
         // Chuỗi thường bị xuống dòng cắt: ngoặc dòng sau vẫn đếm.
-        assert_eq!(nesting("{ a(x: \"abc\n[[[1]]]) }"), 5);
+        assert_eq!(scan("{ a(x: \"abc\n[[[1]]]) }").deepest, 5);
     }
 
     #[test]
@@ -470,20 +467,25 @@ mod tests {
 
     #[test]
     fn ten_dai_nhat_bo_qua_chuoi_va_comment() {
-        assert_eq!(longest_name("query Abc($x: Int) { f }"), 5);
-        assert_eq!(longest_name("{ f(x: \"aaaaaaaaaa\") } # bbbbbbbbbbbb"), 1);
+        assert_eq!(scan("query Abc($x: Int) { f }").longest_name, 5);
+        assert_eq!(scan("{ f(x: \"aaaaaaaaaa\") } # bbbbbbbbbbbb").longest_name, 1);
         let long = format!("query {}($v: Int) {{ a }}", "N".repeat(30_000));
-        assert_eq!(longest_name(&long), 30_000);
+        assert_eq!(scan(&long).longest_name, 30_000);
     }
 
     #[test]
     fn dem_token_truoc_khi_parse() {
         // `{`, `a`, `(`, `x`, `:`, `[`, `[`, `]`, `[`, `]`, `]`, `)`, `}`
-        assert_eq!(tokens("{ a(x: [[], []]) }"), 13);
-        // Chuỗi một token; khoảng trắng, dấu phẩy, comment không tính.
-        assert_eq!(tokens("{ a(x: \"[[[ ]]]\") } # [[[["), 8);
-        assert_eq!(tokens("{ b(x: \"\"\"[[]]\"\"\") }"), 8);
-        assert_eq!(tokens(&"[] ".repeat(1000)), 2000);
+        assert_eq!(scan("{ a(x: [[], []]) }").tokens, 13);
+        // Chuỗi một token; dấu cách, dấu phẩy không tính; comment một token (phần trong comment không tính).
+        assert_eq!(scan("{ a(x: \"[[[ ]]]\") } # [[[[").tokens, 9);
+        // Mỗi comment (cùng xuống dòng kết thúc nó) và mỗi xuống dòng trần một token: thân toàn `#` và xuống dòng chạm
+        // trần như mọi token khác.
+        assert_eq!(scan(&"#\n".repeat(1000)).tokens, 1000);
+        assert_eq!(scan(&"\n".repeat(1000)).tokens, 1000);
+        assert_eq!(scan(&format!("{{ a }}{}", " ,\t".repeat(1000))).tokens, 3);
+        assert_eq!(scan("{ b(x: \"\"\"[[]]\"\"\") }").tokens, 8);
+        assert_eq!(scan(&"[] ".repeat(1000)).tokens, 2000);
     }
 
     #[test]

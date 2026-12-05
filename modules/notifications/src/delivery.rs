@@ -577,12 +577,19 @@ impl NotificationsService {
         let sealer = secret.sealer().await?;
         let mut reference = None;
         for item in subscriptions {
-            let auth = sealer.open(
+            // Một dòng không mở được (sửa tay, chép từ khách khác) chỉ bỏ qua thiết bị đó, không chặn cả lượt gửi.
+            let auth = match sealer.open(
                 tenant.id(),
                 PUSH_AUTH_PURPOSE,
                 &item.id.to_string(),
                 &item.auth_secret,
-            )?;
+            ) {
+                Ok(auth) => auth,
+                Err(error) => {
+                    tracing::warn!(subscription_id = %item.id, %error, "push subscription secret cannot be opened; skipped");
+                    continue;
+                }
+            };
             let auth = String::from_utf8_lossy(&auth).into_owned();
             let target = WebPushSubscription::new(item.endpoint.clone(), item.p256dh.clone(), auth);
             match sender.send(tenant.id(), &target, &content).await? {
@@ -643,12 +650,18 @@ impl NotificationsService {
         let mut reference = None;
         let mut transient = None;
         for item in devices {
-            let token = sealer.open(
+            let token = match sealer.open(
                 tenant.id(),
                 DEVICE_TOKEN_PURPOSE,
                 &item.id.to_string(),
                 &item.token,
-            )?;
+            ) {
+                Ok(token) => token,
+                Err(error) => {
+                    tracing::warn!(device_id = %item.id, %error, "device token cannot be opened; skipped");
+                    continue;
+                }
+            };
             let token = String::from_utf8_lossy(&token).into_owned();
             let device = DeviceToken::new(item.platform.clone(), token, item.app_id.clone());
             match sender.send(tenant.id(), &device, &content).await {

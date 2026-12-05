@@ -8,16 +8,19 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
 use crate::entity::line::{self, Model as Line};
 use crate::entity::order::Model as Order;
-use crate::events::{Change, PreorderCancelled, PreorderDelayed};
+use crate::events::{
+    CancelledLine, PreorderCancelled, PreorderCancelledSnapshot, PreorderDelayed,
+    PreorderDelayedSnapshot,
+};
 use crate::lifecycle::{self, Applied, Cause, Transition};
 use crate::service::OrdersService;
 
@@ -179,30 +182,36 @@ impl OrdersService {
             let line = &line;
             let row = &row;
             db.write_with_retry(move || async move {
-                    let transaction = db.begin_write().await?;
-                    transaction
-                        .update::<Line>()
-                        .set(Line::PREORDER_DELAYED_TO, Some(day))
-                        .filter(Line::ID.eq(line.id))
-                        .exec()
+                let transaction = db.begin_write().await?;
+                transaction
+                    .update::<Line>()
+                    .set(Line::PREORDER_DELAYED_TO, Some(day))
+                    .filter(Line::ID.eq(line.id))
+                    .exec()
+                    .await?;
+                if later {
+                    let event = PreorderDelayed(Change::created(PreorderDelayedSnapshot {
+                        order_id: row.id,
+                        tenant_id: row.tenant_id.as_uuid(),
+                        org_id: row.org_id,
+                        channel: row.channel.clone(),
+                        number: row.number.clone(),
+                        buyer_user_id: row.buyer_user_id,
+                        line_id: line.id,
+                        variant_id: line.variant_id,
+                        sku: line.sku.clone(),
+                        promised_on: line.preorder_available_on,
+                        expected_on: day,
+                        free_cancellation: true,
+                    }));
+                    outbox
+                        .record(&transaction, tenant, Actor::system(), subject(row.id), &event)
                         .await?;
-                    if later {
-                        let event = PreorderDelayed(Change::after(json!({
-                            "order_id": row.id, "tenant_id": row.tenant_id.as_uuid(), "org_id": row.org_id,
-                            "channel": row.channel, "number": row.number,
-                            "buyer_user_id": row.buyer_user_id, "line_id": line.id,
-                            "variant_id": line.variant_id, "sku": line.sku,
-                            "promised_on": line.preorder_available_on, "expected_on": day,
-                            "free_cancellation": true,
-                        })));
-                        outbox
-                            .record(&transaction, tenant, Actor::system(), subject(row.id), &event)
-                            .await?;
-                    }
-                    transaction.commit().await?;
-                    Ok(())
-                })
-                .await?;
+                }
+                transaction.commit().await?;
+                Ok(())
+            })
+            .await?;
         }
         Ok(())
     }
@@ -322,17 +331,23 @@ impl OrdersService {
                     let advance = i128::from(line.advance_minor.unwrap_or(0)) * i128::from(*units)
                         / i128::from(line.quantity.max(1));
                     advance_value += i64::try_from(advance).map_err(Error::internal)?;
-                    cancelled.push(json!({
-                        "line_id": line.id, "variant_id": line.variant_id, "quantity": units,
-                        "line_key": line.line_key,
-                    }));
+                    cancelled.push(CancelledLine {
+                        line_id: line.id,
+                        variant_id: line.variant_id,
+                        quantity: *units,
+                        line_key: line.line_key.clone(),
+                    });
                 }
-                let event = PreorderCancelled(Change::after(json!({
-                    "order_id": current.id, "tenant_id": current.tenant_id.as_uuid(),
-                    "org_id": current.org_id, "channel": current.channel,
-                    "buyer_user_id": current.buyer_user_id, "reason": reason,
-                    "lines": cancelled, "amount": Money::from_columns(value, &current.currency)?,
-                })));
+                let event = PreorderCancelled(Change::created(PreorderCancelledSnapshot {
+                    order_id: current.id,
+                    tenant_id: current.tenant_id.as_uuid(),
+                    org_id: current.org_id,
+                    channel: current.channel.clone(),
+                    buyer_user_id: current.buyer_user_id,
+                    reason: reason.to_owned(),
+                    lines: cancelled,
+                    amount: Money::from_columns(value, &current.currency)?,
+                }));
                 outbox
                     .record(&transaction, tenant, Actor::system(), subject(order_id), &event)
                     .await?;

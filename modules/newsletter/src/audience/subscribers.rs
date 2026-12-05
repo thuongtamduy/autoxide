@@ -17,12 +17,13 @@ use uuid::Uuid;
 
 use crate::audience::lists::List;
 use crate::entity::{DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{
     NEWSLETTER_EXPORT, NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_READ_PERSONAL,
 };
 use crate::service::{NewsletterService, from_json, now, subscriber_not_found, to_json};
 use crate::text::{self, Locale};
+use autoxide_kernel::event::Change;
 
 const NAME_MAX: usize = 200;
 const ATTRIBUTES_MAX: usize = 16_384;
@@ -108,18 +109,25 @@ impl Subscriber {
 }
 
 /// Tóm tắt người đăng ký cho event: không có email, tên hay thuộc tính.
-pub(crate) fn summary(row: &SubscriberRow) -> Value {
-    json!({"id": row.id, "status": row.status, "locale": row.locale})
+pub(crate) fn summary(row: &SubscriberRow) -> events::SubscriberSnapshot {
+    events::SubscriberSnapshot {
+        id: row.id,
+        status: row.status.clone(),
+        locale: row.locale.clone(),
+    }
 }
 
 /// Tóm tắt một đăng ký cho event.
-pub(crate) fn subscription_summary(row: &SubscriptionRow, list_key: &str) -> Value {
-    json!({
-        "subscriber_id": row.subscriber_id,
-        "list_id": row.list_id,
-        "list_key": list_key,
-        "status": row.status,
-    })
+pub(crate) fn subscription_summary(
+    row: &SubscriptionRow,
+    list_key: &str,
+) -> events::SubscriptionSnapshot {
+    events::SubscriptionSnapshot {
+        subscriber_id: row.subscriber_id,
+        list_id: row.list_id,
+        list_key: list_key.to_owned(),
+        status: row.status.clone(),
+    }
 }
 
 /// Bộ lọc tìm người đăng ký.
@@ -479,16 +487,16 @@ impl NewsletterService {
                     }
                 }
             }
-            let event = events::SubscribersImported(Change {
-                before: None,
-                after: Some(json!({
-                    "list_ids": list_ids,
-                    "created": part.created,
-                    "subscribed": part.subscribed,
-                    "unchanged": part.unchanged,
-                    "kept_unsubscribed": part.kept_unsubscribed,
-                })),
-            });
+            let event = events::SubscribersImported(Change::new(
+                None,
+                Some(events::ImportSnapshot {
+                    list_ids: list_ids.clone(),
+                    created: part.created,
+                    subscribed: part.subscribed,
+                    unchanged: part.unchanged,
+                    kept_unsubscribed: part.kept_unsubscribed,
+                }),
+            ));
             self.outbox.record(&transaction, tenant, Actor::from(principal), None, &event).await?;
             transaction.commit().await?;
             report.created += part.created;
@@ -574,10 +582,10 @@ impl NewsletterService {
         for list in lists.values() {
             self.unsubscribe_in(&transaction, tenant, actor, id, list, now).await?;
         }
-        let event = events::SubscriberUpdated(Change {
-            before: Some(summary(&before.row)),
-            after: Some(summary(&after)),
-        });
+        let event = events::SubscriberUpdated(Change::new(
+            Some(summary(&before.row)),
+            Some(summary(&after)),
+        ));
         self.outbox
             .record(&transaction, tenant, actor, events::subscriber_subject(id), &event)
             .await?;
@@ -611,15 +619,15 @@ impl NewsletterService {
         if updated == 0 {
             return Ok(false);
         }
-        let event = events::SubscriptionUnsubscribed(Change {
-            before: None,
-            after: Some(json!({
-                "subscriber_id": subscriber_id,
-                "list_id": list.row.id,
-                "list_key": list.row.key,
-                "status": SubscriptionStatus::Unsubscribed.as_str(),
-            })),
-        });
+        let event = events::SubscriptionUnsubscribed(Change::new(
+            None,
+            Some(events::SubscriptionSnapshot {
+                subscriber_id,
+                list_id: list.row.id,
+                list_key: list.row.key.clone(),
+                status: SubscriptionStatus::Unsubscribed.as_str().to_owned(),
+            }),
+        ));
         self.outbox
             .record(transaction, tenant, actor, events::subscriber_subject(subscriber_id), &event)
             .await?;
@@ -731,14 +739,10 @@ impl NewsletterService {
             .await?;
         self.tokens.forget(transaction, tenant, &row.id.to_string()).await?;
         transaction.delete::<SubscriberRow>().filter(SubscriberRow::ID.eq(row.id)).exec().await?;
-        let event = events::SubscriberErased(Change {
-            before: Some(json!({
-                "id": row.id,
-                "subscriptions": subscriptions,
-                "deliveries": deliveries,
-            })),
-            after: None,
-        });
+        let event = events::SubscriberErased(Change::new(
+            Some(events::ErasedSnapshot { id: row.id, subscriptions, deliveries }),
+            None,
+        ));
         self.outbox
             .record(transaction, tenant, actor, events::subscriber_subject(row.id), &event)
             .await?;

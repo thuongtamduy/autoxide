@@ -2,8 +2,9 @@
 //! through OTLP/HTTP.
 //!
 //! Each `tracing` span (e.g. the `request` span of the HTTP layer) becomes an OpenTelemetry span. When a
-//! request carries the `traceparent` header (the W3C Trace Context standard), its span joins the caller's
-//! trace, so one operation that passes through many services can be seen.
+//! request carries the `traceparent` header (the W3C Trace Context standard), its span links to the caller's
+//! trace; with `AUTOXIDE_OTEL_TRUST_TRACEPARENT` it joins that trace, so one operation that passes through many
+//! services can be seen as one trace.
 //!
 //! With `AUTOXIDE_OTEL_METRICS`, the measurements recorded with the `metrics` macros are also exported (see
 //! [`otlp_meter`] and [`Metrics::install`](crate::metrics::Metrics::install)); with `AUTOXIDE_OTEL_LOGS`, every
@@ -103,8 +104,10 @@ impl OtlpExport {
             .with_batch_exporter(exporter)
             .with_resource(resource.clone())
             .build();
-        // Đọc `traceparent` của request đến theo chuẩn W3C Trace Context.
+        // Đọc `traceparent` của request đến theo chuẩn W3C Trace Context; chỉ nhận làm cha span khi người vận hành tin
+        // bên gọi (`AUTOXIDE_OTEL_TRUST_TRACEPARENT`), không thì chỉ gắn link.
         opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
+        autoxide_kernel::telemetry::trust_caller_trace(config.trust_traceparent);
         let mut layers: Vec<BoxedLayer> =
             vec![Box::new(tracing_opentelemetry::layer().with_tracer(traces.tracer(SCOPE)))];
 

@@ -122,9 +122,8 @@ pub(crate) struct PeriodClosed {
     pub ends_on: String,
 }
 
-/// Payload of `ledger.payment_created`. Payments made through the payment partner also state
-/// `provider_ref` (`null` until the partner gives one); payments recorded from the bank do not
-/// state it at all.
+/// Payload of `ledger.payment_created`. `provider_ref` is always present: `null` until the partner
+/// gives one, and for payments recorded from the bank.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct PaymentCreated {
     /// The payment.
@@ -133,10 +132,9 @@ pub(crate) struct PaymentCreated {
     pub org_id: Uuid,
     /// The payment provider.
     pub provider: String,
-    /// The partner's reference; absent when the payment was not made through the partner.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<String>)]
-    pub provider_ref: Option<Option<String>>,
+    /// The partner's reference; `null` when there is none yet or the payment was not made through the
+    /// partner.
+    pub provider_ref: Option<String>,
     /// The amount to collect.
     pub amount: Money,
     /// The module that asked for the payment.
@@ -219,8 +217,8 @@ pub(crate) struct ExceptionOpened {
     pub subject: String,
 }
 
-/// Payload of `ledger.exception_resolved`. `resolved_by` is stated when a person resolved the
-/// difference and absent when the reconciliation closed it by itself.
+/// Payload of `ledger.exception_resolved`. `resolved_by` is always present: `null` when the
+/// reconciliation closed the difference by itself.
 #[derive(Debug, Serialize, Schema)]
 pub(crate) struct ExceptionResolved {
     /// The difference.
@@ -231,10 +229,8 @@ pub(crate) struct ExceptionResolved {
     pub subject: String,
     /// How it was resolved.
     pub resolution: String,
-    /// Who resolved it (`null` when unknown); absent when the reconciliation closed it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[schema(value_type = Option<Uuid>)]
-    pub resolved_by: Option<Option<Uuid>>,
+    /// Who resolved it; `null` when the reconciliation closed it by itself or the person is unknown.
+    pub resolved_by: Option<Uuid>,
 }
 
 /// Payload of `ledger.payout_sent`.
@@ -465,7 +461,7 @@ mod tests {
         );
     }
 
-    /// Thanh toán: `provider_ref` có thể vắng (ghi từ ngân hàng), `null` (chưa có mã đối tác) hoặc có giá trị.
+    /// Thanh toán: `provider_ref` luôn có khoá — `null` (ghi từ ngân hàng, chưa có mã đối tác) hoặc có giá trị.
     #[test]
     fn thanh_toan_giu_nguyen_json() {
         let (payment, org, refund) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
@@ -482,13 +478,12 @@ mod tests {
         let base = json!({"payment_id": payment, "org_id": org, "provider": "vietqr",
             "amount": {"amount": "5", "currency": "VND"}, "source_module": "orders",
             "source_id": "o1", "reference": "r"});
-        assert_eq!(value(&created(None)), base);
         let mut with_null = base.clone();
         with_null["provider_ref"] = Value::Null;
-        assert_eq!(value(&created(Some(None))), with_null);
+        assert_eq!(value(&created(None)), with_null);
         let mut with_ref = base.clone();
         with_ref["provider_ref"] = json!("ref");
-        assert_eq!(value(&created(Some(Some("ref".to_owned())))), with_ref);
+        assert_eq!(value(&created(Some("ref".to_owned()))), with_ref);
 
         let succeeded = PaymentSucceeded {
             payment_id: payment,
@@ -539,7 +534,7 @@ mod tests {
         );
     }
 
-    /// Sai lệch, chi trả, tiền giữ: đúng JSON cũ; `resolved_by` vắng / `null` / có giá trị.
+    /// Sai lệch, chi trả, tiền giữ: đúng JSON cũ; `resolved_by` luôn có khoá (`null` hoặc có giá trị).
     #[test]
     fn sai_lech_chi_tra_giu_nguyen_json() {
         let (id, org, payee, person) =
@@ -561,13 +556,12 @@ mod tests {
             resolved_by,
         };
         let base = json!({"exception_id": id, "kind": "unmatched", "subject": "s", "resolution": "refunded"});
-        assert_eq!(value(&resolved(None)), base);
         let mut with_null = base.clone();
         with_null["resolved_by"] = Value::Null;
-        assert_eq!(value(&resolved(Some(None))), with_null);
+        assert_eq!(value(&resolved(None)), with_null);
         let mut with_person = base.clone();
         with_person["resolved_by"] = json!(person);
-        assert_eq!(value(&resolved(Some(Some(person)))), with_person);
+        assert_eq!(value(&resolved(Some(person))), with_person);
 
         let sent = PayoutSent {
             payout_id: id,

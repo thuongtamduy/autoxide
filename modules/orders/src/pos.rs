@@ -23,7 +23,7 @@ use autoxide_inventory::api::ReleaseReason;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
@@ -42,7 +42,7 @@ use crate::entity::payment::Model as Payment;
 use crate::entity::pos_sale::Model as PosSale;
 use crate::entity::pos_shift::Model as PosShift;
 use crate::errors;
-use crate::events::{Change, PosShiftClosed};
+use crate::events::{PosShiftClosed, ShiftClosedSnapshot};
 use crate::lifecycle::{self, Cause, Transition};
 use crate::payments;
 use crate::permissions::{POS_SELL, POS_SHIFT};
@@ -418,13 +418,18 @@ impl OrdersService {
     ) -> Result<(), Error> {
         let shift = self.shift(tenant, id).await?;
         let transaction = tenant.db().begin_write().await?;
-        let event = PosShiftClosed(Change::after(json!({
-            "shift_id": shift.id, "tenant_id": shift.tenant_id.as_uuid(), "org_id": shift.org_id,
-            "register_code": shift.register_code, "currency": shift.currency,
-            "expected_cash_minor": shift.expected_cash_minor,
-            "counted_cash_minor": shift.counted_cash_minor, "variance_minor": shift.variance_minor,
-            "variance_reason": shift.variance_reason, "approved_by": shift.approved_by,
-        })));
+        let event = PosShiftClosed(Change::created(ShiftClosedSnapshot {
+            shift_id: shift.id,
+            tenant_id: shift.tenant_id.as_uuid(),
+            org_id: shift.org_id,
+            register_code: shift.register_code.clone(),
+            currency: shift.currency.clone(),
+            expected_cash_minor: shift.expected_cash_minor,
+            counted_cash_minor: shift.counted_cash_minor,
+            variance_minor: shift.variance_minor,
+            variance_reason: shift.variance_reason.clone(),
+            approved_by: shift.approved_by,
+        }));
         self.outbox
             .record(&transaction, tenant, actor, Some(format!("orders.pos_shift:{id}")), &event)
             .await?;
