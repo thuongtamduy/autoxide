@@ -188,11 +188,8 @@ mod tests {
                 .map(|row| row.client_name)
                 .collect();
             left.sort();
-            let mut kept: Vec<String> = cases
-                .iter()
-                .filter(|case| case.3)
-                .map(|case| case.0.to_owned())
-                .collect();
+            let mut kept: Vec<String> =
+                cases.iter().filter(|case| case.3).map(|case| case.0.to_owned()).collect();
             kept.sort();
             assert_eq!(left, kept);
         })
