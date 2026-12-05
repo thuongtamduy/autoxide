@@ -342,11 +342,23 @@ async fn job_trung_unique_key_khac_khach_deu_chay() {
     .unwrap();
 }
 
+/// Chờ qua mốc ô lịch kế tiếp nếu chỉ còn dưới một phút tới đó. Lịch xếp job theo ô thời gian tính từ đồng hồ thật
+/// (ô 600 giây và 3600 giây cùng sang ô mới ở mốc 10 phút / đầu giờ): test đếm job của "cùng một ô" mà chạy vắt qua mốc
+/// thì thấy thêm job của ô mới — đúng hành vi, không phải lịch chạy trùng (CI đỏ đúng lúc 05:00:01).
+pub(super) async fn clear_of_schedule_boundary() {
+    let now = autoxide_kernel::time::Timestamp::now().as_unix_seconds();
+    let left = 600 - now.rem_euclid(600);
+    if left < 60 {
+        tokio::time::sleep(std::time::Duration::from_secs(left.unsigned_abs() + 1)).await;
+    }
+}
+
 #[tokio::test]
 async fn lich_chay_mot_lan_moi_database() {
     TestDatabase::run(async |test| {
         let schedule = Schedule::new("reports.nightly", "reports.send", Duration::from_secs(3600));
         let setup = setup(test, vec![schedule], true).await;
+        clear_of_schedule_boundary().await;
         let worker = setup.modules.worker(4).unwrap();
         // Lịch `reports` một job mỗi database; lịch của kernel chỉ ở database chính.
         assert_eq!(worker.run_once().await.unwrap(), 2 + KERNEL_JOBS);

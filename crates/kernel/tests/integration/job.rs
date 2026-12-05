@@ -389,6 +389,7 @@ async fn lich_dinh_ky_khong_sinh_trung() {
         let (_database, modules, recorder) = setup(test, vec![schedule]).await;
         let first = modules.worker(4).unwrap();
         let second = modules.worker(4).unwrap();
+        super::tenancy_jobs::clear_of_schedule_boundary().await;
 
         let (a, b) = tokio::join!(first.run_once(), second.run_once());
         a.unwrap();
