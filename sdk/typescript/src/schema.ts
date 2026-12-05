@@ -19643,7 +19643,7 @@ export type NotificationTemplateDraft = {
 export type NotificationTemplateDraftRequest = {
   /**
    * HTML of the email body (`email` only), placed in the branded mail layout; omitted → made
-   * from `body_text`.
+   * from `body_text`. Not allowed for messages of category `security` (codes, sign-in notices).
    */
   body_html?: string | null;
   /** Plain text: the text part of the email and the inbox body. Required on `email` and `in_app`. */

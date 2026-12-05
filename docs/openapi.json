@@ -61281,7 +61281,7 @@
         "description": "A template written with the template engine (`{{ name }}`, `{% if %}`, `{% for %}`). Only the\nvariables of `GET /kinds/{kind}/schema` may be used; required ones must be used. Values put into\n`body_html` are always HTML-escaped.",
         "properties": {
           "body_html": {
-            "description": "HTML of the email body (`email` only), placed in the branded mail layout; omitted → made\nfrom `body_text`.",
+            "description": "HTML of the email body (`email` only), placed in the branded mail layout; omitted → made\nfrom `body_text`. Not allowed for messages of category `security` (codes, sign-in notices).",
             "type": [
               "string",
               "null"
@@ -210426,7 +210426,7 @@
     },
     "/api/v1/kernel/approvals/{id}/approve": {
       "post": {
-        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked, signed in\nrecently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
+        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.\nThe agent may then send the command again,\nonce, before `expires_at`. Emits `kernel.approval_decided`.",
         "operationId": "kernel_approve_request",
         "parameters": [
           {
@@ -210494,7 +210494,7 @@
                 }
               }
             },
-            "description": "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
+            "description": "Not a person signed in with a session (an API key, an agent or an automation rule; code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -210537,7 +210537,7 @@
     },
     "/api/v1/kernel/approvals/{id}/reject": {
       "post": {
-        "description": "A person holding one of the command's permissions, at least as widely as the agent that asked;\n`reason` is shown to the agent. Emits\n`kernel.approval_decided`.",
+        "description": "A person holding every one of the command's permissions the agent holds, at least as widely as the agent that\nasked; `reason` is shown to the agent. Emits\n`kernel.approval_decided`.",
         "operationId": "kernel_reject_request",
         "parameters": [
           {
@@ -210615,7 +210615,7 @@
                 }
               }
             },
-            "description": "Not a person signed in with a session (code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you hold them over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
+            "description": "Not a person signed in with a session (code `kernel.approval_session_required`), none of its permissions (code `kernel.approval_forbidden`), or you lack one the agent holds or hold it over a narrower part of the organization than the agent that asked (code `kernel.approval_out_of_scope`)."
           },
           "404": {
             "content": {
@@ -249326,7 +249326,7 @@
     },
     "/api/v1/orders/pos/shifts/{id}/approve": {
       "post": {
-        "description": "Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `orders.pos.approve` at the store (not the everyday `orders.pos.shift`), and being someone else than\nwho closed the shift.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "orders_approve_pos_shift",
         "parameters": [
           {
@@ -249404,7 +249404,7 @@
                 }
               }
             },
-            "description": "Missing `orders.pos.shift` (`permission_denied`) or you closed the shift (`orders.shift_approval_self`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `orders.pos.approve` (`permission_denied`) or you closed the shift (`orders.shift_approval_self`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -249447,7 +249447,7 @@
         ],
         "x-approval": "agent",
         "x-permissions": [
-          "orders.pos.shift"
+          "orders.pos.approve"
         ],
         "x-stability": "experimental"
       }

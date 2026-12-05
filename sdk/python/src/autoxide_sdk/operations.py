@@ -14053,8 +14053,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/approve`: Approve an agent's command.
 
-        A person holding one of the command's permissions, at least as widely as the agent that asked, signed in
-        recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
+        A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+        asked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
         The agent may then send the command again,
         once, before `expires_at`. Emits `kernel.approval_decided`.
         """
@@ -15551,8 +15551,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/reject`: Reject an agent's command.
 
-        A person holding one of the command's permissions, at least as widely as the agent that asked;
-        `reason` is shown to the agent. Emits
+        A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+        asked; `reason` is shown to the agent. Emits
         `kernel.approval_decided`.
         """
         return cast(
@@ -19168,7 +19168,8 @@ class Operations:
     ) -> OrdersPosShift | dict[str, Any]:
         """`POST /api/v1/orders/pos/shifts/{id}/approve`: Approve the cash difference of a shift.
 
-        Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.
+        Requires `orders.pos.approve` at the store (not the everyday `orders.pos.shift`), and being someone else than
+        who closed the shift.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
 
