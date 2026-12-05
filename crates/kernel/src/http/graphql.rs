@@ -125,6 +125,8 @@ pub(super) struct GraphqlState {
     pub(super) router: OnceLock<Router>,
     // Câu trả lời của câu chỉ hỏi introspection (schema không đổi sau khi khởi động, không theo người gọi).
     pub(super) introspection: crate::graphql::IntrospectionCache,
+    // Giới hạn theo địa chỉ (chung với REST): lần dựng introspection không trúng cache tính `SCHEMA_WEIGHT` lượt.
+    pub(super) limiter: OnceLock<Option<Arc<super::rate_limit::RateLimiter>>>,
 }
 
 pub(super) fn routes(state: Arc<GraphqlState>) -> OpenApiRouter {
@@ -463,9 +465,28 @@ async fn graphql(
             key
         }
     };
-    if let Some(body) = cache_key.as_deref().and_then(|key| state.introspection.get(key)) {
-        tracing::debug!(bytes = body.len(), "graphql introspection answered from cache");
-        return Ok(json_reply(body));
+    // Single-flight: request cùng khoá chưa có trong cache chờ lần dựng đầu rồi đọc cache, không dựng lại.
+    let mut _flight = None;
+    if let Some(key) = cache_key.as_deref() {
+        if let Some(body) = state.introspection.get(key) {
+            tracing::debug!(bytes = body.len(), "graphql introspection answered from cache");
+            return Ok(json_reply(body));
+        }
+        _flight = Some(state.introspection.flight(key).await);
+        if let Some(body) = state.introspection.get(key) {
+            tracing::debug!(bytes = body.len(), "graphql introspection answered from cache");
+            return Ok(json_reply(body));
+        }
+    }
+    // Dựng introspection (không trúng cache) tốn CPU theo cỡ schema mà không cần đăng nhập: tính thêm lượt vào giới
+    // hạn theo địa chỉ, như REST hết lượt thì `429 rate_limited`.
+    let asks_schema = syntax_error.is_none()
+        && request.parsed_query().ok().is_some_and(crate::graphql::asks_schema);
+    if asks_schema
+        && let Some(limiter) = state.limiter.get().and_then(Option::as_ref)
+        && let Some(wait) = limiter.charge(parts.extensions.get(), SCHEMA_WEIGHT - 1)
+    {
+        return Err(super::rate_limit::refused(limiter, wait));
     }
     let mutation = request.parsed_query().ok().is_some_and(|document| {
         document.operations.iter().any(|(_, operation)| {
@@ -570,6 +591,12 @@ async fn graphql(
     }
     Ok(reply(body))
 }
+
+// Số lượt của giới hạn theo địa chỉ mà một lần dựng introspection tính (request đó đã tính một lượt, nên thêm
+// `SCHEMA_WEIGHT - 1`). Dựng câu introspection chuẩn tốn ~170 ms CPU (bản release, schema đầy đủ) so với vài ms của
+// một request thường: ở mặc định 600 lượt / phút, một địa chỉ dựng được ~30 lần / phút (~5 s CPU / phút) thay vì 600.
+// Câu trúng cache không tính thêm.
+const SCHEMA_WEIGHT: u32 = 20;
 
 // Số lỗi nhiều nhất trong một response (sau khi bỏ lỗi trùng); phần thừa gộp thành một lỗi `graphql_too_many_errors`.
 const MAX_ERRORS: usize = 50;
