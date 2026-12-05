@@ -565,7 +565,7 @@ impl LedgerService {
                 kind: saved.kind.clone(),
                 subject: saved.subject.clone(),
                 resolution: label.to_owned(),
-                resolved_by: Some(saved.resolved_by),
+                resolved_by: saved.resolved_by,
             };
             outbox
                 .record(

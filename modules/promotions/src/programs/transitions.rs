@@ -182,8 +182,8 @@ impl PromotionsService {
                     &events::PromotionStarted(Change::created(events::PromotionTransition {
                         id,
                         org_id: after.row.org_id,
-                        from: None,
-                        to: None,
+                        from: Status::Draft.as_str().to_owned(),
+                        to: next.as_str().to_owned(),
                     })),
                 )
                 .await?;
@@ -243,8 +243,8 @@ impl PromotionsService {
         let transition = events::PromotionTransition {
             id,
             org_id: view.row.org_id,
-            from: Some(from.as_str().to_owned()),
-            to: Some(to.as_str().to_owned()),
+            from: from.as_str().to_owned(),
+            to: to.as_str().to_owned(),
         };
         let change = Change::created(transition.clone());
         let subject = events::promotion_subject(id);
@@ -350,8 +350,8 @@ impl PromotionsService {
             let change = Change::created(events::PromotionTransition {
                 id: row.id,
                 org_id: row.org_id,
-                from: Some(from.as_str().to_owned()),
-                to: Some(to.as_str().to_owned()),
+                from: from.as_str().to_owned(),
+                to: to.as_str().to_owned(),
             });
             let subject = events::promotion_subject(row.id);
             // Bắt đầu hay hết hạn khi đang chạy: giá giảm tự động đổi (catalog tính lại giá).

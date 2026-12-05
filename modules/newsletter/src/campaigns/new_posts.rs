@@ -22,9 +22,10 @@ use crate::audience::lists::{List, NewPosts};
 use crate::campaigns::compose::NEW_POST;
 use crate::campaigns::{CampaignStatus, blank, summary};
 use crate::entity::{CampaignRow, ListRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::{NewsletterService, now};
 use crate::text::Locale;
+use autoxide_kernel::event::Change;
 
 /// Tên event "đã đăng" của module `content`.
 pub(crate) const ENTRY_PUBLISHED: &str = "content.entry_published";
@@ -143,7 +144,7 @@ impl NewsletterService {
                 continue;
             }
             let subject = events::campaign_subject(row.id);
-            let change = Change { before: None, after: Some(summary(&row)) };
+            let change = Change::new(None, Some(summary(&row)));
             self.outbox
                 .record(
                     &transaction,
@@ -155,7 +156,7 @@ impl NewsletterService {
                 .await?;
             if send {
                 self.enqueue_prepare(&transaction, tenant, row.id, row.run, None, None).await?;
-                let change = Change { before: None, after: Some(summary(&row)) };
+                let change = Change::new(None, Some(summary(&row)));
                 self.outbox
                     .record(
                         &transaction,

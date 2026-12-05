@@ -132,7 +132,7 @@ fn created_payload(row: &PaymentRow) -> Result<events::PaymentCreated, Error> {
         payment_id: row.id,
         org_id: row.org_id,
         provider: row.provider.clone(),
-        provider_ref: Some(row.provider_ref.clone()),
+        provider_ref: row.provider_ref.clone(),
         amount: money(row.amount_minor, &row.amount_currency)?,
         source_module: row.source_module.clone(),
         source_id: row.source_id.clone(),

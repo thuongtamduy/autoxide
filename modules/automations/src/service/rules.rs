@@ -13,15 +13,16 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::{TimeZone, Timestamp};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use super::validate::RawBody;
 use super::{Automations, human_required, now, rule_not_found};
 use crate::definition::RuleBody;
 use crate::entity::rule;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{AUTOMATIONS_MANAGE, AUTOMATIONS_READ};
+use autoxide_kernel::event::Change;
 
 pub(crate) type Rule = rule::Model;
 
@@ -117,7 +118,7 @@ impl Automations {
             updated_at: now,
         };
         transaction.insert(rule.clone()).exec().await?;
-        let event = events::RuleChanged(Change { before: None, after: Some(snapshot(&rule)) });
+        let event = events::RuleChanged(Change::new(None, Some(snapshot(&rule))));
         self.outbox.record(&transaction, tenant, actor, events::rule_subject(id), &event).await?;
         transaction.commit().await?;
         tracing::info!(rule_id = %id, status, "automation rule created");
@@ -237,7 +238,7 @@ impl Automations {
         if after.status != ACTIVE {
             self.close_pending_runs(&transaction, tenant, id, &after.status).await?;
         }
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::new(Some(snapshot(&before)), Some(snapshot(&after)));
         self.outbox
             .record(
                 &transaction,
@@ -343,7 +344,7 @@ impl Automations {
         if after.status != ACTIVE {
             self.close_pending_runs(&transaction, tenant, id, &after.status).await?;
         }
-        let change = Change { before: Some(snapshot(&before)), after: Some(snapshot(&after)) };
+        let change = Change::new(Some(snapshot(&before)), Some(snapshot(&after)));
         self.outbox
             .record(
                 &transaction,
@@ -387,7 +388,7 @@ impl Automations {
         }
         // Lần chạy đang chờ của luật bị xoá kết thúc cùng transaction (không chờ tới hạn mới hỏng).
         self.close_pending_runs(&transaction, tenant, id, "deleted").await?;
-        let change = Change { before: Some(snapshot(&before)), after: None };
+        let change = Change::new(Some(snapshot(&before)), None);
         self.outbox
             .record(
                 &transaction,
@@ -497,17 +498,17 @@ fn default_org(tenant: &TenantContext, principal: &Principal) -> Result<OrgId, E
 }
 
 /// Bản chụp của luật cho event (audit "trước / sau").
-pub(crate) fn snapshot(rule: &Rule) -> Value {
-    json!({
-        "id": rule.id,
-        "org_id": rule.org_id,
-        "name": rule.name,
-        "status": rule.status,
-        "status_reason": rule.status_reason,
-        "trigger": parse_json(&rule.trigger),
-        "conditions": parse_json(&rule.conditions),
-        "actions": parse_json(&rule.actions),
-        "run_as": rule.run_as,
-        "version": rule.version,
-    })
+pub(crate) fn snapshot(rule: &Rule) -> events::RuleSnapshot {
+    events::RuleSnapshot {
+        id: rule.id,
+        org_id: rule.org_id,
+        name: rule.name.clone(),
+        status: rule.status.clone(),
+        status_reason: rule.status_reason.clone(),
+        trigger: parse_json(&rule.trigger),
+        conditions: parse_json(&rule.conditions),
+        actions: parse_json(&rule.actions),
+        run_as: rule.run_as,
+        version: rule.version,
+    }
 }
