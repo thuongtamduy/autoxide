@@ -400,7 +400,7 @@ impl autoxide_kernel::module::Module for Guarded {
 }
 
 /// Cài đặt khai `guarded_by`: quyền sửa cài đặt chung (`organizations.settings.write`) không đủ đặt / xoá nó, cũng
-/// không đủ dời nút (dời đổi giá trị kế thừa); có thêm permission canh thì được.
+/// không đủ dời nút khi dời đổi giá trị kế thừa của nó; có thêm permission canh thì được.
 #[tokio::test]
 async fn cai_dat_co_permission_canh_rieng() {
     use autoxide_kernel::access::Principal;
@@ -432,11 +432,26 @@ async fn cai_dat_co_permission_canh_rieng() {
         assert_eq!(status, StatusCode::OK, "{body}");
         let tree = tree(&app).await;
         let uri = format!("/units/{}/move", tree.s1);
+        // R1 và R2 cùng kế thừa 500 từ gốc: dời không đổi giá trị, người sửa cài đặt chung dời được.
+        let (status, body) =
+            call(&app, "POST", &uri, "editor", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let back = json!({"parent_id": tree.r1});
+        let (status, body) = call(&app, "POST", &uri, "editor", Some(back.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // R2 đặt giá trị khác: dời S1 sang R2 đổi ngưỡng S1 kế thừa — cần permission canh.
+        let (status, body) = put(&app, "approver", &tree.r2, key, json!(9000)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
         let (status, body) =
             call(&app, "POST", &uri, "editor", Some(json!({"parent_id": tree.r2}))).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
         let (status, body) =
             call(&app, "POST", &uri, "approver", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        // S1 tự đặt giá trị: dời không đổi gì của nhánh S1.
+        let (status, body) = put(&app, "approver", &tree.s1, key, json!(1)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let (status, body) = call(&app, "POST", &uri, "editor", Some(back)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
     })
     .await

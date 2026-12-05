@@ -31,10 +31,9 @@ pub(crate) const REFUND: Permission = Permission::new(
 
 pub(crate) const RETURNS_MANAGE: Permission = Permission::new(
     "orders.returns.manage",
-    "Approve, reject, receive and refund return requests in your scope.",
+    "Approve, reject and receive return requests in your scope; refunding one also needs `orders.refund`.",
 )
-.scoped()
-.with_risk(Risk::Money);
+.scoped();
 
 pub(crate) const POS_SELL: Permission = Permission::new(
     "orders.pos.sell",

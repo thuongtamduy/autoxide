@@ -446,11 +446,18 @@ impl OrgService {
         hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(parent_id)).await?;
-        // Dời nhánh đổi giá trị kế thừa của cài đặt module canh bằng permission riêng (vd ngưỡng chênh lệch tiền két):
-        // người dời cũng phải có permission đó ở nhánh dời đi và ở nút cha mới — như tự đặt giá trị ở đó.
-        for guard in self.catalog.iter().filter_map(|setting| setting.guard()) {
-            principal.require_write_at(&transaction, guard, at(id)).await?;
-            principal.require_write_at(&transaction, guard, at(parent_id)).await?;
+        // Dời nhánh làm đổi giá trị kế thừa của cài đặt module canh bằng permission riêng (vd ngưỡng chênh lệch tiền két):
+        // người dời cũng phải có permission đó ở nhánh dời đi và ở nút cha mới — như tự đặt giá trị ở đó. Chỉ khi giá
+        // trị thật sự đổi: nút tự đặt giá trị (cả nhánh theo nút) hay hai nút cha cùng giá trị thì dời không đổi gì.
+        for setting in self.catalog.iter() {
+            let Some(guard) = setting.guard() else { continue };
+            if self
+                .inherited_changes(tenant, id, before.parent_id, parent_id, setting.key())
+                .await?
+            {
+                principal.require_write_at(&transaction, guard, at(id)).await?;
+                principal.require_write_at(&transaction, guard, at(parent_id)).await?;
+            }
         }
         OrgTree::move_subtree(
             &transaction,

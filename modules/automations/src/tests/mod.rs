@@ -7,6 +7,7 @@
 mod dormant;
 mod metrics;
 mod rules;
+mod run_hours;
 mod runs;
 mod step_up;
 
@@ -494,6 +495,8 @@ let tag = |tag: &str| {
     pub(crate) struct People(
         pub Arc<Mutex<HashMap<Uuid, Principal>>>,
         pub Arc<Mutex<std::collections::HashSet<Uuid>>>,
+        // Người đang ngoài khung giờ làm việc: quyền khi CHẠY THAY họ (`acting_principal_of`) trống.
+        pub Arc<Mutex<std::collections::HashSet<Uuid>>>,
     );
 
     impl People {
@@ -507,6 +510,10 @@ let tag = |tag: &str| {
 
         pub(crate) fn revoke(&self, credential: Uuid) {
             self.1.lock().unwrap().insert(credential);
+        }
+
+        pub(crate) fn off_hours(&self, id: Uuid) {
+            self.2.lock().unwrap().insert(id);
         }
     }
 
@@ -532,6 +539,17 @@ let tag = |tag: &str| {
             user_id: Uuid,
         ) -> Result<Option<Principal>, Error> {
             Ok(self.0.lock().unwrap().get(&user_id).cloned())
+        }
+
+        async fn acting_principal_of(
+            &self,
+            tenant: &TenantContext,
+            user_id: Uuid,
+        ) -> Result<Option<Principal>, Error> {
+            if self.2.lock().unwrap().contains(&user_id) {
+                return Ok(Some(Principal::new(user_id, Vec::<String>::new())));
+            }
+            self.principal_of(tenant, user_id).await
         }
 
         async fn credential_active(

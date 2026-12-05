@@ -22,7 +22,7 @@ use crate::errors;
 use crate::jobs::BATCH;
 use crate::lifecycle::{Applied, Cause, Transition};
 use crate::payments::{self, Method};
-use crate::permissions::MANAGE;
+use crate::permissions::{MANAGE, REFUND};
 use crate::service::OrdersService;
 
 /// Trạng thái nhân viên được chuyển tay (xác nhận do thanh toán, hoàn tất do job).
@@ -35,7 +35,8 @@ const STAFF_TARGETS: [OrderStatus; 5] = [
 ];
 
 impl OrdersService {
-    /// Nhân viên chuyển đơn `id` sang `to` (`orders.manage` ở nút của đơn). `expected`: `updated_at`
+    /// Nhân viên chuyển đơn `id` sang `to` (`orders.manage` ở nút của đơn; huỷ đơn đã trả tiền cần thêm
+    /// `orders.refund`). `expected`: `updated_at`
     /// người gọi đã đọc (`If-Match`); khác → 412.
     pub(crate) async fn staff_transition(
         &self,
@@ -61,6 +62,14 @@ impl OrdersService {
         if to == OrderStatus::Cancelled {
             transition = transition.refund_paid(0);
         }
+        // Huỷ đơn đã trả tiền là hoàn tiền: cần cả `orders.refund` ở nút của đơn (rủi ro tiền, step-up) — quyền chuyển
+        // trạng thái hằng ngày không đủ. Kiểm trước theo dòng vừa đọc, kiểm lại trên dòng đã khoá (đơn vừa được trả).
+        let may_refund = principal.require(&REFUND).is_ok()
+            && principal.require_at(&tenant.db().read(), &REFUND, target).await.is_ok();
+        if to == OrderStatus::Cancelled && row.paid_minor > row.refunded_minor {
+            principal.require(&REFUND)?;
+            principal.require_at(&tenant.db().read(), &REFUND, target).await?;
+        }
         // Huỷ đơn đã trả tiền là hoàn tiền: AI agent không làm được qua đường này (lệnh hoàn tiền riêng chờ người
         // duyệt), kiểm trên dòng đã khoá.
         let agent = principal.actor_kind() == autoxide_kernel::access::ActorKind::Agent;
@@ -74,6 +83,12 @@ impl OrdersService {
                     && current.paid_minor > current.refunded_minor =>
                 {
                     Err(errors::agent_cannot_refund())
+                }
+                _ if !may_refund
+                    && to == OrderStatus::Cancelled
+                    && current.paid_minor > current.refunded_minor =>
+                {
+                    Err(errors::cancel_needs_refund())
                 }
                 _ => Ok(true),
             }

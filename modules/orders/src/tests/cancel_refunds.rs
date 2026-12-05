@@ -260,3 +260,55 @@ async fn lo_event_ledger_thi_job_doc_lai_ket_qua() {
     .await
     .unwrap();
 }
+
+/// Huỷ đơn đã trả tiền là hoàn tiền: nhân viên chỉ có `orders.manage` (quyền chuyển trạng thái hằng ngày) bị từ chối —
+/// cần thêm `orders.refund` (rủi ro tiền, step-up). Trước đây huỷ là hoàn được mà không cần `orders.refund`.
+#[tokio::test]
+async fn huy_don_da_tra_tien_can_quyen_hoan_tien() {
+    use autoxide_kernel::access::Scope;
+    TestDatabase::run(async |test| {
+        let shop = super::shop_with(test, |builder, tree| {
+            builder
+                .member(
+                    "clerk",
+                    31,
+                    tree.a,
+                    &[("orders.manage", Scope::Unit), ("orders.read", Scope::Unit)],
+                )
+                .member(
+                    "cashier",
+                    32,
+                    tree.a,
+                    &[
+                        ("orders.manage", Scope::Unit),
+                        ("orders.read", Scope::Unit),
+                        ("orders.refund", Scope::Unit),
+                    ],
+                )
+        })
+        .await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        let cancel = async |who: &str| {
+            let answer = shop
+                .post(&format!("/api/v1/orders/{id}/transitions"))
+                .token(who)
+                .header("If-Match", "*")
+                .json(json!({"to": "cancelled"}))
+                .send()
+                .await
+                .unwrap();
+            (answer.status_code(), answer.json())
+        };
+        let (status, refused) = cancel("clerk").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert!(super::refund_rows(&shop.ledger).is_empty(), "không hoàn gì");
+        let before = status_of(&shop, id).await;
+        assert_ne!(before, "cancelled", "đơn giữ nguyên");
+        let (status, cancelled) = cancel("cashier").await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        drain(&shop).await;
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}

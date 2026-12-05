@@ -58,19 +58,13 @@ impl NotificationsService {
     ) -> Result<Rendered, Error> {
         // Mẫu khách tự soạn đang dùng (ngoài transaction). Lỗi dựng → mẫu mặc định, không bỏ tin.
         let mut fallback = false;
-        // Tin xác nhận từ chối quảng cáo luôn dùng mẫu mặc định: mẫu của khách có thể chèn quảng cáo.
-        let own = if kind.key() == crate::registry::OPT_OUT_CONFIRMED.template.key {
+        // Tin xác nhận từ chối quảng cáo và tin bảo mật luôn dùng mẫu mặc định (`custom::locked`), kể cả mẫu lưu trước
+        // luật này.
+        let own = if crate::custom::locked(kind) {
             None
         } else {
             self.live_content(tenant, &row.kind, &row.channel, &row.locale).await?
         };
-        // Tin bảo mật: bỏ HTML tự soạn (mẫu lưu trước luật này) — xem `check_content`.
-        let own = own.map(|mut content| {
-            if kind.category == crate::api::Category::Security {
-                content.body_html = None;
-            }
-            content
-        });
         if let Some(content) = own {
             let context = crate::custom::send_context(&row.params, row.link.as_deref());
             match self.render_parts(&content, &row.locale, &context) {

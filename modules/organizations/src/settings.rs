@@ -146,6 +146,33 @@ impl OrgService {
             .collect())
     }
 
+    /// Dời nút `unit` từ dưới `old_parent` sang dưới `new_parent` có đổi giá trị hiệu lực của cài đặt `key` ở nút (và
+    /// phần nhánh kế thừa từ nút) không: không khi nút tự đặt giá trị, hay hai nút cha cùng giá trị hiệu lực.
+    pub(crate) async fn inherited_changes(
+        &self,
+        tenant: &TenantContext,
+        unit: Uuid,
+        old_parent: Option<Uuid>,
+        new_parent: Uuid,
+        key: &str,
+    ) -> Result<bool, Error> {
+        let value_at = async |org: Option<Uuid>| -> Result<Option<EffectiveSetting>, Error> {
+            match org {
+                Some(org) => {
+                    Ok(self.resolve_settings(tenant, OrgId::from_uuid(org), Some(key)).await?.pop())
+                }
+                None => Ok(None),
+            }
+        };
+        let here = value_at(Some(unit)).await?;
+        if here.as_ref().is_some_and(|here| !here.inherited) {
+            return Ok(false);
+        }
+        let before = value_at(old_parent).await?.and_then(|found| found.value);
+        let after = value_at(Some(new_parent)).await?.and_then(|found| found.value);
+        Ok(before != after)
+    }
+
     fn setting_system(&self) -> Result<&SettingSystem, Error> {
         self.settings.as_ref().ok_or_else(|| {
             Error::internal("module `organizations` needs the kernel's settings system")
