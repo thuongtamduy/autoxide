@@ -314,6 +314,7 @@
   "quota_exhausted": "Đã dùng hết `{limit}` của kỳ này; kỳ mới bắt đầu sau {retry_after} giây.",
   "rate_limited": "Quá nhiều request từ địa chỉ của bạn. Hãy chờ {seconds} giây rồi thử lại, và gửi chậm hơn để tránh lỗi này.",
   "reference_reused": "Mã tham chiếu `{reference}` đã dùng cho một lượng khác của `{limit}`.",
+  "request_not_started": "Chưa chạy: request đã hết thời gian trước khi lệnh này bắt đầu; chưa làm gì. Hãy gửi lại với cùng key.",
   "request_timeout": "Máy chủ không xử lý xong request trong {seconds} giây. Hãy thử lại sau.",
   "shutting_down": "Máy chủ đang tắt: hãy gửi request tới một máy chủ khác.",
   "site_not_found": "Khách hàng này không có website (nút tổ chức) `{site}`. Bỏ `site` đi để lấy website của cả khách hàng.",
@@ -529,5 +530,15 @@
   "field:must not be negative": "không được âm",
   "field:must be at least {hours} hours from now when raising a threshold": "phải cách bây giờ ít nhất {hours} giờ khi nâng ngưỡng",
   "text:A threshold of a command that needs a second person was set (`command`, `currency`, `amount_minor`, `effective_from`).": "Ngưỡng của một lệnh cần người thứ hai vừa được đặt (`command`, `currency`, `amount_minor`, `effective_from`).",
-  "text:An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.": "Người vận hành gắn các dòng của một bảng đang trỏ vào đơn vị ngoài cây tổ chức về một đơn vị trong cây."
+  "text:An operator attached the rows of one table that named a unit outside the organization tree to a unit of it.": "Người vận hành gắn các dòng của một bảng đang trỏ vào đơn vị ngoài cây tổ chức về một đơn vị trong cây.",
+  "text:Read reports.": "Đọc báo cáo.",
+  "text:Read notes.": "Đọc ghi chú.",
+  "text:Write notes.": "Viết ghi chú.",
+  "text:Manage roles.": "Quản lý role.",
+  "text:No action.": "Không có việc.",
+  "text:Wrong module.": "Sai module.",
+  "text:Upper case.": "Chữ hoa.",
+  "text:Empty segment.": "Đoạn rỗng.",
+  "text:First.": "Thứ nhất.",
+  "text: ": " "
 }

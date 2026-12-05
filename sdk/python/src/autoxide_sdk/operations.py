@@ -1213,7 +1213,11 @@ class Operations:
     def auth_get_mfa(
         self,
     ) -> MfaStatusResponse:
-        """`GET /api/v1/auth/me/mfa`: Get your two-step sign-in settings."""
+        """`GET /api/v1/auth/me/mfa`: Get your two-step sign-in settings.
+
+        Whether sign-in asks for a code from an authenticator app, and how many unused recovery codes
+        are left. Turn it on with `POST /api/v1/auth/me/mfa/totp`.
+        """
         return cast(
             'MfaStatusResponse',
             self._call('get', '/api/v1/auth/me/mfa'),
@@ -2054,7 +2058,12 @@ class Operations:
     def auth_me(
         self,
     ) -> MeResponse:
-        """`GET /api/v1/auth/me`: Get the signed-in user and their permissions."""
+        """`GET /api/v1/auth/me`: Get the signed-in user and their permissions.
+
+        Answers for the caller of the access token, in the tenant of the request: their account, the
+        permissions of their roles there and how they got in (their own tenant, a delegation or a support
+        grant). A client reads it after signing in to know what to show; it needs no permission.
+        """
         return cast(
             'MeResponse',
             self._call('get', '/api/v1/auth/me'),
@@ -2809,7 +2818,11 @@ class Operations:
         attributes: str | None = None,
         excludedAttributes: str | None = None,
     ) -> ScimGroup:
-        """`GET /api/v1/auth/scim/v2/Groups/{id}`: Get a SCIM Group."""
+        """`GET /api/v1/auth/scim/v2/Groups/{id}`: Get a SCIM Group.
+
+        For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
+        Only Groups of this tenant are found.
+        """
         return cast(
             'ScimGroup',
             self._call('get', '/api/v1/auth/scim/v2/Groups/{id}', path_params={'id': id}, query={'filter': filter, 'startIndex': startIndex, 'count': count, 'attributes': attributes, 'excludedAttributes': excludedAttributes}),
@@ -2819,7 +2832,11 @@ class Operations:
         self,
         id: str,
     ) -> ScimUser:
-        """`GET /api/v1/auth/scim/v2/Users/{id}`: Get a SCIM User."""
+        """`GET /api/v1/auth/scim/v2/Users/{id}`: Get a SCIM User.
+
+        For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
+        Only staff accounts of this tenant are Users; the id is the account id.
+        """
         return cast(
             'ScimUser',
             self._call('get', '/api/v1/auth/scim/v2/Users/{id}', path_params={'id': id}),
@@ -25044,7 +25061,7 @@ class Operations:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
         Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
-        (`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an
+        and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
         endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
         and only while you can still see them: if you lose the permissions, your account or the credential you used, the
         server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to

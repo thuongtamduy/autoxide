@@ -118,6 +118,9 @@ async fn scim_create_group(
 }
 
 /// Get a SCIM Group.
+///
+/// For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
+/// Only Groups of this tenant are found.
 #[endpoint(
     get,
     path = "/scim/v2/Groups/{id}",

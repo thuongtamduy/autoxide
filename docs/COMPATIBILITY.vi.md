@@ -302,7 +302,7 @@ báo khi bản đó ngoài danh sách; máy chủ vẫn khởi động.
 
 | Database   | Được hỗ trợ                                           | CI test                                            |
 | ---------- | ----------------------------------------------------- | -------------------------------------------------- |
-| PostgreSQL | 16, 17, 18, 19 — các bản major dự án PostgreSQL còn bảo trì, từ 16 trở lên; **khuyến nghị 19** | 16 ở mọi pull request; 16, 18 và 19 trên `main` và trước mỗi bản phát hành |
+| PostgreSQL | 16, 17, 18, 19 — các bản major dự án PostgreSQL còn bảo trì, từ 16 trở lên; **khuyến nghị 19** | 16 ở mọi pull request; 16, 18 và 19 ở mỗi lần push `main` (nên trước mỗi bản phát hành) và mỗi đêm |
 | SQLite     | 3.45 trở lên                                          | SQLite nhúng sẵn trong binary (3.54)               |
 
 - **Chính sách PostgreSQL.** Bản major mới của PostgreSQL được thêm ở một bản minor khi gate đầy đủ xanh trên nó; CI

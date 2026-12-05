@@ -119,7 +119,7 @@ impl Fanout {
         let verdict = if scope::is_branch(tenant, endpoint.org_id) {
             self.owners.verdict(tenant, &endpoint, event).await?
         } else {
-            self.owners.tenant_verdict(tenant, &endpoint).await?
+            self.owners.tenant_verdict(tenant, &endpoint, event).await?
         };
         match verdict {
             Verdict::Deliver => Ok(Some(endpoint)),

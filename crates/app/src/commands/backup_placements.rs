@@ -10,7 +10,9 @@
 
 use std::path::{Path, PathBuf};
 
-use autoxide_host::backup::{self, BackupOf, BackupPlacement, FILES_DIR, private_dir};
+use autoxide_host::backup::{
+    self, BackupOf, BackupPlacement, FILES_DIR, new_private_dir, private_dir,
+};
 use autoxide_host::migration::MigrationLock;
 use autoxide_host::migration::rollback;
 use autoxide_host::tenancy::Placements;
@@ -209,7 +211,7 @@ async fn restore_into(
 
     // Mọi kiểm trên bản sao trước, đích chưa bị chạm (như restore của database chính).
     let scratch = std::env::temp_dir().join(format!("autoxide-restore-{}", uuid::Uuid::now_v7()));
-    private_dir(&scratch).map_err(|error| error.to_string())?;
+    new_private_dir(&scratch).map_err(|error| error.to_string())?;
     let copied = async {
         let (source, dormant) =
             open_checked(&runtime.modules, &migrator, manifest, directory, &scratch).await?;

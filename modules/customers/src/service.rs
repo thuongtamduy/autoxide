@@ -61,33 +61,8 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Số điện thoại đã che cho nhân viên: `+84912345412` → `09•• ••• 412`. Số ngoài Việt Nam
-/// giữ mã nước: `+65•• ••• 412`.
-pub(crate) fn mask_phone(e164: &str) -> String {
-    // Số Việt Nam viết dạng trong nước (`09…`): giữ 2 ký tự đầu; số nước khác giữ `+` và mã nước.
-    let (text, keep) = match e164.strip_prefix("+84") {
-        Some(rest) => (format!("0{rest}"), 2),
-        None => (e164.to_owned(), 3),
-    };
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() < keep + 3 {
-        return "•••".to_owned();
-    }
-    let head: String = chars[..keep].iter().collect();
-    let tail: String = chars[chars.len() - 3..].iter().collect();
-    format!("{head}•• ••• {tail}")
-}
-
-/// Email đã che: `nam.nguyen@gmail.com` → `n•••@gmail.com`.
-pub(crate) fn mask_email(email: &str) -> String {
-    match email.split_once('@') {
-        Some((local, domain)) => {
-            let first: String = local.chars().take(1).collect();
-            format!("{first}•••@{domain}")
-        }
-        None => "•••".to_owned(),
-    }
-}
+// Che số điện thoại / email cho nhân viên: hàm che chung của kernel (`+84•••412`, `n•••@gmail.com`).
+pub(crate) use autoxide_kernel::privacy::{mask_email, mask_phone};
 
 #[cfg(test)]
 mod tests {
@@ -95,8 +70,8 @@ mod tests {
 
     #[test]
     fn che_so_dien_thoai_va_email() {
-        assert_eq!(mask_phone("+84912345412"), "09•• ••• 412");
-        assert_eq!(mask_phone("+6591234412"), "+65•• ••• 412");
+        assert_eq!(mask_phone("+84912345412"), "+84•••412");
+        assert_eq!(mask_phone("+6591234412"), "+65•••412");
         assert_eq!(mask_email("nam.nguyen@gmail.com"), "n•••@gmail.com");
         assert_eq!(mask_email("bad"), "•••");
     }

@@ -35,7 +35,7 @@ pub struct CustomerSummary {
     /// The node where the customer registered / first bought.
     pub org_id: OrgId,
     pub full_name: Option<String>,
-    /// `09•• ••• 412`.
+    /// `+84•••412`.
     pub phone_masked: Option<String>,
     /// `n•••@gmail.com`.
     pub email_masked: Option<String>,

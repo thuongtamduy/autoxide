@@ -378,3 +378,65 @@ async fn nhan_loi_moi_kiem_lai_quyen_nguoi_moi() {
     .await
     .unwrap();
 }
+
+/// Bước 54 P8 (rủi ro còn lại): email người được mời là dữ liệu cá nhân — người quản lý lời mời thiếu
+/// `auth.read_personal` thấy bản che (danh sách, thu hồi); tài khoản tạo từ lời mời không đặt tên hiển thị (không che)
+/// bằng email đầy đủ.
+#[tokio::test]
+async fn loi_moi_che_email_va_ten_mac_dinh_khong_la_email() {
+    TestDatabase::run(async |test| {
+        let services = services(test).await;
+        let tenant = &services.tenant;
+        let role = role(&services, &["auth.users.read"]).await;
+        let invitations = invitations(&services);
+        let boss = admin(&services).await;
+        let made = invitations
+            .create(tenant, Some(&boss), invite("grace.hopper@example.com", role), Language::En)
+            .await
+            .unwrap();
+        let token = deliver(&services, &invitations).await;
+        let mut named = invite("alan@example.com", role);
+        named.name = Some("alan@example.com".to_owned());
+        let other = invitations.create(tenant, Some(&boss), named, Language::En).await.unwrap();
+
+        let page = autoxide_kernel::pagination::PageRequest::first(
+            50,
+            autoxide_kernel::pagination::Order::Desc,
+        );
+        let manager = Principal::new(uuid::Uuid::now_v7(), ["auth.invitations.manage".to_owned()]);
+        let listed = invitations.list(tenant, &manager, None, &page).await.unwrap();
+        let emails: Vec<&str> = listed.data.iter().map(|row| row.email.as_str()).collect();
+        assert!(emails.contains(&"g•••@example.com"), "{emails:?}");
+        assert!(!emails.iter().any(|email| email.contains("hopper")), "{emails:?}");
+        let alan = listed.data.iter().find(|row| row.id == other.id).unwrap();
+        assert_eq!(alan.name, "a•••@example.com", "a name that is an address masks like one");
+        // Có `auth.read_personal`: thấy đủ.
+        let reader = Principal::new(
+            uuid::Uuid::now_v7(),
+            ["auth.invitations.manage".to_owned(), "auth.read_personal".to_owned()],
+        );
+        let listed = invitations.list(tenant, &reader, None, &page).await.unwrap();
+        assert!(listed.data.iter().any(|row| row.email == "grace.hopper@example.com"));
+        let revoked = invitations.revoke(tenant, &manager, other.id).await.unwrap();
+        assert_eq!(revoked.email, "a•••@example.com");
+
+        // Nhận lời mời không nêu tên: tên hiển thị là phần trước `@`, không phải email đầy đủ.
+        let good = Some("a long and unusual passphrase".to_owned());
+        let accepted =
+            invitations.accept(Some(tenant), &token, None, good, None, None).await.unwrap();
+        let user = services.users.get(tenant, accepted.user_id).await.unwrap().unwrap();
+        assert_eq!(user.email, made.email);
+        assert_eq!(user.name, "grace.hopper");
+    })
+    .await
+    .unwrap();
+}
+
+#[test]
+fn ten_hien_thi_khong_bao_gio_la_email() {
+    use crate::user::display_name;
+    assert_eq!(display_name(Some(" Ada "), "ada@example.com"), "Ada");
+    assert_eq!(display_name(Some("ada@example.com"), "ada@example.com"), "ada");
+    assert_eq!(display_name(Some(""), "grace@example.com"), "grace");
+    assert_eq!(display_name(None, "grace@example.com"), "grace");
+}

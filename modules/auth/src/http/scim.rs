@@ -289,6 +289,9 @@ async fn scim_create_user(
 }
 
 /// Get a SCIM User.
+///
+/// For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
+/// Only staff accounts of this tenant are Users; the id is the account id.
 #[endpoint(
     get,
     path = "/scim/v2/Users/{id}",

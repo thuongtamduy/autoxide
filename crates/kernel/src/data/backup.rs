@@ -190,9 +190,10 @@ impl BackupSink for StorageSink {
 
 /// Creates a backup of `database` in `sink`: the tables of `modules` and every file of `files` (if any) except
 /// [`BACKUP_PREFIX`]. The copy gets exactly the migrations applied to `database` (not the newer ones of
-/// `migrator`), so a database that is behind is backed up as it is, and its own program can restore it. `scratch` is a private temporary directory used to
-/// build the SQLite file before pushing it to `sink` (needs free space about the size of the database); the
-/// function cleans it up itself, even on error.
+/// `migrator`), so a database that is behind is backed up as it is, and its own program can restore it. `scratch` is a temporary directory used to
+/// build the SQLite file before pushing it to `sink` (needs free space about the size of the database): it must
+/// NOT exist yet — the function creates it itself, private ([`new_private_dir`]), refuses a path that already
+/// exists, and cleans it up, even on error.
 pub async fn write_backup(
     database: &Database,
     migrator: &Migrator,
@@ -214,7 +215,10 @@ pub async fn write_backup_of(
     scratch: &Path,
     of: BackupOf,
 ) -> Result<BackupManifest, Error> {
-    private_dir(scratch).map_err(io(scratch))?;
+    // Tạo mới, không nhận thư mục (hay symlink) có sẵn: ở thư mục tạm dùng chung, người khác trên cùng máy có thể
+    // tạo trước đường dẫn này để đọc bản sao database hay tráo file. Lỗi ở đây thì KHÔNG dọn: thư mục không phải
+    // của mình.
+    new_private_dir(scratch).map_err(io(scratch))?;
     let result = async {
         let path = scratch.join(DATABASE_FILE);
         let migrations: Vec<String> = migrator
@@ -328,6 +332,21 @@ pub fn private_dir(path: &Path) -> std::io::Result<()> {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
+}
+
+/// Creates the NEW directory `path` (its parent must exist), on Unix with mode `0700` from the start (no moment
+/// where others can open it). Unlike [`private_dir`] it fails when `path` already exists — directory, file or
+/// symlink — so a scratch directory in a shared temporary folder cannot be planted in advance by another user.
+pub fn new_private_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt as _;
+        std::fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::DirBuilder::new().create(path)
+    }
 }
 
 /// Content of the file `path` as a stream, read in 64 KiB chunks.

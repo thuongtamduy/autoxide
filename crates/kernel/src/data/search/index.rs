@@ -282,11 +282,8 @@ fn scope_of(
     if grants.is_empty() {
         principal.require(permission)?;
     }
+    // Key chỉ bản ghi đã chọn: `grants()` không trả grant nào cho permission bị rào — phạm vi rỗng bên dưới.
     let fence = principal.fence();
-    // Key chỉ bản ghi đã chọn: tìm kiếm không xét chia sẻ nên đóng — phạm vi rỗng, không tài liệu nào.
-    if principal.fenced_out(permission) {
-        return Ok(Some(OrgScope { fence, ..OrgScope::default() }));
-    }
     if grants.iter().any(|grant| grant.scope == Scope::Tenant) && fence.is_none() {
         return Ok(None);
     }

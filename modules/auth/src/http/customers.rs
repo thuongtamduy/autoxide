@@ -14,7 +14,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::version::{IfMatch, Tagged};
+use autoxide_kernel::version::{IfMatch, Masked, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -47,10 +47,10 @@ pub(crate) struct CustomerResponse {
 
 impl CustomerResponse {
     // Email người mua là dữ liệu cá nhân của khách cuối (bước 54 P8): che khi thiếu `auth.read_personal`.
-    fn shown(principal: &Principal, user: User) -> Self {
+    fn shown(principal: &Principal, personal: bool, user: User) -> Self {
         CustomerResponse {
             id: user.id,
-            email: super::users::email_for(principal, user.id, user.email),
+            email: super::users::email_for(principal, personal, user.id, user.email),
             name: user.name,
             disabled_at: user.disabled_at,
             email_verified_at: user.email_verified_at,
@@ -113,7 +113,8 @@ async fn list_customers(
     let status = filter.status.map(UserStatus::from);
     let found =
         state.users.list_in(&tenant, Realm::Customer, filter.q.as_deref(), status, &page).await?;
-    Ok(found.map(|user| CustomerResponse::shown(&principal, user)))
+    let personal = super::users::sees_personal(&principal)?;
+    Ok(found.map(|user| CustomerResponse::shown(&principal, personal, user)))
 }
 
 async fn customer(state: &HttpState, tenant: &TenantContext, id: Uuid) -> Result<User, Error> {
@@ -146,10 +147,13 @@ async fn get_customer(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Tagged<CustomerResponse>, Error> {
+) -> Result<Masked<Tagged<CustomerResponse>>, Error> {
     principal.require(&CUSTOMERS_READ)?;
     let user = customer(&state, &tenant, id).await?;
-    Ok(Tagged { version: user.updated_at, data: CustomerResponse::shown(&principal, user) })
+    let masked = super::users::masked_for(&principal, user.id)?;
+    let personal = !masked || user.id == principal.user_id();
+    let data = CustomerResponse::shown(&principal, personal, user);
+    Ok(Masked::new(masked, Tagged { version: data.updated_at, data }))
 }
 
 /// Rename, disable or enable a customer account.
@@ -178,15 +182,20 @@ async fn update_customer(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateCustomerRequest>,
-) -> Result<Tagged<CustomerResponse>, Error> {
+) -> Result<Masked<Tagged<CustomerResponse>>, Error> {
     principal.require(&CUSTOMERS_MANAGE)?;
     customer(&state, &tenant, id).await?;
     let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
+    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+    super::users::masked_for(&principal, id)?;
     let user = state
         .users
         .update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?)
         .await?;
-    Ok(Tagged { version: user.updated_at, data: CustomerResponse::shown(&principal, user) })
+    let masked = super::users::masked_for(&principal, user.id)?;
+    let personal = !masked || user.id == principal.user_id();
+    let data = CustomerResponse::shown(&principal, personal, user);
+    Ok(Masked::new(masked, Tagged { version: data.updated_at, data }))
 }
 
 fn customer_not_found(id: Uuid) -> Error {

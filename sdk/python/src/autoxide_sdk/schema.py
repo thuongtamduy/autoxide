@@ -755,10 +755,11 @@ class AuditEntryResponse(TypedDict):
     #: self-registration).
     actor_user_id: NotRequired[str | None]
 
-    #: State after the change, when it applies.
+    #: State after the change, when it applies; `null` like `before`.
     after: NotRequired[Any]
 
-    #: State before the change, when it applies.
+    #: State before the change, when it applies. `null` for an event whose payload carries personal data
+    #: (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
     before: NotRequired[Any]
 
     #: Other facts about the change.
@@ -3999,8 +4000,8 @@ class CommentBan(TypedDict):
     #: When it ends; `null`: never.
     until: NotRequired[str | None]
 
-    #: User id, email address or `ip_fingerprint`. An email address is masked
-    #: (`a•••@example.com`) in lists without `comments.read_personal`.
+    #: User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked
+    #: (`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.
     value: str
 
 
@@ -4058,7 +4059,8 @@ class CommentDetail(TypedDict):
     id: str
 
     #: Keyed hash of the author's network block (never the address itself); use it to ban;
-    #: cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.
+    #: cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except
+    #: on your own comments.
     ip_fingerprint: NotRequired[str | None]
 
     #: `en` or `vi`.
@@ -8106,7 +8108,7 @@ class CustomerProfile(TypedDict):
     #: Unit where the customer registered or first bought.
     org_id: str
 
-    #: Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.
+    #: Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.
     phone_masked: NotRequired[str | None]
 
     #: Membership tier code.
@@ -16345,6 +16347,10 @@ class ModuleEvent(TypedDict):
 
     name: str
 
+    #: The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,
+    #: and the event is never streamed. Absent when the payload holds none.
+    personal_permission: NotRequired[str | None]
+
     #: The event also reaches, without `stream_permission`, the users it names as its audience
     #: (e.g. the customer and the assigned agent of a conversation).
     stream_audience: NotRequired[bool]
@@ -18328,7 +18334,7 @@ class OrdersCodeSent(TypedDict):
 
     order_id: str
 
-    #: Where the code went, masked (`090•••567`).
+    #: Where the code went, masked (`+84•••567`).
     phone: str
 
     #: Seconds to wait before asking for another code.
@@ -18559,7 +18565,7 @@ class OrdersMaskedContact(TypedDict):
     #: Initials of family and middle names, then the given name (`N. V. An`).
     name: str
 
-    #: First 3 and last 3 digits (`090•••567`).
+    #: First 3 and last 3 digits (`090•••567`; `+84•••567` for an international number).
     phone: str
 
 
@@ -27321,7 +27327,8 @@ class SubmissionResponse(TypedDict):
     answers: list[AnswerResponse]
 
     #: Proof of consent when the form has a `consent` field: `{text, version, at, source,
-    #: field, ip_fingerprint}` — the exact text shown, the form version, when.
+    #: field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+    #: `ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
     consent: NotRequired[dict[str, Any] | None]
 
     created_at: str
@@ -27344,16 +27351,18 @@ class SubmissionResponse(TypedDict):
     id: str
 
     #: Keyed hash of the sender's network block (never the address itself); cleared after
-    #: `AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+    #: `AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
     ip_fingerprint: NotRequired[str | None]
 
     #: Language the sender saw: `en` or `vi`.
     locale: NotRequired[str | None]
 
-    #: Page the form was sent from.
+    #: Page the form was sent from. Without `forms.read_personal` only its scheme and host
+    #: (`https://shop.example`): the path, query and fragment may carry personal data.
     page_url: NotRequired[str | None]
 
-    #: Page that led the sender to the form, when the website sends it.
+    #: Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+    #: without `forms.read_personal`.
     referrer: NotRequired[str | None]
 
     #: Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
@@ -27455,7 +27464,7 @@ class SubscribeResponse(TypedDict):
 class SubscriberResponse(TypedDict):
     """A subscriber (one per email address)."""
 
-    #: Set by admins (and imports).
+    #: Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`.
     attributes: dict[str, Any]
 
     blocked_reason: NotRequired[str | None]
@@ -27470,6 +27479,7 @@ class SubscriberResponse(TypedDict):
     #: Language of the confirmation mail.
     locale: NewsletterLocale
 
+    #: Masked (`•••`) without `newsletter.read_personal`.
     name: NotRequired[str | None]
 
     #: Soft bounces since the address was last taken off the suppression list.
@@ -27505,7 +27515,8 @@ class SubscriptionResponse(TypedDict):
 
     confirmed_at: NotRequired[str | None]
 
-    #: Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded.
+    #: Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded; `ip_fingerprint` is masked (`•••`)
+    #: without `newsletter.read_personal`.
     consent: NotRequired[dict[str, Any] | None]
 
     #: Why the anti-spam checks held the sign-up (it then needed confirming by mail).
