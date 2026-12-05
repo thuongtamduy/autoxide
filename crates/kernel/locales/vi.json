@@ -502,6 +502,8 @@
   "graphql_too_many_fields": "Truy vấn chọn hơn {max} field ở tầng gốc; hãy tách thành nhiều request.",
   "graphql_too_many_calls": "Truy vấn này gọi quá nhiều lời gọi REST (field gốc và lô quan hệ); hãy tách thành nhiều request.",
   "graphql_response_too_large": "Kết quả quá lớn; hãy chọn ít field hơn hoặc lấy trang nhỏ hơn.",
+  "graphql_budget_not_started": "Chưa chạy: các field trước đã dùng hết giới hạn cỡ của câu trả lời trước khi field này bắt đầu; chưa làm gì. Hãy gửi lại trong một request khác.",
+  "graphql_result_omitted": "Đã thực hiện, nhưng kết quả quá lớn để trả về; hãy đọc lại bằng một query thay vì chạy lại lệnh này.",
   "graphql_invalid_argument": "Đối số `{name}` không hợp lệ ({problem}).",
   "graphql_relation_too_large": "Quá nhiều bản ghi liên quan để nạp vào `{field}`; hãy lấy danh sách bằng `{operation}`.",
   "kernel.share_kind_unknown": "Bản ghi loại `{kind}` không chia sẻ được. Xem `GET /api/v1/kernel/shares/kinds` để biết các loại chia sẻ được.",
