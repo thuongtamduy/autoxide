@@ -176,18 +176,17 @@ impl Authenticator for RequestAuthenticator {
         tenant: &TenantContext,
         user_id: uuid::Uuid,
     ) -> Result<Option<Principal>, Error> {
-        let found = self.roles.user_principal(tenant, user_id).await?;
-        let principal = found.and_then(|(user, principal)| {
-            (user.is_active() && user.realm != autoxide_kernel::access::Realm::Customer)
-                .then_some(principal)
-        });
-        match principal {
-            Some(principal) => {
-                let principal = self.guardrails.apply(principal).await?;
-                Ok(Some(self.step_up.marked_only(tenant, principal).await?))
-            }
-            None => Ok(None),
-        }
+        self.background_principal(tenant, user_id, None).await
+    }
+
+    // Luật tự động chạy thay người dùng: khung giờ của membership có điều kiện xét theo lúc chạy (dải IP không — việc
+    // chạy ngầm không có địa chỉ máy khách); ngoài giờ thì không có permission của nút đó.
+    async fn acting_principal_of(
+        &self,
+        tenant: &TenantContext,
+        user_id: uuid::Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.background_principal(tenant, user_id, Some(&RequestFacts::background())).await
     }
 
     // API key thu hồi thì dòng bị xoá: còn dòng key là chưa thu hồi; không thấy thì xem bảng grant OAuth; không thấy
@@ -225,5 +224,32 @@ impl RequestAuthenticator {
         };
         ensure_serving(&tenant)?;
         Ok(tenant)
+    }
+}
+
+impl RequestAuthenticator {
+    /// Quyền của người dùng ngoài request: `facts` `None` — quyền thường trực (điều kiện membership coi như thoả);
+    /// có `facts` — xét điều kiện theo đó.
+    async fn background_principal(
+        &self,
+        tenant: &TenantContext,
+        user_id: uuid::Uuid,
+        facts: Option<&RequestFacts>,
+    ) -> Result<Option<Principal>, Error> {
+        let found = match facts {
+            Some(facts) => self.roles.user_principal_at(tenant, user_id, facts).await?,
+            None => self.roles.user_principal(tenant, user_id).await?,
+        };
+        let principal = found.and_then(|(user, principal)| {
+            (user.is_active() && user.realm != autoxide_kernel::access::Realm::Customer)
+                .then_some(principal)
+        });
+        match principal {
+            Some(principal) => {
+                let principal = self.guardrails.apply(principal).await?;
+                Ok(Some(self.step_up.marked_only(tenant, principal).await?))
+            }
+            None => Ok(None),
+        }
     }
 }

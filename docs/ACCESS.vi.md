@@ -61,8 +61,11 @@ permission của họ (403 `auth.target_has_more_permissions`). Gỡ deny cần 
 **Điều kiện.** Membership có thể mang `conditions`: `allowed_ips` (IP hay dải CIDR, tối đa 50) và `hours` (`days`
 1–7, `from`, `to`, `time_zone` IANA). Mọi điều kiện đã khai đều phải thoả, kiểm mỗi request (phiên, API key của chủ,
 OAuth). Không thoả thì phần cấp của membership đó bị bỏ, người gọi thấy `permission_denied` với `reason: missing`.
-Có điều kiện IP mà không biết IP người gọi thì coi là không thoả. Người có membership có điều kiện không tự cấp role
-hay tự đổi điều kiện của mình (403 `auth.own_conditions`).
+Có điều kiện IP mà không biết IP người gọi thì coi là không thoả. Luật tự động chạy thay người dùng xét `hours` theo
+lúc chạy (không xét `allowed_ips`: việc chạy ngầm không có địa chỉ máy khách); việc xét VỀ một người chứ không phải do
+họ làm (giao việc, nhắc tên, người mời hay chủ token SCIM còn giữ role) coi điều kiện là thoả. Nhân sự nền tảng vào
+khách bằng lần cấp hỗ trợ phải thoả điều kiện của membership của chính họ ở khách nền tảng. Người có membership có
+điều kiện không tự cấp role hay tự đổi điều kiện của mình (403 `auth.own_conditions`).
 
 ### Guardrail (rào của khách cha, như SCP của AWS)
 
@@ -191,8 +194,8 @@ có cảnh báo `conflicts` (chỉ tính permission role cấp, không tính per
 thì 403 `kernel.approval_out_of_scope`) — một grant phủ từng grant của agent, hay nhiều grant `unit` / `subtree` cùng phủ
 mọi nút của nhánh; `subtree` ở gốc khách phủ cả khách; grant `own` là bản ghi của chủ agent ở mọi đơn vị, nên chỉ `own`
 của cùng người ở cùng nút, hay phạm vi phủ cả cây, mới phủ được nó. Yêu cầu do module tạo (kích hoạt role, hai người,
-vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up; kích hoạt role kiểm người duyệt theo quyền họ có lúc
-quyết (đã áp rào khách và điều kiện membership của request đó).
+vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up; kích hoạt role và yêu cầu vào hỗ trợ kiểm người
+duyệt theo quyền họ có lúc quyết (đã áp rào khách và điều kiện membership của request đó).
 
 ## 3. Nhân sự nền tảng vào dữ liệu của khách
 

@@ -66,7 +66,7 @@ impl Automations {
         if self.credential_revoked_for(tenant, rule).await? {
             return Ok(None);
         }
-        let Some(owner) = authenticator.principal_of(tenant, rule.run_as).await? else {
+        let Some(owner) = authenticator.acting_principal_of(tenant, rule.run_as).await? else {
             return Ok(None);
         };
         bounded(tenant, owner, rule, &self.permissions).await.map(Some)
