@@ -285,7 +285,9 @@ async fn write_loop(
     mut receiver: mpsc::Receiver<Entry>,
     keep: SignedDuration,
 ) {
-    let mut pruned: HashMap<TenantId, Instant> = HashMap::new();
+    // Lần dọn gần nhất: một lượt mỗi `PRUNE_EVERY` cho mọi database (không theo từng khách — một câu xoá đã dọn mọi
+    // khách trên database đó; dọn theo khách thì số câu quét mọi khách tăng theo số khách).
+    let mut pruned: Option<Instant> = None;
     let mut batch = Vec::with_capacity(BATCH);
     while receiver.recv_many(&mut batch, BATCH).await > 0 {
         // Gom theo khách: mỗi khách một câu `INSERT` nhiều dòng trên database của nó.
@@ -307,13 +309,27 @@ async fn write_loop(
             if let Err(error) = write(&tenant, entries, keep).await {
                 tracing::warn!(tenant_id = %tenant_id, error = %error, "request log not written");
             }
-            let due = pruned.get(&tenant_id).is_none_or(|last| last.elapsed() >= PRUNE_EVERY);
-            if due {
-                pruned.insert(tenant_id, Instant::now());
-                if let Err(error) = prune(&tenant, Timestamp::now()).await {
-                    tracing::warn!(tenant_id = %tenant_id, error = %error, "request log not pruned");
-                }
-            }
+        }
+        if pruned.is_none_or(|last| last.elapsed() >= PRUNE_EVERY) {
+            pruned = Some(Instant::now());
+            prune_all(&registry, Timestamp::now()).await;
+        }
+    }
+}
+
+// Dọn dòng hết hạn trên mọi database máy chủ này chạy việc nền (`DatabaseRegistry::databases`: database chính và các
+// placement nó phụ trách) — mỗi database một câu xoá. Máy chủ khác phụ trách placement khác thì dọn phần của nó.
+async fn prune_all(registry: &DatabaseRegistry, now: Timestamp) {
+    let databases = match registry.databases().await {
+        Ok(databases) => databases,
+        Err(error) => {
+            tracing::warn!(error = %error, "request log not pruned: cannot list the databases");
+            return;
+        }
+    };
+    for (_, placement, database) in databases {
+        if let Err(error) = prune(&database, now).await {
+            tracing::warn!(placement = %placement, error = %error, "request log not pruned");
         }
     }
 }
@@ -347,10 +363,14 @@ async fn write(
     write.commit().await
 }
 
-/// Deletes expired rows of the database of `tenant` (every tenant on that database).
-pub(crate) async fn prune(tenant: &TenantContext, now: Timestamp) -> Result<u64, Error> {
+/// Deletes expired rows of `database` (every tenant on that database).
+pub(crate) async fn prune(
+    database: &crate::database::Database,
+    now: Timestamp,
+) -> Result<u64, Error> {
+    // tenant-scope: hạn lưu như nhau cho mọi khách; một câu xoá dọn mọi khách trên database này.
     let every = crate::db::AllTenants::counted(
-        tenant.database(),
+        database,
         "kernel",
         "request log retention: expired rows of every tenant on this database",
     );
@@ -692,9 +712,60 @@ mod tests {
             write(&tenant, vec![entry(&tenant)], SignedDuration::from_hours(24 * 14))
                 .await
                 .unwrap();
-            assert_eq!(prune(&tenant, Timestamp::now()).await.unwrap(), 1);
+            assert_eq!(prune(tenant.database(), Timestamp::now()).await.unwrap(), 1);
             let left = tenant.db().read().find::<LogRow>().count().await.unwrap();
             assert_eq!(left, 1);
+        })
+        .await
+        .unwrap();
+    }
+
+    // Ba khách trên cùng một database: một lần dọn là một câu xoá (trước đây mỗi khách một câu quét mọi khách).
+    #[tokio::test]
+    async fn don_mot_cau_moi_database_khong_theo_tung_khach() {
+        TestDatabase::run(async |test| {
+            let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = ConfigReader::new(&source);
+            let config = Config::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            let mut database = Database::connect(&config.database).await.unwrap();
+            let migrations = vec![
+                Box::new(crate::tenancy::schema::CreateTenancy)
+                    as Box<dyn crate::migration::Migration>,
+                Box::new(CreateRequestLog),
+            ];
+            Migrator::new(vec![ModuleMigrations::new("kernel", migrations)])
+                .unwrap()
+                .up(&database)
+                .await
+                .unwrap();
+            let deletes = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let counter = deletes.clone();
+            database.observe_statements(Arc::new(move |sql: &str| {
+                if sql.contains("DELETE") && sql.contains(TABLE) {
+                    counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            }));
+            let (sender, receiver) = mpsc::channel(10);
+            for slug in ["a", "b", "c"] {
+                let tenant = TenantContext::new(
+                    TenantId::from_uuid(Uuid::now_v7()),
+                    slug,
+                    slug,
+                    crate::tenancy::TenantStatus::Active,
+                    crate::tenancy::MAIN_PLACEMENT,
+                    database.clone(),
+                );
+                sender.send(entry(&tenant)).await.unwrap();
+            }
+            drop(sender);
+            write_loop(
+                DatabaseRegistry::single(database.clone()),
+                receiver,
+                SignedDuration::from_hours(24),
+            )
+            .await;
+            assert_eq!(deletes.load(std::sync::atomic::Ordering::SeqCst), 1);
         })
         .await
         .unwrap();
