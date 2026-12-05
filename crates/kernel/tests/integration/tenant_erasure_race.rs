@@ -125,3 +125,45 @@ async fn khach_mo_lai_giua_luc_xoa_thi_khong_thanh_bia_mo() {
     .await
     .unwrap();
 }
+
+/// Khách còn lượt xuất chưa xong (như `plans` xin lúc huỷ thuê bao): xoá hẳn vẫn chạy, bỏ dòng lượt xuất trước khi xoá
+/// file (job còn ghi thấy dòng mất thì tự xoá file); khách đã xoá thì không xin xuất được nữa.
+#[tokio::test]
+async fn xoa_khach_khi_con_luot_xuat_va_khong_xuat_lai_duoc() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .provide::<dyn Storage>(Arc::new(autoxide_testkit::MemoryStorage::new()))
+            .tenant("a")
+            .user(
+                "platform",
+                1,
+                &["kernel.tenants.read", "kernel.tenants.manage", "kernel.tenants.delete"],
+            )
+            .build()
+            .await
+            .unwrap();
+        let id = app.tenant("a").await.unwrap().id().as_uuid();
+        let exports = app.api::<autoxide_kernel::tenancy::TenantExports>().unwrap();
+        let tenant = autoxide_kernel::tenancy::TenantId::from_uuid(id);
+        exports.request(autoxide_kernel::event::Actor::system(), tenant, "manual").await.unwrap();
+        suspend(&app, id).await;
+        let (code, body) = erase(&app, id).await;
+        assert_eq!(code, 200, "{body}");
+        let left = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("kernel_tenant_exports"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(id))
+            .to_owned();
+        assert!(app.database().write().query_all(&left).await.unwrap().is_empty());
+        // Khách đã xoá (sổ khách chỉ còn bia mộ): không xin xuất được nữa (trước đây `plans` xin được, job ghi lại event
+        // và file sau khi xoá).
+        app.registry().invalidate(tenant);
+        let refused = exports
+            .request(autoxide_kernel::event::Actor::system(), tenant, "manual")
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), "tenant_not_found");
+    })
+    .await
+    .unwrap();
+}

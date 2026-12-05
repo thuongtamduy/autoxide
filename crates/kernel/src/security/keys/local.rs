@@ -6,7 +6,9 @@
 //! A tenant key file is never overwritten: it is written to a new temporary file (created exclusively), flushed to
 //! disk, then hard-linked to its final name — when another process created the file first, the link fails and
 //! the existing key is used. Only rotating the KEK replaces a file, after checking that the new content holds the
-//! same key. Files are `0600`, the directory `0700` (Unix).
+//! same key, and only while the file still holds what was read: replacing and destroying (tenant deleted) take the
+//! store's lock (`flock` on `.lock`, across processes), so `keys rotate-kek` never brings back a key a deletion just
+//! destroyed. Files are `0600`, the directory `0700` (Unix).
 
 use std::collections::HashMap;
 use std::io::Write as _;
@@ -203,12 +205,18 @@ impl KeyProvider for LocalKeyProvider {
         let Some(store) = self.store.clone() else { return Ok(()) };
         lock(&self.opened).remove(&tenant);
         blocking(move || {
-            match std::fs::remove_file(store.join(file_name(tenant))) {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(error) => return Err(error),
+            if !store.exists() {
+                return Ok(());
             }
-            sync_dir(&store)
+            // Khoá của kho: lệnh `keys rotate-kek` (tiến trình khác) không thay file này cùng lúc.
+            locked(&store, || {
+                match std::fs::remove_file(store.join(file_name(tenant))) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                    Err(error) => return Err(error),
+                }
+                sync_dir(&store)
+            })
         })
         .await?;
         tracing::warn!(tenant_id = %tenant, "tenant key destroyed in the key store");
@@ -237,7 +245,14 @@ impl KeyProvider for LocalKeyProvider {
             let Some(tenant) = tenant_of_file(&name) else { continue };
             let path = store.join(&name);
             let read = path.clone();
-            let content = blocking(move || std::fs::read_to_string(read)).await?;
+            // File vừa bị huỷ (khách bị xoá) sau khi liệt kê: không còn gì để bọc lại.
+            let content = blocking(move || match std::fs::read_to_string(read) {
+                Ok(content) => Ok(Some(content)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error),
+            })
+            .await?;
+            let Some(content) = content else { continue };
             if self.kek.is_current(content.trim()) {
                 continue;
             }
@@ -249,8 +264,10 @@ impl KeyProvider for LocalKeyProvider {
                 return Err(Error::internal("re-wrapping a tenant key changed the key"));
             }
             let dir = store.clone();
-            blocking(move || replace(&dir, &name, &fresh)).await?;
-            count += 1;
+            // Chỉ thay khi file còn đúng nội dung đã đọc: khách vừa bị xoá (file đã huỷ) thì không tạo lại.
+            if blocking(move || replace_if_unchanged(&dir, &name, &content, &fresh)).await? {
+                count += 1;
+            }
         }
         Ok(count)
     }
@@ -343,11 +360,47 @@ fn create_new(dir: &Path, name: &str, content: &str) -> std::io::Result<bool> {
     }
 }
 
-/// Replaces `dir/name` with `content` in one step (rotating the KEK only).
-fn replace(dir: &Path, name: &str, content: &str) -> std::io::Result<()> {
-    let temporary = write_temporary(dir, name, content)?;
-    std::fs::rename(&temporary, dir.join(name))?;
-    sync_dir(dir)
+/// Name of the key store's lock file.
+const LOCK_FILE: &str = ".lock";
+
+/// Runs `work` holding the key store's lock: an exclusive `flock` on `dir/.lock`, held by one process at a time.
+fn locked<T>(dir: &Path, work: impl FnOnce() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let file = options.open(dir.join(LOCK_FILE))?;
+    // Chặn tới khi tiến trình khác nhả khoá; khoá tự nhả khi `file` bị drop (kể cả khi `work` lỗi).
+    file.lock()?;
+    let result = work();
+    drop(file);
+    result
+}
+
+/// Replaces `dir/name` with `content` in one step (rotating the KEK only), unless the file no longer holds
+/// `expected` (destroyed or changed meanwhile); `true` when replaced.
+fn replace_if_unchanged(
+    dir: &Path,
+    name: &str,
+    expected: &str,
+    content: &str,
+) -> std::io::Result<bool> {
+    locked(dir, || {
+        let path = dir.join(name);
+        match std::fs::read_to_string(&path) {
+            Ok(current) if current == expected => {}
+            Ok(_) => return Ok(false),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+            Err(error) => return Err(error),
+        }
+        let temporary = write_temporary(dir, name, content)?;
+        std::fs::rename(&temporary, &path)?;
+        sync_dir(dir)?;
+        Ok(true)
+    })
 }
 
 /// Flushes the directory entry list to disk (Unix; elsewhere nothing to do).
@@ -359,20 +412,21 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Problems with the key store's permissions (Unix): the directory must be `0700`, the files `0600`.
-pub(crate) fn permission_problems(store: &Path) -> std::io::Result<Vec<String>> {
+/// Problems with the key store's permissions (Unix): permission bits in `mask` (`0o077`: the directory must be
+/// `0700`, the files `0600`; `0o007`: only "other users" bits) must be off.
+pub(crate) fn permission_problems(store: &Path, mask: u32) -> std::io::Result<Vec<String>> {
     let mut problems = Vec::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
         let mode = std::fs::metadata(store)?.permissions().mode() & 0o777;
-        if mode & 0o077 != 0 {
+        if mode & mask != 0 {
             problems.push(format!("the directory is {mode:o}, expected 700"));
         }
         for entry in std::fs::read_dir(store)? {
             let entry = entry?;
             let mode = entry.metadata()?.permissions().mode() & 0o777;
-            if mode & 0o077 != 0 {
+            if mode & mask != 0 {
                 problems.push(format!(
                     "{} is {mode:o}, expected 600",
                     entry.file_name().to_string_lossy()
@@ -381,7 +435,7 @@ pub(crate) fn permission_problems(store: &Path) -> std::io::Result<Vec<String>> 
         }
     }
     #[cfg(not(unix))]
-    let _ = store;
+    let _ = (store, mask);
     Ok(problems)
 }
 
@@ -422,7 +476,7 @@ mod tests {
         let content = std::fs::read_to_string(path.join(file_name(tenant))).unwrap();
         assert!(content.starts_with("kek:v1:"), "file bọc bằng KEK");
         #[cfg(unix)]
-        assert!(permission_problems(&path).unwrap().is_empty());
+        assert!(permission_problems(&path, 0o077).unwrap().is_empty());
         // Không file tạm nào sót lại.
         assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
     }
@@ -475,6 +529,41 @@ mod tests {
         assert_eq!(rotated.rewrap_tenant_keys().await.unwrap(), 0, "chạy lại vô hại");
         let fresh = LocalKeyProvider::new(Some(path), &[2; 32], &[]).unwrap();
         assert!(fresh.tenant_key_check(tenant).await.unwrap().unwrap().matches(&check));
+    }
+
+    #[test]
+    fn xoay_kek_khong_tao_lai_file_khoa_vua_huy() {
+        let (_dir, path) = store();
+        ensure_dir(&path).unwrap();
+        let name = file_name(tenant());
+        assert!(create_new(&path, &name, "kek:v1:old").unwrap());
+        // `keys rotate-kek` đã đọc file, rồi lệnh xoá khách huỷ khoá trước khi nó kịp thay file.
+        std::fs::remove_file(path.join(&name)).unwrap();
+        assert!(!replace_if_unchanged(&path, &name, "kek:v1:old", "kek:v1:new").unwrap());
+        assert!(!path.join(&name).exists(), "a destroyed tenant key came back");
+        // File đổi nội dung giữa chừng: cũng không đè.
+        assert!(create_new(&path, &name, "kek:v1:other").unwrap());
+        assert!(!replace_if_unchanged(&path, &name, "kek:v1:old", "kek:v1:new").unwrap());
+        assert_eq!(std::fs::read_to_string(path.join(&name)).unwrap(), "kek:v1:other");
+        assert!(replace_if_unchanged(&path, &name, "kek:v1:other", "kek:v1:new").unwrap());
+        assert_eq!(std::fs::read_to_string(path.join(&name)).unwrap(), "kek:v1:new");
+    }
+
+    // Xoay KEK và xoá khách chạy cùng lúc nhiều lần: khoá đã huỷ không bao giờ quay lại.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn xoay_kek_dong_thoi_voi_huy_khoa() {
+        let (_dir, path) = store();
+        for _ in 0..30 {
+            let old = LocalKeyProvider::new(Some(path.clone()), &[1; 32], &[]).unwrap();
+            let tenant = tenant();
+            old.create_tenant_key(tenant).await.unwrap();
+            let rotated = LocalKeyProvider::new(Some(path.clone()), &[2; 32], &[[1; 32]]).unwrap();
+            let (rewrapped, destroyed) =
+                tokio::join!(rotated.rewrap_tenant_keys(), old.destroy_tenant_key(tenant));
+            rewrapped.unwrap();
+            destroyed.unwrap();
+            assert!(!path.join(file_name(tenant)).exists(), "a destroyed tenant key came back");
+        }
     }
 
     #[test]

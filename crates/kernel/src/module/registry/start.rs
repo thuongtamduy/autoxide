@@ -238,6 +238,19 @@ impl Modules {
         // đi cùng module đang bật.
         let every = || self.modules.iter().chain(&self.dormant);
         let retained = every().flat_map(|module| module.manifest().retained_tables).collect();
+        // Cột secret khai thêm: chỉ trên bảng của chính module (`<module>_…`).
+        let mut secret_columns = Vec::new();
+        for module in every() {
+            for (table, column) in module.manifest().secret_columns {
+                if !table.starts_with(&format!("{}_", module.name())) {
+                    return Err(ModuleError(format!(
+                        "module `{}` declares secret column `{table}.{column}` of a table that is not its own",
+                        module.name()
+                    )));
+                }
+                secret_columns.push((table, column));
+            }
+        }
         let mut control_plane = self.control_plane_tables();
         control_plane
             .extend(self.dormant.iter().flat_map(|module| module.manifest().control_plane_tables));
@@ -275,6 +288,7 @@ impl Modules {
             backup_migrator,
             placements,
             retained,
+            secret_columns,
             policies,
             dormant,
             erase_hooks,
