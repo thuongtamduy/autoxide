@@ -302,10 +302,10 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
     - [x] Store idempotency rào theo lần chạy (nhận lại khoá hết hạn đổi `id` dòng = run token; `complete` / `abandon`
           lọc `id` + `status IS NULL`), tắt êm chờ task đã tách (`http::DetachedTasks`) trước khi đóng database; testkit
           `MemoryIdempotencyStore` có rào; kiểm độc lập (16ff728c)
-    - [ ] Rủi ro còn lại: lệnh tách ra chạy tiếp sau khi client ngắt, không qua `max_connections` (cần semaphore chung
-          lớp idempotency); chưa có test đầu-cuối qua `run_server` cho "chờ task rồi mới đóng database"; lệnh bị cắt và
-          lệnh chưa chạy cùng mã `request_timeout`; `TestApp::statements` không đếm câu trong task tách ra;
-          `crates/testkit/src/app.rs` 1027 dòng cần tách
+    - [x] Rủi ro còn lại (eba576d7, 05/12): lệnh tách ra có trần chung theo `AUTOXIDE_HTTP_MAX_CONNECTIONS` (hết chỗ →
+          503 `request_not_started`); test đầu-cuối tắt máy chờ task; mã riêng cho lệnh chưa chạy; `TestApp::statements`
+          đếm cả task tách ra; testkit đã tách. Còn (thấp): GraphQL vẫn trả `request_timeout` cho field chưa chạy (phiên
+          GraphQL đang làm); HTTP/2 nhiều request một kết nối có thể chạm trần chỗ
   - [x] Tách `crates/kernel/src/http/mod.rs` theo trách nhiệm (a332ec1a, còn 641 dòng)
   - [x] Lỗi riêng của GraphQL qua lớp dịch (`Accept-Language`, 8 khoá vi) (198d3b4e); còn `approval_required` của
         GraphQL chỉ tiếng Anh
@@ -373,9 +373,8 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
   - [ ] Ghi nhận: pool `autoxide-latest` (đọc bản vừa commit khi có bản sao đọc) thêm tới min(đọc, ghi) kết nối vào
         database chính cho mỗi database có `read_url` — cân nhắc khi gần `max_connections`; chốt `db.sql` chặn cả
         `SET LOCAL` (dùng `within()` cho timeout cục bộ)
-  - [ ] `request_log::prune` mở handle cho từng khách mỗi giờ (số đo `kernel_all_tenant_queries` tăng theo số khách);
-        test `trace_context::module_chua_co_cot_traceparent_van_chay` đỏ khi chạy chung bộ lọc với
-        placements / tenancy_jobs / upgrade (chạy riêng xanh; nghi trạng thái tracing toàn cục)
+  - [x] `request_log::prune` dọn theo database đã ghi, một câu mỗi giờ; test trace đỏ khi chạy chung sửa tận gốc
+        (`autoxide_testkit::thread_subscriber`) (eba576d7, 05/12)
 
 ### G11 — Ứng dụng tham chiếu
 
@@ -415,7 +414,11 @@ Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r
         Đ22 — đọc bản gốc)
   - [x] (05/12, c29da915: gói promotions vn bản 3; giữ trần 50% vì nguồn vênh) R2-7: gói khuyến mại theo NĐ 239/2026 (đọc bản Công báo, nhập bản 3)
   - [x] (05/12, c29da915: hide_reasons bản 2 bỏ `unrelated`, orders bỏ `not_about_product`) R2-8: `moderation.hide_reasons` bỏ hay hẹp `unrelated` (Luật 19/2023 Đ10.3.c)
-  - [ ] (CHẶN 1.0, mức Cao; đang làm 05/12, nhánh `claude/legal-r2-9-pit`) R2-9: NQ 43/2026/QH16 giảm 30% TNCN 2026–2027 — xem có áp vào khấu trừ sàn (kiểm độc lập)
+  - [x] (05/12, nhánh `claude/legal-r2-9-pit`, kiểm độc lập 3 vòng, Postgres xanh) R2-9: NQ 43/2026/QH16 + NĐ 398/2026 giảm 30%
+        TNCN khấu trừ cho cá nhân cư trú doanh thu năm ≤ 10 tỷ, 29/10/2026–31/12/2027; không chắc doanh thu năm (đã khấu
+        trừ trước nâng cấp, khác loại tiền) thì không giảm cả năm; `Ledger::check_return_url` bắt buộc cài
+    - [ ] Còn: đối chiếu bản Công báo NĐ 398 (chờ mở tên miền); nhập tay doanh thu năm cho bản cài cũ; tỉ lệ khấu trừ
+          người không cư trú (3 mục thấp sau kiểm độc lập vòng 3 đã sửa ở 847b57cb)
   - [x] (05/12, c29da915: `analytics.events` xếp `sensitive`; còn khai `customers` record_view + ledger ngân hàng — cùng phiên R2-9) R2-10: dữ liệu nhạy cảm NĐ 356 Đ4 (lịch sử trực tuyến, vị trí, ngân hàng) — phân loại lại, đồng ý riêng
         analytics gắn tài khoản (kiểm độc lập)
   - [ ] R2-11: TTĐB nước giải khát có đường 8% từ 01/01/2027, 10% từ 2028 (Luật 66/2025) vào gói thuế (kiểm độc lập)
@@ -642,10 +645,9 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       (`SET default_transaction_read_only = off`) hay giữ advisory lock cấp phiên trên kết nối của pool — chặn các câu
       `SET` / `pg_advisory_lock` ở chốt của `db.sql` (kiểm độc lập `read_latest`) — xong: một `BEGIN READ ONLY` qua sqlx
       (`db/direct.rs`), chốt `db/sql/session.rs` chặn câu đổi phiên / transaction / bảng tạm (04d51172)
-  - [ ] Còn: chốt `db.sql` chỉ là chốt phụ — ranh giới thật nên là role database chỉ đọc (Postgres) và chặn ghi schema
-        temp (SQLite `mode=ro` vẫn ghi được); `render_text` thay `:name` cả trong chuỗi (`'mailto:info'`); Postgres từ
-        chối nhầm `u&1` và cột tên bắt đầu bằng `dblink`; `observe_statements` không thấy đường sqlx trực tiếp; còn hai
-        cách mở transaction chỉ đọc (sqlx cho một câu, SeaORM cho nhiều câu)
+  - [x] `db.sql` (eba576d7, 05/12): bộ đọc chung `sql/lexer.rs` (không thay `:name` trong chuỗi / chú thích); bỏ chặn nhầm
+        `u&1`, cột `dblink…`; `observe_statements` thấy mọi đường; một cách mở transaction chỉ đọc; DEPLOY có role chỉ đọc
+    - [ ] Còn: SQLite `mode=ro` vẫn tạo được bảng tạm — chỉ chốt phụ của `db.sql` chặn
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Mã hoá dữ liệu cá nhân và nhật ký kiểm toán khó sửa lén (thiết kế ở `docs/research/g13-field-encryption-audit.md`),
       cần kiểm độc lập
   - [x] Cây khoá của kernel (`security/keys/`: `KeyProvider`, `LocalKeyProvider` + kho `AUTOXIDE_KEY_STORE`,
@@ -763,9 +765,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         Postgres / FTS5 SQLite), ô tìm module dùng nó — không phải `SearchIndex`
   - [ ] **(Sau 1.0, 03/12)** SQLite 50k dòng một khách: ô tìm phiếu tốn 19–37 ms mọi câu, chữ phổ biến (37 ms) chậm hơn quét hết (19 ms) —
         xem `EXPLAIN QUERY PLAN` của `page` + `contains_verbatim`, sửa nếu có chỗ rẻ (bài đo `bench_search.rs` có sẵn)
-  - [ ] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test `kernel/find` chưa thử nhánh gói tắt module (testkit không có
-        nhà cung cấp gói) và chưa đếm số lần kiểm quyền; request ghi có `Authorization` + `Idempotency-Key` bị lớp trong
-        từ chối (413, 404, `%00`) giờ cũng trừ vào giới hạn API key (chặt hơn trước, vô hại)
+  - [x] Rủi ro nhỏ để lại từ kiểm độc lập (02/12): test gói tắt module đã có (cf99cc92); test chi phí kiểm quyền 5 nguồn
+        = 1 nguồn (eba576d7); trừ giới hạn API key cho request bị từ chối — giữ (chặt hơn, vô hại)
 
 ### G17 — Việc theo sau PR 6 của G1 (30/11/2026; phiên điều phối gom từ ba lượt kiểm độc lập #681–#683)
 
@@ -1062,19 +1063,24 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
 - [x] Chia sẻ bản ghi có hạn cho người, nhóm, nút, key (module khai quan hệ `viewer` / `editor`…), không
       trao quyền mình không có — xong (1ef72197): `kernel_shares`, `StartContext::shareable`, `Principal::check_on` /
       `scope_on`, REST `/kernel/shares` + tool MCP (agent cần duyệt), `notes` là module mẫu; kiểm độc lập 2 lần đã sửa
-  - [ ] Rủi ro còn lại: sync ngoại tuyến không xét chia sẻ (đóng, không lộ); module tự lọc bằng `Principal::grants()` phải
-        tự xét `has_record_fence`; chưa đo câu con OR trên SQLite; `ShareTarget` đọc `read()` (replica trễ → 404); xoá nút
-        không dọn chia sẻ cho nút; chưa có endpoint liệt kê bản ghi của một key
+  - [x] Rủi ro còn lại (05/12, nhánh `claude/risk-privacy-shares`): `Principal::grants()` tự rào key chỉ-bản-ghi (fail
+        closed); `ShareTarget` / `Shares::revoke` đọc `read_latest()`; nút tổ chức không xoá được nên chia sẻ giữ đúng; đo
+        câu con OR (3000 ghi chú ~2,3 ms SQLite / ~2,4 ms PG, SQLite tuyến tính)
+    - [ ] Còn: sync ngoại tuyến không xét chia sẻ (đóng, không lộ); chưa có endpoint liệt kê bản ghi của một key; chưa
+          có test replica trễ
 - [x] Quyền theo trường dữ liệu: trường cá nhân / nhạy cảm / tài chính phân loại trong OpenAPI, bị che khi
       thiếu `<module>.read_personal`, đọc dữ liệu nhạy cảm có audit (Luật 91/2025) — áp cho `auth`,
       `comments`, `forms`, `newsletter`
   — xong 03/12/2026 (bcfe0f7b4): `autoxide_kernel::privacy` (`DataClass`, che email / điện thoại / chữ, event
   `kernel.sensitive_data_read`), `x-data-class` trong OpenAPI, che ở service (REST = MCP), lọc / sắp theo trường phân
   loại đòi cùng quyền; kiểm độc lập 2 lần (2 critical + 5 important đã sửa)
-  - [ ] Rủi ro còn lại: chưa che tên hiển thị (có chỗ tên = email: lời mời, OIDC), email trong lời mời, `attributes`
-        người đăng ký, `page_url` / `referrer` / `consent` của bài gửi, payload event / webhook / thông báo; ETag giống
-        nhau cho bản che / không che; `read_personal` không theo nút; audit mở `begin_write` mỗi lần đọc (chưa đo trên
-        SQLite); phiên cần step-up bị che lặng lẽ; `mask_phone` trùng hàm riêng của `orders`
+  - [x] Rủi ro còn lại (05/12, nhánh `claude/risk-privacy-shares`, kiểm độc lập 2 Cao + 6 Trung bình đã vá): step-up trả
+        401 thay vì che lặng lẽ; `forms.read_personal` theo nút; tên hiển thị không còn là email; che email lời mời,
+        `attributes`, `page_url` / `referrer` (chỉ giữ scheme + host), `ip_fingerprint`, consent; payload event / webhook /
+        automation / audit theo `EventInfo::personal`; ETag riêng cho bản che; một hàm che chung (cả orders, support,
+        customers); đo audit đọc +0,2–0,5 ms (giữ)
+    - [ ] Còn (thấp): tài khoản cũ đã mang tên = email chưa dọn; role cũ cấp `forms.read_personal` ở độ sâu khách vẫn thấy
+          cả khách; endpoint webhook cả khách cũ không có người chịu trách nhiệm ngừng nhận event cá nhân tới khi lưu lại
 - [ ] Nâng quyền đúng lúc (role đủ điều kiện, kích hoạt có lý do, hạn, duyệt); tài khoản khẩn cấp; lệnh hai
       người và cặp quyền xung đột do module khai, ngưỡng là dữ liệu
   - [x] Nâng quyền đúng lúc + tài khoản khẩn cấp (03/12/2026, 35be12c72): membership `eligible`, luật kích hoạt theo
