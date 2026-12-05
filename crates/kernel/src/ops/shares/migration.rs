@@ -1,4 +1,4 @@
-//! Migration của bảng `kernel_shares` (cấp khách, trong mọi database dữ liệu).
+//! Migration of the table `kernel_shares` (tenant level, in every data database).
 
 /// Table `kernel_shares` (tenant level, every data database).
 pub(crate) struct CreateShares;

@@ -755,10 +755,11 @@ class AuditEntryResponse(TypedDict):
     #: self-registration).
     actor_user_id: NotRequired[str | None]
 
-    #: State after the change, when it applies.
+    #: State after the change, when it applies; `null` like `before`.
     after: NotRequired[Any]
 
-    #: State before the change, when it applies.
+    #: State before the change, when it applies. `null` for an event whose payload carries personal data
+    #: (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
     before: NotRequired[Any]
 
     #: Other facts about the change.

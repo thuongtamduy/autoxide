@@ -1693,10 +1693,10 @@
             ]
           },
           "after": {
-            "description": "State after the change, when it applies."
+            "description": "State after the change, when it applies; `null` like `before`."
           },
           "before": {
-            "description": "State before the change, when it applies."
+            "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
           },
           "details": {
             "description": "Other facts about the change."
@@ -19606,10 +19606,10 @@
                 ]
               },
               "after": {
-                "description": "State after the change, when it applies."
+                "description": "State after the change, when it applies; `null` like `before`."
               },
               "before": {
-                "description": "State before the change, when it applies."
+                "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
                 "description": "Other facts about the change."
@@ -67126,10 +67126,10 @@
                   ]
                 },
                 "after": {
-                  "description": "State after the change, when it applies."
+                  "description": "State after the change, when it applies; `null` like `before`."
                 },
                 "before": {
-                  "description": "State before the change, when it applies."
+                  "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
                 },
                 "details": {
                   "description": "Other facts about the change."

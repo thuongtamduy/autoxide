@@ -102,8 +102,11 @@ async fn tree_setup(test: &TestDatabase) -> (Setup, Tree, Arc<Directory>) {
                 )
                 .streamable(DEMO_READ),
                 // Chỉ ở bộ giao (service không cho đăng ký đích danh): endpoint nghe `*` nhận nó.
-                autoxide_kernel::event::EventInfo::new(PERSONAL_EVENT, "A person was added.")
-                    .personal(DEMO_PERSONAL),
+                autoxide_kernel::event::EventInfo::new(
+                    PERSONAL_EVENT,
+                    "A person was added (with their email).",
+                )
+                .personal(DEMO_PERSONAL),
             ],
         ),
         ("webhooks", crate::events::all()),

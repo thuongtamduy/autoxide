@@ -1062,11 +1062,12 @@ type AuditEntryResponse {
 	"""
 	actor_user_id: ID
 	"""
-	State after the change, when it applies.
+	State after the change, when it applies; `null` like `before`.
 	"""
 	after: JSON
 	"""
-	State before the change, when it applies.
+	State before the change, when it applies. `null` for an event whose payload carries personal data
+	(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
 	"""
 	before: JSON
 	"""

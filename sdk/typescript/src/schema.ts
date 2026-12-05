@@ -583,9 +583,12 @@ export type AuditEntryResponse = {
    * self-registration).
    */
   actor_user_id?: string | null;
-  /** State after the change, when it applies. */
+  /** State after the change, when it applies; `null` like `before`. */
   after?: unknown;
-  /** State before the change, when it applies. */
+  /**
+   * State before the change, when it applies. `null` for an event whose payload carries personal data
+   * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
+   */
   before?: unknown;
   /** Other facts about the change. */
   details?: unknown;
@@ -6396,9 +6399,12 @@ export type Data_AuditEntryResponse = {
      * self-registration).
      */
     actor_user_id?: string | null;
-    /** State after the change, when it applies. */
+    /** State after the change, when it applies; `null` like `before`. */
     after?: unknown;
-    /** State before the change, when it applies. */
+    /**
+     * State before the change, when it applies. `null` for an event whose payload carries personal data
+     * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
+     */
     before?: unknown;
     /** Other facts about the change. */
     details?: unknown;
@@ -21490,9 +21496,12 @@ export type Page_AuditEntryResponse = {
      * self-registration).
      */
     actor_user_id?: string | null;
-    /** State after the change, when it applies. */
+    /** State after the change, when it applies; `null` like `before`. */
     after?: unknown;
-    /** State before the change, when it applies. */
+    /**
+     * State before the change, when it applies. `null` for an event whose payload carries personal data
+     * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
+     */
     before?: unknown;
     /** Other facts about the change. */
     details?: unknown;
