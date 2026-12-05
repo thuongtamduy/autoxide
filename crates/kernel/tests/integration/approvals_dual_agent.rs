@@ -24,6 +24,8 @@ const PAY: Permission = Permission::new("twin.pay", "Pay a supplier.");
 const APPROVE: Permission = Permission::new("twin.approve", "Approve paying a supplier.");
 
 static RUNS: AtomicUsize = AtomicUsize::new(0);
+// Lần chạy của agent bài đồng thời (người dùng 11): hai bài chạy song song không đếm lẫn của nhau.
+static CONCURRENT_RUNS: AtomicUsize = AtomicUsize::new(0);
 // Danh mục permission của app (có lệnh hai người), lấy trong `start`.
 static CATALOG: OnceLock<PermissionCatalog> = OnceLock::new();
 
@@ -56,7 +58,9 @@ async fn pay(
     match decided {
         SecondPerson::Pending(id) => waiting(&tenant, id).await,
         _ => {
-            RUNS.fetch_add(1, Ordering::SeqCst);
+            let counter =
+                if principal.user_id() == Uuid::from_u128(11) { &CONCURRENT_RUNS } else { &RUNS };
+            counter.fetch_add(1, Ordering::SeqCst);
             Ok("paid".into_response())
         }
     }
@@ -153,6 +157,90 @@ async fn agent_goi_lenh_hai_nguoi_khong_ket() {
             .unwrap();
         assert_eq!(fresh.status_code(), StatusCode::CONFLICT, "{}", fresh.text());
         assert_eq!(RUNS.load(Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}
+
+// Bản duyệt agent bị nhiều request cùng nêu một lúc (`give_back` chạy xen với lần dùng khác), cả SQLite và Postgres:
+// lúc chờ người thứ hai, mỗi request là "chờ" (202) hay "bản duyệt đang được dùng" (409) — bản duyệt không mất; khi đủ
+// hai bản duyệt, đúng một request chạy lệnh.
+#[tokio::test]
+async fn hai_request_cung_mot_ban_duyet_agent() {
+    TestDatabase::run(async |test| {
+        let agent = Principal::new(Uuid::from_u128(11), ["twin.pay".to_owned()])
+            .via_api_key(Uuid::from_u128(19))
+            .with_actor_kind(ActorKind::Agent);
+        let app = TestApp::builder(test)
+            .user("owner", 12, &["twin.pay"])
+            .user("checker", 13, &["twin.approve"])
+            .principal("agent", agent)
+            .module(Twin)
+            .build()
+            .await
+            .unwrap();
+        // Key khác nhau: mỗi request đi qua lớp duyệt thật (cùng key thì lớp idempotency chặn trước).
+        let send = async |approvals: Option<String>| {
+            let mut request = app
+                .post("/api/v1/twin/pay")
+                .token("agent")
+                .header("Idempotency-Key", &Uuid::now_v7().to_string());
+            if let Some(approvals) = &approvals {
+                request = request.header("Autoxide-Approval", approvals);
+            }
+            request.send().await.unwrap()
+        };
+        let approve = async |who: &str, id: &str| {
+            let answer = app
+                .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+                .token(who)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        };
+        let status_of = async |id: &str| {
+            let answer =
+                app.get(&format!("/api/v1/kernel/approvals/{id}")).token("owner").send().await.unwrap();
+            answer.json()["data"]["status"].as_str().unwrap().to_owned()
+        };
+        let first = send(None).await;
+        assert_eq!(first.status_code(), StatusCode::ACCEPTED, "{}", first.text());
+        let agent_id = first.json()["data"]["id"].as_str().unwrap().to_owned();
+        approve("owner", &agent_id).await;
+        let started = CONCURRENT_RUNS.load(Ordering::SeqCst);
+
+        // Chưa có người thứ hai: bốn request cùng nêu bản duyệt agent.
+        let answers =
+            futures_util::future::join_all((0..4).map(|_| send(Some(agent_id.clone())))).await;
+        let mut dual = None;
+        for answer in &answers {
+            match answer.status_code() {
+                StatusCode::ACCEPTED => {
+                    let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
+                    assert_eq!(dual.get_or_insert(id.clone()), &id, "đúng một yêu cầu người thứ hai");
+                }
+                StatusCode::CONFLICT => {
+                    assert_eq!(answer.json()["code"], "kernel.approval_invalid", "{}", answer.text());
+                }
+                other => panic!("{other}: {}", answer.text()),
+            }
+        }
+        let dual = dual.expect("ít nhất một request tới được lệnh");
+        assert_eq!(status_of(&agent_id).await, "approved", "bản duyệt agent được trả lại, không mất");
+        assert_eq!(CONCURRENT_RUNS.load(Ordering::SeqCst), started);
+
+        // Đủ hai bản duyệt: bốn request cùng lúc, đúng một chạy.
+        approve("checker", &dual).await;
+        let both = format!("{agent_id}, {dual}");
+        let answers = futures_util::future::join_all((0..4).map(|_| send(Some(both.clone())))).await;
+        let ran = answers.iter().filter(|answer| answer.status_code() == StatusCode::OK).count();
+        assert_eq!(ran, 1, "{:?}", answers.iter().map(|answer| answer.text()).collect::<Vec<_>>());
+        for answer in answers.iter().filter(|answer| answer.status_code() != StatusCode::OK) {
+            assert_eq!(answer.status_code(), StatusCode::CONFLICT, "{}", answer.text());
+        }
+        assert_eq!(CONCURRENT_RUNS.load(Ordering::SeqCst), started + 1);
+        assert_eq!(status_of(&agent_id).await, "used");
     })
     .await
     .unwrap();

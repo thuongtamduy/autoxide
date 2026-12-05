@@ -215,7 +215,7 @@
   "kernel.approval_session_required": "Chỉ người đăng nhập bằng phiên mới duyệt hay từ chối được yêu cầu duyệt, không phải API key hay agent.",
   "kernel.approval_invalid": "Header `Autoxide-Approval` không chỉ tới yêu cầu đã duyệt nào cho đúng lệnh này (cùng method, địa chỉ và thân) của bạn: yêu cầu có thể đang chờ, bị từ chối, hết hạn, đã dùng hoặc cho lệnh khác.",
   "kernel.approval_not_found": "Không có yêu cầu duyệt `{id}` nào cho bạn.",
-  "kernel.approval_out_of_scope": "Agent xin chạy lệnh với {permissions} trên phần tổ chức rộng hơn phần bạn giữ permission đó: người giữ permission ở phạm vi ít nhất bằng vậy mới duyệt được.",
+  "kernel.approval_out_of_scope": "Agent xin chạy lệnh với {permissions}: bạn thiếu một permission trong đó, hoặc giữ nó trên phần tổ chức hẹp hơn agent; người giữ đủ mọi permission ở phạm vi ít nhất bằng vậy mới duyệt được.",
   "kernel.bulk_action_not_found": "Không có thao tác hàng loạt `{action}` trên `{resource}`.",
   "kernel.bulk_count_changed": "Hiện có {found} bản ghi khớp bộ lọc, không phải {expected}; hãy xem lại danh sách rồi thử lại.",
   "kernel.code_not_found": "Không có bản ghi nào bạn được xem mang mã `{code}`.",

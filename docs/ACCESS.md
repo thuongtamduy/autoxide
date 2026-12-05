@@ -207,8 +207,8 @@ warning in the response (only permissions the role grants count, not ones it den
 `Accept-Language`).
 
 **Approvals inbox** (`/api/v1/kernel/approvals`, `GET`, `GET /{id}`, `POST /{id}/approve|reject`): only a signed-in
-person decides (not a key or agent); the decider holds one of the command's permissions at least as widely as
-the requester (403 `kernel.approval_out_of_scope` otherwise) — one grant covering each of the agent's grants, or
+person decides (not a key or agent); the decider holds every one of the command's permissions the agent holds, at least as
+widely as the requester (403 `kernel.approval_out_of_scope` otherwise) — one grant covering each of the agent's grants, or
 several `unit` / `subtree` grants covering every unit of its branch together; `subtree` at the tenant's root covers
 the whole tenant; an `own` grant means the agent owner's records at every unit, so only the same person's `own`
 at that unit, or a reach over the whole tree, covers it. Module-raised requests (role activation, two-person,

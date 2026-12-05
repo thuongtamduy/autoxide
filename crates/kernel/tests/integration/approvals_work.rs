@@ -434,6 +434,15 @@ pub(crate) async fn insert_scoped_request(
     agent: &Principal,
     permission: &str,
 ) -> String {
+    insert_request_for(app, agent, &[permission]).await
+}
+
+/// Như [`insert_scoped_request`], cho lệnh khai nhiều permission.
+pub(crate) async fn insert_request_for(
+    app: &TestApp,
+    agent: &Principal,
+    permissions: &[&str],
+) -> String {
     use sea_orm::ConnectionTrait;
     use sea_orm::sea_query::{Alias, Query};
     let id = Uuid::now_v7();
@@ -442,7 +451,8 @@ pub(crate) async fn insert_scoped_request(
         .id()
         .as_uuid();
     let now = Timestamp::now();
-    let requester = serde_json::to_string(&agent.clone().only([permission]).snapshot()).unwrap();
+    let requester =
+        serde_json::to_string(&agent.clone().only(permissions.iter().copied()).snapshot()).unwrap();
     let insert = Query::insert()
         .into_table(Alias::new("kernel_approval_requests"))
         .columns(
@@ -466,7 +476,7 @@ pub(crate) async fn insert_scoped_request(
             agent.user_id().into(),
             "DELETE /api/v1/shop/things/1".into(),
             "h".into(),
-            format!("[\"{permission}\"]").into(),
+            serde_json::to_string(permissions).unwrap().into(),
             requester.into(),
             "pending".into(),
             (now + SignedDuration::from_hours(1)).into(),

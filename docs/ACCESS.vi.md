@@ -187,7 +187,7 @@ effective_from?}` (step-up); `GET /api/v1/kernel/dual-control` liệt kê. Nâng
 có cảnh báo `conflicts` (chỉ tính permission role cấp, không tính permission role cấm; `reason` theo `Accept-Language`).
 
 **Hộp duyệt** (`/api/v1/kernel/approvals`, `GET`, `GET /{id}`, `POST /{id}/approve|reject`): chỉ người đăng nhập quyết
-định (không phải key hay agent); người duyệt giữ một trong các permission của lệnh, ít nhất rộng bằng người xin (không
+định (không phải key hay agent); người duyệt giữ mọi permission của lệnh mà agent giữ, ít nhất rộng bằng người xin (không
 thì 403 `kernel.approval_out_of_scope`) — một grant phủ từng grant của agent, hay nhiều grant `unit` / `subtree` cùng phủ
 mọi nút của nhánh; `subtree` ở gốc khách phủ cả khách; grant `own` là bản ghi của chủ agent ở mọi đơn vị, nên chỉ `own`
 của cùng người ở cùng nút, hay phạm vi phủ cả cây, mới phủ được nó. Yêu cầu do module tạo (kích hoạt role, hai người,
