@@ -20,6 +20,8 @@ use crate::startup;
 
 mod detached;
 mod open_files;
+#[cfg(test)]
+mod shutdown_tests;
 
 pub fn run() -> ExitCode {
     let settings = match settings::load() {
