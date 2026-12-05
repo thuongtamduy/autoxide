@@ -450,3 +450,33 @@ async fn dieu_kien_ip_tren_membership() {
     .await
     .unwrap();
 }
+
+/// `principal_of` THẬT của module (đường không có request: người luật tự động chạy thay) mang danh sách khách đánh dấu
+/// ở dạng không đòi — trước chỉ có test gọi thẳng `StepUpPolicy::marked_only`, không qua `RequestAuthenticator`.
+#[tokio::test]
+async fn principal_of_that_mang_danh_sach_khach_danh_dau() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let root = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        let root = Accounts::create(services.users.as_ref(), &tenant, root).await.unwrap();
+        let tokens = login(&app, "root@example.com").await;
+        let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+        let authenticator =
+            app.modules().api::<dyn autoxide_kernel::access::Authenticator>().unwrap();
+        let before = authenticator.principal_of(&tenant, root.id).await.unwrap().unwrap();
+        assert!(before.step_up().is_none(), "chưa đánh dấu: không gắn gì");
+        set_setting(&app, &bearer, "auth.step_up_permissions", "auth.roles.read").await;
+        let after = authenticator.principal_of(&tenant, root.id).await.unwrap().unwrap();
+        let step_up = after.step_up().expect("mang danh sách đánh dấu");
+        assert!(step_up.is_marked("auth.roles.read"), "{step_up:?}");
+        assert!(!step_up.is_enforced(), "không đòi khi tự dùng (như job)");
+    })
+    .await
+    .unwrap();
+}
