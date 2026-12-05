@@ -151,8 +151,18 @@ async fn lenh_nhieu_permission_nguoi_duyet_phai_phu_het() {
         assert_eq!(decide("both").await, (StatusCode::OK, None));
         // Agent không giữ `b`: chỉ cần phủ `a`.
         let only_a = with(5, &[(A, wide)]);
-        let id = insert_request_for(&app, &only_a.via_api_key(Uuid::from_u128(1005)).with_actor_kind(ActorKind::Agent), &[A, B]).await;
-        let answer = app.post(&format!("/api/v1/kernel/approvals/{id}/approve")).token("both").send().await.unwrap();
+        let id = insert_request_for(
+            &app,
+            &only_a.via_api_key(Uuid::from_u128(1005)).with_actor_kind(ActorKind::Agent),
+            &[A, B],
+        )
+        .await;
+        let answer = app
+            .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+            .token("both")
+            .send()
+            .await
+            .unwrap();
         assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
     })
     .await

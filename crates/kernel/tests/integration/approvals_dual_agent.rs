@@ -200,8 +200,12 @@ async fn hai_request_cung_mot_ban_duyet_agent() {
             assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
         };
         let status_of = async |id: &str| {
-            let answer =
-                app.get(&format!("/api/v1/kernel/approvals/{id}")).token("owner").send().await.unwrap();
+            let answer = app
+                .get(&format!("/api/v1/kernel/approvals/{id}"))
+                .token("owner")
+                .send()
+                .await
+                .unwrap();
             answer.json()["data"]["status"].as_str().unwrap().to_owned()
         };
         let first = send(None).await;
@@ -218,22 +222,36 @@ async fn hai_request_cung_mot_ban_duyet_agent() {
             match answer.status_code() {
                 StatusCode::ACCEPTED => {
                     let id = answer.json()["data"]["id"].as_str().unwrap().to_owned();
-                    assert_eq!(dual.get_or_insert(id.clone()), &id, "đúng một yêu cầu người thứ hai");
+                    assert_eq!(
+                        dual.get_or_insert(id.clone()),
+                        &id,
+                        "đúng một yêu cầu người thứ hai"
+                    );
                 }
                 StatusCode::CONFLICT => {
-                    assert_eq!(answer.json()["code"], "kernel.approval_invalid", "{}", answer.text());
+                    assert_eq!(
+                        answer.json()["code"],
+                        "kernel.approval_invalid",
+                        "{}",
+                        answer.text()
+                    );
                 }
                 other => panic!("{other}: {}", answer.text()),
             }
         }
         let dual = dual.expect("ít nhất một request tới được lệnh");
-        assert_eq!(status_of(&agent_id).await, "approved", "bản duyệt agent được trả lại, không mất");
+        assert_eq!(
+            status_of(&agent_id).await,
+            "approved",
+            "bản duyệt agent được trả lại, không mất"
+        );
         assert_eq!(CONCURRENT_RUNS.load(Ordering::SeqCst), started);
 
         // Đủ hai bản duyệt: bốn request cùng lúc, đúng một chạy.
         approve("checker", &dual).await;
         let both = format!("{agent_id}, {dual}");
-        let answers = futures_util::future::join_all((0..4).map(|_| send(Some(both.clone())))).await;
+        let answers =
+            futures_util::future::join_all((0..4).map(|_| send(Some(both.clone())))).await;
         let ran = answers.iter().filter(|answer| answer.status_code() == StatusCode::OK).count();
         assert_eq!(ran, 1, "{:?}", answers.iter().map(|answer| answer.text()).collect::<Vec<_>>());
         for answer in answers.iter().filter(|answer| answer.status_code() != StatusCode::OK) {
