@@ -781,6 +781,25 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `CII-Best-Practices` (chưa đăng ký huy hiệu OpenSSF Best Practices — việc của chủ dự án nếu muốn). Tên file test
       đã xong ở #688
 
+### G18 — Thu hẹp bề mặt ổn định 1.0 (chủ dự án 05/12/2026)
+
+Phạm vi đã chốt ở `docs/COMPATIBILITY.md` và `docs/DECISIONS.md`; kiểm kê và cách chia ở `docs/research/stable-surface-1.0.md` §6.
+Xong khi `stable-signatures` chỉ còn các đường trong `xtask/stable-surface.txt`, `semver` chỉ kiểm kernel / testkit /
+`autoxide`, và `docs/config.json` có ≤ 60 biến ổn định. Chặn 1.0.
+
+- [x] Giai đoạn 1: chốt phạm vi, sửa COMPATIBILITY / README / MODULE_GUIDE (EN + VI), kiểm kê (5916fce9, 05/12)
+- [ ] A. Danh sách + gate: `xtask/stable-surface.txt`; `stable-signatures` chặn mục mới ngoài danh sách; `semver` bỏ crate
+      module; gỡ `module-api-tier`
+- [ ] G. Cấu hình: `Setting::stable()`, `docs/config.json` + `api-diff`, luật hạng biến, tách mục Advanced trong
+      `.env.example` và DEPLOY (EN + VI)
+- [ ] B. ~430 mục `pub` không ai ngoài kernel dùng → `pub(crate)` (sau A)
+- [ ] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách)
+- [ ] D. db + migration + event + job (`*_for_tests` sang testkit, `Sql` sang `unstable::db`)
+- [ ] E. http + access + mcp (kiểm độc lập: phân quyền)
+- [ ] F. ~30 đường nhỏ chuyển nguyên đường sang `unstable::`
+- [ ] H. Tài liệu module + `examples/external-module` sau C–F
+- [ ] Giảm thời gian build (bản rà soát core: 14,5 phút, 641 crate) — đo lại sau C–F, cắt feature / phụ thuộc thừa
+
 ## Giai đoạn A — Hợp đồng và nền lõi
 
 Xong cả giai đoạn (33–37, 40): xem [`roadmap/done.md`](roadmap/done.md).
