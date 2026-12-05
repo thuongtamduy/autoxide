@@ -402,9 +402,7 @@ pub(crate) fn classify_errors(errors: &mut [ServerError]) {
         if has_code {
             continue;
         }
-        let kernel = if error.message.contains("nested too deep") {
-            super::execute::library_error(LibraryError::TooDeep, &error.message)
-        } else if error.message.contains("too complex") {
+        let kernel = if error.message.contains("too complex") {
             super::execute::library_error(LibraryError::TooComplex, &error.message)
         } else if error.path.is_empty() {
             super::execute::library_error(LibraryError::InvalidQuery, &error.message)

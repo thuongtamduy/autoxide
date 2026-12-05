@@ -159,6 +159,20 @@ async fn read_controls(
     Ok(autoxide_kernel::response::Data { data: Blob { text: "\u{1}".repeat(100_000) } })
 }
 
+/// Số lần lệnh ghi trả chữ dài chạy (đo field gốc bị bỏ vì hết ngân sách không chạy).
+static TEXT_WRITES: AtomicUsize = AtomicUsize::new(0);
+
+/// Write something and answer with a large text.
+#[autoxide_kernel::http::endpoint(post, path = "/text", permission = "probe.read",
+    responses((status = 200, description = "Text.", body = autoxide_kernel::response::Data<String>)))]
+async fn write_text(
+    principal: Principal,
+) -> Result<autoxide_kernel::response::Data<String>, Error> {
+    principal.require(&PROBE_READ)?;
+    TEXT_WRITES.fetch_add(1, Ordering::SeqCst);
+    Ok(autoxide_kernel::response::Data { data: "x".repeat(3_900_000) })
+}
+
 /// Do something slow.
 #[autoxide_kernel::http::endpoint(post, path = "/slow", permission = "probe.read",
     responses((status = 200, description = "Done.", body = autoxide_kernel::response::Data<bool>)))]
@@ -186,7 +200,8 @@ impl Module for Probe {
             read_blob,
             read_controls,
             read_many,
-            run_slow
+            run_slow,
+            write_text
         ])?;
         Ok(())
     }
@@ -712,6 +727,50 @@ async fn tran_loi_goi_va_ngan_sach_dau_ra() {
         assert!(fine.get("errors").is_none(), "{}", fine["errors"]);
         assert_eq!(fine["data"]["probe_read_controls"]["a"].as_str().map(str::len), Some(100_000));
 
+        // Alias dài: mỗi object chép tên trả về của từng field chọn — tính theo độ dài tên, vượt ngân sách.
+        let long: String =
+            (0..8).map(|index| format!("{}{index}: kind ", "k".repeat(244))).collect();
+        let answer = graphql(
+            &app,
+            "ann",
+            &format!("{{ probe_read_many {{ items {{ {long} }} }} }}"),
+            json!({}),
+        )
+        .await;
+        let codes: Vec<&str> = answer["errors"]
+            .as_array()
+            .unwrap_or_else(|| panic!("data of {} bytes", answer.to_string().len()))
+            .iter()
+            .filter_map(|error| error["extensions"]["code"].as_str())
+            .collect();
+        assert_eq!(codes, ["graphql_response_too_large"]);
+
+        // Mutation: lệnh đã chạy mà kết quả vượt ngân sách báo `graphql_result_omitted` ở path của nó; lệnh sau không
+        // chạy, báo `graphql_budget_not_started` ở path của nó.
+        let before = TEXT_WRITES.load(Ordering::SeqCst);
+        let writes: String = (0..10).map(|index| format!("w{index}: probe_write_text ")).collect();
+        let answer = graphql(&app, "ann", &format!("mutation {{ {writes} }}"), json!({})).await;
+        let errors: Vec<(String, String)> = answer["errors"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{}", answer.to_string().len()))
+            .iter()
+            .map(|error| {
+                (
+                    error["path"][0].as_str().unwrap_or_default().to_owned(),
+                    error["extensions"]["code"].as_str().unwrap_or_default().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            errors,
+            [
+                ("w8".to_owned(), "graphql_result_omitted".to_owned()),
+                ("w9".to_owned(), "graphql_budget_not_started".to_owned()),
+            ]
+        );
+        assert_eq!(TEXT_WRITES.load(Ordering::SeqCst) - before, 9);
+        assert_eq!(answer["data"]["w7"].as_str().map(str::len), Some(3_900_000));
+
         // Danh sách dài phần tử nhỏ, chọn `__typename` dưới nhiều alias (thư viện tự trả, không resolver nào tính):
         // mỗi phần tử là một object với ngần ấy mục — tính theo phần tử × số field chọn, vượt ngân sách.
         let names: String = (0..60).map(|index| format!("a{index}: __typename ")).collect();
@@ -1102,6 +1161,24 @@ async fn chan_introspection_lap_va_cac_duong_dem_le() {
         assert!(once.get("errors").is_none(), "{once}");
         assert_eq!(once["data"]["__schema"]["types"][0]["__typename"], "__Type");
 
+        // Query introspection chuẩn của graphql-js (GraphiQL, Apollo, codegen): `ofType` lồng sâu hơn trần độ sâu của
+        // field dữ liệu, vẫn trả lời.
+        let answer = graphql(&app, "", INTROSPECTION_QUERY, json!({})).await;
+        assert!(answer.get("errors").is_none(), "{}", answer["errors"]);
+        assert!(
+            answer["data"]["__schema"]["types"].as_array().is_some_and(|types| types.len() > 10)
+        );
+        // `__schema` và `__type` cùng query: mỗi field gốc một lần, được.
+        let answer = graphql(
+            &app,
+            "",
+            "{ __schema { queryType { name } } __type(name: \"Query\") { name } }",
+            json!({}),
+        )
+        .await;
+        assert!(answer.get("errors").is_none(), "{answer}");
+        assert_eq!(answer["data"]["__type"]["name"], "Query");
+
         // Câu lỗi dịch vẫn bị cắt: lỗi cú pháp chép cả dòng nguồn vào câu.
         let line = format!("{{ a {} (", "b ".repeat(20_000));
         let answer = graphql_vi(&app, &line).await;
@@ -1136,3 +1213,34 @@ async fn chan_introspection_lap_va_cac_duong_dem_le() {
     .await
     .unwrap();
 }
+
+/// `getIntrospectionQuery()` của graphql-js 16 (mô tả, directive lặp, `ofType` lồng 7 tầng).
+const INTROSPECTION_QUERY: &str = r#"
+query IntrospectionQuery {
+  __schema {
+    queryType { name }
+    mutationType { name }
+    subscriptionType { name }
+    types { ...FullType }
+    directives { name description isRepeatable locations args { ...InputValue } }
+  }
+}
+fragment FullType on __Type {
+  kind name description specifiedByURL
+  fields(includeDeprecated: true) {
+    name description args { ...InputValue } type { ...TypeRef } isDeprecated deprecationReason
+  }
+  inputFields { ...InputValue }
+  interfaces { ...TypeRef }
+  enumValues(includeDeprecated: true) { name description isDeprecated deprecationReason }
+  possibleTypes { ...TypeRef }
+}
+fragment InputValue on __InputValue {
+  name description type { ...TypeRef } defaultValue
+}
+fragment TypeRef on __Type {
+  kind name
+  ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name
+    ofType { kind name ofType { kind name } } } } } } }
+}
+"#;

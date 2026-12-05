@@ -194,6 +194,27 @@ pub(crate) fn overrun_error() -> async_graphql::Error {
     ))
 }
 
+// Field gốc không chạy vì ngân sách đầu ra đã hết (field trước đã dùng hết): chưa làm gì, gửi lại riêng được. Lỗi ở
+// đúng path của field, để client không tưởng lệnh ghi đã chạy.
+pub(crate) fn budget_not_started() -> async_graphql::Error {
+    graphql_error(Error::new(
+        ErrorKind::PayloadTooLarge,
+        "graphql_budget_not_started",
+        "Not run: earlier fields used up the size limit of the answer before this one started; nothing was done. \
+         Send it again in another request.",
+    ))
+}
+
+// Lệnh ghi đã chạy (đã commit) nhưng kết quả vượt ngân sách đầu ra: nói rõ đã làm, để client không gửi lại như thất
+// bại (đọc lại bằng query).
+pub(crate) fn result_omitted() -> async_graphql::Error {
+    graphql_error(Error::new(
+        ErrorKind::PayloadTooLarge,
+        "graphql_result_omitted",
+        "Done, but the result is too large to return; read it back with a query instead of running this again.",
+    ))
+}
+
 // Gửi `operation` với đối số `args` qua router REST; trả thân JSON (`Null` khi không thân).
 pub(super) async fn call(
     caller: &Caller,
@@ -337,15 +358,15 @@ fn rest_request(
 
 // Giá trị field từ thân REST theo kiểu kết quả.
 // Số byte giá trị mà field gốc dựng ra từ `body` (trang: các phần tử được tính khi chọn `nodes` / `edges`).
-// `selected`: số field con được chọn trên field gốc (`shape::copied_bytes`).
-pub(super) fn result_bytes(body: &Json, result: &ResultKind, selected: usize) -> usize {
+// `entries`: tổng byte các mục của mỗi object dựng ra trên field gốc (`shape::copied_bytes`).
+pub(super) fn result_bytes(body: &Json, result: &ResultKind, entries: usize) -> usize {
     match result {
         ResultKind::Empty => shape::PER_VALUE,
-        ResultKind::Page(_) => shape::object_bytes(selected),
-        ResultKind::Whole(kind) => shape::copied_bytes(body, kind, selected),
+        ResultKind::Page(_) => shape::object_bytes(entries),
+        ResultKind::Whole(kind) => shape::copied_bytes(body, kind, entries),
         ResultKind::Data(kind) => body
             .get("data")
-            .map_or(shape::PER_VALUE, |data| shape::copied_bytes(data, kind, selected)),
+            .map_or(shape::PER_VALUE, |data| shape::copied_bytes(data, kind, entries)),
     }
 }
 
@@ -448,7 +469,6 @@ pub(super) fn could_not_answer() -> Error {
 
 /// Kinds of errors `async-graphql` reports itself (parsing, validation, limits).
 pub(super) enum LibraryError {
-    TooDeep,
     TooComplex,
     InvalidQuery,
 }
@@ -457,9 +477,6 @@ pub(super) enum LibraryError {
 // xtask đọc chuỗi mã ngay sau chỗ tạo lỗi, mà ký tự `'"'` trong bộ đếm ngoặc của `limits.rs` làm nó đọc lệch.
 pub(super) fn library_error(kind: LibraryError, detail: &str) -> Error {
     match kind {
-        LibraryError::TooDeep => {
-            Error::new(ErrorKind::BadRequest, "graphql_too_deep", "The query is nested too deeply.")
-        }
         LibraryError::TooComplex => {
             Error::new(ErrorKind::BadRequest, "graphql_too_complex", "Query is too complex.")
         }
