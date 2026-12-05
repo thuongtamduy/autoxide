@@ -140,7 +140,7 @@ mod tests {
         let reader = Principal::new(uuid::Uuid::now_v7(), ["demo.read".to_owned()]);
         let error = reader.require_any(&[&DROP, &DROP_OWN]).unwrap_err();
         assert_eq!(error.code(), "permission_denied");
-        assert!(error.message().contains("`demo.drop`, `demo.drop_own`"), "{}", error.message());
+        assert!(error.message().contains("`demo.drop`, `demo.drop_own`"));
         assert!(reader.require_any(&[&READ]).is_ok());
     }
 }
