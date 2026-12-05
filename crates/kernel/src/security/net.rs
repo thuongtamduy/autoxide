@@ -10,6 +10,8 @@
 //! - when calling: a domain name is resolved with [`PublicOnly`], dropping every non-public IP. Filtering at
 //!   connect time (not at URL check time) also blocks "DNS rebinding" — a domain that returns a public IP
 //!   at check time and then an internal IP at call time.
+//! - when connecting: [`PublicPeer`] (a reqwest connector layer) checks the address the connection actually
+//!   reached, so an IP literal that skipped the resolver is still refused before the request is sent.
 //!
 //! Protocols that do not go through reqwest (a tenant's SMTP…) use the same two steps: [`check_target_url`]
 //! at save time, [`resolve_target`] right before connecting, then connect to EXACTLY the IP it returns.
@@ -202,6 +204,69 @@ impl Resolve for PublicOnly {
     }
 }
 
+/// Connector layer for a reqwest client ([`reqwest::ClientBuilder::connector_layer`]) that checks the
+/// address the connection actually reached and drops it, with [`PrivateAddress`], before any request byte is
+/// written when that address is not public. reqwest does not call the resolver for a URL whose host is an IP
+/// literal (`http://127.0.0.1/`, `http://[::ffff:127.0.0.1]/`, `http://2130706433/`), so [`PublicOnly`] alone
+/// lets those through; this layer applies the same policy ([`is_public`]) to every connection, name or IP.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PublicPeer;
+
+impl<S> tower::Layer<S> for PublicPeer {
+    type Service = PublicPeerService<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        PublicPeerService { inner }
+    }
+}
+
+/// The service [`PublicPeer`] wraps around reqwest's connector.
+#[derive(Debug, Clone)]
+pub struct PublicPeerService<S> {
+    inner: S,
+}
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+impl<S, Request> tower::Service<Request> for PublicPeerService<S>
+where
+    S: tower::Service<Request, Error = BoxError>,
+    S::Response: hyper_util::client::legacy::connect::Connection,
+    S::Future: Send + 'static,
+{
+    type Response = S::Response;
+    type Error = BoxError;
+    type Future =
+        std::pin::Pin<Box<dyn std::future::Future<Output = Result<S::Response, BoxError>> + Send>>;
+
+    fn poll_ready(
+        &mut self,
+        context: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<Result<(), BoxError>> {
+        self.inner.poll_ready(context)
+    }
+
+    fn call(&mut self, request: Request) -> Self::Future {
+        let connecting = self.inner.call(request);
+        Box::pin(async move {
+            let connection = connecting.await?;
+            // Kết nối đã mở nhưng chưa gửi byte nào của request: đọc địa chỉ thật (reqwest ghi `HttpInfo`
+            // cho mọi kết nối TCP, kể cả qua TLS). Không đọc được thì coi như không public (đóng an toàn).
+            let mut extensions = hyper::http::Extensions::new();
+            hyper_util::client::legacy::connect::Connection::connected(&connection)
+                .get_extras(&mut extensions);
+            let peer = extensions
+                .get::<hyper_util::client::legacy::connect::HttpInfo>()
+                .map(|info| info.remote_addr().ip());
+            match peer {
+                Some(ip) if is_public(ip) => Ok(connection),
+                // `connection` bị drop ở đây: kết nối đóng lại.
+                _ => Err(Box::new(PrivateAddress) as BoxError),
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -291,6 +356,93 @@ mod tests {
         assert_eq!(found, vec!["127.0.0.1:2525".parse().unwrap()]);
         let public = resolve_target("93.184.216.34", 25, false).await.unwrap();
         assert_eq!(public, vec!["93.184.216.34:25".parse().unwrap()]);
+    }
+
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    // Máy nghe ở `address`; đếm số byte request nhận được (0: không request nào tới được).
+    async fn listening(address: &str) -> Option<(u16, std::sync::Arc<AtomicUsize>)> {
+        use tokio::io::AsyncReadExt as _;
+        // Máy không có IPv6 (`::1`): bỏ phần đó.
+        let listener = tokio::net::TcpListener::bind(address).await.ok()?;
+        let port = listener.local_addr().ok()?.port();
+        let received = std::sync::Arc::new(AtomicUsize::new(0));
+        let counter = received.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let counter = counter.clone();
+                tokio::spawn(async move {
+                    let mut buffer = [0u8; 4096];
+                    while let Ok(read) = stream.read(&mut buffer).await {
+                        if read == 0 {
+                            break;
+                        }
+                        counter.fetch_add(read, Ordering::SeqCst);
+                    }
+                });
+            }
+        });
+        Some((port, received))
+    }
+
+    // Rà soát core 2026-12: địa chỉ khách chọn viết thẳng bằng IP nội bộ (resolver không chạy cho IP) vẫn bị chặn
+    // ngay trong client, trước khi gửi byte nào của request — mọi cách viết IP mà trình phân tích URL nhận.
+    #[tokio::test]
+    async fn dia_chi_khach_chon_la_ip_noi_bo_bi_chan_khi_gui() {
+        let tenant = crate::provider::http_client(
+            Duration::from_secs(2),
+            crate::provider::Target::TenantChosen { allow_private: false },
+        )
+        .unwrap();
+        let (port, received) = listening("127.0.0.1:0").await.unwrap();
+        for url in [
+            format!("http://127.0.0.1:{port}/hook"),
+            format!("http://[::ffff:127.0.0.1]:{port}/hook"),
+            format!("http://2130706433:{port}/hook"),
+            format!("http://0x7f.1:{port}/hook"),
+            format!("http://0177.0.0.1:{port}/hook"),
+            format!("http://localhost:{port}/hook"),
+        ] {
+            let request = tenant.post(&url).header("authorization", "Bearer secret").body("{}");
+            assert_eq!(
+                crate::provider::send(request, "test", "ssrf").await.unwrap_err(),
+                crate::provider::Unreachable,
+                "{url}"
+            );
+        }
+        if let Some((port6, received6)) = listening("[::1]:0").await {
+            let request = tenant.get(format!("http://[::1]:{port6}/hook"));
+            assert_eq!(
+                crate::provider::send(request, "test", "ssrf").await.unwrap_err(),
+                crate::provider::Unreachable
+            );
+            assert_eq!(received6.load(Ordering::SeqCst), 0, "no byte reaches ::1");
+        }
+        // Dịch vụ metadata của cloud: không tới được (không có máy đó, hay có mà bị chặn) — đằng nào cũng lỗi.
+        let request = tenant.get("http://169.254.169.254/latest/meta-data/");
+        assert_eq!(
+            crate::provider::send(request, "test", "ssrf").await.unwrap_err(),
+            crate::provider::Unreachable
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(received.load(Ordering::SeqCst), 0, "no request byte reaches 127.0.0.1");
+
+        // Đối chứng: cùng máy nghe, client cho phép mạng nội bộ thì request tới được.
+        for target in [
+            crate::provider::Target::Fixed,
+            crate::provider::Target::TenantChosen { allow_private: true },
+        ] {
+            let client = crate::provider::http_client(Duration::from_millis(500), target).unwrap();
+            let _ = crate::provider::send(
+                client.get(format!("http://127.0.0.1:{port}/hook")),
+                "test",
+                "ssrf",
+            )
+            .await;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(received.load(Ordering::SeqCst) > 0, "the control requests arrive");
     }
 
     #[tokio::test]
