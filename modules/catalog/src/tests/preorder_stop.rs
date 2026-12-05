@@ -19,14 +19,12 @@ async fn ngung_ban_dat_truoc_can_quyen_rieng() {
             let mut grants: Vec<(&str, Scope)> =
                 ALL.iter().map(|name| (*name, Scope::Tenant)).collect();
             grants.push(("catalog.preorders.stop", Scope::Tenant));
-            builder
-                .member("stopper", 4, root_of(DEFAULT_TENANT), &grants)
-                .principal(
-                    "bot",
-                    Principal::with_all_permissions(Uuid::from_u128(1))
-                        .via_api_key(Uuid::from_u128(11))
-                        .with_actor_kind(ActorKind::Agent),
-                )
+            builder.member("stopper", 4, root_of(DEFAULT_TENANT), &grants).principal(
+                "bot",
+                Principal::with_all_permissions(Uuid::from_u128(1))
+                    .via_api_key(Uuid::from_u128(11))
+                    .with_actor_kind(ActorKind::Agent),
+            )
         })
         .await;
         let later = (Timestamp::now() + Duration::from_hours(24 * 30)).date_utc();
@@ -41,10 +39,12 @@ async fn ngung_ban_dat_truoc_can_quyen_rieng() {
         let uri = format!("/variants/{variant}");
 
         // Sửa phần khác của biến thể đặt trước: chỉ cần quyền sửa sản phẩm.
-        let (status, body) = call(&app, "PATCH", &uri, "boss", Some(json!({"weight_grams": 300}))).await;
+        let (status, body) =
+            call(&app, "PATCH", &uri, "boss", Some(json!({"weight_grams": 300}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         // Tắt biến thể đặt trước đang bán: thiếu `catalog.preorders.stop` → 403, biến thể vẫn bán.
-        let (status, problem) = call(&app, "PATCH", &uri, "boss", Some(json!({"active": false}))).await;
+        let (status, problem) =
+            call(&app, "PATCH", &uri, "boss", Some(json!({"active": false}))).await;
         assert_eq!(
             (status, problem["code"].as_str()),
             (StatusCode::FORBIDDEN, Some("catalog.preorder_stop_denied")),
@@ -68,10 +68,12 @@ async fn ngung_ban_dat_truoc_can_quyen_rieng() {
         assert_eq!(found["data"]["variants"][0]["active"], true, "{found}");
 
         // Có quyền ở nút của sản phẩm: tắt được.
-        let (status, body) = call(&app, "PATCH", &uri, "stopper", Some(json!({"active": false}))).await;
+        let (status, body) =
+            call(&app, "PATCH", &uri, "stopper", Some(json!({"active": false}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         // Biến thể đã tắt: sửa tiếp không huỷ / hoàn gì thêm, không cần quyền riêng.
-        let (status, body) = call(&app, "PATCH", &uri, "boss", Some(json!({"weight_grams": 310}))).await;
+        let (status, body) =
+            call(&app, "PATCH", &uri, "boss", Some(json!({"weight_grams": 310}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
 
         // Xoá biến thể đặt trước (sản phẩm còn biến thể khác): cũng cần quyền riêng.
@@ -98,6 +100,54 @@ async fn ngung_ban_dat_truoc_can_quyen_rieng() {
         );
         let (status, _) = call(&app, "DELETE", &uri, "stopper", None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
+    })
+    .await
+    .unwrap();
+}
+
+/// `catalog.preorders.stop` là permission `money`: phiên cũ bị hỏi xác nhận lại (không bị báo thiếu quyền), luật tự
+/// động không tự ngừng bán được, người giữ quyền ở nhánh khác không chạm sản phẩm của nút này.
+#[tokio::test]
+async fn ngung_ban_dat_truoc_doi_xac_nhan_lai_va_dung_pham_vi() {
+    use autoxide_kernel::access::{AccessPath, StepUp};
+
+    TestDatabase::run(async |test| {
+        let mut names: Vec<String> = ALL.iter().map(|name| (*name).to_owned()).collect();
+        names.push("catalog.preorders.stop".to_owned());
+        let window = Duration::from_mins(15);
+        let stale = Principal::new(Uuid::from_u128(5), names.clone())
+            .with_step_up(StepUp::new(None, window));
+        let rule = Principal::new(Uuid::from_u128(6), names)
+            .with_access(AccessPath::Automation(Uuid::now_v7()));
+        let (app, tree) =
+            app_with(test, |builder| builder.principal("stale", stale).principal("rule", rule))
+                .await;
+        let later = (Timestamp::now() + Duration::from_hours(24 * 30)).date_utc();
+        let mut body = product_body(tree.a, "PRE-2", "Máy đặt trước");
+        body["variant"]["sale_mode"] = json!("preorder");
+        body["variant"]["preorder_available_on"] = json!(later);
+        body["variant"]["preorder_limit"] = json!(100);
+        let (status, made) = call(&app, "POST", "/products", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{made}");
+        let variant = made["data"]["variants"][0]["id"].as_str().unwrap().to_owned();
+        let uri = format!("/variants/{variant}");
+        let off = || Some(json!({"active": false}));
+
+        let (status, problem) = call(&app, "PATCH", &uri, "stale", off()).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::UNAUTHORIZED, Some("step_up_required")),
+            "{problem}"
+        );
+        let (status, problem) = call(&app, "PATCH", &uri, "rule", off()).await;
+        assert_eq!(
+            (status, problem["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("step_up_not_automatable")),
+            "{problem}"
+        );
+        // `store_b` giữ mọi quyền ở cửa hàng B, không thấy sản phẩm của cửa hàng A.
+        let (status, _) = call(&app, "PATCH", &uri, "store_b", off()).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     })
     .await
     .unwrap();

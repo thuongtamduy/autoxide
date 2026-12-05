@@ -33,8 +33,13 @@ pub(crate) async fn check(
     if principal.actor_kind() == ActorKind::Agent {
         return Err(errors::agent_cannot_stop_preorder());
     }
-    if principal.require(&PREORDERS_STOP).is_err() {
+    // Chỉ đổi mã lỗi khi thật sự không giữ permission; còn lại (cần xác nhận lại, ngoài phạm vi) trả nguyên lỗi
+    // của kernel để client biết phải làm gì.
+    if !principal.has(&PREORDERS_STOP) {
         return Err(errors::preorder_stop_denied());
     }
+    // Luật tự động không bao giờ tự hoàn tiền thay người (`step_up_not_automatable`); phiên tương tác phải vừa xác
+    // nhận lại như mọi permission `money`.
+    principal.require_fresh(&PREORDERS_STOP)?;
     principal.require_write_at(transaction, &PREORDERS_STOP, at(org)).await
 }
