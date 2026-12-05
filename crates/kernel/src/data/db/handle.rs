@@ -112,6 +112,8 @@ impl AcceptedBy<EveryTenant> for Tenant {}
 /// ```
 pub struct Read<'a, A> {
     pub(crate) connection: &'a DatabaseConnection,
+    // Hàm theo dõi câu SQL (`Database::observe_statements`): cho câu đọc có trần thời gian chạy thẳng trên sqlx.
+    pub(crate) observer: Option<&'a crate::database::StatementObserver>,
     pub(crate) access: A,
 }
 
@@ -190,7 +192,7 @@ impl<A: Access> Handle for Read<'_, A> {
     }
     fn connection(&self) -> Connection<'_> {
         Connection(
-            Inner::Read(self.connection),
+            Inner::Read(self.connection, self.observer),
             self.access.tenant(),
             self.access.control_plane_rows(),
         )
@@ -267,7 +269,7 @@ pub struct Connection<'a>(Inner<'a>, Option<Uuid>, bool);
 
 #[derive(Clone, Copy)]
 enum Inner<'a> {
-    Read(&'a DatabaseConnection),
+    Read(&'a DatabaseConnection, Option<&'a crate::database::StatementObserver>),
     Write(&'a DatabaseTransaction),
     // Kết nối thô của chính kernel (`Raw`): không gắn khách, nên chốt chặn khách không áp.
     Legacy(&'a (dyn RawConnection + 'a)),
@@ -279,14 +281,14 @@ impl<'a> Connection<'a> {
     // chạy trên nó; không bao giờ trao cho module.
     pub(crate) fn read_pool(&self) -> Option<&'a DatabaseConnection> {
         match self.0 {
-            Inner::Read(connection) => Some(connection),
+            Inner::Read(connection, _) => Some(connection),
             Inner::Write(_) | Inner::Legacy(_) => None,
         }
     }
 
     pub(crate) fn backend(&self) -> DbBackend {
         match self.0 {
-            Inner::Read(connection) => connection.get_database_backend(),
+            Inner::Read(connection, _) => connection.get_database_backend(),
             Inner::Write(transaction) => transaction.get_database_backend(),
             Inner::Legacy(connection) => connection.backend(),
         }
@@ -296,7 +298,9 @@ impl<'a> Connection<'a> {
         super::guard::check(self.1, &statement)?;
         super::guard::check_control_plane(self.2, &statement)?;
         match self.0 {
-            Inner::Read(connection) => ConnectionTrait::query_all_raw(connection, statement).await,
+            Inner::Read(connection, _) => {
+                ConnectionTrait::query_all_raw(connection, statement).await
+            }
             Inner::Write(transaction) => {
                 ConnectionTrait::query_all_raw(transaction, statement).await
             }
@@ -315,8 +319,8 @@ impl<'a> Connection<'a> {
         super::guard::check(self.1, &statement)?;
         super::guard::check_control_plane(self.2, &statement)?;
         match self.0 {
-            Inner::Read(connection) => {
-                super::bounded::all_within(connection, statement, limit).await
+            Inner::Read(connection, observer) => {
+                super::bounded::all_within(connection, observer, statement, limit).await
             }
             Inner::Write(_) | Inner::Legacy(_) => {
                 Err(Error::internal("a time limit applies only to reads on a read handle of `db`"))
@@ -328,7 +332,7 @@ impl<'a> Connection<'a> {
         super::guard::check(self.1, &statement)?;
         super::guard::check_control_plane(self.2, &statement)?;
         Ok(match self.0 {
-            Inner::Read(connection) => ConnectionTrait::execute_raw(connection, statement).await,
+            Inner::Read(connection, _) => ConnectionTrait::execute_raw(connection, statement).await,
             Inner::Write(transaction) => ConnectionTrait::execute_raw(transaction, statement).await,
             Inner::Legacy(connection) => connection.raw_execute(statement).await,
         }
@@ -362,13 +366,18 @@ impl<'a> TenantDb<'a> {
 
     /// Reads (read connection).
     pub fn read(&self) -> TenantRead<'a> {
-        Read { connection: self.database.read(), access: InTenant(self.tenant, self.control_plane) }
+        Read {
+            connection: self.database.read(),
+            observer: self.database.statement_observer(),
+            access: InTenant(self.tenant, self.control_plane),
+        }
     }
 
     /// Reads of this tenant that see every committed change, without a write transaction ([`Latest`]).
     pub fn read_latest(&self) -> TenantLatest<'a> {
         Latest {
             connection: self.database.fresh_connection(),
+            observer: self.database.statement_observer(),
             access: InTenant(self.tenant, self.control_plane),
         }
     }
@@ -437,12 +446,20 @@ impl ControlPlane {
 
     /// Control-plane reads.
     pub fn read(&self) -> GlobalRead<'_> {
-        Read { connection: self.database.read(), access: ControlPlaneOnly }
+        Read {
+            connection: self.database.read(),
+            observer: self.database.statement_observer(),
+            access: ControlPlaneOnly,
+        }
     }
 
     /// Control-plane reads that see every committed change, without a write transaction ([`Latest`]).
     pub fn read_latest(&self) -> GlobalLatest<'_> {
-        Latest { connection: self.database.fresh_connection(), access: ControlPlaneOnly }
+        Latest {
+            connection: self.database.fresh_connection(),
+            observer: self.database.statement_observer(),
+            access: ControlPlaneOnly,
+        }
     }
 
     /// A control-plane write transaction.
@@ -498,12 +515,20 @@ impl<'a> AllTenants<'a> {
 
     /// Reads across every tenant.
     pub fn read(&self) -> AllTenantsRead<'a> {
-        Read { connection: self.database.read(), access: EveryTenant }
+        Read {
+            connection: self.database.read(),
+            observer: self.database.statement_observer(),
+            access: EveryTenant,
+        }
     }
 
     /// Reads across every tenant that see every committed change, without a write transaction ([`Latest`]).
     pub fn read_latest(&self) -> AllTenantsLatest<'a> {
-        Latest { connection: self.database.fresh_connection(), access: EveryTenant }
+        Latest {
+            connection: self.database.fresh_connection(),
+            observer: self.database.statement_observer(),
+            access: EveryTenant,
+        }
     }
 
     /// A write transaction across every tenant.
@@ -660,7 +685,7 @@ impl ConnectionTrait for Via<'_> {
     async fn execute_raw(&self, statement: Statement) -> Result<ExecResult, DbErr> {
         self.guarded(&statement)?;
         match self.0.0 {
-            Inner::Read(connection) => ConnectionTrait::execute_raw(connection, statement).await,
+            Inner::Read(connection, _) => ConnectionTrait::execute_raw(connection, statement).await,
             Inner::Write(transaction) => ConnectionTrait::execute_raw(transaction, statement).await,
             Inner::Legacy(connection) => connection.raw_execute(statement).await,
         }
@@ -668,7 +693,9 @@ impl ConnectionTrait for Via<'_> {
     async fn execute_unprepared(&self, sql: &str) -> Result<ExecResult, DbErr> {
         self.unprepared_allowed()?;
         match self.0.0 {
-            Inner::Read(connection) => ConnectionTrait::execute_unprepared(connection, sql).await,
+            Inner::Read(connection, _) => {
+                ConnectionTrait::execute_unprepared(connection, sql).await
+            }
             Inner::Write(transaction) => {
                 ConnectionTrait::execute_unprepared(transaction, sql).await
             }
@@ -678,7 +705,9 @@ impl ConnectionTrait for Via<'_> {
     async fn query_one_raw(&self, statement: Statement) -> Result<Option<QueryResult>, DbErr> {
         self.guarded(&statement)?;
         match self.0.0 {
-            Inner::Read(connection) => ConnectionTrait::query_one_raw(connection, statement).await,
+            Inner::Read(connection, _) => {
+                ConnectionTrait::query_one_raw(connection, statement).await
+            }
             Inner::Write(transaction) => {
                 ConnectionTrait::query_one_raw(transaction, statement).await
             }
@@ -688,7 +717,9 @@ impl ConnectionTrait for Via<'_> {
     async fn query_all_raw(&self, statement: Statement) -> Result<Vec<QueryResult>, DbErr> {
         self.guarded(&statement)?;
         match self.0.0 {
-            Inner::Read(connection) => ConnectionTrait::query_all_raw(connection, statement).await,
+            Inner::Read(connection, _) => {
+                ConnectionTrait::query_all_raw(connection, statement).await
+            }
             Inner::Write(transaction) => {
                 ConnectionTrait::query_all_raw(transaction, statement).await
             }
@@ -736,7 +767,8 @@ mod tests {
         super::super::guard::register_tenant_tables(["kernel_t_via"]);
         let connection = DatabaseConnection::default();
         let tenant = Uuid::from_u128(7);
-        let read = Read { connection: &connection, access: InTenant(tenant, false) };
+        let read =
+            Read { connection: &connection, observer: None, access: InTenant(tenant, false) };
         let via = Via::of(&read);
         let statement = |sql: &str, values: Vec<sea_orm::Value>| {
             crate::database::statement(DbBackend::Sqlite, sql, values)

@@ -20,6 +20,8 @@ pub(crate) fn kept_extensions(from: &Extensions) -> Extensions {
     copy::<super::OAuthResources>(from, &mut kept);
     copy::<crate::tenancy::sandbox::headers::SandboxSlot>(from, &mut kept);
     copy::<axum::extract::ConnectInfo<std::net::SocketAddr>>(from, &mut kept);
+    // Lệnh bên trong một lệnh đã giữ chỗ chạy tách ra (lô đồng bộ có `Idempotency-Key`): không lấy thêm chỗ.
+    copy::<super::detached::SlotHeld>(from, &mut kept);
     kept
 }
 

@@ -37,12 +37,15 @@ const TRACE_ID: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
 /// Bật theo dõi span cho thread này như binary làm khi có collector (không gửi đi đâu): bộ đọc / ghi
 /// `traceparent` theo chuẩn W3C và lớp nối span `tracing` với OpenTelemetry. Test chạy trên runtime một thread,
 /// nên mọi task worker / dispatcher sinh ra cũng thấy bộ ghi này.
+///
+/// Qua `thread_subscriber` (không `set_default` trần): chạy chung với test khác, `tracing` có thể nhớ "không ai nghe"
+/// cho span của job / event (hỏi thread của test khác) và span đó tắt luôn ở đây — test đỏ ngẫu nhiên.
 fn traced() -> tracing::subscriber::DefaultGuard {
     opentelemetry::global::set_text_map_propagator(TraceContextPropagator::new());
     let provider = SdkTracerProvider::builder().build();
     let subscriber = tracing_subscriber::registry()
         .with(tracing_opentelemetry::layer().with_tracer(provider.tracer("test")));
-    tracing::subscriber::set_default(subscriber)
+    autoxide_testkit::thread_subscriber(subscriber)
 }
 
 /// Span của một request đến mang `traceparent` của bên gọi.

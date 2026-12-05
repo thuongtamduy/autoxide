@@ -428,7 +428,7 @@ impl MfaService {
         if code.len() != usize::from(DIGITS) || !code.chars().all(|c| c.is_ascii_digit()) {
             return Ok(None);
         }
-        // Secret cũ chưa mã hoá (trước upgrade `u0001_seal_totp`) được `open` trả nguyên văn.
+        // Secret cũ chưa mã hoá đã được upgrade `u0001_seal_totp` niêm phong; chữ trơn còn sót thì `open` báo lỗi.
         let sealer = self.secrets.sealer().await?;
         let opened = sealer.open(tenant.id(), SECRET_PURPOSE, &row.id.to_string(), &row.secret)?;
         let base32 = std::str::from_utf8(&opened)

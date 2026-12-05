@@ -34,6 +34,8 @@ serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tower.workspace = true
+# `thread_subscriber`: bắt log / span của một test trên thread của nó.
+tracing.workspace = true
 uuid.workspace = true
 
 [lints]

@@ -12,12 +12,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use sea_orm::sqlx;
-use sea_orm::sqlx::Row as _;
 use sea_orm::{
     ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr, QueryResult, RuntimeErr, Statement,
+    Value, Values,
 };
+use sea_query_sqlx::SqlxValues;
 
-use super::direct;
+use crate::database::StatementObserver;
 use crate::error::Error;
 
 /// Code of the error a read with a time limit returns when the database stopped it
@@ -42,15 +43,17 @@ const SQLITE_INTERRUPT: &str = "9";
 // `query_canceled` của Postgres (cả `statement_timeout`).
 const POSTGRES_CANCELED: &str = "57014";
 
-/// Runs `statement` on the read connection, stopped by the database after `limit`.
+/// Runs `statement` on the read connection, stopped by the database after `limit`. `observer`: the function that
+/// sees every statement (`Database::observe_statements`), for the SQLite path that runs straight on sqlx.
 pub(crate) async fn all_within(
     connection: &DatabaseConnection,
+    observer: Option<&StatementObserver>,
     statement: Statement,
     limit: Duration,
 ) -> Result<Vec<QueryResult>, Error> {
     match connection.get_database_backend() {
         DbBackend::Postgres => postgres(connection, statement, limit).await,
-        DbBackend::Sqlite => sqlite(connection, statement, limit).await,
+        DbBackend::Sqlite => sqlite(connection, observer, statement, limit).await,
         backend => Err(Error::internal(format!("no time-limited read on {backend:?}"))),
     }
 }
@@ -60,49 +63,44 @@ async fn postgres(
     statement: Statement,
     limit: Duration,
 ) -> Result<Vec<QueryResult>, Error> {
-    let values = direct::values(&statement)?;
     // Chờ kết nối của pool cũng tính vào trần: pool đầy thì không chờ quá `limit` (thời gian chờ chung của pool dài
-    // hơn nhiều).
+    // hơn nhiều). Transaction chỉ đọc mở cùng một cách với snapshot (`database::begin_read_only`); câu chạy qua
+    // SeaORM nên hàm theo dõi câu SQL (`observe_statements`) thấy chúng như mọi câu khác.
     let started = Instant::now();
-    let opened = tokio::time::timeout(
-        limit,
-        direct::begin_read_only(connection.get_postgres_connection_pool()),
-    );
-    let mut transaction = opened.await.map_err(|_| query_timeout())??;
+    let opened = tokio::time::timeout(limit, crate::database::begin_read_only(connection, None));
+    let transaction = opened.await.map_err(|_| query_timeout())??;
     let left = limit.saturating_sub(started.elapsed());
     let millis = left.as_millis().max(1);
     // `SET LOCAL`: chỉ trong transaction này; kết nối về pool với cấu hình cũ. Số nguyên do kernel tính, không
     // phải dữ liệu người dùng.
-    sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL statement_timeout = {millis}")))
-        .execute(&mut *transaction)
-        .await
-        .map_err(direct::sqlx_error)?;
+    transaction.execute_unprepared(&format!("SET LOCAL statement_timeout = {millis}")).await?;
     // Tiến trình server của kết nối này và giờ bắt đầu transaction (micro giây): người gọi thôi chờ thì huỷ câu của
     // nó (sqlx không tự huỷ khi future bị drop; không huỷ thì câu chạy tới trần). Giờ bắt đầu để lệnh huỷ đến trễ
     // không trúng câu của người khác khi kết nối đã về pool và được dùng lại.
-    let row =
-        sqlx::query(sqlx::AssertSqlSafe(format!("SELECT pg_backend_pid(), {XACT_START_MICROS}")))
-            .fetch_one(&mut *transaction)
-            .await
-            // Câu phụ này đã chạy dưới trần: máy bận (mở transaction chậm) thì nó cũng có thể bị dừng — vẫn là hết trần.
-            .map_err(|error| timeout_or(direct::sqlx_error(error)))?;
-    let pid: i32 = row.try_get(0).map_err(direct::sqlx_error)?;
-    let started: i64 = row.try_get(1).map_err(direct::sqlx_error)?;
-    let mut cancel = CancelOnDrop { connection: Some(connection.clone()), pid, started };
-    let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql), values)
-        .fetch_all(&mut *transaction)
+    let backend = Statement::from_string(
+        DbBackend::Postgres,
+        format!("SELECT pg_backend_pid() AS pid, {XACT_START_MICROS} AS started"),
+    );
+    let row = transaction
+        .query_one_raw(backend)
         .await
-        .map_err(direct::sqlx_error);
+        // Câu phụ này đã chạy dưới trần: máy bận (mở transaction chậm) thì nó cũng có thể bị dừng — vẫn là hết trần.
+        .map_err(timeout_or)?
+        .ok_or_else(|| Error::internal("pg_backend_pid() returned no row"))?;
+    let pid: i32 = row.try_get("", "pid")?;
+    let started: i64 = row.try_get("", "started")?;
+    let mut cancel = CancelOnDrop { connection: Some(connection.clone()), pid, started };
+    let rows = transaction.query_all_raw(statement).await;
     cancel.connection = None;
     // ROLLBACK cũng chạy dưới trần (`SET LOCAL` còn hiệu lực tới hết transaction): trần ngắn, hay tín hiệu hết giờ
-    // tới trễ, thì nó cũng bị dừng (57014). Khi đó transaction bị drop xếp lại ROLLBACK, sqlx gửi nó lúc trả kết
-    // nối về pool (kết nối hỏng thì đóng hẳn) — không có transaction nào bị bỏ ngỏ, nên chỉ cần trả kết quả của câu.
-    if let Err(error) = transaction.rollback().await.map_err(direct::sqlx_error)
+    // tới trễ, thì nó cũng bị dừng (57014). Khi đó kết nối về pool kèm ROLLBACK xếp hàng (sqlx gửi nó khi trả kết nối;
+    // kết nối hỏng thì đóng hẳn) — không có transaction nào bị bỏ ngỏ, nên chỉ cần trả kết quả của câu.
+    if let Err(error) = transaction.rollback().await
         && code(&error).as_deref() != Some(POSTGRES_CANCELED)
     {
         return Err(error.into());
     }
-    rows.map(|rows| rows.into_iter().map(QueryResult::from).collect()).map_err(timeout_or)
+    rows.map_err(timeout_or)
 }
 
 // Lỗi của một câu chạy sau `SET LOCAL statement_timeout`: bị database dừng (57014) là hết trần, còn lại giữ nguyên.
@@ -157,10 +155,11 @@ fn database_code(error: &sqlx::Error) -> Option<String> {
 
 async fn sqlite(
     connection: &DatabaseConnection,
+    observer: Option<&StatementObserver>,
     statement: Statement,
     limit: Duration,
 ) -> Result<Vec<QueryResult>, Error> {
-    let arguments = direct::values(&statement)?;
+    let arguments = values(&statement)?;
     let pool = connection.get_sqlite_connection_pool();
     let stop = Arc::new(AtomicBool::new(false));
     // Hạn tính từ lúc gọi: chờ kết nối của pool cũng tính vào trần (pool đầy thì không chờ quá `limit`).
@@ -180,9 +179,14 @@ async fn sqlite(
                 && deadline.is_none_or(|deadline| Instant::now() < deadline)
         });
     }
-    let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql), arguments)
+    let rows = sqlx::query_with(sqlx::AssertSqlSafe(statement.sql.as_str()), arguments)
         .fetch_all(&mut **pooled)
         .await;
+    // Câu này chạy thẳng trên sqlx (cần progress handler trên đúng kết nối), không qua hàm gọi lại của SeaORM: báo
+    // cho hàm theo dõi như SeaORM làm — sau khi câu chạy.
+    if let Some(observer) = observer {
+        observer.saw(&statement.sql);
+    }
     // Gỡ handler trước khi kết nối về pool: câu sau trên kết nối này không bị dừng nhầm.
     pooled.lock_handle().await.map_err(sqlx_error)?.remove_progress_handler();
     guard.finished();
@@ -197,6 +201,22 @@ async fn sqlite(
 
 fn sqlx_error(error: sqlx::Error) -> Error {
     Error::from(DbErr::Query(RuntimeErr::SqlxError(Arc::new(error))))
+}
+
+// Giá trị của `statement` cho sqlx (cầu `SqlxValues`, như SeaORM dùng bên trong). `u64` quá `i64::MAX` là lỗi ở đây:
+// cầu sẽ `unwrap` (panic) khi đổi nó sang `i64`.
+fn values(statement: &Statement) -> Result<SqlxValues, Error> {
+    let values = statement.values.clone().unwrap_or_else(|| Values(Vec::new()));
+    for value in &values.0 {
+        if let Value::BigUnsigned(Some(number)) = value
+            && i64::try_from(*number).is_err()
+        {
+            return Err(Error::from(DbErr::Custom(format!(
+                "{number} is over the largest value a database integer holds"
+            ))));
+        }
+    }
+    Ok(SqlxValues(values))
 }
 
 // Kết nối đang chạy câu có trần thời gian. Drop trước `finished` (người gọi thôi chờ): bật cờ
@@ -219,5 +239,51 @@ impl Drop for Guard {
             self.stop.store(true, Ordering::Relaxed);
             connection.close_on_drop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn so_khong_dau_qua_i64_la_loi_khong_panic() {
+        let statement = |value: u64| {
+            crate::database::statement(DbBackend::Sqlite, "SELECT ?", vec![value.into()])
+        };
+        assert!(values(&statement(u64::MAX)).is_err());
+        assert!(values(&statement(42)).is_ok());
+    }
+
+    // Câu đọc có trần thời gian (SQLite chạy thẳng trên sqlx, Postgres qua transaction chỉ đọc của SeaORM) vẫn được hàm
+    // theo dõi câu SQL thấy — như mọi câu khác (đếm câu trong test, bài đo).
+    #[tokio::test]
+    async fn ham_theo_doi_thay_cau_doc_co_tran() {
+        use crate::db::Queries as _;
+        autoxide_testkit::TestDatabase::run(async |test| {
+            let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let mut reader = crate::config::ConfigReader::new(&source);
+            let config = crate::config::Config::read(&mut reader);
+            let (config, _) = reader.finish(config).unwrap();
+            let mut database = crate::database::Database::connect(&config.database).await.unwrap();
+            let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+            let log = seen.clone();
+            database.observe_statements(Arc::new(move |sql: &str| {
+                log.lock().unwrap().push(sql.to_owned());
+            }));
+            let every = crate::db::AllTenants::counted(&database, "kernel", "test");
+            let rows = every
+                .read()
+                .sql("SELECT CAST(41 + 1 AS BIGINT) AS answer")
+                .within(Duration::from_secs(5))
+                .all::<(i64,)>()
+                .await
+                .unwrap();
+            assert_eq!(rows, vec![(42,)]);
+            let seen = seen.lock().unwrap();
+            assert!(seen.iter().any(|sql| sql.contains("41 + 1")), "{seen:?}");
+        })
+        .await
+        .unwrap();
     }
 }
