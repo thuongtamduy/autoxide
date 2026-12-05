@@ -20,6 +20,7 @@ use super::errors;
 use super::local::{KEK_PURPOSE, LocalKeyProvider};
 use super::provider::{KeyCheck, KeyProvider, WrapKey};
 use super::schema::{DATA_KEYS, TENANT_KEYS};
+use super::sealing::Sealing;
 use crate::database::Database;
 use crate::error::Error;
 use crate::secret::SecretKey;
@@ -61,7 +62,7 @@ impl KeyKind {
             .find(|kind| kind.as_str() == name)
     }
 
-    fn wrapped_with(self, tenant: TenantId) -> WrapKey {
+    pub(super) fn wrapped_with(self, tenant: TenantId) -> WrapKey {
         match self {
             KeyKind::Chain | KeyKind::Sign => WrapKey::Installation,
             KeyKind::Data | KeyKind::Lock | KeyKind::Index => WrapKey::Tenant(tenant),
@@ -151,7 +152,9 @@ struct Inner {
     provider: OnceCell<Arc<dyn KeyProvider>>,
     // Khoá đã mở, theo (id, khách, purpose, loại) — đúng phần AAD đã kiểm khi mở: dòng khoá bị chuyển sang khách khác
     // không lấy được khoá từ cache. Nội dung không đổi, nên giữ được tới khi tiến trình dừng.
-    opened: Mutex<HashMap<(Uuid, ActiveSlot), OpenedKey>>,
+    // Kèm cách bọc mà dòng khai (đang hoạt động / đã nghỉ tới số thứ tự nào): dòng bị sửa trong database thì không lấy
+    // được khoá đã mở trước đó.
+    opened: Mutex<HashMap<(Uuid, ActiveSlot, Sealing), OpenedKey>>,
     // Khách đã đối chiếu khoá của kho với dấu vân tay trong database trong tiến trình này.
     verified: Mutex<HashSet<TenantId>>,
     // Khoá đang hoạt động, giữ [`ACTIVE_TTL`]: đường ghi (mỗi event của audit) không phải hỏi database mỗi lần.
@@ -337,8 +340,9 @@ impl DataKeys {
     ///
     /// `last_sequence`: for a key that protects a numbered sequence (an audit chain), the last number it protected —
     /// recorded so a verifier refuses anything it signs past that point (a leaked retired key cannot extend the
-    /// sequence). The caller reads it while nothing can append (holding the sequence's lock, or offline). Other
-    /// servers may keep using the retired key for up to [`ACTIVE_TTL`].
+    /// sequence); it is sealed into the wrapped key, so editing it in the database makes the key unreadable. Read it
+    /// while nothing can append: other servers may keep using the retired key for up to [`ACTIVE_TTL`], so retire a
+    /// sequence's key only while no server writes to it (offline, as the audit data upgrade does).
     pub async fn retire(
         &self,
         database: &Database,
@@ -349,16 +353,11 @@ impl DataKeys {
     ) -> Result<u64, Error> {
         check_purpose(purpose)?;
         lock(&self.0.active).remove(&(tenant, purpose.to_owned(), kind));
-        let retire = Query::update()
-            .table(Alias::new(DATA_KEYS))
-            .value(Alias::new("retired_at"), Timestamp::now())
-            .value(Alias::new("retired_sequence"), last_sequence)
-            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
-            .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
-            .and_where(Expr::col(Alias::new("kind")).eq(kind.as_str()))
-            .and_where(Expr::col(Alias::new("retired_at")).is_null())
-            .to_owned();
-        Ok(database.write().execute(&retire).await?.rows_affected())
+        let mut retired = 0;
+        for update in self.retirement(database, tenant, purpose, kind, last_sequence).await? {
+            retired += database.write().execute(&update).await?.rows_affected();
+        }
+        Ok(retired)
     }
 
     /// Creates the key of `tenant` in the provider (if missing) and records its check value on `database`;
@@ -469,7 +468,18 @@ impl DataKeys {
     pub async fn rewrap(&self, database: &Database) -> Result<u64, Error> {
         let provider = self.provider().await?;
         let query = Query::select()
-            .columns(["id", "tenant_id", "purpose", "kind", "sealed_key"].map(Alias::new))
+            .columns(
+                [
+                    "id",
+                    "tenant_id",
+                    "purpose",
+                    "kind",
+                    "sealed_key",
+                    "retired_at",
+                    "retired_sequence",
+                ]
+                .map(Alias::new),
+            )
             .from(Alias::new(DATA_KEYS))
             // tenant-scope: xoay khoá của bản cài chạm khoá của mọi khách trên database này.
             .order_by(Alias::new("id"), Order::Asc)
@@ -487,8 +497,9 @@ impl DataKeys {
             if !provider.needs_rewrap(with, &sealed) {
                 continue;
             }
-            let aad = data_key_aad(id, tenant, &purpose, kind);
-            let key = provider.unwrap(with, &aad, &sealed).await?;
+            // Giữ đúng AAD đã bọc (đang hoạt động / đã nghỉ, kể cả khoá nghỉ kiểu cũ).
+            let sealing = Sealing::of_row(&row)?;
+            let (key, aad) = self.unseal(id, tenant, &purpose, kind, sealing, &sealed).await?;
             let fresh = provider.wrap(with, &aad, &key).await?;
             let update = Query::update()
                 .table(Alias::new(DATA_KEYS))
@@ -529,6 +540,13 @@ impl DataKeys {
         if let WrapKey::Tenant(_) = with {
             self.verify_tenant_key(database, tenant).await?;
         }
+        // Bọc lại khoá sắp nghỉ trước transaction (gọi nhà cung cấp khoá ngoài transaction ghi).
+        let retiring = match retire_current {
+            Some(last_sequence) => {
+                self.retirement(database, tenant, purpose, kind, last_sequence).await?
+            }
+            None => Vec::new(),
+        };
         let id = Uuid::now_v7();
         let mut fresh = Zeroizing::new([0u8; 32]);
         getrandom::fill(fresh.as_mut_slice())
@@ -564,19 +582,11 @@ impl DataKeys {
         database
             .write_with_retry(|| {
                 let insert = insert.clone();
+                let retiring = retiring.clone();
                 async move {
                     let transaction = database.begin_write().await?;
-                    if let Some(last_sequence) = retire_current {
-                        let retire = Query::update()
-                            .table(Alias::new(DATA_KEYS))
-                            .value(Alias::new("retired_at"), Timestamp::now())
-                            .value(Alias::new("retired_sequence"), last_sequence)
-                            .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
-                            .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
-                            .and_where(Expr::col(Alias::new("kind")).eq(kind.as_str()))
-                            .and_where(Expr::col(Alias::new("retired_at")).is_null())
-                            .to_owned();
-                        transaction.execute(&retire).await?;
+                    for retire in &retiring {
+                        transaction.execute(retire).await?;
                     }
                     transaction.execute(&insert).await?;
                     transaction.commit().await?;
@@ -599,9 +609,12 @@ impl DataKeys {
         row: &sea_orm::QueryResult,
     ) -> Result<DataKey, Error> {
         let id: Uuid = row.try_get("", "id")?;
-        let retired = row.try_get::<Option<Timestamp>>("", "retired_at")?.is_some();
-        let retired_sequence = row.try_get::<Option<i64>>("", "retired_sequence")?;
-        let slot = (id, (tenant, purpose.to_owned(), kind));
+        let sealing = Sealing::of_row(row)?;
+        let (retired, retired_sequence) = match sealing {
+            Sealing::Active => (false, None),
+            Sealing::Retired(sequence) => (true, sequence),
+        };
+        let slot = (id, (tenant, purpose.to_owned(), kind), sealing);
         if let Some(key) = lock(&self.0.opened).get(&slot).cloned() {
             return Ok(DataKey { id, key, retired, retired_sequence });
         }
@@ -610,11 +623,7 @@ impl DataKeys {
             self.verify_tenant_key(database, tenant).await?;
         }
         let sealed: String = row.try_get("", "sealed_key")?;
-        let opened = self
-            .provider()
-            .await?
-            .unwrap(with, &data_key_aad(id, tenant, purpose, kind), &sealed)
-            .await?;
+        let (opened, _) = self.unseal(id, tenant, purpose, kind, sealing, &sealed).await?;
         let bytes: [u8; 32] = opened
             .as_slice()
             .try_into()
@@ -664,7 +673,7 @@ fn check_purpose(purpose: &str) -> Result<(), Error> {
 
 /// Associated data of a wrapped data key: id, tenant, purpose and kind. A wrapped key copied to another
 /// row, tenant, purpose or kind cannot be opened.
-fn data_key_aad(id: Uuid, tenant: TenantId, purpose: &str, kind: KeyKind) -> Vec<u8> {
+pub(super) fn data_key_aad(id: Uuid, tenant: TenantId, purpose: &str, kind: KeyKind) -> Vec<u8> {
     framed(&[
         b"autoxide.data_key.v1",
         id.as_bytes(),
@@ -674,7 +683,7 @@ fn data_key_aad(id: Uuid, tenant: TenantId, purpose: &str, kind: KeyKind) -> Vec
     ])
 }
 
-fn select(
+pub(super) fn select(
     tenant: TenantId,
     purpose: &str,
     kind: KeyKind,

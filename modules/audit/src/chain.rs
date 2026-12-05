@@ -304,27 +304,33 @@ pub(crate) fn head_state(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) 
             if (1..=head.sequence + 1).contains(&from)
                 && matches(head_mac(key, tenant, head.sequence, &head.hash, from)) =>
         {
-            if head.sequence > signs_up_to(key, from) {
+            if head.sequence > signs_up_to(key) {
                 HeadState::RetiredKey
             } else {
                 HeadState::Signed(from)
             }
         }
         None if matches(downgrade_mac(key, tenant, head.sequence, &head.hash)) => {
-            HeadState::Downgraded
+            // Dấu "đã lùi" ký trước khi khoá nghỉ (khoá nghỉ không mốc: bản cũ lùi rồi mới cho nghỉ).
+            if key.retired_sequence().is_some_and(|last| head.sequence > last) {
+                HeadState::RetiredKey
+            } else {
+                HeadState::Downgraded
+            }
         }
         _ => HeadState::Forged,
     }
 }
 
-/// Số thứ tự cuối cùng khoá chuỗi `key` được ký (`v2_from`: điểm chuyển của chuỗi): khoá đang hoạt động không giới hạn;
-/// khoá đã nghỉ tới số thứ tự ghi lúc nghỉ. Khoá nghỉ trước khi có cột đó chỉ có thể do lượt lùi `u0001` (băm lại mọi dòng
-/// `v2` thành `v1`), nên nó không ký dòng nào từ điểm chuyển hiện tại trở đi. Khoá cũ bị lộ không ký thêm được dòng.
-fn signs_up_to(key: &DataKey, v2_from: i64) -> i64 {
+/// Số thứ tự cuối cùng khoá chuỗi `key` được ký dòng `v2` / đầu chuỗi `v2`: khoá đang hoạt động không giới hạn; khoá đã
+/// nghỉ tới số thứ tự ghi lúc nghỉ (mốc nằm trong AAD của khoá đã bọc: sửa cột trong database thì khoá không mở được).
+/// Khoá nghỉ không có mốc chỉ có thể do lượt lùi `u0001` của bản cũ (băm lại mọi dòng `v2` thành `v1`, rồi ký lại đầu
+/// chuỗi bằng khoá mới): nó không ký dòng hay đầu chuỗi `v2` nào. Khoá cũ bị lộ không ký thêm được gì.
+fn signs_up_to(key: &DataKey) -> i64 {
     if !key.is_retired() {
         return i64::MAX;
     }
-    key.retired_sequence().unwrap_or(v2_from - 1)
+    key.retired_sequence().unwrap_or(-1)
 }
 
 /// Dấu "đã lùi về `v1`" của đầu chuỗi: data upgrade lùi ký nó, để chạy lại lượt lùi (hay lượt ký lại) phân biệt được
@@ -515,7 +521,7 @@ where
                 let Some(key) = row.chain_key_id.and_then(|id| keys.get(&id)) else {
                     return Ok(broken("the entry is not signed with a known audit chain key"));
                 };
-                if sequence > signs_up_to(key, v2_from) {
+                if sequence > signs_up_to(key) {
                     return Ok(broken(
                         "the entry is signed with an audit chain key after it was retired",
                     ));

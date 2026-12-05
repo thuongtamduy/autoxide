@@ -125,3 +125,53 @@ async fn khach_mo_lai_giua_luc_xoa_thi_khong_thanh_bia_mo() {
     .await
     .unwrap();
 }
+
+/// Khách còn lượt xuất chưa xong (hay vừa huỷ): không xoá hẳn được — job còn có thể ghi file sau khi xoá dọn kho của
+/// khách, file của khách đã xoá nằm lại mãi. Lượt xong (hay huỷ đã lâu) thì xoá được.
+#[tokio::test]
+async fn khong_xoa_khach_khi_luot_xuat_con_ghi() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .provide::<dyn Storage>(Arc::new(autoxide_testkit::MemoryStorage::new()))
+            .tenant("a")
+            .user(
+                "platform",
+                1,
+                &["kernel.tenants.read", "kernel.tenants.manage", "kernel.tenants.delete"],
+            )
+            .build()
+            .await
+            .unwrap();
+        let id = app.tenant("a").await.unwrap().id().as_uuid();
+        let exports = app.api::<autoxide_kernel::tenancy::TenantExports>().unwrap();
+        let tenant = autoxide_kernel::tenancy::TenantId::from_uuid(id);
+        let export = exports
+            .request(autoxide_kernel::event::Actor::system(), tenant, "manual")
+            .await
+            .unwrap();
+        suspend(&app, id).await;
+        let (code, body) = erase(&app, id).await;
+        assert_eq!(code, 409, "{body}");
+        assert_eq!(body["code"], "tenant_export_running", "{body}");
+
+        exports
+            .cancel(autoxide_kernel::event::Actor::system(), true, tenant, export.id)
+            .await
+            .unwrap();
+        let (code, body) = erase(&app, id).await;
+        assert_eq!(body["code"], "tenant_export_running", "vừa huỷ: {body}");
+        assert_eq!(code, 409);
+
+        // Huỷ đã quá 10 phút: xoá được.
+        let old = autoxide_kernel::time::Timestamp::now() - jiff::SignedDuration::from_mins(11);
+        let aged = sea_orm::sea_query::Query::update()
+            .table(sea_orm::sea_query::Alias::new("kernel_tenant_exports"))
+            .value(sea_orm::sea_query::Alias::new("updated_at"), old)
+            .to_owned();
+        app.database().write().execute(&aged).await.unwrap();
+        let (code, body) = erase(&app, id).await;
+        assert_eq!(code, 200, "{body}");
+    })
+    .await
+    .unwrap();
+}

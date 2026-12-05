@@ -412,20 +412,21 @@ fn sync_dir(dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Problems with the key store's permissions (Unix): the directory must be `0700`, the files `0600`.
-pub(crate) fn permission_problems(store: &Path) -> std::io::Result<Vec<String>> {
+/// Problems with the key store's permissions (Unix): permission bits in `mask` (`0o077`: the directory must be
+/// `0700`, the files `0600`; `0o007`: only "other users" bits) must be off.
+pub(crate) fn permission_problems(store: &Path, mask: u32) -> std::io::Result<Vec<String>> {
     let mut problems = Vec::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
         let mode = std::fs::metadata(store)?.permissions().mode() & 0o777;
-        if mode & 0o077 != 0 {
+        if mode & mask != 0 {
             problems.push(format!("the directory is {mode:o}, expected 700"));
         }
         for entry in std::fs::read_dir(store)? {
             let entry = entry?;
             let mode = entry.metadata()?.permissions().mode() & 0o777;
-            if mode & 0o077 != 0 {
+            if mode & mask != 0 {
                 problems.push(format!(
                     "{} is {mode:o}, expected 600",
                     entry.file_name().to_string_lossy()
@@ -434,7 +435,7 @@ pub(crate) fn permission_problems(store: &Path) -> std::io::Result<Vec<String>> 
         }
     }
     #[cfg(not(unix))]
-    let _ = store;
+    let _ = (store, mask);
     Ok(problems)
 }
 
@@ -475,7 +476,7 @@ mod tests {
         let content = std::fs::read_to_string(path.join(file_name(tenant))).unwrap();
         assert!(content.starts_with("kek:v1:"), "file bọc bằng KEK");
         #[cfg(unix)]
-        assert!(permission_problems(&path).unwrap().is_empty());
+        assert!(permission_problems(&path, 0o077).unwrap().is_empty());
         // Không file tạm nào sót lại.
         assert_eq!(std::fs::read_dir(&path).unwrap().count(), 1);
     }

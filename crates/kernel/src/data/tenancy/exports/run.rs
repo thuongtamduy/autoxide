@@ -55,11 +55,15 @@ impl Job for ExportTenant {
 }
 
 impl TenantExports {
-    /// Whether export `id` was stopped from outside — cancelled, or marked `failed` while this run still wrote (the
-    /// worker lost its lease, the job gave up): its file must not stay. Read errors count as "not stopped": the next
-    /// check retries.
+    /// Whether export `id` was stopped from outside — cancelled, marked `failed` while this run still wrote (the
+    /// worker lost its lease, the job gave up), or gone (the tenant was erased): its file must not stay. Read errors
+    /// count as "not stopped": the next check retries.
     async fn was_stopped(&self, id: Uuid) -> bool {
-        matches!(self.find_any(id).await, Ok(Some(row)) if stopped(&row.status))
+        match self.find_any(id).await {
+            Ok(Some(row)) => stopped(&row.status),
+            Ok(None) => true,
+            Err(_) => false,
+        }
     }
 
     /// Export `id` whatever its tenant (the job knows only the export), on the latest committed data.

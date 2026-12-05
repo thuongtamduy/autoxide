@@ -726,6 +726,49 @@ async fn khoa_chuoi_da_nghi_khong_ky_duoc_sau_moc_nghi() {
     .unwrap();
 }
 
+/// Kẻ ghi được database dời mốc nghỉ của khoá cũ (để khoá đó ký tiếp): mốc nằm trong AAD của khoá đã bọc nên khoá không
+/// mở được nữa — bước kiểm lỗi, không coi chuỗi là nguyên vẹn. Khoá nghỉ kiểu cũ (không mốc, bọc như khoá đang hoạt
+/// động) vẫn mở được nhưng không ký được dòng `v2` nào.
+#[tokio::test]
+async fn sua_moc_nghi_cua_khoa_chuoi_bi_lo() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 2).await;
+        let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
+        let kind = autoxide_kernel::unstable::security::KeyKind::Chain;
+        keys(&database).on(&database).rotate(tenant, KEY_PURPOSE, kind, Some(2)).await.unwrap();
+        record(&database, 1).await;
+        let edit = async |statement: &str| {
+            let tx = all_tenants(&database).begin_write().await.unwrap();
+            tx.sql(statement).execute().await.unwrap();
+            tx.commit().await.unwrap();
+        };
+        let tenant_key = TenantKey::new(tenant);
+        edit("UPDATE kernel_data_keys SET retired_sequence = 999 WHERE retired_at IS NOT NULL")
+            .await;
+        assert!(keys_of(&keys(&database).on(&database), tenant_key).await.is_err());
+        edit("UPDATE kernel_data_keys SET retired_sequence = NULL WHERE retired_at IS NOT NULL")
+            .await;
+        assert!(keys_of(&keys(&database).on(&database), tenant_key).await.is_err());
+        edit("UPDATE kernel_data_keys SET retired_sequence = 2 WHERE retired_at IS NOT NULL").await;
+        assert_eq!(verdict(&database).await, Verdict::Intact(3));
+
+        // Khoá đang hoạt động bị cho nghỉ bằng tay (như bản cũ: không bọc lại, không mốc): mở được, nhưng dòng #3 nó ký
+        // giờ là "ký sau khi nghỉ".
+        edit("UPDATE kernel_data_keys SET retired_at = created_at WHERE retired_at IS NULL").await;
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken {
+                sequence: 3,
+                reason: "the entry is signed with an audit chain key after it was retired",
+                ..
+            }
+        ));
+    })
+    .await
+    .unwrap();
+}
+
 /// Lùi data upgrade: chuỗi nguyên vẹn được băm lại theo `v1` (mọi dòng khớp `v1`, đầu chuỗi hết chữ ký); chuỗi đã
 /// bị sửa thì từ chối lùi.
 #[tokio::test]

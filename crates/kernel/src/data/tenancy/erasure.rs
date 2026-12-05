@@ -101,6 +101,48 @@ fn now() -> Timestamp {
     Timestamp::now()
 }
 
+/// An export of the tenant is still running, or stopped only minutes ago: its job may still be writing the file, which
+/// would stay in the store after the erasure deleted the tenant's files.
+fn tenant_export_running() -> Error {
+    Error::new(
+        ErrorKind::Conflict,
+        "tenant_export_running",
+        "An export of this tenant is still running or was stopped a few minutes ago: wait until it is \
+         `ready`, or cancel it and wait 10 minutes, then delete the tenant.",
+    )
+}
+
+/// After an export is cancelled or fails, its job stops writing within seconds (it checks every 2 seconds); erasing
+/// waits this long so a file written meanwhile is not left behind.
+const EXPORT_SETTLE: jiff::SignedDuration = jiff::SignedDuration::from_mins(10);
+
+impl TenantAdmin {
+    /// Refuses while an export of tenant `id` is `pending` / `running`, or was cancelled / failed less than
+    /// [`EXPORT_SETTLE`] ago.
+    async fn no_export_writing(&self, id: Uuid) -> Result<(), Error> {
+        let recent = Timestamp::now() - EXPORT_SETTLE;
+        let select = Query::select()
+            .column(Alias::new("id"))
+            .from(Alias::new("kernel_tenant_exports"))
+            .and_where(Expr::col(Alias::new("tenant_id")).eq(id))
+            .cond_where(
+                sea_orm::sea_query::Condition::any()
+                    .add(Expr::col(Alias::new("status")).is_in(["pending", "running"]))
+                    .add(
+                        sea_orm::sea_query::Condition::all()
+                            .add(Expr::col(Alias::new("status")).is_in(["cancelled", "failed"]))
+                            .add(Expr::col(Alias::new("updated_at")).gt(recent)),
+                    ),
+            )
+            .limit(1)
+            .to_owned();
+        if self.registry().control().write().query_one(&select).await?.is_some() {
+            return Err(tenant_export_running());
+        }
+        Ok(())
+    }
+}
+
 pub(crate) fn tenant_not_suspended() -> Error {
     Error::new(
         ErrorKind::Conflict,
@@ -151,6 +193,7 @@ impl TenantAdmin {
         if row.status != TenantStatus::Suspended.as_str() {
             return Err(tenant_not_suspended());
         }
+        self.no_export_writing(row.id).await?;
         let setup = self.setup()?;
         let (modules, control_plane) = setup.tenant_tables()?;
         let retained = setup.retained()?;

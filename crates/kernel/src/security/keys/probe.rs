@@ -85,7 +85,7 @@ impl Probe for KeysProbe {
             }
         }
         if let Some(store) = self.keys.store() {
-            match super::local::permission_problems(store) {
+            match super::local::permission_problems(store, 0o077) {
                 Ok(problems) if !problems.is_empty() => {
                     return Finding::failed(format!(
                         "The key store {} is readable by other users: {}.",

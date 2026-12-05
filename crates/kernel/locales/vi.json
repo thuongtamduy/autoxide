@@ -369,6 +369,7 @@
   "tenant_move_unreachable": "Không kết nối được database của vị trí dữ liệu `{placement}`: {error}",
   "tenant_moving": "Khách đang được dời sang vị trí dữ liệu khác. Hãy chờ việc dời xong, hoặc huỷ bằng `autoxide tenant move <tenant> --abort`.",
   "tenant_not_found": "Không có khách hàng `{tenant}`.",
+  "tenant_export_running": "Khách còn lượt xuất dữ liệu đang chạy hoặc vừa dừng vài phút trước: chờ lượt đó thành `ready`, hoặc huỷ rồi chờ 10 phút, sau đó mới xoá khách.",
   "tenant_not_suspended": "Chỉ xoá được khách đang tạm khoá: tạm khoá trước (`PATCH` khách với `status: suspended`), xuất dữ liệu nếu cần, rồi xoá.",
   "tenant_placement_behind": "Vị trí dữ liệu `{placement}` còn migration chưa áp dụng: chạy `autoxide migrate up --all` trước.",
   "tenant_placement_not_found": "Không có vị trí dữ liệu `{placement}`.",

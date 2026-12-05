@@ -25,6 +25,7 @@ mod local;
 mod probe;
 mod provider;
 pub(crate) mod schema;
+mod sealing;
 mod store;
 
 pub use anchor::{AuditAnchor, Checkpoint};
@@ -46,7 +47,7 @@ pub(crate) const KEY_STORE: Setting = Setting::new(
 
 /// Reads `AUTOXIDE_KEY_STORE` (optional): an absolute path. An existing directory that other users can read (or that
 /// holds such a file) is refused at startup, not only reported by `autoxide doctor`: the keys in it open every
-/// encrypted field.
+/// encrypted field. Group bits are left to `autoxide doctor` (a Kubernetes `fsGroup` mount sets them on every start).
 pub(crate) fn read_key_store(
     reader: &mut ConfigReader<'_>,
 ) -> Result<Option<std::path::PathBuf>, Invalid> {
@@ -55,7 +56,7 @@ pub(crate) fn read_key_store(
         if !path.is_absolute() {
             return Err("must be an absolute path".to_owned());
         }
-        match local::permission_problems(&path) {
+        match local::permission_problems(&path, 0o007) {
             Ok(problems) if problems.is_empty() => Ok(path),
             Ok(problems) => Err(format!(
                 "is readable by other users ({}): run `chmod 700` on the directory and `chmod 600` on its files",
