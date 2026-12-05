@@ -11,3 +11,8 @@
   full email address as display name (the part before `@` instead).
 - A masked body carries its own `ETag` (`"…-masked"`, `version::Masked`): `If-None-Match` no longer answers `304`
   across the masked and the full representation; `If-Match` reads it as the same version.
+- Module `auth`: accounts provisioned through SCIM never get a full email address as display name either. Module
+  `forms` answers `403` naming `forms.read_personal` (instead of `404`) when you see a form but lack that permission at
+  its unit for search, export or notification emails. A `step_up_required` for `read_personal` is raised before a
+  write command changes anything.
+- Module `newsletter`: the campaign template's masked recipient email reads `a•••@example.com` (kernel mask).

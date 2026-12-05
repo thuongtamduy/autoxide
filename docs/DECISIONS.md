@@ -868,11 +868,16 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   `referrer` che bằng `mask_url`, `ip_fingerprint` (cả trong `consent`) che. `read_personal` của module không có dữ liệu
   theo nút vẫn là cả khách. Tên hiển thị của NHÂN SỰ không che (đồng nghiệp cần tên để làm việc cùng), nên tên hiển thị
   không bao giờ được là email: tài khoản tạo từ lời mời / OIDC lấy phần trước `@` (`auth::user::display_name`); tên người
-  ngoài (người đăng ký newsletter) che. Event có payload mang dữ liệu cá nhân khai `EventInfo::personal(<module>.read_personal)`:
-  đăng ký webhook (kể cả `*`) đòi thêm quyền đó ở nút của endpoint, endpoint nhánh dừng nhận khi chủ mất quyền, event không
-  bao giờ đi qua luồng thời gian thực; `auth` khai cho mọi event mang email (test bắt event mới quên khai). Thông báo tới
-  quản trị viên khách (tài khoản khẩn cấp đăng nhập) được mang email; audit log mang payload đầy đủ vì `audit.read` là quyền
-  đọc mọi thứ. Bản xuất dữ liệu cho chính chủ không che (cố ý). Audit mỗi lần đọc `sensitive` là một transaction ghi ngắn:
+  ngoài (người đăng ký newsletter) che. SCIM cũng qua `display_name` (Entra / Okta để `userName` là email). Có quyền mà phiên
+  cần xác nhận lại thì báo TRƯỚC lệnh ghi (không sau commit). Thiếu `forms.read_personal` ở nút của form mà vẫn thấy form →
+  403 nêu permission, không phải 404. Event có payload mang dữ liệu cá nhân khai `EventInfo::personal(<module>.read_personal)`:
+  mọi bên nhận payload ngoài module đòi `EventInfo::reader_permissions()` (quyền luồng + quyền cá nhân): đăng ký webhook (kể
+  cả `*`) ở nút của endpoint, lưu luật automations theo event; lúc giao, chủ endpoint (nhánh hay cả khách — người tạo /
+  người nhận lại endpoint cả khách được ghi `owner_id` cho việc này) thiếu quyền thì riêng event đó bị bỏ qua, endpoint không
+  dừng; endpoint cả khách cũ không có người nhận trách nhiệm thì không nhận event cá nhân tới khi có người sửa lại; event
+  không bao giờ đi qua luồng thời gian thực. Audit log bỏ `before` / `after` của event `personal` khi người đọc thiếu quyền
+  đó. `auth` khai cho mọi event mang email (test bắt event mới quên khai). Thông báo tới quản trị viên khách (tài khoản khẩn
+  cấp đăng nhập) được mang email. Bản xuất dữ liệu cho chính chủ không che (cố ý). Audit mỗi lần đọc `sensitive` là một transaction ghi ngắn:
   đo 05/12/2026 thêm ~0,2–0,5 ms/lần trên cả hai database, không nghẽn khi đọc song song — giữ. Căn cứ: Luật BVDLCN 91/2025/QH15 (hiệu lực
   01/01/2026) — biện pháp bảo vệ, phân quyền truy cập và ghi nhật ký xử lý dữ liệu cá nhân nhạy cảm; NĐ 356/2025/NĐ-CP hướng
   dẫn. Do AI rà, cần đối chiếu văn bản gốc / người có chuyên môn pháp lý (điều khoản cụ thể chưa xác nhận).

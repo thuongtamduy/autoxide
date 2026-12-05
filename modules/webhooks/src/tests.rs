@@ -33,8 +33,8 @@ const PRIVATE_EVENT: &str = "demo.secret_noted";
 const DEMO_READ: autoxide_kernel::access::Permission =
     autoxide_kernel::access::Permission::new("demo.read", "Read demo things.");
 /// Event mang dữ liệu cá nhân (`EventInfo::personal`): đăng ký webhook cần thêm `demo.read_personal`.
-const PERSONAL_EVENT: &str = "demo.person_added";
-const DEMO_PERSONAL: autoxide_kernel::access::Permission =
+pub(crate) const PERSONAL_EVENT: &str = "demo.person_added";
+pub(crate) const DEMO_PERSONAL: autoxide_kernel::access::Permission =
     autoxide_kernel::access::Permission::new("demo.read_personal", "See emails of demo people.");
 
 /// Máy nhận: ghi lại mọi request, trả lần lượt các mã trong `answers` (hết thì 200).

@@ -78,10 +78,10 @@ async fn read_personal_theo_nut_step_up_bao_ro_va_che_dia_chi_trang() {
             .await
             .unwrap();
         assert_eq!(listed.data[0].row.email.as_deref(), Some("ada@example.com"));
-        // Tìm theo chữ (lộ câu trả lời) ở đơn vị B: bị từ chối như form không có.
+        // Tìm theo chữ (lộ câu trả lời) ở đơn vị B: 403 nêu permission thiếu ở đó (form thì họ thấy rồi).
         let search = InboxFilter { search: Some("Ada".to_owned()), ..InboxFilter::default() };
         let refused = service.list_submissions(&tenant, &reader, form_b, &search, &page()).await;
-        assert!(refused.is_err());
+        assert_eq!(refused.unwrap_err().code(), "org_out_of_scope");
 
         // Khách đánh dấu `forms.read_personal` cần xác nhận lại, phiên đã cũ: lỗi rõ, không che lặng lẽ.
         let window = autoxide_kernel::time::Duration::from_mins(15);

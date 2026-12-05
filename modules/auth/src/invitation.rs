@@ -340,6 +340,8 @@ impl Invitations {
         id: Uuid,
         language: Language,
     ) -> Result<Invitation, Error> {
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        let personal = crate::http::users::sees_personal(principal)?;
         let current = self.managed(tenant, principal, id).await?;
         if current.status != "pending" {
             return Err(not_pending(id));
@@ -357,7 +359,6 @@ impl Invitations {
         let job = InvitationJob { invitation_id: id, language: language.tag().to_owned() };
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
         transaction.commit().await?;
-        let personal = crate::http::users::sees_personal(principal)?;
         Ok(shown(personal, self.find(tenant, id).await?))
     }
 

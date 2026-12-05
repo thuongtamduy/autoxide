@@ -145,7 +145,9 @@ pub(crate) async fn describe(
     user: User,
 ) -> Result<UserResponse, Error> {
     let facts = users.facts(tenant, &[user.id]).await?.remove(&user.id).unwrap_or_default();
-    Ok(UserResponse::new(principal, sees_personal(principal)?, user, facts, None))
+    // Tài khoản của chính mình không bao giờ che: không hỏi quyền (phiên cũ không bị đòi xác nhận lại vô cớ).
+    let personal = user.id == principal.user_id() || sees_personal(principal)?;
+    Ok(UserResponse::new(principal, personal, user, facts, None))
 }
 
 /// Người xem `principal` có thấy dữ liệu cá nhân của `auth` không che không (bước 54 P8): `false` khi thiếu
@@ -341,6 +343,8 @@ async fn create_user(
     principal.require(&USERS_MANAGE)?;
     let input = NewUser { email: input.email, name: input.name, password: input.password };
     let actor = Actor::from(&principal);
+    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+    sees_personal(&principal)?;
     let user = state.users.create(&tenant, actor, input).await?;
     state.verifications.after_signup(&tenant, actor, &user, language).await;
     let path = format!("/auth/users/{}", user.id);
@@ -381,7 +385,7 @@ async fn get_user(
         version: user.updated_at,
         data: describe(&state.users, &tenant, &principal, user).await?,
     };
-    Ok(Masked { masked, response: tagged })
+    Ok(Masked::new(masked, tagged))
 }
 
 /// Rename, disable or enable a user account.
@@ -418,6 +422,8 @@ async fn update_user(
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.users.require_fresh_to_enable(&tenant, &principal, id, input.disabled).await?;
     let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
+    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+    masked_for(&principal, id)?;
     let user =
         state.users.update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?);
     let user = user.await?;
@@ -426,7 +432,7 @@ async fn update_user(
         version: user.updated_at,
         data: describe(&state.users, &tenant, &principal, user).await?,
     };
-    Ok(Masked { masked, response: tagged })
+    Ok(Masked::new(masked, tagged))
 }
 
 /// Delete a user account and everything it owns.

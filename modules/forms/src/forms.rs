@@ -254,6 +254,26 @@ impl FormsService {
         principal.require_at(&tenant.db().read(), permission, at).await
     }
 
+    /// `forms.read_personal` phủ đơn vị của form `form_id` (người gọi đã thấy form qua quyền khác): không phủ → 403 nêu
+    /// tên permission (`permission_denied` / `org_out_of_scope`), không phải 404 — họ biết form có, cần biết phải xin gì.
+    pub(crate) async fn require_personal_at_form(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        form_id: Uuid,
+    ) -> Result<(), Error> {
+        let read = tenant.db().read();
+        let row = read
+            .find::<form::Model>()
+            .filter(form::Model::ID.eq(form_id))
+            .one()
+            .await?
+            .ok_or_else(form_not_found)?;
+        principal
+            .require_at(&read, &crate::permissions::FORMS_READ_PERSONAL, form_target(tenant, &row))
+            .await
+    }
+
     /// `permission` phủ form `row`; không phủ → như không có form (404, không lộ form tồn tại).
     pub(crate) async fn check_form(
         &self,
@@ -375,13 +395,7 @@ impl FormsService {
             principal.require(&FORMS_READ)?;
             principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
             // Theo nút: `forms.read_personal` phải phủ đơn vị của form.
-            self.check_form(
-                tenant,
-                principal,
-                &crate::permissions::FORMS_READ_PERSONAL,
-                &before.row,
-            )
-            .await?;
+            self.require_personal_at_form(tenant, principal, before.row.id).await?;
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));

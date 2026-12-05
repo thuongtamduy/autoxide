@@ -181,7 +181,7 @@ impl FormsService {
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
             // Tìm trong câu trả lời làm lộ câu trả lời (bước 54 P8): đòi `forms.read_personal` ở đơn vị của form.
             principal.require(&FORMS_READ_PERSONAL)?;
-            self.check_form_id(tenant, principal, &FORMS_READ_PERSONAL, form_id).await?;
+            self.require_personal_at_form(tenant, principal, form_id).await?;
             // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
             select = select.filter(
                 submission::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)),
@@ -295,6 +295,8 @@ impl FormsService {
         expected: Option<Timestamp>,
     ) -> Result<Submission, Error> {
         principal.require(&FORMS_REVIEW)?;
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        principal.sees_personal(&FORMS_READ_PERSONAL)?;
         let before = self.find_submission(tenant, id).await?;
         self.check_submission(tenant, principal, &FORMS_REVIEW, &before).await?;
         if expected.is_some_and(|expected| expected != before.row.updated_at) {

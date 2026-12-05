@@ -148,7 +148,7 @@ pub(crate) async fn get_comment(
     let (version, masked) = (found.row.updated_at, found.masked);
     let described = with_targets(&service, &tenant, vec![found.into()]).await?.into_iter().next();
     let data = described.ok_or_else(|| Error::internal("describing a comment returned nothing"))?;
-    Ok(Masked { masked, response: Tagged { version, data } })
+    Ok(Masked::new(masked, Tagged { version, data }))
 }
 
 /// A moderation decision.
@@ -193,7 +193,7 @@ pub(crate) async fn update_comment(
     let expected = if_match.required()?;
     let found = service.set_status(&tenant, &principal, id, input.status, expected).await?;
     let masked = found.masked;
-    Ok(Masked { masked, response: Tagged { version: found.row.updated_at, data: found.into() } })
+    Ok(Masked::new(masked, Tagged { version: found.row.updated_at, data: found.into() }))
 }
 
 /// The answer to a delete for good.

@@ -143,6 +143,8 @@ impl CommentsService {
         expected: Option<Timestamp>,
     ) -> Result<Comment, Error> {
         principal.require(&COMMENTS_MODERATE)?;
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        principal.sees_personal(&COMMENTS_READ_PERSONAL)?;
         if to == Status::Deleted {
             return Err(Error::validation(vec![FieldError::new(
                 "status",

@@ -220,6 +220,8 @@ mod fixtures {
 
     pub(crate) const SHOP_WRITE: Permission = Permission::new("shop.write", "Change the shop.");
     pub(crate) const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
+    pub(crate) const SHOP_PERSONAL: Permission =
+        Permission::new("shop.read_personal", "See customer emails unmasked.");
     /// Đụng tới tiền: REST đòi xác nhận lại (step-up) khi phiên đã cũ.
     pub(crate) const SHOP_REFUND: Permission = Permission::new("shop.refund", "Refund an order.")
         .with_risk(autoxide_kernel::access::Risk::Money);
@@ -315,10 +317,12 @@ mod fixtures {
                 ),
                 autoxide_kernel::event::outbox_access_migration("k0001_access", "shop"),
             ])
-.permissions([SHOP_WRITE, SHOP_READ, SHOP_REFUND])
+.permissions([SHOP_WRITE, SHOP_READ, SHOP_REFUND, SHOP_PERSONAL])
 .events([
                 EventInfo::new("shop.order_placed", "An order was placed (`total`, `code`).")
                     .streamable(SHOP_READ),
+                EventInfo::new("shop.customer_joined", "A customer signed up (`email`).")
+                    .personal(SHOP_PERSONAL),
             ])
 .unstable(|unstable| unstable.facts([FactSource::new("shop.order_placed", vec![REVENUE], revenue)]).automation_templates({
 let tag = |tag: &str| {

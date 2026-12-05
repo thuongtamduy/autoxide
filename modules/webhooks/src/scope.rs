@@ -79,13 +79,20 @@ impl Owner {
         principal: &Principal,
     ) -> Result<Self, Error> {
         if !is_branch(tenant, org) {
-            // Endpoint cả khách không có chủ (cấu hình của khách sống qua việc người tạo nghỉ), nhưng giữ API key /
-            // grant OAuth đã tạo / trỏ nó: key lộ bị thu hồi thì endpoint nó dựng cũng dừng. Phiên: không giữ gì.
-            // Credential của khách khác (uỷ quyền, nhân sự nền tảng vào khách này: `operator_from`) không tra được ở
-            // đây: không giữ.
+            // Endpoint cả khách không dừng khi người tạo nghỉ (cấu hình của khách), nhưng giữ API key / grant OAuth
+            // đã tạo / trỏ nó: key lộ bị thu hồi thì endpoint nó dựng cũng dừng. Người tạo được ghi làm người nhận
+            // trách nhiệm cho event mang dữ liệu cá nhân (`Owners::tenant_verdict`): họ mất quyền đọc không che thì
+            // riêng các event đó ngừng. Người / credential của khách khác (uỷ quyền, hỗ trợ, nhân sự nền tảng vào khách
+            // này) không tra được ở đây: không giữ — event mang dữ liệu cá nhân không giao.
+            let outside = principal.operator_from().is_some()
+                || matches!(principal.access(), AccessPath::Delegation(_) | AccessPath::Support(_));
             let credential =
                 principal.credential_id().filter(|_| principal.operator_from().is_none());
-            return Ok(Owner { id: None, credential, limit: None });
+            if outside {
+                return Ok(Owner { id: None, credential, limit: None });
+            }
+            let limit = serde_json::to_string(&principal.snapshot()).map_err(Error::internal)?;
+            return Ok(Owner { id: Some(principal.user_id()), credential, limit: Some(limit) });
         }
         // Chủ endpoint nhánh được kiểm lại mỗi event bằng `principal_of` ở khách này: người vào từ khách khác (uỷ quyền,
         // quyền hỗ trợ, nhân sự nền tảng) không có tài khoản ở đây, endpoint sẽ tự tạm dừng ngay ở event đầu. Từ chối
@@ -129,8 +136,8 @@ pub(crate) async fn authorize<D: Executor>(
             continue;
         }
         // `stream_permission` của event, cộng quyền dữ liệu cá nhân khi payload mang email, số điện thoại…
-        // (`EventInfo::personal`): endpoint chuyển payload ra ngoài, nên người tạo phải tự đọc được nó không che.
-        for permission in info.stream_permission().into_iter().chain(info.personal_permission()) {
+        // (`EventInfo::reader_permissions`): endpoint chuyển payload ra ngoài, nên người tạo phải tự đọc được nó.
+        for permission in info.reader_permissions() {
             principal.require_at(transaction, &permission, target).await?;
         }
     }
@@ -152,8 +159,10 @@ pub(crate) struct Owners {
     /// Bộ xác thực module `auth` công bố (`None`: không có — chủ không tra được, endpoint nhánh tạm dừng).
     pub authenticator: Option<Arc<dyn Authenticator>>,
     pub permissions: PermissionCatalog,
-    /// Tên event → `stream_permission` và quyền dữ liệu cá nhân (`EventInfo::personal`) của nó.
-    pub stream: HashMap<&'static str, Vec<Permission>>,
+    /// Tên event → `stream_permission`.
+    pub stream: HashMap<&'static str, Permission>,
+    /// Tên event → quyền dữ liệu cá nhân của payload (`EventInfo::personal`).
+    pub personal: HashMap<&'static str, Permission>,
 }
 
 impl Owners {
@@ -164,17 +173,15 @@ impl Owners {
     ) -> Self {
         let stream = catalog
             .iter()
-            .map(|info| {
-                let needed: Vec<Permission> = info
-                    .stream_permission()
-                    .into_iter()
-                    .chain(info.personal_permission())
-                    .collect();
-                (info.name(), needed)
-            })
-            .filter(|(_, needed)| !needed.is_empty())
+            .filter_map(|info| info.stream_permission().map(|permission| (info.name(), permission)))
             .collect();
-        Owners { authenticator, permissions, stream }
+        let personal = catalog
+            .iter()
+            .filter_map(|info| {
+                info.personal_permission().map(|permission| (info.name(), permission))
+            })
+            .collect();
+        Owners { authenticator, permissions, stream, personal }
     }
 
     /// Endpoint nhánh `endpoint` có được nhận `event` không. Chỉ gọi cho endpoint nhánh ([`is_branch`]).
@@ -201,9 +208,9 @@ impl Owners {
             return Ok(Verdict::Pause(PERMISSION_LOST));
         }
         // Và được thấy event ở nút nơi nó xảy ra: `webhooks.manage` ở đó (nút con có thể ngoài độ sâu của họ), cộng
-        // `stream_permission` và quyền dữ liệu cá nhân của event nếu có. Thiếu hẳn permission (mọi nút): tạm dừng; chỉ ngoài phạm vi: bỏ qua.
+        // `stream_permission` của event nếu có. Thiếu hẳn permission (mọi nút): tạm dừng; chỉ ngoài phạm vi: bỏ qua.
         let mut needed = vec![WEBHOOKS_MANAGE];
-        needed.extend(self.stream.get(event.name.as_str()).into_iter().flatten().copied());
+        needed.extend(self.stream.get(event.name.as_str()).copied());
         for permission in &needed {
             match owner.check(&read, permission, OrgTarget::new(event_org, None)).await? {
                 Decision::Allow => {}
@@ -211,21 +218,41 @@ impl Owners {
                 _ => return Ok(Verdict::Skip),
             }
         }
+        // Payload mang dữ liệu cá nhân: chủ thiếu quyền đọc không che (ở nút của event) thì chỉ bỏ qua event đó — mọi
+        // event khác vẫn giao, endpoint không dừng.
+        if let Some(personal) = self.personal.get(event.name.as_str())
+            && owner.check(&read, personal, OrgTarget::new(event_org, None)).await?
+                != Decision::Allow
+        {
+            return Ok(Verdict::Skip);
+        }
         Ok(Verdict::Deliver)
     }
 
     /// Endpoint cả khách: tạm dừng khi API key / grant OAuth đã tạo hay trỏ nó (`owner_credential`) bị thu hồi;
-    /// không thì giao như trước.
+    /// không thì giao như trước. Event mang dữ liệu cá nhân chỉ giao khi người nhận trách nhiệm endpoint (`owner_id`)
+    /// HIỆN còn quyền đọc không che cho cả khách; không có ai (endpoint cũ, người vào từ khách khác) hay họ mất quyền:
+    /// bỏ qua riêng event đó.
     pub(crate) async fn tenant_verdict(
         &self,
         tenant: &TenantContext,
         endpoint: &Endpoint,
+        event: &Delivered,
     ) -> Result<Verdict, Error> {
         if let (Some(authenticator), Some(credential)) =
             (&self.authenticator, endpoint.owner_credential)
             && !authenticator.credential_active(tenant, credential).await?
         {
             return Ok(Verdict::Pause(CREDENTIAL_REVOKED));
+        }
+        if let Some(personal) = self.personal.get(event.name.as_str()) {
+            let Ok(owner) = self.owner(tenant, endpoint).await? else {
+                return Ok(Verdict::Skip);
+            };
+            let root = OrgTarget::new(root_of(tenant.id()), None);
+            if owner.check(&tenant.db().read(), personal, root).await? != Decision::Allow {
+                return Ok(Verdict::Skip);
+            }
         }
         Ok(Verdict::Deliver)
     }

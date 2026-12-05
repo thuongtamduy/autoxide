@@ -1,5 +1,6 @@
 //! Đọc audit log: danh sách có lọc và phân trang, và từng dòng.
 
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
@@ -165,6 +166,7 @@ impl AuditService {
     pub(crate) async fn list(
         &self,
         tenant: &TenantContext,
+        principal: &Principal,
         filter: Filter,
         page: &PageRequest,
     ) -> Result<Page<AuditEntry>, Error> {
@@ -200,7 +202,28 @@ impl AuditService {
             }
             select = select.filter(condition);
         }
-        select.page(AuditEntry::ID, page).await
+        let Page { data, pagination } = select.page(AuditEntry::ID, page).await?;
+        let data =
+            data.into_iter().map(|row| self.shown(principal, row)).collect::<Result<_, _>>()?;
+        Ok(Page { data, pagination })
+    }
+
+    /// Dòng audit cho người xem `principal` (bước 54 P8): event khai payload mang dữ liệu cá nhân
+    /// (`EventInfo::personal`) mà người xem thiếu quyền đọc không che của module đó → bỏ `before` / `after` (giá trị
+    /// chứa email…; tên event, người làm, bản ghi vẫn còn). Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`.
+    fn shown(&self, principal: &Principal, mut row: AuditEntry) -> Result<AuditEntry, Error> {
+        let personal = self
+            .events
+            .iter()
+            .find(|event| event.name() == row.action)
+            .and_then(|event| event.personal_permission());
+        if let Some(permission) = personal
+            && !principal.sees_personal(&permission)?
+        {
+            row.before = None;
+            row.after = None;
+        }
+        Ok(row)
     }
 
     // Giá trị lọc lạ báo lỗi (gom một lần), không trả danh sách rỗng như thể không có gì.
@@ -234,13 +257,19 @@ impl AuditService {
         if problems.is_empty() { Ok(()) } else { Err(Error::validation(problems)) }
     }
 
-    pub(crate) async fn get(&self, tenant: &TenantContext, id: Uuid) -> Result<AuditEntry, Error> {
+    pub(crate) async fn get(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<AuditEntry, Error> {
         let found =
             tenant.db().read().find::<AuditEntry>().filter(AuditEntry::ID.eq(id)).one().await?;
-        found.ok_or_else(|| {
+        let row = found.ok_or_else(|| {
             Error::not_found("audit.entry_not_found", "Audit entry `{id}` does not exist.")
                 .with_param("id", id)
-        })
+        })?;
+        self.shown(principal, row)
     }
 }
 

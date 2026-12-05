@@ -233,6 +233,13 @@ impl EventInfo {
         self.personal
     }
 
+    /// Every permission someone must hold to receive this event's payload outside its module (a webhook endpoint, an
+    /// automation rule that keeps the event in its runs): its [`stream_permission`](Self::stream_permission) and its
+    /// [`personal_permission`](Self::personal_permission), when declared. One list for every such receiver.
+    pub fn reader_permissions(&self) -> impl Iterator<Item = crate::access::Permission> {
+        self.stream.into_iter().chain(self.personal)
+    }
+
     /// This event also reaches people named in the payload: the payload's `audience` field (an array of user
     /// ids) lists the people who receive the event through the stream even without the `reader` permission of
     /// [`streamable`](Self::streamable) at tenant-wide depth - e.g. the buyer and the assigned staff of a

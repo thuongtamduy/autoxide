@@ -73,9 +73,17 @@ impl<T: Serialize> IntoResponse for MaybeTagged<T> {
 /// cache never hands one reader's representation to the other. `If-Match` reads `"123-masked"` as version `123`, so a
 /// masked reader still edits with the `ETag` they read.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Masked<R> {
     pub masked: bool,
     pub response: R,
+}
+
+impl<R> Masked<R> {
+    /// `response`, whose body is masked for this reader when `masked` is `true`.
+    pub fn new(masked: bool, response: R) -> Self {
+        Masked { masked, response }
+    }
 }
 
 impl<R: IntoResponse> IntoResponse for Masked<R> {

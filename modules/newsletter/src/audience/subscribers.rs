@@ -528,6 +528,8 @@ impl NewsletterService {
         expected: Option<Timestamp>,
     ) -> Result<Subscriber, Error> {
         principal.require(&NEWSLETTER_MANAGE)?;
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        principal.sees_personal(&NEWSLETTER_READ_PERSONAL)?;
         let before = self.find_subscriber(tenant, id).await?;
         if expected.is_some_and(|expected| expected != before.row.updated_at) {
             return Err(autoxide_kernel::version::changed());

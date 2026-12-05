@@ -304,7 +304,7 @@ pub(crate) async fn get_subscriber(
 ) -> Result<Masked<Tagged<SubscriberResponse>>, Error> {
     let found = service.get_subscriber(&tenant, &principal, id).await?;
     let masked = found.masked;
-    Ok(Masked { masked, response: Tagged { version: found.row.updated_at, data: found.into() } })
+    Ok(Masked::new(masked, Tagged { version: found.row.updated_at, data: found.into() }))
 }
 
 /// Change a subscriber.
@@ -347,7 +347,7 @@ pub(crate) async fn update_subscriber(
     };
     let found = service.update_subscriber(&tenant, &principal, id, change, expected).await?;
     let masked = found.masked;
-    Ok(Masked { masked, response: Tagged { version: found.row.updated_at, data: found.into() } })
+    Ok(Masked::new(masked, Tagged { version: found.row.updated_at, data: found.into() }))
 }
 
 /// Delete a subscriber.

@@ -57,7 +57,8 @@ pub fn mask_email(email: &str) -> String {
 /// `0901234567` → `090•••567`; `+84901234567` → `+84•••567`; `090 123 4567` → `090•••567` (spaces, dots, dashes and
 /// brackets are ignored). Fewer than 8 digits: masked entirely. The one phone mask of every module.
 pub fn mask_phone(phone: &str) -> String {
-    let plus = phone.trim_start().starts_with('+');
+    // Số quốc tế: dấu `+` đứng trước chữ số đầu tiên (`(+84) 90…` cũng vậy).
+    let plus = phone.chars().find(|c| c.is_ascii_digit() || *c == '+') == Some('+');
     let digits: Vec<char> = phone.chars().filter(char::is_ascii_digit).collect();
     if digits.len() < 8 {
         return MASK.to_owned();

@@ -244,7 +244,7 @@ pub(crate) async fn get_submission(
 ) -> Result<Masked<Tagged<SubmissionResponse>>, Error> {
     let found = service.get_submission(&tenant, &principal, id).await?;
     let masked = found.masked;
-    Ok(Masked { masked, response: Tagged { version: found.row.updated_at, data: found.into() } })
+    Ok(Masked::new(masked, Tagged { version: found.row.updated_at, data: found.into() }))
 }
 
 /// A new status for a submission.
@@ -288,7 +288,7 @@ pub(crate) async fn update_submission(
     let found =
         service.set_submission_status(&tenant, &principal, id, input.status, expected).await?;
     let masked = found.masked;
-    Ok(Masked { masked, response: Tagged { version: found.row.updated_at, data: found.into() } })
+    Ok(Masked::new(masked, Tagged { version: found.row.updated_at, data: found.into() }))
 }
 
 /// Delete a submission.

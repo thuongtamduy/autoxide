@@ -153,7 +153,7 @@ async fn get_customer(
     let masked = super::users::masked_for(&principal, user.id)?;
     let personal = !masked || user.id == principal.user_id();
     let data = CustomerResponse::shown(&principal, personal, user);
-    Ok(Masked { masked, response: Tagged { version: data.updated_at, data } })
+    Ok(Masked::new(masked, Tagged { version: data.updated_at, data }))
 }
 
 /// Rename, disable or enable a customer account.
@@ -186,6 +186,8 @@ async fn update_customer(
     principal.require(&CUSTOMERS_MANAGE)?;
     customer(&state, &tenant, id).await?;
     let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
+    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+    super::users::masked_for(&principal, id)?;
     let user = state
         .users
         .update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?)
@@ -193,7 +195,7 @@ async fn update_customer(
     let masked = super::users::masked_for(&principal, user.id)?;
     let personal = !masked || user.id == principal.user_id();
     let data = CustomerResponse::shown(&principal, personal, user);
-    Ok(Masked { masked, response: Tagged { version: data.updated_at, data } })
+    Ok(Masked::new(masked, Tagged { version: data.updated_at, data }))
 }
 
 fn customer_not_found(id: Uuid) -> Error {
