@@ -148,10 +148,6 @@ const FIXES: &[(&str, &str)] = &[
         "Expand now, contract later: add the new table or a nullable column (or one with a default), copy the data, and drop or rename the old shape in a migration of a LATER release. For a deliberate contract step (or a table created in the same migration), add `// migration-safety: <why>` on the line or just above it.",
     ),
     (
-        "module-api-tier",
-        "Keep `autoxide_kernel::unstable::…` types out of the `api` of a stable (core or official) module: wrap them in a type the module owns, or move the item out of `api`; a module that must expose them is experimental.",
-    ),
-    (
         "permission-first",
         "Call `principal.require(&PERMISSION)?` (or the same check the service runs first) before parsing the page request, so a caller without the permission gets 403, not 422; if the order is intended, add `// permission-first: <reason>` above the `fn`.",
     ),
@@ -198,6 +194,14 @@ const FIXES: &[(&str, &str)] = &[
     (
         "stable-signatures-unstable",
         "Do not take or return an `unstable::` type in a stable public item: gate the item with `#[cfg(feature = \"unstable\")]`, move it under `unstable::`, or give the type a stable path by a recorded decision; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+    ),
+    (
+        "stable-surface",
+        "A new `pub` item is reachable from outside the crate but is not in xtask/stable-surface.txt: make it `pub(crate)`, move it under `unstable::` / `host::`, or add its path to the list on purpose (that makes it a stable contract, recorded in docs/DECISIONS.md). The old entries in xtask/stable-surface-baseline.txt may only go down (`cargo xtask stable-signatures --update-baseline`).",
+    ),
+    (
+        "stable-surface-list",
+        "Fix or remove the line in xtask/stable-surface.txt: it matches no public path (a typo). If a stable item was removed or renamed, that is a break: keep the old path working.",
     ),
     (
         "tenant-scope",

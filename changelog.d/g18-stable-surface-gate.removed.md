@@ -1,0 +1,1 @@
+- The Rust `api` of module crates is no longer part of the compatibility contract (the REST, MCP and event contracts of official modules stay stable): `cargo xtask semver` no longer checks module crates and the `module-api-tier` rule is removed.

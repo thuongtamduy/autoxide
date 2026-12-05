@@ -177,12 +177,33 @@ xuất dữ liệu của một khách (`exports/<id>.jsonl`, tải qua `/api/v1/
 
 ### Rust API cho module
 
-Với người viết module ở repo riêng ([hướng dẫn](guides/writing-a-module.vi.md)), hợp đồng là phần
-Rust công khai của:
+Với người viết module ở repo riêng ([hướng dẫn](guides/writing-a-module.vi.md)), hợp đồng là một phần
+**nhỏ, có danh sách** của Rust công khai: các đường trong [`xtask/stable-surface.txt`](../xtask/stable-surface.txt),
+nguồn duy nhất của danh sách.
 
-- `autoxide-kernel` và `autoxide-testkit`;
-- `autoxide::Autoxide`, thứ công khai duy nhất của crate `autoxide`;
-- `pub mod api` và `pub fn module(…)` của mọi crate module hạng core và official.
+| Mảng | Đường ổn định của `autoxide-kernel` |
+| ---- | ----------------------------------- |
+| Khai báo module | `module::{Module, Manifest, StartContext, DormantContext, Later, Stability}` |
+| Lỗi | `error` |
+| Quyền | `access::{Principal, Permission, Realm, Scope, OrgTarget, ActorKind}` |
+| Truy vấn | `db::{Record, RecordInfo, Queries, Find, Col, Expr, Cond, Insert, Update, Delete, TenantDb, TenantTx, ControlPlane, AllTenants, Executor, TenantKey, is_unique_violation}` |
+| Migration | `migration::{Migration, Plan, Table, Alter, Index, ForeignKey, ForeignKeyAction, DataStep, schema, prelude, ModuleMigrations, HelperTable, helper_tables}` |
+| Trang và vỏ response | `pagination::{Page, PageQuery, NaturalOrderPageQuery, SortChoicePageQuery}`, `response::{Data, Created, Problem, ProblemField}` |
+| HTTP | `routes!`, `http::{endpoint, Routes, Schema, Params, Validate, ValidJson, Path, Query, Body, Headers, ClientInfo, NoContent, Download, Redirect, Queued}` |
+| Event và job | `event::{Outbox, Event, EventInfo, Actor, Change, Subscription, Delivered, outbox_migration, …, tenant_table}`, `job::{JobQueue, EnqueueOptions, JobStatus, JobRegistration, jobs_migration, tenant_table}` |
+| MCP | `mcp::{Tool, Prompt, PromptArgument, PromptArguments, PromptMessage, McpResource}` |
+| Cấu hình và bản dịch | `config::{Setting, ConfigReader}`, `i18n` |
+| Đa khách | `tenancy::{TenantContext, TenantId, OrgId, OrgTree, root_of, TenantSeed, TenantSetting, TenantSettings}` |
+| Dữ liệu cá nhân, ETag, thời gian, tiền, secret | `privacy::{PersonalData, USER_DELETED, deleted_user}`, `version::{IfMatch, Tagged, MaybeTagged, etag, changed, changed_with, none_match}`, `time::{Timestamp, Date, Duration, TimeZone, DateTime, Weekday}`, `money::{Money, Currency, CURRENCIES}`, `secret::{SecretKey, random_token, sha256}` |
+
+Thêm đồ dùng test của `autoxide-testkit` ghi trong cùng file (`TestDatabase`, `TestApp` và bộ dựng request) và
+`autoxide::Autoxide`, thứ công khai duy nhất của crate `autoxide`. Một dòng của danh sách phủ mục đó và những gì gắn
+vào nó (method, trường, biến thể). Mọi thứ `pub` khác của các crate đó **không** được cam kết, và `api` của crate module
+cũng không (hợp đồng REST, MCP, event của module official vẫn ổn định).
+
+Danh sách là một gate: `cargo xtask stable-signatures` đỏ khi có mục `pub` mới đi tới được từ ngoài crate mà không nằm
+trong danh sách, nên bề mặt ổn định không phình lên ngoài ý muốn; thêm một đường vào danh sách là quyết định có chủ ý,
+có ghi lại.
 
 Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo/reference/semver.html):
 
@@ -193,8 +214,9 @@ Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo
 - Tính năng mới cho module đến dưới dạng hàm builder mới của `Manifest` hay hàm đăng ký mới của
   `StartContext` (xem [Khai báo module](MODULE_GUIDE.vi.md#khai-báo-module)), nên module sẵn có biên dịch
   được mà không phải sửa.
-- `cargo-semver-checks` so các crate này với bản phát hành trước ở mọi pull request chạm vào chúng và
-  ở mọi pull request phát hành; từ 1.0, có phá vỡ thì kiểm tra đỏ.
+- `cargo-semver-checks` so `autoxide-kernel`, `autoxide-testkit` và `autoxide` với bản phát hành trước ở mọi pull
+  request chạm vào chúng và ở mọi pull request phát hành; từ 1.0, phá vỡ ở các đường trong danh sách thì kiểm tra đỏ
+  (mục ngoài danh sách nằm ngoài cam kết).
 - Thư viện bên thứ ba ra phiên bản lớn mới **không** buộc Autoxide ra bản major, và không buộc
   module phải sửa code. Module chạm database, HTTP, OpenAPI, kiểm đầu vào, migration và thời gian qua
   các lớp riêng của kernel (`autoxide_kernel::db`, `http`, `migration`, `time`…), và phần công khai
@@ -218,8 +240,8 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 
 | Hạng | Ở đâu | Cam kết |
 | ---- | ----- | ------- |
-| **Ổn định** | `autoxide_kernel::<mô-đun>`, `autoxide_testkit`, `autoxide::Autoxide`, `api` của module core và official | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
-| **Thử nghiệm** | `autoxide_kernel::unstable::<mô-đun>`, sau Cargo feature `unstable` của kernel (tắt mặc định) | Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì |
+| **Ổn định** | Các đường trong `xtask/stable-surface.txt` (kernel, testkit, `autoxide::Autoxide`) | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
+| **Thử nghiệm / không ổn định** | Mọi mục công khai khác của các crate đó, và `autoxide_kernel::unstable::<mô-đun>`, sau Cargo feature `unstable` của kernel (tắt mặc định) | Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì |
 | **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace, và `autoxide_host::{backup, transfer, migration, tenancy}`: sao lưu và khôi phục, chép dữ liệu giữa các database, khoá và rollback migration, quản lý placement cùng migration và nâng cấp của chúng). Bốn phần sau là code chính kernel cũng chạy, nên nằm trong kernel sau Cargo feature `host` (`autoxide_kernel::host::…`) mà chỉ `autoxide-host` bật (cùng testkit, qua feature `testing`, cho riêng nó) | Không cam kết: module không được phụ thuộc, không được viết `autoxide_kernel::host` (`cargo autoxide check`, luật `host-tier`) |
 
 Hạng thử nghiệm gồm hợp đồng của bộ nối nhà cung cấp (`einvoice`, `zns`, `voice`, `sms`, `push`, `payment`), tính
@@ -249,13 +271,12 @@ use autoxide_kernel::unstable::tenancy::Site;
 Không bật feature thì các đường này không có, và các mục ổn định nhận hay trả kiểu thử nghiệm (`Manifest::unstable`, các
 hàm lấy registry thử nghiệm của `StartContext`…) cũng không được biên dịch. Từ 0.22, `cargo semver-checks` chạy với
 feature mặc định nên hạng thử nghiệm nằm ngoài báo cáo của nó; `cargo xtask stable-signatures` kiểm không mục ổn định nào
-lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`), và `cargo xtask check` kiểm `api` của
-module core hay official không bao giờ nhắc `unstable::` (luật `module-api-tier`). Phần dùng chung của các lệnh sinh dữ
+lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`) ở các đường trong danh sách. Phần dùng chung của các lệnh sinh dữ
 liệu đo chuyển từ `autoxide_kernel::bench_seed` sang `autoxide_testkit::bench_seed`. Đường cũ liệt kê trong changelog ở
 mục **Breaking (Rust)**.
 
-Hạng của **module** (`official` / `experimental`, [`docs/MODULES.vi.md`](MODULES.vi.md)) tách khỏi hạng của API kernel:
-module official được dùng phần thử nghiệm của kernel bên trong, nhưng `api` của nó không bao giờ lộ chúng.
+Hạng của **module** (`official` / `experimental`, [`docs/MODULES.vi.md`](MODULES.vi.md)) tách khỏi hạng của API kernel;
+Rust `api` của crate module không thuộc cam kết.
 
 Enum và struct công khai của hạng ổn định có thể còn lớn thêm mang `#[non_exhaustive]` (dựng struct bằng hàm dựng, thêm
 nhánh `_ =>` khi `match` enum); thêm biến thể hay trường cho chúng không phải phá vỡ. Hiện đã làm cho hợp đồng module
