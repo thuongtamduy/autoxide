@@ -17,6 +17,10 @@
 //! count also checks it is not zero (a measurement that sees nothing proves nothing) — except the work the kernel
 //! detaches on behalf of a request (the idempotency layer runs a write command with an `Idempotency-Key` and saves
 //! its result in a task of its own): it counts for that request.
+//!
+//! A read with a time limit (`Sql::within`) on PostgreSQL also shows its helper statements (`SET LOCAL
+//! statement_timeout`, `SELECT pg_backend_pid() …`); on SQLite only the read itself. Filter by text rather than pin an
+//! exact count on such a path.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};

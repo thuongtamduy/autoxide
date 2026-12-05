@@ -37,8 +37,10 @@ pub(super) fn literal(
     let previous = index.checked_sub(1).and_then(at);
     let next = at(index + 1);
     if character == '-' && next == Some('-') {
+        // Hết dòng: SQLite chỉ `\n`; Postgres cả `\r` (không thì `--x\r, set_config(…)` lọt kiểm câu đổi phiên).
+        let ends = |c: char| c == '\n' || (postgres && c == '\r');
         let mut end = index;
-        while at(end).is_some_and(|c| c != '\n') {
+        while at(end).is_some_and(|c| !ends(c)) {
             end += 1;
         }
         return Some((Literal::Comment, end));
@@ -160,6 +162,7 @@ mod tests {
             Some((Literal::Text, "$q$ a:b $q$".into()))
         );
         assert_eq!(found("$1 x", DbBackend::Postgres), None);
+        assert_eq!(found("-- a\rx", DbBackend::Postgres), Some((Literal::Comment, "-- a".into())));
         assert_eq!(found("[a:b] x", DbBackend::Sqlite), Some((Literal::Name, "[a:b]".into())));
         assert_eq!(found("[1:2]", DbBackend::Postgres), None);
     }

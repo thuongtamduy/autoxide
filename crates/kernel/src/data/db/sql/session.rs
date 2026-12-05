@@ -316,6 +316,7 @@ mod tests {
             "SELECT 1 AS a$x$, set_config('a','b',false) AS b$x$",
             "/* /* */ ' */ SELECT set_config('a','b',false) -- '",
             "SELECT U&'\\0073et_config'",
+            "SELECT 1 --x\r, set_config('a','b',false)",
             "SELECT u&\"d\\0061ta\" FROM t",
             "SELECT $é$ ' $é$, set_config('a','b',false), ' '",
         ];

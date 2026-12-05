@@ -43,7 +43,7 @@ use crate::migration::schema;
 use crate::migration::{Index, Plan, Table};
 use crate::pagination::{Page, PageQuery, PageRequest};
 use crate::response::Problem;
-use crate::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use crate::tenancy::{DatabaseRegistry, PlacementId, TenantContext, TenantId};
 
 /// Reading the technical desk: the request log, events by record.
 pub const DEVTOOLS_READ: Permission = Permission::new(
@@ -285,9 +285,9 @@ async fn write_loop(
     mut receiver: mpsc::Receiver<Entry>,
     keep: SignedDuration,
 ) {
-    // Lần dọn gần nhất: một lượt mỗi `PRUNE_EVERY` cho mọi database (không theo từng khách — một câu xoá đã dọn mọi
-    // khách trên database đó; dọn theo khách thì số câu quét mọi khách tăng theo số khách).
-    let mut pruned: Option<Instant> = None;
+    // Lần dọn gần nhất của từng database (theo placement, không theo khách — một câu xoá đã dọn mọi khách trên
+    // database đó; dọn theo khách thì số câu quét mọi khách tăng theo số khách). Chỉ database vừa được ghi.
+    let mut pruned: HashMap<PlacementId, Instant> = HashMap::new();
     let mut batch = Vec::with_capacity(BATCH);
     while receiver.recv_many(&mut batch, BATCH).await > 0 {
         // Gom theo khách: mỗi khách một câu `INSERT` nhiều dòng trên database của nó.
@@ -309,27 +309,13 @@ async fn write_loop(
             if let Err(error) = write(&tenant, entries, keep).await {
                 tracing::warn!(tenant_id = %tenant_id, error = %error, "request log not written");
             }
-        }
-        if pruned.is_none_or(|last| last.elapsed() >= PRUNE_EVERY) {
-            pruned = Some(Instant::now());
-            prune_all(&registry, Timestamp::now()).await;
-        }
-    }
-}
-
-// Dọn dòng hết hạn trên mọi database máy chủ này chạy việc nền (`DatabaseRegistry::databases`: database chính và các
-// placement nó phụ trách) — mỗi database một câu xoá. Máy chủ khác phụ trách placement khác thì dọn phần của nó.
-async fn prune_all(registry: &DatabaseRegistry, now: Timestamp) {
-    let databases = match registry.databases().await {
-        Ok(databases) => databases,
-        Err(error) => {
-            tracing::warn!(error = %error, "request log not pruned: cannot list the databases");
-            return;
-        }
-    };
-    for (_, placement, database) in databases {
-        if let Err(error) = prune(&database, now).await {
-            tracing::warn!(placement = %placement, error = %error, "request log not pruned");
+            let placement = tenant.placement();
+            if pruned.get(&placement).is_none_or(|last| last.elapsed() >= PRUNE_EVERY) {
+                pruned.insert(placement, Instant::now());
+                if let Err(error) = prune(tenant.database(), Timestamp::now()).await {
+                    tracing::warn!(placement = %placement, error = %error, "request log not pruned");
+                }
+            }
         }
     }
 }
