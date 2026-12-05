@@ -76,7 +76,11 @@ with `tax_resident: false` gets no reduction (a `PUT` without the field keeps th
 currency than the year's first withholding makes the yearly total unknown: no reduction for the rest of that year. PIT withheld at the full rate before 2026-10-29 is not refunded by the
 platform: the seller claims it in their own declaration. When the ledger starts counting (on upgrade), a seller who
 already has withholding entries in the current year has an unknown yearly revenue, so nothing is reduced for them
-that year (`revenue_unknown`); the next year starts clean. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
+that year (`revenue_unknown`); the next year starts clean. Stop every server of the old version before starting
+this release (no rolling update): an old server books withholding without counting it, so the yearly total would
+come out short ([`DEPLOY.md`](DEPLOY.md#updating-while-two-versions-run)). Each ledger book is its own withholding
+scope: the yearly total belongs to (book, seller, year), so a platform that moves to another book mid-year starts
+that seller from zero there and does not add the old book's revenue. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
 when a settlement asks for it (`ledger`, entry `TaxWithheld`). What it does **not** do yet (with the
 marketplace module, after 1.0): withhold by itself on every payout to a household seller, issue the
 withholding certificate (`withholding_certificate` exists as a document kind, nothing creates it), and
