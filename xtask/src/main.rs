@@ -86,6 +86,7 @@ mod scaffold;
 mod sdk;
 mod sdk_python;
 mod semver;
+mod setting_tier;
 mod site_links;
 mod stable_signatures;
 mod test_shards;
@@ -444,6 +445,8 @@ fn check() -> ExitCode {
         violations.extend(address_keys::check(&workspace.root)?);
         // Link giao diện trong thư theo khách.
         violations.extend(site_links::check(&workspace.root)?);
+        // Biến cấu hình ổn định: một tập giữa `Setting::stable()` và bảng của COMPATIBILITY, ≤ 60, mô tả đủ.
+        violations.extend(setting_tier::check(&workspace.root)?);
         violations.extend(deploy_metrics::check(&workspace.root)?);
         // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);

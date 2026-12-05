@@ -1,0 +1,3253 @@
+{
+  "settings": [
+    {
+      "default": "true",
+      "description": "For `anthropic`: when Claude's safety classifier declines a request, let Anthropic rerun it on another model in the same call (beta `server-side-fallback`). `true` or `false`; set `false` for models that do not support it (Claude Haiku).",
+      "name": "AUTOXIDE_AI_ANTHROPIC_FALLBACK",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "API key of the AI provider. Required for `anthropic`; for `openai`, leave it empty only for a local server that needs none (Ollama).",
+      "name": "AUTOXIDE_AI_API_KEY",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Base address of the provider's API. Defaults: `https://api.anthropic.com` for `anthropic`, `https://api.openai.com/v1` for `openai`. Examples for `openai`: `https://generativelanguage.googleapis.com/v1beta/openai` (Gemini), `http://localhost:11434/v1` (Ollama).",
+      "name": "AUTOXIDE_AI_BASE_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "2000000",
+      "description": "Tokens (input plus output, text and embeddings together) each tenant may use per UTC day, unless its plan sets `ai.daily_tokens`; past it, AI features answer 429 `ai.quota_exceeded` until the next day. Counted in the database, shared by every server process; concurrent calls may go slightly over. `0` means no limit.",
+      "name": "AUTOXIDE_AI_DAILY_TOKEN_LIMIT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Whether the model reads images (needed for alt text suggestions): `true` or `false`. Set `false` for a text-only local model.",
+      "name": "AUTOXIDE_AI_IMAGES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Model that generates text. Default for `anthropic`: `claude-opus-5-5`. Required for `openai` (names differ between services and change often).",
+      "name": "AUTOXIDE_AI_MODEL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "max_completion_tokens",
+      "description": "For `openai`: the request field that caps the answer length, `max_completion_tokens` (OpenAI) or `max_tokens` (older compatible servers).",
+      "name": "AUTOXIDE_AI_OPENAI_MAX_TOKENS_PARAM",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "strict",
+      "description": "For `openai`: `strict` asks the server to follow the JSON Schema of each answer (`response_format` `json_schema`); `json_object` only asks for JSON, for servers that do not take a schema. The server checks every answer either way.",
+      "name": "AUTOXIDE_AI_OPENAI_SCHEMA_MODE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "For `openai`: send `reasoning_effort` (`true` or `false`). Only reasoning models accept it; others answer 400.",
+      "name": "AUTOXIDE_AI_OPENAI_SEND_EFFORT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "none",
+      "description": "Which AI provider generates text: `none` (AI features are off), `anthropic` (Claude, Messages API) or `openai` (the OpenAI Chat Completions format — OpenAI itself, Google Gemini through its OpenAI-compatible endpoint, Ollama, vLLM, LM Studio, OpenRouter… chosen with AUTOXIDE_AI_BASE_URL).",
+      "name": "AUTOXIDE_AI_PROVIDER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "600",
+      "description": "Longest wait for one answer of the AI provider, 1 to 3600 seconds.",
+      "name": "AUTOXIDE_AI_TIMEOUT_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "Days the daily token counts are kept, 1 to 3650.",
+      "name": "AUTOXIDE_AI_USAGE_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "",
+      "description": "Website hosts, comma-separated (e.g. `shop.example,www.shop.example`), whose pages may send visit events besides the host the API is called on and the verified domains of the tenant. Events from other pages are dropped.",
+      "name": "AUTOXIDE_ANALYTICS_ALLOWED_HOSTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Take visit events from websites (`true` or `false`). Off: the public endpoint accepts and drops everything; reports keep what was collected.",
+      "name": "AUTOXIDE_ANALYTICS_ENABLED",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20000",
+      "description": "Visit events taken per day from one network block (IPv4 /24, IPv6 /64) (1 to 10000000), on top of the per-minute limit; more are dropped silently. Bounds how much one network can skew the reports, since pages send events without signing in.",
+      "name": "AUTOXIDE_ANALYTICS_EVENTS_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "120",
+      "description": "Visit events taken per minute from one network block (IPv4 /24, IPv6 /64) (1 to 100000); more are dropped silently.",
+      "name": "AUTOXIDE_ANALYTICS_EVENTS_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "7",
+      "description": "Days single visit events are kept before a daily job deletes them (2 to 90). Reports read the daily totals, which stay longer.",
+      "name": "AUTOXIDE_ANALYTICS_RAW_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "790",
+      "description": "Days the daily totals of visits are kept (30 to 3650). The default, 790, is two years and two months, to compare a month with the same month last year.",
+      "name": "AUTOXIDE_ANALYTICS_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "500",
+      "description": "With AUTOXIDE_ANTISPAM_CHALLENGE=altcha: rounds of SHA-256 per guess (10 to 100000); the browser makes 32 to 64 guesses. Higher costs bots more and slow phones too: aim for under a second on a mid-range phone (not measured yet; adjust after trying).",
+      "name": "AUTOXIDE_ANTISPAM_ALTCHA_COST",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "none",
+      "description": "Proof that a person sends a public form: `none` (default; the other layers — trap field, signed form token, rate limits — still apply) or `altcha` (a proof-of-work the browser solves with the ALTCHA widget, self-hosted, no third-party account).",
+      "name": "AUTOXIDE_ANTISPAM_CHALLENGE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "quarantine",
+      "description": "What to do with a submission when a challenge provider or content classifier cannot be reached: `quarantine` (accept it and hold it for review) or `reject` (answer 503).",
+      "name": "AUTOXIDE_ANTISPAM_FAIL_MODE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "3",
+      "description": "A public form sent sooner than this many seconds after its form token was issued is held for review (0 to 600). People take longer than bots.",
+      "name": "AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "120",
+      "description": "How long a form token stays valid, in minutes (1 to 1440). The website fetches a token when it shows the form, never into cached HTML.",
+      "name": "AUTOXIDE_ANTISPAM_TOKEN_MAX_AGE_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Directory where signed checkpoints of every tenant's audit chain are written every 15 minutes (absolute path): put it on storage that whoever can write to the database cannot rewrite (another machine, a write-once mount). Unset: no checkpoint, unless a connector module provides another store.",
+      "name": "AUTOXIDE_AUDIT_ANCHOR_DIR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "900",
+      "description": "How long an access token stays valid, in seconds (60 to 86400). Short is safer: a stolen token works only until it expires.",
+      "name": "AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "365",
+      "description": "Longest lifetime of an API key (1 to 3650 days). Every key expires: a key created without `expires_at` gets this lifetime.",
+      "name": "AUTOXIDE_AUTH_API_KEY_MAX_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Request header in which your reverse proxy or CDN puts the caller's country (ISO 3166-1 two-letter code), e.g. `CF-IPCountry` behind Cloudflare. Each sign-in session keeps that code so people can spot a session they do not know; the IP address itself is never kept. Set it only when a proxy you trust always sets (or removes) this header. When unset, sessions have no country.",
+      "name": "AUTOXIDE_AUTH_COUNTRY_HEADER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your app where the owner of an account reports an email change they did not make, with `{token}` where the report token goes. The mail sent to the old address after an email change links there. When unset, the mail contains the token and says to call `POST /api/v1/auth/email-change/report`.",
+      "name": "AUTOXIDE_AUTH_EMAIL_CHANGE_REPORT_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your app that confirms an email address, with `{token}` where the verification token goes. Verification mail links there. When unset, the mail contains the token and says to call `POST /api/v1/auth/email-verification/confirm`.",
+      "name": "AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "7",
+      "description": "How long an invitation can be accepted (1 to 30 days); resending starts it again.",
+      "name": "AUTOXIDE_AUTH_INVITATION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Address of the interface's page that accepts an invitation, with `{token}` where the token goes, e.g. `https://app.example.com/invitation?token={token}`. Unset: the mail carries the token for `POST /api/v1/auth/invitations/accept`.",
+      "name": "AUTOXIDE_AUTH_INVITATION_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "false",
+      "description": "Let people sign in with a link sent by email, without a password (`true` or `false`). Two-step sign-in still applies.",
+      "name": "AUTOXIDE_AUTH_LOGIN_LINK",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "15",
+      "description": "How long a sign-in link works (5 to 60 minutes). It works once.",
+      "name": "AUTOXIDE_AUTH_LOGIN_LINK_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Address of the interface's page that signs in with a link, with `{token}` where the token goes, e.g. `https://app.example.com/sign-in/link?token={token}`. Unset: the mail carries the token for `POST /api/v1/auth/login/link/confirm`.",
+      "name": "AUTOXIDE_AUTH_LOGIN_LINK_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "15",
+      "description": "How long failed sign-ins are remembered, and how long sign-in stays locked after too many (1 to 1440).",
+      "name": "AUTOXIDE_AUTH_LOGIN_LOCK_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Failed sign-ins allowed for one email from one client address within AUTOXIDE_AUTH_LOGIN_LOCK_MINUTES (1 to 100); ten times as many for the email from all addresses together. One more locks sign-in for that email from that address (or from everywhere) for AUTOXIDE_AUTH_LOGIN_LOCK_MINUTES, even with the right password. Shared by every server, since it is counted in the database.",
+      "name": "AUTOXIDE_AUTH_LOGIN_MAX_FAILURES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Fetch OAuth client metadata documents from private or local network addresses and over plain `http://` (`true` or `false`). Anyone can name a client, so leave it `false` in production; for tests only.",
+      "name": "AUTOXIDE_AUTH_OAUTH_ALLOW_PRIVATE_NETWORKS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your interface where a signed-in person approves an MCP client (Claude, ChatGPT…) that asks to act for them, with `{token}` where the request token goes, e.g. `https://app.example.com/connect?request={token}`. The page reads the request with `GET /api/v1/auth/oauth/requests/{token}` and answers with `…/approve` or `…/deny`. Unset (or `AUTOXIDE_HTTP_PUBLIC_URL` unset): OAuth sign-in is off and MCP clients connect with an API key.",
+      "name": "AUTOXIDE_AUTH_OAUTH_CONSENT_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Let MCP clients register themselves with `POST /api/v1/auth/oauth/register` (RFC 7591; deprecated by MCP 2026-07-28 in favour of client metadata documents, kept for clients that still use it) (`true` or `false`).",
+      "name": "AUTOXIDE_AUTH_OAUTH_DYNAMIC_REGISTRATION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "How long an approval of an MCP client lasts at most (1 to 365 days); the person approving can choose less. Its refresh tokens stop working then and the person approves again.",
+      "name": "AUTOXIDE_AUTH_OAUTH_GRANT_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Let people sign in with an outside provider — Google, Microsoft, GitHub or any OpenID Connect issuer — that each tenant adds with `POST /api/v1/auth/oidc-providers` (`true` or `false`). Two-step sign-in still applies. Off: providers can still be managed, but signing in with them answers `auth.oidc_disabled`.",
+      "name": "AUTOXIDE_AUTH_OIDC",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Let sign-in providers live on private or local network addresses, and over plain `http://` (`true` or `false`). Tenant administrators choose the provider address, so leave it `false` in production: otherwise they can make the server call internal services. For tests and a provider on your own network only.",
+      "name": "AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Web origins allowed to use passkeys, comma-separated, e.g. `https://app.example.com,https://example.com`. Each must be on AUTOXIDE_AUTH_PASSKEY_RP_ID or a subdomain of it. Unset: `https://<AUTOXIDE_AUTH_PASSKEY_RP_ID>`.",
+      "name": "AUTOXIDE_AUTH_PASSKEY_ORIGINS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Domain that passkeys belong to (the WebAuthn relying party id), usually your site's domain without scheme or port, e.g. `example.com`; passkeys then work on that domain and its subdomains. When unset, passkey sign-in is off. Changing it later makes every registered passkey unusable.",
+      "name": "AUTOXIDE_AUTH_PASSKEY_RP_ID",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Page of your app where people choose a new password, with `{token}` where the reset token goes. Password-reset mail links there. When unset, the mail contains the token and says to call `POST /api/v1/auth/password-reset/confirm`.",
+      "name": "AUTOXIDE_AUTH_PASSWORD_RESET_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "10",
+      "description": "How long a confirmation token from `POST /api/v1/auth/me/reauth` stays usable (1 to 60 minutes). It is used once, for one sensitive change.",
+      "name": "AUTOXIDE_AUTH_REAUTH_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "How long a refresh token stays valid, in days (1 to 365). Each refresh issues a new one with a fresh lifetime; a session left unused this long must sign in again. A tenant may shorten it for itself with the setting `auth.session_days` at its root unit.",
+      "name": "AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "false",
+      "description": "Let anyone create an account with `POST /api/v1/auth/registrations` (`true` or `false`). New accounts get no role. When `false`, only users with the `auth.users.manage` permission create accounts. A tenant may decide for itself with the setting `auth.staff_registration` at its root unit.",
+      "name": "AUTOXIDE_AUTH_SELF_REGISTRATION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "15",
+      "description": "How long after signing in or confirming with `POST /api/v1/auth/me/reauth` a session may do sensitive actions (deleting for good, money), 1 to 120 minutes. Tenants can turn this off with the setting `auth.step_up`.",
+      "name": "AUTOXIDE_AUTH_STEP_UP_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "8",
+      "description": "Longest support access to a tenant's data that can be granted to platform staff (1 to 72 hours).",
+      "name": "AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Secret key that signs access tokens: at least 32 characters, random. Generate one with `openssl rand -base64 48`. Every server of one deployment must use the same value. When unset, a random key is generated at startup: access tokens then stop working after a restart (clients refresh them), and several servers cannot share them.",
+      "name": "AUTOXIDE_AUTH_TOKEN_SECRET",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Old values of AUTOXIDE_AUTH_TOKEN_SECRET, separated by commas, while you change it: access tokens are signed with the new key and still accepted when signed with one of these, so nobody is signed out. Remove them once AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS has passed. Do not list a leaked key here.",
+      "name": "AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": "Autoxide",
+      "description": "Name shown next to the account in authenticator apps (Google Authenticator, 1Password…) when a user turns on two-step sign-in. Usually your product name; no `:`. A tenant may use its own name with the setting `auth.totp_issuer` at its root unit.",
+      "name": "AUTOXIDE_AUTH_TOTP_ISSUER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "1000",
+      "description": "Runs one automation rule may start in an hour; past it the rule pauses itself and its author is told, 1 to 100000.",
+      "name": "AUTOXIDE_AUTOMATIONS_MAX_RUNS_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "Days the log of an automation run is kept, 1 to 3660.",
+      "name": "AUTOXIDE_AUTOMATIONS_RUN_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Seconds between two checks for automation rules due on a schedule or a metric, 10 to 3600.",
+      "name": "AUTOXIDE_AUTOMATIONS_TICK_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Also copy the stored files (uploads) into each scheduled backup (`true` or `false`). Off by default: the backup goes to that same storage, so copying the files there doubles the space without protecting them — copy the bucket or directory somewhere else instead.",
+      "name": "AUTOXIDE_BACKUP_INCLUDE_FILES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "24",
+      "description": "Back up every database automatically every this many hours (1 to 720) into the file storage (module `files`, a directory or S3) under `kernel/backups/`; `0` turns scheduled backups off. `autoxide doctor` warns when the newest backup is older than twice this.",
+      "name": "AUTOXIDE_BACKUP_INTERVAL_HOURS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "7",
+      "description": "Scheduled backups kept per database (1 to 365); older ones are deleted. Data erased on request stays in a backup until that backup is deleted.",
+      "name": "AUTOXIDE_BACKUP_KEEP",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "When set, and the default tenant has no administrator yet, `autoxide serve` creates an administrator account with this email on start; once an administrator exists it does nothing. The password comes from AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD or AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE; with neither, a random password is generated and written once to AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT (never to the log). Needs the migrations applied (see AUTOXIDE_MIGRATE_ON_START).",
+      "name": "AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Password of the administrator AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL creates. Only used while no administrator exists; change it after the first sign-in.",
+      "name": "AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "File whose first line is the password of the administrator AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL creates (e.g. a Docker secret under /run/secrets). Use this or AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD, not both.",
+      "name": "AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "data/initial-admin-password",
+      "description": "File where `autoxide serve` writes the email and generated password of the first administrator when AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL is set without a password; readable only by the server's user. Relative paths start from the working directory (in the Docker image, the data volume). Delete it once the password is changed.",
+      "name": "AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_OUT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Downloads a buyer gets for each file of a digital product, when the file does not set its own (1 to 1000).",
+      "name": "AUTOXIDE_CATALOG_DEFAULT_DOWNLOAD_LIMIT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a buyer can download a digital product after paying, when the file does not set its own (1 to 3650).",
+      "name": "AUTOXIDE_CATALOG_DEFAULT_GRANT_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "300",
+      "description": "Seconds a signed file address of a digital product stays valid after the buyer spends one download (1 to 86400). Short: the address cannot be passed around for long.",
+      "name": "AUTOXIDE_CATALOG_DOWNLOAD_LINK_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "en,vi",
+      "description": "Languages product and category texts may be written in, comma-separated BCP 47 codes (e.g. `en,vi`).",
+      "name": "AUTOXIDE_CATALOG_LOCALES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "products",
+      "description": "First segment of the public address of every product: `products` gives `/products/<slug>`. Lower-case letters, digits and `-`.",
+      "name": "AUTOXIDE_CATALOG_PRODUCT_PATH_PREFIX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Whether people without an account may comment (`true` or `false`). Some laws (e.g. a reading of Vietnam's Decree 147/2024 for social networks) may require signed-in, verified accounts: check what applies to you.",
+      "name": "AUTOXIDE_COMMENTS_ALLOW_GUESTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "0",
+      "description": "Days after its first comment a target stops taking comments (0 to 36500; 0: never).",
+      "name": "AUTOXIDE_COMMENTS_AUTO_CLOSE_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Comma-separated words or phrases that make a comment refused (whole words, ignoring case and accents).",
+      "name": "AUTOXIDE_COMMENTS_BANNED_WORDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "15",
+      "description": "Minutes during which authors may change their comment (0 to 1440; 0: never). Deleting their own comment is always allowed.",
+      "name": "AUTOXIDE_COMMENTS_EDIT_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Whether new comments are taken at all (`true` or `false`). With `false` existing comments can still be read and moderated.",
+      "name": "AUTOXIDE_COMMENTS_ENABLED",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "pre",
+      "description": "When a guest's comment needs approval: `pre` (always), `first_time` (guests have no account to remember, so this works like `pre`) or `post` (shown at once).",
+      "name": "AUTOXIDE_COMMENTS_GUEST_MODERATION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "Days the hashed network address of a comment (and of a guest's report) is kept before the daily job clears it (1 to 3650). Raw addresses are never stored.",
+      "name": "AUTOXIDE_COMMENTS_IP_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Whether comments may be written in Markdown (`true` or `false`): bold, italics, links, quotes and code, rendered to safe HTML. Plain text works either way.",
+      "name": "AUTOXIDE_COMMENTS_MARKDOWN",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "4000",
+      "description": "Longest comment, in characters (10 to 20000).",
+      "name": "AUTOXIDE_COMMENTS_MAX_LENGTH",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "2",
+      "description": "A comment with more links than this is held for approval (0 to 100).",
+      "name": "AUTOXIDE_COMMENTS_MAX_LINKS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Comma-separated overrides per target kind, written `<kind>:guest=<mode>` or `<kind>:user=<mode>` with the modes above.",
+      "name": "AUTOXIDE_COMMENTS_MODERATION_BY_TYPE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Guest comments accepted per target kind from one email address per hour (1 to 100000); more are dropped silently.",
+      "name": "AUTOXIDE_COMMENTS_PER_EMAIL_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Guest comments accepted per target kind from one network block (IPv4 /24, IPv6 /64) per hour (1 to 100000); more are dropped silently.",
+      "name": "AUTOXIDE_COMMENTS_PER_IP_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Comments per hour from one signed-in user (1 to 1000000); more are refused with 429.",
+      "name": "AUTOXIDE_COMMENTS_PER_USER_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Reports counted per hour from one network block or user (1 to 100000); more are answered as usual but not stored.",
+      "name": "AUTOXIDE_COMMENTS_REPORTS_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "3",
+      "description": "Reports that hold a shown comment for approval again (1 to 1000). This happens once per comment: after a moderator approves it, more reports do not hide it.",
+      "name": "AUTOXIDE_COMMENTS_REPORT_THRESHOLD",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "admin,administrator,moderator,root,system",
+      "description": "Comma-separated names guests and users may not show as theirs (ignoring case and accents); moderators may.",
+      "name": "AUTOXIDE_COMMENTS_RESERVED_NAMES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a comment that was never shown (waiting for approval or marked as spam) is kept before a daily job deletes it (1 to 3650). Comments that were shown once are never deleted on their own: a moderator decides.",
+      "name": "AUTOXIDE_COMMENTS_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Comma-separated target kinds where only signed-in users may comment, even when guests are allowed elsewhere.",
+      "name": "AUTOXIDE_COMMENTS_SIGNED_IN_ONLY_TYPES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Address of your website, put before the path of the commented page in reply mails.",
+      "name": "AUTOXIDE_COMMENTS_SITE_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Comma-separated words or phrases that hold a comment for approval (whole words, ignoring case and accents).",
+      "name": "AUTOXIDE_COMMENTS_SUSPECT_WORDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "content.entry",
+      "description": "Comma-separated kinds of things that take comments, written `<module>.<kind>`. A kind another module resolves (e.g. `content.entry`) must exist and be public; any other kind is taken as given.",
+      "name": "AUTOXIDE_COMMENTS_TARGET_TYPES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your website that stops reply mails, with `{token}` where the token goes; the page sends it to `POST /api/v1/comments/public/unsubscribe`. Every reply mail links there.",
+      "name": "AUTOXIDE_COMMENTS_UNSUBSCRIBE_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "first_time",
+      "description": "When a signed-in user's comment needs approval: `pre` (always), `first_time` (until one of their comments was approved) or `post` (shown at once).",
+      "name": "AUTOXIDE_COMMENTS_USER_MODERATION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Comma-separated target kinds where only verified accounts may comment or answer (e.g. product questions, Vietnam's Decree 147/2024): guests are refused, and signed-in users are checked with the module that keeps account verification. With no such module installed, every signed-in account counts as verified.",
+      "name": "AUTOXIDE_COMMENTS_VERIFIED_ONLY_TYPES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "3",
+      "description": "Address confirmation mails sent to one address in 24 hours (1 to 100).",
+      "name": "AUTOXIDE_COMMENTS_VERIFY_MAILS_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your website that confirms an email address for reply mails, with `{token}` where the token goes; the page sends it to `POST /api/v1/comments/public/verify`. Without it (or the unsubscribe page) reply mails are off.",
+      "name": "AUTOXIDE_COMMENTS_VERIFY_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Address of the interface's page where a reporter follows a report or complaint, with `{case}` and `{token}` where the case id and tracking code go, e.g. `https://shop.example/report-status?case={case}&token={token}`. Unset: the receipt mail carries the API path `GET /api/v1/compliance/public/cases/{id}?token=…`.",
+      "name": "AUTOXIDE_COMPLIANCE_CASE_TRACKING_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Cookie consent records accepted from one network block (IP /24 or /64) per hour, 1 to 100000.",
+      "name": "AUTOXIDE_COMPLIANCE_COOKIE_CONSENTS_PER_IP_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "Days the raw callbacks of identity providers are kept before they are deleted, 1 to 3650.",
+      "name": "AUTOXIDE_COMPLIANCE_KYC_CALLBACK_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Wrong entries allowed for one phone verification code before a new code is needed, 1 to 20.",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_MAX_ATTEMPTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Phone codes (sign-in and phone verification) asked for per hour from one client: one IPv4 address, or one IPv6 /64 block; 1 to 10000.",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_PER_IP_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Sign-in codes sent to one phone number per hour from all clients together, 1 to 1000; a client that signed in with the number in the last 90 days is not counted against it.",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_PER_PHONE_ALL_CLIENTS_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Codes sent to one phone number per day, 1 to 1000, counted separately for sign-in codes and for phone verification codes (one cannot use up the other); sign-in codes asked from a client that signed in with the number in the last 90 days are not counted.",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_PER_PHONE_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "3",
+      "description": "Phone codes sent to one phone number per hour from one client (one IPv4 address, or one IPv6 /64 block), 1 to 100.",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_PER_PHONE_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Phone verification codes one account may ask for per day, 1 to 1000.",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_PER_USER_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "300",
+      "description": "Seconds a one-time code sent by SMS (sign-in or phone verification) stays valid, 60 to 600 (NIST SP 800-63B-4: at most 10 minutes).",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_TTL_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Wrong sign-in codes allowed for one phone number over 24 hours from all clients together, since the last right code; after that the number is locked for every client that has not signed in with it in the last 90 days. Clients that have keep their own limit. 1 to 100 (NIST SP 800-63B-4: at most 100 failed attempts in a row).",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_WRONG_PER_PHONE_ALL_CLIENTS_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Wrong sign-in codes allowed for one phone number over 24 hours from one client (one IPv4 address, or one IPv6 /64 block), across all codes asked from that client and since the last right code; after that no code is sent to or checked for the number from that client until the oldest wrong entry is 24 hours old, 1 to 100.",
+      "name": "AUTOXIDE_COMPLIANCE_OTP_WRONG_PER_PHONE_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Reports of infringements and consumer complaints accepted from one network block (IPv4 /24, IPv6 /64) and from one email address per hour through the public forms, 1 to 10000.",
+      "name": "AUTOXIDE_COMPLIANCE_PUBLIC_REPORTS_PER_IP_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "200",
+      "description": "Most processing purposes of its own a tenant may add (on top of the defaults of the legal rules), 1 to 10000.",
+      "name": "AUTOXIDE_COMPLIANCE_PURPOSES_TENANT_MAX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "en",
+      "description": "Language used when a request names none, and for category and tag names missing in a language. Must be one of AUTOXIDE_CONTENT_LOCALES.",
+      "name": "AUTOXIDE_CONTENT_DEFAULT_LOCALE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "youtube.com,youtu.be,youtube-nocookie.com,vimeo.com",
+      "description": "Hosts whose addresses may be embedded in a body (`embed` blocks), comma-separated. A host also allows its subdomains.",
+      "name": "AUTOXIDE_CONTENT_EMBED_HOSTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "en,vi",
+      "description": "Languages content may be written in, comma-separated BCP 47 codes (e.g. `en,vi,pt-BR`).",
+      "name": "AUTOXIDE_CONTENT_LOCALES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "524288",
+      "description": "Largest body of a post or page, in bytes of JSON (1024 to 4194304).",
+      "name": "AUTOXIDE_CONTENT_MAX_BODY_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50",
+      "description": "Revisions kept per post or page (10 to 1000); older ones are removed by a daily job, except those still used by the published version or a pending schedule.",
+      "name": "AUTOXIDE_CONTENT_MAX_REVISIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "blog",
+      "description": "First segment of the address of every post: `blog` gives `/blog/<slug>`. Lower-case letters, digits and `-`.",
+      "name": "AUTOXIDE_CONTENT_POST_PATH_PREFIX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Key that signs draft preview links, at least 32 characters. Unset: previews are off.",
+      "name": "AUTOXIDE_CONTENT_PREVIEW_SECRET",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "advanced"
+    },
+    {
+      "default": "600",
+      "description": "How long a draft preview link works, in seconds (60 to 604800).",
+      "name": "AUTOXIDE_CONTENT_PREVIEW_TTL_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "8",
+      "description": "Public text searches one server process runs at the same time on one database (1 to 1000), counting `/api/v1/content/public/search`, `/api/v1/content/public/posts` with `q` and content suggestions of the shared search box together. Lowered automatically to the database's read pool minus 2, so the rest of the application always finds a read connection (a read pool of 2 or 3 allows one search and keeps the rest; a pool of 1 cannot keep any); the server logs once per database when it lowers it. A quarter (at least 1) is kept for suggestions; with room for a single search, suggestions leave out posts and pages. Past it, searches answer 429 `content.public_search_busy` and suggestions leave out posts and pages.",
+      "name": "AUTOXIDE_CONTENT_PUBLIC_SEARCH_CONCURRENCY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Public searches per minute from one client address (an IPv4 address or an IPv6 /64) in one server process (1 to 10000); past it, 429 `content.public_search_rate_limited`.",
+      "name": "AUTOXIDE_CONTENT_PUBLIC_SEARCH_PER_ADDRESS_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Public searches by meaning per minute (1 to 10000), one budget shared by every reader and counted per server process; past it, public searches match words only until the next minute. It bounds the embeddings cost; the general rate limit per address still applies.",
+      "name": "AUTOXIDE_CONTENT_PUBLIC_SEARCH_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Serve search by meaning to anonymous readers at `/api/v1/content/public/search` (`true` or `false`). Every search costs one embeddings request, so it is off by default.",
+      "name": "AUTOXIDE_CONTENT_PUBLIC_SEMANTIC_SEARCH",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Requests in the last 7 days (1 to 100000) after which a missing address of a website is listed by the website health check, with a suggested redirect.",
+      "name": "AUTOXIDE_CONTENT_SITE_HEALTH_NOT_FOUND_MIN_HITS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50",
+      "description": "Most scheduled theme variants (seasons, holidays, hours) one website may have (1 to 500).",
+      "name": "AUTOXIDE_CONTENT_THEME_VARIANTS_MAX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "8000",
+      "description": "AI translation sends a long entry in parts of about this many tokens each (500 to 100000); smaller parts suit smaller models.",
+      "name": "AUTOXIDE_CONTENT_TRANSLATE_BATCH_TOKENS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "238",
+      "description": "Reading speed used for `reading_time_minutes` (50 to 1000). The default, 238, is measured for English; there is no published figure for Vietnamese.",
+      "name": "AUTOXIDE_CONTENT_WORDS_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "7",
+      "description": "How many days ahead a customer may ask to be called back (1 to 60).",
+      "name": "AUTOXIDE_CONVERSATIONS_CALLBACK_DAYS_AHEAD",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Calls and call-back requests one customer may make per day (1 to 100); more are answered with 429.",
+      "name": "AUTOXIDE_CONVERSATIONS_CALLS_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "4000",
+      "description": "Longest chat message, in characters (100 to 20000).",
+      "name": "AUTOXIDE_CONVERSATIONS_MAX_BODY_CHARS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Messages one person may send per minute across conversations (1 to 1000); more are answered with 429.",
+      "name": "AUTOXIDE_CONVERSATIONS_MESSAGES_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Minutes a new message may stay unread before the customer or the assigned agent gets a notice (1 to 1440); messages of the same window share one notice.",
+      "name": "AUTOXIDE_CONVERSATIONS_NOTIFY_AFTER_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "Days a call recording is kept after the call ends (1 to 3650); older recordings are deleted every day.",
+      "name": "AUTOXIDE_CONVERSATIONS_RECORDING_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "365",
+      "description": "Days a conversation is kept after its last message (30 to 3650); older conversations are deleted with their messages every day.",
+      "name": "AUTOXIDE_CONVERSATIONS_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "65536",
+      "description": "Largest notification body a voice provider may send, in bytes (1024 to 1048576).",
+      "name": "AUTOXIDE_CONVERSATIONS_VOICE_WEBHOOK_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Wrong gift card codes one person may enter per hour before lookups are blocked for the hour, against guessing codes (1 to 1000).",
+      "name": "AUTOXIDE_CUSTOMERS_GIFT_CARD_LOOKUPS_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10000000",
+      "description": "Largest value of one gift card, in the smallest currency unit (1 to 1000000000000).",
+      "name": "AUTOXIDE_CUSTOMERS_GIFT_CARD_MAX_MINOR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "Days a recently viewed product is kept (1 to 3650).",
+      "name": "AUTOXIDE_CUSTOMERS_RECENT_VIEWS_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50",
+      "description": "Most recently viewed products kept per signed-in buyer (1 to 1000).",
+      "name": "AUTOXIDE_CUSTOMERS_RECENT_VIEWS_MAX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "14",
+      "description": "Days after signing up during which a buyer may enter a referral code, before the first order (1 to 365).",
+      "name": "AUTOXIDE_CUSTOMERS_REFERRAL_APPLY_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Turn on gift cards and store credit (`true` / `false`). Off by default: turn on only after a qualified person checked Decree 52/2024/ND-CP on prepaid cards; each shop also needs the plan features `customers.gift_cards` / `customers.store_credit`.",
+      "name": "AUTOXIDE_CUSTOMERS_STORED_VALUE_ENABLED",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1",
+      "description": "Most wishlist alert messages one buyer gets per day, each with up to 10 products (1 to 10).",
+      "name": "AUTOXIDE_CUSTOMERS_WISHLIST_ALERTS_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "200",
+      "description": "Most products a buyer keeps in the wishlist (1 to 10000).",
+      "name": "AUTOXIDE_CUSTOMERS_WISHLIST_MAX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "500",
+      "description": "Smallest price drop that triggers a wishlist alert, in basis points of the price when the product was added (100 = 1%; 1 to 9000).",
+      "name": "AUTOXIDE_CUSTOMERS_WISHLIST_PRICE_DROP_MIN_BP",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Maximum number of connections used for read queries.",
+      "name": "AUTOXIDE_DATABASE_READ_CONNECTIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "10",
+      "description": "How long a query waits for a free connection, or for a lock held by another writer, before failing.",
+      "name": "AUTOXIDE_DATABASE_WAIT_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Maximum number of connections used for writes. SQLite always uses exactly one, because SQLite allows a single writer at a time.",
+      "name": "AUTOXIDE_DATABASE_WRITE_CONNECTIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "https://einvoice-api.sepay.vn",
+      "description": "Address of the SePay eInvoice API that the `einvoice_sepay` adapter calls, without a trailing `/`, for tenants in the `production` environment (the default). Each tenant's SePay eInvoice account is a tenant setting (`einvoice_sepay.connection.api.*`), not an environment variable. Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
+      "name": "AUTOXIDE_EINVOICE_SEPAY_API_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "https://einvoice-api-sandbox.sepay.vn",
+      "description": "Address of SePay eInvoice's sandbox, used for tenants whose setting `einvoice_sepay.connection.api.environment` is `sandbox`. Without a trailing `/`. Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
+      "name": "AUTOXIDE_EINVOICE_SEPAY_SANDBOX_API_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "API key of the embeddings service, if it needs one.",
+      "name": "AUTOXIDE_EMBEDDING_API_KEY",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "advanced"
+    },
+    {
+      "default": "https://api.openai.com/v1",
+      "description": "Base address of the embeddings API.",
+      "name": "AUTOXIDE_EMBEDDING_BASE_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "64",
+      "description": "Texts sent in one embeddings request, 1 to 2048.",
+      "name": "AUTOXIDE_EMBEDDING_BATCH_SIZE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Length of the vectors the model returns, 1 to 8192; required when embeddings are on. Changing the model or this value rebuilds the search index.",
+      "name": "AUTOXIDE_EMBEDDING_DIMENSIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Embedding model; required when embeddings are on. Prefer a multilingual model of about 1024 dimensions (for example `bge-m3` on Ollama).",
+      "name": "AUTOXIDE_EMBEDDING_MODEL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "none",
+      "description": "Which service computes embeddings for search by meaning: `none` (off; search matches words only) or `openai` (the `/embeddings` format of OpenAI, also served by Gemini, Ollama, vLLM and Voyage AI). Independent of AUTOXIDE_AI_PROVIDER.",
+      "name": "AUTOXIDE_EMBEDDING_PROVIDER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Send `dimensions` with each request so the model shortens its vectors (OpenAI `text-embedding-3-*` accepts it): `true` or `false`.",
+      "name": "AUTOXIDE_EMBEDDING_SEND_DIMENSIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "https://rest.esms.vn",
+      "description": "Address of the eSMS API. Change it only to point at a test server; every tenant's eSMS account (API key, secret key, brandname) is a tenant setting, not an environment variable. Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
+      "name": "AUTOXIDE_ESMS_API_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "How often (seconds, 1 to 3600) an open event stream (SSE `GET /api/v1/kernel/events/stream` and WebSocket `GET /api/v1/kernel/events/ws`) checks its credentials and permissions again: a revoked or expired token, a locked account, a role or permission taken away or a membership condition that stops holding takes effect within this time. Credentials that no longer hold close the stream (WebSocket: code 4401; 4403 when no named event may be received any more); narrower permissions stop the events no longer allowed. Each check authenticates the caller once (about one database read per open stream), so 1000 open streams at 10 seconds cost about 100 reads per second.",
+      "name": "AUTOXIDE_EVENTS_RECHECK_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "`true`: serve `GET /api/v1/kernel/events/stream`, a Server-Sent Events stream of the events modules declare streamable. `false`: the endpoint answers 404 `kernel.stream_disabled`.",
+      "name": "AUTOXIDE_EVENTS_STREAM",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1000",
+      "description": "Most event streams one server keeps open at once (1 to 100000); more are answered with 429.",
+      "name": "AUTOXIDE_EVENTS_STREAM_MAX_CONNECTIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "200",
+      "description": "Most event streams one server keeps open for one tenant (1 to 100000); more are answered with 429.",
+      "name": "AUTOXIDE_EVENTS_STREAM_MAX_PER_TENANT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Most event streams one server keeps open for one user (1 to 1000); more are answered with 429.",
+      "name": "AUTOXIDE_EVENTS_STREAM_MAX_PER_USER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1000",
+      "description": "How often (milliseconds, 100 to 60000) each server reads new events from the database for its open streams. One query per database and module, shared by every stream of the server.",
+      "name": "AUTOXIDE_EVENTS_STREAM_POLL_MS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Media types that may be uploaded, comma-separated; `image/*` allows every image type. Unset: every type. Other types are answered with 415.",
+      "name": "AUTOXIDE_FILES_ALLOWED_TYPES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "data/files",
+      "description": "Directory where uploaded files are stored when AUTOXIDE_FILES_S3_BUCKET is unset; created when missing. Back it up together with the database.",
+      "name": "AUTOXIDE_FILES_DIR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "5368709120",
+      "description": "Largest file that can be uploaded straight to S3 with `POST /api/v1/files/uploads`, in bytes (1 to 5368709120, the most one S3 PUT takes). Only used when files are stored on S3.",
+      "name": "AUTOXIDE_FILES_DIRECT_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "900",
+      "description": "How long a link to upload straight to S3 stays valid, in seconds (60 to 3600). Uploads not completed within an hour after that are removed.",
+      "name": "AUTOXIDE_FILES_DIRECT_UPLOAD_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "26214400",
+      "description": "Largest file that can be uploaded, in bytes (1 to 5368709120). Larger uploads are answered with 413. Big files also need enough time: raise AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS for slow clients.",
+      "name": "AUTOXIDE_FILES_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Store files in this S3 bucket (or a bucket of an S3-compatible service, with AWS_ENDPOINT_URL) instead of AUTOXIDE_FILES_DIR. The bucket must exist.",
+      "name": "AUTOXIDE_FILES_S3_BUCKET",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Folder inside the bucket under which files are stored, so one bucket can serve several deployments. Empty: the root of the bucket.",
+      "name": "AUTOXIDE_FILES_S3_PREFIX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "24",
+      "description": "Hours the file of a CSV export made in the background is kept before the daily job deletes it (1 to 720). The file holds personal data.",
+      "name": "AUTOXIDE_FORMS_EXPORT_KEEP_HOURS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Minutes a download link of a CSV export made in the background works (1 to 10080). The link needs no sign-in, so keep it short.",
+      "name": "AUTOXIDE_FORMS_EXPORT_LINK_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "Days the hashed network address of a submission is kept before the daily job clears it (1 to 3650). Raw addresses are never stored.",
+      "name": "AUTOXIDE_FORMS_IP_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50",
+      "description": "Most fields one form may have (1 to 200).",
+      "name": "AUTOXIDE_FORMS_MAX_FIELDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "65536",
+      "description": "Largest request body of a public form submission, in bytes (1024 to 1048576).",
+      "name": "AUTOXIDE_FORMS_MAX_SUBMISSION_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "en",
+      "description": "Language of the mail sent to a form's notify addresses: `en` or `vi`.",
+      "name": "AUTOXIDE_FORMS_NOTIFY_LANGUAGE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "0",
+      "description": "Days a submission is kept before a daily job deletes it (0 to 36500; 0 keeps them until deleted by hand). A form may set its own. Check what the law that applies to you asks.",
+      "name": "AUTOXIDE_FORMS_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a submission marked as spam is kept before the daily job deletes it (1 to 3650).",
+      "name": "AUTOXIDE_FORMS_SPAM_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Public submissions accepted per form from one email address per hour (1 to 100000); more are dropped silently. A form may set its own limit.",
+      "name": "AUTOXIDE_FORMS_SUBMISSIONS_PER_EMAIL_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Public submissions accepted per form from one network block (IPv4 /24, IPv6 /64) per hour (1 to 100000); more are dropped silently. A form may set its own limit.",
+      "name": "AUTOXIDE_FORMS_SUBMISSIONS_PER_IP_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1000",
+      "description": "Submissions per hour from one caller with the permission `forms.submit`, e.g. a website server sending forms with its API key for all its visitors (1 to 1000000); more are refused with 429.",
+      "name": "AUTOXIDE_FORMS_SUBMISSIONS_PER_USER_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "https://online-gateway.ghn.vn",
+      "description": "Address of the Giao Hang Nhanh API for live carrier accounts. Change it only to point at a test double. Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
+      "name": "AUTOXIDE_GHN_API_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "https://dev-online-gateway.ghn.vn",
+      "description": "Address of the Giao Hang Nhanh staging API, used by carrier accounts marked `sandbox`. Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
+      "name": "AUTOXIDE_GHN_SANDBOX_API_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "`true`: serve the GraphQL endpoint `POST /api/v1/graphql`, a projection of the REST API (same permissions, limits and errors). `false`: it answers 404 `graphql_disabled`.",
+      "name": "AUTOXIDE_GRAPHQL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "`true`: GraphQL clients may ask for the schema (`__schema`, `__type`). It shows only what the public OpenAPI document at /api/v1/openapi.json already shows; `false` hides it anyway.",
+      "name": "AUTOXIDE_GRAPHQL_INTROSPECTION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "65536",
+      "description": "Largest GraphQL request body in bytes (1024 to 1048576, and never more than AUTOXIDE_HTTP_BODY_LIMIT_BYTES allows); larger ones get 413. A query also stops at 65,536 names, values and punctuation marks, whatever the body size (graphql_too_many_tokens).",
+      "name": "AUTOXIDE_GRAPHQL_MAX_BODY_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1000",
+      "description": "Most fields one GraphQL query may select in total, counting every nested field once (1 to 100000).",
+      "name": "AUTOXIDE_GRAPHQL_MAX_COMPLEXITY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Deepest nesting of fields one GraphQL query may select (1 to 50).",
+      "name": "AUTOXIDE_GRAPHQL_MAX_DEPTH",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Most top-level fields in one GraphQL query (1 to 50). Each one runs one REST request and is counted by the rate limits like one.",
+      "name": "AUTOXIDE_GRAPHQL_MAX_ROOT_FIELDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "127.0.0.1:8080",
+      "description": "Address and port the HTTP server listens on. Use `0.0.0.0:8080` to accept connections from other machines (for example inside Docker).",
+      "name": "AUTOXIDE_HTTP_ADDRESS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "false",
+      "description": "Serve an interactive API reference at `/api/docs` (`true` or `false`). The page loads its viewer script from a public CDN. The OpenAPI document itself is always served at `/api/v1/openapi.json`.",
+      "name": "AUTOXIDE_HTTP_API_DOCS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "1048576",
+      "description": "Maximum size of a request body, in bytes. Larger requests are answered with 413.",
+      "name": "AUTOXIDE_HTTP_BODY_LIMIT_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Behind a reverse proxy, the header in which the proxy passes the client's address, usually `X-Forwarded-For`. Set it only when every request goes through your proxies: clients can forge the header otherwise. When unset, the address of the connection is used.",
+      "name": "AUTOXIDE_HTTP_CLIENT_IP_HEADER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Compress JSON and text responses with gzip or brotli when the client accepts it (`true` or `false`). Files such as images are never compressed again. Turn it off only when a reverse proxy or CDN in front of Autoxide already compresses responses.",
+      "name": "AUTOXIDE_HTTP_COMPRESSION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Web origins allowed to call the API from a browser, separated by commas, or `*` for any origin. When unset, browsers on other origins are refused. In multi-tenant mode a page at `https://<domain>` of a tenant's verified domain is also allowed, without listing it here, but only for requests to that tenant; origins listed here may call for any tenant.",
+      "name": "AUTOXIDE_HTTP_CORS_ORIGINS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "0",
+      "description": "On shutdown, how long to keep handling requests while `/health/ready` answers 503, before the server stops accepting connections. Load balancers then stop sending new requests in time, so a rolling deploy drops none. Set it longer than your load balancer needs to mark an instance down (health check interval times failure threshold, for example `15`). `0` stops accepting connections at once, for a single instance with no load balancer. AUTOXIDE_HTTP_SHUTDOWN_SECONDS starts counting after this.",
+      "name": "AUTOXIDE_HTTP_DRAIN_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Add `includeSubDomains` to the `Strict-Transport-Security` header (`true` or `false`): every subdomain must then be served over HTTPS too.",
+      "name": "AUTOXIDE_HTTP_HSTS_INCLUDE_SUBDOMAINS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "`max-age` of the `Strict-Transport-Security` header, in seconds (0 to 63072000): browsers then refuse plain HTTP to this host for that long. When unset, it is `31536000` (one year) when AUTOXIDE_HTTP_PUBLIC_URL starts with `https://` (a production server reached over HTTPS), and `0` otherwise (development, or no public URL). `0` sends no such header: set it to turn HSTS off.",
+      "name": "AUTOXIDE_HTTP_HSTS_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "4096",
+      "description": "Most connections the API port keeps open at once, WebSockets included. At the limit the server stops accepting until one closes: new connections wait in the operating system's queue instead of being refused, so a flood of idle connections cannot use up the process's file descriptors. Keep it below the open file limit (`ulimit -n`) with room for database connections and files; the server warns at startup when it is not. It also caps the write commands with an `Idempotency-Key` running at once (they keep running after the client disconnects): over it a command answers 503 `request_not_started` and can be sent again with the same key. `0`: no limit (a reverse proxy in front limits connections per client better; this is the last line).",
+      "name": "AUTOXIDE_HTTP_MAX_CONNECTIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Serve Prometheus metrics at `/metrics` (`true` or `false`). The endpoint has no authentication: set AUTOXIDE_HTTP_METRICS_ADDRESS to serve it on its own port that only your metrics collector reaches, or keep the API port off the internet.",
+      "name": "AUTOXIDE_HTTP_METRICS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "With AUTOXIDE_HTTP_METRICS=true: address and port of a second listener that serves only `/metrics`, which then leaves the API port. Publish this port only to your metrics collector (for example `0.0.0.0:9090` inside Docker or Kubernetes, without publishing it to the internet). When unset, `/metrics` is served on AUTOXIDE_HTTP_ADDRESS.",
+      "name": "AUTOXIDE_HTTP_METRICS_ADDRESS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "60",
+      "description": "How long a shared cache (CDN, reverse proxy) may keep a public read of a website (posts, pages, categories, sitemap, feed) before asking again, in seconds (0 to 86400). Browsers always ask again; with `0` shared caches do too. Signed-in requests are never cached by shared caches.",
+      "name": "AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Address at which the internet reaches this API, without a trailing slash, e.g. `https://api.example.com`. Needed for absolute links back to the API, such as the one-click unsubscribe link in newsletters; features that need it say so when it is unset.",
+      "name": "AUTOXIDE_HTTP_PUBLIC_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "30",
+      "description": "Requests one API key may make at once before the per-minute rate applies.",
+      "name": "AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "120",
+      "description": "Requests one API key may make per minute, on average (REST and MCP), on top of the limit per client address; more are answered with 429 and a `Retry-After` header. AI agents often retry in loops: this keeps one key from crowding out the others. `0` turns it off. Counted per server process, or shared by every server with `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`.",
+      "name": "AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Requests one client address may make at once before the per-minute rate applies.",
+      "name": "AUTOXIDE_HTTP_RATE_LIMIT_BURST",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "600",
+      "description": "Requests one client address may make per minute, on average; more are answered with 429 and a `Retry-After` header. `0` turns rate limiting off. Health checks are not counted. Counted per server process.",
+      "name": "AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "memory",
+      "description": "Where the limit per API key and the limit per tenant are counted: `memory` (each server process counts on its own; exact with SQLite, which runs one server) or `database` (shared by every server through the database, for several servers on PostgreSQL). `database` counts in fixed one-minute windows of at most max(per minute, burst) requests and takes them in lots of max(1, burst / 4), so with N servers a key may get up to N lots more per minute. The limit per client address is always counted in memory.",
+      "name": "AUTOXIDE_HTTP_RATE_LIMIT_STORE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "0",
+      "description": "Requests one tenant may make at once before its per-minute rate applies; `0`: as many as its per-minute rate.",
+      "name": "AUTOXIDE_HTTP_RATE_LIMIT_TENANT_BURST",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "0",
+      "description": "Requests one tenant may make per minute, on average (REST and MCP, every user and API key of the tenant together), on top of the limits per client address and per API key; more are answered with 429 `tenant_rate_limited` and a `Retry-After` header, so one busy tenant cannot crowd out the others. A plan may set its own level with the limit `kernel.api_rate_per_minute` (where `0` blocks every request of the tenant). Only signed-in callers are counted, against the tenant they act in (their own, or one that delegated work to them): requests without a valid credential (public pages, inbound webhooks), platform staff operating in a tenant and support access only meet the limit per address. `0` here turns it off (unless a plan sets a level). Counted like the limit per API key (AUTOXIDE_HTTP_RATE_LIMIT_STORE); with `database` and a small burst nearly every request writes to the database, so prefer `memory` for low levels on a single server.",
+      "name": "AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "no-referrer",
+      "description": "Value of the `Referrer-Policy` header: one of `no-referrer`, `no-referrer-when-downgrade`, `origin`, `origin-when-cross-origin`, `same-origin`, `strict-origin`, `strict-origin-when-cross-origin`, `unsafe-url`.",
+      "name": "AUTOXIDE_HTTP_REFERRER_POLICY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Maximum time to handle one request. A request that takes longer is answered with 503.",
+      "name": "AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "true",
+      "description": "Add security headers to every response (`true` or `false`): `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, a strict `Content-Security-Policy`, and `Strict-Transport-Security` (see AUTOXIDE_HTTP_HSTS_SECONDS: on by default when AUTOXIDE_HTTP_PUBLIC_URL starts with `https://`). A header a handler sets itself is kept. Keep it on even when a reverse proxy adds its own headers.",
+      "name": "AUTOXIDE_HTTP_SECURITY_HEADERS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "On shutdown, how long to wait for requests in progress to finish before closing them, including write commands with an `Idempotency-Key` whose client disconnected (they run to the end and save their result before the database closes).",
+      "name": "AUTOXIDE_HTTP_SHUTDOWN_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "With AUTOXIDE_HTTP_CLIENT_IP_HEADER: the addresses of your own proxies, as a comma-separated list of IP addresses and ranges (`10.0.0.0/8, 2001:db8::/32, 192.0.2.7`). When set, it replaces AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT: the header is read only when the connection comes from one of these addresses, and the client is the last address in the header that is not one of them. Safer than a count when clients could reach one of your proxies directly, or take different paths to the API.",
+      "name": "AUTOXIDE_HTTP_TRUSTED_PROXIES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "1",
+      "description": "With AUTOXIDE_HTTP_CLIENT_IP_HEADER: how many of your own proxies a request passes before the API (1 to 10). Each adds an address at the end of the header; the client's is this many from the end. `1` for one reverse proxy; `2` for a CDN in front of a website server (such as Next.js) that calls the API and forwards the header. A wrong count makes every visitor look like one client, or lets clients choose their address.",
+      "name": "AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "200",
+      "description": "Expired reservations released per run of the minute job (10 to 10000).",
+      "name": "AUTOXIDE_INVENTORY_EXPIRE_BATCH",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "72",
+      "description": "Longest time stock may stay reserved for an unpaid order, in hours (1 to 720).",
+      "name": "AUTOXIDE_INVENTORY_MAX_HOLD_HOURS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "200",
+      "description": "Most lines one reservation (one order) may hold (1 to 1000).",
+      "name": "AUTOXIDE_INVENTORY_MAX_LINES_PER_RESERVATION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Below this available quantity the public availability says `low` and shows the quantity; at or above it only `in_stock` is shown, never the number (0 to 1000).",
+      "name": "AUTOXIDE_INVENTORY_PUBLIC_LOW_THRESHOLD",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your website that confirms or stops a back-in-stock alert, with `{token}` where the token goes; the page sends it to `POST /api/v1/inventory/public/restock-alerts/confirm` (or `/stop`). Needed for visitors who are not signed in to ask for back-in-stock alerts.",
+      "name": "AUTOXIDE_INVENTORY_RESTOCK_CONFIRM_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "3600",
+      "description": "When a job belongs to a module the tenant's plan no longer includes, or the tenant is read-only, wait this long before looking at it again (60 to 86400 seconds). Such a wait does not count as a failed attempt.",
+      "name": "AUTOXIDE_JOBS_BLOCKED_DELAY_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "4",
+      "description": "Jobs one worker process runs at the same time, per module (1 to 256).",
+      "name": "AUTOXIDE_JOBS_CONCURRENCY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "7",
+      "description": "Days the file of a background job (a list export) is kept for download (1 to 365).",
+      "name": "AUTOXIDE_JOBS_FILE_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Directory that keeps one key per tenant for encrypting sensitive personal data: outside the database directory and outside the database backups, readable only by the server's user. Back it up separately: losing it loses the encrypted data. Unset: tenant keys are unavailable (`autoxide keys init` refuses).",
+      "name": "AUTOXIDE_KEY_STORE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "60",
+      "description": "Seconds between two reads of the bank feeds (VietQR transfers), 10 to 86400.",
+      "name": "AUTOXIDE_LEDGER_BANK_FEED_POLL_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Minutes a payment waits for the buyer before it expires (also VietQR transfers), 1 to 10080.",
+      "name": "AUTOXIDE_LEDGER_PAYMENT_EXPIRY_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "`true` lets people with `ledger.reconcile` complete a simulated payment inside a sandbox (`POST /api/v1/ledger/payments/{id}/simulate`); never reaches a real partner or a real tenant. `true` or `false`.",
+      "name": "AUTOXIDE_LEDGER_SANDBOX_SIMULATION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "65536",
+      "description": "Largest body accepted from a payment partner webhook, in bytes, 1024 to 1048576.",
+      "name": "AUTOXIDE_LEDGER_WEBHOOK_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "text",
+      "description": "Log format: `text` for people reading a terminal, `json` (one object per line) for log collectors.",
+      "name": "AUTOXIDE_LOG_FORMAT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "info",
+      "description": "Least severe level to log: `trace`, `debug`, `info`, `warn` or `error`.",
+      "name": "AUTOXIDE_LOG_LEVEL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "false",
+      "description": "Allow a tenant's own SMTP server (tenant setting `mail.connection.smtp.url`) in private or local networks (`localhost`, `10.x`, `192.168.x`, …). Off by default: tenants could otherwise make this server connect to internal services. Turn it on only when every tenant is trusted. AUTOXIDE_MAIL_SMTP_URL (set by the operator) is never restricted.",
+      "name": "AUTOXIDE_MAIL_ALLOW_PRIVATE_NETWORKS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "365",
+      "description": "Days a bounce record (an email address and why mail to it failed) is kept after its last bounce or skipped mail, 30 to 3650; a suppressed address is mailed again once its record is gone.",
+      "name": "AUTOXIDE_MAIL_BOUNCE_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "data/mail",
+      "description": "Directory where mail is written when AUTOXIDE_MAIL_SMTP_URL is unset; created when missing.",
+      "name": "AUTOXIDE_MAIL_FILE_DIR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "Autoxide <noreply@localhost>",
+      "description": "Sender of every mail, as `Name <address>` or `address`. Use an address your SMTP server may send from.",
+      "name": "AUTOXIDE_MAIL_FROM",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "3",
+      "description": "Hard bounces after which mail to an address is suppressed for that tenant, 1 to 20. Counted: the receiving server refuses the recipient address itself with enhanced status 5.1.1, 5.1.2, 5.1.3, 5.1.6 or 5.1.10, at most once per 24 hours (a burst of failures counts once). Not counted: sender-side errors (5.1.7, 5.1.8), a disabled mailbox (5.2.1), full mailbox (5.2.2), message too big (5.2.3), replies without an enhanced status. A tenant's administrator lists and releases suppressed addresses at `/api/v1/mail/bounces`.",
+      "name": "AUTOXIDE_MAIL_HARD_BOUNCE_LIMIT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "SMTP server that sends mail: `smtps://user:password@host:465` (TLS), or `smtp://user:password@host:587?tls=required` (STARTTLS). Percent-encode special characters in the user and password. When unset, mail is written as `.eml` files to AUTOXIDE_MAIL_FILE_DIR instead of being sent — fine for development, not for production.",
+      "name": "AUTOXIDE_MAIL_SMTP_URL",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": "false",
+      "description": "Allow sending private images to the AI provider for alt text suggestions (`true` or `false`). Public images are already visible to anyone; private ones leave the server only when this is `true`.",
+      "name": "AUTOXIDE_MEDIA_AI_SEND_PRIVATE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "image/jpeg,image/png,image/gif,image/webp,image/avif,image/svg+xml,video/mp4,video/webm,audio/*,application/pdf",
+      "description": "Media types that may be uploaded to the media library, comma-separated; `audio/*` allows every audio type. Other types are answered with 415. Whatever the list, the content must really be of the declared type.",
+      "name": "AUTOXIDE_MEDIA_ALLOWED_TYPES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "en,vi",
+      "description": "Languages a text alternative (`alt`) may be translated into, comma-separated BCP 47 codes (e.g. `en,vi,pt-BR`). The item's own `alt` stays the default for every other language.",
+      "name": "AUTOXIDE_MEDIA_ALT_LOCALES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Also make an AVIF copy of every smaller copy of an image (`true` or `false`), in the background after upload; it is usually a third smaller than the WebP copy but takes seconds of CPU per image. Websites ask for it with `format=avif`. Turning it off keeps the AVIF copies already made. Needs a server built with the `avif` cargo feature (`cargo build --release --features avif`); the default build has no AVIF encoder.",
+      "name": "AUTOXIDE_MEDIA_AVIF",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1073741824",
+      "description": "Largest media item that can be uploaded straight to S3 with `POST /api/v1/media/uploads`, in bytes (1 to 5368709120). Completing such an upload reads the whole item back to check it: raise AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS for big items. Only used when files are stored on S3.",
+      "name": "AUTOXIDE_MEDIA_DIRECT_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "900",
+      "description": "How long a link to upload a media item straight to S3 stays valid, in seconds (60 to 3600). Uploads not completed within an hour after that are removed.",
+      "name": "AUTOXIDE_MEDIA_DIRECT_UPLOAD_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "2",
+      "description": "How many images this server decodes at the same time to make smaller copies, AVIF copies or AI previews (1 to 64). Decoding a large image takes up to a few hundred MB of memory, so the others wait their turn; raise it on servers with much memory and many cores.",
+      "name": "AUTOXIDE_MEDIA_IMAGE_JOBS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "320,640,1280,1920",
+      "description": "Widths in pixels of the smaller copies made of every JPEG, PNG, GIF and WebP image (comma-separated, each 16 to 8192, at most 10); only widths smaller than the image are made. `off`: no smaller copies.",
+      "name": "AUTOXIDE_MEDIA_IMAGE_WIDTHS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "104857600",
+      "description": "Largest media item that can be uploaded, in bytes (1 to 5368709120). Larger uploads are answered with 413. Big files also need enough time: raise AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS for slow clients.",
+      "name": "AUTOXIDE_MEDIA_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days an item stays in the trash before it is deleted for good (1 to 3650).",
+      "name": "AUTOXIDE_MEDIA_TRASH_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "en",
+      "description": "Language of the menu served when a menu is missing in the language asked for. Must be one of AUTOXIDE_MENUS_LOCALES.",
+      "name": "AUTOXIDE_MENUS_DEFAULT_LOCALE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "en,vi",
+      "description": "Languages a website menu may be written in, comma-separated BCP 47 codes (e.g. `en,vi`).",
+      "name": "AUTOXIDE_MENUS_LOCALES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "How long a public menu is kept ready in memory and may be cached by browsers, in seconds (0 to 3600; 0 turns caching off). A renamed or moved target shows within this time.",
+      "name": "AUTOXIDE_MENUS_PUBLIC_CACHE_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "How often a process that runs background work updates the queue backlog gauges (`jobs_pending`, `jobs_oldest_pending_seconds`, `jobs_dead`, `events_*`, `database_connections`) at `/metrics`, in seconds (5 to 3600). Only used when AUTOXIDE_HTTP_METRICS is on.",
+      "name": "AUTOXIDE_METRICS_BACKLOG_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50",
+      "description": "Most databases the backlog gauges name in their `database` label (1 to 10000); the others are added up under `database=\"other\"`, so tenants with their own database cannot make the metrics grow without end.",
+      "name": "AUTOXIDE_METRICS_MAX_DATABASE_LABELS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Apply the pending migrations when `autoxide serve` starts (`true` or `false`): the main database before the server opens its port, then every placement (tenant database) in the background, as a migration run (`GET /api/v1/kernel/placements/migrations` shows it); tenants of a placement not migrated yet get 503 until it is. Servers starting at the same time take turns (a lock), so only one applies them. Handy for one server or a first try; in production prefer running `autoxide migrate up --all` once per deployment, before starting the servers.",
+      "name": "AUTOXIDE_MIGRATE_ON_START",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "official",
+      "description": "Which modules run. A comma-separated list of: `core` (only the modules the core cannot run without), `official` (every official module), `all` (official and experimental modules), a module name to add it, `-name` to leave it out. A module that an enabled module depends on is enabled with it. A module that is left out serves no routes, MCP tools, jobs or events; its migrations run only on a database that already has its tables, and it still exports and deletes a person's data there. Experimental modules (commerce, tax, ledger and invoices among them) run only when named, e.g. `official,tax,ledger,invoices`. A module whose tables hold rows must be selected or left out with `-name`, or the server refuses to start. See docs/MODULES.md for the list of modules.",
+      "name": "AUTOXIDE_MODULES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "https://payment.momo.vn",
+      "description": "Address of MoMo's production payment API, without a trailing slash. Change it only to point the MoMo adapter at a test double. Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
+      "name": "AUTOXIDE_MOMO_API_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "https://test-payment.momo.vn",
+      "description": "Address of MoMo's sandbox payment API, used for tenants whose MoMo account is set to the `sandbox` environment. Without a trailing slash. Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
+      "name": "AUTOXIDE_MOMO_SANDBOX_API_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "[QC]",
+      "description": "Label put at the start of the subject of advertising campaigns (at most 20 characters; `none` for no label). The default follows a reading of Vietnam's Decree 91/2020 that was not checked against the original text: check the law that applies to you.",
+      "name": "AUTOXIDE_NEWSLETTER_ADVERTISING_LABEL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "3",
+      "description": "Advertising campaign mails one address may receive in 24 hours (0 to 100; 0: no limit); beyond it the mail is skipped. The default follows a reading of Vietnam's Decree 91/2020 that was not checked against the original text.",
+      "name": "AUTOXIDE_NEWSLETTER_ADVERTISING_MAX_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "100",
+      "description": "Campaign mails per sending job (1 to 1000); the jobs are spaced to keep the send rate.",
+      "name": "AUTOXIDE_NEWSLETTER_BATCH_SIZE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "168",
+      "description": "Hours a confirmation link stays valid (1 to 720).",
+      "name": "AUTOXIDE_NEWSLETTER_CONFIRM_HOURS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "3",
+      "description": "Sign-up requests per mailbox per day that may send a confirmation mail (1 to 100); every request for the mailbox counts (letter case, a `+tag` after the name and dots in a Gmail name are ignored), and later ones are answered as usual but send nothing.",
+      "name": "AUTOXIDE_NEWSLETTER_CONFIRM_MAILS_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your website that confirms a newsletter subscription, with `{token}` where the token goes; the page sends it to `POST /api/v1/newsletter/public/confirm`. Needed to subscribe to a list with double opt-in; without it, sign-ups that must be confirmed on other lists (held by the anti-spam checks, or from people who unsubscribed) get no mail.",
+      "name": "AUTOXIDE_NEWSLETTER_CONFIRM_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Name and postal address of the sender, put at the foot of every campaign mail (at most 300 characters). Needed to send advertising campaigns.",
+      "name": "AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your website where a subscriber chooses lists or unsubscribes, with `{token}` where the token goes; the page uses `/api/v1/newsletter/public/preferences`. Every campaign mail links there, so sending needs it.",
+      "name": "AUTOXIDE_NEWSLETTER_PREFERENCES_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "300",
+      "description": "Campaign mails handed to the mail queue per minute at most (1 to 100000). Keep it under what your mail relay accepts.",
+      "name": "AUTOXIDE_NEWSLETTER_SEND_RATE_PER_MINUTE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Address of your website, without a trailing slash, put in front of the path of a new post in new-post campaigns. When unset, new-post campaigns are only created as drafts.",
+      "name": "AUTOXIDE_NEWSLETTER_SITE_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "3",
+      "description": "Soft bounces of one address before it is suppressed (1 to 100). A hard bounce or a complaint suppresses at once.",
+      "name": "AUTOXIDE_NEWSLETTER_SOFT_BOUNCE_LIMIT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Public subscribe requests accepted for one email address per hour (1 to 100000); more are dropped silently.",
+      "name": "AUTOXIDE_NEWSLETTER_SUBSCRIBE_PER_EMAIL_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Public subscribe requests accepted from one network block (IPv4 /24, IPv6 /64) per hour (1 to 100000); more are dropped silently.",
+      "name": "AUTOXIDE_NEWSLETTER_SUBSCRIBE_PER_IP_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1000",
+      "description": "Subscribe requests per hour from one caller with the permission `newsletter.subscribe`, e.g. a website server with an API key subscribing its visitors (1 to 1000000); more are refused with 429.",
+      "name": "AUTOXIDE_NEWSLETTER_SUBSCRIBE_PER_USER_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days an unconfirmed subscription is kept before a daily job deletes it (1 to 365).",
+      "name": "AUTOXIDE_NEWSLETTER_UNCONFIRMED_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "180",
+      "description": "Days a notification stays in the in-app inbox before a daily job deletes it (1 to 3650).",
+      "name": "AUTOXIDE_NOTIFICATIONS_INBOX_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Transactional and advertising notifications one recipient may get per hour (1 to 10000); more are skipped with reason `throttled`. Security notifications are never limited.",
+      "name": "AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "90",
+      "description": "Days the address and the filled-in values of a sent notification are kept in the send log; a daily job blanks them after that (1 to 3650). The log row itself stays for statistics.",
+      "name": "AUTOXIDE_NOTIFICATIONS_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your website that withdraws a consent to advertising, with `{token}` where the token goes; the page sends it to `POST /api/v1/notifications/public/unsubscribe`. Every advertising email links there (and carries it in `List-Unsubscribe`), so advertising emails are not sent without it.",
+      "name": "AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Minutes without change after which a cart of a known buyer counts as abandoned (5 to 10080).",
+      "name": "AUTOXIDE_ORDERS_ABANDONED_AFTER_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "100",
+      "description": "Different products one cart may hold (1 to 500).",
+      "name": "AUTOXIDE_ORDERS_CART_MAX_LINES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a cart is kept after its last change before it is deleted (1 to 365).",
+      "name": "AUTOXIDE_ORDERS_CART_TTL_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Minutes after which a checkout stuck while holding stock is undone and its holds released (1 to 1440).",
+      "name": "AUTOXIDE_ORDERS_CHECKOUT_STUCK_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Minutes holds outlive the payment deadline (1 to 120).",
+      "name": "AUTOXIDE_ORDERS_HOLD_GRACE_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Minutes stock and promotion uses stay held for an unpaid order (15 to 1440). Keep it longer than the payment deadline of the ledger (`AUTOXIDE_LEDGER_PAYMENT_EXPIRY_MINUTES`) plus `AUTOXIDE_ORDERS_HOLD_GRACE_MINUTES`, so that unpaid orders are cancelled before holds lapse.",
+      "name": "AUTOXIDE_ORDERS_HOLD_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "999",
+      "description": "Largest quantity of one product in a cart (1 to 100000).",
+      "name": "AUTOXIDE_ORDERS_LINE_MAX_QUANTITY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Guest order lookups allowed per hour from one client: one IPv4 address, or one IPv6 /64 block (1 to 1000).",
+      "name": "AUTOXIDE_ORDERS_LOOKUP_IP_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Guest order lookups (each sends a one-time code by SMS) allowed per hour for one order number and phone number (1 to 100).",
+      "name": "AUTOXIDE_ORDERS_LOOKUP_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Seconds a guest waits before asking for another one-time code for the same order (10 to 3600).",
+      "name": "AUTOXIDE_ORDERS_LOOKUP_RESEND_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Minutes a guest order access token (`Order-Token`) stays valid after the one-time code (5 to 1440).",
+      "name": "AUTOXIDE_ORDERS_LOOKUP_TOKEN_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "15",
+      "description": "Minutes a cart quote (`quote_token`) stays valid for checkout (1 to 1440).",
+      "name": "AUTOXIDE_ORDERS_QUOTE_TTL_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a buyer may still edit a product review after writing it (0 to 365).",
+      "name": "AUTOXIDE_ORDERS_REVIEW_EDIT_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "\"Helpful\" votes one account may cast per hour (1 to 10000).",
+      "name": "AUTOXIDE_ORDERS_REVIEW_VOTES_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "8",
+      "description": "Most levels below the root of a tenant's organization tree (2 to 32).",
+      "name": "AUTOXIDE_ORGANIZATIONS_MAX_DEPTH",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Also send logs to the collector in OTEL_EXPORTER_OTLP_ENDPOINT (OTLP/HTTP), linked to the current trace. Logs still go to stderr as configured by AUTOXIDE_LOG_FORMAT.",
+      "name": "AUTOXIDE_OTEL_LOGS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Also send metrics to the collector in OTEL_EXPORTER_OTLP_ENDPOINT (OTLP/HTTP). The Prometheus `/metrics` route (AUTOXIDE_HTTP_METRICS) is unaffected; both can be on.",
+      "name": "AUTOXIDE_OTEL_METRICS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Make a request's `traceparent` header the parent of its span, so the request joins the caller's trace. Turn on only when every request comes through your own gateway or services, which set or strip the header. Off: each request starts its own trace and only links to the caller's context, so outsiders cannot choose trace ids or force sampling in your tracing backend.",
+      "name": "AUTOXIDE_OTEL_TRUST_TRACEPARENT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "How long each server keeps what a tenant may use (its plan, add-ons, overrides) in memory, 0 to 300 seconds. A change made on another server takes effect here within this time; `0` reads it on every request.",
+      "name": "AUTOXIDE_PLANS_CACHE_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "15",
+      "description": "How long a reservation against a limit is held before it is released by itself when the module that made it never confirms it (for example the server stopped), 1 to 1440 minutes.",
+      "name": "AUTOXIDE_PLANS_HOLD_MINUTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "7,1",
+      "description": "Days before a billing period is due that a reminder is mailed to the subscription's billing email, separated by commas (each 1 to 60). A reminder is also sent when the period is overdue and every 3 days of the grace period.",
+      "name": "AUTOXIDE_PLANS_REMINDER_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "`true` lets new tenants sign up by themselves (`POST /api/v1/plans/signups`) on plans marked `self_signup`; `false` (the default) answers `plans.signup_disabled` and only platform staff create tenants.",
+      "name": "AUTOXIDE_PLANS_SIGNUP",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page the identity provider sends people back to after the identity checks of a sign-up (plans that `requires_kyc`); `{id}` is replaced by the sign-up id. Optional.",
+      "name": "AUTOXIDE_PLANS_SIGNUP_RETURN_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of the sign-up website that confirms a sign-up, with `{token}` where the token goes; the page sends it to `POST /api/v1/plans/signups/confirm`. Without it the confirmation mail carries the token itself.",
+      "name": "AUTOXIDE_PLANS_SIGNUP_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "vat.standard",
+      "description": "Tax category of the subscription line on the invoices the operator issues to tenants (`GET /api/v1/tax/categories`). Plan prices include this tax.",
+      "name": "AUTOXIDE_PLANS_TAX_CATEGORY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "all",
+      "description": "What `autoxide serve` runs: `all` (the API and the background work), `api` (only the API) or `worker` (only background work — jobs, scheduled jobs, event delivery — plus the health checks). Split them to scale the API and the workers separately; run at least one process with `all` or `worker`, or background work never happens.",
+      "name": "AUTOXIDE_PROCESS_ROLE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "10",
+      "description": "Length of generated codes (8 to 32 characters, letters and digits that cannot be mistaken for each other).",
+      "name": "AUTOXIDE_PROMOTIONS_CODE_LENGTH",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "Seconds a server keeps the running promotions in memory before it checks for changes made on another server (1 to 3600).",
+      "name": "AUTOXIDE_PROMOTIONS_COMPILED_TTL_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "VN",
+      "description": "Country whose promotion law applies (two-letter code of the legal data pack, e.g. `VN`).",
+      "name": "AUTOXIDE_PROMOTIONS_JURISDICTION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Coupon codes a buyer may enter on one cart (1 to 20).",
+      "name": "AUTOXIDE_PROMOTIONS_MAX_CODES_PER_CART",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "72",
+      "description": "Longest time an order may hold promotion usage before it is confirmed or released, in hours (1 to 720).",
+      "name": "AUTOXIDE_PROMOTIONS_MAX_HOLD_HOURS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1",
+      "description": "Vouchers one cart may use per promotion class (product, order, shipping) and per payer (1 to 5).",
+      "name": "AUTOXIDE_PROMOTIONS_MAX_VOUCHERS_PER_CLASS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "16777216",
+      "description": "Largest response body, in bytes, read from an outside provider (AI, payment, shipping, SMS, e-invoice). A larger answer is dropped and the call fails as if the provider were unreachable, so a broken or hostile provider cannot fill the server's memory. Raise it only if a provider legitimately answers more (for example large embedding batches).",
+      "name": "AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "200",
+      "description": "Most reasons of its own a tenant may add to one reason list (1 to 10000).",
+      "name": "AUTOXIDE_REASONS_TENANT_MAX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "300",
+      "description": "Seconds a split or merge of tenants waits for the tenant's queued events and due jobs to run before it gives up (1 to 86400).",
+      "name": "AUTOXIDE_RELOCATION_DRAIN_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "500",
+      "description": "Report facts pushed in one transaction at the database of the root tenant, 1 to 5000.",
+      "name": "AUTOXIDE_REPORTING_FORWARD_BATCH",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Seconds between two runs that push new report facts to the store of the customer tree (the reporting delay), 1 to 3600.",
+      "name": "AUTOXIDE_REPORTING_FORWARD_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "35",
+      "description": "Days a pushed report fact stays at its own database, so it can be pushed again (rebuild), 1 to 3660.",
+      "name": "AUTOXIDE_REPORTING_LOCAL_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "14",
+      "description": "Days the per-tenant log of signed-in API and MCP calls is kept (0 to 365); `0` turns the log off. No bodies, tokens or query strings are logged.",
+      "name": "AUTOXIDE_REQUEST_LOG_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "auto",
+      "description": "Which successful reads (`GET`, `HEAD`, `OPTIONS`) the request log keeps: `all`, `none` (only writes, errors and MCP tool calls — far fewer rows to write) or `auto` (`none` for a tenant whose database is SQLite, where every row waits for the one writer; `all` on PostgreSQL). Writes, errors and MCP tool calls are always logged.",
+      "name": "AUTOXIDE_REQUEST_LOG_READS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "database",
+      "description": "Search engine that keeps the search index: `database` (default: a table in each tenant's database, nothing else to run) or the name of an engine a module adds (e.g. a Meilisearch module). Changing it needs `autoxide task kernel.reindex` to fill the new engine.",
+      "name": "AUTOXIDE_SEARCH_BACKEND",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Root key of the server: signs short-lived tokens of every module (form tokens, anti-spam challenges), keys stored hashes and encrypts stored secrets. At least 32 characters, random: generate one with `openssl rand -base64 48`, set the same value on every server and keep a copy apart from the database backups. Required in production (AUTOXIDE_HTTP_PUBLIC_URL starting with `https://`, or AUTOXIDE_TENANCY_MODE=multi): the server does not start without it. On a development server it may stay unset: one is then generated once and kept in the database. Changing it invalidates tokens already handed out (they live minutes, not days).",
+      "name": "AUTOXIDE_SECRET_KEY",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored encrypted with an old key stay readable until `autoxide secrets reseal` encrypts them again with the current one. Remove them after that.",
+      "name": "AUTOXIDE_SECRET_KEY_PREVIOUS",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": "https://userapi.sepay.vn/v2",
+      "description": "Address of the SePay API (v2) that the `sepay` adapter calls, without a trailing `/`. Change it only to point at a SePay sandbox or a test server; each tenant's SePay account is a tenant setting (`sepay.connection.bank.*`), not an environment variable. Must be `https://`; `http://` only for localhost, 127.0.0.1 or ::1 (a local mock provider).",
+      "name": "AUTOXIDE_SEPAY_API_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Seconds to wait for a shipping carrier before giving up on one call (1 to 120). A quote lists a carrier that did not answer in time as unavailable instead of failing.",
+      "name": "AUTOXIDE_SHIPPING_CARRIER_TIMEOUT_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "14",
+      "description": "Days after delivery by which a cash-on-delivery amount should appear on a carrier statement; later, it is reported as overdue (1 to 180).",
+      "name": "AUTOXIDE_SHIPPING_COD_SETTLEMENT_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Register the in-memory fake carrier (`fake`) for trying shipping on a development machine. Never turn on in production: `autoxide doctor` warns when it is on.",
+      "name": "AUTOXIDE_SHIPPING_FAKE_CARRIER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "20",
+      "description": "Addresses one buyer may keep in their address book (1 to 200).",
+      "name": "AUTOXIDE_SHIPPING_MAX_ADDRESSES_PER_BUYER",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "262144",
+      "description": "Largest carrier webhook body accepted, in bytes (1024 to 10485760); larger bodies get 413.",
+      "name": "AUTOXIDE_SHIPPING_WEBHOOK_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "One-time-code SMS a tenant sends per hour to requests from one network (an IPv6 /48 or an IPv4 /24), all endpoints that text a code together (sign-in, phone verification, guest bookings and orders); sign-in codes for clients that signed in with that number before are counted apart, with the same limit. Each endpoint also limits one client (one IPv4 address or one IPv6 /64); this limit stops a client that rotates through the addresses of its network.",
+      "name": "AUTOXIDE_SMS_CODES_PER_NETWORK_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5000",
+      "description": "One-time-code SMS one tenant sends per day (24 hours), for each use like AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR (at most four times this for all uses together). When reached, codes of that use are refused for 24 hours from that moment.",
+      "name": "AUTOXIDE_SMS_CODES_PER_TENANT_PER_DAY",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "500",
+      "description": "One-time-code SMS one tenant sends per hour, for each use: sign-in, sign-in from a client that signed in with that number before, phone verification and guest codes each have this ceiling, so all uses together send at most four times this. Caps what an SMS flood can cost. When reached, codes of that use are refused for that tenant (429) for one hour from that moment.",
+      "name": "AUTOXIDE_SMS_CODES_PER_TENANT_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Milliseconds one module source may take in the work inbox, global search, summary, setup steps and open-by-code before it is skipped and listed in `incomplete` (50 to 60000). Unset: 300 (1500 in debug builds).",
+      "name": "AUTOXIDE_SOURCE_TIMEOUT_MS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Maintenance tasks `autoxide serve` runs on start, after the migrations and the first administrator: comma-separated `<module>.<task>` names, run without arguments (see `autoxide task`). Each must be safe to run again: e.g. `address.import,tax.import_pack,promotions.load_legal_data` loads the reference data shipped with the server and changes nothing the second time. Empty: none.",
+      "name": "AUTOXIDE_STARTUP_TASKS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "3",
+      "description": "A saved reply reported wrong by customers this many times in 7 days stops being used for automatic answers (1 to 100).",
+      "name": "AUTOXIDE_SUPPORT_AUTO_REPLY_FLAG_LIMIT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "5",
+      "description": "Tickets a guest (no account) may open per hour from one network address, email or phone number (1 to 1000).",
+      "name": "AUTOXIDE_SUPPORT_GUEST_PER_HOUR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Page of your website that shows one ticket to a guest, with `{id}` and `{token}` where the ticket id and its access token go. Sent with the verification code; without it the guest keeps the token shown when the ticket was opened.",
+      "name": "AUTOXIDE_SUPPORT_GUEST_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10000",
+      "description": "Longest message of a ticket, in characters (100 to 100000).",
+      "name": "AUTOXIDE_SUPPORT_MAX_BODY_CHARS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a guest's ticket link keeps working after the ticket is closed (0 to 365).",
+      "name": "AUTOXIDE_SUPPORT_TOKEN_DAYS_AFTER_CLOSE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days the server keeps the change feed of offline sync (1 to 365). A device that has not synced for longer must load its data again (`sync_cursor_expired`).",
+      "name": "AUTOXIDE_SYNC_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "60",
+      "description": "`autoxide doctor` warns when a tax rate ends within this many days and no rate follows it for the same category (import a newer tax data pack), 1 to 365.",
+      "name": "AUTOXIDE_TAX_EXPIRY_WARNING_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "65536",
+      "description": "Largest template (print layouts, mail and notification templates written by tenants), in bytes (1024 to 1048576).",
+      "name": "AUTOXIDE_TEMPLATE_MAX_BYTES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "Seconds a looked-up tenant is cached (1 to 3600) in `multi` mode. Suspending a tenant takes effect on other servers within this time.",
+      "name": "AUTOXIDE_TENANCY_CACHE_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a tenant data export is kept for download before it is deleted (1 to 365).",
+      "name": "AUTOXIDE_TENANCY_EXPORT_RETENTION_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "32",
+      "description": "Most tenant databases (placements) kept open at once (1 to 10000); the least used one is closed when more are needed.",
+      "name": "AUTOXIDE_TENANCY_MAX_OPEN_DATABASES",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "single",
+      "description": "`single` (one customer: the default, nothing else to set) or `multi` (many customers, told apart by domain, credentials or the `Autoxide-Tenant` header; needs `AUTOXIDE_SECRET_KEY`).",
+      "name": "AUTOXIDE_TENANCY_MODE",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "4",
+      "description": "Read connections of each tenant database other than DATABASE_URL (1 to 100).",
+      "name": "AUTOXIDE_TENANCY_READ_CONNECTIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "30",
+      "description": "Days a sandbox (test copy of a tenant) lives unless extended (1 to 365); extending sets it again from now.",
+      "name": "AUTOXIDE_TENANCY_SANDBOX_DAYS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "50",
+      "description": "Most products a new sandbox may copy from its tenant (0 to 1000); the `products` asked when creating it must not be more.",
+      "name": "AUTOXIDE_TENANCY_SANDBOX_MAX_PRODUCTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Directory of the SQLite file of each tenant with its own database. Default: `tenants/` next to the file of DATABASE_URL.",
+      "name": "AUTOXIDE_TENANCY_SQLITE_DIR",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "2",
+      "description": "Write connections of each tenant database other than DATABASE_URL (1 to 100). SQLite always uses one.",
+      "name": "AUTOXIDE_TENANCY_WRITE_CONNECTIONS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "1000",
+      "description": "Most interface texts (`ui.*` keys) a tenant may replace (1 to 100000).",
+      "name": "AUTOXIDE_TEXT_OVERRIDES_UI_MAX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Placements (tenant databases, by name) that `autoxide serve` may start without checking, when it cannot reach them, for data of modules that are not selected (see AUTOXIDE_MODULES). Without it, one unreachable placement stops the whole server, because a module turned off by mistake would silently hide its data from that placement's tenants. A listed placement that can be reached is still checked. Remove the name once the placement is back, and run `autoxide doctor` to check it. Comma-separated; empty: none.",
+      "name": "AUTOXIDE_UNCHECKED_PLACEMENTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "true",
+      "description": "Let `autoxide doctor` ask the project's GitHub page whether a newer release exists (`true`, or `false` to turn it off). One HTTPS request of at most 3 seconds, made only by `doctor` (never by `serve`), that sends nothing about this installation: no version, no host name, no identifier. Set `false` on servers without Internet access or when you track releases another way.",
+      "name": "AUTOXIDE_UPDATE_CHECK",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "500",
+      "description": "Most interface flags one user may keep (dismissed hints, last seen \"what's new\" version…), 1 to 100000. Past it, new flags are refused until the user deletes some.",
+      "name": "AUTOXIDE_USER_FLAGS_MAX",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Allow webhook addresses that start with `http://` (unencrypted). Only for development on one machine; in production every address must use `https://`.",
+      "name": "AUTOXIDE_WEBHOOKS_ALLOW_HTTP",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "false",
+      "description": "Allow webhook addresses in private or local networks (`localhost`, `10.x`, `192.168.x`, `169.254.x`, `fd00::/8`…). Off by default, so whoever creates a webhook cannot make the server call services that are reachable only from inside your network. Turn on only when the receivers run in your own network.",
+      "name": "AUTOXIDE_WEBHOOKS_ALLOW_PRIVATE_NETWORKS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "10",
+      "description": "How long to wait for a webhook receiver to answer, in seconds (1 to 60). A slower answer counts as a failure and is retried.",
+      "name": "AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "all",
+      "description": "Placements whose jobs and events this server runs: `all`, or placement names separated by commas.",
+      "name": "AUTOXIDE_WORKER_PLACEMENTS",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": null,
+      "description": "Access key for the S3 bucket. Unset on AWS: the server's IAM role is used.",
+      "name": "AWS_ACCESS_KEY_ID",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Address of an S3-compatible service (Cloudflare R2, Backblaze B2, Garage, SeaweedFS…). Unset: Amazon S3.",
+      "name": "AWS_ENDPOINT_URL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "us-east-1",
+      "description": "Region of the S3 bucket. S3-compatible services usually accept any value.",
+      "name": "AWS_REGION",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Secret of AWS_ACCESS_KEY_ID.",
+      "name": "AWS_SECRET_ACCESS_KEY",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "PostgreSQL only: a read replica to send read queries to. When unset, reads use DATABASE_URL. When set, reads that must see the latest commit use a separate read-only pool on DATABASE_URL (at most the smaller of AUTOXIDE_DATABASE_READ_CONNECTIONS and AUTOXIDE_DATABASE_WRITE_CONNECTIONS connections).",
+      "name": "DATABASE_READ_URL",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": "sqlite://data/autoxide.sqlite",
+      "description": "Database to use. SQLite: `sqlite://path/to/file.sqlite` (the file and its directory are created when missing). PostgreSQL (19 recommended; 16 and 18 supported): `postgres://user:password@host:5432/database`.",
+      "name": "DATABASE_URL",
+      "old_names": [],
+      "required": false,
+      "secret": true,
+      "tier": "stable"
+    },
+    {
+      "default": null,
+      "description": "Send traces (and, when turned on, metrics and logs) to this OpenTelemetry collector over OTLP/HTTP, for example `http://localhost:4318`. When unset, nothing is exported (no traces, metrics or logs). Only `http://` is supported: run a collector next to the server and let it forward over TLS.",
+      "name": "OTEL_EXPORTER_OTLP_ENDPOINT",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    },
+    {
+      "default": "60000",
+      "description": "With AUTOXIDE_OTEL_METRICS=true: milliseconds between two metric exports.",
+      "name": "OTEL_METRIC_EXPORT_INTERVAL",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "advanced"
+    },
+    {
+      "default": "autoxide",
+      "description": "Name under which this service appears in traces.",
+      "name": "OTEL_SERVICE_NAME",
+      "old_names": [],
+      "required": false,
+      "secret": false,
+      "tier": "stable"
+    }
+  ]
+}

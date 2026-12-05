@@ -1,6 +1,6 @@
 //! `cargo xtask api-diff [--base <ref>]`: chặn thay đổi phá vỡ của `/api/v1` (đặc tả 31 A1) kèm phần mở rộng
 //! `x-*` của operation ([`extensions`]) và request webhook gửi đi ([`webhooks`]), tool MCP (`docs/mcp-tools.json`),
-//! danh mục event (`docs/events.json`, [`events`]) và dòng lệnh `autoxide` (`docs/cli.json`, [`cli`]). Hợp đồng
+//! danh mục event (`docs/events.json`, [`events`]), dòng lệnh `autoxide` (`docs/cli.json`, [`cli`]) và biến cấu hình ổn định (`docs/config.json`, [`config`]). Hợp đồng
 //! thử nghiệm (`x-stability` / `stability: experimental`) chỉ được cảnh báo.
 //!
 //! Công tắc theo phiên bản, cùng luật với `cargo xtask semver` ([`crate::semver::mode`]):
@@ -32,12 +32,14 @@ use serde_json::Value;
 use crate::semver::Mode;
 
 mod cli;
+mod config;
 mod events;
 mod extensions;
 mod schema;
 mod tools;
 mod webhooks;
 pub use cli::*;
+pub use config::*;
 pub use events::*;
 use extensions::*;
 use schema::*;
@@ -194,6 +196,11 @@ fn hint(rule: &str, detail: &str) -> String {
         }
         "tool.result_property_removed" | "tool.result_changed" => {
             "Agents read this result as before. Keep it, or add a new tool."
+        }
+        rule if rule.starts_with("config.") => {
+            "Stable settings are a contract (docs/COMPATIBILITY.md, Configuration): keep the name, \
+             the default and the optionality; rename with `Setting::renamed_from`; change a \
+             default only in a major release."
         }
         _ => "See docs/steps/31-api-contract.md (A1, A6).",
     };
@@ -460,6 +467,18 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
             report.findings.extend(diff_cli(&old, &new).findings);
         }
     }
+    match git(root, &["show", &format!("{base}:docs/config.json")]) {
+        Err(_) => println!("api-diff: no configuration list in {base}; nothing to compare"),
+        Ok(old_text) => {
+            let old: Value = serde_json::from_str(&old_text)
+                .map_err(|error| format!("docs/config.json in {base} is not JSON: {error}"))?;
+            let new_text = std::fs::read_to_string(root.join("docs/config.json"))
+                .map_err(|error| format!("cannot read docs/config.json: {error}"))?;
+            let new: Value = serde_json::from_str(&new_text)
+                .map_err(|error| format!("docs/config.json is not JSON: {error}"))?;
+            report.findings.extend(diff_config(&old, &new).findings);
+        }
+    }
     let allowed = read_allowlist(root)?;
     let skipped = apply_allowlist(&mut report, &allowed, &base)?;
     for finding in report.findings.iter().filter(|finding| finding.level != Level::Breaking) {
@@ -471,7 +490,7 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
     }
     if breaking.is_empty() {
         println!(
-            "api-diff: no breaking change to /api/v1, the MCP tools, events, webhooks or the CLI since {base}{}",
+            "api-diff: no breaking change to /api/v1, the MCP tools, events, webhooks, the CLI or the stable settings since {base}{}",
             if skipped > 0 {
                 format!(" ({skipped} allowed in {ALLOW_FILE})")
             } else {
@@ -500,11 +519,11 @@ pub fn run(root: &Path, base: Option<&str>, today: Date) -> Result<bool, String>
 pub fn verdict(mode: Mode, count: usize, base: &str) -> String {
     match mode {
         Mode::Report => format!(
-            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools, events, webhooks or the CLI since {base} \
+            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools, events, webhooks, the CLI or the stable settings since {base} \
              (reported only: before 1.0 breaking changes are allowed)."
         ),
         Mode::Deny => format!(
-            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools, events, webhooks or the CLI since {base}. An intended \
+            "api-diff: {count} breaking change(s) to /api/v1, the MCP tools, events, webhooks, the CLI or the stable settings since {base}. An intended \
              break needs an entry in {ALLOW_FILE} with a short reason."
         ),
     }
