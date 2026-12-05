@@ -120,7 +120,9 @@ impl ShareKind {
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
 #[async_trait::async_trait]
 pub trait ShareTarget: Send + Sync {
-    /// The unit and owner of record `id` of tenant `tenant`; `None` when it does not exist.
+    /// The unit and owner of record `id` of tenant `tenant`; `None` when it does not exist. Read the latest commit
+    /// (`tenant.db().read_latest()`), not `read()`: a record is often shared right after it is created, and a read
+    /// replica that has not caught up would answer 404.
     async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error>;
 }
 

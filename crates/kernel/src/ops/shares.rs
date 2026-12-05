@@ -455,9 +455,10 @@ impl Shares {
         principal: &Principal,
         id: Uuid,
     ) -> Result<(), Error> {
+        // `read_latest()`: thu hồi ngay sau khi chia sẻ (bản sao đọc có thể chưa thấy chia sẻ vừa ghi → 404).
         let row = tenant
             .db()
-            .read()
+            .read_latest()
             .find::<ShareRow>()
             .filter(ShareRow::ID.eq(id))
             .one()

@@ -380,7 +380,9 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<(), Error> {
 #[autoxide_kernel::async_trait]
 impl ShareTarget for NoteService {
     async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error> {
-        let note = tenant.db().read().find::<Note>().filter(Note::ID.eq(id)).one().await?;
+        // `read_latest()`: chia sẻ thường làm ngay sau khi tạo ghi chú; bản sao đọc (`DATABASE_READ_URL`) có thể chưa
+        // thấy nó và trả 404 như không có.
+        let note = tenant.db().read_latest().find::<Note>().filter(Note::ID.eq(id)).one().await?;
         Ok(note.map(|note| target(tenant, &note)))
     }
 }
