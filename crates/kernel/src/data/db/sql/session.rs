@@ -7,6 +7,7 @@
 
 use sea_orm::DbBackend;
 
+use super::lexer::{Literal, literal, word_char};
 use crate::error::Error;
 
 // Câu mở đầu bằng các từ này đổi trạng thái phiên hay tự điều khiển transaction: `SET default_transaction_read_only
@@ -44,7 +45,7 @@ const SESSION_KEYWORDS: [&str; 23] = [
 // advisory lock cấp phiên giữ khoá trên kết nối sau khi câu xong, `pg_advisory_unlock*` nhả khoá cấp phiên của người
 // khác (bản cấp transaction `pg_advisory_xact_lock` vẫn dùng được); các hàm chạy SQL nằm trong chuỗi
 // (`query_to_xml('SELECT pg_advisory_lock(1)', …)`) đi vòng được mọi kiểm văn bản; `setseed` đổi hạt giống ngẫu nhiên
-// của phiên; `UPDATE pg_settings …` như `SET`. Thêm mọi tên bắt đầu `dblink`. Danh sách là ví dụ, không đủ: hàm của
+// của phiên; `UPDATE pg_settings …` như `SET`. Thêm mọi hàm tên bắt đầu `dblink` (`calls_dblink`). Danh sách là ví dụ, không đủ: hàm của
 // extension hay của chính module (PL/pgSQL `EXECUTE`) thì đọc văn bản không bắt được.
 const SESSION_FUNCTIONS: [&str; 17] = [
     "set_config",
@@ -96,8 +97,11 @@ pub(super) fn refuse_session_changes(text: &str, backend: DbBackend) -> Result<(
     if let Some(schema) = temp_schema(first) {
         return Err(refused(schema));
     }
-    match words.iter().find(|word| SESSION_FUNCTIONS.contains(word) || word.starts_with("dblink")) {
-        Some(function) => Err(refused(function)),
+    if let Some(function) = words.iter().find(|word| SESSION_FUNCTIONS.contains(word)) {
+        return Err(refused(function));
+    }
+    match calls_dblink(first) {
+        Some(function) => Err(refused(&function)),
         None => Ok(()),
     }
 }
@@ -142,14 +146,8 @@ fn refused(what: &str) -> Error {
     ))
 }
 
-// Ký tự của một tên (cả `$` của Postgres, chữ ngoài ASCII).
-fn word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '_' || c == '$' || !c.is_ascii()
-}
-
 // Văn bản còn lại sau khi thay chú thích bằng dấu cách và mỗi chuỗi bằng ` 0 `; tên trong nháy giữ nguyên (`;` bên
-// trong thành dấu cách, để không tách câu). Cú pháp theo database: Postgres có `E'…'` (`\` thoát), `$tag$…$tag$`,
-// chú thích lồng nhau; SQLite có tên trong `` `…` `` và `[…]`, chú thích không lồng.
+// trong thành dấu cách, để không tách câu). Chú thích, chuỗi, tên: `lexer::literal`.
 fn scan(text: &str, backend: DbBackend) -> Result<String, Error> {
     let postgres = backend == DbBackend::Postgres;
     let characters: Vec<char> = text.chars().collect();
@@ -157,35 +155,32 @@ fn scan(text: &str, backend: DbBackend) -> Result<String, Error> {
     let mut out = String::with_capacity(text.len());
     let mut index = 0;
     while let Some(character) = at(index) {
-        let previous = index.checked_sub(1).and_then(at);
-        let after_word = previous.is_some_and(word_char);
-        let next = at(index + 1);
-        if character == '-' && next == Some('-') {
-            while at(index).is_some_and(|c| c != '\n') {
-                index += 1;
-            }
-            out.push(' ');
-        } else if character == '/' && next == Some('*') {
-            let mut depth = 0;
-            while let Some(c) = at(index) {
-                if c == '/' && at(index + 1) == Some('*') && (postgres || depth == 0) {
-                    depth += 1;
-                    index += 2;
-                } else if c == '*' && at(index + 1) == Some('/') {
-                    depth -= 1;
-                    index += 2;
-                    if depth == 0 {
-                        break;
-                    }
-                } else {
-                    index += 1;
+        if let Some((kind, end)) = literal(&characters, index, backend) {
+            match kind {
+                Literal::Comment => out.push(' '),
+                Literal::Text => out.push_str(" 0 "),
+                Literal::Name => {
+                    out.extend(
+                        characters[index..end].iter().map(|&c| if c == ';' { ' ' } else { c }),
+                    );
                 }
             }
-            out.push(' ');
-        } else if postgres && matches!(character, 'u' | 'U') && next == Some('&') && !after_word {
+            index = end;
+            continue;
+        }
+        let after_word = index.checked_sub(1).and_then(at).is_some_and(word_char);
+        let next = at(index + 1);
+        if postgres
+            && matches!(character, 'u' | 'U')
+            && next == Some('&')
+            && !after_word
+            && matches!(at(index + 2), Some('\'' | '"'))
+        {
             // `U&'…'` / `U&"…"`: tên hay chuỗi viết bằng mã Unicode — không đọc được tên thật; không ai cần nó ở đây.
+            // `u&1` (cột `u` AND bit với 1) không phải.
             return Err(Error::internal("hand-written SQL may not use `U&` escapes"));
-        } else if !postgres
+        }
+        if !postgres
             && (matches!(character, '$' | '@' | '#')
                 || (character == ':' && next.is_some_and(|c| c.is_alphanumeric() || c == '_')))
         {
@@ -194,71 +189,39 @@ fn scan(text: &str, backend: DbBackend) -> Result<String, Error> {
             return Err(Error::internal(
                 "hand-written SQL on SQLite may not use `$`, `@`, `#` or `:name` variables; bind values with `:name`",
             ));
-        } else if character == '\'' {
-            // `E'…'` của Postgres: `\` thoát ký tự sau (`E'\''` là một nháy). `''` thoát nháy ở mọi chuỗi.
-            let escapes = postgres
-                && matches!(previous, Some('e' | 'E'))
-                && !index.checked_sub(2).and_then(at).is_some_and(word_char);
-            index += 1;
-            while let Some(c) = at(index) {
-                let doubled = c == '\'' && at(index + 1) == Some('\'');
-                if (escapes && c == '\\') || doubled {
-                    index += 2;
-                } else if c == '\'' {
-                    index += 1;
-                    break;
-                } else {
-                    index += 1;
-                }
-            }
-            out.push_str(" 0 ");
-        } else if character == '"' || (!postgres && matches!(character, '`' | '[')) {
-            let close = if character == '[' { ']' } else { character };
-            out.push(character);
-            index += 1;
-            while let Some(c) = at(index) {
-                index += 1;
-                if c == close && close != ']' && at(index) == Some(close) {
-                    // `""` (hay ``` `` ```) trong tên: một nháy, tên chưa hết.
-                    out.push(c);
-                    index += 1;
-                    continue;
-                }
-                out.push(if c == ';' { ' ' } else { c });
-                if c == close {
-                    break;
-                }
-            }
-        } else if postgres
-            && character == '$'
-            && !after_word
-            && let Some(tag) = dollar_tag(&characters[index..])
-        {
-            index += tag.len();
-            while index < characters.len() && !characters[index..].starts_with(&tag) {
-                index += 1;
-            }
-            index += tag.len();
-            out.push_str(" 0 ");
-        } else {
-            out.push(character);
-            index += 1;
         }
+        out.push(character);
+        index += 1;
     }
     Ok(out)
 }
 
-// `$tag$` (hay `$$`) ở đầu `rest`, nếu có. `$1` (tham số) không phải: thẻ không mở đầu bằng chữ số.
-fn dollar_tag(rest: &[char]) -> Option<Vec<char>> {
-    let mut tag = vec!['$'];
-    for (position, &c) in rest.iter().enumerate().skip(1) {
-        tag.push(c);
-        if c == '$' {
-            return Some(tag);
+// Tên bắt đầu bằng `dblink` được GỌI như hàm (`dblink(…)`, `"dblink_exec" (…)`) — không phải cột tên `dblink_url`.
+fn calls_dblink(code: &str) -> Option<String> {
+    let characters: Vec<char> = code.chars().collect();
+    let mut index = 0;
+    while index < characters.len() {
+        if !word_char(characters[index]) {
+            index += 1;
+            continue;
         }
-        let letter = c.is_alphabetic() || c == '_' || !c.is_ascii();
-        if !(letter || (position > 1 && c.is_ascii_digit())) {
-            return None;
+        let start = index;
+        while index < characters.len() && word_char(characters[index]) {
+            index += 1;
+        }
+        let word: String = characters[start..index].iter().collect();
+        if !word.starts_with("dblink") {
+            continue;
+        }
+        let mut after = index;
+        while characters
+            .get(after)
+            .is_some_and(|c| c.is_whitespace() || matches!(c, '"' | '`' | ']'))
+        {
+            after += 1;
+        }
+        if characters.get(after) == Some(&'(') {
+            return Some(word);
         }
     }
     None
@@ -298,6 +261,7 @@ mod tests {
             "SELECT \"pg_advisory_lock\"(1)",
             "SELECT query_to_xml('SELECT pg_advisory_lock(4242)', true, false, '')",
             "SELECT * FROM dblink('dbname=x', 'SET a = 1') AS t(a int)",
+            "SELECT \"dblink_exec\" ('dbname=x', 'SET a = 1')",
             "SELECT ts_stat('SELECT 1')",
             "(SET x = 1)",
             "VACUUM INTO '/tmp/x.db'",
@@ -386,6 +350,8 @@ mod tests {
             "SELECT local, temp FROM t",
             "INSERT INTO t (global, temp) VALUES (1, 2)",
             "SELECT replace(temp, 'a', 'b'), t.temp_note FROM t",
+            // Cột tên bắt đầu `dblink`, không gọi hàm.
+            "SELECT dblink_url, t.dblink FROM t WHERE dblink_count > 0",
         ];
         for text in allowed {
             for backend in BOTH {
@@ -397,6 +363,8 @@ mod tests {
         assert_eq!(message("SELECT E'it\\'s; SET'", DbBackend::Postgres), None);
         assert_eq!(message("SELECT 1 AS `a;b`, [c;d] FROM t", DbBackend::Sqlite), None);
         assert_eq!(message("SELECT arr[1] FROM t", DbBackend::Postgres), None);
+        // `u&1`: cột `u` AND bit với 1, không phải `U&'…'`.
+        assert_eq!(message("SELECT u&1, U & 2 FROM t", DbBackend::Postgres), None);
         assert_eq!(message("SELECT $1::text, \"settings\" FROM t", DbBackend::Postgres), None);
         assert_eq!(
             message(
