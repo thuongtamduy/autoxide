@@ -93,23 +93,14 @@ impl Authenticator for RequestAuthenticator {
             let principal = self.view_as.authenticate(&tenant, user_id, claim, &facts).await?;
             return self.guardrails.apply(principal).await;
         }
-        // Dòng người dùng, quyền và phiên còn sống đọc trong một câu. Token cũ không mang phiên (`sid`) thì chỉ kiểm
-        // người dùng, như trước.
-        let (user, principal, live) = match verified.session {
-            Some(session) => self
-                .roles
-                .session_principal(&tenant, user_id, session, &facts)
-                .await?
-                .ok_or_else(crate::token::invalid_token)?,
-            None => {
-                let (user, principal) = self
-                    .roles
-                    .user_principal_at(&tenant, user_id, &facts)
-                    .await?
-                    .ok_or_else(crate::token::invalid_token)?;
-                (user, principal, true)
-            }
-        };
+        // Dòng người dùng, quyền và phiên còn sống đọc trong một câu. Token thường luôn mang phiên (`sid`,
+        // `token::verify` từ chối token thiếu nó).
+        let session = verified.session.ok_or_else(crate::token::invalid_token)?;
+        let (user, principal, live) = self
+            .roles
+            .session_principal(&tenant, user_id, session, &facts)
+            .await?
+            .ok_or_else(crate::token::invalid_token)?;
         // Tài khoản bị khoá báo `user_disabled` trước: khoá cũng thu hồi mọi phiên, nhưng lý do
         // đúng cho client là "bị khoá", không phải "phiên đã kết thúc".
         if !user.is_active() {

@@ -381,6 +381,10 @@ async fn logout(
 }
 
 /// Get the signed-in user and their permissions.
+///
+/// Answers for the caller of the access token, in the tenant of the request: their account, the
+/// permissions of their roles there and how they got in (their own tenant, a delegation or a support
+/// grant). A client reads it after signing in to know what to show; it needs no permission.
 #[endpoint(
     get,
     path = "/me",

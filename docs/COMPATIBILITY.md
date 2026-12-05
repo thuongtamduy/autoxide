@@ -318,7 +318,7 @@ and a problem that only shows there may not be fixed. `autoxide doctor` reports 
 
 | Database   | Supported                                            | Tested by the CI                                   |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------- |
-| PostgreSQL | 16, 17, 18, 19 — the majors the PostgreSQL project still maintains, from 16 up; **19 recommended** | 16 on every pull request; 16, 18 and 19 on `main` and before every release |
+| PostgreSQL | 16, 17, 18, 19 — the majors the PostgreSQL project still maintains, from 16 up; **19 recommended** | 16 on every pull request; 16, 18 and 19 on every push to `main` (so before every release) and every night |
 | SQLite     | 3.45 or newer                                        | the SQLite bundled in the binary (3.54)           |
 
 - **PostgreSQL policy.** A new PostgreSQL major is added in a minor release once the full gate passes on it, and the
