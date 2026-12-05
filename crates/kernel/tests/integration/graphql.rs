@@ -916,8 +916,10 @@ async fn tran_token_truoc_khi_parse() {
         let answer = graphql(&app, "", &unclosed, json!({})).await;
         assert_eq!(first_code(&answer), "graphql_invalid_query", "{answer}");
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        assert!(answer.to_string().contains("block string"), "{answer}");
         let answer = graphql(&app, "", "{ a(x: [\"\"\"x\"]) }", json!({})).await;
         assert_eq!(first_code(&answer), "graphql_invalid_query", "{answer}");
+        assert!(answer.to_string().contains("block string"), "{answer}");
         // Lỗi cú pháp thường: vẫn một lỗi, có vị trí.
         let answer = graphql(&app, "", "{ a(", json!({})).await;
         assert_eq!(first_code(&answer), "graphql_invalid_query", "{answer}");
