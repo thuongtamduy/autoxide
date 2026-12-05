@@ -17,7 +17,10 @@ use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{DEMO_EVENT, DEMO_READ, PRIVATE_EVENT, Setup, count_rows, deliveries, setup};
+use super::{
+    DEMO_EVENT, DEMO_PERSONAL, DEMO_READ, PERSONAL_EVENT, PRIVATE_EVENT, Setup, count_rows,
+    deliveries, setup,
+};
 use crate::delivery::Fanout;
 use crate::scope::Owners;
 use crate::service::{EndpointChanges, NewEndpoint};
@@ -98,13 +101,19 @@ async fn tree_setup(test: &TestDatabase) -> (Setup, Tree, Arc<Directory>) {
                     "Something only readers see.",
                 )
                 .streamable(DEMO_READ),
+                // Chỉ ở bộ giao (service không cho đăng ký đích danh): endpoint nghe `*` nhận nó.
+                autoxide_kernel::event::EventInfo::new(
+                    PERSONAL_EVENT,
+                    "A person was added (with their email).",
+                )
+                .personal(DEMO_PERSONAL),
             ],
         ),
         ("webhooks", crate::events::all()),
     ])
     .unwrap();
     let permissions = autoxide_kernel::access::PermissionCatalog::new(vec![
-        ("demo", vec![DEMO_READ]),
+        ("demo", vec![DEMO_READ, DEMO_PERSONAL]),
         ("webhooks", crate::permissions::all()),
     ])
     .unwrap();
@@ -535,6 +544,48 @@ async fn m0009_tam_dung_endpoint_cu_cho_ra_lai() {
         let enable = EndpointChanges { disabled: Some(false), ..Default::default() };
         let back = service.update(&setup.tenant, &boss, on.id, enable, None).await.unwrap();
         assert_eq!((back.disabled_at, back.paused_reason), (None, None));
+    })
+    .await
+    .unwrap();
+}
+
+/// Event mang dữ liệu cá nhân (`EventInfo::personal`): chủ endpoint (nhánh hay cả khách) thiếu quyền đọc không che thì
+/// riêng event đó bị bỏ qua — endpoint không dừng, event khác vẫn giao. Endpoint cả khách cũng kiểm lại người nhận trách
+/// nhiệm lúc giao: mất quyền thì ngừng nhận các event đó.
+#[tokio::test]
+async fn event_ca_nhan_bo_qua_khi_chu_thieu_quyen() {
+    TestDatabase::run(async |test| {
+        let (setup, tree, directory) = tree_setup(test).await;
+        let service = &setup.service;
+        let north = staff(0x10, tree.a, Scope::Subtree, &[MANAGE, "demo.read"]);
+        let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
+        let full =
+            staff(0x50, tree.root, Scope::Tenant, &[MANAGE, "demo.read", "demo.read_personal"]);
+        for person in [&north, &boss, &full] {
+            directory.set(person);
+        }
+        let branch =
+            service.create(&setup.tenant, &north, new(None, &["*"])).await.unwrap().endpoint;
+        let whole = service.create(&setup.tenant, &boss, new(None, &["*"])).await.unwrap().endpoint;
+        let trusted =
+            service.create(&setup.tenant, &full, new(None, &["*"])).await.unwrap().endpoint;
+
+        setup.fanout.handle(&event_at(&setup, PERSONAL_EVENT, Some(tree.a))).await.unwrap();
+        setup.fanout.handle(&event_at(&setup, DEMO_EVENT, Some(tree.a))).await.unwrap();
+        assert_eq!(sent_to(&setup, branch.id).await, 1, "only the event without personal data");
+        assert_eq!(sent_to(&setup, whole.id).await, 1, "only the event without personal data");
+        assert_eq!(sent_to(&setup, trusted.id).await, 2);
+        let reloaded = service.get(&setup.tenant, &north, branch.id).await.unwrap();
+        assert_eq!(
+            reloaded.disabled_at, None,
+            "a skipped personal event never pauses the endpoint"
+        );
+
+        // Người nhận trách nhiệm endpoint cả khách mất quyền đọc không che: các event đó ngừng tới endpoint.
+        directory.set(&boss);
+        directory.set(&staff(0x50, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]));
+        setup.fanout.handle(&event_at(&setup, PERSONAL_EVENT, None)).await.unwrap();
+        assert_eq!(sent_to(&setup, trusted.id).await, 2);
     })
     .await
     .unwrap();

@@ -72,7 +72,7 @@ pub(crate) fn template_schema() -> autoxide_kernel::template::TemplateSchema {
         Variable::optional("subscriber.name", "Name of the recipient (may be empty)."),
         Variable::optional(
             "subscriber.email",
-            "Email of the recipient, masked (a***@example.com).",
+            "Email of the recipient, masked (a•••@example.com).",
         ),
         Variable::optional("list.name", "Name of the list in the campaign's language."),
         Variable::optional("unsubscribe_url", "Preferences page of this recipient."),

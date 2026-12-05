@@ -25061,7 +25061,7 @@ class Operations:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
         Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
-        (`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an
+        and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
         endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
         and only while you can still see them: if you lose the permissions, your account or the credential you used, the
         server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to

@@ -339,6 +339,19 @@ fn contained(old: &Value, new: &Value, path: &str, problems: &mut Vec<String>) {
                 if key == "last_delivery" {
                     continue;
                 }
+                // Migration `m0009_endpoint_scope` cố ý tạm dừng mọi endpoint webhook đang bật có từ
+                // trước, để người quản lý cả khách rà lại. Chỉ chấp nhận đúng thay đổi đó: endpoint
+                // đang bật (null) thành tạm dừng, và bản mới ghi lý do `review_after_upgrade`.
+                // Endpoint đổi `disabled_at` với lý do khác vẫn là lỗi.
+                if path.starts_with("/api/v1/webhooks/")
+                    && matches!(key.as_str(), "disabled_at" | "paused_reason")
+                    && value.is_null()
+                    && new.get("paused_reason").and_then(Value::as_str)
+                        == Some("review_after_upgrade")
+                    && new.get("disabled_at").is_some_and(|disabled| !disabled.is_null())
+                {
+                    continue;
+                }
                 match new.get(key) {
                     Some(other) => contained(value, other, &format!("{path}.{key}"), problems),
                     None => problems.push(format!("{path}.{key}: missing after the upgrade")),
@@ -353,6 +366,45 @@ fn contained(old: &Value, new: &Value, path: &str, problems: &mut Vec<String>) {
         _ if old == new => {}
         _ => problems.push(format!("{path}: {old} before, {new} after")),
     }
+}
+
+/// Bản cũ đọc lại sau nâng cấp không biết `paused_reason`, nên chưa tự xác nhận được endpoint webhook
+/// bị tạm dừng chờ rà (migration `m0009_endpoint_scope`). Hàm này bỏ riêng `disabled_at` khỏi cả hai
+/// bên khi và chỉ khi đó là webhook đổi từ null sang có giá trị, và ghi đường dẫn vào `pending`; nơi gọi
+/// PHẢI đọc lại các đường dẫn đó qua bản mới và assert `paused_reason == "review_after_upgrade"`
+/// (xem `assert_paused_for_review`). Mọi khác biệt khác vẫn đi qua `contained` như thường.
+fn except_review_pause(
+    old: &Value,
+    new: &Value,
+    path: &str,
+    pending: &mut Vec<String>,
+) -> (Value, Value) {
+    let (mut old, mut new) = (old.clone(), new.clone());
+    if path.starts_with("/api/v1/webhooks/")
+        && old["data"]["disabled_at"].is_null()
+        && !new["data"]["disabled_at"].is_null()
+    {
+        for body in [&mut old, &mut new] {
+            if let Some(data) = body["data"].as_object_mut() {
+                data.remove("disabled_at");
+            }
+        }
+        pending.push(path.to_owned());
+    }
+    (old, new)
+}
+
+/// Webhook đang bật ở bản cũ phải ở trạng thái tạm dừng chờ rà (bản mới trả lý do), không phải bị tắt vì
+/// lý do khác.
+async fn assert_paused_for_review(api: &Api, access: &str, path: &str) {
+    let answer = api.get(path, access).await;
+    assert_eq!(answer.status, 200, "{path} after the upgrade: {}", answer.body);
+    assert_eq!(
+        answer.body["data"]["paused_reason"], "review_after_upgrade",
+        "{path} must wait for review: {}",
+        answer.body
+    );
+    assert!(!answer.body["data"]["disabled_at"].is_null(), "{path}: {}", answer.body);
 }
 
 /// Ghi dữ liệu mẫu qua API của bản cũ. Trả các đường dẫn để đọc lại và ID của bài đã đăng.
@@ -652,6 +704,18 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
             }
         }
         assert!(problems.is_empty(), "{} difference(s):\n{}", problems.len(), problems.join("\n"));
+
+        // Webhook mẫu đang bật ở bản cũ phải nằm ở trạng thái tạm dừng chờ rà sau nâng cấp
+        // (hành vi có chủ đích của migration `m0009_endpoint_scope`), không phải bị tắt vì lý do khác.
+        let webhook_path = paths.iter().find(|path| path.starts_with("/api/v1/webhooks/")).unwrap();
+        let webhook = api.get(webhook_path, &access).await;
+        assert_eq!(webhook.status, 200, "webhook after the upgrade: {}", webhook.body);
+        assert_eq!(
+            webhook.body["data"]["paused_reason"], "review_after_upgrade",
+            "the sample webhook must wait for review: {}",
+            webhook.body
+        );
+        assert!(!webhook.body["data"]["disabled_at"].is_null(), "paused webhook has disabled_at: {}", webhook.body);
 
         // Token cũ còn dùng được: access token, refresh token, API key, mật khẩu.
         let me = api.get("/api/v1/auth/me", &access).await;

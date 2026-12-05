@@ -82,5 +82,5 @@
   "text:Use to put a form of the website on the page (contact, quote request, registration) by its key.": "Dùng để đặt một form của website vào trang (liên hệ, yêu cầu báo giá, đăng ký) theo khoá.",
   "text:Export submissions as CSV (also needs `forms.read_personal`), and export or delete every submission of an email address.": "Xuất bài gửi ra CSV (cần thêm `forms.read_personal`), và xuất hay xoá mọi bài gửi của một địa chỉ email.",
   "text:Read forms and their submissions (answers and sender emails masked without `forms.read_personal`).": "Đọc biểu mẫu và bài gửi (câu trả lời và email người gửi bị che nếu thiếu `forms.read_personal`).",
-  "text:See submission answers and sender emails unmasked (every such read is recorded in the audit log).": "Xem câu trả lời và email người gửi không bị che (mỗi lần đọc được ghi vào nhật ký audit)."
+  "text:See submission answers and sender emails unmasked, for forms of the units it is granted at (every such read is recorded in the audit log).": "Xem câu trả lời và email người gửi không bị che, cho form của các đơn vị được trao quyền (mỗi lần đọc được ghi vào nhật ký audit)."
 }

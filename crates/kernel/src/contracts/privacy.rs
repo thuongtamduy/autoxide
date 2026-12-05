@@ -11,7 +11,7 @@
 mod fields;
 
 pub(crate) use fields::SENSITIVE_DATA_READ;
-pub use fields::{DataClass, MASK, SensitiveReads, mask_email, mask_phone, mask_text};
+pub use fields::{DataClass, MASK, SensitiveReads, mask_email, mask_phone, mask_text, mask_url};
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
