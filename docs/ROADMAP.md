@@ -579,10 +579,13 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [ ] Rủi ro Trung bình xếp sau 1.0 / đã có mục: chuỗi băm sổ cái (`modules/ledger/src/chain.rs`) SHA-256 trơn không khoá,
         không checkpoint; neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
         (sau 1.0), máy chủ không mã hoá bản sao lưu
-  - [ ] Rủi ro thấp: callback KYC kiểm bằng credential chung rồi lưu vào khách theo Host (cần kiểm chứng); client OAuth
-        đăng ký động không được dọn; sealer nhận chữ trơn không tiền tố `sealed:`; bản xuất bỏ cột secret chỉ theo tên;
-        checkout có `return_url` bị từ chối vẫn trả 201; `DEPLOY` thiếu bước tạo role chỉ đọc cho `DATABASE_READ_URL`;
-        `traceparent` của client được nhận làm cha span
+  - [x] Rủi ro thấp (0489bd34e, 05/12): KYC và dọn client OAuth đã đúng (thêm test); `Sealer::open` và URL nơi đặt từ chối
+        chữ trơn; bản xuất bỏ mọi giá trị `sealed:` dù cột tên gì; `return_url` bị từ chối đã sửa ở 4fb9b3cb;
+        `traceparent` của client chỉ thành link trừ khi `AUTOXIDE_OTEL_TRUST_TRACEPARENT`; kiểm độc lập 1 Trung bình đã vá
+    - [ ] `DEPLOY` thiếu bước tạo role chỉ đọc cho `DATABASE_READ_URL`
+    - [ ] Còn lại (thấp): `settings::get` mở theo cờ `secret` của dòng; bản xuất còn mã nhận hàng, state passkey, giá trị
+          sealed lồng trong JSON; dời khách chép chữ trơn vào cột sealed (phiên jobs); `Ledger::check_return_url` mặc định
+          Ok (phiên R2-9); client OAuth chỉ cập nhật lần dùng khi authorize
 
 ### G14 — Vận hành và cam kết nền (chủ dự án duyệt ngày 26/11/2026)
 

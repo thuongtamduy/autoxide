@@ -8,6 +8,7 @@ use super::handle::{Access as _, Handle};
 use super::value::{DbValue, FromRow, Row};
 use crate::error::Error;
 
+mod lexer;
 mod session;
 
 /// Hand-written SQL built from a handle: `handle.sql("SELECT … WHERE tenant_id = :tenant AND day >= :from")
@@ -90,7 +91,8 @@ impl<'h, H: Handle> Sql<'h, H> {
 }
 
 // Đổi `:tên` thành `$1…` (Postgres) hay `?` (SQLite) theo thứ tự xuất hiện. `::` (ép kiểu của Postgres)
-// không phải tham số.
+// không phải tham số; chú thích, chuỗi và tên trong nháy chép nguyên (`'mailto:info'` không phải tham số `:info`,
+// `:tenant` trong chú thích không tính là lọc theo khách).
 fn render_text(
     text: &str,
     tenant: Option<uuid::Uuid>,
@@ -103,6 +105,11 @@ fn render_text(
     let characters: Vec<char> = text.chars().collect();
     let mut index = 0;
     while index < characters.len() {
+        if let Some((_, end)) = lexer::literal(&characters, index, backend) {
+            sql.extend(&characters[index..end]);
+            index = end;
+            continue;
+        }
         let character = characters[index];
         let previous = index.checked_sub(1).map(|i| characters[i]);
         let next = characters.get(index + 1).copied();
@@ -166,6 +173,36 @@ mod tests {
         assert_eq!(values.len(), 3);
         let (sql, _) = render_text(text, tenant, &binds, DbBackend::Sqlite).unwrap();
         assert_eq!(sql, "SELECT a::text FROM t WHERE tenant_id = ? AND n >= ? AND m = ?");
+    }
+
+    // Chữ trong chuỗi, chú thích, tên trong nháy không phải tham số; `:tenant` trong chú thích không thay cho bộ lọc.
+    #[test]
+    fn khong_thay_tham_so_trong_chuoi_va_chu_thich() {
+        let tenant = Some(uuid::Uuid::nil());
+        let binds = vec![("from".to_owned(), sea_query::Value::from(3_i64))];
+        let text = "SELECT 'mailto:info', \"a:b\" FROM t -- :nothing\n WHERE tenant_id = :tenant AND n >= :from";
+        for backend in [DbBackend::Postgres, DbBackend::Sqlite] {
+            let (sql, values) = render_text(text, tenant, &binds, backend).unwrap();
+            assert!(
+                sql.contains("'mailto:info'")
+                    && sql.contains("\"a:b\"")
+                    && sql.contains("-- :nothing"),
+                "{sql}"
+            );
+            assert_eq!(values.len(), 2, "{sql}");
+        }
+        let (sql, _) =
+            render_text("SELECT $q$ :x $q$, :from", None, &binds, DbBackend::Postgres).unwrap();
+        assert_eq!(sql, "SELECT $q$ :x $q$, $1");
+        assert!(
+            render_text(
+                "SELECT 1 FROM t /* tenant_id = :tenant */",
+                tenant,
+                &[],
+                DbBackend::Sqlite
+            )
+            .is_err()
+        );
     }
 
     #[test]

@@ -188,10 +188,7 @@ pub(crate) fn argument_weight<V: std::fmt::Display>(
     arguments
         .iter()
         .map(|(_, value)| {
-            let nodes = value
-                .node
-                .to_string()
-                .bytes()
+            let nodes = outside_strings(&value.node.to_string())
                 .filter(|byte| matches!(byte, b',' | b'[' | b'{' | b':' | b'$'))
                 .count();
             1usize.saturating_add(nodes)
@@ -201,9 +198,32 @@ pub(crate) fn argument_weight<V: std::fmt::Display>(
 
 // Số tham chiếu biến (`$x`) trong một giá trị đối số, kể cả trong list và object (mỗi tham chiếu có thể là một lỗi
 // "biến chưa khai báo" hay "sai vị trí"). Đếm dấu `$` trong dạng chữ GraphQL của giá trị: kiểu giá trị chưa hằng của
-// parser không được thư viện xuất ra để khớp mẫu; `$` trong chuỗi cũng tính (đếm thừa vô hại).
+// parser không được thư viện xuất ra để khớp mẫu; `$` trong chuỗi không tính.
 pub(crate) fn variables_in(value: &impl std::fmt::Display) -> usize {
-    value.to_string().bytes().filter(|byte| *byte == b'$').count()
+    outside_strings(&value.to_string()).filter(|byte| *byte == b'$').count()
+}
+
+// Các byte của dạng chữ GraphQL một giá trị, bỏ phần trong chuỗi: văn bản dài viết thẳng trong đối số (có dấu phẩy, `$`,
+// ngoặc) không phải nút của giá trị, đếm vào thì một mutation hợp lệ bị từ chối nhầm. Dạng chữ do thư viện in ra: mọi
+// chuỗi (kể cả chuỗi khối) in thành `"…"` với `"` và `\` thoát bằng `\`.
+fn outside_strings(text: &str) -> impl Iterator<Item = u8> + '_ {
+    let (mut inside, mut escaped) = (false, false);
+    text.bytes().filter(move |byte| {
+        if inside {
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => inside = false,
+                _ => {}
+            }
+            false
+        } else if *byte == b'"' {
+            inside = true;
+            false
+        } else {
+            true
+        }
+    })
 }
 
 // Độ sâu dài nhất của chuỗi fragment spread (A dùng B, B dùng C…) từ operation, tính bằng vòng lặp (không đệ quy): các
@@ -541,5 +561,29 @@ mod tests {
         let count: usize =
             field.node.arguments.iter().map(|(_, value)| variables_in(&value.node)).sum();
         assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn khong_dem_ky_tu_trong_chuoi() {
+        let first_field = |query: &str| {
+            let document = parse(query);
+            let (_, operation) = document.operations.iter().next().unwrap();
+            let Selection::Field(field) = &operation.node.selection_set.node.items[0].node else {
+                panic!("a field");
+            };
+            field.node.clone()
+        };
+        // Văn bản dài viết thẳng: dấu phẩy, ngoặc, `$`, dấu nháy thoát bên trong không phải nút của giá trị.
+        let text = "a, b: [c] {d} $e \\\" ".repeat(500);
+        let field = first_field(&format!("{{ a(x: \"{text}\", y: \"\"\"{text}\"\"\") }}"));
+        assert_eq!(argument_weight(&field.arguments), 2);
+        let count: usize = field.arguments.iter().map(|(_, value)| variables_in(&value.node)).sum();
+        assert_eq!(count, 0);
+        // Ngoài chuỗi vẫn đếm.
+        let field = first_field("{ a(x: [\"$,\", $v, {k: \"[\"}]) }");
+        // `[`, `,`, `,`, `{`, `:` và `$` của `$v`.
+        assert_eq!(argument_weight(&field.arguments), 1 + 6);
+        let count: usize = field.arguments.iter().map(|(_, value)| variables_in(&value.node)).sum();
+        assert_eq!(count, 1);
     }
 }

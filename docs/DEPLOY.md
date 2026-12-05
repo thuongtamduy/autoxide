@@ -1096,6 +1096,31 @@ up to N times its limit. To share the limit per API key between servers, set
 in small lots (a quarter of `AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST`), so a key gets at most one
 lot per server more than its limit each minute. The limit per address stays per process.
 
+### Reads through a read-only role
+
+`DATABASE_READ_URL` (PostgreSQL only) sends reads to another connection: a read replica, or the primary itself.
+Autoxide already opens every read connection read-only (`default_transaction_read_only`), but that is a session
+setting: make the database itself refuse writes by connecting the read side as a role that cannot write. Run on
+the primary, as the owner of the database (`autoxide` here); a streaming replica copies the role:
+
+```sql
+CREATE ROLE autoxide_read WITH LOGIN PASSWORD 'choose-another-long-password';
+ALTER ROLE autoxide_read SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE autoxide TO autoxide_read;
+GRANT USAGE ON SCHEMA public TO autoxide_read;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO autoxide_read;
+-- Tables that later migrations create (they run as `autoxide`):
+ALTER DEFAULT PRIVILEGES FOR ROLE autoxide IN SCHEMA public GRANT SELECT ON TABLES TO autoxide_read;
+-- No temporary tables either: every role gets TEMPORARY through PUBLIC by default.
+REVOKE TEMPORARY ON DATABASE autoxide FROM PUBLIC;
+GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
+```
+
+Then set `DATABASE_READ_URL=postgres://autoxide_read:…@<replica or primary>:5432/autoxide` and keep
+`DATABASE_URL` on the owner role (migrations and writes need it). `autoxide doctor` checks both connections. If a
+read fails with `permission denied for table …`, a table was created by another role: rerun the `GRANT SELECT ON ALL
+TABLES` line.
+
 ## Kubernetes
 
 [`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml) is a minimal, commented

@@ -54,6 +54,8 @@ use super::{AllTenants, ControlPlane, Executor, Read, Snapshot, TenantDb, Tx};
 pub struct Latest<'a, A> {
     // Kết nối chỉ đọc thấy mọi commit (`Database::fresh_connection`).
     pub(crate) connection: &'a DatabaseConnection,
+    // Hàm theo dõi câu SQL (`Database::observe_statements`): cho câu đọc có trần thời gian chạy thẳng trên sqlx.
+    pub(crate) observer: Option<&'a crate::database::StatementObserver>,
     pub(crate) access: A,
 }
 
@@ -82,7 +84,7 @@ impl<A: Access> Handle for Latest<'_, A> {
     }
     fn connection(&self) -> Connection<'_> {
         Connection(
-            Inner::Read(self.connection),
+            Inner::Read(self.connection, self.observer),
             self.access.tenant(),
             self.access.control_plane_rows(),
         )
