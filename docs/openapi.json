@@ -35478,7 +35478,7 @@
                 "type": "string"
               },
               "phone": {
-                "description": "Where the code went, masked (`090•••567`).",
+                "description": "Where the code went, masked (`+84•••567`).",
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
@@ -42817,7 +42817,7 @@
                 "type": "array"
               },
               "consent": {
-                "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when.",
+                "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when. Its\n`ip_fingerprint` is masked (`•••`) without `forms.read_personal`.",
                 "type": [
                   "object",
                   "null"
@@ -42858,12 +42858,13 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "Language the sender saw: `en` or `vi`.",
@@ -42874,20 +42875,22 @@
                 "x-autoxide-untrusted": true
               },
               "page_url": {
-                "description": "Page the form was sent from.",
+                "description": "Page the form was sent from. Without `forms.read_personal` only its scheme, host and path\n(`https://shop.example/contact`): the query and fragment may carry personal data.",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "referrer": {
-                "description": "Page that led the sender to the form, when the website sends it.",
+                "description": "Page that led the sender to the form, when the website sends it. Shortened like `page_url`\nwithout `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "spam_reason": {
                 "description": "Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by\ncommas); `null` unless `spam`.",
@@ -42989,7 +42992,7 @@
             "description": "A subscriber (one per email address).",
             "properties": {
               "attributes": {
-                "description": "Set by admins (and imports).",
+                "description": "Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`.",
                 "type": "object"
               },
               "blocked_reason": {
@@ -43019,11 +43022,13 @@
                 "description": "Language of the confirmation mail."
               },
               "name": {
+                "description": "Masked (`•••`) without `newsletter.read_personal`.",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "soft_bounces": {
                 "description": "Soft bounces since the address was last taken off the suppression list.",
@@ -58810,6 +58815,15 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "personal_permission": {
+            "description": "The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,\nand the event is never streamed. Absent when the payload holds none.",
+            "example": "auth.read_personal",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "stream_audience": {
             "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the customer and the assigned agent of a conversation).",
             "type": "boolean"
@@ -63387,7 +63401,7 @@
             "type": "string"
           },
           "phone": {
-            "description": "Where the code went, masked (`090•••567`).",
+            "description": "Where the code went, masked (`+84•••567`).",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -63768,7 +63782,7 @@
             "x-autoxide-untrusted": true
           },
           "phone": {
-            "description": "First 3 and last 3 digits (`090•••567`).",
+            "description": "First 3 and last 3 digits (`090•••567`; `+84•••567` for an international number).",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -86959,7 +86973,7 @@
                   "type": "array"
                 },
                 "consent": {
-                  "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when.",
+                  "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when. Its\n`ip_fingerprint` is masked (`•••`) without `forms.read_personal`.",
                   "type": [
                     "object",
                     "null"
@@ -87000,12 +87014,13 @@
                   "type": "string"
                 },
                 "ip_fingerprint": {
-                  "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`.",
+                  "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.",
                   "type": [
                     "string",
                     "null"
                   ],
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "locale": {
                   "description": "Language the sender saw: `en` or `vi`.",
@@ -87016,20 +87031,22 @@
                   "x-autoxide-untrusted": true
                 },
                 "page_url": {
-                  "description": "Page the form was sent from.",
+                  "description": "Page the form was sent from. Without `forms.read_personal` only its scheme, host and path\n(`https://shop.example/contact`): the query and fragment may carry personal data.",
                   "type": [
                     "string",
                     "null"
                   ],
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "referrer": {
-                  "description": "Page that led the sender to the form, when the website sends it.",
+                  "description": "Page that led the sender to the form, when the website sends it. Shortened like `page_url`\nwithout `forms.read_personal`.",
                   "type": [
                     "string",
                     "null"
                   ],
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "spam_reason": {
                   "description": "Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by\ncommas); `null` unless `spam`.",
@@ -87088,7 +87105,7 @@
               "description": "A subscriber (one per email address).",
               "properties": {
                 "attributes": {
-                  "description": "Set by admins (and imports).",
+                  "description": "Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`.",
                   "type": "object"
                 },
                 "blocked_reason": {
@@ -87118,11 +87135,13 @@
                   "description": "Language of the confirmation mail."
                 },
                 "name": {
+                  "description": "Masked (`•••`) without `newsletter.read_personal`.",
                   "type": [
                     "string",
                     "null"
                   ],
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "soft_bounces": {
                   "description": "Soft bounces since the address was last taken off the suppression list.",
@@ -105226,7 +105245,7 @@
             "type": "array"
           },
           "consent": {
-            "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when.",
+            "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when. Its\n`ip_fingerprint` is masked (`•••`) without `forms.read_personal`.",
             "type": [
               "object",
               "null"
@@ -105267,12 +105286,13 @@
             "type": "string"
           },
           "ip_fingerprint": {
-            "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`.",
+            "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.",
             "type": [
               "string",
               "null"
             ],
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "locale": {
             "description": "Language the sender saw: `en` or `vi`.",
@@ -105283,20 +105303,22 @@
             "x-autoxide-untrusted": true
           },
           "page_url": {
-            "description": "Page the form was sent from.",
+            "description": "Page the form was sent from. Without `forms.read_personal` only its scheme, host and path\n(`https://shop.example/contact`): the query and fragment may carry personal data.",
             "type": [
               "string",
               "null"
             ],
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "referrer": {
-            "description": "Page that led the sender to the form, when the website sends it.",
+            "description": "Page that led the sender to the form, when the website sends it. Shortened like `page_url`\nwithout `forms.read_personal`.",
             "type": [
               "string",
               "null"
             ],
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "spam_reason": {
             "description": "Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by\ncommas); `null` unless `spam`.",
@@ -105533,7 +105555,7 @@
         "description": "A subscriber (one per email address).",
         "properties": {
           "attributes": {
-            "description": "Set by admins (and imports).",
+            "description": "Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`.",
             "type": "object"
           },
           "blocked_reason": {
@@ -105563,11 +105585,13 @@
             "description": "Language of the confirmation mail."
           },
           "name": {
+            "description": "Masked (`•••`) without `newsletter.read_personal`.",
             "type": [
               "string",
               "null"
             ],
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "soft_bounces": {
             "description": "Soft bounces since the address was last taken off the suppression list.",
@@ -286010,7 +286034,7 @@
         ]
       },
       "post": {
-        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\n(`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\nand, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -286086,7 +286110,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`."
           },
           "422": {
             "content": {
@@ -286842,7 +286866,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`; or you entered from another tenant and the endpoint belongs to one unit, code `webhooks.owner_outside_tenant`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` or `personal_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`; or you entered from another tenant and the endpoint belongs to one unit, code `webhooks.owner_outside_tenant`."
           },
           "404": {
             "content": {

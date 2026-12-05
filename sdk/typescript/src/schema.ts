@@ -11305,7 +11305,7 @@ export type Data_OrdersCodeSent = {
     /** Id of the code: confirm with it. */
     lookup_id: string;
     order_id: string;
-    /** Where the code went, masked (`090•••567`). */
+    /** Where the code went, masked (`+84•••567`). */
     phone: string;
     /** Seconds to wait before asking for another code. */
     resend_after: number;
@@ -13580,7 +13580,8 @@ export type Data_SubmissionResponse = {
     answers: AnswerResponse[];
     /**
      * Proof of consent when the form has a `consent` field: `{text, version, at, source,
-     * field, ip_fingerprint}` — the exact text shown, the form version, when.
+     * field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+     * `ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
      */
     consent?: Record<string, unknown> | null;
     created_at: string;
@@ -13601,14 +13602,20 @@ export type Data_SubmissionResponse = {
     id: string;
     /**
      * Keyed hash of the sender's network block (never the address itself); cleared after
-     * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+     * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
      */
     ip_fingerprint?: string | null;
     /** Language the sender saw: `en` or `vi`. */
     locale?: string | null;
-    /** Page the form was sent from. */
+    /**
+     * Page the form was sent from. Without `forms.read_personal` only its scheme, host and path
+     * (`https://shop.example/contact`): the query and fragment may carry personal data.
+     */
     page_url?: string | null;
-    /** Page that led the sender to the form, when the website sends it. */
+    /**
+     * Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+     * without `forms.read_personal`.
+     */
     referrer?: string | null;
     /**
      * Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
@@ -13645,7 +13652,7 @@ export type Data_SubscribeResponse = {
 export type Data_SubscriberResponse = {
   /** A subscriber (one per email address). */
   data: {
-    /** Set by admins (and imports). */
+    /** Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`. */
     attributes: Record<string, unknown>;
     blocked_reason?: string | null;
     created_at: string;
@@ -13654,6 +13661,7 @@ export type Data_SubscriberResponse = {
     id: string;
     /** Language of the confirmation mail. */
     locale: NewsletterLocale;
+    /** Masked (`•••`) without `newsletter.read_personal`. */
     name?: string | null;
     /** Soft bounces since the address was last taken off the suppression list. */
     soft_bounces: number;
@@ -18808,6 +18816,11 @@ export type ModuleEvent = {
   description: string;
   name: string;
   /**
+   * The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,
+   * and the event is never streamed. Absent when the payload holds none.
+   */
+  personal_permission?: string | null;
+  /**
    * The event also reaches, without `stream_permission`, the users it names as its audience
    * (e.g. the customer and the assigned agent of a conversation).
    */
@@ -20313,7 +20326,7 @@ export type OrdersCodeSent = {
   /** Id of the code: confirm with it. */
   lookup_id: string;
   order_id: string;
-  /** Where the code went, masked (`090•••567`). */
+  /** Where the code went, masked (`+84•••567`). */
   phone: string;
   /** Seconds to wait before asking for another code. */
   resend_after: number;
@@ -20447,7 +20460,7 @@ export type OrdersLookupRequest = {
 export type OrdersMaskedContact = {
   /** Initials of family and middle names, then the given name (`N. V. An`). */
   name: string;
-  /** First 3 and last 3 digits (`090•••567`). */
+  /** First 3 and last 3 digits (`090•••567`; `+84•••567` for an international number). */
   phone: string;
 };
 
@@ -27206,7 +27219,8 @@ export type Page_SubmissionResponse = {
     answers: AnswerResponse[];
     /**
      * Proof of consent when the form has a `consent` field: `{text, version, at, source,
-     * field, ip_fingerprint}` — the exact text shown, the form version, when.
+     * field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+     * `ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
      */
     consent?: Record<string, unknown> | null;
     created_at: string;
@@ -27227,14 +27241,20 @@ export type Page_SubmissionResponse = {
     id: string;
     /**
      * Keyed hash of the sender's network block (never the address itself); cleared after
-     * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+     * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
      */
     ip_fingerprint?: string | null;
     /** Language the sender saw: `en` or `vi`. */
     locale?: string | null;
-    /** Page the form was sent from. */
+    /**
+     * Page the form was sent from. Without `forms.read_personal` only its scheme, host and path
+     * (`https://shop.example/contact`): the query and fragment may carry personal data.
+     */
     page_url?: string | null;
-    /** Page that led the sender to the form, when the website sends it. */
+    /**
+     * Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+     * without `forms.read_personal`.
+     */
     referrer?: string | null;
     /**
      * Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
@@ -27252,7 +27272,7 @@ export type Page_SubmissionResponse = {
 export type Page_SubscriberResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Set by admins (and imports). */
+    /** Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`. */
     attributes: Record<string, unknown>;
     blocked_reason?: string | null;
     created_at: string;
@@ -27261,6 +27281,7 @@ export type Page_SubscriberResponse = {
     id: string;
     /** Language of the confirmation mail. */
     locale: NewsletterLocale;
+    /** Masked (`•••`) without `newsletter.read_personal`. */
     name?: string | null;
     /** Soft bounces since the address was last taken off the suppression list. */
     soft_bounces: number;
@@ -33041,7 +33062,8 @@ export type SubmissionResponse = {
   answers: AnswerResponse[];
   /**
    * Proof of consent when the form has a `consent` field: `{text, version, at, source,
-   * field, ip_fingerprint}` — the exact text shown, the form version, when.
+   * field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+   * `ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
    */
   consent?: Record<string, unknown> | null;
   created_at: string;
@@ -33062,14 +33084,20 @@ export type SubmissionResponse = {
   id: string;
   /**
    * Keyed hash of the sender's network block (never the address itself); cleared after
-   * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+   * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
    */
   ip_fingerprint?: string | null;
   /** Language the sender saw: `en` or `vi`. */
   locale?: string | null;
-  /** Page the form was sent from. */
+  /**
+   * Page the form was sent from. Without `forms.read_personal` only its scheme, host and path
+   * (`https://shop.example/contact`): the query and fragment may carry personal data.
+   */
   page_url?: string | null;
-  /** Page that led the sender to the form, when the website sends it. */
+  /**
+   * Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+   * without `forms.read_personal`.
+   */
   referrer?: string | null;
   /**
    * Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
@@ -33153,7 +33181,7 @@ export type SubscribeResponse = {
 
 /** A subscriber (one per email address). */
 export type SubscriberResponse = {
-  /** Set by admins (and imports). */
+  /** Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`. */
   attributes: Record<string, unknown>;
   blocked_reason?: string | null;
   created_at: string;
@@ -33162,6 +33190,7 @@ export type SubscriberResponse = {
   id: string;
   /** Language of the confirmation mail. */
   locale: NewsletterLocale;
+  /** Masked (`•••`) without `newsletter.read_personal`. */
   name?: string | null;
   /** Soft bounces since the address was last taken off the suppression list. */
   soft_bounces: number;
