@@ -714,6 +714,8 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(crate::tenancy::exports::AddTenantExportUnfinished),
         // Quyền của người quyết yêu cầu do module tạo, lúc quyết: module kiểm lại theo đúng quyền đó (bước 54).
         Box::new(crate::ops::approvals::AddApprovalDecider),
+        // Khoá đã nghỉ chỉ kiểm được tới số thứ tự lúc nghỉ: khoá chuỗi audit cũ bị lộ không ký thêm được dòng (G16).
+        Box::new(crate::security::keys::schema::AddRetiredSequence),
     ]
 }
 

@@ -31,6 +31,23 @@ const PASSWORD: &str = "correct horse battery staple";
 /// Ảnh PNG thật (48 × 32) dùng chung với hướng dẫn.
 const PHOTO: &[u8] = include_bytes!("../../../../docs/guides/files/photo.png");
 
+/// Token để so dữ liệu sau nâng cấp: dùng lại `old` nếu bản mới còn nhận; nếu bản mới từ chối đúng
+/// `401 auth.invalid_token` (token cũ thiếu `sid` / `tid`, cố ý không còn được chấp nhận) thì đăng nhập
+/// lại bằng tài khoản cũ và đòi token mới dùng được. Mọi trả lời khác là lỗi.
+async fn access_after_upgrade(api: &Api, old: &str) -> String {
+    let probe = api.get("/api/v1/auth/me", old).await;
+    match (probe.status, probe.body["code"].as_str()) {
+        (200, _) => old.to_owned(),
+        (401, Some("auth.invalid_token")) => {
+            let (fresh, _) = api.login().await;
+            let again = api.get("/api/v1/auth/me", &fresh).await;
+            assert_eq!(again.status, 200, "the new token after signing in again: {}", again.body);
+            fresh
+        }
+        _ => panic!("old access token after the upgrade: {} {}", probe.status, probe.body),
+    }
+}
+
 /// Thư mục làm việc của một lần chạy: `data/` của nó là `/var/lib/autoxide/data` trong container,
 /// và binary hiện tại chạy với thư mục này làm thư mục hiện tại — hai bản thấy cùng `data/`.
 struct WorkDir(PathBuf);
@@ -693,6 +710,11 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         );
         api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
 
+        // Access token do bản cũ cấp có thể không còn hợp lệ theo luật xác thực của bản mới (thiếu `sid` / `tid`):
+        // khi đó người dùng đăng nhập lại bằng tài khoản đã tạo ở bản cũ — mật khẩu giữ nguyên.
+        let old_access = access;
+        let access = access_after_upgrade(&api, &old_access).await;
+
         // Mọi bản ghi đọc lại được, cùng trường, cùng giá trị.
         let mut problems = Vec::new();
         for (path, old) in paths.iter().zip(&before) {
@@ -718,8 +740,13 @@ async fn nang_cap_tu_ban_phat_hanh_truoc_giu_nguyen_du_lieu() {
         assert!(!webhook.body["data"]["disabled_at"].is_null(), "paused webhook has disabled_at: {}", webhook.body);
 
         // Token cũ còn dùng được: access token, refresh token, API key, mật khẩu.
-        let me = api.get("/api/v1/auth/me", &access).await;
-        assert_eq!(me.status, 200, "old access token: {}", me.body);
+        // Access token cũ: còn dùng được, hoặc bị từ chối đúng một cách (`auth.invalid_token`) — ngoại lệ hẹp.
+        let me = api.get("/api/v1/auth/me", &old_access).await;
+        assert!(
+            me.status == 200 || (me.status == 401 && me.body["code"] == "auth.invalid_token"),
+            "old access token: {}",
+            me.body
+        );
         let refreshed = api.post("/api/v1/auth/refresh", None, json!({"refresh_token": refresh})).await;
         assert_eq!(refreshed.status, 200, "old refresh token: {}", refreshed.body);
         let listed = api.get("/api/v1/content/entries", &api_key).await;

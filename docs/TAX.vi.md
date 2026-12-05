@@ -61,17 +61,28 @@ truyền ngành đó. Doanh nghiệp tự kê khai: không khấu trừ.
 
 **Giảm 30% TNCN (kỳ tính thuế 2026, 2027).** Từ 29/10/2026 tới hết 31/12/2027, TNCN khấu trừ của hộ kinh doanh cư
 trú được giảm 30% khi doanh thu trong năm dương lịch thuộc phạm vi khấu trừ của sàn, tính cả lần trả này, không quá
-10 tỷ đồng (NQ 43/2026/QH16; NĐ 398/2026/NĐ-CP Điều 2 khoản 4; quy tắc gói `withholding.reduction`; GTGT không
-giảm). `POST /api/v1/tax/withholding` trả thành phần đủ mức kèm `reductions`, mỗi mục có `annual_revenue_cap`: bên
+10 tỷ đồng (NQ 43/2026/QH16; NĐ 398/2026/NĐ-CP Điều 2 khoản 4 điểm b, do AI rà 05/12/2026 trên bản ký đăng ở
+vanban.chinhphu.vn; quy tắc gói `withholding.reduction`; GTGT không giảm). `POST /api/v1/tax/withholding` trả thành phần đủ mức kèm `reductions`, mỗi mục có `annual_revenue_cap`: bên
 gọi theo dõi doanh thu năm của người bán thì áp. `ledger` làm việc đó: cộng doanh thu của mọi lần `TaxWithheld` vào
 tổng năm của người bán trên sổ của sàn và chỉ giảm khi tổng còn trong trần; lần làm vượt trần và mọi lần sau trong
 năm khấu trừ đủ, phần đã được giảm trước đó trong năm người bán tự nộp lại (Mẫu 03). Hồ sơ thuế có
 `tax_resident: false` không được giảm (`PUT` không gửi trường này thì giữ giá trị cũ). Doanh thu khác loại tiền với
-lần khấu trừ đầu năm làm tổng năm không biết: không giảm tới hết năm đó. TNCN đã khấu trừ đủ mức trước 29/10/2026 sàn không hoàn: người bán tự đề nghị
-trong tờ khai của mình. Khi sổ bắt đầu cộng (lúc nâng cấp), người bán đã có bút toán khấu trừ thay trong năm hiện tại
+lần khấu trừ đầu năm làm tổng năm không biết: không giảm tới hết năm đó. TNCN đã khấu trừ đủ mức trước 29/10/2026 sàn không hoàn: nghị định không có quy định
+chuyển tiếp cho phần này, người bán tự khai điều chỉnh tờ khai của mình hay xác định giảm khi quyết toán năm (Điều 2
+khoản 4 điểm d). Khi sổ bắt đầu cộng (lúc nâng cấp), người bán đã có bút toán khấu trừ thay trong năm hiện tại
 thì doanh thu năm không biết, nên cả năm đó không giảm cho họ (`revenue_unknown`); năm sau tính lại từ đầu. Dừng
 hẳn mọi máy chủ bản cũ trước khi bật bản này (không cập nhật cuốn chiếu): máy chủ cũ ghi khấu trừ mà không cộng, tổng
-năm sẽ thiếu ([`DEPLOY.vi.md`](DEPLOY.vi.md#cập-nhật-khi-hai-phiên-bản-cùng-chạy)). Mỗi sổ cái là một phạm vi khấu
+năm sẽ thiếu ([`DEPLOY.vi.md`](DEPLOY.vi.md#cập-nhật-khi-hai-phiên-bản-cùng-chạy)). Doanh thu tính gì (NĐ 398/2026/NĐ-CP
+Điều 2 khoản 3 dẫn Điều 4, 5 NĐ 68/2026/NĐ-CP; NĐ 141/2026/NĐ-CP chỉ đổi ngưỡng 500 triệu ở Điều 4, không sửa Điều 5;
+do AI rà 05/12/2026 trên bản ký): toàn bộ tiền bán hàng, cung ứng dịch vụ kể cả trợ giá, phụ thu, phụ trội, chiết
+khấu thanh toán, khoản thưởng, hỗ trợ đạt doanh số, khuyến mại (cả không bằng tiền), bồi thường người bán được hưởng,
+đã thu tiền hay chưa, **không** gồm chiết khấu thương mại, giảm giá hàng bán và hàng bán bị trả lại (Điều 5 khoản 1);
+bán trả góp, trả chậm tính giá trả một lần, không gồm lãi (khoản 2 điểm b). Phí sàn không được trừ. `revenue` bên gọi
+gửi kèm `TaxWithheld` nên là số đó; sổ không trừ tiền hoàn khỏi tổng năm (đếm dư doanh thu nên ít lần giảm hơn — hướng
+an toàn cho sàn; người bán lấy lại phần chênh khi tự quyết toán theo NĐ 68/2026 Điều 12). Doanh thu thuộc năm chuyển
+giao quyền sở hữu, quyền sử dụng hàng hoá hay hoàn thành dịch vụ (Điều 5 khoản 3): ngày đó khác ngày quyết toán thì
+truyền nó làm ngày hiệu lực của lần quyết toán. NĐ 68/2026 không nói về doanh thu bằng ngoại tệ, nên sổ không quy đổi
+(xem trên: không giảm). Mỗi sổ cái là một phạm vi khấu
 trừ: tổng năm thuộc về (sổ, người bán, năm), nên sàn đổi sang sổ khác giữa năm thì người bán bắt đầu từ 0 ở sổ mới, không
 cộng doanh thu của sổ cũ. Core hiện làm:
 tính số tiền (`POST /api/v1/tax/withholding`) và ghi sổ khi một lần quyết toán yêu cầu (`ledger`, bút toán

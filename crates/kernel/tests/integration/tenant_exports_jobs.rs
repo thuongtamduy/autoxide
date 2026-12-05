@@ -213,3 +213,90 @@ async fn luot_don_dong_luot_ket_qua_bay_ngay() {
     .await
     .unwrap();
 }
+
+/// Chèn một lượt xuất của khách `tenant` với trạng thái `status`; trả id (UUIDv7: lượt chèn sau có id lớn hơn).
+async fn insert_export(app: &TestApp, tenant: TenantId, status: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    let insert = Query::insert()
+        .into_table(Alias::new("kernel_tenant_exports"))
+        .columns(
+            ["id", "tenant_id", "status", "reason", "tables", "created_at", "updated_at"]
+                .map(Alias::new),
+        )
+        .values_panic([
+            id.into(),
+            tenant.as_uuid().into(),
+            status.into(),
+            "manual".into(),
+            "[]".into(),
+            Timestamp::now().into(),
+            Timestamp::now().into(),
+        ])
+        .to_owned();
+    app.database().write().execute(&insert).await.unwrap();
+    id
+}
+
+/// Trạng thái của lượt xuất `id`.
+async fn status_of(app: &TestApp, id: Uuid) -> String {
+    let select = Query::select()
+        .column(Alias::new("status"))
+        .from(Alias::new("kernel_tenant_exports"))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    let row = app.database().write().query_one(&select).await.unwrap().unwrap();
+    row.try_get::<String>("", "status").unwrap()
+}
+
+/// Bước dữ liệu của `k0009` trên dữ liệu trùng có sẵn (bản cũ, chưa có unique index, đã có hai lượt chưa xong): mỗi khách
+/// giữ lượt chưa xong cũ nhất, lượt chưa xong khác thành `failed`, lượt đã xong không đổi; sau đó index chặn lượt thứ hai.
+#[tokio::test]
+async fn k0009_don_luot_chua_xong_trung_co_san() {
+    TestDatabase::run(async |test| {
+        let app = app_with(test, Arc::new(MemoryStorage::new())).await;
+        let acme = app.tenant("acme").await.unwrap().id();
+        let beta = app.tenant("beta").await.unwrap().id();
+        let migrator = app.modules().migrator().unwrap();
+        // Lùi kernel tới trước `k0009` (lùi từng migration, dừng khi đã lùi nó).
+        loop {
+            let reverted = migrator.down(app.database(), "kernel", 1).await.unwrap();
+            assert!(!reverted.is_empty(), "k0009 not found");
+            if reverted.iter().any(|state| state.name == "k0009_tenant_export_unfinished") {
+                break;
+            }
+        }
+        let oldest = insert_export(&app, acme, "pending").await;
+        let running = insert_export(&app, acme, "running").await;
+        let newer = insert_export(&app, acme, "pending").await;
+        let done = insert_export(&app, acme, "ready").await;
+        let other = insert_export(&app, beta, "running").await;
+
+        migrator.up(app.database()).await.unwrap();
+        assert_eq!(status_of(&app, oldest).await, "pending");
+        assert_eq!(status_of(&app, running).await, "failed");
+        assert_eq!(status_of(&app, newer).await, "failed");
+        assert_eq!(status_of(&app, done).await, "ready");
+        assert_eq!(status_of(&app, other).await, "running");
+        assert_eq!(unfinished(&app, acme).await, 1);
+        // Index đã có: lượt chưa xong thứ hai của cùng khách bị database từ chối.
+        let second = Query::insert()
+            .into_table(Alias::new("kernel_tenant_exports"))
+            .columns(
+                ["id", "tenant_id", "status", "reason", "tables", "created_at", "updated_at"]
+                    .map(Alias::new),
+            )
+            .values_panic([
+                Uuid::now_v7().into(),
+                beta.as_uuid().into(),
+                "pending".into(),
+                "manual".into(),
+                "[]".into(),
+                Timestamp::now().into(),
+                Timestamp::now().into(),
+            ])
+            .to_owned();
+        assert!(app.database().write().execute(&second).await.is_err());
+    })
+    .await
+    .unwrap();
+}

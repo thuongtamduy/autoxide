@@ -193,3 +193,21 @@ pub(crate) fn listing_denied(reason: &str, detail: &str) -> Error {
     .with_param("reason", reason)
     .with_param("detail", detail)
 }
+
+/// Ngừng bán / xoá biến thể đặt trước mà người gọi thiếu `catalog.preorders.stop` ở nút của sản phẩm.
+pub(crate) fn preorder_stop_denied() -> Error {
+    Error::forbidden(
+        "catalog.preorder_stop_denied",
+        "This variant takes pre-orders: stopping or deleting it cancels and refunds the buyers still waiting, which \
+         needs `catalog.preorders.stop` at the product's unit.",
+    )
+}
+
+/// AI agent không tự ngừng bán / xoá biến thể đặt trước (kéo theo hoàn tiền).
+pub(crate) fn agent_cannot_stop_preorder() -> Error {
+    Error::forbidden(
+        "catalog.agent_cannot_stop_preorder",
+        "This variant takes pre-orders: stopping or deleting it refunds the buyers still waiting, which an AI agent \
+         cannot do on its own. Ask a person to do this step.",
+    )
+}

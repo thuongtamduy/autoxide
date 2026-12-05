@@ -129,6 +129,10 @@ pub enum FlowEvent {
     /// `TaxEngine`; only household / individual businesses are withheld, businesses self-declare (no entry
     /// produced). The ledger adds `revenue` to the seller's yearly total on the book and applies a PIT reduction the
     /// engine offers only while that total stays within its cap (see [`Settled::withholding_year`]). `business_line`: `goods`, `services`, `production_transport`, `other`, `digital_content`.
+    /// Vietnam: `revenue` is revenue under Decree 68/2026/ND-CP Article 5 clause 1 — the full price with surcharges,
+    /// payment discounts and sales support, without trade discounts, price reductions or returned goods, and with
+    /// the marketplace fee not deducted. It counts toward the calendar year of the settlement's effective date;
+    /// set that date to the day goods change hands or a service is completed (Article 5 clause 3) when it differs.
     TaxWithheld { revenue: Money, business_line: String },
     /// Refund to the buyer. Before the return window ends: reduces the held amount. Split-at-gateway mode:
     /// `amounts.gross` is the portion returned out of the marketplace's share.

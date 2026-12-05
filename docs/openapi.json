@@ -152177,7 +152177,7 @@
     },
     "/api/v1/catalog/variants/{id}": {
       "delete": {
-        "description": "Requires `catalog.products.write` covering its product. A product keeps at least one variant.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `catalog.products.write` covering its product. A product keeps at least one variant.\nDeleting a pre-order variant cancels and refunds the buyers still waiting, so it also needs\n`catalog.preorders.stop` there, and an AI agent cannot do it.\n\nAn AI agent's call waits for a person's approval (202, see `x-approval`).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "catalog_delete_catalog_variant",
         "parameters": [
           {
@@ -152248,7 +152248,7 @@
                 }
               }
             },
-            "description": "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`. A pre-order variant without `catalog.preorders.stop`: `catalog.preorder_stop_denied`; by an AI agent: `catalog.agent_cannot_stop_preorder`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -152296,7 +152296,7 @@
         "x-stability": "experimental"
       },
       "patch": {
-        "description": "Requires `catalog.products.write` covering its product. Moving the date of a pre-order also\nemits `catalog.preorder_date_changed`.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Requires `catalog.products.write` covering its product. Moving the date of a pre-order also\nemits `catalog.preorder_date_changed`. Turning off a selling pre-order variant cancels and refunds\nthe buyers still waiting, so it also needs `catalog.preorders.stop` there, and an AI agent cannot do it.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "catalog_update_catalog_variant",
         "parameters": [
           {
@@ -152394,7 +152394,7 @@
                 }
               }
             },
-            "description": "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `catalog.products.write`, or it does not cover the product; codes `permission_denied`, `org_out_of_scope`, `org_frozen`. Turning off a selling pre-order variant without `catalog.preorders.stop`: `catalog.preorder_stop_denied`; by an AI agent: `catalog.agent_cannot_stop_preorder`. The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -213688,6 +213688,16 @@
             },
             "description": "The file."
           },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is suspended; code `tenant_suspended`."
+          },
           "404": {
             "content": {
               "application/problem+json": {
@@ -213710,6 +213720,16 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
           },
           "default": {
             "$ref": "#/components/responses/Problem"

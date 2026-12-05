@@ -715,6 +715,14 @@ impl TenantSettings for SettingsService {
         let Some(row) = setting.row_in(&rows) else {
             return Ok(None);
         };
+        // Theo khai báo, không theo cờ của dòng: dòng chữ trơn (`secret = false`) của setting khai secret là dòng bị sửa
+        // hay ghi sai — không đọc thẳng. Dòng đã niêm phong của setting nay khai thường thì vẫn mở được.
+        if setting.secret && !row.secret {
+            return Err(Error::internal(format!(
+                "tenant setting `{}` is declared secret but stored in plain text; set it again",
+                row.name
+            )));
+        }
         let value = if row.secret {
             let sealer = self.secret.sealer().await?;
             let plain = sealer.open(tenant.id(), PURPOSE, &row.name, &row.value)?;
@@ -722,7 +730,7 @@ impl TenantSettings for SettingsService {
         } else {
             Zeroizing::new(row.value.clone())
         };
-        Ok(Some(SettingValue { value, secret: row.secret }))
+        Ok(Some(SettingValue { value, secret: row.secret || setting.secret }))
     }
 }
 
