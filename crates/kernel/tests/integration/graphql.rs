@@ -149,6 +149,16 @@ async fn read_blob(principal: Principal) -> Result<autoxide_kernel::response::Da
     Ok(autoxide_kernel::response::Data { data: Blob { text: "x".repeat(3_900_000) } })
 }
 
+/// Read a text of control characters (each one is six bytes once written as JSON).
+#[autoxide_kernel::http::endpoint(get, path = "/controls", permission = "probe.read",
+    responses((status = 200, description = "Text.", body = autoxide_kernel::response::Data<Blob>)))]
+async fn read_controls(
+    principal: Principal,
+) -> Result<autoxide_kernel::response::Data<Blob>, Error> {
+    principal.require(&PROBE_READ)?;
+    Ok(autoxide_kernel::response::Data { data: Blob { text: "\u{1}".repeat(100_000) } })
+}
+
 /// Do something slow.
 #[autoxide_kernel::http::endpoint(post, path = "/slow", permission = "probe.read",
     responses((status = 200, description = "Done.", body = autoxide_kernel::response::Data<bool>)))]
@@ -174,6 +184,7 @@ impl Module for Probe {
             list_people,
             list_posts,
             read_blob,
+            read_controls,
             read_many,
             run_slow
         ])?;
@@ -684,6 +695,23 @@ async fn tran_loi_goi_va_ngan_sach_dau_ra() {
         let fine = graphql(&app, "ann", "{ probe_read_blob { a: text b: text } }", json!({})).await;
         assert!(fine.get("errors").is_none());
 
+        // Chuỗi ký tự điều khiển: 100 KB trong bộ nhớ nhưng 600 KB khi viết ra JSON. 70 alias: 7 MB theo độ dài
+        // chuỗi, 42 MB sau escape — vượt ngân sách; lỗi chỉ báo một lần dù mọi alias sau đó đều vượt.
+        let aliases: String = (0..70).map(|index| format!("t{index}: text ")).collect();
+        let answer =
+            graphql(&app, "ann", &format!("{{ probe_read_controls {{ {aliases} }} }}"), json!({}))
+                .await;
+        let codes: Vec<&str> = answer["errors"]
+            .as_array()
+            .unwrap_or_else(|| panic!("data of {} bytes", answer.to_string().len()))
+            .iter()
+            .filter_map(|error| error["extensions"]["code"].as_str())
+            .collect();
+        assert_eq!(codes, ["graphql_response_too_large"]);
+        let fine = graphql(&app, "ann", "{ probe_read_controls { a: text } }", json!({})).await;
+        assert!(fine.get("errors").is_none(), "{}", fine["errors"]);
+        assert_eq!(fine["data"]["probe_read_controls"]["a"].as_str().map(str::len), Some(100_000));
+
         // Danh sách dài phần tử nhỏ, chọn `__typename` dưới nhiều alias (thư viện tự trả, không resolver nào tính):
         // mỗi phần tử là một object với ngần ấy mục — tính theo phần tử × số field chọn, vượt ngân sách.
         let names: String = (0..60).map(|index| format!("a{index}: __typename ")).collect();
@@ -1052,6 +1080,27 @@ async fn chan_introspection_lap_va_cac_duong_dem_le() {
         )
         .await;
         assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
+
+        // `__typename` dưới nhiều alias trong cây introspection (mỗi alias thêm một mục cho mọi field của schema).
+        let names: String = (0..40).map(|index| format!("a{index}: __typename ")).collect();
+        let answer = graphql(
+            &app,
+            "",
+            &format!("{{ __schema {{ types {{ fields {{ name {names} }} }} }} }}"),
+            json!({}),
+        )
+        .await;
+        assert_eq!(first_code(&answer), "graphql_introspection_repeated", "{answer}");
+        // Một `__typename` mỗi tầng: trả lời như thường.
+        let once = graphql(
+            &app,
+            "",
+            "{ __schema { __typename types { __typename name fields { __typename name } } } }",
+            json!({}),
+        )
+        .await;
+        assert!(once.get("errors").is_none(), "{once}");
+        assert_eq!(once["data"]["__schema"]["types"][0]["__typename"], "__Type");
 
         // Câu lỗi dịch vẫn bị cắt: lỗi cú pháp chép cả dòng nguồn vào câu.
         let line = format!("{{ a {} (", "b ".repeat(20_000));

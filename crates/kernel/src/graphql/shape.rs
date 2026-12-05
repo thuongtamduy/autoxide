@@ -6,6 +6,8 @@ use std::collections::HashSet;
 use async_graphql::dynamic::{FieldValue, TypeRef};
 use serde_json::Value as Json;
 
+use super::limits::escaped_len;
+
 // Hình của một giá trị: scalar (tên kiểu), object có tên, hay danh sách.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Shape {
@@ -74,12 +76,12 @@ pub(super) fn copied_bytes(value: &Json, shape: &Shape, selected: usize) -> usiz
 
 pub(super) fn json_bytes(value: &Json) -> usize {
     match value {
-        Json::String(text) => text.len().saturating_add(PER_VALUE),
+        Json::String(text) => escaped_len(text).saturating_add(PER_VALUE),
         Json::Array(items) => items.iter().map(json_bytes).fold(PER_VALUE, usize::saturating_add),
         Json::Object(map) => map
             .iter()
             .map(|(key, value)| {
-                key.len().saturating_add(PER_ENTRY).saturating_add(json_bytes(value))
+                escaped_len(key).saturating_add(PER_ENTRY).saturating_add(json_bytes(value))
             })
             .fold(PER_VALUE, usize::saturating_add),
         _ => PER_VALUE,
