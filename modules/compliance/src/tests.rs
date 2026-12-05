@@ -231,9 +231,10 @@ async fn quy_tac_ra_phap_ly_vong_1_theo_ngay_hieu_luc() {
         let before = Timestamp::from_utc(2026, 6, 30, 16, 59, 0).unwrap();
         let after = Timestamp::from_utc(2026, 6, 30, 17, 0, 0).unwrap();
         // Danh sách kiểm Bộ Công Thương: bản 5 (thêm mục NĐ 248/2026 Điều 4, 8, 12, 15–16, 22 khoản 3 theo bản
-        // Công báo) thay bản 2–4 cùng ngày hiệu lực; khoá cùng ngày thì chọn phiên bản lớn nhất.
+        // Công báo) thay bản 2–4 cùng ngày hiệu lực; khoá cùng ngày thì chọn phiên bản lớn nhất. `cases.deadlines` bản 3
+        // (rà vòng 2) thêm luồng thông báo – phản đối quyền tác giả, giữ căn cứ của bản 2.
         for (key, version) in
-            [("moit.checklist.sales", 5), ("moit.checklist.platform", 5), ("cases.deadlines", 2)]
+            [("moit.checklist.sales", 5), ("moit.checklist.platform", 5), ("cases.deadlines", 3)]
         {
             let old = rules.effective(DEFAULT_TENANT, key, before).await.unwrap().unwrap();
             assert_eq!(old.version, 1, "{key}");

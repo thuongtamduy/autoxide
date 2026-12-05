@@ -4404,6 +4404,13 @@ class ComplianceCase(TypedDict):
     #: `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`.
     kind: str
 
+    #: When the reported party objected (the target was shown again).
+    objected_at: NotRequired[str | None]
+
+    #: The reported party may object until this time; with no objection the case is decided `upheld`
+    #: (removed for good) by itself afterwards.
+    objection_due_at: NotRequired[str | None]
+
     #: `true` while open and past `decide_by`.
     overdue: bool
 
@@ -4429,6 +4436,10 @@ class ComplianceCase(TypedDict):
 
     #: Users who may answer: the owners of the target.
     respondent_user_ids: list[str]
+
+    #: A rights holder's copyright request: temporarily remove the target before this time (Decree
+    #: 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+    restrict_due_at: NotRequired[str | None]
 
     #: The target is hidden while the case is handled (or after an upheld decision).
     restricted: bool
@@ -4487,8 +4498,8 @@ class ComplianceCaseEntry(TypedDict):
 
     id: str
 
-    #: `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-    #: party), `decision` or `disclosure`.
+    #: `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+    #: reported party), `decision` or `disclosure`.
     kind: str
 
 
@@ -5828,6 +5839,12 @@ class ComplianceRespondentCase(TypedDict):
     id: str
 
     kind: str
+
+    objected_at: NotRequired[str | None]
+
+    #: Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+    #: before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+    objection_due_at: NotRequired[str | None]
 
     reference: str
 
@@ -17382,7 +17399,7 @@ class NotificationRequest(TypedDict):
 
 
 # Why a channel was not used.
-NotificationSkipReason: TypeAlias = 'Literal["no_consent", "consent_withdrawn", "preference_off", "no_address", "channel_disabled", "quiet_hours_expired", "invitation_used", "throttled"]'
+NotificationSkipReason: TypeAlias = 'Literal["no_consent", "consent_withdrawn", "preference_off", "no_address", "channel_disabled", "quiet_hours_expired", "marketing_limit", "invitation_used", "throttled"]'
 
 
 class NotificationSkipped(TypedDict):

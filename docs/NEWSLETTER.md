@@ -265,7 +265,9 @@ original legal texts — check them for your case before you rely on them.**
   address in 24 hours unless the person agreed otherwise; sender details and a way to refuse
   more. The module's defaults follow this reading: mark a campaign `advertising: true`, and set
   `AUTOXIDE_NEWSLETTER_ADVERTISING_LABEL` (default `[QC]`; Article 18 allows `[QC]` or `[AD]`),
-  `AUTOXIDE_NEWSLETTER_ADVERTISING_MAX_PER_DAY` (default `3`) and
+  `AUTOXIDE_NEWSLETTER_ADVERTISING_MAX_PER_DAY` (default `3`, newsletter mails only; with `compliance`
+  installed, advertising mails of `newsletter` and `notifications` also share the legal limit of 3 a day per
+  address — a mail over it is skipped with `advertising_limit`) and
   `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`. Article 19 wants the sender's name, phone number, email address,
   postal address and website right before the refusal part: put them all in the postal address setting.
   Article 20 wants refusal through the website, by email and by phone (the unsubscribe link and the preferences

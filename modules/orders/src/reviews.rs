@@ -1069,9 +1069,8 @@ fn orders_hide_reason(legal: &str) -> &str {
 }
 
 /// (mã của `orders`, mã của quy tắc `moderation.hide_reasons`).
-const HIDE_REASON_MAP: [(&str, &str); 4] = [
+const HIDE_REASON_MAP: [(&str, &str); 3] = [
     ("unlawful_content", "illegal_content"),
     ("abusive_language", "offensive"),
     ("spam_or_advertising", "spam"),
-    ("not_about_product", "unrelated"),
 ];

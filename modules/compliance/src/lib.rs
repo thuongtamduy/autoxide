@@ -34,6 +34,7 @@ mod incidents;
 mod kyc;
 mod kyc_details;
 mod legal;
+mod marketing_limits;
 mod migration;
 mod overview;
 mod permissions;
@@ -58,6 +59,8 @@ mod cases_tests;
 mod dormant_tests;
 #[cfg(test)]
 mod kyc_details_tests;
+#[cfg(test)]
+mod marketing_limits_tests;
 #[cfg(test)]
 mod moit_tests;
 #[cfg(test)]
@@ -125,7 +128,13 @@ impl Module for ComplianceModule {
         // Tách / gộp khách (bước 38).
         .relocation(relocation())
         .migrations(migration::all)
-        .records(entity::records())
+        .records(
+            [
+                entity::records(),
+                vec![autoxide_kernel::db::RecordInfo::of::<marketing_limits::record::Model>()],
+            ]
+            .concat(),
+        )
         .control_plane_tables(["compliance_rules"])
         // Bằng chứng chấp nhận và đồng ý phải giữ để chứng minh, kể cả khi xoá hẳn khách; sổ cung cấp thông tin cho
         // cơ quan cũng vậy.
@@ -172,6 +181,7 @@ impl Module for ComplianceModule {
             templates: (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),
             facts: Arc::new(checklist::FactRegistry::default()),
             mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
+            users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             translations: context.translations().clone(),
             personal_data: context.kernel()?,
             retention: context.kernel()?,
@@ -202,6 +212,7 @@ impl Module for ComplianceModule {
         context.provide::<dyn api::KycGate>(provider.clone())?;
         context.provide::<dyn api::AcceptanceGate>(provider.clone())?;
         context.provide::<dyn api::ConsentLedger>(provider.clone())?;
+        context.provide::<dyn api::MarketingLimits>(provider.clone())?;
         context.provide::<dyn api::PostingGate>(provider.clone())?;
         context.provide::<dyn api::AccountVerification>(provider.clone())?;
         context.provide::<dyn api::LegalProfiles>(provider.clone())?;
@@ -435,6 +446,8 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
         .follow("compliance_consent_records", "consent_id", "compliance_consents")
         .follow("compliance_incident_entries", "incident_id", "compliance_incidents")
         .ephemeral(&[
+            // Bộ đếm tin quảng cáo 24 giờ: chỉ cần trong cửa sổ đếm, không mang theo khi tách / gộp.
+            "compliance_marketing_sends",
             "compliance_kyc_callbacks",
             "compliance_phone_challenges",
             "compliance_phone_known_clients",

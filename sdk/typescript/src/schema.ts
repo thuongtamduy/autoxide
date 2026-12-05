@@ -3423,6 +3423,13 @@ export type ComplianceCase = {
   id: string;
   /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
   kind: string;
+  /** When the reported party objected (the target was shown again). */
+  objected_at?: string | null;
+  /**
+   * The reported party may object until this time; with no objection the case is decided `upheld`
+   * (removed for good) by itself afterwards.
+   */
+  objection_due_at?: string | null;
   /** `true` while open and past `decide_by`. */
   overdue: boolean;
   /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -3439,6 +3446,11 @@ export type ComplianceCase = {
   respondent_org_id?: string | null;
   /** Users who may answer: the owners of the target. */
   respondent_user_ids: string[];
+  /**
+   * A rights holder's copyright request: temporarily remove the target before this time (Decree
+   * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+   */
+  restrict_due_at?: string | null;
   /** The target is hidden while the case is handled (or after an upheld decision). */
   restricted: boolean;
   /** Certificates, registrations, links given as evidence. */
@@ -3485,8 +3497,8 @@ export type ComplianceCaseEntry = {
   files: string[];
   id: string;
   /**
-   * `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-   * party), `decision` or `disclosure`.
+   * `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+   * reported party), `decision` or `disclosure`.
    */
   kind: string;
 };
@@ -4449,6 +4461,12 @@ export type ComplianceRespondentCase = {
   entries: ComplianceCaseEntry[];
   id: string;
   kind: string;
+  objected_at?: string | null;
+  /**
+   * Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+   * before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+   */
+  objection_due_at?: string | null;
   reference: string;
   reporter_kind: string;
   /** Name of the reporter when it is a rights holder or an authority; `null` otherwise. */
@@ -7674,6 +7692,13 @@ export type Data_ComplianceCase = {
     id: string;
     /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
     kind: string;
+    /** When the reported party objected (the target was shown again). */
+    objected_at?: string | null;
+    /**
+     * The reported party may object until this time; with no objection the case is decided `upheld`
+     * (removed for good) by itself afterwards.
+     */
+    objection_due_at?: string | null;
     /** `true` while open and past `decide_by`. */
     overdue: boolean;
     /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -7690,6 +7715,11 @@ export type Data_ComplianceCase = {
     respondent_org_id?: string | null;
     /** Users who may answer: the owners of the target. */
     respondent_user_ids: string[];
+    /**
+     * A rights holder's copyright request: temporarily remove the target before this time (Decree
+     * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+     */
+    restrict_due_at?: string | null;
     /** The target is hidden while the case is handled (or after an upheld decision). */
     restricted: boolean;
     /** Certificates, registrations, links given as evidence. */
@@ -7720,8 +7750,8 @@ export type Data_ComplianceCaseEntry = {
     files: string[];
     id: string;
     /**
-     * `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-     * party), `decision` or `disclosure`.
+     * `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+     * reported party), `decision` or `disclosure`.
      */
     kind: string;
   };
@@ -19584,7 +19614,7 @@ export type NotificationRequest = {
 };
 
 /** Why a channel was not used. */
-export type NotificationSkipReason = "no_consent" | "consent_withdrawn" | "preference_off" | "no_address" | "channel_disabled" | "quiet_hours_expired" | "invitation_used" | "throttled";
+export type NotificationSkipReason = "no_consent" | "consent_withdrawn" | "preference_off" | "no_address" | "channel_disabled" | "quiet_hours_expired" | "marketing_limit" | "invitation_used" | "throttled";
 
 /** A channel that was not used, and why. */
 export type NotificationSkipped = {
@@ -22405,6 +22435,13 @@ export type Page_ComplianceCase = {
     id: string;
     /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
     kind: string;
+    /** When the reported party objected (the target was shown again). */
+    objected_at?: string | null;
+    /**
+     * The reported party may object until this time; with no objection the case is decided `upheld`
+     * (removed for good) by itself afterwards.
+     */
+    objection_due_at?: string | null;
     /** `true` while open and past `decide_by`. */
     overdue: boolean;
     /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -22421,6 +22458,11 @@ export type Page_ComplianceCase = {
     respondent_org_id?: string | null;
     /** Users who may answer: the owners of the target. */
     respondent_user_ids: string[];
+    /**
+     * A rights holder's copyright request: temporarily remove the target before this time (Decree
+     * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+     */
+    restrict_due_at?: string | null;
     /** The target is hidden while the case is handled (or after an upheld decision). */
     restricted: boolean;
     /** Certificates, registrations, links given as evidence. */
@@ -22696,6 +22738,12 @@ export type Page_ComplianceRespondentCase = {
     entries: ComplianceCaseEntry[];
     id: string;
     kind: string;
+    objected_at?: string | null;
+    /**
+     * Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+     * before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+     */
+    objection_due_at?: string | null;
     reference: string;
     reporter_kind: string;
     /** Name of the reporter when it is a rights holder or an authority; `null` otherwise. */
@@ -40551,6 +40599,23 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        412: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/compliance/cases/{id}/objections": {
+    /** Object to the temporary removal of your content at a rights holder's request. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: ComplianceCaseResponseRequest;
+      responses: {
+        201: Data_ComplianceCaseEntry;
+        401: Problem;
+        404: Problem;
+        409: Problem;
         412: Problem;
         422: Problem;
         429: Problem;

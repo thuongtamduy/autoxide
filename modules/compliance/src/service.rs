@@ -61,6 +61,8 @@ pub(crate) struct ComplianceService {
     pub facts: Arc<crate::checklist::FactRegistry>,
     /// Gửi mail nhắc hạn sự cố (module `mail`); `None` thì chỉ phát event.
     pub mailer: Option<Arc<dyn autoxide_kernel::mail::Mailer>>,
+    /// Tra email của bên bị phản ánh (báo khi đích bị tạm gỡ theo yêu cầu của chủ thể quyền).
+    pub users: Option<Arc<dyn autoxide_auth::api::Users>>,
     /// Bản dịch (mẫu mail, bản nháp thông báo sự cố, câu chữ của banner cookie).
     pub translations: autoxide_kernel::i18n::Translations,
     /// Sổ dữ liệu cá nhân của mọi module (yêu cầu `access` của chủ thể).

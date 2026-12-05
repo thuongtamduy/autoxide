@@ -145,6 +145,32 @@ pub(crate) async fn load_legal(app: &TestApp) -> String {
     task.run(&task.parse(&[]).unwrap()).await.unwrap()
 }
 
+/// Gói luật chặt (như gói `vn` bản 2): giảm giá tối đa 120 ngày mỗi năm và phải thông báo Sở Công Thương — gói đi
+/// kèm từ bản 3 bỏ cả hai từ 26/6/2026 (NĐ 239/2026), nhưng đường kiểm vẫn là dữ liệu nên vẫn phải test. Gọi ngay
+/// sau `setup(test, true)`, trước lần đọc dữ liệu luật đầu tiên (bộ nhớ đệm 5 phút).
+pub(crate) async fn strict_legal(setup: &Setup) {
+    use crate::entity::{legal_limit, notice_rule};
+    let control = autoxide_testkit::control_plane(setup.app.database(), "promotions");
+    let write = control.begin_write().await.unwrap();
+    write
+        .update::<legal_limit::Model>()
+        .set(legal_limit::Model::MAX_DAYS_PER_YEAR, Some(120))
+        .filter(legal_limit::Model::PROMOTION_KIND.eq("price_reduction".to_owned()))
+        .filter(legal_limit::Model::PROGRAM_KIND.eq("regular".to_owned()))
+        .filter(legal_limit::Model::EFFECTIVE_TO.is_null())
+        .exec()
+        .await
+        .unwrap();
+    write
+        .update::<notice_rule::Model>()
+        .set(notice_rule::Model::NOTICE_REQUIRED, true)
+        .filter(notice_rule::Model::EFFECTIVE_TO.is_null())
+        .exec()
+        .await
+        .unwrap();
+    write.commit().await.unwrap();
+}
+
 /// Gọi `/api/v1/promotions{uri}`; trả trạng thái và thân JSON (`null` khi rỗng).
 pub(crate) async fn call(
     app: &TestApp,

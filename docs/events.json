@@ -12780,7 +12780,7 @@
     {
       "audience": false,
       "deprecation": null,
-      "description": "An open case passed its deadline to acknowledge (`step` = `ack`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).",
+      "description": "An open case passed its deadline to acknowledge (`step` = `ack`), to temporarily remove the target at a rights holder's request (`restrict`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).",
       "module": "compliance",
       "name": "compliance.case_overdue",
       "payload": {
@@ -12807,7 +12807,7 @@
             "x-autoxide-untrusted": true
           },
           "step": {
-            "description": "`ack`: not acknowledged in time; `decide`: not decided in time.",
+            "description": "`ack`: not acknowledged in time; `restrict`: the target not temporarily removed in time at a rights holder's\nrequest; `decide`: not decided in time.",
             "type": "string",
             "x-autoxide-untrusted": true
           }

@@ -376,6 +376,17 @@ impl NewsletterService {
                 }
                 continue;
             }
+            // Trần chung 3 thư quảng cáo / 24 giờ tới một địa chỉ, cộng cả thư của `notifications`.
+            let counted = row.advertising && self.marketing_limits.is_some();
+            if counted && !self.reserve_marketing(tenant, &person.email, item.id, now).await? {
+                if self
+                    .mark(tenant, item.id, DeliveryStatus::Skipped, "advertising_limit", false)
+                    .await?
+                {
+                    batch.skipped += 1;
+                }
+                continue;
+            }
             let to = (person.email.as_str(), person.name.as_deref());
             match self.deliver(tenant, (&row, &list, &pages), &item, to).await? {
                 Some(DeliveryStatus::Sent) => {
@@ -384,7 +395,13 @@ impl NewsletterService {
                         *ads.entry(item.subscriber_id).or_default() += 1;
                     }
                 }
-                Some(DeliveryStatus::Failed) => batch.failed += 1,
+                Some(DeliveryStatus::Failed) => {
+                    batch.failed += 1;
+                    // Thư không đi: trả chỗ đã đếm.
+                    if counted {
+                        self.release_marketing(tenant, item.id).await?;
+                    }
+                }
                 _ => {}
             }
         }
@@ -403,6 +420,32 @@ impl NewsletterService {
             "newsletter batch handled"
         );
         Ok(batch)
+    }
+
+    /// Đếm thư quảng cáo tới `email` vào trần 24 giờ chung; `false`: đã đủ trần. Khoá theo dòng gửi nên lô chạy lại
+    /// không đếm hai lần.
+    async fn reserve_marketing(
+        &self,
+        tenant: &TenantContext,
+        email: &str,
+        item: Uuid,
+        at: Timestamp,
+    ) -> Result<bool, Error> {
+        let Some(limits) = &self.marketing_limits else {
+            return Ok(true);
+        };
+        let reference = format!("newsletter:{item}");
+        Ok(matches!(
+            limits.reserve(tenant.id(), "email", email, &reference, at).await?,
+            autoxide_compliance::api::MarketingAllowance::Allowed
+        ))
+    }
+
+    async fn release_marketing(&self, tenant: &TenantContext, item: Uuid) -> Result<(), Error> {
+        if let Some(limits) = &self.marketing_limits {
+            limits.release(tenant.id(), &format!("newsletter:{item}")).await?;
+        }
+        Ok(())
     }
 
     /// Nhận dòng `item`, đưa mail vào hàng đợi, đánh `sent`. `None`: worker khác đã nhận.

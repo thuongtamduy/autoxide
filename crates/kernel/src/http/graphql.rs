@@ -310,6 +310,16 @@ async fn graphql(
             .with_param("max", MAX_NAME_BYTES),
         ));
     }
+    if crate::graphql::tokens(&input.query) > MAX_TOKENS {
+        return Ok(refuse(
+            Error::new(
+                ErrorKind::BadRequest,
+                "graphql_too_many_tokens",
+                "The query has more than {max} names, values and punctuation marks; split it into several requests.",
+            )
+            .with_param("max", MAX_TOKENS),
+        ));
+    }
     let mut request = async_graphql::Request::new(input.query);
     if let Some(name) = &input.operation_name {
         request = request.operation_name(name.clone());
@@ -466,6 +476,9 @@ const MAX_PARTS: usize = 10_000;
 
 // Tên dài nhất trong query (operation, biến, kiểu, field…): câu lỗi lặp lại tên, nên tên dài nhân số lỗi (PT2-L2).
 const MAX_NAME_BYTES: usize = 256;
+// Trần số token trước khi parse: parser tốn CPU và bộ nhớ theo token, thân 1 MiB toàn `[]` tốn hàng trăm ms. 65 536 token
+// (~40 ms) rộng hơn mọi query viết tay; thân mặc định 64 KiB hầu như không chạm tới.
+const MAX_TOKENS: usize = 65_536;
 
 // Request bị từ chối trước khi chạy: một lỗi GraphQL có `code`, không có `data`.
 fn refused(message: &str, code: &str) -> Response {

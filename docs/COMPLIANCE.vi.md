@@ -216,6 +216,12 @@ Mỗi module khai dữ liệu cá nhân nó giữ và giữ bao lâu (`Manifest:
 thận trọng, không phải con số của luật. `autoxide doctor` cảnh báo (`compliance.retention`) khi có mục không
 `ok`; hạ cấu hình ghi ở `setting`.
 
+Mỗi mục còn có loại (`basic`, `sensitive`, `security`, `accounting`). NĐ 356/2025/NĐ-CP Điều 4 xếp vào dữ liệu
+**nhạy cảm** lịch sử hoạt động trực tuyến gắn với một người, vị trí qua dịch vụ định vị và dữ liệu tài khoản, thẻ
+ngân hàng, nên `analytics.events` là `sensitive`: khi người dùng đồng ý riêng `analytics.personal`, sự kiện gắn tài
+khoản của họ. Xử lý dữ liệu nhạy cảm làm mất các miễn trừ của doanh nghiệp nhỏ (Nghị định Điều 41): nếu dựa vào
+miễn trừ đó thì đừng xin đồng ý này (nguồn thứ cấp, do AI đọc ngày 04/12/2026 — cần đối chiếu văn bản gốc).
+
 ### Sổ hoạt động xử lý
 
 `GET /processing-register` trả mục đích, căn cứ, loại dữ liệu, bên nhận, thời hạn lưu và nơi lưu dữ liệu — đầu
@@ -273,7 +279,9 @@ ngày 04/12/2026, cần đối chiếu văn bản gốc): **doanh nghiệp Việ
 Nam có thu thập dữ liệu cá nhân hay dữ liệu do người dùng tạo ra phải lưu tại Việt Nam, không chờ yêu cầu (Nghị định
 Điều 19 khoản 2); doanh nghiệp nước ngoài chỉ phải lưu khi có quyết định của Bộ trưởng Bộ Công an. Nghị định còn nêu
 giữ log hệ thống và log IP ít nhất 12 tháng (Điều 20, 22) — kiểm việc này có áp cho bạn không trước khi rút ngắn hạn
-lưu log. Người vận hành ở Việt Nam nên đặt `VN` cho khách của mình:
+lưu log; Autoxide giữ mặc định của mình (IP đã băm của bình luận, biểu mẫu 90 ngày) và không quyết thay bạn.
+`autoxide doctor` (`compliance.data_residency`) cảnh báo mọi khách theo luật Việt Nam (vùng pháp lý `vn`, mặc định)
+chưa đặt yêu cầu `VN`. Người vận hành ở Việt Nam nên đặt `VN` cho khách của mình:
 
 ```bash
 autoxide placement country main VN          # ghi nước đặt máy chủ của một vị trí dữ liệu
@@ -378,6 +386,19 @@ vậy khi khách đặt chính sách `cases.auto_restrict` là `true`. Nhân s�
 `comments` ẩn bình luận và khôi phục trạng thái cũ. Đối tượng chỉ hiện lại khi không còn vụ nào khác
 đang ẩn nó.
 
+**Gỡ nội dung theo yêu cầu của chủ thể quyền tác giả** (NĐ 17/2023/NĐ-CP Điều 114, sửa bởi NĐ 134/2026/NĐ-CP;
+số giờ là phần `notice_and_takedown` của quy tắc `cases.deadlines`). Vụ `ip_infringement` của `rights_holder` có quyền loại `copyright` hay `related_right` (nhãn hiệu, sáng chế đi
+đường thường) và có
+đích được `restrict_due_at` = 72 giờ sau khi nhận: xem chứng cứ rồi tạm gỡ đích (`/restrict`) trước mốc đó — quá
+hạn thì lịch hằng giờ nhắc một lần (`step` `restrict`). Tạm gỡ mở `objection_due_at` (10 ngày làm việc) và mail báo chủ đối tượng lẫn người báo; trong hạn này
+người xử lý không quyết `upheld` được (`compliance.objection_pending`), sau khi bị phản đối không ẩn lại đích được
+(`compliance.objection_made` — tranh chấp tiếp do cơ quan / toà án). Bên bị
+phản ánh phản đối bằng `POST /cases/{id}/objections` (lý do, chứng cứ, cam kết chịu trách nhiệm pháp lý): đích
+hiện lại ngay (luật cho 72 giờ) và văn bản phản đối được mail cho người báo, người báo có thể đưa tranh chấp tới
+cơ quan có thẩm quyền hay toà án. Không có phản đối trước `objection_due_at` thì lịch hằng giờ quyết `upheld` — gỡ
+hẳn. Phát trực tiếp (khoản 2: chứng cứ gửi trước buổi phát ít nhất 24 giờ) thì gỡ tay. Yêu cầu của cơ quan (Điều
+113) đi đường 24 giờ ở trên.
+
 **Bên bị phản ánh** là chủ đối tượng (từ sổ đối tượng của kernel, vd tác giả của trang) và người có
 `compliance.cases.respond` trên nút bị phản ánh (`respondent_org_id`, người bán trên sàn). Họ thấy vụ của
 mình không kèm cách liên lạc của người báo, và phản hồi trước `respond_by`; muộn hơn thì
@@ -398,10 +419,12 @@ Tool MCP: `compliance.list_cases`, `compliance.get_case` (đọc), `compliance.a
 ### Bảo vệ người tiêu dùng
 
 - **Ẩn đánh giá.** Nội dung của người tiêu dùng chỉ được ẩn vì các lý do của quy tắc
-  `moderation.hide_reasons` (`spam`, `illegal_content`, `personal_data`, `unrelated`, `offensive` — cần
-  đối chiếu). Module kiểm duyệt đánh giá hỏi trait `ModerationPolicy` (`autoxide_kernel::unstable::moderation`) trước khi
+  `moderation.hide_reasons` (bản 2: `spam`, `illegal_content`, `personal_data`, `offensive`). Luật chỉ cho
+  ẩn đánh giá của người tiêu dùng khi đánh giá vi phạm pháp luật hay trái đạo đức xã hội (Luật Bảo vệ quyền lợi
+  người tiêu dùng 19/2023/QH15 Điều 10 khoản 3 điểm c), nên bản 2 bỏ `unrelated`: đánh giá về giao hàng,
+  người bán hay giao dịch vẫn là đánh giá về hàng hoá, dịch vụ. Đánh giá lạc đề thì xếp xuống, không ẩn. Module kiểm duyệt đánh giá hỏi trait `ModerationPolicy` (`autoxide_kernel::unstable::moderation`) trước khi
   ẩn — `orders` ánh xạ lý do của mình (`unlawful_content` → `illegal_content`, `abusive_language` → `offensive`,
-  `spam_or_advertising` → `spam`, `not_about_product` → `unrelated`), nên lý do khách tự thêm không ẩn được
+  `spam_or_advertising` → `spam`), nên lý do khách tự thêm không ẩn được
   đánh giá khi đã cài `compliance`
   (`compliance.hide_reason_not_allowed`, 422) và ghi lý do trong event của chính nó; danh sách công khai ở
   `GET /public/moderation-reasons`. Đánh giá tiêu cực mà hợp lệ vẫn hiện.

@@ -99,7 +99,11 @@ impl ComplianceService {
             return;
         };
         let language = self.language(tenant).await;
-        let step_text = if step == "ack" { "acknowledge" } else { "decide" };
+        let step_text = match step {
+            "ack" => "acknowledge",
+            "restrict" => "temporarily remove the target",
+            _ => "decide",
+        };
         let (reference, due, id) =
             (reference(row.id), due_at.format("%Y-%m-%d %H:%M").to_string(), row.id.to_string());
         let mut mail = OVERDUE_MAIL.mail(

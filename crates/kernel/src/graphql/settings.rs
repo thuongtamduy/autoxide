@@ -40,7 +40,8 @@ pub(crate) const MAX_ROOT_FIELDS: Setting = Setting::new(
 pub(crate) const MAX_BODY_BYTES: Setting = Setting::new(
     "AUTOXIDE_GRAPHQL_MAX_BODY_BYTES",
     "Largest GraphQL request body in bytes (1024 to 1048576, and never more than AUTOXIDE_HTTP_BODY_LIMIT_BYTES \
-     allows); larger ones get 413.",
+     allows); larger ones get 413. A query also stops at 65,536 names, values and punctuation marks, whatever the \
+     body size (graphql_too_many_tokens).",
 )
 .with_default("65536");
 
