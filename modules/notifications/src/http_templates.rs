@@ -157,7 +157,7 @@ pub(crate) struct DraftRequest {
     #[serde(default)]
     pub body_text: String,
     /// HTML of the email body (`email` only), placed in the branded mail layout; omitted → made
-    /// from `body_text`.
+    /// from `body_text`. Not allowed for messages of category `security` (codes, sign-in notices).
     pub body_html: Option<String>,
     /// Short text for SMS, ZNS and push. Required on `sms`, `zns`, `web_push`, `mobile_push`.
     #[serde(default)]

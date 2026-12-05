@@ -1,0 +1,1 @@
+- Tenant-authored notification templates of category `security` (verification codes, sign-in notices) no longer accept `body_html`: custom HTML could load an outside image carrying `{{ code }}` or `{{ link }}`. The email is made from `body_text` in the branded layout; HTML saved earlier is ignored when sending.

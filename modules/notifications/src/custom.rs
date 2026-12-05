@@ -292,6 +292,16 @@ impl NotificationsService {
                 );
             }
         }
+        // Tin bảo mật (mã xác minh, cảnh báo đăng nhập) mang mã / link bí mật: HTML khách tự soạn chèn được ảnh hay link
+        // ngoài kèm `{{ code }}` / `{{ link }}` (lộ mã cho máy chủ lạ ngay khi mở thư). Chỉ cho chữ thường; thư dựng từ
+        // `body_text` trong khung chung.
+        if content.body_html.is_some() && kind.category == crate::api::Category::Security {
+            problems.push(FieldError::new(
+                "body_html",
+                "invalid",
+                "is not allowed for security messages (codes, sign-in notices): write `body_text` instead",
+            ));
+        }
         if content.body_html.is_some() && channel != Channel::Email {
             problems.push(FieldError::new(
                 "body_html",

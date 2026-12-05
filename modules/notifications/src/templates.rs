@@ -64,6 +64,13 @@ impl NotificationsService {
         } else {
             self.live_content(tenant, &row.kind, &row.channel, &row.locale).await?
         };
+        // Tin bảo mật: bỏ HTML tự soạn (mẫu lưu trước luật này) — xem `check_content`.
+        let own = own.map(|mut content| {
+            if kind.category == crate::api::Category::Security {
+                content.body_html = None;
+            }
+            content
+        });
         if let Some(content) = own {
             let context = crate::custom::send_context(&row.params, row.link.as_deref());
             match self.render_parts(&content, &row.locale, &context) {
