@@ -566,23 +566,6 @@ mod tests {
         std::fs::remove_dir_all(&path).unwrap();
     }
 
-    /// Thư mục tạm tạo mới với quyền 0700 ngay từ đầu; đường dẫn đã có (thư mục hay symlink) bị từ chối.
-    #[cfg(unix)]
-    #[test]
-    fn thu_muc_tam_tao_moi_va_tu_choi_co_san() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let root = std::env::temp_dir().join(format!("autoxide-private-{}", uuid::Uuid::now_v7()));
-        std::fs::create_dir(&root).unwrap();
-        let fresh = root.join("fresh");
-        new_private_dir(&fresh).unwrap();
-        assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o700);
-        assert!(new_private_dir(&fresh).is_err(), "an existing directory is refused");
-        let link = root.join("link");
-        std::os::unix::fs::symlink(&fresh, &link).unwrap();
-        assert!(new_private_dir(&link).is_err(), "a symlink is refused");
-        std::fs::remove_dir_all(&root).unwrap();
-    }
-
     /// Chế độ `multi` có placement riêng: không `--all` thì backup nói rõ database của placement không được chép;
     /// `--all` chép nó vào `placements/<tên>/` (manifest chính ghi sau cùng, nêu tên nó). Phục hồi sau sự cố: database của
     /// placement trống lại ở đúng URL, restore vào đúng tên. Bản backup không đúng database thì bị từ chối.

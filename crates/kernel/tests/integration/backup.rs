@@ -9,7 +9,8 @@ use std::sync::Arc;
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::host::backup::{
-    BACKUP_PREFIX, BackupManifest, DATABASE_FILE, MANIFEST, StorageSink, open_sqlite, write_backup,
+    BACKUP_PREFIX, BackupManifest, DATABASE_FILE, MANIFEST, StorageSink, new_private_dir,
+    open_sqlite, write_backup,
 };
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
@@ -140,4 +141,21 @@ async fn backup_khong_chep_thu_muc_backup() {
     })
     .await
     .unwrap();
+}
+
+/// Thư mục tạm tạo mới với quyền 0700 ngay từ đầu; đường dẫn đã có (thư mục hay symlink) bị từ chối.
+#[cfg(unix)]
+#[test]
+fn thu_muc_tam_tao_moi_va_tu_choi_co_san() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = std::env::temp_dir().join(format!("autoxide-private-{}", Uuid::now_v7()));
+    std::fs::create_dir(&root).unwrap();
+    let fresh = root.join("fresh");
+    new_private_dir(&fresh).unwrap();
+    assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o700);
+    assert!(new_private_dir(&fresh).is_err(), "an existing directory is refused");
+    let link = root.join("link");
+    std::os::unix::fs::symlink(&fresh, &link).unwrap();
+    assert!(new_private_dir(&link).is_err(), "a symlink is refused");
+    std::fs::remove_dir_all(&root).unwrap();
 }

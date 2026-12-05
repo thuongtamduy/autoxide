@@ -5,8 +5,8 @@
 //!
 //! Filtering happens in two places:
 //! - when the address is received: an IP (or `localhost`) that is not public is rejected immediately
-//!   ([`is_public_host`]) — reqwest does NOT call the resolver for a URL that is an IP, so this check is
-//!   mandatory before every call;
+//!   ([`is_public_host`]) — reqwest does NOT call the resolver for a URL that is an IP, so a client without
+//!   [`PublicPeer`] must run this check before every call;
 //! - when calling: a domain name is resolved with [`PublicOnly`], dropping every non-public IP. Filtering at
 //!   connect time (not at URL check time) also blocks "DNS rebinding" — a domain that returns a public IP
 //!   at check time and then an internal IP at call time.
@@ -64,7 +64,11 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
     };
     // NAT64 `64:ff9b::/96` và IPv4-compatible `::a.b.c.d` (`::/96`, Linux định tuyến qua đường
     // hầm `sit0`): IPv4 ở 32 bit cuối.
-    if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] || segments[..6] == [0, 0, 0, 0, 0, 0] {
+    // SIIT `::ffff:0:a.b.c.d` (`::ffff:0:0/96`, RFC 6052 / 7915): bộ dịch trên mạng đưa tới chính IPv4 đó.
+    if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0]
+        || segments[..6] == [0, 0, 0, 0, 0, 0]
+        || segments[..6] == [0, 0, 0, 0, 0xffff, 0]
+    {
         return !ip.is_unspecified()
             && !ip.is_loopback()
             && is_public_v4(embedded(segments[6], segments[7]));
@@ -81,6 +85,8 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
         || (segments[0] & 0xffc0) == 0xfec0 // site-local fec0::/10 (bỏ rồi, vẫn có nơi dùng)
         || (segments[0] == 0x2001 && segments[1] == 0x0db8) // tài liệu 2001:db8::/32
         || (segments[0] == 0x2001 && segments[1] == 0) // Teredo 2001::/32
+        || (segments[0] == 0x2001 && segments[1] == 2 && segments[2] == 0) // đo hiệu năng 2001:2::/48
+        || segments[..4] == [0x100, 0, 0, 0] // chỉ để bỏ 100::/64
         || (segments[0] == 0x64 && segments[1] == 0xff9b && segments[2] == 1)) // NAT64 nội bộ 64:ff9b:1::/48
 }
 
@@ -304,6 +310,10 @@ mod tests {
             "fec0::1",
             "2001::1",
             "192.88.99.1",
+            "::ffff:0:7f00:1",
+            "::ffff:0:a9fe:a9fe",
+            "2001:2::1",
+            "100::1",
         ];
         for ip in blocked {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
@@ -481,6 +491,7 @@ mod properties {
         vec![
             v4.to_ipv6_mapped(),
             Ipv6Addr::new(0, 0, 0, 0, 0, 0, high, low),
+            Ipv6Addr::new(0, 0, 0, 0, 0xffff, 0, high, low),
             Ipv6Addr::new(0x64, 0xff9b, 0, 0, 0, 0, high, low),
             Ipv6Addr::new(0x2002, high, low, 0, 0, 0, 0, 1),
         ]

@@ -338,13 +338,15 @@ pub fn private_dir(path: &Path) -> std::io::Result<()> {
 /// where others can open it). Unlike [`private_dir`] it fails when `path` already exists — directory, file or
 /// symlink — so a scratch directory in a shared temporary folder cannot be planted in advance by another user.
 pub fn new_private_dir(path: &Path) -> std::io::Result<()> {
-    let mut builder = std::fs::DirBuilder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt as _;
-        builder.mode(0o700);
+        std::fs::DirBuilder::new().mode(0o700).create(path)
     }
-    builder.create(path)
+    #[cfg(not(unix))]
+    {
+        std::fs::DirBuilder::new().create(path)
+    }
 }
 
 /// Content of the file `path` as a stream, read in 64 KiB chunks.
