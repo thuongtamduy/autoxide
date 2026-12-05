@@ -109,7 +109,7 @@ Tính năng của bạn nằm trong một module, ở repo của bạn — khôn
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, máy chủ `acme` chạy nó, test, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần build đầu mất vài phút)
+cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần build đầu mất khoảng 10–25 phút trên máy 4 core: module ngoài biên dịch lại cả core)
 cargo autoxide check             # luật của core, kèm cách sửa từng lỗi
 ```
 

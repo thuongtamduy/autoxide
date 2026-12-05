@@ -111,7 +111,7 @@ release page), then create and test the module:
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, a server `acme` that runs it, tests, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first build takes a few minutes)
+cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first build takes 10–25 minutes on a 4-core machine: an outside module recompiles the whole core)
 cargo autoxide check             # the rules of the core, with how to fix each finding
 ```
 

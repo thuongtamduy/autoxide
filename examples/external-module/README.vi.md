@@ -22,6 +22,25 @@ cargo run -p acme-server -- serve
 
 Tài liệu API ở `/api/v1/openapi.json`, MCP endpoint ở `/mcp`.
 
+## Chạy thử
+
+Ba bước, với server ở khối trên (`curl` 7.82 trở lên để dùng `--json`; `jq` chỉ để lấy token):
+
+```bash
+# 1. Tạo bảng, rồi tạo quản trị viên (mật khẩu in ra một lần).
+cargo run -p acme-server -- migrate up
+cargo run -p acme-server -- user create --email you@example.com --name "You" --admin
+
+# 2. Chạy server ở terminal khác: cargo run -p acme-server -- serve
+API=http://127.0.0.1:8080
+TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"you@example.com","password":"<mật khẩu đã in>"}' | jq -r .data.access_token)
+
+# 3. Lưu một bookmark, rồi liệt kê.
+curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
+curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
+```
+
 ## Tiếp theo
 
 1. Viết lại bảng, service, mô tả và `bookmarks/locales/vi.json` cho tính năng của bạn, và đổi `acme` thành

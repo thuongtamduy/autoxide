@@ -22,6 +22,25 @@ cargo run -p acme-server -- serve
 
 The API document is at `/api/v1/openapi.json` and the MCP endpoint at `/mcp`.
 
+## Try it
+
+Three steps, with the server from the previous block (`curl` 7.82 or newer for `--json`; `jq` only picks the token out):
+
+```bash
+# 1. Create the tables, then an administrator (the password is printed once).
+cargo run -p acme-server -- migrate up
+cargo run -p acme-server -- user create --email you@example.com --name "You" --admin
+
+# 2. Start the server in another terminal: cargo run -p acme-server -- serve
+API=http://127.0.0.1:8080
+TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"you@example.com","password":"<printed password>"}' | jq -r .data.access_token)
+
+# 3. Save a bookmark, then list your bookmarks.
+curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
+curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
+```
+
 ## Next
 
 1. Rewrite the table, the service, the descriptions and `bookmarks/locales/vi.json` for your feature,

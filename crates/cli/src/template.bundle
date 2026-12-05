@@ -205,7 +205,7 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 
-file: README.md 1699
+file: README.md 2565
 # acme-bookmarks
 
 An [Autoxide](https://github.com/thuongtamduy/autoxide) module in a repository of its own, and the
@@ -230,6 +230,25 @@ cargo run -p acme-server -- serve
 
 The API document is at `/api/v1/openapi.json` and the MCP endpoint at `/mcp`.
 
+## Try it
+
+Three steps, with the server from the previous block (`curl` 7.82 or newer for `--json`; `jq` only picks the token out):
+
+```bash
+# 1. Create the tables, then an administrator (the password is printed once).
+cargo run -p acme-server -- migrate up
+cargo run -p acme-server -- user create --email you@example.com --name "You" --admin
+
+# 2. Start the server in another terminal: cargo run -p acme-server -- serve
+API=http://127.0.0.1:8080
+TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"you@example.com","password":"<printed password>"}' | jq -r .data.access_token)
+
+# 3. Save a bookmark, then list your bookmarks.
+curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
+curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
+```
+
 ## Next
 
 1. Rewrite the table, the service, the descriptions and `bookmarks/locales/vi.json` for your feature,
@@ -242,7 +261,7 @@ The API document is at `/api/v1/openapi.json` and the MCP endpoint at `/mcp`.
 Every part is explained in the guide
 [Writing a module in your own repository](https://github.com/thuongtamduy/autoxide/blob/main/docs/guides/writing-a-module.md).
 
-file: README.vi.md 1725
+file: README.vi.md 2597
 # acme-bookmarks
 
 Một module [Autoxide](https://github.com/thuongtamduy/autoxide) ở repo riêng, và máy chủ `acme` chạy nó cùng
@@ -266,6 +285,25 @@ cargo run -p acme-server -- serve
 ```
 
 Tài liệu API ở `/api/v1/openapi.json`, MCP endpoint ở `/mcp`.
+
+## Chạy thử
+
+Ba bước, với server ở khối trên (`curl` 7.82 trở lên để dùng `--json`; `jq` chỉ để lấy token):
+
+```bash
+# 1. Tạo bảng, rồi tạo quản trị viên (mật khẩu in ra một lần).
+cargo run -p acme-server -- migrate up
+cargo run -p acme-server -- user create --email you@example.com --name "You" --admin
+
+# 2. Chạy server ở terminal khác: cargo run -p acme-server -- serve
+API=http://127.0.0.1:8080
+TOKEN=$(curl -sS $API/api/v1/auth/login --json '{"email":"you@example.com","password":"<mật khẩu đã in>"}' | jq -r .data.access_token)
+
+# 3. Lưu một bookmark, rồi liệt kê.
+curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: $(uuidgen)" \
+  --json '{"url":"https://www.rust-lang.org/","title":"Rust"}'
+curl -sS $API/api/v1/bookmarks -H "Authorization: Bearer $TOKEN"
+```
 
 ## Tiếp theo
 

@@ -34,7 +34,7 @@ mod observe;
 pub(crate) use connect::dedicated_connection;
 pub use connect::sqlite_file_has_no_tables;
 #[cfg(test)]
-use connect::{missing_database_hint, probe_target, tcp_cause, without_server_line};
+use connect::{missing_database_hint, probe_target, refused_cause, tcp_cause, without_server_line};
 use connect::{open, read_options, write_options};
 pub(crate) use observe::StatementObserver;
 pub(crate) use observe::carry_statement_scope;
@@ -430,6 +430,21 @@ mod tests {
         assert!(cause.contains("127.0.0.1:1"), "{cause}");
         let sqlite: DatabaseUrl = "sqlite://data/x.sqlite".parse().unwrap();
         assert_eq!(tcp_cause(&sqlite).await, None);
+    }
+
+    // Cổng bị từ chối hẳn thì `open` báo ngay (không chờ pool timeout 10 giây) và nói rõ máy, cổng.
+    #[tokio::test]
+    async fn postgres_cong_bi_tu_choi_bao_loi_nhanh() {
+        let url: DatabaseUrl = "postgres://u:p@127.0.0.1:1/db".parse().unwrap();
+        let started = std::time::Instant::now();
+        let error = connect::open(sea_orm::ConnectOptions::new(url.expose().to_owned()), &url)
+            .await
+            .unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
+        assert!(error.to_string().contains("127.0.0.1:1"), "{error}");
+        assert!(refused_cause(&url).await.is_some());
+        let sqlite: DatabaseUrl = "sqlite://data/x.sqlite".parse().unwrap();
+        assert_eq!(refused_cause(&sqlite).await, None);
     }
 
     // SQLite tự nói tệp có bảng hay không; tệp không tồn tại hay không đọc được thì coi là "không chắc" (giữ).
