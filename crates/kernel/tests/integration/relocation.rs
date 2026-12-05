@@ -741,3 +741,27 @@ async fn gan_lai_ban_ghi_lac_cay_ghi_event_va_tu_choi_khi_khach_dang_doi() {
     .await
     .unwrap();
 }
+
+/// Cột khai sealed mà dòng mang chữ trơn (ghi thẳng vào database): lượt tách dừng với lỗi rõ, không chép im lặng sang
+/// khách đích, không niêm phong hộ.
+#[tokio::test]
+async fn tach_tu_choi_chu_tron_o_cot_khai_sealed() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let seeded = seed(&app).await;
+        let a = tenant(&app, "a").await;
+        let plain = Query::update()
+            .table(Alias::new("shop_items"))
+            .value(Alias::new("secret"), "not-sealed")
+            .and_where(Expr::col(Alias::new("name")).eq("teapot"))
+            .to_owned();
+        a.database().write().execute(&plain).await.unwrap();
+        let service = app.api::<TenantRelocations>().unwrap();
+        let started =
+            service.start(Actor::system(), &split(seeded.north), None, false).await.unwrap();
+        let error = service.run(started.id, "test").await.unwrap_err();
+        assert!(format!("{error:?}").contains("declared sealed"), "{error:?}");
+    })
+    .await
+    .unwrap();
+}

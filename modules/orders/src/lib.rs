@@ -98,6 +98,8 @@ impl Module for OrdersModule {
         // Thử nghiệm từ bước 71 G1: chưa có người dùng thật. Chỉ chạy khi
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
+        // Mã nhận hàng 6 số đọc ở quầy: ai có nó nhận được hàng — không vào bản xuất dữ liệu khách.
+        .secret_columns([("orders_pickups", "code")])
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["catalog"])

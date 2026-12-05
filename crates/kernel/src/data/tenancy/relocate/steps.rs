@@ -689,6 +689,15 @@ fn rewrite(
     for column in sealed {
         let Some(value) = row.text(column.column).map(str::to_owned) else { continue };
         if !is_sealed(&value) {
+            // Cột khai secret mà dòng mang chữ trơn: dòng bị ghi thẳng / sửa. Không chép im lặng, không niêm phong hộ
+            // ("rửa" giá trị lạ thành secret hợp lệ ở khách đích) — dừng, người vận hành xem dòng đó.
+            if column.when.is_none_or(|flag| row.flag(flag)) {
+                return Err(TransferError::new(format!(
+                    "`{}`: column `{}` is declared sealed but a row holds plain text; fix that row (set the \
+                     secret again) before relocating",
+                    table.table, column.column
+                )));
+            }
             continue;
         }
         let key = match row.get(column.row_column) {

@@ -140,6 +140,8 @@ impl Module for AuthModule {
         )
         // Core không chạy được nếu thiếu module này: `AUTOXIDE_MODULES` không tắt được nó (bước 70 P1).
         .essential()
+        // Trạng thái nghi thức passkey (challenge đang chờ): không vào bản xuất dữ liệu khách.
+        .secret_columns([("auth_passkey_ceremony", "state")])
         // Module nền: không gói nào tắt được (bước 35).
         .always_enabled()
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được bật kèm (bước

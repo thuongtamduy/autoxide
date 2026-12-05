@@ -312,6 +312,7 @@ impl TenantExports {
         let context = self.registry.tenant(tenant).await?;
         let store = self.store(&context)?;
         let (modules, control_plane) = self.setup.tenant_tables()?;
+        let hidden = self.setup.secret_columns()?;
         let database = context.database().clone();
         let tables =
             crate::transfer::TenantTables::read(&database, &database, &modules, &control_plane)
@@ -328,7 +329,7 @@ impl TenantExports {
         });
         let key = key(id);
         let producer = async move {
-            let result = tables.export(&database, tenant, &sender).await;
+            let result = tables.export(&database, tenant, &sender, &hidden).await;
             if let Err(error) = &result {
                 let _ = sender.send(Err(Error::internal(error.to_string()))).await;
             }
