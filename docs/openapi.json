@@ -9502,7 +9502,7 @@
             ]
           },
           "value": {
-            "description": "User id, email address or `ip_fingerprint`. An email address is masked\n(`a•••@example.com`) in lists without `comments.read_personal`.",
+            "description": "User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked\n(`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.",
             "type": "string",
             "x-autoxide-untrusted": true,
             "x-data-class": "personal"
@@ -9625,12 +9625,13 @@
             "type": "string"
           },
           "ip_fingerprint": {
-            "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.",
+            "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except\non your own comments.",
             "type": [
               "string",
               "null"
             ],
-            "x-autoxide-untrusted": true
+            "x-autoxide-untrusted": true,
+            "x-data-class": "personal"
           },
           "locale": {
             "description": "`en` or `vi`.",
@@ -18503,7 +18504,7 @@
             "type": "string"
           },
           "phone_masked": {
-            "description": "Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.",
+            "description": "Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.",
             "type": [
               "string",
               "null"
@@ -22993,7 +22994,7 @@
                 ]
               },
               "value": {
-                "description": "User id, email address or `ip_fingerprint`. An email address is masked\n(`a•••@example.com`) in lists without `comments.read_personal`.",
+                "description": "User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked\n(`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.",
                 "type": "string",
                 "x-autoxide-untrusted": true,
                 "x-data-class": "personal"
@@ -23109,12 +23110,13 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except\non your own comments.",
                 "type": [
                   "string",
                   "null"
                 ],
-                "x-autoxide-untrusted": true
+                "x-autoxide-untrusted": true,
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "`en` or `vi`.",
@@ -27787,7 +27789,7 @@
                 "type": "string"
               },
               "phone_masked": {
-                "description": "Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.",
+                "description": "Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.",
                 "type": [
                   "string",
                   "null"
@@ -42875,7 +42877,7 @@
                 "x-autoxide-untrusted": true
               },
               "page_url": {
-                "description": "Page the form was sent from. Without `forms.read_personal` only its scheme, host and path\n(`https://shop.example/contact`): the query and fragment may carry personal data.",
+                "description": "Page the form was sent from. Without `forms.read_personal` only its scheme and host\n(`https://shop.example`): the path, query and fragment may carry personal data.",
                 "type": [
                   "string",
                   "null"
@@ -69945,7 +69947,7 @@
                   ]
                 },
                 "value": {
-                  "description": "User id, email address or `ip_fingerprint`. An email address is masked\n(`a•••@example.com`) in lists without `comments.read_personal`.",
+                  "description": "User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked\n(`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.",
                   "type": "string",
                   "x-autoxide-untrusted": true,
                   "x-data-class": "personal"
@@ -70048,12 +70050,13 @@
                   "type": "string"
                 },
                 "ip_fingerprint": {
-                  "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.",
+                  "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except\non your own comments.",
                   "type": [
                     "string",
                     "null"
                   ],
-                  "x-autoxide-untrusted": true
+                  "x-autoxide-untrusted": true,
+                  "x-data-class": "personal"
                 },
                 "locale": {
                   "description": "`en` or `vi`.",
@@ -73356,7 +73359,7 @@
                   "type": "string"
                 },
                 "phone_masked": {
-                  "description": "Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.",
+                  "description": "Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.",
                   "type": [
                     "string",
                     "null"
@@ -87031,7 +87034,7 @@
                   "x-autoxide-untrusted": true
                 },
                 "page_url": {
-                  "description": "Page the form was sent from. Without `forms.read_personal` only its scheme, host and path\n(`https://shop.example/contact`): the query and fragment may carry personal data.",
+                  "description": "Page the form was sent from. Without `forms.read_personal` only its scheme and host\n(`https://shop.example`): the path, query and fragment may carry personal data.",
                   "type": [
                     "string",
                     "null"
@@ -105303,7 +105306,7 @@
             "x-autoxide-untrusted": true
           },
           "page_url": {
-            "description": "Page the form was sent from. Without `forms.read_personal` only its scheme, host and path\n(`https://shop.example/contact`): the query and fragment may carry personal data.",
+            "description": "Page the form was sent from. Without `forms.read_personal` only its scheme and host\n(`https://shop.example`): the path, query and fragment may carry personal data.",
             "type": [
               "string",
               "null"
@@ -105678,7 +105681,7 @@
             ]
           },
           "consent": {
-            "description": "Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded.",
+            "description": "Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded; `ip_fingerprint` is masked (`•••`)\nwithout `newsletter.read_personal`.",
             "type": [
               "object",
               "null"

@@ -102,8 +102,8 @@ pub(crate) struct SubmissionResponse {
     pub email: Option<String>,
     /// Language the sender saw: `en` or `vi`.
     pub locale: Option<String>,
-    /// Page the form was sent from. Without `forms.read_personal` only its scheme, host and path
-    /// (`https://shop.example/contact`): the query and fragment may carry personal data.
+    /// Page the form was sent from. Without `forms.read_personal` only its scheme and host
+    /// (`https://shop.example`): the path, query and fragment may carry personal data.
     #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub page_url: Option<String>,
     /// Page that led the sender to the form, when the website sends it. Shortened like `page_url`

@@ -917,6 +917,15 @@ pub(crate) fn shown(principal: &Principal, mut found: Subscriber) -> Result<Subs
         for value in found.attributes.values_mut() {
             *value = Value::String(autoxide_kernel::privacy::MASK.to_owned());
         }
+        // Vân tay mạng trong bằng chứng đồng ý của từng danh sách, như ở `forms`.
+        for subscription in &mut found.subscriptions {
+            if let Some(Value::Object(consent)) = subscription.consent.as_mut()
+                && let Some(fingerprint) = consent.get_mut("ip_fingerprint")
+                && !fingerprint.is_null()
+            {
+                *fingerprint = Value::String(autoxide_kernel::privacy::MASK.to_owned());
+            }
+        }
     }
     Ok(found)
 }

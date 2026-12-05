@@ -202,6 +202,17 @@ async fn vong_doi_qua_http() {
         assert_eq!(queue.json()["data"][0]["author_email"], "a•••@example.com");
         let full = send(&app, "GET", "/comments?q=ok.example", Some("admin"), &[], None).await;
         assert_eq!(full.json()["data"][0]["author_email"], "ada@example.com");
+        // Vân tay mạng của người viết cũng che (như ở `forms`). Request của test không mang địa chỉ: đặt thẳng.
+        {
+            use autoxide_kernel::db::Queries as _;
+            let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+            write.sql("UPDATE comments_comments SET ip_fingerprint = 'fp-ada-1'").execute().await.unwrap();
+            write.commit().await.unwrap();
+        }
+        let queue = send(&app, "GET", "/comments?q=ok.example", Some("reader"), &[], None).await;
+        assert_eq!(queue.json()["data"][0]["ip_fingerprint"], "•••", "{}", queue.json());
+        let full = send(&app, "GET", "/comments?q=ok.example", Some("admin"), &[], None).await;
+        assert_eq!(full.json()["data"][0]["ip_fingerprint"], "fp-ada-1");
         assert_eq!(send(&app, "GET", "/comments", None, &[], None).await.status_code(), StatusCode::UNAUTHORIZED);
         let one = send(&app, "GET", &format!("/comments/{id}"), Some("reader"), &[], None).await;
         let etag = one.header("etag").to_owned();
@@ -362,6 +373,11 @@ async fn tool_mcp() {
         let masked = reader.call_tool(tool("comments.get", json!({"id": id}))).await.unwrap();
         let masked = masked.structured_content.unwrap_or(Value::Null);
         assert_eq!(masked["data"]["author_email"], "a•••@example.com", "{masked}");
+        // Bình luận này không có vân tay mạng; che vân tay đã thử qua REST ở `vong_doi_qua_http`.
+        assert!(
+            matches!(masked["data"]["ip_fingerprint"].as_str(), None | Some("•••")),
+            "{masked}"
+        );
         let (missing, _) =
             call("comments.moderate", json!({"id": id, "status": "published"})).await;
         assert!(missing, "`version` is required");

@@ -34,8 +34,9 @@ pub(crate) struct SubscriptionResponse {
     /// `null` when the list was deleted.
     pub list_key: Option<String>,
     pub status: SubscriptionStatus,
-    /// Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded.
-    #[schema(value_type = Option<Object>)]
+    /// Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded; `ip_fingerprint` is masked (`•••`)
+    /// without `newsletter.read_personal`.
+    #[schema(value_type = Option<Object>, extensions(("x-data-class" = json!("personal"))))]
     pub consent: Option<Value>,
     /// Why the anti-spam checks held the sign-up (it then needed confirming by mail).
     pub hold_reason: Option<String>,

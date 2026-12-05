@@ -60,8 +60,8 @@ async fn read_personal_theo_nut_step_up_bao_ro_va_che_dia_chi_trang() {
             "unit B is outside read_personal"
         );
         assert_eq!(masked.data["name"], "•••");
-        assert_eq!(masked.row.page_url.as_deref(), Some("https://example.com/contact"));
-        assert_eq!(masked.row.referrer.as_deref(), Some("https://news.example/issue/7"));
+        assert_eq!(masked.row.page_url.as_deref(), Some("https://example.com"));
+        assert_eq!(masked.row.referrer.as_deref(), Some("https://news.example"));
         assert_eq!(masked.row.ip_fingerprint.as_deref(), Some("•••"));
         assert_eq!(masked.consent.as_ref().unwrap()["ip_fingerprint"], "•••");
         let text = serde_json::to_string(&masked.consent).unwrap();

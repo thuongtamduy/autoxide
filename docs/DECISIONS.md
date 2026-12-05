@@ -855,7 +855,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   email, số điện thoại, địa chỉ; `sensitive`: giấy tờ, sức khoẻ, câu trả lời tự do có thể chứa chúng; `financial`). Thiếu
   `<module>.read_personal` (hay `read_financial`) thì SERVICE trả bản đã che (`autoxide_kernel::privacy::mask_email` →
   `a•••@example.com`, `mask_phone` → `090•••567` / `+84•••567` — hàm che duy nhất, `orders` / `support` dùng chung —,
-  `mask_url` bỏ query / fragment, còn lại `•••`), nên REST và MCP như nhau; chính chủ luôn thấy dữ liệu của mình. Service hỏi
+  `mask_url` chỉ giữ scheme + host vì path cũng hay mang email / mã đơn / token, `mask_phone` số 8–9 chữ số chỉ lộ 2 + 2, còn lại `•••`), nên REST và MCP như nhau; chính chủ luôn thấy dữ liệu của mình. Service hỏi
   `Principal::sees_personal` (`sees_personal_at` cho dữ liệu theo nút): có quyền mà khách đánh dấu cần xác nhận lại và phiên
   đã cũ thì trả 401 `step_up_required`, không che lặng lẽ. Bản đã che trả qua `version::Masked`: ETag `"…-masked"`, để
   `If-None-Match` không trả 304 chéo giữa bản che và bản đầy đủ (`If-Match` đọc ra cùng phiên bản; `version` của tool MCP
@@ -867,7 +867,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
   và đặt `notify_emails` đều cần `forms.read_personal`; link tải và `/forms/data` có audit), `newsletter` (email người đăng
   ký / bị chặn, tên và giá trị `attributes`; lọc, sắp theo email), `auth` thêm email người được mời. `forms.read_personal`
   theo nút (`scoped`): chỉ bỏ che bài gửi của form ở đơn vị nó phủ, cả tìm / xuất / `notify_emails`; `page_url` /
-  `referrer` che bằng `mask_url`, `ip_fingerprint` (cả trong `consent`) che. `read_personal` của module không có dữ liệu
+  `referrer` che bằng `mask_url`, `ip_fingerprint` (cả trong `consent`) che — như `ip_fingerprint` của bình luận và của bằng chứng đồng ý newsletter. `read_personal` của module không có dữ liệu
   theo nút vẫn là cả khách. Tên hiển thị của NHÂN SỰ không che (đồng nghiệp cần tên để làm việc cùng), nên tên hiển thị
   không bao giờ được là email: tài khoản tạo từ lời mời / OIDC lấy phần trước `@` (`auth::user::display_name`); tên người
   ngoài (người đăng ký newsletter) che. SCIM cũng qua `display_name` (Entra / Okta để `userName` là email). Có quyền mà phiên
