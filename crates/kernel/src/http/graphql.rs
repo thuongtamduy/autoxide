@@ -123,6 +123,8 @@ pub(super) struct GraphqlState {
     pub(super) translations: Arc<crate::i18n::Translations>,
     pub(super) schema: OnceLock<async_graphql::dynamic::Schema>,
     pub(super) router: OnceLock<Router>,
+    // Câu trả lời của câu chỉ hỏi introspection (schema không đổi sau khi khởi động, không theo người gọi).
+    pub(super) introspection: crate::graphql::IntrospectionCache,
 }
 
 pub(super) fn routes(state: Arc<GraphqlState>) -> OpenApiRouter {
@@ -448,18 +450,31 @@ async fn graphql(
     {
         crate::tenancy::request::authenticate(&authenticator, &mut parts).await?;
     }
+    // Câu chỉ hỏi introspection đã gặp: trả bản đã lưu, không chạy lại (dựng cả schema tốn CPU, không cần đăng nhập).
+    let cache_key = match syntax_error {
+        Some(_) => None,
+        None => {
+            let variables = std::mem::take(&mut request.variables);
+            let key = request
+                .parsed_query()
+                .ok()
+                .and_then(|document| crate::graphql::cache_key(document, &variables));
+            request.variables = variables;
+            key
+        }
+    };
+    if let Some(body) = cache_key.as_deref().and_then(|key| state.introspection.get(key)) {
+        return Ok(json_reply(body));
+    }
     let mutation = request.parsed_query().ok().is_some_and(|document| {
         document.operations.iter().any(|(_, operation)| {
             operation.node.ty == async_graphql::parser::types::OperationType::Mutation
         })
     });
-    let caller = Arc::new(Caller::new(
-        router.clone(),
-        &parts.headers,
-        &parts.extensions,
-        parts.version,
-        deadline,
-    ));
+    let caller = Arc::new(
+        Caller::new(router.clone(), &parts.headers, &parts.extensions, parts.version, deadline)
+            .for_mutation(mutation),
+    );
     let mut response = match syntax_error {
         Some(error) => async_graphql::Response::from_errors(vec![error]),
         None => schema.execute(request.data(caller)).await,
@@ -541,7 +556,17 @@ async fn graphql(
         .collect();
     let data =
         response.data.into_json().ok().filter(|data| !(data.is_null() && !errors.is_empty()));
-    Ok(reply(GraphqlResponse { data, errors }))
+    let body = GraphqlResponse { data, errors };
+    if let Some(key) = cache_key
+        && body.errors.is_empty()
+        && body.data.is_some()
+        && let Ok(bytes) = serde_json::to_vec(&body)
+    {
+        let bytes = axum::body::Bytes::from(bytes);
+        state.introspection.put(key, bytes.clone());
+        return Ok(json_reply(bytes));
+    }
+    Ok(reply(body))
 }
 
 // Số lỗi nhiều nhất trong một response (sau khi bỏ lỗi trùng); phần thừa gộp thành một lỗi `graphql_too_many_errors`.
@@ -575,6 +600,15 @@ fn refused(message: &str, code: &str) -> Response {
             extensions: Some(serde_json::json!({ "code": code })),
         }],
     })
+}
+
+// 200 với thân JSON đã serialize (câu introspection lấy từ cache), cùng header như `reply`.
+fn json_reply(body: axum::body::Bytes) -> Response {
+    let mut response = Response::new(axum::body::Body::from(body));
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 // 200 `application/json`, không lưu cache (kết quả theo người gọi).

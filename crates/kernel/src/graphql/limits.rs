@@ -318,10 +318,14 @@ pub(crate) fn trim_errors(errors: &mut Vec<ServerError>, max: usize) -> usize {
         error.locations.first().map(|position| (position.line, position.column)).hash(&mut hasher);
         seen.insert(hasher.finish())
     });
+    // Lỗi ở field gốc (path một bước: chưa chạy, đã làm nhưng bỏ kết quả, vượt số lời gọi…) lên đầu và luôn giữ —
+    // client cần chúng để biết field nào đã chạy; số của chúng không quá số field gốc (đã có trần). Sắp ổn định.
+    errors.sort_by_key(|error| error.path.len() != 1);
+    let roots = errors.iter().take_while(|error| error.path.len() == 1).count();
     let mut kept = 0usize;
     let mut bytes = 0usize;
     for error in errors.iter_mut() {
-        if kept >= max || bytes >= MAX_ERROR_BYTES {
+        if kept >= roots && (kept >= max || bytes >= MAX_ERROR_BYTES) {
             break;
         }
         if error.message.len() > MAX_MESSAGE_BYTES {
@@ -572,6 +576,31 @@ mod tests {
         let mut same = vec![ServerError::new("a", None), ServerError::new("a", None)];
         assert_eq!(trim_errors(&mut same, 50), 0);
         assert_eq!(same.len(), 1);
+    }
+
+    #[test]
+    fn giu_loi_field_goc_khi_cat() {
+        // 100 lỗi sâu (field con) đứng trước 20 lỗi field gốc: cắt vẫn giữ đủ 20 lỗi gốc, đặt lên đầu.
+        let mut errors: Vec<ServerError> = (0..100)
+            .map(|index| {
+                let mut error =
+                    ServerError::new(format!("deep {index} {}", "x".repeat(3000)), None);
+                error.path = vec![
+                    async_graphql::PathSegment::Field("a".to_owned()),
+                    async_graphql::PathSegment::Index(index),
+                ];
+                error
+            })
+            .chain((0..20).map(|index| {
+                let mut error = ServerError::new(format!("root {index}"), None);
+                error.path = vec![async_graphql::PathSegment::Field(format!("w{index}"))];
+                error
+            }))
+            .collect();
+        let omitted = trim_errors(&mut errors, 10);
+        assert_eq!(omitted + errors.len(), 120);
+        assert!(errors.len() >= 20);
+        assert!(errors.iter().take(20).all(|error| error.message.starts_with("root ")));
     }
 
     #[test]

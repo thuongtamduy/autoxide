@@ -133,6 +133,18 @@ async fn tran_loi_goi_va_ngan_sach_dau_ra() {
             errors.contains(&("b".to_owned(), "graphql_budget_not_started".to_owned())),
             "{errors:?}"
         );
+        // Lệnh `a` đã chạy, cây con bị cắt giữa chừng: một lỗi "đã làm, bỏ kết quả" ở path của field gốc, không lỗi
+        // "quá lớn" ở field con (client sẽ tưởng lệnh thất bại và gửi lại).
+        let at_a: Vec<(serde_json::Value, &str)> = answer["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|error| error["path"][0] == "a")
+            .map(|error| {
+                (error["path"].clone(), error["extensions"]["code"].as_str().unwrap_or_default())
+            })
+            .collect();
+        assert_eq!(at_a, [(json!(["a"]), "graphql_result_omitted")]);
         assert_eq!(TEXT_WRITES.load(Ordering::SeqCst) - before, 1);
 
         // Danh sách dài phần tử nhỏ, chọn `__typename` dưới nhiều alias (thư viện tự trả, không resolver nào tính):
@@ -275,6 +287,47 @@ async fn chan_introspection_lap_va_cac_duong_dem_le() {
             answer["errors"][0]["path"].as_array().is_some_and(|path| !path.is_empty()),
             "{answer}"
         );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn cache_cau_introspection() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test).build().await.unwrap();
+        // Gửi câu không đăng nhập; trả thân và thời gian máy chủ trả lời (không tính đọc JSON ở phía test).
+        async fn timed(app: &TestApp, query: &str) -> (String, std::time::Duration) {
+            let started = std::time::Instant::now();
+            let response = app
+                .post("/api/v1/graphql")
+                .without_idempotency_key()
+                .json(json!({ "query": query }))
+                .send()
+                .await
+                .unwrap();
+            let text = response.text();
+            let spent = started.elapsed();
+            assert_eq!(response.status_code(), StatusCode::OK, "{text}");
+            (text, spent)
+        }
+        let (first, built) = timed(&app, INTROSPECTION_QUERY).await;
+        assert!(!first.contains("\"errors\""), "{first}");
+        // Cùng câu, và cùng câu viết lại (dấu cách, comment, tên operation khác): cùng câu trả lời, không dựng lại —
+        // nhanh hơn hẳn lần đầu.
+        let rewritten = format!(
+            "# viết lại\n{}",
+            INTROSPECTION_QUERY.replace("IntrospectionQuery", "Other").replace('\n', " , ")
+        );
+        for query in [INTROSPECTION_QUERY, rewritten.as_str(), INTROSPECTION_QUERY] {
+            let (again, cached) = timed(&app, query).await;
+            assert_eq!(again, first);
+            assert!(cached * 3 < built, "lần sau {cached:?}, lần đầu {built:?}");
+        }
+        // Câu introspection khác: câu trả lời khác (khoá theo nội dung câu).
+        let (other, _) = timed(&app, "{ __schema { queryType { name } } }").await;
+        assert_ne!(other, first);
+        assert!(other.contains("queryType"), "{other}");
     })
     .await
     .unwrap();
