@@ -100,3 +100,56 @@ async fn read_personal_theo_nut_step_up_bao_ro_va_che_dia_chi_trang() {
     .await
     .unwrap();
 }
+
+/// Đo (rủi ro còn lại "audit mở `begin_write` mỗi lần đọc"): đọc bài gửi đầy đủ ghi một event audit trong một
+/// transaction ghi riêng; trên SQLite chỉ có một kết nối ghi. So 200 lần đọc đầy đủ (có audit) với 200 lần đọc bản che
+/// (không audit), tuần tự và 8 luồng cùng lúc. Số đo in ra stderr (`--nocapture`).
+///
+/// Đo 05/12/2026 (máy cloud 4 CPU): SQLite thêm ~0,27 ms/lần (1 luồng) và ~0,19 ms/lần (8 luồng); Postgres ~0,46 ms
+/// và ~0,33 ms. Không nghẽn khi đọc song song: giữ một transaction ghi ngắn cho mỗi lần đọc (ghi audit lỗi thì không
+/// trả dữ liệu nhạy cảm — Luật 91/2025/QH15 đòi nhật ký xử lý).
+#[tokio::test]
+async fn do_chi_phi_audit_moi_lan_doc() {
+    TestDatabase::run(async |test| {
+        const READS: usize = 200;
+        let (service, _, database) = service(test, FormsConfig::default()).await;
+        let tenant = TenantContext::default_on(database.clone());
+        service.create_form(&tenant, &admin(), contact("contact")).await.unwrap();
+        let id = send(&tenant, &service, "contact", &visitor("203.0.113.9"), answers("Ada", "ada@example.com"))
+            .await
+            .unwrap()
+            .id;
+        let full = admin();
+        let masked = user(&["read"]);
+        let timed = async |who: &Principal, parallel: usize| {
+            let started = std::time::Instant::now();
+            let mut tasks = Vec::new();
+            for _ in 0..parallel {
+                let (service, tenant, who) = (service.clone(), tenant.clone(), who.clone());
+                tasks.push(tokio::spawn(async move {
+                    for _ in 0..READS / parallel {
+                        service.get_submission(&tenant, &who, id).await.unwrap();
+                    }
+                }));
+            }
+            for task in tasks {
+                task.await.unwrap();
+            }
+            started.elapsed()
+        };
+        let _ = timed(&full, 1).await;
+        for parallel in [1, 8] {
+            let audited = timed(&full, parallel).await;
+            let plain = timed(&masked, parallel).await;
+            eprintln!(
+                "[đo] {:?}, {parallel} luồng: {READS} lần đọc có audit {audited:?}, không audit {plain:?} \
+                 (thêm {:?}/lần)",
+                test.backend(),
+                audited.saturating_sub(plain) / u32::try_from(READS).unwrap()
+            );
+            assert!(audited.as_secs() < 20, "{audited:?}");
+        }
+    })
+    .await
+    .unwrap();
+}
