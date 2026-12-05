@@ -6,8 +6,9 @@
 // tên operation — viết lại câu cũ theo cách khác (thêm dấu cách, đổi tên fragment) vẫn trúng cache. Chỉ lưu câu trả lời
 // không có lỗi; số mục và tổng byte có trần.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
+use std::sync::Arc;
 
 use async_graphql::Variables;
 use async_graphql::parser::types::{
@@ -27,12 +28,48 @@ const MAX_KEY_BYTES: usize = 32 * 1024;
 pub(crate) struct IntrospectionCache {
     // Mục cũ nhất ở đầu; đầy thì bỏ từ đầu.
     entries: std::sync::Mutex<VecDeque<(String, Bytes)>>,
+    // Single-flight: mỗi khoá đang được dựng một khoá chờ; request cùng khoá chờ lần dựng đầu rồi đọc cache.
+    flights: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+}
+
+// Lượt dựng của một khoá; bỏ đi thì khoá chờ được nhả, và gỡ khỏi bảng khi không còn ai chờ.
+pub(crate) struct Flight<'a> {
+    cache: &'a IntrospectionCache,
+    key: String,
+    guard: Option<tokio::sync::OwnedMutexGuard<()>>,
+}
+
+impl Drop for Flight<'_> {
+    fn drop(&mut self) {
+        let Some(guard) = self.guard.take() else {
+            return;
+        };
+        let lock = tokio::sync::OwnedMutexGuard::mutex(&guard).clone();
+        drop(guard);
+        if let Ok(mut flights) = self.cache.flights.lock()
+            // Bảng và `lock` ở đây: không ai khác giữ hay đang chờ.
+            && flights.get(&self.key).is_some_and(|slot| Arc::ptr_eq(slot, &lock))
+            && Arc::strong_count(&lock) <= 2
+        {
+            flights.remove(&self.key);
+        }
+    }
 }
 
 impl IntrospectionCache {
     pub(crate) fn get(&self, key: &str) -> Option<Bytes> {
         let entries = self.entries.lock().ok()?;
         entries.iter().find(|(found, _)| found == key).map(|(_, body)| body.clone())
+    }
+
+    // Chờ tới lượt dựng `key` (request khác cùng khoá đang dựng thì chờ nó xong); sau đó đọc lại cache.
+    pub(crate) async fn flight(&self, key: &str) -> Flight<'_> {
+        let lock = match self.flights.lock() {
+            Ok(mut flights) => flights.entry(key.to_owned()).or_default().clone(),
+            Err(_) => return Flight { cache: self, key: key.to_owned(), guard: None },
+        };
+        let guard = lock.lock_owned().await;
+        Flight { cache: self, key: key.to_owned(), guard: Some(guard) }
     }
 
     pub(crate) fn put(&self, key: String, body: Bytes) {
