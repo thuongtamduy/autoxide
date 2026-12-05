@@ -70,7 +70,7 @@ pub(super) async fn call_deadline(request: Request, next: Next) -> Response {
 
 /// The error for an internal call that never started because its request ran out of time: nothing was done, so
 /// sending it again runs it. A call cut midway answers [`timed_out`] instead (its outcome is unknown).
-pub(super) fn not_started() -> Error {
+pub(crate) fn not_started() -> Error {
     Error::unavailable(
         "request_not_started",
         "Not run: the request ran out of time before this call started; nothing was done. Send it again with \

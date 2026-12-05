@@ -123,8 +123,6 @@ pub(crate) struct Caller {
     // Hạn chót của cả request GraphQL (theo timeout của request): field bắt đầu sau đó không chạy; field đang chạy bị
     // cắt bên trong lớp idempotency (`CallDeadline`) để kết quả "không rõ" được ghi lại như REST.
     deadline: tokio::time::Instant,
-    // Timeout của cả request, để nêu trong lỗi hết giờ.
-    limit: std::time::Duration,
     calls: AtomicUsize,
     permits: tokio::sync::Semaphore,
     output: AtomicUsize,
@@ -140,7 +138,6 @@ impl Caller {
         extensions: &Extensions,
         version: Version,
         deadline: tokio::time::Instant,
-        limit: std::time::Duration,
     ) -> Self {
         let mut own = HeaderMap::new();
         for (name, value) in headers {
@@ -160,7 +157,6 @@ impl Caller {
             version,
             batches: std::sync::Mutex::new(HashMap::new()),
             deadline,
-            limit,
             calls: AtomicUsize::new(0),
             permits: tokio::sync::Semaphore::new(MAX_CONCURRENT_CALLS),
             output: AtomicUsize::new(0),
@@ -200,15 +196,9 @@ pub(super) async fn call(
     let mut request = rest_request(caller, operation, args)?;
     let _permit = caller.permits.acquire().await.map_err(|_| internal("permits closed"))?;
     if tokio::time::Instant::now() >= caller.deadline {
-        // Hết giờ trước khi bắt đầu: chưa chạy gì, gọi lại an toàn.
-        return Err(graphql_error(
-            Error::unavailable(
-                "request_timeout",
-                "The request ran out of time ({seconds} seconds) before this field started; nothing was \
-                 done. Send it again.",
-            )
-            .with_param("seconds", caller.limit.as_secs()),
-        ));
+        // Hết giờ trước khi bắt đầu: chưa chạy gì, gọi lại an toàn — mã riêng như REST (`request_not_started`), khác
+        // field bị cắt giữa chừng (`request_timeout`, kết quả không rõ).
+        return Err(graphql_error(crate::http::not_started()));
     }
     request.extensions_mut().insert(crate::http::CallDeadline(caller.deadline));
     let response = caller

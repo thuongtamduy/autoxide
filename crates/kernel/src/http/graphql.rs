@@ -445,7 +445,6 @@ async fn graphql(
         &parts.extensions,
         parts.version,
         deadline,
-        state.request_timeout,
     ));
     let mut response = match syntax_error {
         Some(error) => async_graphql::Response::from_errors(vec![error]),

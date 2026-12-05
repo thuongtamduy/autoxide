@@ -685,6 +685,29 @@ async fn het_gio_giua_chung_luu_ket_qua_khong_ro_nhu_rest() {
         assert_eq!(again["data"]["probe_run_slow"], Value::Null, "{again}");
         assert_eq!(first_code(&again), "idempotency_result_unknown", "{again}");
         assert_eq!(SLOW_RUNS.load(Ordering::SeqCst) - before, 1, "{again}");
+        // Mutation chạy lần lượt: field đầu bị cắt giữa chừng (`request_timeout`), field sau chưa bắt đầu khi hết giờ —
+        // mã riêng `request_not_started`, không chạy.
+        let two = "mutation($a: String, $b: String) { \
+                   first: probe_run_slow(idempotency_key: $a) second: probe_run_slow(idempotency_key: $b) }";
+        let before = SLOW_RUNS.load(Ordering::SeqCst);
+        let answer = graphql(
+            &app,
+            "ann",
+            two,
+            json!({"a": Uuid::now_v7().to_string(), "b": Uuid::now_v7().to_string()}),
+        )
+        .await;
+        let code_at = |field: &str| {
+            answer["errors"]
+                .as_array()
+                .and_then(|errors| errors.iter().find(|error| error["path"][0] == field))
+                .and_then(|error| error["extensions"]["code"].as_str())
+                .unwrap_or_default()
+                .to_owned()
+        };
+        assert_eq!(code_at("first"), "request_timeout", "{answer}");
+        assert_eq!(code_at("second"), "request_not_started", "{answer}");
+        assert_eq!(SLOW_RUNS.load(Ordering::SeqCst) - before, 1, "{answer}");
     })
     .await
     .unwrap();

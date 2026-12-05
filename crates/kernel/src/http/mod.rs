@@ -130,7 +130,7 @@ const DOCS_HTML: &str = concat!(
 
 use crate::config::{CorsOrigins, HttpConfig};
 use crate::error::{Error, ErrorKind};
-pub(crate) use timeout::CallDeadline;
+pub(crate) use timeout::{CallDeadline, not_started};
 use timeout::{enforce_timeout, timed_out};
 
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
