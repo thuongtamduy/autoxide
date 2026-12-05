@@ -28,30 +28,35 @@ const MAX_KEY_BYTES: usize = 32 * 1024;
 pub(crate) struct IntrospectionCache {
     // Mục cũ nhất ở đầu; đầy thì bỏ từ đầu.
     entries: std::sync::Mutex<VecDeque<(String, Bytes)>>,
-    // Single-flight: mỗi khoá đang được dựng một khoá chờ; request cùng khoá chờ lần dựng đầu rồi đọc cache.
-    flights: std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    // Single-flight: mỗi khoá đang được dựng một khoá chờ, kèm số request đang giữ hay chờ nó; request cùng khoá chờ
+    // lần dựng đầu rồi đọc cache. Mục bị gỡ khi số đó về 0.
+    flights: std::sync::Mutex<HashMap<String, (Arc<tokio::sync::Mutex<()>>, usize)>>,
 }
 
-// Lượt dựng của một khoá; bỏ đi thì khoá chờ được nhả, và gỡ khỏi bảng khi không còn ai chờ.
+// Lượt dựng của một khoá: có ngay khi bắt đầu chờ, nên request bị huỷ lúc đang chờ (client ngắt, hết giờ) cũng trả
+// lại phần của nó. Bỏ đi thì nhả khoá chờ và gỡ mục khỏi bảng khi không còn ai giữ hay chờ.
 pub(crate) struct Flight<'a> {
     cache: &'a IntrospectionCache,
     key: String,
+    // Đã tính vào số đếm của mục trong bảng (bảng hỏng thì không).
+    counted: bool,
     guard: Option<tokio::sync::OwnedMutexGuard<()>>,
 }
 
 impl Drop for Flight<'_> {
     fn drop(&mut self) {
-        let Some(guard) = self.guard.take() else {
+        // Nhả khoá trước: request kế đang chờ được chạy.
+        drop(self.guard.take());
+        if !self.counted {
             return;
-        };
-        let lock = tokio::sync::OwnedMutexGuard::mutex(&guard).clone();
-        drop(guard);
+        }
         if let Ok(mut flights) = self.cache.flights.lock()
-            // Bảng và `lock` ở đây: không ai khác giữ hay đang chờ.
-            && flights.get(&self.key).is_some_and(|slot| Arc::ptr_eq(slot, &lock))
-            && Arc::strong_count(&lock) <= 2
+            && let Some(slot) = flights.get_mut(&self.key)
         {
-            flights.remove(&self.key);
+            slot.1 = slot.1.saturating_sub(1);
+            if slot.1 == 0 {
+                flights.remove(&self.key);
+            }
         }
     }
 }
@@ -65,11 +70,20 @@ impl IntrospectionCache {
     // Chờ tới lượt dựng `key` (request khác cùng khoá đang dựng thì chờ nó xong); sau đó đọc lại cache.
     pub(crate) async fn flight(&self, key: &str) -> Flight<'_> {
         let lock = match self.flights.lock() {
-            Ok(mut flights) => flights.entry(key.to_owned()).or_default().clone(),
-            Err(_) => return Flight { cache: self, key: key.to_owned(), guard: None },
+            Ok(mut flights) => {
+                let slot = flights.entry(key.to_owned()).or_default();
+                slot.1 += 1;
+                Some(slot.0.clone())
+            }
+            Err(_) => None,
         };
-        let guard = lock.lock_owned().await;
-        Flight { cache: self, key: key.to_owned(), guard: Some(guard) }
+        // `flight` tạo TRƯỚC `.await`: future bị huỷ lúc đang chờ thì `flight` bị drop và trả lại số đếm.
+        let mut flight =
+            Flight { cache: self, key: key.to_owned(), counted: lock.is_some(), guard: None };
+        if let Some(lock) = lock {
+            flight.guard = Some(lock.lock_owned().await);
+        }
+        flight
     }
 
     pub(crate) fn put(&self, key: String, body: Bytes) {
@@ -240,6 +254,25 @@ mod tests {
     fn key(query: &str, variables: serde_json::Value) -> Option<String> {
         let document = async_graphql::parser::parse_query(query).unwrap();
         cache_key(&document, &Variables::from_json(variables))
+    }
+
+    #[tokio::test]
+    async fn huy_luc_dang_cho_khong_bo_lai_muc() {
+        let cache = IntrospectionCache::default();
+        let first = cache.flight("k").await;
+        // Request thứ hai bắt đầu chờ rồi bị huỷ, đúng lúc request đầu vừa nhả mà nó chưa được chạy lại.
+        let mut second = Box::pin(cache.flight("k"));
+        assert!(futures_util::poll!(second.as_mut()).is_pending());
+        drop(first);
+        drop(second);
+        assert!(cache.flights.lock().unwrap().is_empty());
+        // Chờ bình thường: xong thì bảng cũng rỗng.
+        let first = cache.flight("k").await;
+        let mut second = Box::pin(cache.flight("k"));
+        assert!(futures_util::poll!(second.as_mut()).is_pending());
+        drop(first);
+        drop(second.await);
+        assert!(cache.flights.lock().unwrap().is_empty());
     }
 
     #[test]
