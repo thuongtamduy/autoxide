@@ -171,6 +171,9 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         );
         let new_api = Api::new(new_port);
         new_api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
+        // Bản mới có thể không nhận access token của bản cũ: đăng nhập lại ở bản mới; bản cũ vẫn dùng token của nó.
+        let old_access = access;
+        let access = super::access_after_upgrade(&new_api, &old_access).await;
         let mut problems = Vec::new();
         for (path, old) in paths.iter().zip(&before) {
             let answer = new_api.get(path, &access).await;
@@ -200,7 +203,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             .await;
         assert_eq!(from_new.status, 201, "{}", from_new.body);
         let id = from_new.body["data"]["id"].as_str().unwrap();
-        let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &access).await;
+        let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &old_access).await;
         assert_eq!(seen.status, 200, "the old release reads what the new one wrote: {}", seen.body);
         drop(server);
         drop(container);
