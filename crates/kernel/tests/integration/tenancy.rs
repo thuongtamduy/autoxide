@@ -171,6 +171,9 @@ async fn multi_tra_theo_id_slug_ten_mien_va_gioi_han_so_pool() {
         std::fs::create_dir_all(&dir).unwrap();
         let config = TenancyConfig::with_mode(TenancyMode::Multi).with_max_open_databases(2);
         let registry = autoxide_kernel::host::tenancy::registry(database.clone(), base, config);
+        // Khoá gốc để mở URL nơi đặt đã niêm phong (như `serve` đặt lúc khởi động).
+        let modules = Modules::new(Vec::new()).unwrap();
+        autoxide_kernel::host::tenancy::placements(&modules, &registry).unwrap();
 
         let places = [
             placement(&database, "p1", &dir).await,
