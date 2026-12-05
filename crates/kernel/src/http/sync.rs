@@ -236,7 +236,7 @@ async fn sync_batch(
     let mut results = Vec::with_capacity(input.operations.len().min(MAX_OPERATIONS));
     for operation in input.operations {
         if tokio::time::Instant::now() >= deadline {
-            results.push(failed(operation.id, &super::timed_out(state.request_timeout)));
+            results.push(failed(operation.id, &super::timeout::not_started()));
             continue;
         }
         results.push(run(router, &parts, operation, deadline).await?);
