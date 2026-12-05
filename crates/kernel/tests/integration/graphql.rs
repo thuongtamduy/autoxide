@@ -894,3 +894,27 @@ async fn khong_khuech_dai_loi_kiem_hop_le() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn tran_token_truoc_khi_parse() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_GRAPHQL_MAX_BODY_BYTES", "262144")
+            .build()
+            .await
+            .unwrap();
+        // Thân lớn toàn dấu ngoặc ngắn: từ chối trước khi parse.
+        let many = format!("{{ b(x: [{}]) }}", "[]".repeat(40_000));
+        let started = std::time::Instant::now();
+        let answer = graphql(&app, "", &many, json!({})).await;
+        assert_eq!(first_code(&answer), "graphql_too_many_tokens", "{answer}");
+        assert_eq!(answer["errors"].as_array().map(Vec::len), Some(1), "{answer}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(2));
+        // Dưới trần thì đi tiếp tới các bước kiểm sau.
+        let fewer = format!("{{ b(x: [{}]) }}", "[]".repeat(30_000));
+        let answer = graphql(&app, "", &fewer, json!({})).await;
+        assert_ne!(first_code(&answer), "graphql_too_many_tokens", "{answer}");
+    })
+    .await
+    .unwrap();
+}

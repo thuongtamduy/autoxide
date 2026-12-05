@@ -399,14 +399,17 @@ impl<'a> CopyWalk<'a> {
     }
 }
 
-// Cỡ giá trị mặc định của mỗi biến khai trong các operation (sau `prune` chỉ còn một): một nút mỗi 64 byte dạng chữ,
-// cộng một — cùng thang với `json_weight`.
+// Cỡ giá trị mặc định của mỗi biến khai trong các operation (sau `prune` chỉ còn một), cùng thang với `json_weight`:
+// một nút mỗi `[`, `{`, `,` của dạng chữ (mỗi phần tử list / object một nút; đếm cả ký tự trong chuỗi — thừa vô hại),
+// cộng một mỗi 64 byte, cộng một.
 fn default_weights(document: &ExecutableDocument) -> HashMap<String, usize> {
     let mut found = HashMap::new();
     for (_, operation) in document.operations.iter() {
         for variable in &operation.node.variable_definitions {
             if let Some(value) = &variable.node.default_value {
-                let weight = 1usize.saturating_add(value.node.to_string().len() / 64);
+                let text = value.node.to_string();
+                let nodes = text.bytes().filter(|byte| matches!(byte, b'[' | b'{' | b',')).count();
+                let weight = 1usize.saturating_add(nodes).saturating_add(text.len() / 64);
                 let slot = found.entry(variable.node.name.node.to_string()).or_insert(0usize);
                 *slot = (*slot).max(weight);
             }
@@ -512,6 +515,9 @@ mod tests {
         let big = "a".repeat(6400);
         let defaulted = parse(&format!("query($d: String = \"{big}\") {{ a(x: [$d, $d]) }}"));
         assert_eq!(variable_copies(&defaulted, &variables, 1000), 101);
+        // List rỗng lồng: mỗi phần tử một nút như `json_weight`.
+        let lists = format!("query($d: [[Int]] = [{}]) {{ a(x: [$d, $d]) }}", "[] ".repeat(100));
+        assert!(variable_copies(&parse(&lists), &variables, 1000) >= 100);
     }
 
     #[test]
