@@ -240,6 +240,26 @@ pub(crate) async fn holds_conditions<H: Handle<Access = InTenant>>(
         .await
 }
 
+/// Có membership nào của người dùng `user_id` mang điều kiện mà request `facts` không thoả. Cho đường cấp quyền không
+/// đi qua membership (nhân sự nền tảng vào khách bằng lần cấp hỗ trợ): người bị giới hạn nơi / lúc làm việc ở khách nhà
+/// thì ngoài giới hạn đó không vào khách khác được — phía chặt: một membership nào đó không thoả là không vào.
+pub(crate) async fn any_unmet<H: Handle<Access = InTenant>>(
+    connection: &H,
+    user_id: Uuid,
+    facts: &RequestFacts,
+) -> Result<bool, Error> {
+    let rows = connection
+        .find::<UserRoleRow>()
+        .filter(UserRoleRow::USER_ID.eq(user_id))
+        .filter(UserRoleRow::CONDITIONS.is_not_null())
+        .all()
+        .await?;
+    Ok(rows
+        .iter()
+        .filter_map(|row| Conditions::from_stored(row.conditions.as_deref()))
+        .any(|conditions| !conditions.hold(facts)))
+}
+
 /// Điều kiện (cột `conditions`) đang áp cho membership của người dùng `user_id` ở nút `org_id`: mọi dòng ở một
 /// nút mang cùng điều kiện, nên role thêm vào nút đó (lời mời, SCIM, `PUT /users/{id}/roles`) nhận đúng điều kiện
 /// ấy — thêm role không âm thầm bỏ điều kiện của nút.

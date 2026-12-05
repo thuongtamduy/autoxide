@@ -143,7 +143,7 @@ impl Authenticator for RequestAuthenticator {
         // Người từ khách khác vào cũng bị rào của khách được vào.
         let entered = match self.delegations.enter(principal, target, &facts).await? {
             Some(entered) => Some(entered),
-            None => self.support.enter(principal, target).await?,
+            None => self.support.enter(principal, target, &facts).await?,
         };
         // Lần xác thực của phiên đi theo người vào khách khác; chính sách step-up là bản CHẶT HƠN của khách nhà và
         // khách được vào — không bên nào hạ được mức bảo vệ bên kia đặt.
