@@ -567,8 +567,9 @@ pub(crate) mod incident {
         pub updated_at: Timestamp,
     }
 
-    /// Ghi mọi cột của sự cố `row` (trừ `id`, `tenant_id`), chỉ khi dòng còn khớp `guard` (phiên bản
-    /// `updated_at`). Trả số dòng đã ghi (0: không dòng nào khớp).
+    /// Ghi mọi cột của sự cố `row` (trừ `id`, `tenant_id` và `reminded_hours`), chỉ khi dòng còn khớp `guard`
+    /// (phiên bản `updated_at`). Trả số dòng đã ghi (0: không dòng nào khớp). `reminded_hours` chỉ job nhắc hạn ghi
+    /// (không đổi `updated_at`): ghi lại bản đọc cũ ở đây sẽ lùi mốc đã nhắc và nhắc lại lần nữa.
     pub(crate) async fn save(
         transaction: &autoxide_kernel::db::TenantTx,
         row: &Model,
@@ -582,7 +583,6 @@ pub(crate) mod incident {
             .set(Model::STATUS, row.status.clone())
             .set(Model::DETECTED_AT, row.detected_at)
             .set(Model::REPORT_DUE_AT, row.report_due_at)
-            .set(Model::REMINDED_HOURS, row.reminded_hours)
             .set(Model::AUTHORITY_NOTIFIED_AT, row.authority_notified_at)
             .set(Model::AUTHORITY_REFERENCE, row.authority_reference.clone())
             .set(Model::SUBJECTS_NOTIFIED_AT, row.subjects_notified_at)
