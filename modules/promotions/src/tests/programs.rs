@@ -5,9 +5,9 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::{activate, body, call, create, load_legal, running, setup};
+use super::{activate, body, call, create, load_legal, running, setup, strict_legal};
 
 #[tokio::test]
 async fn tao_sua_xoa_ban_nhap() {
@@ -198,6 +198,21 @@ async fn khong_co_du_lieu_luat_thi_khong_tu_cho_qua() {
                 .iter()
                 .any(|limit| limit["max_days_per_year"] == 120)
         );
+        // Gói bản 3: từ 26/6/2026 không còn trần số ngày giảm giá mỗi năm (NĐ 239/2026), giữ trần 50%; giảm giá
+        // không phải thông báo.
+        let (_, limits) =
+            call(&setup.app, "GET", "/legal-limits?at=2026-12-04", "boss", None).await;
+        let regular = limits["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|limit| {
+                limit["promotion_kind"] == "price_reduction" && limit["program_kind"] == "regular"
+            })
+            .unwrap()
+            .clone();
+        assert_eq!(regular["max_days_per_year"], Value::Null);
+        assert_eq!(regular["max_bp"], 5000);
     })
     .await
     .unwrap();
@@ -207,6 +222,7 @@ async fn khong_co_du_lieu_luat_thi_khong_tu_cho_qua() {
 async fn can_thong_bao_truoc_khi_chay_va_kiem_khong_ghi() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
+        strict_legal(&setup).await;
         let id = create(&setup, body(setup.tree.a, json!({}))).await;
         let (status, checks) =
             call(&setup.app, "POST", &format!("/promotions/{id}/activation-check"), "boss", None)
@@ -239,6 +255,7 @@ async fn can_thong_bao_truoc_khi_chay_va_kiem_khong_ghi() {
 async fn vuot_so_ngay_giam_gia_trong_nam() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
+        strict_legal(&setup).await;
         // Năm sau, để chương trình nằm gọn trong một năm: 100 ngày đã chạy + 30 ngày > 120.
         let year = Timestamp::now().format("%Y").to_string().parse::<i32>().unwrap() + 1;
         let at = |month: u32, day: u32| format!("{year}-{month:02}-{day:02}T00:00:00Z");
@@ -375,6 +392,7 @@ async fn gia_tu_dong_doi_khi_bat_dau_va_ket_thuc() {
 async fn xuat_thong_bao_theo_noi_nhan_json_va_csv() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
+        strict_legal(&setup).await;
         let id = create(&setup, body(setup.tree.a, json!({"terms": "=HYPERLINK(\"x\")"}))).await;
         let uri = format!("/promotions/{id}/notice-export");
         let (status, export) = call(&setup.app, "GET", &uri, "boss", None).await;
@@ -427,6 +445,7 @@ async fn xuat_thong_bao_theo_noi_nhan_json_va_csv() {
 async fn danh_sach_cong_khai_kem_thong_bao_va_tran_theo_luat() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
+        strict_legal(&setup).await;
         // Chuỗi (nút cha của A): hiện ở website của A. Cửa hàng B: không. Không `public`: không.
         let chain = running(&setup, body(setup.tree.chain, json!({"public": true}))).await;
         running(&setup, body(setup.tree.b, json!({"public": true}))).await;
@@ -709,6 +728,7 @@ async fn tam_dung_va_ket_thuc_cung_luc_khong_phat_event_sai() {
 async fn bat_hai_chuong_trinh_cung_luc_khong_vuot_so_ngay_trong_nam() {
     TestDatabase::run(async |test| {
         let setup = setup(test, true).await;
+        strict_legal(&setup).await;
         // Năm sau: mỗi chương trình 70 ngày (một mình không vượt 120), cả hai thì 140 > 120.
         let year = Timestamp::now().format("%Y").to_string().parse::<i32>().unwrap() + 1;
         let at = |month: u32, day: u32| format!("{year}-{month:02}-{day:02}T00:00:00Z");

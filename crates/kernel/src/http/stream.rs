@@ -10,7 +10,7 @@ use std::convert::Infallible;
 use std::time::Duration;
 
 use axum::extract::{Query, State};
-use axum::http::{HeaderMap, HeaderValue};
+use axum::http::HeaderValue;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures_util::StreamExt as _;
@@ -62,7 +62,11 @@ pub(crate) struct StreamQuery {
 /// already have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for
 /// you) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is
 /// older the stream sends `event: reset` first — reload your data over REST. The server closes a
-/// stream after 30 minutes and when it shuts down; reconnect the same way. Disabled unless the
+/// stream after 30 minutes and when it shuts down; reconnect the same way. Every
+/// `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and
+/// permissions again: when your token was revoked or your account locked, or you may receive none
+/// of the named events any more, it closes the stream (reconnecting then answers 401 or 403);
+/// when your permissions narrowed, it stops sending what you may no longer see. Disabled unless the
 /// server sets `AUTOXIDE_EVENTS_STREAM=true`.
 #[utoipa::path(
     get,
@@ -90,19 +94,21 @@ async fn stream_events(
     tenant: TenantContext,
     principal: Principal,
     Query(query): Query<StreamQuery>,
-    headers: HeaderMap,
+    parts: axum::http::request::Parts,
 ) -> Result<Response, Error> {
     if !hub.enabled() {
         return Err(disabled());
     }
     let filter = hub.filter(&tenant, &principal, &query.names)?;
+    let headers = &parts.headers;
     let header = headers.get("last-event-id").and_then(|value| value.to_str().ok());
     let last = header
         .or(query.last_event_id.as_deref())
         .filter(|raw| !raw.trim().is_empty())
         .map(parse_last_event_id)
         .transpose()?;
-    let receiver = hub.open(&tenant, filter, last)?;
+    let recheck = recheck(hub.clone(), tenant.clone(), parts.clone(), query.names.clone());
+    let receiver = hub.open(&tenant, filter, last, recheck)?;
     // Khung đầu tiên đặt `retry:`; mỗi event một khung `id` / `event` / `data`.
     let first =
         futures_util::stream::once(async { Ok(Event::default().retry(RETRY).comment("open")) });
@@ -116,6 +122,25 @@ async fn stream_events(
     // Nginx và một số proxy đệm thân response: tắt để event tới ngay.
     response.headers_mut().insert("x-accel-buffering", HeaderValue::from_static("no"));
     Ok(response)
+}
+
+/// Re-evaluates the caller of an open stream (`AUTOXIDE_EVENTS_RECHECK_SECONDS`): authenticates the request again and
+/// rebuilds the filter — a revoked token or locked account closes the stream, changed permissions or membership
+/// conditions change what it sends.
+fn recheck(
+    hub: StreamHub,
+    tenant: TenantContext,
+    parts: axum::http::request::Parts,
+    names: String,
+) -> crate::event::stream::Recheck {
+    Box::new(move || {
+        let (hub, tenant, parts, names) =
+            (hub.clone(), tenant.clone(), parts.clone(), names.clone());
+        Box::pin(async move {
+            let principal = crate::tenancy::request::authenticate_again(&parts).await?;
+            hub.filter(&tenant, &principal, &names)
+        })
+    })
 }
 
 fn sse_event(frame: &Frame) -> Event {

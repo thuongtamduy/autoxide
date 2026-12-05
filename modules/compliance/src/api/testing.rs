@@ -268,3 +268,76 @@ pub fn kyc_required(activity: super::Activity) -> Error {
     .with_param("activity", activity.as_str())
     .with_param("profile_status", "none")
 }
+
+/// A fake shared count of advertising messages ([`super::MarketingLimits`]) for other modules' tests: like the
+/// real one, a sliding 24 hours per (channel, address), the same `reference` counted once, `release` gives the
+/// slot back. Addresses compare case-insensitively with surrounding spaces trimmed. Does not distinguish tenants.
+///
+/// ```ignore
+/// let limits = Arc::new(FakeMarketingLimits::new(&[("email", 3)]));
+/// ```
+pub struct FakeMarketingLimits {
+    limits: Vec<(String, u64)>,
+    /// (channel, address, reference, sent at).
+    sent: Mutex<Vec<(String, String, String, Timestamp)>>,
+}
+
+impl FakeMarketingLimits {
+    /// A count with these per-channel limits; a channel not listed has no limit.
+    pub fn new(limits: &[(&str, u64)]) -> Self {
+        FakeMarketingLimits {
+            limits: limits.iter().map(|(channel, limit)| ((*channel).to_owned(), *limit)).collect(),
+            sent: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// References counted now, in order.
+    pub fn references(&self) -> Vec<String> {
+        lock(&self.sent).iter().map(|(_, _, reference, _)| reference.clone()).collect()
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl super::MarketingLimits for FakeMarketingLimits {
+    async fn reserve(
+        &self,
+        _: TenantId,
+        channel: &str,
+        address: &str,
+        reference: &str,
+        at: Timestamp,
+    ) -> Result<super::MarketingAllowance, Error> {
+        let Some(limit) =
+            self.limits.iter().find(|(name, _)| name == channel).map(|(_, limit)| *limit)
+        else {
+            return Ok(super::MarketingAllowance::Allowed);
+        };
+        let address = address.trim().to_lowercase();
+        let mut sent = lock(&self.sent);
+        if sent.iter().any(|(_, _, seen, _)| seen == reference) {
+            return Ok(super::MarketingAllowance::Allowed);
+        }
+        let since = at - autoxide_kernel::time::Duration::from_hours(24);
+        let mut recent: Vec<Timestamp> = sent
+            .iter()
+            .filter(|(name, to, _, when)| name == channel && *to == address && *when > since)
+            .map(|(_, _, _, when)| *when)
+            .collect();
+        recent.sort();
+        let count = u64::try_from(recent.len()).unwrap_or(u64::MAX);
+        if count >= limit {
+            let index = usize::try_from(count - limit).unwrap_or(0);
+            let oldest = recent.get(index).copied().unwrap_or(at);
+            return Ok(super::MarketingAllowance::LimitReached {
+                retry_at: oldest + autoxide_kernel::time::Duration::from_hours(24),
+            });
+        }
+        sent.push((channel.to_owned(), address, reference.to_owned(), at));
+        Ok(super::MarketingAllowance::Allowed)
+    }
+
+    async fn release(&self, _: TenantId, reference: &str) -> Result<(), Error> {
+        lock(&self.sent).retain(|(_, _, seen, _)| seen != reference);
+        Ok(())
+    }
+}

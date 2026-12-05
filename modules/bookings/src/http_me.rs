@@ -213,7 +213,8 @@ async fn booking_calendar(
 ///
 /// Guests book and cancel with a code sent to their phone number. A code works once, for 10
 /// minutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at
-/// most 20 (all numbers together).
+/// most 20 (all numbers together). Codes for one network (an IPv6 /48 or an IPv4 /24) and for the
+/// whole shop are also limited per hour, together with the other endpoints that text a code.
 #[endpoint(
     post,
     path = "/public/phone-codes",

@@ -1,5 +1,6 @@
 {
   "field:is not an event of this system; see `GET /api/v1/webhooks/events`": "không phải event của hệ thống này; xem `GET /api/v1/webhooks/events`",
+  "field:is required: you manage webhooks in several units, so name one": "là bắt buộc: bạn quản lý webhook ở nhiều nút, hãy chọn một nút",
   "field:must be `pending`, `succeeded`, `failed` or `sandboxed`": "phải là `pending`, `succeeded`, `failed` hoặc `sandboxed`",
   "field:must be an absolute URL": "phải là URL đầy đủ",
   "field:must be at most {description_max_length} characters long": "phải dài tối đa {description_max_length} ký tự",
@@ -13,13 +14,15 @@
   "text:A webhook endpoint was created.": "Một endpoint webhook được tạo.",
   "text:A webhook endpoint was deleted.": "Một endpoint webhook bị xoá.",
   "text:A webhook endpoint's address, events or state changed, or its secret was replaced.": "Địa chỉ, event hay trạng thái của một endpoint webhook thay đổi, hoặc secret của nó được thay.",
-  "text:Create, change and delete webhook endpoints and see their deliveries. An endpoint receives every event it subscribes to, including users' personal data: give it to administrators only.": "Tạo, sửa và xoá endpoint webhook, xem các lần gửi. Endpoint nhận mọi event nó đăng ký, kể cả dữ liệu cá nhân của người dùng: chỉ cấp cho quản trị viên.",
-  "text:Settings": "Cài đặt",
+  "text:Create, change and delete webhook endpoints and see their deliveries. An endpoint receives every event it subscribes to, including users' personal data: give it to administrators only. Granted for one unit, it manages that unit's endpoints, which receive only that unit's events.": "Tạo, sửa và xoá endpoint webhook, xem các lần gửi. Endpoint nhận mọi event nó đăng ký, kể cả dữ liệu cá nhân của người dùng: chỉ cấp cho quản trị viên. Cấp cho một nút thì chỉ quản lý endpoint của nút đó, và endpoint đó chỉ nhận event của nút.",
   "text:Read demo things.": "Đọc dữ liệu mẫu.",
-  "text:Something only readers see.": "Việc chỉ người được đọc mới thấy.",
+  "text:Settings": "Cài đặt",
   "text:Something happened.": "Có việc xảy ra.",
+  "text:Something only readers see.": "Việc chỉ người được đọc mới thấy.",
+  "text:The server turned a unit's webhook endpoint off because the person who answers for it can no longer receive its events (`after.paused_reason`); a person with `webhooks.manage` turns it on again.": "Máy chủ tắt endpoint webhook của một nút vì người chịu trách nhiệm cho nó không còn được nhận event của nó (`after.paused_reason`); người có `webhooks.manage` bật lại.",
   "text:Webhooks": "Webhook",
   "webhooks.delivery_in_progress": "Lần gửi `{id}` vẫn đang gửi hay chờ thử lại; đợi tới khi nó thành công hay thất bại.",
   "webhooks.delivery_not_found": "Không có lần gửi webhook `{id}`.",
-  "webhooks.endpoint_not_found": "Không có webhook `{id}`."
+  "webhooks.endpoint_not_found": "Không có webhook `{id}`.",
+  "webhooks.owner_outside_tenant": "Webhook của một nút do một người của khách này chịu trách nhiệm, mà bạn vào từ khách khác. Hãy nhờ một người của khách này quản lý webhook ở nút đó tạo hay sửa nó, hoặc dùng webhook cho cả khách."
 }

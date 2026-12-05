@@ -342,6 +342,11 @@ impl ComplianceService {
                 return Err(otp_throttled(retry_after));
             }
         }
+        // Ngân sách chung (mạng rộng hơn, trần cả khách) tiêu SAU hạn mức riêng: lượt bị chặn ở trên không tốn.
+        let used = autoxide_kernel::throttle::SmsCodeUse::PhoneVerification;
+        if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip, used).await? {
+            return Err(otp_throttled(retry_after));
+        }
 
         let code = random_code()?;
         let id = Uuid::now_v7();
@@ -593,8 +598,16 @@ pub(crate) async fn purge_challenge_records(
         .filter(phone_failure::Model::UPDATED_AT.lt(stale))
         .exec()
         .await?;
+    // Sổ đếm tin quảng cáo 24 giờ: chỉ cần trong cửa sổ đếm.
+    let counted = Timestamp::now()
+        - autoxide_kernel::time::Duration::from_hours(crate::marketing_limits::KEEP_HOURS);
+    let marketing = transaction
+        .delete::<crate::marketing_limits::record::Model>()
+        .filter(crate::marketing_limits::record::Model::SENT_AT.lt(counted))
+        .exec()
+        .await?;
     transaction.commit().await?;
-    Ok(challenges + clients + failures)
+    Ok(challenges + clients + failures + marketing)
 }
 
 #[cfg(test)]

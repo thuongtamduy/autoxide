@@ -15,7 +15,7 @@
 
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::reference::{self, Reference, Submitted};
@@ -30,7 +30,7 @@ use crate::entity::order::Model as Order;
 use crate::entity::payment::Model as Payment;
 use crate::entity::refund::{self, Model as Refund};
 use crate::errors;
-use crate::events::{Change, RefundCompleted};
+use crate::events::{RefundCompleted, RefundSnapshot};
 use crate::payments;
 use crate::service::OrdersService;
 
@@ -385,13 +385,18 @@ impl OrdersService {
                 .filter(Order::ID.eq(current.id))
                 .exec()
                 .await?;
-            let event = RefundCompleted(Change::after(json!({
-                "order_id": current.id, "tenant_id": current.tenant_id.as_uuid(),
-                "org_id": current.org_id, "channel": current.channel, "refund_id": row.id,
-                "return_id": row.return_id, "payment_id": row.payment_id,
-                "amount": Money::from_columns(row.amount_minor, &row.currency)?,
-                "manual": status == MANUAL, "reason": row.reason,
-            })));
+            let event = RefundCompleted(Change::created(RefundSnapshot {
+                order_id: current.id,
+                tenant_id: current.tenant_id.as_uuid(),
+                org_id: current.org_id,
+                channel: current.channel.clone(),
+                refund_id: row.id,
+                return_id: row.return_id,
+                payment_id: row.payment_id,
+                amount: Money::from_columns(row.amount_minor, &row.currency)?,
+                manual: status == MANUAL,
+                reason: row.reason.clone(),
+            }));
             outbox
                 .record(
                     &transaction,

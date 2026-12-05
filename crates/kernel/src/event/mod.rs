@@ -434,6 +434,9 @@ pub struct Delivered {
     /// Trace context of the request that recorded the event (`traceparent`), when the outbox stores it: the
     /// delivery's span joins that trace.
     pub(crate) traceparent: Option<String>,
+    /// Whether the event is declared [`EventInfo::about_unit`], as the dispatcher knows from the catalog; `None` for
+    /// an event built by hand ([`Delivered::new`], tests), which reads `org_id` from the payload as written.
+    pub(crate) about_unit: Option<bool>,
 }
 
 impl Delivered {
@@ -455,6 +458,7 @@ impl Delivered {
             payload,
             occurred_at: Timestamp::now(),
             traceparent: None,
+            about_unit: None,
         }
     }
 
@@ -484,10 +488,17 @@ impl Delivered {
 
     /// The organization node the event is about, read the one uniform way: the
     /// payload's top-level `org_id`, else `after.org_id`, else `before.org_id` (the `{"before", "after"}`
-    /// snapshot modules record). `None`: the event names no node - it concerns the whole tenant, or its
-    /// module does not record one; a consumer limited to one branch must then treat it as outside that
-    /// branch.
+    /// snapshot modules record). Only for an event declared [`EventInfo::about_unit`]: any other event delivered
+    /// by the kernel answers `None` whatever its payload holds (a field named `org_id` there may mean something
+    /// else). `None`: the event names no node - it concerns the whole tenant, or its module does not record one; a
+    /// consumer limited to one branch must then treat it as outside that branch. An event built with
+    /// [`Delivered::new`] reads the payload as written.
     pub fn org_id(&self) -> Option<crate::tenancy::OrgId> {
+        // Event không khai `about_unit`: payload có thể có `org_id` mang nghĩa khác (nút của người dùng, của đơn
+        // hàng nguồn…), không được coi là "event thuộc nút đó" — người nhận giới hạn theo nhánh sẽ nhận nhầm.
+        if self.about_unit == Some(false) {
+            return None;
+        }
         ["/org_id", "/after/org_id", "/before/org_id"]
             .iter()
             .find_map(|pointer| self.payload.pointer(pointer).and_then(serde_json::Value::as_str))

@@ -194,6 +194,7 @@ impl ComplianceService {
                 purpose: saved.purpose.clone(),
                 scope: saved.scope.clone(),
                 channel: saved.channel.clone(),
+                was_granted: row.state == "granted",
             };
             let subject = Some(format!("compliance.consent:{}", saved.id));
             if action == "grant" {

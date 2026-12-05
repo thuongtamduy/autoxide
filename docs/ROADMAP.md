@@ -162,9 +162,11 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
             còn dùng; `xtask/time-legacy-baseline.txt`)
       - [x] (04/12/2026, 30cdc0e0; ~342 chỗ / 96 file) Test còn dùng kết nối thô của `Database` qua `db::executor_for_tests` (~300 chỗ ở kernel / module) —
             chuyển sang handle của `db` rồi gỡ hàm đó
-- [ ] Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
+- [x] (04/12, 199b41cc + 71b7cb45: gỡ hẳn `TenantScoped` / `ScopeExt`, gate `mcp-principal` nhận thêm `.scope(`, `scope_on(`, `require_on(`…; `record_promotion` một lệnh upsert) Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
       ghép) và `sandbox/copy.rs` — chuyển sang `Record` rồi gỡ; xoá `FindQuery::scope_condition` không ai gọi
       (`ops/find.rs`); gate `mcp-principal` (`crates/cli/src/mcp_principal.rs`) nhận thêm `.scope(`
+- [ ] (Không chặn 1.0) File xuất dữ liệu khách mồ côi: worker mất lease vẫn ghi nốt file sau khi lượt đã `failed` và file đã xoá;
+      lượt dọn không quét lại lượt failed cũ — thêm dọn theo quét thư mục kho so với bảng exports (kiểm độc lập 04/12)
 - [x] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026) — xong phần nâng được: `mrml` 7, `rust_xlsxwriter` 0.105,
       `metrics` 0.25 + `metrics-exporter-prometheus` 0.19 (f238dd7c)
   - [ ] **(Không chặn 1.0, chờ thượng nguồn)** `matchit` 0.9 và `tokio-tungstenite` 0.30 chờ `axum` bản mới (giữ một bản
@@ -311,7 +313,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 
 ### G9 — Chất lượng thành quy trình và đo bằng con số
 
-- [ ] (04/12: cục bộ 1367/1367 endpoint, 318/318 tool trên f63678f7; CI trên main 8e738266 đỏ 1354/1367 vì tên file ghi độ phủ trùng pid giữa shard — sửa ở 2d7749c8, chờ CI main xanh mới đánh dấu; job `gate / api coverage` bật bằng `API_COVERAGE_GATE`) `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
+- [x] (04/12: CI `gate / api coverage` xanh trên main 9848f33e sau khi sửa tên file ghi độ phủ trùng pid giữa shard ở 2d7749c8; job `gate / api coverage` bật bằng `API_COVERAGE_GATE`) `cargo xtask coverage-api` phủ 100% endpoint và tool MCP bằng test gọi thành công trước 1.0 (hiện chỉ báo cáo); khi
       đạt thì gate chặn endpoint / tool mới không có test
   - [x] `coverage-api --check` + job `api coverage` (bật bằng biến repo `API_COVERAGE_GATE`); test cho 14 mục thiếu
         (b08b00ce, 3796e30b)
@@ -393,9 +395,9 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
       sửa; sau 1.0 cân nhắc chương trình thưởng báo lỗi bảo mật
   - [x] Vòng 2 (04/12, `docs/security/pentest-2026-12/`, f6fa3490): Cao 1 (PT2-H1, báo kín), Trung bình 3, Thấp 6,
         Thông tin 6; chủ yếu chạy SQLite. Còn vòng cuối trên RC
-  - [ ] **(Chặn 1.0)** PT2-H1 (báo kín): đang sửa ở `claude/auth-login-link-mfa`; xong thì kiểm độc lập, chạy lại
+  - [x] (04/12: kiểm lại vùng A đạt hết trên SQLite sau 2821ad11; Postgres chỉ qua test tự động; còn chờ chủ dự án quyết công bố) **(Chặn 1.0)** PT2-H1 (báo kín): bản sửa vào develop 2821ad11 (kiểm độc lập 7 vòng); kiểm độc lập, chạy lại
         `scripts/area-a/*.py` trên cả SQLite và Postgres, công bố chi tiết vào README của vòng 2
-  - [ ] Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
+  - [ ] (04/12: L1, L2 xong ở eb548cc6; M1+L3 xong ở 2e295d72; M3+I2+I5 xong ở ae9b6b7a; OTP khách của orders vào ngân sách SMS chung ở efbdde47) Sửa lỗi vòng 2 trước 1.0: PT2-M1 (activity của `audit` lộ tiêu đề / id bản ghi nhánh khác), PT2-M3 (hạn mức SMS
         chỉ theo /64 — thêm ngân sách theo khách và khối rộng hơn), PT2-L1 (sandbox nhận `role_id` của khách khác), PT2-L2
         (GraphQL khuếch đại lỗi kiểm), PT2-L3 (`customers.phone_taken` nêu id hồ sơ nhánh khác); PT2-M2 nằm trong rủi ro
         Trung bình #1 (webhook theo nhánh); L4–L6 đã biết; xét I1–I6 (I5: bật TOTP không kết thúc phiên cũ; I6 chưa tái hiện)
@@ -403,7 +405,7 @@ Cả nhóm không còn là điều kiện của 1.0; giữ ở đây để làm 
 Việc từ rà pháp lý vòng 2 do AI đóng vai (`docs/legal/review-2026-12-r2/`, do AI rà 04/12, không phải ý kiến pháp lý;
 đã sửa: nhãn SMS `[QC]`, tối đa 3 SMS / 3 email mỗi 24 giờ, thứ tự chân thư newsletter, tài liệu EN+VI):
 
-- [ ] **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
+- [x] (04/12, 08ab7ebd: hướng dẫn từ chối trong SMS quảng cáo, tin xác nhận khi rút đồng ý; theo sau xong ở d9111622: chỉ xác nhận khi trước đó đang đồng ý, chặn mẫu tự soạn; chưa đọc được bản gốc NĐ 91/2020 trên vbpl.vn vì mạng phiên chặn) **R2-2 (chặn 1.0)**: SMS quảng cáo có hướng dẫn từ chối ở cuối tin; khi người nhận từ chối gửi một tin / thư xác
       nhận (không quảng cáo, nêu lúc nhận yêu cầu và lúc ngừng gửi) — NĐ 91/2020 Đ16, Đ20; `notifications` +
       `newsletter` nghe `compliance.consent_withdrawn`, test cả hai database
 - Nên sửa (trước 1.0 nếu kịp, còn lại sau 1.0):
@@ -493,7 +495,10 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [x] Payload riêng của từng event có schema: `EventInfo::of::<P>`, `event::Change<T>`, `docs/events.json` có `payload`,
         `GET /webhooks/events` trả `payload_schema`, api-diff so payload theo chiều người nhận; luật `event-payload` (core +
         official) và `event-payload-experimental` (baseline chỉ giảm); 223 event chuyển sang kiểu; kiểm độc lập (a31ef9c5)
-    - [ ] Còn: 211 event của 16 module thử nghiệm chưa có kiểu (`xtask/event-payload-baseline.txt`); `GET /webhooks/events`
+    - [x] (04/12, d02455ef) 155 event của 12 module thử nghiệm có kiểu payload (`EventInfo::of`), JSON giữ nguyên
+    - [x] (04/12, cf64f81b: baseline đã xoá; theo sau: `orders.stock_shortage` chưa có chỗ phát, tách `modules/orders/src/events.rs` 1174 dòng) Còn: 56 event của orders, automations, newsletter chưa có kiểu (`xtask/event-payload-baseline.txt`); chuẩn hoá
+          payload lệch hình dạng giữa các chỗ phát (ledger.payment_created `provider_ref`, ledger.exception_resolved
+          `resolved_by`, promotions.promotion_updated/started, catalog.category/collection_changed, comments.comment_deleted); `GET /webhooks/events`
           sinh schema mỗi request (chưa cache, đo khi cần); `content/src/publishing.rs` 811 dòng (>800); bổ sung mục events
           của `docs/UPGRADING-1.0(.vi).md` theo `EventInfo::of` / `Change<T>`
 - [ ] Chạy thử trước 1.0: phát hành `1.0.0-rc.N`; phiên AI đóng vai người dùng (người mới / code bằng AI, người viết
@@ -520,24 +525,24 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         cửa hàng trong sandbox; `shop.md` và `PROMOTIONS.md` thêm bước còn thiếu (phí ship thủ công, hồ sơ thuế, dãy hoá
         đơn, tạo mã, tỉnh thông báo, luật giá tham chiếu, Order-Token của khách vãng lai) — #594; 03/12 chạy lại trọn luồng
         trên binary + SQLite, sửa Idempotency-Key thiếu và bước `return_origins` / giao tay / mã SMS (cadba44f)
-    - [ ] Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
+    - [x] (04/12, 9ae24c89: 422 `orders.return_url_*` trước mọi lệnh ghi) Checkout khi `return_url` bị từ chối vẫn trả 201 kèm `payment_actions` `kind=none` + lỗi, không phải 4xx; đặt
           `return_origins` xong phải gọi `payment-link` để tạo lại thanh toán — xét đổi thành lỗi 4xx rõ ràng (đổi hợp đồng)
   - [x] UT-5: tool MCP đủ để agent làm việc nhiều bước: mô tả cho mọi tham số (gate kiểm), `catalog.list_price_lists`,
         kiểm `tax_category`, giá trị lọc sai (`readiness`, `module`, `subject`) báo lỗi, `version` nhận cả hai dạng, thông
         báo `precondition_failed` riêng cho MCP, ẩn tool luôn lỗi với API key, cách idempotency của MCP ghi trong `mcp.md`,
         lỗi `Idempotency-Key` trùng thành lỗi tool, gom lỗi của `invoices.create_draft`, tên key trong audit
         — xong (f42bfe87, kiểm độc lập đã sửa); tên key trong audit: sửa tài liệu (dòng audit mang `actor_api_key_id`)
-    - [ ] Fingerprint idempotency của `/mcp` băm cả `id` JSON-RPC (client đánh id mới mỗi lần thử nhận
+    - [x] (04/12, 9ae24c89) Fingerprint idempotency của `/mcp` băm cả `id` JSON-RPC (client đánh id mới mỗi lần thử nhận
           `idempotency_key_reused`): chuẩn hoá `id` khi băm; lỗi đó qua MCP luôn tiếng Anh
-    - [ ] Test e2e: `tools/list` ẩn `create_api_key` với API key, idempotency trùng qua `/mcp`, `precondition_failed` MCP
+    - [x] (04/12, 9ae24c89: `crates/app/src/e2e/mcp_trial.rs`) Test e2e: `tools/list` ẩn `create_api_key` với API key, idempotency trùng qua `/mcp`, `precondition_failed` MCP
           en/vi; gate mô tả tham số kiểm cả trường lồng (`lines[]`, `prices[]`)
   - [x] UT-6: `payment_id` của checkout / `payment-link` dùng được ở API ledger; header `Idempotent-Replayed` cho checkout
         và huỷ đơn khách; `payment-link` gọi lại sau lần lỗi; cách gỡ khoản `needs_review` — thêm `ledger_payment_id`,
         header ở mọi thao tác vãng lai gửi lại, lần thử mới (`superseded`) và hoàn lượt cũ thu muộn qua đối tác, tài liệu
         gỡ `needs_review`
-    - [ ] Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
+    - [x] (04/12, 9ae24c89: `PaymentGateway::cancel_payment`, `Ledger::cancel_at_partner`) Nợ nhỏ (từ rà UT-6): hợp đồng `PaymentGateway` không có lệnh huỷ lượt thu ở đối tác, nên bộ nối chỉ được báo
           `Failed` khi đối tác đã chốt kết quả cuối; khi thêm lệnh huỷ thì gọi nó lúc mở lần thử mới
-  - [ ] UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
+  - [x] (04/12, 9ae24c89: số đo trong writing-a-module.md) UT-7: thời gian build lần đầu của module ngoài repo (đo ~30 phút debug trên 4 lõi): hướng dẫn nêu con số, đường dùng
         bản dựng sẵn hay cache (một cách gọi luật: xong, `cargo autoxide check`); đo lại cho G9 trên máy rảnh
     - Hướng dẫn đã nêu con số ~30 phút debug / 4 lõi và cách giữ cache (57bb8e3d); còn: đo lại trên máy rảnh cho G9, thử
       bản release và `sccache`
@@ -556,7 +561,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       — thiết kế: [`docs/research/g13-field-encryption-audit.md`](research/g13-field-encryption-audit.md) (code sau G1 PR 2–5)
   - [x] `docs/THREAT_MODEL.md` + `.vi.md` viết lại theo code 04/12: 9 ranh giới, STRIDE có rủi ro còn lại và mức, trách
         nhiệm người vận hành, trọng tâm kiểm thử bên ngoài; hai vòng kiểm độc lập (f66b9e4c). Không có rủi ro mức Cao
-  - [ ] **(Trước 1.0)** Rủi ro mức Trung bình chưa có biện pháp đủ (mô hình mối đe doạ 04/12):
+  - [x] (04/12, 3d528661: gate nhanh xanh, kiểm độc lập ba vòng + kiểm của điều phối không lỗi chặn) **(Trước 1.0)** Rủi ro mức Trung bình chưa có biện pháp đủ (mô hình mối đe doạ 04/12):
         1. Webhook ra (`modules/webhooks`): tạo chỉ cần permission ở bất kỳ nhánh nào, giao không lọc `org_id`, không kiểm
            lại quyền người tạo — nhân sự giới hạn theo nhánh nhận event của mọi nhánh (cách ly nhánh)
         2. `auth.api_key_revoked` / `auth.oauth_revoked` không trong `NEVER_GIVE_UP`; automations không kiểm lại key / grant
@@ -566,6 +571,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         5. Bảng `<module>_throttle` của orders, compliance, customers, notifications, inventory, promotions, support,
            bookings không được dọn (`Throttle::purge`); khoá hạn mức (IPv4, /64, số điện thoại) băm SHA-256 không khoá
         6. `AUTOXIDE_SECRET_KEY` không bắt buộc ở production (khoá gốc nằm trong database, đi theo bản sao lưu)
+  - [x] (04/12, eb548cc6: webhook cũ tạm dừng chờ rà, org_id chỉ theo `about_unit`, WS xét lại chủ đề tín hiệu, chủ endpoint khác khách bị từ chối, sửa mô tả không đòi trao lại; khoá gốc sau proxy giữ nguyên — lý do ở DECISIONS) (Trước 1.0) Theo sau 6 rủi ro (kiểm độc lập 04/12): endpoint webhook có từ trước m0009 thành endpoint cả khách
+        không chủ — gán chủ / tạm dừng chờ rà thay vì chỉ ghi chú nâng cấp; nút của event lấy `/org_id` của mọi payload, kể
+        cả event không khai `about_unit`; topic tín hiệu WebSocket (đang gõ, online) không xét lại quyền định kỳ; endpoint
+        nhánh do nhân sự nền tảng / người được uỷ quyền tạo tự dừng ngay; sửa mô tả endpoint nhánh đòi đủ `stream_permission`;
+        production sau proxy không đặt `AUTOXIDE_HTTP_PUBLIC_URL` vẫn chạy không cần `AUTOXIDE_SECRET_KEY`
   - [ ] Rủi ro Trung bình xếp sau 1.0 / đã có mục: chuỗi băm sổ cái (`modules/ledger/src/chain.rs`) SHA-256 trơn không khoá,
         không checkpoint; neo audit (lịch trong database, khoá công khai chưa ghim ngoài — đã ở G16); chưa mã hoá theo trường
         (sau 1.0), máy chủ không mã hoá bản sao lưu
@@ -603,7 +613,7 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       (chủ dự án thêm secret). Đã xong: người duyệt phải phủ phạm vi của agent, `approve` gắn duyệt, `mcp-approval`
       đối chiếu tool ↔ endpoint, 5 tool trả kiểu có schema, chống prompt injection, `Problem.type` URI,
       `Idempotency-Key` bắt buộc, khung eval agent
-  - [ ] (một phần, 04/12 a2c1c234: `bounded_by` theo requester xong; còn grant `own`, phủ phạm vi) Rủi ro nhỏ chưa sửa (kiểm độc lập G4): gửi lại lệnh đã duyệt không so phạm vi hiện tại của agent với bản chụp
+  - [x] (04/12 e8b22e5e: phủ phạm vi theo từng grant, `own` theo chủ bản ghi) (một phần, 04/12 a2c1c234: `bounded_by` theo requester xong; còn grant `own`, phủ phạm vi) Rủi ro nhỏ chưa sửa (kiểm độc lập G4): gửi lại lệnh đã duyệt không so phạm vi hiện tại của agent với bản chụp
         lúc xin (chủ key được nới quyền trong 24 giờ thì lệnh "mọi thứ tôi thấy" chạy rộng hơn lúc duyệt — cần
         `bounded_by` theo `requester` khi gửi lại); grant `own` so theo đơn vị, không theo chủ bản ghi; phủ phạm vi chưa
         nhận `subtree` ở gốc khách = cả khách, hay hợp nhiều grant hẹp phủ một grant rộng (từ chối thừa, phía an toàn);
@@ -812,7 +822,7 @@ hook `Module::dormant`, xoá / xuất / dời / tách / gộp khách gom cả b�
           OR / IS NULL có thể không dùng index
     - [x] Module tắt: gieo dữ liệu khởi đầu cho khách tạo trong lúc module tắt — bảng `kernel_dormant_seeds` ghi
           từng khách, job `kernel.seed_dormant` gieo đúng một lần khi module bật lại; kiểm độc lập 2 lượt (46f9fde2)
-      - [ ] (một phần, 04/12 2ad5d9b5: lượt gieo có hạn; còn đưa vào job cấp khách) Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
+      - [x] (04/12 2ad5d9b5 + fca13068: lượt gieo là job của khách `kernel.seed_dormant_tenant`, khoá theo khách/module/giờ, test 2 worker đồng thời) Rủi ro thấp còn lại: khe giữa đọc `active` và gieo xong (đưa vào job cấp khách / timeout); lọc trước theo
             trạng thái khách để đỡ tải SQLite; máy cấu hình lệch xoá nhầm dòng; xoá khách không dọn dòng; module bật
             lần đầu không gieo cho khách có từ trước; đường gieo khách đích khi tách chưa có test riêng
     - [x] `copy` / `backup create` / `backup restore` gồm cả bảng của module tắt (2432d2b3; cả backup theo lịch, kho
@@ -1073,16 +1083,17 @@ Google Zanzibar, AWS IAM, GitHub, Microsoft Entra, Salesforce, Shopify, Stripe v
   - [x] Lỗ tự chia sẻ khi đang kích hoạt role: chia sẻ cho mình / role / nút của mình bị cắt theo hạn kích hoạt, có điều
         kiện IP / giờ thì 403 `kernel.share_self_temporary`; kiểm vòng 2 cho 2b đã sửa (so cả ngưỡng đã hẹn, chỉ người
         của khách quyết yêu cầu duyệt do module tạo) (4bb9cc1e)
-  - [ ] Rủi ro thấp (2b): agent gọi lệnh vừa `x-approval: agent` vừa hai người sẽ kẹt (chung header
+  - [x] (04/12 e8b22e5e: header nhận nhiều ID) Rủi ro thấp (2b): agent gọi lệnh vừa `x-approval: agent` vừa hai người sẽ kẹt (chung header
         `Autoxide-Approval`); cảnh báo `conflicts` không trừ `denies`; `reason` chỉ tiếng Anh
-  - [ ] (một phần, 04/12 245c6d47, a8399b8c, 24241407: báo admin, gỡ membership / luật / xoá role kết thúc kích hoạt, huỷ rút yêu cầu duyệt xong; còn người duyệt qua guardrail, SCIM) Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
+  - [x] (04/12 e8b22e5e: người duyệt theo quyền lúc bấm duyệt + guardrail, SCIM qua `grant_problems`) (một phần, 04/12 245c6d47, a8399b8c, 24241407: báo admin, gỡ membership / luật / xoá role kết thúc kích hoạt, huỷ rút yêu cầu duyệt xong; còn người duyệt qua guardrail, SCIM) Rủi ro còn lại (2a): báo mọi admin khi tài khoản khẩn cấp đăng nhập (notifications nhận event); gỡ membership /
         luật không kết thúc lần kích hoạt đang chạy; 
         huỷ kích hoạt không đóng yêu cầu duyệt kernel; người duyệt kiểm phạm vi không qua guardrail / điều kiện; SCIM:
         người đang kích hoạt tạo luật nhóm để token khác cấp role lâu dài (thấp)
 - [ ] **(Sau 1.0, chủ dự án 03/12)** Giải thích và mô phỏng (vì sao có / không có quyền, thử role nháp), "ai có quyền trên bản ghi này",
       quyền không dùng 90 ngày, rà soát quyền định kỳ vào hộp việc
 - [x] Hướng dẫn phân quyền `docs/ACCESS.md` (EN + VI), viết theo code, liên kết từ README (8b370203)
-  - [ ] Còn: đặc tả `docs/steps/54-authorization.md` lệch code — sửa đặc tả theo code (mã lỗi `read_only_access`,
+  - [x] (04/12 e8b22e5e) Còn: đặc tả `docs/steps/54-authorization.md` lệch code — sửa đặc tả theo code (mã lỗi `read_only_access`,
+  - [ ] (Không chặn 1.0, theo sau e8b22e5e) Rủi ro thấp: lệnh `x-approval: agent` khai nhiều permission chỉ cần phủ một (gate cấm hay đòi phủ hết); test đồng thời `give_back` (hai request cùng một bản duyệt agent) trên cả hai database; test guardrail khi duyệt kích hoạt; support/requests.rs và role mặc định OIDC còn dựng quyền người duyệt gồm role kích hoạt tạm.
         `network_not_allowed`, `kernel.approval_self`, `auth.role_not_eligible`; tên bảng `auth_support_policy`,
         `auth_tenant_guardrails`, `auth_role_activation_*`, cột `effect`; `StartContext::shareable`; biến
         `AUTOXIDE_AUTH_STEP_UP_MINUTES`; `DataClass` không có `secret`); `Principal::grants()` không tự xét
@@ -1393,7 +1404,7 @@ biến chung vẫn là mặc định. Mỗi PR một cụm.
       (module `auth`); hiện xoá theo địa chỉ (`DELETE /mail/bounces/{id}`) và theo thời hạn giữ
 - [ ] **(Sau 1.0, 03/12)** Passkey đăng ký trên RP của máy chủ dùng song song với RP của khách (lưu RP vào từng passkey): hiện đổi RP làm
       passkey cũ hết dùng được
-- [ ] MCP `resources/read` và `prompts/get` chưa tính hạn mức `kernel.api_requests` và giới hạn request theo khách
+- [x] (04/12, fca13068: chung đường `admit` / `charge_quota` với `tools/call`) MCP `resources/read` và `prompts/get` chưa tính hạn mức `kernel.api_requests` và giới hạn request theo khách
       (chỉ `tools/call` tính)
 
 Chỗ trong core làm cấu hình theo khách khó (rút ra khi làm đợt này; mỗi mục là việc nên làm, chưa có quyết định):

@@ -296,6 +296,7 @@ async fn dang_viet_khac_cua_cung_host() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
+            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
             .tenant("a")
             .tenant("b")
             .domain("a", "shop-a.test")

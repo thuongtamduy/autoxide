@@ -78,10 +78,27 @@ async fn gioi_han_giu_ca_pham_vi() {
 
         // Bây giờ hẹp hơn lúc lưu: giữ phần hẹp hiện tại (sức mạnh = min của hai lúc).
         let narrower =
-            Principal::with_grants(user, [g(&READ, a1, Scope::Own), g(&WRITE, b, Scope::Unit)]);
+            Principal::with_grants(user, [g(&READ, a1, Scope::Unit), g(&WRITE, b, Scope::Unit)]);
         let bounded = narrower.bounded_by(&tenant, &limit, &catalog).await.unwrap();
-        assert_eq!(grants(&bounded, &READ), vec![Grant::new(a1, Scope::Own)]);
+        assert_eq!(grants(&bounded, &READ), vec![Grant::new(a1, Scope::Unit)]);
         assert!(!bounded.allows(WRITE.name()), "write at b only: apart from a1");
+        // `own` là bản ghi của chính người đó ở MỌI đơn vị (không riêng a1): bản chụp chỉ phủ nhánh a thì không giữ
+        // được (phần giao "bản ghi của mình trong nhánh a" không viết được thành một grant — bỏ, phía chặt); bản chụp
+        // cũng `own` ở a1, hay cả khách, thì giữ.
+        let own = Principal::with_grants(user, [g(&READ, a1, Scope::Own)]);
+        let bounded = own.clone().bounded_by(&tenant, &limit, &catalog).await.unwrap();
+        assert!(!bounded.allows(READ.name()), "own reaches records outside a");
+        let same = Principal::with_grants(user, [g(&READ, a1, Scope::Own)]);
+        let bounded = own.clone().bounded_by(&tenant, &same, &catalog).await.unwrap();
+        assert_eq!(grants(&bounded, &READ), vec![Grant::new(a1, Scope::Own)]);
+        let wide = Principal::with_grants(user, [g(&READ, root, Scope::Tenant)]);
+        let bounded = own.bounded_by(&tenant, &wide, &catalog).await.unwrap();
+        assert_eq!(grants(&bounded, &READ), vec![Grant::new(a1, Scope::Own)]);
+        // `own` của NGƯỜI KHÁC không giữ được `own` của mình (bản ghi của hai người khác nhau).
+        let other = Principal::with_grants(Uuid::now_v7(), [g(&READ, a1, Scope::Own)]);
+        let mine = Principal::with_grants(user, [g(&READ, a1, Scope::Own)]);
+        let bounded = mine.bounded_by(&tenant, &other, &catalog).await.unwrap();
+        assert!(!bounded.allows(READ.name()));
 
         // Người có mọi quyền bị cắt về đúng bản chụp; bản chụp "mọi quyền" không cắt gì.
         let admin = Principal::with_all_permissions(user);

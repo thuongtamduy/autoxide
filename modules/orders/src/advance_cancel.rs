@@ -6,19 +6,18 @@
 
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::advance::{self, BALANCE_OVERDUE, BALANCE_REQUESTED, Terms};
 use crate::api::FundsFlow;
 use crate::entity::advance_plan::Model as AdvancePlan;
 use crate::entity::line::{self, Model as Line};
-use crate::events::{Change, PreorderBalanceOverdue};
+use crate::events::{PreorderBalanceOverdue, PreorderBalanceOverdueSnapshot};
 use crate::preorders::LineCancel;
 use crate::service::{OrdersService, now};
 
@@ -144,10 +143,13 @@ impl OrdersService {
                 if changed == 0 {
                     return Ok(false);
                 }
-                let event = PreorderBalanceOverdue(Change::after(json!({
-                    "order_id": id, "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
-                    "buyer_user_id": current.buyer_user_id,
-                })));
+                let event =
+                    PreorderBalanceOverdue(Change::created(PreorderBalanceOverdueSnapshot {
+                        order_id: id,
+                        tenant_id: current.tenant_id.as_uuid(),
+                        org_id: current.org_id,
+                        buyer_user_id: current.buyer_user_id,
+                    }));
                 outbox
                     .record(
                         &transaction,

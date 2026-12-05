@@ -26,7 +26,17 @@ use crate::workspace::{Role, Workspace};
 pub const RULE: &str = "mcp-principal";
 /// Chú thích miễn trừ cho một tool.
 pub const MARKER: &str = "mcp-principal:";
-const SCOPE_CALLS: &[&str] = &[".scope(", "scope_condition(", "require_at("];
+const SCOPE_CALLS: &[&str] = &[
+    ".scope(",
+    "scope_condition(",
+    "require_at(",
+    "require_write_at(",
+    // Bản kèm chia sẻ bản ghi (`share.rs`): cùng ý nghĩa, đọc / ghi theo nút hay theo bản ghi được chia sẻ.
+    "scope_on(",
+    "require_on(",
+    "require_write_on(",
+    "check_on(",
+];
 
 pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, String> {
     let mut violations = Vec::new();
@@ -253,6 +263,27 @@ mod tests {
             ("shop/src/tools.rs".to_owned(), Source::new(tools_rs)),
         ];
         check_crate(&files)
+    }
+
+    #[test]
+    fn cac_ham_kem_chia_se_va_ghi_theo_nut_cung_duoc_nhan_ra() {
+        let ignored = "move |tenant: TenantContext, _principal: Principal, _input: EmptyInput| {
+                async move { service.list_all(&tenant).await }
+            }";
+        for call in [
+            "principal.scope_on(&PRODUCTS_READ, Row::ORG_ID, shares)",
+            "principal.require_on(&db, &PRODUCTS_READ, target)",
+            "principal.require_write_on(&db, &PRODUCTS_READ, target)",
+            "principal.require_write_at(&db, &PRODUCTS_READ, target)",
+            "principal.check_on(&db, &PRODUCTS_READ, target)",
+        ] {
+            let service = format!("impl Service {{ fn f(&self) {{ let _ = {call}; }} }}");
+            let files = [
+                ("shop/src/service.rs".to_owned(), Source::new(&service)),
+                ("shop/src/tools.rs".to_owned(), Source::new(&tool(ignored, "PRODUCTS_READ"))),
+            ];
+            assert_eq!(check_crate(&files).len(), 1, "{call}");
+        }
     }
 
     #[test]

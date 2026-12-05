@@ -140,12 +140,19 @@ struct Fixture {
     mails: Arc<FakeMailer>,
     ledger: Arc<FakeConsentLedger>,
     rules: Arc<Rules>,
+    /// Trần tin quảng cáo 24 giờ dùng chung (bản giả của `compliance`): 3 email, 3 SMS.
+    limits: Arc<autoxide_compliance::api::testing::FakeMarketingLimits>,
     sms: Arc<FakeSmsSender>,
     web_push: Arc<FakeWebPushSender>,
     mobile_push: Arc<FakeMobilePushSender>,
 }
 
 async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
+    fixture_full(test, per_hour, true).await
+}
+
+/// `unsubscribe_page`: có đặt trang huỷ nhận ở cấu hình máy chủ hay không.
+async fn fixture_full(test: &TestDatabase, per_hour: &str, unsubscribe_page: bool) -> Fixture {
     let people = Arc::new(People(HashMap::from([
         (Uuid::from_u128(1), user(1, "admin@example.com")),
         (Uuid::from_u128(2), user(2, "alice@example.com")),
@@ -162,6 +169,11 @@ async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
             json!({"utc_offset_minutes": 0, "marketing": {"sms": null, "email": null}}),
         ),
     ]))));
+    let limits = Arc::new(autoxide_compliance::api::testing::FakeMarketingLimits::new(&[
+        ("email", 3),
+        ("sms", 3),
+    ]));
+    let marketing: Arc<dyn autoxide_compliance::api::MarketingLimits> = limits.clone();
     let sms = Arc::new(FakeSmsSender::new());
     let web_push = Arc::new(FakeWebPushSender::new());
     let mobile_push = Arc::new(FakeMobilePushSender::new());
@@ -173,11 +185,14 @@ async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
     let sender: Arc<dyn SmsSender> = sms.clone();
     let browser: Arc<dyn WebPushSender> = web_push.clone();
     let mobile: Arc<dyn MobilePushSender> = mobile_push.clone();
-    let app = TestApp::builder(test)
-        .setting(
+    let mut builder = TestApp::builder(test);
+    if unsubscribe_page {
+        builder = builder.setting(
             "AUTOXIDE_NOTIFICATIONS_UNSUBSCRIBE_URL",
             "https://shop.example/unsubscribe?token={token}",
-        )
+        );
+    }
+    let app = builder
         .setting("AUTOXIDE_NOTIFICATIONS_PER_RECIPIENT_PER_HOUR", per_hour)
         .user("admin", 1, ADMIN_PERMISSIONS)
         .user("alice", 2, &[])
@@ -188,6 +203,7 @@ async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
         .provide::<dyn Mailer>(mailer)
         .provide::<dyn ConsentLedger>(consents)
         .provide::<dyn ComplianceRules>(compliance)
+        .provide::<dyn autoxide_compliance::api::MarketingLimits>(marketing)
         .provide::<dyn SmsSender>(sender)
         .provide::<dyn WebPushSender>(browser)
         .provide::<dyn MobilePushSender>(mobile)
@@ -199,7 +215,7 @@ async fn fixture_with(test: &TestDatabase, per_hour: &str) -> Fixture {
     for kind in [SHIPPED, SIGN_IN, PROMO, INVITE, PUSHED] {
         notifier.declare(kind).unwrap();
     }
-    Fixture { app, notifier, mails, ledger, rules, sms, web_push, mobile_push }
+    Fixture { app, notifier, mails, ledger, rules, limits, sms, web_push, mobile_push }
 }
 
 async fn fixture(test: &TestDatabase) -> Fixture {
@@ -442,6 +458,52 @@ async fn age(app: &TestApp, key: &str, hours: i64) {
     transaction.commit().await.unwrap();
 }
 
+/// Trần 3 thư quảng cáo / 24 giờ tới một địa chỉ (NĐ 91/2020 Điều 13 khoản 5, đếm chung ở `compliance`): thư thứ tư
+/// hoãn tới khi có chỗ trống, chờ quá 24 giờ thì bỏ (`marketing_limit`).
+#[tokio::test]
+async fn qua_tran_quang_cao_trong_ngay_thi_hoan_roi_bo() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        fx.ledger.allow(
+            ConsentSubject::Email("bob@example.com".to_owned()),
+            ConsentKey::new("marketing", "", "email"),
+        );
+        let promo = |key: &str| {
+            Notification::new(
+                PROMO.key(),
+                Recipient::Email("bob@example.com".to_owned()),
+                json!({"percent": 10}),
+                key,
+            )
+        };
+        for key in ["ad-1", "ad-2", "ad-3"] {
+            fx.notifier.notify(DEFAULT_TENANT, promo(key)).await.unwrap();
+        }
+        run_jobs(&fx.app).await;
+        assert_eq!(fx.mails.sent().len(), 3);
+        // Thư thứ tư tạo sau ba thư đã gửi: chỗ trống mở lại trong 24 giờ kể từ lúc tạo, nên chờ.
+        fx.notifier.notify(DEFAULT_TENANT, promo("ad-4")).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert_eq!(fx.mails.sent().len(), 3);
+        assert_eq!(fx.limits.references().len(), 3);
+        let (_, page) = call(&fx.app, "GET", "/messages?status=deferred", "admin", None).await;
+        assert_eq!(page["data"].as_array().unwrap().len(), 1, "{page}");
+        let not_before: Timestamp =
+            page["data"][0]["not_before"].as_str().unwrap().parse().unwrap();
+        assert!(not_before > Timestamp::now() + Span::from_hours(23), "{not_before}");
+        // Tin đã chờ hơn 24 giờ mà vẫn chưa có chỗ: bỏ.
+        age(&fx.app, "ad-4", 30).await;
+        run_jobs(&fx.app).await;
+        assert_eq!(
+            statuses(&fx.app, "ad-4").await["email"],
+            ("skipped".to_owned(), "marketing_limit".to_owned())
+        );
+        assert_eq!(fx.mails.sent().len(), 3);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn ngoai_khung_gio_thi_hoan_qua_24_gio_thi_bo() {
     TestDatabase::run(async |test| {
@@ -546,6 +608,53 @@ async fn sms_quang_cao_dung_chu_tu_choi_cua_khach() {
             .await
             .unwrap();
         assert!(long.status_code().is_client_error(), "{}", long.text());
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn sms_quang_cao_thieu_huong_dan_tu_choi_thi_chan_gui() {
+    TestDatabase::run(async |test| {
+        // Không có chữ từ chối của khách lẫn trang huỷ nhận: tin quảng cáo không được gửi.
+        let fx = fixture_full(test, "20", false).await;
+        fx.ledger.allow(
+            ConsentSubject::Phone("+84912345678".to_owned()),
+            ConsentKey::new("marketing", "", "sms"),
+        );
+        let promo = Notification::new(
+            PROMO.key(),
+            Recipient::Phone("0912 345 678".to_owned()),
+            json!({"percent": 10}),
+            "no-optout-1",
+        );
+        fx.notifier.notify(DEFAULT_TENANT, promo).await.unwrap();
+        run_jobs(&fx.app).await;
+        assert!(fx.sms.sent.lock().unwrap().is_empty());
+        let (_, page) = call(&fx.app, "GET", "/messages?status=failed", "admin", None).await;
+        let row = &page["data"][0];
+        assert_eq!(row["channel"], "sms", "{page}");
+        assert_eq!(row["error_code"], "opt_out_missing", "{page}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn mau_cua_tin_xac_nhan_tu_choi_khong_luu_duoc() {
+    TestDatabase::run(async |test| {
+        let fx = fixture(test).await;
+        let body = json!({"subject": "Hi", "body_text": "Hi {received_at}"});
+        let (status, problem) = call(
+            &fx.app,
+            "PUT",
+            "/templates/notifications.marketing_opt_out_confirmed/email/en/draft",
+            "admin",
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{problem}");
+        assert_eq!(problem["code"], "notifications.template_locked", "{problem}");
     })
     .await
     .unwrap();

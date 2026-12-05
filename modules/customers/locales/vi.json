@@ -1,6 +1,7 @@
 {
   "customers.profile_not_found": "Không tìm thấy hồ sơ khách hàng.",
   "customers.phone_taken": "Số điện thoại này đã có hồ sơ khách hàng ({id}); hãy mở hồ sơ đó.",
+  "customers.phone_taken_elsewhere": "Số điện thoại này đã có hồ sơ khách hàng ở một đơn vị bạn không xem được; hãy nhờ người quản lý đơn vị đó mở hồ sơ.",
   "customers.group_not_found": "Không tìm thấy nhóm khách hàng.",
   "customers.group_name_taken": "Đã có nhóm khách hàng tên {name}; hãy chọn tên khác.",
   "customers.group_not_manual": "Thành viên của nhóm theo quy tắc do quy tắc quyết định; hãy sửa quy tắc thay vì thêm hay bớt tay.",
@@ -29,7 +30,6 @@
   "text:A customer profile was changed.": "Một hồ sơ khách hàng được sửa.",
   "text:A customer profile was created (first order, registration at the counter or the buyer's first visit).": "Một hồ sơ khách hàng được tạo (đơn đầu tiên, đăng ký tại quầy hay lần đầu người mua mở hồ sơ).",
   "text:A staff member looked at the full phone number and email of a customer (audit).": "Một nhân viên xem đủ số điện thoại và email của khách (audit).",
-  "text:A customer joined or left customer groups (`after.joined`, `after.left`).": "Một khách vào hay rời nhóm khách hàng (`after.joined`, `after.left`).",
   "text:Create, change and delete customer groups and their rules, and add or remove members.": "Tạo, sửa, xoá nhóm khách hàng và quy tắc của nhóm, thêm hay bớt thành viên.",
   "text:Customer groups": "Nhóm khách hàng",
   "text:Customers": "Khách hàng",
@@ -91,5 +91,6 @@
   "customers.wishlist_alert.body": "{count} sản phẩm trong danh sách yêu thích của bạn đã có hàng lại hoặc đang rẻ hơn.",
   "customers.wishlist_alert.short": "Sản phẩm yêu thích có hàng lại hoặc rẻ hơn",
   "field:must be at most 2000 characters": "tối đa 2000 ký tự",
-  "field:must be at most 50 characters": "tối đa 50 ký tự"
+  "field:must be at most 50 characters": "tối đa 50 ký tự",
+  "text:A customer joined or left customer groups.": "Một khách vào hay rời nhóm khách hàng."
 }

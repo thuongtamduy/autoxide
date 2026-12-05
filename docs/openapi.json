@@ -10410,6 +10410,22 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "objected_at": {
+            "description": "When the reported party objected (the target was shown again).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objection_due_at": {
+            "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "overdue": {
             "description": "`true` while open and past `decide_by`.",
             "type": "boolean"
@@ -10472,6 +10488,14 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "restrict_due_at": {
+            "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "restricted": {
             "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -10605,7 +10629,7 @@
             "type": "string"
           },
           "kind": {
-            "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+            "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
             "type": "string",
             "x-autoxide-untrusted": true
           }
@@ -13793,6 +13817,21 @@
             "type": "string",
             "x-autoxide-untrusted": true
           },
+          "objected_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objection_due_at": {
+            "description": "Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`\nbefore this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "reference": {
             "type": "string",
             "x-autoxide-untrusted": true
@@ -14946,7 +14985,7 @@
             "x-autoxide-untrusted": true
           },
           "reason": {
-            "description": "Why one person should not hold both.",
+            "description": "Why one person should not hold both, in the language of `Accept-Language`.",
             "type": "string",
             "x-autoxide-untrusted": true
           },
@@ -16700,6 +16739,14 @@
               "x-autoxide-untrusted": true
             },
             "type": "array"
+          },
+          "org_id": {
+            "description": "The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`\nand the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole\ntenant, otherwise the only unit where you do (required when there are several). Events that name no unit\nreach only endpoints of the whole tenant.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "url": {
             "description": "Where to send events: an `https://` address, up to 2048 characters.",
@@ -23791,6 +23838,22 @@
                 "type": "string",
                 "x-autoxide-untrusted": true
               },
+              "objected_at": {
+                "description": "When the reported party objected (the target was shown again).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "objection_due_at": {
+                "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "overdue": {
                 "description": "`true` while open and past `decide_by`.",
                 "type": "boolean"
@@ -23853,6 +23916,14 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "restrict_due_at": {
+                "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "restricted": {
                 "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -23955,7 +24026,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string",
                 "x-autoxide-untrusted": true
               }
@@ -28262,6 +28333,22 @@
                     "type": "null"
                   }
                 ]
+              },
+              "org_id": {
+                "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "paused_reason": {
+                "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "x-autoxide-untrusted": true
               },
               "updated_at": {
                 "format": "date-time",
@@ -48725,6 +48812,22 @@
               }
             ]
           },
+          "org_id": {
+            "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "paused_reason": {
+            "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-autoxide-untrusted": true
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -61094,6 +61197,7 @@
           "no_address",
           "channel_disabled",
           "quiet_hours_expired",
+          "marketing_limit",
           "invitation_used",
           "throttled"
         ],
@@ -70411,6 +70515,22 @@
                   "type": "string",
                   "x-autoxide-untrusted": true
                 },
+                "objected_at": {
+                  "description": "When the reported party objected (the target was shown again).",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "objection_due_at": {
+                  "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "overdue": {
                   "description": "`true` while open and past `decide_by`.",
                   "type": "boolean"
@@ -70473,6 +70593,14 @@
                     "type": "string"
                   },
                   "type": "array"
+                },
+                "restrict_due_at": {
+                  "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "restricted": {
                   "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -71514,6 +71642,21 @@
                 "kind": {
                   "type": "string",
                   "x-autoxide-untrusted": true
+                },
+                "objected_at": {
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "objection_due_at": {
+                  "description": "Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`\nbefore this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "reference": {
                   "type": "string",
@@ -73650,6 +73793,22 @@
                       "type": "null"
                     }
                   ]
+                },
+                "org_id": {
+                  "description": "The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the\nwhole tenant, receiving every unit's events.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "paused_reason": {
+                  "description": "Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no\nlonger has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`\n(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of\nthe whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to\nreceive every unit's events, then turn it on). `null` when a person turned it off, or\nwhile it is on. Turning it on again makes you the person who answers for it.",
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "x-autoxide-untrusted": true
                 },
                 "updated_at": {
                   "format": "date-time",
@@ -99441,6 +99600,7 @@
         "description": "A permission a role grants, with how far it reaches in the organization tree.",
         "properties": {
           "permission": {
+            "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
             "example": "notes.read",
             "type": "string",
             "x-autoxide-untrusted": true
@@ -99487,6 +99647,7 @@
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
               "properties": {
                 "permission": {
+                  "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                   "example": "notes.read",
                   "type": "string",
                   "x-autoxide-untrusted": true
@@ -117363,7 +117524,7 @@
     },
     "/api/v1/auth/email-change/report": {
       "post": {
-        "description": "Needs no sign-in: the token comes from the mail sent to the old address after the\naccount's email changed. The account is then locked against whoever changed it: signed\nout everywhere, its password removed (sign-in with a password stops working), its API\nkeys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so does a\npasskey older than the change that is the only second step of a role requiring two-step\nsign-in: the password-reset mail alone does not get past them. If one is not yours, ask an\nadministrator (TOTP) or sign in with your own passkey and remove it. When no other account took\nthe old address meanwhile, the email goes back to it and a mail to choose a new password\nis sent there (in the language of `Accept-Language`); otherwise ask an administrator.\nNeeds no tenant header: the token names its tenant.",
+        "description": "Needs no sign-in: the token comes from the mail sent to the old address after the\naccount's email changed. The account is then locked against whoever changed it: signed\nout everywhere, its password removed (sign-in with a password stops working), its API\nkeys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so do\npasskeys that are the only second step of a role requiring two-step sign-in: the\npassword-reset mail alone does not get past them. Such a kept passkey still signs in, so if\none is not yours, sign in with your own passkey and remove it, or ask an administrator to\nremove it; a TOTP that is not yours: ask an administrator. When no other account took\nthe old address meanwhile, the email goes back to it and a mail to choose a new password\nis sent there (in the language of `Accept-Language`); otherwise ask an administrator.\nNeeds no tenant header: the token names its tenant.",
         "operationId": "auth_report_email_change",
         "parameters": [
           {
@@ -118969,7 +119130,7 @@
                 }
               }
             },
-            "description": "The account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and it has a passkey)."
+            "description": "The account is disabled (code `auth.user_disabled`), or it must sign in with its passkey (code `auth.passkey_required`, see `POST /api/v1/auth/login`; or code `auth.login_link_passkey_required` when its email is not verified yet and a passkey is its only second step for a role requiring two-step sign-in)."
           },
           "404": {
             "content": {
@@ -120908,7 +121069,7 @@
     },
     "/api/v1/auth/me/mfa/totp/confirm": {
       "post": {
-        "description": "From now on, signing in asks for a code. The response holds ten one-time\nrecovery codes, shown only this once. Needs a password session.",
+        "description": "From now on, signing in asks for a code. The response holds ten one-time\nrecovery codes, shown only this once. Needs a password session. Every other\nsession of the account ends (their refresh tokens stop working) and the MCP\nclients it approved lose access, as with `DELETE /api/v1/auth/me/sessions`;\nthe session making this call stays signed in.",
         "operationId": "auth_confirm_totp",
         "parameters": [
           {
@@ -125716,7 +125877,7 @@
     },
     "/api/v1/auth/phone/codes": {
       "post": {
-        "description": "Public, for buyers. The answer is the same whether the number already has an account or not. The\nnumber must be a mobile number the shop accepts. Codes per number, per address and per hour are\nlimited.",
+        "description": "Public, for buyers. The answer is the same whether the number already has an account or not. The\nnumber must be a mobile number the shop accepts. Codes per number, per address and per hour are\nlimited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together\nwith the other endpoints that text a code.",
         "operationId": "auth_send_phone_sign_in_code",
         "parameters": [
           {
@@ -138535,7 +138696,7 @@
     },
     "/api/v1/bookings/public/phone-codes": {
       "post": {
-        "description": "Guests book and cancel with a code sent to their phone number. A code works once, for 10\nminutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at\nmost 20 (all numbers together).\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
+        "description": "Guests book and cancel with a code sent to their phone number. A code works once, for 10\nminutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at\nmost 20 (all numbers together). Codes for one network (an IPv6 /48 or an IPv4 /24) and for the\nwhole shop are also limited per hour, together with the other endpoints that text a code.\n\n**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).",
         "operationId": "bookings_send_booking_phone_code",
         "parameters": [
           {
@@ -157329,6 +157490,148 @@
         "x-permissions": [
           "compliance.cases.handle"
         ]
+      }
+    },
+    "/api/v1/compliance/cases/{id}/objections": {
+      "post": {
+        "description": "Signed in, as the reported party (see `GET /respondent/cases`), while the content is temporarily removed and\nbefore `objection_due_at`. Give your reasons and evidence and state that you take legal responsibility for the\nobjection. The content is shown again at once and your objection is sent to the reporter (Decree\n17/2023/ND-CP Article 114); without an objection the content is removed for good after the period.",
+        "operationId": "compliance_object_compliance_case",
+        "parameters": [
+          {
+            "description": "Id of the case.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Language of the `detail` of errors: `en` (the default) or `vi`. Codes never change with the language.",
+            "in": "header",
+            "name": "Accept-Language",
+            "required": false,
+            "schema": {
+              "examples": [
+                "vi"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "examples": [
+                "0193e3a4-7b1c-7f00-9a51-6f2b8c0d4e11"
+              ],
+              "maxLength": 255,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComplianceCaseResponseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Data_ComplianceCaseEntry"
+                }
+              }
+            },
+            "description": "Your objection.",
+            "headers": {
+              "Location": {
+                "description": "Path of your cases.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not signed in; see `GET /api/v1/auth/me` for the codes."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such case about you; code `compliance.case_not_found`."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Nothing to object to now (not removed at a rights holder's request, past `objection_due_at`, or already objected); code `compliance.objection_closed`."
+          },
+          "412": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The case changed meanwhile; code `precondition_failed`: try again."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A value is invalid; every problem in `errors`."
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "default": {
+            "$ref": "#/components/responses/Problem"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Object to the temporary removal of your content at a rights holder's request.",
+        "tags": [
+          "compliance"
+        ],
+        "x-permissions": []
       }
     },
     "/api/v1/compliance/cases/{id}/responses": {
@@ -189890,7 +190193,7 @@
                 }
               }
             },
-            "description": "The phone number already has a profile; code `customers.phone_taken` with its `id`."
+            "description": "The phone number already has a profile: code `customers.phone_taken` with its `id` when you can read it, otherwise `customers.phone_taken_elsewhere` (the profile is in a unit you cannot read; nothing about it is shown)."
           },
           "422": {
             "content": {
@@ -212832,7 +213135,7 @@
     },
     "/api/v1/kernel/events/stream": {
       "get": {
-        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the customer and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
+        "description": "Requires sign-in, and for each event the permission its module declares (see\n`stream_permission` in `GET /api/v1/kernel/modules`): the same permission as reading the record\nover REST. Only events of your tenant are sent; with a permission narrower than the whole\ntenant you receive only the events you caused yourself. Events marked `stream_audience` also\nreach, without the permission, the users they name (e.g. the customer and the assigned agent of\na conversation). Only events a module declares streamable are sent — never raw table changes.\n\nEach event is one frame: `id: <event id>`, `event: <event name>`, `data: {\"id\", \"name\",\n\"occurred_at\", \"subject\", \"actor_kind\", \"payload\"}`. A `: ping` comment comes every 15 s.\nDelivery is **at least once**: after a reconnect you may receive an event again — skip ids you\nalready have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for\nyou) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is\nolder the stream sends `event: reset` first — reload your data over REST. The server closes a\nstream after 30 minutes and when it shuts down; reconnect the same way. Every\n`AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and\npermissions again: when your token was revoked or your account locked, or you may receive none\nof the named events any more, it closes the stream (reconnecting then answers 401 or 403);\nwhen your permissions narrowed, it stops sending what you may no longer see. Disabled unless the\nserver sets `AUTOXIDE_EVENTS_STREAM=true`.",
         "operationId": "kernel_stream_events",
         "parameters": [
           {
@@ -218501,7 +218804,7 @@
     },
     "/api/v1/kernel/sync/batch": {
       "post": {
-        "description": "Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and\nanswers), and answers one result per write; a failed write does not stop the others. Give each\nwrite an `idempotency_key` and keep it: sending the batch again does not repeat what was done.\nSend the record's `ETag` in `if_match`: a write over someone else's change answers `412` with\nthe current record. Each write needs the permission of its endpoint.",
+        "description": "Runs each write, in order, exactly as its REST endpoint would (same permissions, checks and\nanswers), and answers one result per write; a failed write does not stop the others. Give each\nwrite an `idempotency_key` and keep it: sending the batch again does not repeat what was done.\nSend the record's `ETag` in `if_match`: a write over someone else's change answers `412` with\nthe current record. Each write needs the permission of its endpoint. Each write counts as one\nrequest against the rate limits (per address, per API key, per tenant), on top of the batch\nrequest: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its\nresult and is not run; send it again later with the same key.",
         "operationId": "kernel_sync_batch",
         "parameters": [
           {
@@ -221823,7 +222126,7 @@
                 }
               }
             },
-            "description": "A value is invalid (`validation_failed`, see `errors`), or the tenant is itself a sandbox (`tenancy.sandbox_nested`)."
+            "description": "A value is invalid (`validation_failed`, see `errors`), `role_id` is not a role of your tenant (`tenancy.sandbox_role_not_found`), or the tenant is itself a sandbox (`tenancy.sandbox_nested`)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -249511,7 +249814,7 @@
                 }
               }
             },
-            "description": "Too many lookups (`orders.lookup_too_many`) or a code was sent too recently (`orders.lookup_resend_too_soon`); see `Retry-After`.",
+            "description": "Too many lookups (`orders.lookup_too_many`), a code was sent too recently (`orders.lookup_resend_too_soon`), or too many codes were asked for from this network or this shop (`orders.too_many_codes`); see `Retry-After`.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -250000,7 +250303,7 @@
                 }
               }
             },
-            "description": "A code was sent too recently; code `orders.lookup_resend_too_soon`, see `Retry-After`.",
+            "description": "A code was sent too recently (`orders.lookup_resend_too_soon`), or too many codes were asked for from this network or this shop (`orders.too_many_codes`); see `Retry-After`.",
             "headers": {
               "RateLimit": {
                 "$ref": "#/components/headers/RateLimit"
@@ -285707,7 +286010,7 @@
         ]
       },
       "post": {
-        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its\n`stream_permission` (`*`: all of them), as for the event stream. From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
+        "description": "Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`\n(`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an\nendpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,\nand only while you can still see them: if you lose the permissions, your account or the credential you used, the\nserver turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to\n`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,\n`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds\n(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).\nOther answers are retried with growing delays for about two hours. The response\ncarries the signing secret, shown only once.",
         "operationId": "webhooks_create_webhook_endpoint",
         "parameters": [
           {
@@ -285783,7 +286086,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`); code `permission_denied`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units than `org_id`, code `org_out_of_scope`; or a unit's endpoint asked by someone who entered from another tenant, code `webhooks.owner_outside_tenant`."
           },
           "422": {
             "content": {
@@ -285793,7 +286096,7 @@
                 }
               }
             },
-            "description": "A value is invalid — e.g. the address is not `https://` or an event name is unknown; `errors` lists every problem."
+            "description": "A value is invalid — e.g. the address is not `https://`, an event name is unknown, or `org_id` is missing while you manage webhooks in several units; `errors` lists every problem."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -285821,7 +286124,7 @@
     },
     "/api/v1/webhooks/deliveries": {
       "get": {
-        "description": "Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.",
+        "description": "Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for\n30 days.",
         "operationId": "webhooks_list_all_webhook_deliveries",
         "parameters": [
           {
@@ -286069,7 +286372,7 @@
                 }
               }
             },
-            "description": "No delivery has this id; code `webhooks.delivery_not_found`."
+            "description": "No delivery to an endpoint you manage has this id; code `webhooks.delivery_not_found`."
           },
           "409": {
             "content": {
@@ -286316,7 +286619,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -286415,7 +286718,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -286441,7 +286744,7 @@
         ]
       },
       "patch": {
-        "description": "Requires `webhooks.manage`; changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up).",
+        "description": "Requires `webhooks.manage` at the endpoint's unit. Changing `url` or `events`, or turning it on, also needs the\n`stream_permission` of every event it receives there and a recent sign-in (step-up); for an endpoint of one unit,\nwhoever does so becomes the person who answers for it (someone who entered from another tenant cannot:\n`webhooks.owner_outside_tenant`). Changing only the description, or turning it off, keeps its owner.",
         "operationId": "webhooks_update_webhook_endpoint",
         "parameters": [
           {
@@ -286539,7 +286842,7 @@
                 }
               }
             },
-            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`); code `permission_denied`."
+            "description": "Missing permission `webhooks.manage`, or the `stream_permission` of a subscribed event (see `GET /api/v1/kernel/modules`), code `permission_denied`; or held only at other units, code `org_out_of_scope`; or you entered from another tenant and the endpoint belongs to one unit, code `webhooks.owner_outside_tenant`."
           },
           "404": {
             "content": {
@@ -286549,7 +286852,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "412": {
             "content": {
@@ -286708,7 +287011,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "422": {
             "content": {
@@ -286833,7 +287136,7 @@
                 }
               }
             },
-            "description": "No endpoint has this id; code `webhooks.endpoint_not_found`."
+            "description": "No endpoint you manage has this id; code `webhooks.endpoint_not_found`."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"

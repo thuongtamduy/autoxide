@@ -6072,6 +6072,15 @@ type ComplianceCase {
 	"""
 	kind: String
 	"""
+	When the reported party objected (the target was shown again).
+	"""
+	objected_at: String
+	"""
+	The reported party may object until this time; with no objection the case is decided `upheld`
+	(removed for good) by itself afterwards.
+	"""
+	objection_due_at: String
+	"""
 	`true` while open and past `decide_by`.
 	"""
 	overdue: Boolean
@@ -6099,6 +6108,11 @@ type ComplianceCase {
 	Users who may answer: the owners of the target.
 	"""
 	respondent_user_ids: [ID]
+	"""
+	A rights holder's copyright request: temporarily remove the target before this time (Decree
+	17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+	"""
+	restrict_due_at: String
 	"""
 	The target is hidden while the case is handled (or after an upheld decision).
 	"""
@@ -6193,8 +6207,8 @@ type ComplianceCaseEntry {
 	files: [ID]
 	id: ID
 	"""
-	`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-	party), `decision` or `disclosure`.
+	`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+	reported party), `decision` or `disclosure`.
 	"""
 	kind: String
 }
@@ -7862,6 +7876,12 @@ type ComplianceRespondentCase {
 	entries: [ComplianceCaseEntry]
 	id: ID
 	kind: String
+	objected_at: String
+	"""
+	Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+	before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+	"""
+	objection_due_at: String
 	reference: String
 	reporter_kind: String
 	"""
@@ -8609,7 +8629,7 @@ Two permissions one person should not hold together.
 type ConflictResponse {
 	first: String
 	"""
-	Why one person should not hold both.
+	Why one person should not hold both, in the language of `Accept-Language`.
 	"""
 	reason: String
 	second: String
@@ -9689,6 +9709,13 @@ input CreateEndpointRequestInput {
 	event.
 	"""
 	events: [String]!
+	"""
+	The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`
+	and the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole
+	tenant, otherwise the only unit where you do (required when there are several). Events that name no unit
+	reach only endpoints of the whole tenant.
+	"""
+	org_id: ID
 	"""
 	Where to send events: an `https://` address, up to 2048 characters.
 	"""
@@ -11128,6 +11155,20 @@ type EndpointResponse {
 	events: [String]
 	id: ID
 	last_delivery: LastDelivery
+	"""
+	The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+	whole tenant, receiving every unit's events.
+	"""
+	org_id: ID
+	"""
+	Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+	longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+	(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+	the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+	receive every unit's events, then turn it on). `null` when a person turned it off, or
+	while it is on. Turning it on again makes you the person who answers for it.
+	"""
+	paused_reason: String
 	updated_at: String
 	url: String
 }
@@ -17891,7 +17932,10 @@ type Mutation {
 	Confirm two-step sign-in with the first code from the app.
 	
 	From now on, signing in asks for a code. The response holds ten one-time
-	recovery codes, shown only this once. Needs a password session.
+	recovery codes, shown only this once. Needs a password session. Every other
+	session of the account ends (their refresh tokens stop working) and the MCP
+	clients it approved lose access, as with `DELETE /api/v1/auth/me/sessions`;
+	the session making this call stays signed in.
 	
 	REST: `POST /api/v1/auth/me/mfa/totp/confirm`.
 	"""
@@ -18800,10 +18844,11 @@ type Mutation {
 	Needs no sign-in: the token comes from the mail sent to the old address after the
 	account's email changed. The account is then locked against whoever changed it: signed
 	out everywhere, its password removed (sign-in with a password stops working), its API
-	keys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so does a
-	passkey older than the change that is the only second step of a role requiring two-step
-	sign-in: the password-reset mail alone does not get past them. If one is not yours, ask an
-	administrator (TOTP) or sign in with your own passkey and remove it. When no other account took
+	keys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so do
+	passkeys that are the only second step of a role requiring two-step sign-in: the
+	password-reset mail alone does not get past them. Such a kept passkey still signs in, so if
+	one is not yours, sign in with your own passkey and remove it, or ask an administrator to
+	remove it; a TOTP that is not yours: ask an administrator. When no other account took
 	the old address meanwhile, the email goes back to it and a mail to choose a new password
 	is sent there (in the language of `Accept-Language`); otherwise ask an administrator.
 	Needs no tenant header: the token names its tenant.
@@ -19199,7 +19244,8 @@ type Mutation {
 	
 	Public, for buyers. The answer is the same whether the number already has an account or not. The
 	number must be a mobile number the shop accepts. Codes per number, per address and per hour are
-	limited.
+	limited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together
+	with the other endpoints that text a code.
 	
 	REST: `POST /api/v1/auth/phone/codes`.
 	"""
@@ -19980,7 +20026,8 @@ type Mutation {
 	
 	Guests book and cancel with a code sent to their phone number. A code works once, for 10
 	minutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at
-	most 20 (all numbers together).
+	most 20 (all numbers together). Codes for one network (an IPv6 /48 or an IPv4 /24) and for the
+	whole shop are also limited per hour, together with the other endpoints that text a code.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -21755,6 +21802,26 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ComplianceWebsitePageRequestInput!
 	): ComplianceWebsitePage
+	"""
+	Object to the temporary removal of your content at a rights holder's request.
+	
+	Signed in, as the reported party (see `GET /respondent/cases`), while the content is temporarily removed and
+	before `objection_due_at`. Give your reasons and evidence and state that you take legal responsibility for the
+	objection. The content is shown again at once and your objection is sent to the reporter (Decree
+	17/2023/ND-CP Article 114); without an objection the content is removed for good after the period.
+	
+	REST: `POST /api/v1/compliance/cases/{id}/objections`.
+	"""
+	compliance_object_compliance_case(
+		"""
+		Id of the case.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: ComplianceCaseResponseRequestInput!
+	): ComplianceCaseEntry
 	"""
 	Record a case received outside the public forms.
 	
@@ -26945,7 +27012,10 @@ type Mutation {
 	answers), and answers one result per write; a failed write does not stop the others. Give each
 	write an `idempotency_key` and keep it: sending the batch again does not repeat what was done.
 	Send the record's `ETag` in `if_match`: a write over someone else's change answers `412` with
-	the current record. Each write needs the permission of its endpoint.
+	the current record. Each write needs the permission of its endpoint. Each write counts as one
+	request against the rate limits (per address, per API key, per tenant), on top of the batch
+	request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
+	result and is not run; send it again later with the same key.
 	
 	REST: `POST /api/v1/kernel/sync/batch`.
 	"""
@@ -33076,8 +33146,11 @@ type Mutation {
 	"""
 	Create a webhook endpoint.
 	
-	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its
-	`stream_permission` (`*`: all of them), as for the event stream. From now on, every event it subscribes to is sent to
+	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
+	(`*`: all of them), as for the event stream — both at the endpoint's unit (`org_id`; the whole tenant for an
+	endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
+	and only while you can still see them: if you lose the permissions, your account or the credential you used, the
+	server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
 	`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 	`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 	(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
@@ -33149,7 +33222,10 @@ type Mutation {
 	"""
 	Change a webhook endpoint, or turn it off and on.
 	
-	Requires `webhooks.manage`; changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up).
+	Requires `webhooks.manage` at the endpoint's unit. Changing `url` or `events`, or turning it on, also needs the
+	`stream_permission` of every event it receives there and a recent sign-in (step-up); for an endpoint of one unit,
+	whoever does so becomes the person who answers for it (someone who entered from another tenant cannot:
+	`webhooks.owner_outside_tenant`). Changing only the description, or turning it off, keeps its owner.
 	
 	REST: `PATCH /api/v1/webhooks/{id}`. Permission: `webhooks.manage`.
 	"""
@@ -55320,7 +55396,8 @@ type Query {
 	"""
 	List the deliveries of every endpoint, e.g. the failed ones.
 	
-	Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.
+	Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
+	30 days.
 	
 	REST: `GET /api/v1/webhooks/deliveries`. Permission: `webhooks.manage`.
 	"""
@@ -56782,6 +56859,9 @@ type RoleCountResponseEdge {
 A permission a role grants, with how far it reaches in the organization tree.
 """
 type RoleGrant {
+	"""
+	Name of the permission the role grants (see `GET /api/v1/auth/permissions`).
+	"""
 	permission: String
 	"""
 	How far a permission reaches in the organization tree, from the unit of the membership:
@@ -56795,6 +56875,9 @@ type RoleGrant {
 A permission a role grants, with how far it reaches in the organization tree.
 """
 input RoleRequestGrantsInputItem {
+	"""
+	Name of the permission the role grants (see `GET /api/v1/auth/permissions`).
+	"""
 	permission: String!
 	"""
 	How far a permission reaches in the organization tree, from the unit of the membership:

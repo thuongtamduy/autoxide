@@ -19,7 +19,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::entity::Exception;
@@ -119,10 +119,13 @@ impl LedgerService {
                 .await?
                 .pop()
                 .ok_or_else(exception_not_found)?;
-            let event = events::ExceptionResolved(json!({
-                "exception_id": saved.id, "kind": saved.kind, "subject": saved.subject,
-                "resolution": label, "resolved_by": saved.resolved_by,
-            }));
+            let event = events::ExceptionResolved {
+                exception_id: saved.id,
+                kind: saved.kind.clone(),
+                subject: saved.subject.clone(),
+                resolution: label,
+                resolved_by: saved.resolved_by,
+            };
             outbox
                 .record(
                     &transaction,

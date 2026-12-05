@@ -19,11 +19,12 @@ use crate::booking::{
     booking_not_found, check_start, release, reserve, snapshot,
 };
 use crate::entity::{booking, resource};
-use crate::events::{self, Change};
+use crate::events;
 use crate::jobs::RefundDeposit;
 use crate::openings::shape_of;
 use crate::permissions::{BOOKINGS_MANAGE, BOOKINGS_READ, BOOKINGS_STAFF};
 use crate::service::{BookingsService, at, check_text, finish, now};
+use autoxide_kernel::event::Change;
 
 /// Ai đang làm việc trên lịch.
 #[derive(Clone, Copy)]
@@ -190,7 +191,7 @@ impl BookingsService {
         caller: Caller<'_>,
         before: &Booking,
         after: Booking,
-        event: fn(Change) -> E,
+        event: fn(Change<events::BookingSnapshot>) -> E,
     ) -> Result<Booking, Error> {
         let mut after = after;
         after.updated_at = now();
@@ -198,7 +199,7 @@ impl BookingsService {
             booking::save(transaction, &after, booking::Model::STATUS.eq(before.status.clone()))
                 .await?
                 .ok_or_else(|| invalid_status("changed"))?;
-        let change = Change { before: Some(snapshot(before)), after: Some(snapshot(&saved)) };
+        let change = Change::updated(snapshot(before), snapshot(&saved));
         self.outbox
             .record(
                 transaction,

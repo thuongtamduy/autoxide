@@ -31,7 +31,7 @@ async fn setup(test: &TestDatabase) -> (Arc<SessionService>, String, Vec<String>
     let setup = services.mfa.start_totp(&tenant, ada.id, &ada.email).await.unwrap();
     let codes = services
         .mfa
-        .confirm_totp(&tenant, ada.id, &code_at(&setup.secret, unix_now()))
+        .confirm_totp(&tenant, ada.id, &code_at(&setup.secret, unix_now()), None)
         .await
         .unwrap();
     (services.sessions, setup.secret, codes, tenant)
@@ -205,7 +205,7 @@ async fn role_doi_mfa_chi_co_passkey_thi_khong_dang_nhap_bang_mat_khau() {
         let setup = services.mfa.start_totp(&tenant, bob.id, &bob.email).await.unwrap();
         services
             .mfa
-            .confirm_totp(&tenant, bob.id, &code_at(&setup.secret, unix_now()))
+            .confirm_totp(&tenant, bob.id, &code_at(&setup.secret, unix_now()), None)
             .await
             .unwrap();
         let outcome =
@@ -216,34 +216,39 @@ async fn role_doi_mfa_chi_co_passkey_thi_khong_dang_nhap_bang_mat_khau() {
     .unwrap();
 }
 
-/// Bob giữ role đòi MFA, yếu tố thứ hai duy nhất là passkey. Trả service và id của Bob.
+/// Bob giữ role đòi MFA, yếu tố thứ hai duy nhất là passkey. Trả id của Bob.
 pub(crate) async fn passkey_only_treasurer(services: &crate::testing::Services) -> Uuid {
-    let tenant = &services.tenant;
     let input = NewUser {
         email: "bob@example.com".to_owned(),
         name: "Bob".to_owned(),
         password: Some(PASSWORD.to_owned()),
     };
-    let bob = services.users.create(tenant, Actor::system(), input).await.unwrap();
+    let bob = services.users.create(&services.tenant, Actor::system(), input).await.unwrap();
+    grant_mfa_role_and_passkey(services, bob.id).await;
+    bob.id
+}
+
+/// Cấp cho `user` một role đòi MFA rồi thêm passkey (qua `finish_registration`; mật khẩu [`PASSWORD`]).
+pub(crate) async fn grant_mfa_role_and_passkey(services: &crate::testing::Services, user: Uuid) {
+    let tenant = &services.tenant;
     let role = crate::role::RoleInput {
         denies: Vec::new(),
         requires_mfa: true,
-        name: "treasurer".to_owned(),
+        name: format!("treasurer-{}", user.simple()),
         description: String::new(),
         permissions: vec!["auth.users.read".to_owned()],
         grants: Vec::new(),
     };
     let role = services.roles.create(tenant, Actor::system(), role).await.unwrap();
-    services.roles.set_user_roles(tenant, Actor::system(), bob.id, vec![role.id]).await.unwrap();
-    let mut device = crate::passkey::testing::SoftAuthenticator::new(9);
-    let ceremony = services.passkeys.start_registration(tenant, bob.id, PASSWORD).await.unwrap();
+    services.roles.set_user_roles(tenant, Actor::system(), user, vec![role.id]).await.unwrap();
+    let mut device = crate::passkey::testing::SoftAuthenticator::new(user.as_bytes()[15]);
+    let ceremony = services.passkeys.start_registration(tenant, user, PASSWORD).await.unwrap();
     let credential = device.register(&ceremony.options);
     services
         .passkeys
-        .finish_registration(tenant, bob.id, ceremony.id, "Laptop", &credential)
+        .finish_registration(tenant, user, ceremony.id, "Laptop", &credential)
         .await
         .unwrap();
-    bob.id
 }
 
 /// Đặt lại mật khẩu qua mail trên tài khoản mà passkey là yếu tố thứ hai duy nhất của role đòi MFA:
@@ -264,6 +269,196 @@ async fn dat_lai_mat_khau_giu_passkey_cua_role_doi_mfa() {
         let refused =
             services.sessions.login(&tenant, "bob@example.com", &fresh, None).await.unwrap_err();
         assert_eq!(refused.code(), "auth.passkey_required");
+    })
+    .await
+    .unwrap();
+}
+
+/// Role đòi MFA mà chưa bật yếu tố thứ hai: quyền của role bị giữ, và lỗi nói rõ phải bật MFA
+/// (`mfa_enrollment_required`) thay vì `permission_denied` chung. Bật TOTP thì có quyền.
+#[tokio::test]
+async fn quyen_cua_role_doi_mfa_chua_bat_mfa_bao_loi_rieng() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let input = NewUser {
+            email: "bob@example.com".to_owned(),
+            name: "Bob".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let bob = services.users.create(&tenant, Actor::system(), input).await.unwrap();
+        let role = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: true,
+            name: "treasurer".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&tenant, Actor::system(), role).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), bob.id, vec![role.id])
+            .await
+            .unwrap();
+        let (_, principal) = services.roles.user_principal(&tenant, bob.id).await.unwrap().unwrap();
+        let refused = principal.require(&crate::permissions::USERS_READ).unwrap_err();
+        assert_eq!(refused.code(), "mfa_enrollment_required");
+        assert_eq!(refused.kind(), ErrorKind::Forbidden);
+        // Permission không đến từ role đòi MFA: vẫn là lỗi chung.
+        let other = principal.require(&crate::permissions::USERS_MANAGE).unwrap_err();
+        assert_eq!(other.code(), "permission_denied");
+
+        let setup = services.mfa.start_totp(&tenant, bob.id, &bob.email).await.unwrap();
+        services
+            .mfa
+            .confirm_totp(&tenant, bob.id, &code_at(&setup.secret, unix_now()), None)
+            .await
+            .unwrap();
+        let (_, principal) = services.roles.user_principal(&tenant, bob.id).await.unwrap().unwrap();
+        assert!(principal.require(&crate::permissions::USERS_READ).is_ok());
+    })
+    .await
+    .unwrap();
+}
+
+/// Qua REST (lớp kiểm permission trước handler): quyền của role đòi MFA bị giữ thì 403
+/// `mfa_enrollment_required`, không phải `permission_denied`.
+#[tokio::test]
+async fn rest_bao_mfa_enrollment_required() {
+    use autoxide_testkit::TestApp;
+    use autoxide_testkit::http::StatusCode;
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let tenant = services.tenant.clone();
+        let input = NewUser {
+            email: "bob@example.com".to_owned(),
+            name: "Bob".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let bob = services.users.create(&tenant, Actor::system(), input).await.unwrap();
+        let role = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: true,
+            name: "treasurer".to_owned(),
+            description: String::new(),
+            permissions: vec!["auth.users.read".to_owned()],
+            grants: Vec::new(),
+        };
+        let role = services.roles.create(&tenant, Actor::system(), role).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), bob.id, vec![role.id])
+            .await
+            .unwrap();
+        let body = serde_json::json!({"email": "bob@example.com", "password": PASSWORD});
+        let login = app.post("/api/v1/auth/login").json(body).send().await.unwrap();
+        assert_eq!(login.status_code(), StatusCode::OK, "{}", login.text());
+        let token = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
+        let listed = app.get("/api/v1/auth/users").token(&token).send().await.unwrap();
+        assert_eq!(listed.status_code(), StatusCode::FORBIDDEN, "{}", listed.text());
+        assert_eq!(listed.json()["code"], "mfa_enrollment_required", "{}", listed.text());
+        // Permission không đến từ role đòi MFA: lỗi chung như cũ.
+        let roles = app.get("/api/v1/auth/roles").token(&token).send().await.unwrap();
+        assert_eq!(roles.json()["code"], "permission_denied", "{}", roles.text());
+    })
+    .await
+    .unwrap();
+}
+
+/// Role `admin` (mọi permission) bật đòi MFA: quản trị viên chưa có MFA bị giữ mọi quyền của nó, lỗi
+/// `mfa_enrollment_required`.
+#[tokio::test]
+async fn admin_doi_mfa_chua_bat_mfa_bao_loi_rieng() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let input = NewUser {
+            email: "boss@example.com".to_owned(),
+            name: "Boss".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let boss = services.users.create(&tenant, Actor::system(), input).await.unwrap();
+        let first = autoxide_kernel::pagination::PageRequest::first(
+            200,
+            autoxide_kernel::pagination::Order::Asc,
+        );
+        let page = services.roles.list(&tenant, &first).await.unwrap();
+        let admin = page.data.into_iter().find(|role| role.all_permissions).unwrap();
+        let strict = crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: true,
+            name: admin.name.clone(),
+            description: admin.description.clone(),
+            permissions: Vec::new(),
+            grants: Vec::new(),
+        };
+        services.roles.update(&tenant, Actor::system(), admin.id, strict, None).await.unwrap();
+        services
+            .roles
+            .set_user_roles(&tenant, Actor::system(), boss.id, vec![admin.id])
+            .await
+            .unwrap();
+        let (_, principal) =
+            services.roles.user_principal(&tenant, boss.id).await.unwrap().unwrap();
+        for permission in [crate::permissions::USERS_READ, crate::permissions::USERS_MANAGE] {
+            let refused = principal.require(&permission).unwrap_err();
+            assert_eq!(refused.code(), "mfa_enrollment_required", "{}", permission.name());
+        }
+    })
+    .await
+    .unwrap();
+}
+
+/// Kiểm thử bảo mật vòng 2: refresh của một phiên khác chạy CÙNG LÚC với lần bật TOTP. Thứ tự nào cũng vậy, phiên đó
+/// không còn làm mới được sau khi TOTP bật (refresh xong trước thì token nó vừa cấp bị thu hồi; sau thì bị từ chối);
+/// phiên đang bật giữ nguyên. Cả hai khoá dòng người dùng trước: không deadlock trên Postgres.
+#[tokio::test]
+async fn bat_totp_dong_thoi_voi_refresh_cua_phien_khac() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let tenant = services.tenant.clone();
+        let input = NewUser {
+            email: "ada@example.com".to_owned(),
+            name: "Ada".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let ada = services.users.create(&tenant, Actor::system(), input).await.unwrap();
+        let sessions = services.sessions.clone();
+        let login = async || match sessions.login(&tenant, "ada@example.com", PASSWORD, None).await
+        {
+            Ok(LoginOutcome::Tokens(tokens)) => tokens,
+            other => panic!("{other:?}"),
+        };
+        for round in 0..3 {
+            if round > 0 {
+                // Tắt lại (như quản trị viên đặt lại) để đăng nhập bằng mật khẩu được lần nữa.
+                services.mfa.reset(&tenant, Actor::system(), ada.id).await.unwrap();
+            }
+            let here = login().await;
+            let elsewhere = login().await;
+            let setup = services.mfa.start_totp(&tenant, ada.id, &ada.email).await.unwrap();
+            let code = code_at(&setup.secret, unix_now());
+            let (confirmed, refreshed) = tokio::join!(
+                services.mfa.confirm_totp(&tenant, ada.id, &code, Some(here.session_id)),
+                sessions.refresh(Some(&tenant), &elsewhere.refresh_token),
+            );
+            confirmed.unwrap();
+            if let Ok(tokens) = refreshed {
+                let again = sessions.refresh(Some(&tenant), &tokens.refresh_token).await;
+                assert_eq!(again.unwrap_err().code(), "auth.invalid_refresh_token");
+            }
+            let again = sessions.refresh(Some(&tenant), &elsewhere.refresh_token).await;
+            assert!(again.is_err());
+            sessions.refresh(Some(&tenant), &here.refresh_token).await.unwrap();
+        }
     })
     .await
     .unwrap();

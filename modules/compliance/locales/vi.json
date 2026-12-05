@@ -179,7 +179,6 @@
   "text:An identity verification started or documents were sent (`profile_id`, `subject_kind`, `subject_id`, `status`).": "Một lượt định danh vừa bắt đầu hoặc vừa nộp giấy tờ (`profile_id`, `subject_kind`, `subject_id`, `status`).",
   "text:An identity verification was refused (`profile_id`, `subject_kind`, `subject_id`, `status`, `reason_code`).": "Một lượt định danh vừa bị từ chối (`profile_id`, `subject_kind`, `subject_id`, `status`, `reason_code`).",
   "text:An identity was verified (`profile_id`, `subject_kind`, `subject_id`, `status`, `expires_at`).": "Một định danh vừa được xác thực (`profile_id`, `subject_kind`, `subject_id`, `status`, `expires_at`).",
-  "text:An open case passed its deadline to acknowledge (`step` = `ack`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).": "Một vụ việc còn mở đã quá hạn xác nhận (`step` = `ack`) hay hạn quyết định (`decide`) (`case_id`, `kind`, `status`, `due_at`).",
   "text:Answer reports and complaints about the units in your scope (e.g. a seller on a marketplace).": "Phản hồi báo vi phạm và khiếu nại về các nút trong phạm vi của bạn (vd người bán trên sàn).",
   "text:Approve, reject, revoke identity verification profiles and ask for more information (signed-in person only, not API keys).": "Duyệt, từ chối, thu hồi hồ sơ định danh và yêu cầu bổ sung (chỉ người đăng nhập, không qua API key).",
   "text:Compliance": "Tuân thủ",
@@ -215,5 +214,16 @@
   "text:Unlock sign-in codes for a phone number locked after too many wrong codes in a row: the way back in for an account that signs in only with its number.": "Mở khoá mã đăng nhập cho một số bị khoá vì nhập sai liên tiếp quá nhiều lần: đường vào lại cho tài khoản chỉ đăng nhập bằng số.",
   "field:must be an http(s) URL of at most 2000 characters": "phải là URL http(s) dài tối đa 2000 ký tự",
   "field:must be on one of this tenant's own addresses: a verified domain (https) or an origin listed in the tenant setting `compliance.kyc.return_origins`": "phải là địa chỉ của chính khách hàng này: tên miền đã xác minh (https) hoặc origin khai ở cấu hình `compliance.kyc.return_origins`",
-  "field:must be origins such as `https://shop.example.com`, separated by commas (no path, no `*`: list each host); not valid: {items}": "phải là các origin như `https://shop.example.com`, cách nhau bằng dấu phẩy (không có đường dẫn, không có `*`: khai từng tên máy chủ); không hợp lệ: {items}"
+  "field:must be origins such as `https://shop.example.com`, separated by commas (no path, no `*`: list each host); not valid: {items}": "phải là các origin như `https://shop.example.com`, cách nhau bằng dấu phẩy (không có đường dẫn, không có `*`: khai từng tên máy chủ); không hợp lệ: {items}",
+  "compliance.marketing_address_invalid": "Người nhận tin quảng cáo phải là địa chỉ email hoặc số điện thoại dạng E.164.",
+  "compliance.objection_closed": "Vụ việc này không nhận phản đối lúc này: nội dung không bị tạm gỡ theo yêu cầu của chủ thể quyền, đã hết hạn phản đối, hoặc đã phản đối rồi.",
+  "compliance.mail.case_objection.subject": "Bên bị phản ánh phản đối yêu cầu {reference} của bạn",
+  "compliance.mail.case_objection.text": "Bên bị phản ánh đã phản đối yêu cầu gỡ trong vụ {reference}; nội dung được hiển thị lại theo quy định của pháp luật. Văn bản phản đối:\n\n{objection}\n\nBạn có thể đưa tranh chấp tới cơ quan có thẩm quyền hoặc toà án.\n",
+  "compliance.objection_pending": "Bên bị phản ánh còn được phản đối tới {due}; hãy quyết sau mốc đó, hoặc theo yêu cầu của cơ quan có thẩm quyền.",
+  "compliance.objection_made": "Bên bị phản ánh đã phản đối; nội dung được giữ hiển thị trừ khi cơ quan có thẩm quyền hay toà án quyết khác (mở vụ của cơ quan).",
+  "compliance.mail.case_takedown_respondent.subject": "Nội dung {target} của bạn đã bị tạm gỡ ({reference})",
+  "compliance.mail.case_takedown_respondent.text": "Nội dung {target} của bạn đã bị tạm gỡ theo yêu cầu của chủ thể quyền tác giả (vụ {reference}). Bạn có thể phản đối tới {due} (UTC) kèm lý do và chứng cứ: POST /api/v1/compliance/cases/{id}/objections, hoặc từ danh sách vụ việc của bạn. Không phản đối trước mốc đó thì nội dung bị gỡ hẳn.\n",
+  "compliance.mail.case_takedown_reporter.subject": "Nội dung bạn phản ánh đã bị tạm gỡ ({reference})",
+  "compliance.mail.case_takedown_reporter.text": "Nội dung trong phản ánh {reference} của bạn đã bị tạm gỡ. Bên kia có thể phản đối tới {due} (UTC); không có phản đối thì nội dung bị gỡ hẳn.\n",
+  "text:An open case passed its deadline to acknowledge (`step` = `ack`), to temporarily remove the target at a rights holder's request (`restrict`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).": "Vụ việc còn mở đã quá hạn xác nhận (`step` = `ack`), hạn tạm gỡ đích theo yêu cầu của chủ thể quyền (`restrict`) hay hạn quyết định (`decide`) (`case_id`, `kind`, `status`, `due_at`)."
 }

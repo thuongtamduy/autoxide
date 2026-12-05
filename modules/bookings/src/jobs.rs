@@ -15,8 +15,9 @@ use uuid::Uuid;
 
 use crate::booking::{CONFIRMED, HELD, refund_reference, snapshot};
 use crate::entity::booking;
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::{BookingsService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const EXPIRE_HOLDS: &str = "bookings.expire_holds";
 pub(crate) const REFUND_DEPOSIT: &str = "bookings.refund_deposit";
@@ -179,10 +180,8 @@ impl BookingsService {
             .await?
             .ok_or_else(|| crate::actions::invalid_status("changed"))?;
         if saved.status == CONFIRMED && before.status == HELD {
-            let event = events::BookingConfirmed(Change {
-                before: Some(snapshot(&before)),
-                after: Some(snapshot(&saved)),
-            });
+            let event =
+                events::BookingConfirmed(Change::updated(snapshot(&before), snapshot(&saved)));
             self.outbox
                 .record(&transaction, tenant, Actor::system(), events::booking_subject(id), &event)
                 .await?;

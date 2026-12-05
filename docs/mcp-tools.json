@@ -2799,6 +2799,7 @@
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
               "properties": {
                 "permission": {
+                  "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                   "example": "notes.read",
                   "type": "string"
                 },
@@ -2857,7 +2858,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -2877,6 +2878,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -3140,7 +3142,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -3160,6 +3162,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -3341,7 +3344,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -3394,6 +3397,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -4712,7 +4716,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -4765,6 +4769,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -5141,6 +5146,7 @@
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
               "properties": {
                 "permission": {
+                  "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                   "example": "notes.read",
                   "type": "string"
                 },
@@ -5201,7 +5207,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -5221,6 +5227,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -5938,7 +5945,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -5958,6 +5965,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -6179,7 +6187,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -6199,6 +6207,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -15840,7 +15849,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string"
               }
             },
@@ -16226,7 +16235,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string"
               }
             },
@@ -16323,6 +16332,22 @@
                 "description": "`ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`.",
                 "type": "string"
               },
+              "objected_at": {
+                "description": "When the reported party objected (the target was shown again).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "objection_due_at": {
+                "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "overdue": {
                 "description": "`true` while open and past `decide_by`.",
                 "type": "boolean"
@@ -16380,6 +16405,14 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "restrict_due_at": {
+                "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "restricted": {
                 "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -17465,6 +17498,22 @@
                 "description": "`ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`.",
                 "type": "string"
               },
+              "objected_at": {
+                "description": "When the reported party objected (the target was shown again).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "objection_due_at": {
+                "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "overdue": {
                 "description": "`true` while open and past `decide_by`.",
                 "type": "boolean"
@@ -17522,6 +17571,14 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "restrict_due_at": {
+                "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "restricted": {
                 "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -17610,7 +17667,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string"
               }
             },
@@ -18938,7 +18995,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string"
               }
             },
@@ -19035,6 +19092,22 @@
                 "description": "`ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`.",
                 "type": "string"
               },
+              "objected_at": {
+                "description": "When the reported party objected (the target was shown again).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "objection_due_at": {
+                "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "overdue": {
                 "description": "`true` while open and past `decide_by`.",
                 "type": "boolean"
@@ -19092,6 +19165,14 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "restrict_due_at": {
+                "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "restricted": {
                 "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -54395,6 +54476,7 @@
               "no_address",
               "channel_disabled",
               "quiet_hours_expired",
+              "marketing_limit",
               "invitation_used",
               "throttled"
             ],
@@ -73330,7 +73412,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List webhook deliveries of every endpoint, newest first; filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
+      "description": "List webhook deliveries of every endpoint you manage, newest first; filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which deliveries to list.",

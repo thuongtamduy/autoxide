@@ -797,6 +797,61 @@
     index compliance_subject_requests_due_idx (tenant_id, status, due_at)
     index compliance_subject_requests_fulfil_idx (tenant_id, status, fulfil_due_at)
 
+## m0026_marketing_sends
++ table compliance_marketing_sends
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column channel character varying(16) NOT NULL
+    column address_key character varying(64) NOT NULL
+    column reference character varying(200) NOT NULL
+    column sent_at timestamp with time zone NOT NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index compliance_marketing_sends_reference_unique (tenant_id, reference)
+    index compliance_marketing_sends_sweep_idx (sent_at)
+    index compliance_marketing_sends_window_idx (tenant_id, channel, address_key, sent_at)
+
+## m0027_case_takedown
+~ table compliance_cases
+    column id uuid NOT NULL
+    column tenant_id uuid NOT NULL
+    column kind character varying(24) NOT NULL
+    column target character varying(200) NOT NULL
+    column respondent_org_id uuid NULL
+    column reporter_kind character varying(16) NOT NULL
+    column reporter_user_id uuid NULL
+    column reporter_name character varying(200) NULL
+    column reporter_email character varying(320) NULL
+    column reporter_phone character varying(32) NULL
+    column channel character varying(16) NOT NULL
+    column claim text NOT NULL
+    column rights text NOT NULL
+    column status character varying(24) NOT NULL
+    column restricted boolean NOT NULL
+    column decision character varying(24) NOT NULL
+    column decision_reason text NULL
+    column ack_due_at timestamp with time zone NOT NULL
+    column acknowledged_at timestamp with time zone NULL
+    column respond_by timestamp with time zone NOT NULL
+    column decide_by timestamp with time zone NOT NULL
+    column decided_at timestamp with time zone NULL
+    column decided_by uuid NULL
+    column tracking_hash character varying(64) NOT NULL
+    column spam_reason character varying(100) NULL
+    column overdue_notified character varying(16) NOT NULL
+    column created_by uuid NULL
+    column created_at timestamp with time zone NOT NULL
+    column updated_at timestamp with time zone NOT NULL
+    column restrict_due_at timestamp with time zone NULL
+    column objection_due_at timestamp with time zone NULL
+    column objected_at timestamp with time zone NULL
+    UNIQUE index (auto) (id)
+    index compliance_cases_due_idx (tenant_id, status, decide_by)
+    index compliance_cases_list_idx (tenant_id, id)
+    index compliance_cases_objection_due_sweep_idx (objection_due_at, id)
+    index compliance_cases_respondent_idx (tenant_id, respondent_org_id, id)
+    index compliance_cases_sweep_idx (status, decide_by)
+    index compliance_cases_target_idx (tenant_id, target)
+
 ## k0002_trace_context
 ~ table compliance_events
     column tenant_id uuid NOT NULL

@@ -22,7 +22,7 @@ use uuid::Uuid;
 use super::hours::covers;
 use super::lines::{hours_of, voice_unavailable};
 use crate::entity::{call, callback};
-use crate::events::{self, Change};
+use crate::events::{self, Changed};
 use crate::permissions::CALL;
 use crate::service::{CLOSED, ConversationsService, MODULE, Viewer, audience, now};
 
@@ -161,11 +161,8 @@ impl ConversationsService {
                 "You already have a call-back request waiting.",
             ));
         }
-        let event = events::CallbackRequested(Change {
-            before: None,
-            after: Some(callback_snapshot(&row)),
-            audience: audience(&thread),
-        });
+        let event =
+            events::CallbackRequested(Changed::created(callback_snapshot(&row), audience(&thread)));
         let subject = events::thread_subject(thread_id);
         self.parts
             .outbox
@@ -555,16 +552,16 @@ impl JobHandler for ExpireCallbacks {
 }
 
 /// Những gì event cần biết về một yêu cầu — không số điện thoại.
-pub(crate) fn callback_snapshot(row: &Callback) -> serde_json::Value {
-    json!({
-        "id": row.id,
-        "org_id": row.org_id,
-        "thread_id": row.thread_id,
-        "status": row.status,
-        "window_start": row.window_start,
-        "window_end": row.window_end,
-        "attempts": row.attempts,
-    })
+pub(crate) fn callback_snapshot(row: &Callback) -> events::CallbackSnapshot {
+    events::CallbackSnapshot {
+        id: row.id,
+        org_id: row.org_id,
+        thread_id: row.thread_id,
+        status: row.status.clone(),
+        window_start: row.window_start,
+        window_end: row.window_end,
+        attempts: row.attempts,
+    }
 }
 
 pub(crate) fn callback_not_found(id: Uuid) -> Error {

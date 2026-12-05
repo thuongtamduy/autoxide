@@ -152,3 +152,28 @@ pub async fn withdraw<E: crate::db::Executor + ?Sized>(
     connection.execute(&update).await?;
     Ok(())
 }
+
+/// The person who decided the module's request `id`, with the permissions they held WHEN they decided (the tenant's
+/// guardrail and their membership conditions applied, as in that request): a module checks the decision against these,
+/// not against what the person holds later or outside a request. `None`: not decided, not the module's kind of request
+/// (`kind`), or decided before this was kept.
+pub async fn decider<E: crate::db::Executor + ?Sized>(
+    connection: &E,
+    tenant: &TenantContext,
+    kind: &str,
+    id: Uuid,
+) -> Result<Option<Principal>, Error> {
+    let connection = &crate::db::Via::of(connection);
+    let select = SqlQuery::select()
+        .column(Alias::new("decider"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .and_where(Expr::col(Alias::new("kind")).eq(kind))
+        .to_owned();
+    let Some(row) = connection.query_one(&select).await? else { return Ok(None) };
+    let Some(text) = row.try_get::<Option<String>>("", "decider")? else { return Ok(None) };
+    let snapshot: crate::access::PrincipalSnapshot =
+        serde_json::from_str(&text).map_err(Error::internal)?;
+    Ok(Some(snapshot.restore()))
+}

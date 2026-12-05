@@ -596,9 +596,15 @@ impl PromotionsService {
                 tenant,
                 actor,
                 crate::events::promotion_subject(id),
-                &crate::events::NoticeSubmitted(crate::events::Change::after(serde_json::json!({
-                    "id": id, "org_id": program.org_id, "authority_code": authority, "status": status, "reference": row.reference,
-                }))),
+                &crate::events::NoticeSubmitted(autoxide_kernel::event::Change::created(
+                    crate::events::NoticeSnapshot {
+                        id,
+                        org_id: program.org_id,
+                        authority_code: authority.to_owned(),
+                        status: status.to_owned(),
+                        reference: row.reference.clone(),
+                    },
+                )),
             )
             .await?;
         transaction.commit().await?;

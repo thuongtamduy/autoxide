@@ -9,16 +9,16 @@ use autoxide_kernel::entitlement::Limit;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use super::{PromotionView, not_found, record_version, store};
 use crate::compliance::{Check, Severity, activation_error};
 use crate::entity::promotion;
-use crate::events::{self, Change};
+use crate::events;
 use crate::model::Status;
 use crate::permissions::PUBLISH;
 use crate::service::{PromotionsService, bump_revision, lock_revision, now, readable, writable};
+use autoxide_kernel::event::Change;
 
 /// Hạn mức số chương trình đang bật của một khách (bước 35).
 pub(crate) const ACTIVE_PROMOTIONS: Limit = Limit::count(
@@ -166,7 +166,7 @@ impl PromotionsService {
                 tenant,
                 actor,
                 subject.clone(),
-                &events::PromotionActivated(Change::after(after.event_snapshot())),
+                &events::PromotionActivated(Change::created(after.event_snapshot())),
             )
             .await?;
         if next == Status::Active {
@@ -179,9 +179,12 @@ impl PromotionsService {
                     tenant,
                     actor,
                     subject,
-                    &events::PromotionStarted(Change::after(
-                        json!({"id": id, "org_id": after.row.org_id}),
-                    )),
+                    &events::PromotionStarted(Change::created(events::PromotionTransition {
+                        id,
+                        org_id: after.row.org_id,
+                        from: Status::Draft.as_str().to_owned(),
+                        to: next.as_str().to_owned(),
+                    })),
                 )
                 .await?;
         }
@@ -237,9 +240,13 @@ impl PromotionsService {
             record_version(&transaction, tenant, &after, to.as_str(), &actor).await?;
         }
         bump_revision(&transaction, tenant).await?;
-        let change = Change::after(
-            json!({"id": id, "org_id": view.row.org_id, "from": from.as_str(), "to": to.as_str()}),
-        );
+        let transition = events::PromotionTransition {
+            id,
+            org_id: view.row.org_id,
+            from: from.as_str().to_owned(),
+            to: to.as_str().to_owned(),
+        };
+        let change = Change::created(transition.clone());
         let subject = events::promotion_subject(id);
         // Giá giảm tự động chỉ có khi chương trình `active`: vào hay rời trạng thái đó là giá đổi.
         if (from == Status::Active || to == Status::Active)
@@ -271,7 +278,16 @@ impl PromotionsService {
             }
             _ => {
                 self.outbox
-                    .record(&transaction, tenant, actor, subject, &events::PromotionUpdated(change))
+                    .record(
+                        &transaction,
+                        tenant,
+                        actor,
+                        subject,
+                        &events::PromotionUpdated(events::PromotionUpdateChange {
+                            before: None,
+                            after: events::PromotionUpdateAfter::Transition(transition),
+                        }),
+                    )
                     .await?;
             }
         }
@@ -331,9 +347,12 @@ impl PromotionsService {
                 continue;
             }
             bump_revision(&transaction, tenant).await?;
-            let change = Change::after(
-                json!({"id": row.id, "org_id": row.org_id, "from": from.as_str(), "to": to.as_str()}),
-            );
+            let change = Change::created(events::PromotionTransition {
+                id: row.id,
+                org_id: row.org_id,
+                from: from.as_str().to_owned(),
+                to: to.as_str().to_owned(),
+            });
             let subject = events::promotion_subject(row.id);
             // Bắt đầu hay hết hạn khi đang chạy: giá giảm tự động đổi (catalog tính lại giá).
             if from == Status::Active || to == Status::Active {

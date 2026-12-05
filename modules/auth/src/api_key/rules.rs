@@ -76,6 +76,23 @@ pub(super) fn parse_stored(column: Option<&str>) -> Vec<IpRange> {
     ranges
 }
 
+/// Còn key `id` không: thu hồi thì dòng bị xoá (`false` cả khi ID không phải của key). Đọc bản commit mới nhất: lần thu
+/// hồi vừa ghi phải thấy ngay.
+pub(crate) async fn exists(
+    tenant: &autoxide_kernel::tenancy::TenantContext,
+    id: uuid::Uuid,
+) -> Result<bool, autoxide_kernel::error::Error> {
+    use autoxide_kernel::db::Queries as _;
+    let row = tenant
+        .db()
+        .read_latest()
+        .find::<super::entity::KeyRow>()
+        .filter(super::entity::KeyRow::ID.eq(id))
+        .one()
+        .await?;
+    Ok(row.is_some())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

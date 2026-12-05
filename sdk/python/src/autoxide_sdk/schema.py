@@ -4404,6 +4404,13 @@ class ComplianceCase(TypedDict):
     #: `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`.
     kind: str
 
+    #: When the reported party objected (the target was shown again).
+    objected_at: NotRequired[str | None]
+
+    #: The reported party may object until this time; with no objection the case is decided `upheld`
+    #: (removed for good) by itself afterwards.
+    objection_due_at: NotRequired[str | None]
+
     #: `true` while open and past `decide_by`.
     overdue: bool
 
@@ -4429,6 +4436,10 @@ class ComplianceCase(TypedDict):
 
     #: Users who may answer: the owners of the target.
     respondent_user_ids: list[str]
+
+    #: A rights holder's copyright request: temporarily remove the target before this time (Decree
+    #: 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+    restrict_due_at: NotRequired[str | None]
 
     #: The target is hidden while the case is handled (or after an upheld decision).
     restricted: bool
@@ -4487,8 +4498,8 @@ class ComplianceCaseEntry(TypedDict):
 
     id: str
 
-    #: `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-    #: party), `decision` or `disclosure`.
+    #: `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+    #: reported party), `decision` or `disclosure`.
     kind: str
 
 
@@ -5829,6 +5840,12 @@ class ComplianceRespondentCase(TypedDict):
 
     kind: str
 
+    objected_at: NotRequired[str | None]
+
+    #: Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+    #: before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+    objection_due_at: NotRequired[str | None]
+
     reference: str
 
     reporter_kind: str
@@ -6317,7 +6334,7 @@ class ConflictResponse(TypedDict):
 
     first: str
 
-    #: Why one person should not hold both.
+    #: Why one person should not hold both, in the language of `Accept-Language`.
     reason: str
 
     second: str
@@ -7132,6 +7149,12 @@ class CreateEndpointRequest(TypedDict):
     #: event.
     events: list[str]
 
+    #: The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`
+    #: and the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole
+    #: tenant, otherwise the only unit where you do (required when there are several). Events that name no unit
+    #: reach only endpoints of the whole tenant.
+    org_id: NotRequired[str | None]
+
     #: Where to send events: an `https://` address, up to 2048 characters.
     url: str
 
@@ -7713,6 +7736,18 @@ class CreatedEndpointResponse(TypedDict):
     id: str
 
     last_delivery: NotRequired[LastDelivery | None]
+
+    #: The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+    #: whole tenant, receiving every unit's events.
+    org_id: NotRequired[str | None]
+
+    #: Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+    #: longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+    #: (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+    #: the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+    #: receive every unit's events, then turn it on). `null` when a person turned it off, or
+    #: while it is on. Turning it on again makes you the person who answers for it.
+    paused_reason: NotRequired[str | None]
 
     updated_at: str
 
@@ -11821,6 +11856,18 @@ class EndpointResponse(TypedDict):
     id: str
 
     last_delivery: NotRequired[LastDelivery | None]
+
+    #: The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+    #: whole tenant, receiving every unit's events.
+    org_id: NotRequired[str | None]
+
+    #: Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+    #: longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+    #: (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+    #: the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+    #: receive every unit's events, then turn it on). `null` when a person turned it off, or
+    #: while it is on. Turning it on again makes you the person who answers for it.
+    paused_reason: NotRequired[str | None]
 
     updated_at: str
 
@@ -17352,7 +17399,7 @@ class NotificationRequest(TypedDict):
 
 
 # Why a channel was not used.
-NotificationSkipReason: TypeAlias = 'Literal["no_consent", "consent_withdrawn", "preference_off", "no_address", "channel_disabled", "quiet_hours_expired", "invitation_used", "throttled"]'
+NotificationSkipReason: TypeAlias = 'Literal["no_consent", "consent_withdrawn", "preference_off", "no_address", "channel_disabled", "quiet_hours_expired", "marketing_limit", "invitation_used", "throttled"]'
 
 
 class NotificationSkipped(TypedDict):
@@ -24797,6 +24844,7 @@ class RoleCountResponse(TypedDict):
 class RoleGrant(TypedDict):
     """A permission a role grants, with how far it reaches in the organization tree."""
 
+    #: Name of the permission the role grants (see `GET /api/v1/auth/permissions`).
     permission: str
 
     #: How far a permission reaches in the organization tree, from the unit of the membership:

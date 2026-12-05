@@ -289,7 +289,11 @@ impl NotificationsService {
                     .await;
             }
             if let Some(opening) = self.marketing_window(tenant, channel, at).await? {
-                return self.defer(tenant, &row, opening).await;
+                return self.defer(tenant, &row, opening, SkipReason::QuietHoursExpired).await;
+            }
+            // Trần tin quảng cáo 24 giờ tới một địa chỉ, đếm chung với `newsletter`: đủ thì hoãn tới khi có chỗ trống.
+            if let Some(retry_at) = self.reserve_marketing(tenant, channel, &row, at).await? {
+                return self.defer(tenant, &row, retry_at, SkipReason::MarketingLimit).await;
             }
         }
         let rendered = self.render(tenant, &kind, &row).await?;
@@ -304,6 +308,12 @@ impl NotificationsService {
             Channel::MobilePush => self.send_mobile_push(tenant, &kind, &row, &rendered, at).await,
             Channel::InApp => self.send_in_app(tenant, &kind, &row, &rendered).await,
         };
+        // Không gửi được: trả chỗ đã đếm (lỗi tạm thời thì giữ — job thử lại cùng khoá, không đếm hai lần).
+        let sent_or_retried = matches!(&result, Ok(Sent::Done(_)))
+            || matches!(&result, Err(error) if error.code() != NOT_CONFIGURED && !is_permanent(error));
+        if marketing && !sent_or_retried {
+            self.release_marketing(tenant, &row).await?;
+        }
         match result {
             Ok(sent) => self.finish(tenant, &row, sent).await,
             // Khách chưa cấu hình tài khoản nhà cung cấp của kênh (bước 70 P8): như kênh chưa bật,
@@ -330,15 +340,55 @@ impl NotificationsService {
         }
     }
 
-    /// Ngoài khung giờ: hoãn tới lúc mở khung (quá 24 giờ kể từ lúc tạo thì bỏ).
+    /// Khoá đếm tin quảng cáo của tin `row` ở sổ chung.
+    fn marketing_reference(row: &Message) -> String {
+        format!("notifications:{}", row.id)
+    }
+
+    /// Đếm tin quảng cáo `row` vào trần 24 giờ của địa chỉ nhận. `Some(lúc)`: đã đủ trần, có chỗ trống lúc đó.
+    /// Không có `compliance`, kênh không có trần, hay tin không có địa chỉ (in-app, đẩy): không đếm.
+    async fn reserve_marketing(
+        &self,
+        tenant: &TenantContext,
+        channel: Channel,
+        row: &Message,
+        at: Timestamp,
+    ) -> Result<Option<Timestamp>, Error> {
+        let (Some(limits), Some(key), Some(address)) =
+            (&self.marketing_limits, rule_channel(channel), row.address.as_deref())
+        else {
+            return Ok(None);
+        };
+        if !matches!(channel, Channel::Email | Channel::Sms | Channel::Zns) {
+            return Ok(None);
+        }
+        let reference = Self::marketing_reference(row);
+        Ok(match limits.reserve(tenant.id(), key, address, &reference, at).await? {
+            autoxide_compliance::api::MarketingAllowance::LimitReached { retry_at } => {
+                Some(retry_at)
+            }
+            _ => None,
+        })
+    }
+
+    async fn release_marketing(&self, tenant: &TenantContext, row: &Message) -> Result<(), Error> {
+        if let Some(limits) = &self.marketing_limits {
+            limits.release(tenant.id(), &Self::marketing_reference(row)).await?;
+        }
+        Ok(())
+    }
+
+    /// Chưa gửi được lúc này (ngoài khung giờ, đủ trần trong ngày): hoãn tới `opening`; quá 24 giờ kể từ lúc tạo thì
+    /// bỏ với lý do `expired`.
     async fn defer(
         &self,
         tenant: &TenantContext,
         row: &Message,
         opening: Timestamp,
+        expired: SkipReason,
     ) -> Result<(), Error> {
         if opening > row.created_at + Duration::from_hours(QUIET_HOURS_LIMIT_HOURS) {
-            return self.finish(tenant, row, Sent::Skipped(SkipReason::QuietHoursExpired)).await;
+            return self.finish(tenant, row, Sent::Skipped(expired)).await;
         }
         let transaction = tenant.db().begin_write().await?;
         transaction
@@ -803,8 +853,12 @@ impl EventHandler for ConsentWithdrawnListener {
         self.0.cancel_withdrawn(&event.tenant, purpose, channel).await?;
         // Rồi báo đã nhận yêu cầu (một tin, không quảng cáo): chạy lại không gửi thêm.
         let consent_id = event.payload.get("consent_id").and_then(Value::as_str);
+        // Event cũ chưa có `was_granted`: coi như đang đồng ý (giữ hành vi cũ).
+        let was_granted = event.payload.get("was_granted").and_then(Value::as_bool).unwrap_or(true);
         match consent_id.and_then(|raw| raw.parse().ok()) {
-            Some(consent_id) => self.0.confirm_opt_out(&event.tenant, consent_id, purpose).await,
+            Some(consent_id) => {
+                self.0.confirm_opt_out(&event.tenant, consent_id, purpose, was_granted).await
+            }
             None => Ok(()),
         }
     }

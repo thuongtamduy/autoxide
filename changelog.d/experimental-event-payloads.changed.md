@@ -1,0 +1,1 @@
+- Events of the experimental modules `bookings`, `catalog`, `comments`, `conversations`, `customers`, `inventory`, `invoices`, `ledger`, `promotions`, `shipping`, `support` and `tax` now declare a typed payload with a JSON Schema, so `docs/events.json` describes them and `cargo xtask api-diff` can compare them. The JSON the events carry is unchanged.

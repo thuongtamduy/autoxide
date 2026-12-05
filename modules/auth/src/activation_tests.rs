@@ -497,6 +497,7 @@ async fn luu_role_co_cap_quyen_xung_dot_thi_canh_bao() {
             Manifest::new("buying", "")
                 .permissions([SUPPLIERS, PAY])
                 .conflicts([PermissionConflict::new(&SUPPLIERS, &PAY, "Fake suppliers.")])
+                .translation("vi", r#"{"text:Fake suppliers.": "Nhà cung cấp giả."}"#)
         }
     }
     TestDatabase::run(async |test| {
@@ -522,6 +523,20 @@ async fn luu_role_co_cap_quyen_xung_dot_thi_canh_bao() {
         assert_eq!(role["data"]["conflicts"], json!([]));
         let (_, _, read) = call(&app, "GET", &path, Some(&admin), None).await;
         assert!(read["data"].get("conflicts").is_none(), "chỉ có khi lưu");
+        // Lý do theo `Accept-Language` (i18n như mô tả permission).
+        let body = json!({"name": "buyer2", "permissions": ["buying.suppliers", "buying.pay"]});
+        let headers = [("authorization", admin.as_str()), ("accept-language", "vi")];
+        let (status, _, saved) =
+            crate::http::test_support::call_with(&app, "POST", "/roles", &headers, Some(body))
+                .await;
+        assert_eq!(status, StatusCode::CREATED, "{saved}");
+        assert_eq!(saved["data"]["conflicts"][0]["reason"], "Nhà cung cấp giả.", "{saved}");
+        // Role cấm một bên của cặp: không cảnh báo (cấm thắng mọi role, người giữ không có đủ hai).
+        let body =
+            json!({"name": "payer", "permissions": ["buying.pay"], "denies": ["buying.suppliers"]});
+        let (status, _, role) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{role}");
+        assert_eq!(role["data"]["conflicts"], json!([]), "{role}");
     })
     .await
     .unwrap();
@@ -704,6 +719,87 @@ async fn xoa_tai_khoan_rut_yeu_cau_kich_hoat_dang_cho() {
         );
         let answer = app.post(&approve).header("authorization", &admin).send().await.unwrap();
         assert!(!answer.status_code().is_success(), "{}", answer.json());
+    })
+    .await
+    .unwrap();
+}
+
+/// Người duyệt kích hoạt được xét theo quyền LÚC BẤM DUYỆT (rủi ro 2a): quyền của họ từ membership có điều kiện IP
+/// chỉ tính khi bấm duyệt từ dải cho phép — duyệt từ ngoài dải thì lần kích hoạt bị từ chối (`approver_out_of_scope`),
+/// dù sau đó dựng lại quyền ngoài request (không biết địa chỉ) sẽ coi điều kiện là thoả.
+#[tokio::test]
+async fn nguoi_duyet_xet_theo_quyen_luc_bam_duyet() {
+    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    TestDatabase::run(async |test| {
+        let (app, services) = crate::http::test_support::app_built(test, false, |builder| {
+            builder
+                .setting("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For")
+                .setting("AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT", "1")
+        })
+        .await;
+        let tenant = services.tenant.clone();
+        let (admin, ada, role_id) = eligible_ada(&app, &services, true).await;
+        let write = autoxide_testkit::all_tenants(&services.database).begin_write().await.unwrap();
+        let root = OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        let branch = OrgId::from_uuid(uuid::Uuid::now_v7());
+        OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        // Lead: `auth.roles.manage` (ở nhánh, không điều kiện) — đủ để kernel cho quyết; `auth.users.read` (quyền của role
+        // được xin) chỉ từ một membership ở gốc có điều kiện IP.
+        let body = json!({"name": "lead", "permissions": ["auth.roles.manage"]});
+        let (_, _, lead_role) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        let body = json!({"name": "office_reader", "permissions": ["auth.users.read"]});
+        let (_, _, office) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        let input = crate::user::NewUser {
+            email: "lead@example.com".to_owned(),
+            name: "Lead".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let lead = services
+            .users
+            .create(&tenant, autoxide_kernel::event::Actor::system(), input)
+            .await
+            .unwrap();
+        let memberships = json!({"memberships": [
+            {"org_id": branch.as_uuid(), "role_ids": [lead_role["data"]["id"]]},
+            {"org_id": root.as_uuid(), "role_ids": [office["data"]["id"]],
+             "conditions": {"allowed_ips": ["203.0.113.0/24"]}},
+        ]});
+        let path = format!("/users/{}/memberships", lead.id);
+        let (status, _, saved) = call(&app, "PUT", &path, Some(&admin), Some(memberships)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let lead = bearer(&app, "lead@example.com", PASSWORD).await;
+        let decide_from = async |ip: &str| {
+            let (status, _, pending) = call(
+                &app,
+                "POST",
+                "/me/role-activations",
+                Some(&ada),
+                Some(activation(&role_id, &tenant, 30)),
+            )
+            .await;
+            assert_eq!(status, StatusCode::CREATED, "{pending}");
+            let approve = format!(
+                "/api/v1/kernel/approvals/{}/approve",
+                pending["data"]["approval_id"].as_str().unwrap()
+            );
+            let answer = app
+                .post(&approve)
+                .header("authorization", &lead)
+                .header("x-forwarded-for", ip)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+            settle(&app).await;
+            let path = format!("/me/role-activations/{}", pending["data"]["id"].as_str().unwrap());
+            let (_, _, seen) = call(&app, "GET", &path, Some(&ada), None).await;
+            seen["data"].clone()
+        };
+        let outside = decide_from("198.51.100.1").await;
+        assert_eq!(outside["status"], "rejected", "ngoài dải: không có quyền của role: {outside}");
+        let inside = decide_from("203.0.113.9").await;
+        assert_eq!(inside["status"], "active", "trong dải: cấp được role: {inside}");
     })
     .await
     .unwrap();

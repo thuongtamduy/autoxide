@@ -167,6 +167,9 @@ impl Module for NewsletterModule {
             NewsletterService::new(parts, config)
                 .with_links(links)
                 .with_consents(consents)
+                .with_marketing_limits(
+                    context.require::<dyn autoxide_compliance::api::MarketingLimits>().ok(),
+                )
                 .with_templates(templates)
                 .with_tenant_config(settings, legal),
         );
@@ -345,7 +348,7 @@ pub(crate) mod testing {
         config: NewsletterConfig,
         antispam: AntispamConfig,
     ) -> Harness {
-        build(test, config, antispam, None, None).await
+        build(test, config, antispam, None, None, None).await
     }
 
     /// Như [`service`], với sổ đồng ý `ledger` (bản giả của test).
@@ -355,7 +358,17 @@ pub(crate) mod testing {
         ledger: Arc<dyn autoxide_compliance::api::ConsentLedger>,
     ) -> Harness {
         let antispam = AntispamConfig::default().min_fill(Duration::ZERO);
-        build(test, config, antispam, None, Some(ledger)).await
+        build(test, config, antispam, None, Some(ledger), None).await
+    }
+
+    /// Như [`service`], với bộ đếm thư quảng cáo 24 giờ dùng chung `limits` (bản giả của test).
+    pub async fn service_with_limits(
+        test: &TestDatabase,
+        config: NewsletterConfig,
+        limits: Arc<dyn autoxide_compliance::api::MarketingLimits>,
+    ) -> Harness {
+        let antispam = AntispamConfig::default().min_fill(Duration::ZERO);
+        build(test, config, antispam, None, None, Some(limits)).await
     }
 
     /// Như [`service`], tra khách qua sổ `registry` (vd sổ nhiều khách của một `TestApp`).
@@ -365,7 +378,7 @@ pub(crate) mod testing {
         registry: DatabaseRegistry,
     ) -> Harness {
         let antispam = AntispamConfig::default().min_fill(Duration::ZERO);
-        build(test, config, antispam, Some(registry), None).await
+        build(test, config, antispam, Some(registry), None, None).await
     }
 
     async fn build(
@@ -374,6 +387,7 @@ pub(crate) mod testing {
         antispam: AntispamConfig,
         registry: Option<DatabaseRegistry>,
         ledger: Option<Arc<dyn autoxide_compliance::api::ConsentLedger>>,
+        limits: Option<Arc<dyn autoxide_compliance::api::MarketingLimits>>,
     ) -> Harness {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
         let mut reader = ConfigReader::new(&source);
@@ -408,7 +422,11 @@ pub(crate) mod testing {
             resources: resources.clone(),
             databases: registry.unwrap_or_else(|| DatabaseRegistry::single(database.clone())),
         };
-        let service = Arc::new(NewsletterService::new(parts, config).with_consents(ledger));
+        let service = Arc::new(
+            NewsletterService::new(parts, config)
+                .with_consents(ledger)
+                .with_marketing_limits(limits),
+        );
         let tenant = TenantContext::default_on(database.clone());
         Harness { service, mailer, database, tenant, resources }
     }

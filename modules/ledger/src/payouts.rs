@@ -274,17 +274,19 @@ impl LedgerService {
                 update = update.set(PayoutRow::PROVIDER_REF, Some(found.clone()));
             }
             let subject = Some(format!("ledger.payout:{id}"));
-            let payload = json!({
-                "payout_id": id, "org_id": row.org_id, "payee_org_id": row.payee_org_id,
-                "amount": amount, "provider": row.provider,
-            });
             match status {
                 PayoutStatus::Pending => {
                     update = update.set(PayoutRow::STATUS, "sent".to_owned());
                 }
                 PayoutStatus::Succeeded => {
                     update = update.set(PayoutRow::STATUS, "succeeded".to_owned());
-                    let event = events::PayoutSent(payload);
+                    let event = events::PayoutSent {
+                        payout_id: id,
+                        org_id: row.org_id,
+                        payee_org_id: row.payee_org_id,
+                        amount,
+                        provider: row.provider.clone(),
+                    };
                     outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
                 }
                 PayoutStatus::Failed { reason } => {
@@ -310,9 +312,14 @@ impl LedgerService {
                     update = update
                         .set(PayoutRow::STATUS, "failed".to_owned())
                         .set(PayoutRow::FAILURE_REASON, Some(reason.clone()));
-                    let mut payload = payload;
-                    payload["reason"] = reason.into();
-                    let event = events::PayoutFailed(payload);
+                    let event = events::PayoutFailed {
+                        payout_id: id,
+                        org_id: row.org_id,
+                        payee_org_id: row.payee_org_id,
+                        amount,
+                        provider: row.provider.clone(),
+                        reason,
+                    };
                     outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
                 }
             }

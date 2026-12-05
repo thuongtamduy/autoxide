@@ -24,7 +24,7 @@ use autoxide_kernel::access::{Decision, OrgTarget, Principal};
 use autoxide_kernel::ai::{Part, Prompt};
 use autoxide_kernel::db::{Col, Cond, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
@@ -44,7 +44,10 @@ use crate::entity::review_stat::Model as ReviewStat;
 use crate::entity::review_summary::Model as Summary;
 use crate::entity::review_vote::Model as Vote;
 use crate::errors;
-use crate::events::{Change, ReviewModerated, ReviewPublished};
+use crate::events::{
+    ProductRating, ReviewBefore, ReviewModerated, ReviewModeratedSnapshot, ReviewModeration,
+    ReviewPublished, ReviewPublishedSnapshot,
+};
 use crate::permissions::REVIEWS_MODERATE;
 use crate::reasons::REVIEW_HIDDEN;
 use crate::service::{OrdersService, now};
@@ -145,11 +148,11 @@ async fn adjust_stats(transaction: &TenantTx, row: &Review, sign: i64) -> Result
 /// Tổng hiện tại của sản phẩm `product` (`{"count", "sum"}`) cho event đánh giá: `catalog` ghi đè
 /// điểm trên storefront bằng nó, nên nhận lại hay lệch thứ tự vẫn đúng.
 /// Đọc trong transaction vừa đổi thống kê.
-async fn product_rating(transaction: &TenantTx, product: Uuid) -> Result<serde_json::Value, Error> {
+async fn product_rating(transaction: &TenantTx, product: Uuid) -> Result<ProductRating, Error> {
     let row =
         transaction.find::<ReviewStat>().filter(ReviewStat::PRODUCT_ID.eq(product)).one().await?;
     let (count, sum) = row.map_or((0, 0), |row| (row.review_count, row.rating_sum));
-    Ok(json!({"count": count, "sum": sum}))
+    Ok(ProductRating { count, sum })
 }
 
 impl OrdersService {
@@ -263,13 +266,17 @@ impl OrdersService {
                     transaction.insert(saved.clone()).exec().await?;
                     adjust_stats(&transaction, &saved, 1).await?;
                     let totals = product_rating(&transaction, saved.product_id).await?;
-                    let event = ReviewPublished(Change::after(json!({
-                        "review_id": saved.id, "tenant_id": saved.tenant_id.as_uuid(),
-                        "org_id": saved.org_id, "order_id": saved.order_id,
-                        "product_id": saved.product_id, "variant_id": saved.variant_id,
-                        "rating": saved.rating, "photo_count": media_of(&saved).len(),
-                        "product_rating": totals,
-                    })));
+                    let event = ReviewPublished(Change::created(ReviewPublishedSnapshot {
+                        review_id: saved.id,
+                        tenant_id: saved.tenant_id.as_uuid(),
+                        org_id: saved.org_id,
+                        order_id: saved.order_id,
+                        product_id: saved.product_id,
+                        variant_id: saved.variant_id,
+                        rating: saved.rating,
+                        photo_count: media_of(&saved).len() as u64,
+                        product_rating: totals,
+                    }));
                     outbox
                         .record(&transaction, tenant, Actor::user(buyer), subject(saved.id), &event)
                         .await?;
@@ -604,15 +611,19 @@ impl OrdersService {
                         .ok_or_else(errors::review_not_found)?;
                     adjust_stats(&transaction, &saved, if hide { -1 } else { 1 }).await?;
                     let totals = product_rating(&transaction, saved.product_id).await?;
-                    let event = ReviewModerated(Change {
-                        before: Some(json!({"status": locked.status})),
-                        after: Some(json!({
-                            "review_id": saved.id, "tenant_id": saved.tenant_id.as_uuid(),
-                            "org_id": saved.org_id, "product_id": saved.product_id,
-                            "status": saved.status, "reason": saved.hidden_reason,
-                            "moderator": moderator, "author_user_id": saved.author_user_id,
-                            "product_rating": totals,
-                        })),
+                    let event = ReviewModerated(ReviewModeration {
+                        before: ReviewBefore { status: locked.status.clone() },
+                        after: ReviewModeratedSnapshot {
+                            review_id: saved.id,
+                            tenant_id: saved.tenant_id.as_uuid(),
+                            org_id: saved.org_id,
+                            product_id: saved.product_id,
+                            status: saved.status.clone(),
+                            reason: saved.hidden_reason.clone(),
+                            moderator,
+                            author_user_id: saved.author_user_id,
+                            product_rating: totals,
+                        },
                     });
                     outbox.record(&transaction, tenant, actor, subject(saved.id), &event).await?;
                     transaction.commit().await?;
@@ -1058,9 +1069,8 @@ fn orders_hide_reason(legal: &str) -> &str {
 }
 
 /// (mã của `orders`, mã của quy tắc `moderation.hide_reasons`).
-const HIDE_REASON_MAP: [(&str, &str); 4] = [
+const HIDE_REASON_MAP: [(&str, &str); 3] = [
     ("unlawful_content", "illegal_content"),
     ("abusive_language", "offensive"),
     ("spam_or_advertising", "spam"),
-    ("not_about_product", "unrelated"),
 ];

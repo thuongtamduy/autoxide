@@ -17,7 +17,6 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{legal_limit, legal_pack, notice_rule};
@@ -534,9 +533,13 @@ impl PromotionsService {
                 &platform,
                 actor,
                 Some(format!("promotions.legal_pack:{}", pack.code)),
-                &events::LegalDataImported(events::Change::after(json!({
-                    "code": pack.code, "version": pack.version, "limits": pack.limits.len(),
-                }))),
+                &events::LegalDataImported(autoxide_kernel::event::Change::created(
+                    events::LegalPackSnapshot {
+                        code: pack.code.clone(),
+                        version: pack.version,
+                        limits: pack.limits.len(),
+                    },
+                )),
             )
             .await?;
         transaction.commit().await?;
@@ -733,7 +736,12 @@ mod tests {
                 .max_bp,
             10_000
         );
-        assert!(data.rule("VN", "purchase_voucher", day("2026-11-18")).unwrap().notice_required);
+        // Bản 3: NĐ 239/2026 bỏ thông báo phiếu mua hàng và trần số ngày giảm giá mỗi năm từ 26/6/2026, giữ trần 50%.
+        assert!(data.rule("VN", "purchase_voucher", day("2026-06-25")).unwrap().notice_required);
+        assert!(!data.rule("VN", "purchase_voucher", day("2026-11-18")).unwrap().notice_required);
+        let now =
+            data.limit("VN", "price_reduction", ProgramKind::Regular, day("2026-11-18")).unwrap();
+        assert_eq!((now.max_days_per_year, now.max_bp), (None, 5000));
     }
 
     #[test]

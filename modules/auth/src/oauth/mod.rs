@@ -36,8 +36,8 @@ pub(crate) use self::clients::{
     ClientDirectory, RegisteredClient, Registration, RegistrationResponse,
 };
 pub(crate) use self::consent::{AuthorizeQuery, Decision, DecisionResult, RequestView};
-pub(crate) use self::grants::GrantView;
 pub(crate) use self::grants::revoke_user_grants_in;
+pub(crate) use self::grants::{GrantView, grant_active};
 pub(crate) use self::tokens::{ACCESS_PREFIX, RevokeForm, TokenForm, TokenResponse};
 use crate::guardrail::GuardrailService;
 use crate::role::RoleService;

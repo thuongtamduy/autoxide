@@ -488,9 +488,13 @@ let tag = |tag: &str| {
         }
     }
 
-    /// Bộ xác thực của test: người dùng theo ID, đổi quyền được giữa chừng (mất quyền).
+    /// Bộ xác thực của test: người dùng theo ID, đổi quyền được giữa chừng (mất quyền); credential (API key, grant)
+    /// thu hồi được mà không phát event.
     #[derive(Clone, Default)]
-    pub(crate) struct People(pub Arc<Mutex<HashMap<Uuid, Principal>>>);
+    pub(crate) struct People(
+        pub Arc<Mutex<HashMap<Uuid, Principal>>>,
+        pub Arc<Mutex<std::collections::HashSet<Uuid>>>,
+    );
 
     impl People {
         pub(crate) fn set(&self, principal: Principal) {
@@ -499,6 +503,10 @@ let tag = |tag: &str| {
 
         pub(crate) fn remove(&self, id: Uuid) {
             self.0.lock().unwrap().remove(&id);
+        }
+
+        pub(crate) fn revoke(&self, credential: Uuid) {
+            self.1.lock().unwrap().insert(credential);
         }
     }
 
@@ -524,6 +532,14 @@ let tag = |tag: &str| {
             user_id: Uuid,
         ) -> Result<Option<Principal>, Error> {
             Ok(self.0.lock().unwrap().get(&user_id).cloned())
+        }
+
+        async fn credential_active(
+            &self,
+            _: &TenantContext,
+            credential: Uuid,
+        ) -> Result<bool, Error> {
+            Ok(!self.1.lock().unwrap().contains(&credential))
         }
     }
 }

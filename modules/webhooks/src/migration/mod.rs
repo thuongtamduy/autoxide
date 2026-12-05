@@ -3,6 +3,7 @@
 
 mod m0001_create_webhooks;
 mod m0007_widen_secret;
+mod m0009_endpoint_scope;
 pub(crate) mod u0001_seal_secrets;
 
 use autoxide_kernel::migration::Migration;
@@ -59,6 +60,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
                 autoxide_kernel::migration::HelperTable::Jobs,
             ],
         ),
+        // Endpoint theo nhánh: nút, người chịu trách nhiệm, lý do tạm dừng.
+        Box::new(m0009_endpoint_scope::Migration),
     ]
 }
 

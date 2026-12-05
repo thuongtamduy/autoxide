@@ -17,16 +17,15 @@
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_ledger::api::NewRefund;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::OrderStatus;
 use crate::entity::payment::Model as Payment;
-use crate::events::{Change, PaymentRecorded};
+use crate::events::{PaymentRecorded, PaymentSnapshot};
 use crate::payments::{self, PENDING};
 use crate::service::OrdersService;
 
@@ -185,10 +184,14 @@ impl OrdersService {
                 .filter(Payment::ID.eq(stored.id))
                 .exec()
                 .await?;
-            let event = PaymentRecorded(Change::after(json!({
-                "order_id": row.order_id, "org_id": order.org_id, "payment_id": row.id, "amount": amount,
-                "late": true, "superseded": true,
-            })));
+            let event = PaymentRecorded(Change::created(PaymentSnapshot {
+                order_id: row.order_id,
+                org_id: order.org_id,
+                payment_id: row.id,
+                amount,
+                late: true,
+                superseded: true,
+            }));
             self.outbox
                 .record(
                     &transaction,

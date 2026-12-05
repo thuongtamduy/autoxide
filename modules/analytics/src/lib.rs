@@ -193,8 +193,11 @@ impl AnalyticsModule {
             RetentionPolicy::new(
                 "analytics.events",
                 "Single visit events (page, referring site, campaign, anonymous daily session; the \
-                 account only with consent).",
-                DataCategory::Basic,
+                 account only with the separate consent `analytics.personal`). Sensitive: linked to an \
+                 account they are a history of online activity.",
+                // Nhạy cảm: khi gắn tài khoản (chỉ khi có đồng ý riêng `analytics.personal`), sự kiện là lịch sử hoạt
+                // động trực tuyến của một người — NĐ 356/2025/NĐ-CP Điều 4 khoản 1 xếp vào dữ liệu nhạy cảm.
+                DataCategory::Sensitive,
                 Keep::Days(config.raw_retention_days),
             )
             .setting(config::RAW_RETENTION_DAYS.name),

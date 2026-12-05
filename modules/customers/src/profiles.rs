@@ -12,14 +12,18 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::{Date, Timestamp};
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use crate::entity::profile;
 use crate::errors;
-use crate::events::{Change, ProfileCreated, ProfileLinked, ProfileUpdated};
+use crate::events::{
+    ContactRevealedSnapshot, ProfileCreated, ProfileCreatedSnapshot, ProfileLinked,
+    ProfileLinkedSnapshot, ProfileUpdated, ProfileUpdatedSnapshot,
+};
 use crate::permissions::{MANAGE, READ};
 use crate::service::{CUSTOMER, CustomersService, DEFAULT_COUNTRY, now};
+use autoxide_kernel::event::Change;
 
 /// Giới tính khách tự khai (tuỳ chọn).
 pub(crate) const GENDERS: [&str; 3] = ["female", "male", "other"];
@@ -142,9 +146,11 @@ impl CustomersService {
                         tenant,
                         actor,
                         Some(subject(row.id)),
-                        &ProfileLinked(Change::after(
-                            json!({"profile_id": row.id, "org_id": row.org_id, "user_id": user_id}),
-                        )),
+                        &ProfileLinked(Change::created(ProfileLinkedSnapshot {
+                            profile_id: row.id,
+                            org_id: row.org_id,
+                            user_id,
+                        })),
                     )
                     .await?;
                 transaction.commit().await?;
@@ -228,10 +234,12 @@ impl CustomersService {
                 tenant,
                 actor,
                 Some(subject(row.id)),
-                &ProfileCreated(Change::after(json!({
-                    "profile_id": row.id, "org_id": row.org_id, "user_id": row.user_id,
-                    "source": source,
-                }))),
+                &ProfileCreated(Change::created(ProfileCreatedSnapshot {
+                    profile_id: row.id,
+                    org_id: row.org_id,
+                    user_id: row.user_id,
+                    source: source.to_owned(),
+                })),
             )
             .await?;
         self.schedule_evaluation(connection, tenant, row.id).await?;
@@ -239,7 +247,8 @@ impl CustomersService {
     }
 
     /// Đăng ký khách tại quầy theo số điện thoại (`customers.manage` ở nút đăng ký). Số đã có hồ
-    /// sơ → 409 `customers.phone_taken` kèm ID hồ sơ đó. Hồ sơ chưa thuộc tài khoản nào cho tới khi
+    /// sơ → 409 `customers.phone_taken` kèm ID hồ sơ đó nếu người gọi đọc được nó, không thì
+    /// `customers.phone_taken_elsewhere` (không nêu gì về hồ sơ). Hồ sơ chưa thuộc tài khoản nào cho tới khi
     /// chủ số xác thực số.
     pub(crate) async fn register(
         &self,
@@ -266,7 +275,7 @@ impl CustomersService {
         let transaction = tenant.db().begin_write().await?;
         principal.require_write_at(&transaction, &MANAGE, OrgTarget::new(org, None)).await?;
         if let Some(existing) = Self::by_phone_key(&transaction, &key).await? {
-            return Err(errors::phone_taken(existing.id));
+            return Err(Self::taken(&transaction, principal, &existing).await);
         }
         let mut row =
             new_row(tenant, org, None, Some(key.clone()), Some(phone.as_str().to_owned()), now());
@@ -279,11 +288,30 @@ impl CustomersService {
             // Request khác vừa đăng ký cùng số.
             let reread = tenant.db().begin_write().await?;
             let existing = Self::by_phone_key(&reread, &key).await?;
+            let error = match existing {
+                Some(row) => Self::taken(&reread, principal, &row).await,
+                None => errors::busy(),
+            };
             reread.commit().await?;
-            return Err(existing.map_or_else(errors::busy, |row| errors::phone_taken(row.id)));
+            return Err(error);
         };
         transaction.commit().await?;
         Ok(row)
+    }
+
+    /// Lỗi "số đã có hồ sơ" cho người gọi: nêu id hồ sơ `existing` chỉ khi người gọi đọc được nó (`customers.read`
+    /// ở nút của hồ sơ, như `GET /customers/{id}`); không thì báo trùng mà không lộ gì về hồ sơ ở nhánh khác.
+    async fn taken<D: autoxide_kernel::db::Executor>(
+        db: &D,
+        principal: &Principal,
+        existing: &profile::Model,
+    ) -> Error {
+        let target = OrgTarget::new(OrgId::from_uuid(existing.org_id), None);
+        match principal.check(db, &READ, target).await {
+            Ok(autoxide_kernel::access::Decision::Allow) => errors::phone_taken(existing.id),
+            Ok(_) => errors::phone_taken_elsewhere(),
+            Err(error) => error,
+        }
     }
 
     /// Hồ sơ `id` mà người gọi được xem (`customers.read` ở nút của hồ sơ). Ngoài phạm vi: 404.
@@ -448,9 +476,11 @@ impl CustomersService {
                 tenant,
                 actor,
                 Some(subject(id)),
-                &ProfileUpdated(Change::after(json!({
-                    "profile_id": id, "org_id": updated.org_id, "changed": changed,
-                }))),
+                &ProfileUpdated(Change::created(ProfileUpdatedSnapshot {
+                    profile_id: id,
+                    org_id: updated.org_id,
+                    changed: changed.into_iter().map(str::to_owned).collect(),
+                })),
             )
             .await?;
         transaction.commit().await?;
@@ -475,10 +505,12 @@ impl CustomersService {
                 tenant,
                 Actor::user(principal.user_id()),
                 Some(subject(id)),
-                &crate::events::ContactRevealed(Change::after(json!({
-                    "profile_id": id, "org_id": row.org_id, "viewer_id": principal.user_id(),
-                    "reason": reason,
-                }))),
+                &crate::events::ContactRevealed(Change::created(ContactRevealedSnapshot {
+                    profile_id: id,
+                    org_id: row.org_id,
+                    viewer_id: principal.user_id(),
+                    reason,
+                })),
             )
             .await?;
         transaction.commit().await?;

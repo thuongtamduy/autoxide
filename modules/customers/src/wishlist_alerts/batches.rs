@@ -19,9 +19,10 @@ use super::{BACK_IN_STOCK, COOLDOWN_DAYS, MAX_ITEMS, PRICE_DROP, WISHLIST_ALERT,
 use crate::entity::{
     wishlist_alert_batch, wishlist_alert_queue, wishlist_alert_setting, wishlist_item,
 };
-use crate::events::{Change, WishlistAlertSent};
+use crate::events::{WishlistAlertItem, WishlistAlertSent, WishlistAlertSnapshot};
 use crate::profiles::subject;
 use crate::service::{CustomersService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const SEND_WISHLIST_ALERTS: &str = "customers.send_wishlist_alerts";
 
@@ -396,10 +397,13 @@ impl CustomersService {
                     tenant,
                     Actor::system(),
                     Some(subject(batch.profile_id)),
-                    &WishlistAlertSent(Change::after(json!({
-                        "profile_id": batch.profile_id, "org_id": org_id, "batch_id": batch.id,
-                        "items": items,
-                    }))),
+                    &WishlistAlertSent(Change::created(WishlistAlertSnapshot {
+                        profile_id: batch.profile_id,
+                        org_id,
+                        batch_id: batch.id,
+                        items: serde_json::from_value::<Vec<WishlistAlertItem>>(items)
+                            .map_err(Error::internal)?,
+                    })),
                 )
                 .await?;
         }

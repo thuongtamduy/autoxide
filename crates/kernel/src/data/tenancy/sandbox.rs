@@ -35,6 +35,19 @@ pub use copy::{
     copied, link_copy, promoted_target,
 };
 pub(crate) use copy::{LinkRow, SandboxCatalog};
+
+/// Test-only door to the kernel's own push bookkeeping (`record_promotion`), for the concurrency test.
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub async fn record_promotion_for_tests(
+    sandbox: &crate::tenancy::TenantContext,
+    kind: &str,
+    record_id: uuid::Uuid,
+    promoted_id: uuid::Uuid,
+    fingerprint: Option<String>,
+) -> Result<(), Error> {
+    copy::record_promotion(sandbox, kind, record_id, promoted_id, fingerprint).await
+}
 pub(crate) use mailbox::CreateSandboxMessages;
 pub use mailbox::{HeldChannel, HeldMessage, HeldReason, SandboxMessage, hold_back, sandbox_only};
 pub(crate) use migration::AddSandbox;
@@ -194,6 +207,17 @@ pub fn sandbox_nested() -> Error {
         "tenancy.sandbox_nested",
         "A sandbox cannot be made from a sandbox; make it from the real tenant.",
     )
+}
+
+/// `tenancy.sandbox_role_not_found` (422): the `role_id` chosen for a new sandbox is not a role of the tenant.
+pub fn sandbox_role_not_found(role: uuid::Uuid) -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "tenancy.sandbox_role_not_found",
+        "Your tenant has no role `{role}`: choose one from `GET /api/v1/auth/roles`, or leave `role_id` out to let \
+         the `admin` role in.",
+    )
+    .with_param("role", role)
 }
 
 /// `tenancy.sandbox_needs_tenant_access` (403): platform staff create a sandbox (copying configuration,

@@ -59,7 +59,8 @@ pub(crate) struct PhoneLoginRequest {
 ///
 /// Public, for buyers. The answer is the same whether the number already has an account or not. The
 /// number must be a mobile number the shop accepts. Codes per number, per address and per hour are
-/// limited.
+/// limited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together
+/// with the other endpoints that text a code.
 #[endpoint(
     post, path = "/phone/codes", public,
     operation_id = "send_phone_sign_in_code", request_body = PhoneCodeRequest,

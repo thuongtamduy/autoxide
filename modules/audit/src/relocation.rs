@@ -49,6 +49,9 @@ pub(crate) fn relocation(keys: KeySlot) -> autoxide_kernel::tenancy::Relocation 
             }),
         )
         .handled_by("audit_chain", "audit_entry")
+        // `org_id` của dòng quyết định ai thấy dòng trong "hoạt động gần đây": gắn lại dòng vào nút khác là mở quyền
+        // xem, nên công cụ "nút lạc" không liệt kê, không gắn lại.
+        .access_scoped(&["audit_entry"])
 }
 
 struct AuditRelocation {

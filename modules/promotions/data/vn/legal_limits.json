@@ -1,8 +1,8 @@
 {
   "code": "vn",
-  "version": 2,
-  "checked_on": "2026-11-26",
-  "source_note": "Compiled from secondary sources on 2026-11-13. Must be checked against the original legal texts or by a legal professional before real use. / Đối chiếu ngày 13/11/2026 qua nguồn tổng hợp — cần đối chiếu văn bản gốc / người có chuyên môn pháp lý trước khi chạy thật.",
+  "version": 3,
+  "checked_on": "2026-12-04",
+  "source_note": "Version 3 (reviewed by AI on 2026-12-04, secondary sources only — not legal advice): from 2026-06-26 the yearly cap on days of price reduction is gone (Decree 239/2026/ND-CP); the 50% cap is kept as a cautious default. / Bản 3 (do AI rà 04/12/2026, chỉ nguồn thứ cấp — không phải ý kiến pháp lý): từ 26/6/2026 bỏ trần 120 ngày giảm giá mỗi năm (NĐ 239/2026/NĐ-CP); giữ trần 50% làm mặc định thận trọng. Cần đối chiếu bản Công báo NĐ 239/2026 trước khi chạy thật.",
   "limits": [
     {
       "jurisdiction": "VN",
@@ -36,12 +36,12 @@
       "program_kind": "regular",
       "max_bp": 5000,
       "max_days_per_program": null,
-      "max_days_per_year": 120,
+      "max_days_per_year": null,
       "effective_from": "2026-06-26",
       "effective_to": null,
-      "legal_basis": "Nghị định 239/2026/NĐ-CP (ký 26/6/2026, hiệu lực từ ngày ký) sửa Nghị định 81/2018/NĐ-CP: bãi bỏ Điều 6 (hạn mức giá trị hàng khuyến mại) và Điều 7 (mức giảm giá tối đa), giao Bộ Công Thương quy định; bỏ giới hạn tổng thời gian giảm giá trong năm (PwC, KPMG, LuatVietnam)",
+      "legal_basis": "Nghị định 239/2026/NĐ-CP (ký 26/6/2026, hiệu lực từ ngày ký) sửa Nghị định 81/2018/NĐ-CP: bãi bỏ Điều 6 (hạn mức giá trị hàng khuyến mại), Điều 7 (mức giảm giá tối đa) và giới hạn tổng thời gian giảm giá trong năm",
       "source_url": "https://vbpl.vn/",
-      "note": "Giữ trần 50% và 120 ngày giảm giá mỗi năm là mặc định thận trọng (KPMG nêu NĐ 239 bỏ giới hạn tổng thời gian giảm giá): thông tư mới của Bộ Công Thương chưa tra được số hiệu, và một nguồn (VCCI) nêu Điều 10 của nghị định sau sửa đổi vẫn dẫn chiếu Điều 7 — cần đối chiếu văn bản gốc / người có chuyên môn pháp lý. Khách có căn cứ khác thì nhập gói mới."
+      "note": "Bản 3: bỏ trần 120 ngày mỗi năm (các nguồn thứ cấp đều nêu NĐ 239 bỏ giới hạn tổng thời gian giảm giá). Giữ trần 50% là mặc định thận trọng, chặt hơn luật theo đa số nguồn (Điều 7 bị bãi bỏ) nhưng không vi phạm: một nguồn (vnen.vn) nêu trần không đổi, VCCI nêu Điều 10 sau sửa đổi vẫn dẫn chiếu Điều 7, và chưa đọc được thông tư nào của Bộ Công Thương thay thế. NĐ 239/2026/NĐ-CP (ký 26/6/2026, hiệu lực từ ngày ký; Công báo số 377) sửa NĐ 81/2018/NĐ-CP. Do AI rà 04/12/2026 qua nguồn thứ cấp nhất quán (KPMG, PwC news brief 16/7/2026, LuatVietnam, Tạp chí Công Thương, VOV) — chưa đối chiếu bản Công báo (vbpl.vn, congbao.chinhphu.vn không mở được từ máy rà). Khách có căn cứ khác thì nhập gói bản lớn hơn."
     },
     {
       "jurisdiction": "VN",

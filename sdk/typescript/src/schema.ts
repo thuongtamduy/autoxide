@@ -3423,6 +3423,13 @@ export type ComplianceCase = {
   id: string;
   /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
   kind: string;
+  /** When the reported party objected (the target was shown again). */
+  objected_at?: string | null;
+  /**
+   * The reported party may object until this time; with no objection the case is decided `upheld`
+   * (removed for good) by itself afterwards.
+   */
+  objection_due_at?: string | null;
   /** `true` while open and past `decide_by`. */
   overdue: boolean;
   /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -3439,6 +3446,11 @@ export type ComplianceCase = {
   respondent_org_id?: string | null;
   /** Users who may answer: the owners of the target. */
   respondent_user_ids: string[];
+  /**
+   * A rights holder's copyright request: temporarily remove the target before this time (Decree
+   * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+   */
+  restrict_due_at?: string | null;
   /** The target is hidden while the case is handled (or after an upheld decision). */
   restricted: boolean;
   /** Certificates, registrations, links given as evidence. */
@@ -3485,8 +3497,8 @@ export type ComplianceCaseEntry = {
   files: string[];
   id: string;
   /**
-   * `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-   * party), `decision` or `disclosure`.
+   * `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+   * reported party), `decision` or `disclosure`.
    */
   kind: string;
 };
@@ -4449,6 +4461,12 @@ export type ComplianceRespondentCase = {
   entries: ComplianceCaseEntry[];
   id: string;
   kind: string;
+  objected_at?: string | null;
+  /**
+   * Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+   * before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+   */
+  objection_due_at?: string | null;
   reference: string;
   reporter_kind: string;
   /** Name of the reporter when it is a rights holder or an authority; `null` otherwise. */
@@ -4811,7 +4829,7 @@ export type ConfirmedList = {
 /** Two permissions one person should not hold together. */
 export type ConflictResponse = {
   first: string;
-  /** Why one person should not hold both. */
+  /** Why one person should not hold both, in the language of `Accept-Language`. */
   reason: string;
   second: string;
 };
@@ -5418,6 +5436,13 @@ export type CreateEndpointRequest = {
    * event.
    */
   events: string[];
+  /**
+   * The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`
+   * and the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole
+   * tenant, otherwise the only unit where you do (required when there are several). Events that name no unit
+   * reach only endpoints of the whole tenant.
+   */
+  org_id?: string | null;
   /** Where to send events: an `https://` address, up to 2048 characters. */
   url: string;
 };
@@ -7667,6 +7692,13 @@ export type Data_ComplianceCase = {
     id: string;
     /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
     kind: string;
+    /** When the reported party objected (the target was shown again). */
+    objected_at?: string | null;
+    /**
+     * The reported party may object until this time; with no objection the case is decided `upheld`
+     * (removed for good) by itself afterwards.
+     */
+    objection_due_at?: string | null;
     /** `true` while open and past `decide_by`. */
     overdue: boolean;
     /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -7683,6 +7715,11 @@ export type Data_ComplianceCase = {
     respondent_org_id?: string | null;
     /** Users who may answer: the owners of the target. */
     respondent_user_ids: string[];
+    /**
+     * A rights holder's copyright request: temporarily remove the target before this time (Decree
+     * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+     */
+    restrict_due_at?: string | null;
     /** The target is hidden while the case is handled (or after an upheld decision). */
     restricted: boolean;
     /** Certificates, registrations, links given as evidence. */
@@ -7713,8 +7750,8 @@ export type Data_ComplianceCaseEntry = {
     files: string[];
     id: string;
     /**
-     * `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-     * party), `decision` or `disclosure`.
+     * `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+     * reported party), `decision` or `disclosure`.
      */
     kind: string;
   };
@@ -9050,6 +9087,20 @@ export type Data_EndpointResponse = {
     events: string[];
     id: string;
     last_delivery?: LastDelivery | null;
+    /**
+     * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+     * whole tenant, receiving every unit's events.
+     */
+    org_id?: string | null;
+    /**
+     * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+     * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+     * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+     * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+     * receive every unit's events, then turn it on). `null` when a person turned it off, or
+     * while it is on. Turning it on again makes you the person who answers for it.
+     */
+    paused_reason?: string | null;
     updated_at: string;
     url: string;
   };
@@ -15496,6 +15547,20 @@ export type EndpointResponse = {
   events: string[];
   id: string;
   last_delivery?: LastDelivery | null;
+  /**
+   * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+   * whole tenant, receiving every unit's events.
+   */
+  org_id?: string | null;
+  /**
+   * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+   * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+   * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+   * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+   * receive every unit's events, then turn it on). `null` when a person turned it off, or
+   * while it is on. Turning it on again makes you the person who answers for it.
+   */
+  paused_reason?: string | null;
   updated_at: string;
   url: string;
 };
@@ -19549,7 +19614,7 @@ export type NotificationRequest = {
 };
 
 /** Why a channel was not used. */
-export type NotificationSkipReason = "no_consent" | "consent_withdrawn" | "preference_off" | "no_address" | "channel_disabled" | "quiet_hours_expired" | "invitation_used" | "throttled";
+export type NotificationSkipReason = "no_consent" | "consent_withdrawn" | "preference_off" | "no_address" | "channel_disabled" | "quiet_hours_expired" | "marketing_limit" | "invitation_used" | "throttled";
 
 /** A channel that was not used, and why. */
 export type NotificationSkipped = {
@@ -22370,6 +22435,13 @@ export type Page_ComplianceCase = {
     id: string;
     /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
     kind: string;
+    /** When the reported party objected (the target was shown again). */
+    objected_at?: string | null;
+    /**
+     * The reported party may object until this time; with no objection the case is decided `upheld`
+     * (removed for good) by itself afterwards.
+     */
+    objection_due_at?: string | null;
     /** `true` while open and past `decide_by`. */
     overdue: boolean;
     /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -22386,6 +22458,11 @@ export type Page_ComplianceCase = {
     respondent_org_id?: string | null;
     /** Users who may answer: the owners of the target. */
     respondent_user_ids: string[];
+    /**
+     * A rights holder's copyright request: temporarily remove the target before this time (Decree
+     * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+     */
+    restrict_due_at?: string | null;
     /** The target is hidden while the case is handled (or after an upheld decision). */
     restricted: boolean;
     /** Certificates, registrations, links given as evidence. */
@@ -22661,6 +22738,12 @@ export type Page_ComplianceRespondentCase = {
     entries: ComplianceCaseEntry[];
     id: string;
     kind: string;
+    objected_at?: string | null;
+    /**
+     * Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+     * before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+     */
+    objection_due_at?: string | null;
     reference: string;
     reporter_kind: string;
     /** Name of the reporter when it is a rights holder or an authority; `null` otherwise. */
@@ -23277,6 +23360,20 @@ export type Page_EndpointResponse = {
     events: string[];
     id: string;
     last_delivery?: LastDelivery | null;
+    /**
+     * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+     * whole tenant, receiving every unit's events.
+     */
+    org_id?: string | null;
+    /**
+     * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+     * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+     * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+     * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+     * receive every unit's events, then turn it on). `null` when a person turned it off, or
+     * while it is on. Turning it on again makes you the person who answers for it.
+     */
+    paused_reason?: string | null;
     updated_at: string;
     url: string;
   }[];
@@ -31107,6 +31204,7 @@ export type RoleCountResponse = {
 
 /** A permission a role grants, with how far it reaches in the organization tree. */
 export type RoleGrant = {
+  /** Name of the permission the role grants (see `GET /api/v1/auth/permissions`). */
   permission: string;
   /**
    * How far a permission reaches in the organization tree, from the unit of the membership:
@@ -31131,6 +31229,7 @@ export type RoleRequest = {
    * `tenant`). A permission is listed once, in `permissions` (whole tenant) or here.
    */
   grants?: {
+    /** Name of the permission the role grants (see `GET /api/v1/auth/permissions`). */
     permission: string;
     /**
      * How far a permission reaches in the organization tree, from the unit of the membership:
@@ -40500,6 +40599,23 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        412: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/compliance/cases/{id}/objections": {
+    /** Object to the temporary removal of your content at a rights holder's request. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: ComplianceCaseResponseRequest;
+      responses: {
+        201: Data_ComplianceCaseEntry;
+        401: Problem;
+        404: Problem;
+        409: Problem;
         412: Problem;
         422: Problem;
         429: Problem;

@@ -21,6 +21,18 @@ pub(crate) struct EndpointRow {
     pub disabled_at: Option<Timestamp>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+    /// Nút tổ chức của endpoint. `None` (hay nút gốc): endpoint của cả khách, nhận event của mọi nhánh như cấu hình
+    /// của khách. Nút nhánh: chỉ nhận event mà `org_id` nằm trong nhánh đó, kiểm lại quyền của `owner_id` mỗi event.
+    pub org_id: Option<Uuid>,
+    /// Người chịu trách nhiệm cho endpoint nhánh (người tạo, hay người sửa / bật lại sau cùng); `None`: cả khách.
+    pub owner_id: Option<Uuid>,
+    /// API key / grant OAuth người đó đã dùng (`None`: phiên đăng nhập); hết hiệu lực thì endpoint tạm dừng.
+    pub owner_credential: Option<Uuid>,
+    /// Bản chụp quyền (JSON `PrincipalSnapshot`) lúc đó: endpoint không bao giờ nhận hơn những gì họ thấy lúc ấy.
+    pub owner_limit: Option<String>,
+    /// Vì sao máy chủ tự tắt endpoint (`owner_unavailable`, `permission_lost`, `credential_revoked`,
+    /// `review_after_upgrade`); `None`: người tắt.
+    pub paused_reason: Option<String>,
 }
 
 /// Một lần gửi một event tới một endpoint.
