@@ -44,6 +44,16 @@ pub(crate) enum Refunds {
     OtherTool,
 }
 
+/// Một lần nhân viên chuyển trạng thái đơn: đích, lý do, `updated_at` người gọi đã đọc (`If-Match`), và có được
+/// hoàn tiền khi huỷ đơn đã trả không.
+#[derive(Debug, Clone)]
+pub(crate) struct StaffMove {
+    pub(crate) to: OrderStatus,
+    pub(crate) reason: Option<String>,
+    pub(crate) expected: Option<Timestamp>,
+    pub(crate) refunds: Refunds,
+}
+
 impl OrdersService {
     /// Nhân viên chuyển đơn `id` sang `to` (`orders.manage` ở nút của đơn; huỷ đơn đã trả tiền cần thêm
     /// `orders.refund`). `expected`: `updated_at`
@@ -53,11 +63,9 @@ impl OrdersService {
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-        to: OrderStatus,
-        reason: Option<String>,
-        expected: Option<Timestamp>,
-        refunds: Refunds,
+        change: StaffMove,
     ) -> Result<order::Model, Error> {
+        let StaffMove { to, reason, expected, refunds } = change;
         principal.require(&MANAGE)?;
         let row = self.order(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);

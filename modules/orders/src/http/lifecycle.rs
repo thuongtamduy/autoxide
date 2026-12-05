@@ -73,10 +73,12 @@ pub(crate) async fn transition(
             &tenant,
             &principal,
             id,
-            to,
-            input.reason,
-            expected,
-            crate::actions::Refunds::Allowed,
+            crate::actions::StaffMove {
+                to,
+                reason: input.reason,
+                expected,
+                refunds: crate::actions::Refunds::Allowed,
+            },
         )
         .await?;
     let version = row.updated_at;

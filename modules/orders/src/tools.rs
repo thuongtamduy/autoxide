@@ -259,10 +259,12 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
                             &tenant,
                             &principal,
                             input.id,
-                            to,
-                            input.reason,
-                            None,
-                            crate::actions::Refunds::OtherTool,
+                            crate::actions::StaffMove {
+                                to,
+                                reason: input.reason,
+                                expected: None,
+                                refunds: crate::actions::Refunds::OtherTool,
+                            },
                         )
                         .await?;
                     OrderResponse::new(service.order_view(&tenant, row).await?)
@@ -288,10 +290,12 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
                             &tenant,
                             &principal,
                             input.id,
-                            OrderStatus::Cancelled,
-                            input.reason,
-                            None,
-                            crate::actions::Refunds::Allowed,
+                            crate::actions::StaffMove {
+                                to: OrderStatus::Cancelled,
+                                reason: input.reason,
+                                expected: None,
+                                refunds: crate::actions::Refunds::Allowed,
+                            },
                         )
                         .await?;
                     OrderResponse::new(service.order_view(&tenant, row).await?)
