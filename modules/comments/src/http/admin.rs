@@ -12,7 +12,7 @@ use autoxide_kernel::http::{
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::version::{IfMatch, MaybeTagged, Tagged};
+use autoxide_kernel::version::{IfMatch, Masked, MaybeTagged, Tagged};
 use serde::{Deserialize, Deserializer, Serialize};
 use uuid::Uuid;
 
@@ -143,12 +143,12 @@ pub(crate) async fn get_comment(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Tagged<CommentDetail>, Error> {
+) -> Result<Masked<Tagged<CommentDetail>>, Error> {
     let found = service.get(&tenant, &principal, id).await?;
-    let version = found.row.updated_at;
+    let (version, masked) = (found.row.updated_at, found.masked);
     let described = with_targets(&service, &tenant, vec![found.into()]).await?.into_iter().next();
     let data = described.ok_or_else(|| Error::internal("describing a comment returned nothing"))?;
-    Ok(Tagged { version, data })
+    Ok(Masked { masked, response: Tagged { version, data } })
 }
 
 /// A moderation decision.
@@ -189,10 +189,11 @@ pub(crate) async fn update_comment(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateCommentRequest>,
-) -> Result<Tagged<CommentDetail>, Error> {
+) -> Result<Masked<Tagged<CommentDetail>>, Error> {
     let expected = if_match.required()?;
     let found = service.set_status(&tenant, &principal, id, input.status, expected).await?;
-    Ok(Tagged { version: found.row.updated_at, data: found.into() })
+    let masked = found.masked;
+    Ok(Masked { masked, response: Tagged { version: found.row.updated_at, data: found.into() } })
 }
 
 /// The answer to a delete for good.

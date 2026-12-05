@@ -96,6 +96,8 @@ pub(crate) struct Subscriber {
     pub subscriptions: Vec<Membership>,
     /// Lý do trong danh sách chặn (`hard_bounce`…), nếu địa chỉ bị chặn.
     pub suppressed: Option<String>,
+    /// Đã che cho người xem này (thiếu `newsletter.read_personal`): REST trả ETag biến thể riêng.
+    pub masked: bool,
 }
 
 impl Subscriber {
@@ -274,7 +276,10 @@ impl NewsletterService {
         let Page { data, pagination } = found;
         let data = self.describe(&read, data).await?;
         Ok(Page {
-            data: data.into_iter().map(|found| shown(principal, found)).collect(),
+            data: data
+                .into_iter()
+                .map(|found| shown(principal, found))
+                .collect::<Result<_, _>>()?,
             pagination,
         })
     }
@@ -287,7 +292,7 @@ impl NewsletterService {
         id: Uuid,
     ) -> Result<Subscriber, Error> {
         principal.require(&NEWSLETTER_READ)?;
-        Ok(shown(principal, self.find_subscriber(tenant, id).await?))
+        shown(principal, self.find_subscriber(tenant, id).await?)
     }
 
     pub(crate) async fn find_subscriber(
@@ -354,6 +359,7 @@ impl NewsletterService {
                     suppressed: suppressed.get(&row.email).cloned(),
                     subscriptions,
                     row,
+                    masked: false,
                 })
             })
             .collect()
@@ -591,7 +597,7 @@ impl NewsletterService {
             .await?;
         transaction.commit().await?;
         self.sync_consents_quietly(tenant, id).await;
-        Ok(shown(principal, self.find_subscriber(tenant, id).await?))
+        shown(principal, self.find_subscriber(tenant, id).await?)
     }
 
     /// Huỷ đăng ký `subscriber_id` ở `list` (chưa huỷ thì thôi), kèm event. Trả `true` nếu có đổi.
@@ -898,11 +904,17 @@ fn required_email(email: &str) -> Result<String, Error> {
         .ok_or_else(|| Error::validation(problems))
 }
 
-/// Người đăng ký cho người xem `principal` (bước 54 P8): thiếu `newsletter.read_personal` thì email bị che — ở service,
-/// nên REST và tool MCP như nhau.
-pub(crate) fn shown(principal: &Principal, mut found: Subscriber) -> Subscriber {
-    if principal.require(&NEWSLETTER_READ_PERSONAL).is_err() {
+/// Người đăng ký cho người xem `principal` (bước 54 P8): thiếu `newsletter.read_personal` thì email, tên và giá trị của
+/// `attributes` (quản trị và file nhập ghi gì cũng được: số điện thoại, địa chỉ…) bị che — ở service, nên REST và tool
+/// MCP như nhau. Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`, không che lặng lẽ.
+pub(crate) fn shown(principal: &Principal, mut found: Subscriber) -> Result<Subscriber, Error> {
+    if !principal.sees_personal(&NEWSLETTER_READ_PERSONAL)? {
         found.row.email = autoxide_kernel::privacy::mask_email(&found.row.email);
+        found.masked = true;
+        found.row.name = found.row.name.as_deref().map(autoxide_kernel::privacy::mask_text);
+        for value in found.attributes.values_mut() {
+            *value = Value::String(autoxide_kernel::privacy::MASK.to_owned());
+        }
     }
-    found
+    Ok(found)
 }

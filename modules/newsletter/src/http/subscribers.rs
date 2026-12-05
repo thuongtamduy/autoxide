@@ -13,7 +13,7 @@ use autoxide_kernel::http::{
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::version::{IfMatch, Tagged};
+use autoxide_kernel::version::{IfMatch, Masked, Tagged};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -66,13 +66,15 @@ pub(crate) struct SubscriberResponse {
     /// In lower case. Masked (`a•••@example.com`) without `newsletter.read_personal`.
     #[schema(example = "ada@example.com", extensions(("x-data-class" = json!("personal"))))]
     pub email: String,
+    /// Masked (`•••`) without `newsletter.read_personal`.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub name: Option<String>,
     /// Language of the confirmation mail.
     pub locale: Locale,
     pub status: SubscriberStatus,
     pub blocked_reason: Option<String>,
-    /// Set by admins (and imports).
-    #[schema(value_type = Object)]
+    /// Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`.
+    #[schema(value_type = Object, extensions(("x-data-class" = json!("personal"))))]
     pub attributes: Map<String, Value>,
     /// Soft bounces since the address was last taken off the suppression list.
     pub soft_bounces: i32,
@@ -299,9 +301,10 @@ pub(crate) async fn get_subscriber(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Tagged<SubscriberResponse>, Error> {
+) -> Result<Masked<Tagged<SubscriberResponse>>, Error> {
     let found = service.get_subscriber(&tenant, &principal, id).await?;
-    Ok(Tagged { version: found.row.updated_at, data: found.into() })
+    let masked = found.masked;
+    Ok(Masked { masked, response: Tagged { version: found.row.updated_at, data: found.into() } })
 }
 
 /// Change a subscriber.
@@ -332,7 +335,7 @@ pub(crate) async fn update_subscriber(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateSubscriberRequest>,
-) -> Result<Tagged<SubscriberResponse>, Error> {
+) -> Result<Masked<Tagged<SubscriberResponse>>, Error> {
     let expected = if_match.required()?;
     let change = SubscriberChange {
         name: input.name,
@@ -343,7 +346,8 @@ pub(crate) async fn update_subscriber(
         unsubscribe_list_ids: input.unsubscribe_list_ids,
     };
     let found = service.update_subscriber(&tenant, &principal, id, change, expected).await?;
-    Ok(Tagged { version: found.row.updated_at, data: found.into() })
+    let masked = found.masked;
+    Ok(Masked { masked, response: Tagged { version: found.row.updated_at, data: found.into() } })
 }
 
 /// Delete a subscriber.

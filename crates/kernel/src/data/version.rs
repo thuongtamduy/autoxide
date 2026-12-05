@@ -66,6 +66,41 @@ impl<T: Serialize> IntoResponse for MaybeTagged<T> {
     }
 }
 
+/// A result (usually [`Tagged`]) whose body the service may have masked for this reader (personal data without
+/// `<module>.read_personal`). A masked body is another representation of the same version (RFC 9110 §8.8.3): when
+/// `masked` is `true` its `ETag` gets the suffix `-masked` (`"123"` → `"123-masked"`), so `If-None-Match` never answers
+/// `304` across the masked and the full body — a client that gains or loses the permission gets the right body, and a
+/// cache never hands one reader's representation to the other. `If-Match` reads `"123-masked"` as version `123`, so a
+/// masked reader still edits with the `ETag` they read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Masked<R> {
+    pub masked: bool,
+    pub response: R,
+}
+
+impl<R: IntoResponse> IntoResponse for Masked<R> {
+    fn into_response(self) -> Response {
+        let mut response = self.response.into_response();
+        if !self.masked {
+            return response;
+        }
+        let tagged = response
+            .headers()
+            .get(header::ETAG)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|etag| etag.strip_prefix('"')?.strip_suffix('"').map(str::to_owned));
+        if let Some(inner) = tagged
+            && let Ok(value) = HeaderValue::from_str(&format!("\"{inner}{MASKED_SUFFIX}\""))
+        {
+            response.headers_mut().insert(header::ETAG, value);
+        }
+        response
+    }
+}
+
+/// The suffix [`Masked`] appends to the `ETag` of a masked body.
+const MASKED_SUFFIX: &str = "-masked";
+
 /// The `If-Match` header of the request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -142,6 +177,8 @@ impl IfMatch {
             let version = strip_encoding(tag)
                 .strip_prefix('"')
                 .and_then(|rest| rest.strip_suffix('"'))
+                // Bản bị che (`Masked`) là cùng phiên bản: sửa bằng ETag đã đọc vẫn được.
+                .map(|micros| micros.strip_suffix(MASKED_SUFFIX).unwrap_or(micros))
                 .and_then(|micros| micros.parse::<i64>().ok())
                 .and_then(Timestamp::from_unix_micros);
             if let Some(version) = version {
@@ -358,6 +395,28 @@ mod tests {
         assert!(none_match(&headers, "\"a\""));
         assert!(!none_match(&headers, "\"b\""));
         assert!(none_match(&Headers::from_pairs([("if-none-match", "*")]), "\"b\""));
+    }
+
+    // Bản bị che là biểu diễn khác: ETag khác, `If-None-Match` không coi là một; `If-Match` vẫn ra cùng phiên bản.
+    #[test]
+    fn ban_bi_che_co_etag_rieng_cung_phien_ban() {
+        let version = Timestamp::from_unix_micros(1_700_000_000_123_456).unwrap();
+        let full = Masked { masked: false, response: Tagged { version, data: 1 } }.into_response();
+        let masked = Masked { masked: true, response: Tagged { version, data: 1 } }.into_response();
+        assert_eq!(full.headers()[header::ETAG], "\"1700000000123456\"");
+        let masked_etag = masked.headers()[header::ETAG].to_str().unwrap().to_owned();
+        assert_eq!(masked_etag, "\"1700000000123456-masked\"");
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(header::IF_NONE_MATCH, HeaderValue::from_static("\"1700000000123456\""));
+        assert!(
+            !if_none_match(&headers, &masked_etag),
+            "a full copy must not validate a masked one"
+        );
+        assert_eq!(IfMatch::parse(Some(&masked_etag)), IfMatch::Version(version));
+        let compressed = encoded_etag(&masked_etag, "gzip").unwrap();
+        assert_eq!(IfMatch::parse(Some(&compressed)), IfMatch::Version(version));
+        let plain = Masked { masked: true, response: Data { data: 1 } }.into_response();
+        assert!(plain.headers().get(header::ETAG).is_none());
     }
 
     #[tokio::test]

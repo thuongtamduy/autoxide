@@ -346,6 +346,8 @@ pub(crate) struct Comment {
     pub row: comment::Model,
     /// Tên của khách, hay tên hồ sơ của người dùng; `None` khi đã xoá.
     pub name: Option<String>,
+    /// Email người viết đã che cho người xem này (thiếu `comments.read_personal`): REST trả ETag biến thể riêng.
+    pub masked: bool,
 }
 
 impl Comment {
@@ -371,7 +373,7 @@ impl CommentsService {
                     None => row.author_name.clone(),
                 };
                 let name = if Status::of(&row) == Status::Deleted { None } else { name };
-                Comment { row, name }
+                Comment { row, name, masked: false }
             })
             .collect())
     }

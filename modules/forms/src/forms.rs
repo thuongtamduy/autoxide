@@ -175,6 +175,12 @@ impl FormsService {
         // cần nó cho cả khách.
         let at = OrgTarget::new(org_id.map_or(root_of(tenant.id()), OrgId::from_uuid), None);
         principal.require_write_at(&transaction, &FORMS_MANAGE, at).await?;
+        if sets_notify {
+            // `forms.read_personal` theo nút: phải phủ đơn vị của form mới cho thư báo mang câu trả lời đầy đủ.
+            principal
+                .require_at(&transaction, &crate::permissions::FORMS_READ_PERSONAL, at)
+                .await?;
+        }
         if key_taken(&transaction, &candidate.row.key, None).await? {
             return Err(key_conflict(&candidate.row.key));
         }
@@ -368,6 +374,14 @@ impl FormsService {
         if notify_given && (candidate.notify_emails != before.notify_emails || notify_problem) {
             principal.require(&FORMS_READ)?;
             principal.require(&crate::permissions::FORMS_READ_PERSONAL)?;
+            // Theo nút: `forms.read_personal` phải phủ đơn vị của form.
+            self.check_form(
+                tenant,
+                principal,
+                &crate::permissions::FORMS_READ_PERSONAL,
+                &before.row,
+            )
+            .await?;
         }
         if !problems.is_empty() {
             return Err(Error::validation(problems));

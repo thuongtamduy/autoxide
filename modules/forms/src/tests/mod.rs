@@ -13,6 +13,7 @@ mod data;
 mod definitions;
 mod dormant;
 mod exports;
+mod privacy;
 mod submissions;
 
 use std::net::IpAddr;
