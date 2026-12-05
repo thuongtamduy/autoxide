@@ -1,6 +1,7 @@
 # Phần dùng chung của gate trên CI: lint, build test MỘT lần thành archive nextest, rồi test chia shard
-# trên nhiều máy. Hai nơi gọi: `ci.yml` (pull request, push main, chạy tay) và `release.yml` (đẩy tag),
-# để cả hai chạy đúng một cách chia và không lặp cấu hình.
+# trên nhiều máy. Ba nơi gọi: `ci.yml` (pull request, push main, chạy tay), `release.yml` (đẩy tag) và
+# `postgres-nightly.yml` (mỗi đêm, Postgres 16, 18, 19),
+# để cả ba chạy đúng một cách chia và không lặp cấu hình.
 #
 # Gọi bằng `uses: ./.github/workflows/gate.yml`; ngữ cảnh `github` là của workflow gọi (`event_name`,
 # `ref`, `event.pull_request.title`…), nên pull request vẫn chạy `--pr`, còn push, tag và chạy tay chạy
@@ -324,8 +325,8 @@ jobs:
         # Danh sách do `cargo xtask test-shards` ở job `build tests` lập (xem `xtask/src/test_shards.rs`): gate đầy đủ
         # chia SQLite 4 phần, Postgres 6 phần (Postgres chậm hơn — mỗi test một database thật — nên nhiều phần hơn); pull request chia theo các test được chọn, tối đa SQLite 4, Postgres 8.
         # Postgres được hỗ trợ (STACK.md): 16 (thấp nhất), 18, 19. `postgres-newer` tắt thì chỉ chạy bản thấp
-        # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main và chạy tay
-        # thì chạy cả ba.
+        # nhất (dễ hỏng nhất) để có kết quả sớm — pull request và phát hành; push lên main, chạy tay và lần chạy
+        # hằng đêm (postgres-nightly.yml) thì chạy cả ba.
         target: ${{ fromJSON(needs.build.outputs.matrix) }}
     services:
       # Job SQLite cũng có service Postgres (khởi động song song với checkout, không tốn thời gian)

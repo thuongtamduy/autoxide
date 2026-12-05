@@ -220,7 +220,9 @@ impl ScheduledBackups {
             inner: StorageSink::new(storage.clone(), prefix.clone()),
             bytes: AtomicU64::new(0),
         };
-        let scratch = std::env::temp_dir().join(format!("autoxide-backup-{id}"));
+        // Tên thư mục tạm không đoán được từ `id` (id lộ ra qua API): một UUID mới; `write_backup` tạo nó mới
+        // (0700) và từ chối nếu đã có sẵn.
+        let scratch = std::env::temp_dir().join(format!("autoxide-backup-{}", Uuid::now_v7()));
         let files = self.config.include_files.then(|| storage.clone());
         let work = write_backup(database, migrator, modules, files, &sink, &scratch);
         // Nhịp `heartbeat_at` chạy song song: lượt còn sống thì không bị coi là chết.

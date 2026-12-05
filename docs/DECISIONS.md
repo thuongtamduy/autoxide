@@ -239,7 +239,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - `impl From<OpenApiRouter> for Routes` chỉ ở hạng `unstable` (như `AppRouter::from_axum`): test của kernel dựng route bằng `#[utoipa::path]` viết tay, kể cả tài liệu cố ý sai mà `#[endpoint]` không cho viết (test `lint`); code thật dùng `routes!`.
 - Tên schema trùng mà khác nội dung giữa các module là lỗi (`autoxide openapi` đỏ); module đặt tên riêng bằng `#[schema(as = <Module>…)]`.
 - Trường `#[schema(inline)]` mà kiểu là thẳng một struct / enum thì không viết `///` hay `default` ở trường (utoipa sinh `allOf` hỏng); mô tả đặt ở kiểu chứa nó. Gate `api-inline-field-doc` chặn.
-- Gate đọc `docs/openapi.json`: `api-param-description` (mọi tham số có `description`), `api-closed-body`, `api-problem` (4xx/5xx là Problem), `api-unpaged-list`, `api-page-params`; ngoại lệ ở `xtask/api-shape-allow.txt` kèm lý do. `http::lint` kiểm thêm summary, tag, `operationId` không trùng, `$ref` có thật, không chữ tiếng Việt, mỗi operation khai `x-permissions` hay `x-public` và permission được nêu trong mô tả / 403.
+- Gate đọc `docs/openapi.json`: `api-param-description` (mọi tham số có `description`), `api-closed-body`, `api-problem` (4xx/5xx là Problem), `api-unpaged-list`, `api-page-params`, `api-operation-description` (mọi operation dưới `/api/v1`, cả SCIM, có `description` ngoài summary); ngoại lệ ở `xtask/api-shape-allow.txt` kèm lý do. `http::lint` kiểm thêm summary, tag, `operationId` không trùng, `$ref` có thật, không chữ tiếng Việt, mỗi operation khai `x-permissions` hay `x-public` và permission được nêu trong mô tả / 403.
 - Module thử nghiệm: kernel gắn `x-stability: experimental` và câu "**Experimental**" cho mọi operation và tool MCP của nó.
 - Thiết kế đánh phiên bản hợp đồng (bước 70): event khai schema payload (`EventInfo::of::<T>()`, sinh `docs/events.json`, đã làm — mục Event); webhook mang `data.schema` + `data.envelope_version` trong thân đã ký; phần mở rộng `x-*` có danh mục ở kernel, tên mới dạng `x-autoxide-<tên>`.
 
@@ -1055,7 +1055,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Binary `autoxide` dùng jemalloc (`tikv-jemallocator`, `#[global_allocator]` trong `crates/app/src/main.rs`; không có cho Windows MSVC); kernel và module không chọn bộ cấp phát — binary của người viết module tự chọn. Vì bộ cấp phát glibc tranh lock giữa các thread: đo `auth/me` 64 kết nối, SQLite 2 175 → 4 519 request/s, Postgres 1 983 → 3 698 (`docs/BENCHMARKS.md`).
 - Không gộp các lớp middleware `from_fn` hay bớt span tracing khi chưa đo được lợi: cả chồng lớp chung + máy chủ HTTP + span chỉ ~0,1 ms CPU mỗi request (`/health/live`), log `info` so với `warn` chênh trong nhiễu.
 - Khi dừng: `/health/ready` 503 trong `AUTOXIDE_HTTP_DRAIN_SECONDS` (mặc định 0) rồi graceful shutdown.
-- Cam kết ở `docs/COMPATIBILITY.md`: PostgreSQL 16 trở lên còn được hãng bảo trì, SQLite ≥ 3.45, amd64 + arm64, Linux / macOS / Windows; CI Postgres 16 mọi PR, 16, 18 và 19 trên `main`; `compose.yml` dùng 19.
+- Cam kết ở `docs/COMPATIBILITY.md`: PostgreSQL 16 trở lên còn được hãng bảo trì, SQLite ≥ 3.45, amd64 + arm64, Linux / macOS / Windows; CI Postgres 16 mọi PR, 16, 18 và 19 mỗi lần push `main` và mỗi đêm (`postgres-nightly.yml`, đỏ thì tự mở issue); `compose.yml` dùng 19.
 - SQLite build với `SQLITE_ENABLE_QPSG` (`.cargo/config.toml`), có test chặn build thiếu cờ; kết nối ghi chạy `PRAGMA optimize` lúc mở và đóng. Vì thiếu chúng SQLite biên dịch lại câu và chọn sai index.
 - Lệnh quản trị của module khai qua `StartContext::task`, chạy `autoxide task <module>.<lệnh> tên=giá_trị` (mã thoát 0 / 64 / 1 / 2), chỉ gọi service.
 
@@ -1113,7 +1113,7 @@ Mục lục: [Phạm vi và mục tiêu](#phạm-vi-và-mục-tiêu) · [Kiến 
 - Check gộp (`gate (PostgreSQL …)`, `ci-ok`) chạy `always()`; bị huỷ vì đã có commit mới thì thoát 0 kèm notice, còn lại vẫn đỏ.
 - Bài diễn tập khôi phục (`restore_drill*`) ở PR chỉ chạy khi PR chạm sao lưu / khôi phục / lưu file / migration / file build chung; push `main` luôn chạy.
 - CodeQL chạy ở PR; bỏ qua code chỉ dùng cho test (`paths-ignore`: `crates/app/src/e2e`, `crates/testkit`, `tests/`, `tests.rs`, `*_tests.rs`), nên code test mới đặt ở file test riêng. PR không chạm Rust tải SARIF rỗng cho `/language:rust` thay vì quét (chủ dự án).
-- Workflow theo lịch (`property.yml`, `audit.yml`) đỏ thì tự mở issue, xanh lại thì đóng.
+- Workflow theo lịch (`property.yml`, `audit.yml`, `postgres-nightly.yml`) đỏ thì tự mở issue, xanh lại thì đóng.
 - Cache `rust-cache` chỉ `main` ghi; `concurrency.cancel-in-progress` chỉ cho PR.
 - Mọi `uses:` ghim SHA kèm comment phiên bản; công cụ cài qua `taiki-e/install-action` ghi phiên bản; image nền ghim digest; mọi workflow `permissions: contents: read`, `persist-credentials: false`, giá trị ngữ cảnh vào `run:` qua `env:`, không `pull_request_target`; job `workflows` chạy zizmor + actionlint.
 - Dependabot: cargo, npm, github-actions, docker, docker-compose; mỗi loại một nhóm; cooldown 7 ngày (trừ security updates); bỏ qua `p256` ≥ 0.14 tới khi `webauthn_rp` nâng theo (chủ dự án).

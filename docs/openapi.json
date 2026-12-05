@@ -119625,6 +119625,7 @@
         "x-permissions": []
       },
       "get": {
+        "description": "Answers for the caller of the access token, in the tenant of the request: their account, the\npermissions of their roles there and how they got in (their own tenant, a delegation or a support\ngrant). A client reads it after signing in to know what to show; it needs no permission.",
         "operationId": "auth_me",
         "parameters": [
           {
@@ -120811,6 +120812,7 @@
     },
     "/api/v1/auth/me/mfa": {
       "get": {
+        "description": "Whether sign-in asks for a code from an authenticator app, and how many unused recovery codes\nare left. Turn it on with `POST /api/v1/auth/me/mfa/totp`.",
         "operationId": "auth_get_mfa",
         "parameters": [
           {
@@ -128984,6 +128986,7 @@
         "x-public": true
       },
       "get": {
+        "description": "For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).\nOnly Groups of this tenant are found.",
         "operationId": "auth_scim_get_group",
         "parameters": [
           {
@@ -129865,6 +129868,7 @@
         "x-public": true
       },
       "get": {
+        "description": "For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).\nOnly staff accounts of this tenant are Users; the id is the account id.",
         "operationId": "auth_scim_get_user",
         "parameters": [
           {
