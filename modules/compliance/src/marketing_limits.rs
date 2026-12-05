@@ -102,7 +102,24 @@ impl ComplianceService {
             .await?;
         let seen =
             write.find::<Sent>().filter(Sent::REFERENCE.eq(reference.to_owned())).one().await?;
-        if seen.is_some() {
+        // Lần giữ chỗ cũ không còn chiếm chỗ của lần gửi này — đã ra khỏi cửa sổ (job thử lại trễ hơn 24 giờ), hay giữ
+        // cho kênh / địa chỉ khác (thử lại với địa chỉ mới): đếm lại cho địa chỉ này như tin mới.
+        let same_address = |seen: &Sent| seen.channel == channel && seen.address_key == key;
+        let stale = seen
+            .as_ref()
+            .filter(|seen| seen.sent_at <= since || !same_address(seen))
+            .map(|seen| seen.id);
+        if let Some(seen) = seen.filter(|seen| seen.sent_at > since && same_address(seen)) {
+            // Job thử lại cùng khoá: không đếm thêm, nhưng dời mốc tới lần gửi thật (`at` muộn hơn lần giữ chỗ đầu)
+            // — không thì chỗ trống mở lại sớm hơn 24 giờ tính từ lúc tin thật sự đi. Chỉ dời về sau: chặt hơn.
+            if at > seen.sent_at {
+                write
+                    .update::<Sent>()
+                    .set(Sent::SENT_AT, at)
+                    .filter(Sent::ID.eq(seen.id))
+                    .exec()
+                    .await?;
+            }
             write.commit().await?;
             return Ok(MarketingAllowance::Allowed);
         }
@@ -124,6 +141,19 @@ impl ComplianceService {
             return Ok(MarketingAllowance::LimitReached {
                 retry_at: oldest + Duration::from_hours(WINDOW_HOURS),
             });
+        }
+        if let Some(id) = stale {
+            // Giữ dòng cũ (khoá `reference` duy nhất), chuyển sang kênh / địa chỉ và mốc của lần gửi này.
+            write
+                .update::<Sent>()
+                .set(Sent::CHANNEL, channel.to_owned())
+                .set(Sent::ADDRESS_KEY, key)
+                .set(Sent::SENT_AT, at)
+                .filter(Sent::ID.eq(id))
+                .exec()
+                .await?;
+            write.commit().await?;
+            return Ok(MarketingAllowance::Allowed);
         }
         write
             .insert(Sent {

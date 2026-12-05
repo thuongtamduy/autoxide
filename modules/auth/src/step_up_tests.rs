@@ -450,3 +450,97 @@ async fn dieu_kien_ip_tren_membership() {
     .await
     .unwrap();
 }
+
+/// `principal_of` THẬT của module (đường không có request: người luật tự động chạy thay) mang danh sách khách đánh dấu
+/// ở dạng không đòi — trước chỉ có test gọi thẳng `StepUpPolicy::marked_only`, không qua `RequestAuthenticator`.
+#[tokio::test]
+async fn principal_of_that_mang_danh_sach_khach_danh_dau() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let root = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        let root = Accounts::create(services.users.as_ref(), &tenant, root).await.unwrap();
+        let tokens = login(&app, "root@example.com").await;
+        let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+        let authenticator =
+            app.modules().api::<dyn autoxide_kernel::access::Authenticator>().unwrap();
+        let before = authenticator.principal_of(&tenant, root.id).await.unwrap().unwrap();
+        assert!(before.step_up().is_none(), "chưa đánh dấu: không gắn gì");
+        set_setting(&app, &bearer, "auth.step_up_permissions", "auth.roles.read").await;
+        let after = authenticator.principal_of(&tenant, root.id).await.unwrap().unwrap();
+        let step_up = after.step_up().expect("mang danh sách đánh dấu");
+        assert!(step_up.is_marked("auth.roles.read"), "{step_up:?}");
+        assert!(!step_up.is_enforced(), "không đòi khi tự dùng (như job)");
+    })
+    .await
+    .unwrap();
+}
+
+/// Luật tự động chạy thay người dùng (`acting_principal_of`): khung giờ của membership có điều kiện xét theo lúc chạy —
+/// ngoài giờ thì không có permission của nút đó (trước đây ngoài request luôn coi là thoả); dải IP không xét (việc chạy
+/// ngầm không có địa chỉ). Quyền thường trực (`principal_of`, để giao việc / nhắc tên) không đổi.
+#[tokio::test]
+async fn luat_tu_dong_chay_thay_xet_khung_gio_luc_chay() {
+    TestDatabase::run(async |test| {
+        let (app, services) = app(test).await;
+        let tenant = services.tenant.clone();
+        let root = NewAccount {
+            email: "root@example.com".to_owned(),
+            name: "Root".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+            admin: true,
+        };
+        Accounts::create(services.users.as_ref(), &tenant, root).await.unwrap();
+        let tokens = login(&app, "root@example.com").await;
+        let admin = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+        let body = json!({"name": "reader", "permissions": ["auth.users.read"]});
+        let (status, _, role) = call(&app, "POST", "/roles", Some(&admin), Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{role}");
+        // Mọi ngày trừ hôm nay và ngày mai (UTC): khung giờ không thoả lúc chạy test, kể cả khi qua nửa đêm giữa chừng.
+        let utc = autoxide_kernel::time::TimeZone::get("UTC").unwrap();
+        let today = Timestamp::now().to_local(&utc).day_of_week().number_from_monday();
+        let tomorrow = today % 7 + 1;
+        let days: Vec<i8> = (1..=7).filter(|day| *day != today && *day != tomorrow).collect();
+        let person = async |email: &str, conditions: Value| {
+            let input = crate::user::NewUser {
+                email: email.to_owned(),
+                name: email.to_owned(),
+                password: Some(PASSWORD.to_owned()),
+            };
+            let user = services
+                .users
+                .create(&tenant, autoxide_kernel::event::Actor::system(), input)
+                .await
+                .unwrap();
+            let memberships = json!({"memberships": [{
+                "org_id": tenant.id().as_uuid(),
+                "role_ids": [role["data"]["id"]],
+                "conditions": conditions,
+            }]});
+            let path = format!("/users/{}/memberships", user.id);
+            let (status, _, saved) =
+                call(&app, "PUT", &path, Some(&admin), Some(memberships)).await;
+            assert_eq!(status, StatusCode::OK, "{saved}");
+            user.id
+        };
+        let hours =
+            json!({"hours": {"days": days, "from": "00:00", "to": "24:00", "time_zone": "UTC"}});
+        let night = person("night@example.com", hours).await;
+        let office = person("office@example.com", json!({"allowed_ips": ["203.0.113.0/24"]})).await;
+        let authenticator =
+            app.modules().api::<dyn autoxide_kernel::access::Authenticator>().unwrap();
+        let standing = authenticator.principal_of(&tenant, night).await.unwrap().unwrap();
+        assert!(standing.allows("auth.users.read"), "quyền thường trực không đổi");
+        let acting = authenticator.acting_principal_of(&tenant, night).await.unwrap().unwrap();
+        assert!(!acting.allows("auth.users.read"), "ngoài giờ: luật tự động không có quyền");
+        let acting = authenticator.acting_principal_of(&tenant, office).await.unwrap().unwrap();
+        assert!(acting.allows("auth.users.read"), "dải IP không cản việc chạy ngầm");
+    })
+    .await
+    .unwrap();
+}

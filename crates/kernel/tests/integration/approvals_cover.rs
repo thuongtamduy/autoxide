@@ -10,7 +10,7 @@ use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
-use super::approvals_work::insert_scoped_request;
+use super::approvals_work::{insert_request_for, insert_scoped_request};
 
 // Permission module không khai trong app: kernel coi như có phạm vi (chặt hơn).
 const PERMISSION: &str = "shop.things.delete";
@@ -98,6 +98,72 @@ async fn nguoi_duyet_phu_pham_vi_theo_chu_ban_ghi_goc_va_hop_grant() {
         let two = agent(31, &[subtree(a), unit(b)]);
         assert_eq!(decide("pieces", &two).await, out, "b không phủ");
         assert_eq!(decide("all_pieces", &two).await, ok);
+    })
+    .await
+    .unwrap();
+}
+
+// Lệnh khai hai permission: agent chạy với cả hai, nên người duyệt phải phủ cả hai. Trước đây phủ một là đủ — quản lý
+// nhánh có `b` ở nhánh của agent duyệt được lệnh mà agent chạy với `a` trên cả khách.
+#[tokio::test]
+async fn lenh_nhieu_permission_nguoi_duyet_phai_phu_het() {
+    const A: &str = "shop.things.delete";
+    const B: &str = "shop.things.archive";
+    TestDatabase::run(async |test| {
+        let root = root_of(DEFAULT_TENANT);
+        let branch = org();
+        let wide = Grant::new(root, Scope::Tenant);
+        let narrow = Grant::new(branch, Scope::Unit);
+        let with = |user: u128, grants: &[(&str, Grant)]| {
+            Principal::with_grants(
+                Uuid::from_u128(user),
+                grants.iter().map(|(name, grant)| ((*name).to_owned(), *grant)),
+            )
+        };
+        let app = TestApp::builder(test)
+            .principal("only_b", with(2, &[(B, wide)]))
+            .principal("both", with(3, &[(A, wide), (B, wide)]))
+            .principal("a_narrow", with(4, &[(A, narrow), (B, wide)]))
+            .build()
+            .await
+            .unwrap();
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        OrgTree::insert_root(&write, DEFAULT_TENANT).await.unwrap();
+        OrgTree::insert(&write, DEFAULT_TENANT, branch, root, 8).await.unwrap();
+        write.commit().await.unwrap();
+        let robot = with(1, &[(A, wide), (B, narrow)])
+            .via_api_key(Uuid::from_u128(1001))
+            .with_actor_kind(ActorKind::Agent);
+        let decide = async |who: &str| {
+            let id = insert_request_for(&app, &robot, &[A, B]).await;
+            let answer = app
+                .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+                .token(who)
+                .send()
+                .await
+                .unwrap();
+            let code = answer.json()["code"].as_str().map(str::to_owned);
+            (answer.status_code(), code)
+        };
+        let out = (StatusCode::FORBIDDEN, Some("kernel.approval_out_of_scope".to_owned()));
+        assert_eq!(decide("only_b").await, out, "thiếu `a` mà agent giữ cả khách");
+        assert_eq!(decide("a_narrow").await, out, "`a` hẹp hơn agent");
+        assert_eq!(decide("both").await, (StatusCode::OK, None));
+        // Agent không giữ `b`: chỉ cần phủ `a`.
+        let only_a = with(5, &[(A, wide)]);
+        let id = insert_request_for(
+            &app,
+            &only_a.via_api_key(Uuid::from_u128(1005)).with_actor_kind(ActorKind::Agent),
+            &[A, B],
+        )
+        .await;
+        let answer = app
+            .post(&format!("/api/v1/kernel/approvals/{id}/approve"))
+            .token("both")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
     })
     .await
     .unwrap();

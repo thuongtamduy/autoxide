@@ -505,6 +505,8 @@ pub(crate) struct WithholdingInput {
     #[schema(example = "goods")]
     business_line: String,
     amount: Money,
+    /// Whether the payee is a tax resident; default `true`. Reductions for residents only skip a non-resident.
+    payee_resident: Option<bool>,
 }
 
 /// Compute the taxes a platform withholds from a payment.
@@ -536,7 +538,8 @@ async fn withholding(
         input.payee_regime,
         input.business_line,
         input.amount,
-    );
+    )
+    .payee_resident(input.payee_resident.unwrap_or(true));
     Ok(Data { data: service.withholding(request).await? })
 }
 
@@ -581,6 +584,10 @@ pub(crate) struct ProfileRequest {
     business_lines: Vec<String>,
     /// Estimated revenue a year (thresholds such as cash register invoices).
     annual_revenue: Option<Money>,
+    /// Whether the unit (or the person behind a household business) is a tax resident. Left out: the value the
+    /// unit's profile already has (`true` for a new profile). A non-resident gets no reduction meant for residents
+    /// (Vietnam: the 30% PIT reduction on withholding).
+    tax_resident: Option<bool>,
     /// Up to 200 characters.
     legal_name: Option<String>,
     /// Address; names are filled in from the codes.
@@ -677,6 +684,7 @@ async fn put_profile(
         regime: input.regime,
         business_lines: input.business_lines,
         annual_revenue: input.annual_revenue,
+        tax_resident: input.tax_resident,
         legal_name: input.legal_name,
         address: input.address,
     };

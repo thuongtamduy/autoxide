@@ -67,8 +67,12 @@ account (lock it, reset its MFA, revoke its keys) you must cover all of its perm
 (`days` 1–7, `from`, `to`, IANA `time_zone`). Every declared condition must hold, checked on each request
 (sessions, API keys of the owner, OAuth). If one fails, the grants of that membership are simply dropped, so
 the caller sees `permission_denied` with `reason: missing`. With an IP condition and an unknown client IP the
-condition fails. A user with conditional memberships cannot give themselves roles or change their own
-conditions (403 `auth.own_conditions`).
+condition fails. An automation rule running as the user checks the `hours` at the time it runs (not
+`allowed_ips`: a run has no client address); checks about a user rather than by them (assigning, mentioning,
+an inviter or a SCIM token owner still holding a role) count the conditions as met. Platform staff entering a
+tenant with a support grant must meet the conditions of their own memberships in the platform tenant. A user
+with conditional memberships cannot give themselves roles or change their own conditions (403
+`auth.own_conditions`).
 
 ### Guardrails (parent tenant limits, like an AWS SCP)
 
@@ -211,13 +215,13 @@ warning in the response (only permissions the role grants count, not ones it den
 `Accept-Language`).
 
 **Approvals inbox** (`/api/v1/kernel/approvals`, `GET`, `GET /{id}`, `POST /{id}/approve|reject`): only a signed-in
-person decides (not a key or agent); the decider holds one of the command's permissions at least as widely as
-the requester (403 `kernel.approval_out_of_scope` otherwise) — one grant covering each of the agent's grants, or
+person decides (not a key or agent); the decider holds every one of the command's permissions the agent holds, at least as
+widely as the requester (403 `kernel.approval_out_of_scope` otherwise) — one grant covering each of the agent's grants, or
 several `unit` / `subtree` grants covering every unit of its branch together; `subtree` at the tenant's root covers
 the whole tenant; an `own` grant means the agent owner's records at every unit, so only the same person's `own`
 at that unit, or a reach over the whole tree, covers it. Module-raised requests (role activation, two-person,
-support access) need a person of the same tenant, entered directly, with step-up; a role activation is checked
-against the permissions the approver held when deciding (guardrail and membership conditions of that request
+support access) need a person of the same tenant, entered directly, with step-up; a role activation or a support
+request is checked against the permissions the approver held when deciding (guardrail and membership conditions of that request
 applied).
 
 ## 3. Platform staff entering a tenant's data

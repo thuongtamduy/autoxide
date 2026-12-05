@@ -35,7 +35,9 @@ pub(crate) const ACCEPTANCE_HOURS: OrgSetting = OrgSetting::new(
 .checked(|value| match value.as_i64() {
     Some(hours) if (0..=720).contains(&hours) => Ok(value.clone()),
     _ => Err("must be a whole number from 0 to 720".to_owned()),
-});
+})
+// Hạn ngắn làm job tự huỷ — tức hoàn tiền — mọi đơn đã trả chưa nhận kịp: người đổi phải có quyền hoàn tiền.
+.guarded_by(&crate::permissions::REFUND);
 
 /// Hạn đổi trả, ngày sau khi giao (đơn hoàn tất khi hết hạn).
 pub(crate) const RETURN_WINDOW_DAYS: OrgSetting = OrgSetting::new(
@@ -171,8 +173,10 @@ pub(crate) const CASH_VARIANCE_APPROVAL_MINOR: OrgSetting = OrgSetting::new(
     Some(amount) if (0..=1_000_000_000_000).contains(&amount) => Ok(value.clone()),
     _ => Err("must be a whole number from 0 to 1000000000000".to_owned()),
 })
-// Nâng ngưỡng là bỏ kiểm soát hai người với tiền két: phiên bị lấy cắp không được nới trước.
-.needs_step_up();
+// Nâng ngưỡng là bỏ kiểm soát hai người với tiền két: phiên bị lấy cắp không được nới trước, và chỉ người có quyền của
+// người thứ hai (`orders.pos.approve`) đổi được — quyền sửa cài đặt chung không đủ.
+.needs_step_up()
+.guarded_by(&crate::permissions::POS_APPROVE);
 
 /// Hạn xử lý phiếu bảo hành (ngày, tính từ lúc tiếp nhận). Mặc định 15 — cần đối chiếu quy định về
 /// thời hạn sửa chữa, thay thế của Luật 19/2023/QH15 và NĐ 55/2024/NĐ-CP.

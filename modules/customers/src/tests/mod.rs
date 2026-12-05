@@ -657,6 +657,25 @@ pub(crate) fn allow_marketing(consents: &FakeConsentLedger, user: u128) {
     );
 }
 
+/// Người mua `user` đồng ý lưu "vừa xem" (`customers.recently_viewed`).
+pub(crate) fn allow_recent_views(consents: &FakeConsentLedger, user: u128) {
+    consents.allow(
+        autoxide_compliance::api::ConsentSubject::User(Uuid::from_u128(user)),
+        autoxide_compliance::api::ConsentKey::new(crate::api::RECENTLY_VIEWED_PURPOSE, "", ""),
+    );
+}
+
+/// Người mua `user` rút đồng ý lưu "vừa xem".
+pub(crate) fn deny_recent_views(
+    consents: &FakeConsentLedger,
+    user: u128,
+) -> autoxide_compliance::api::Consent {
+    consents.deny(
+        autoxide_compliance::api::ConsentSubject::User(Uuid::from_u128(user)),
+        autoxide_compliance::api::ConsentKey::new(crate::api::RECENTLY_VIEWED_PURPOSE, "", ""),
+    )
+}
+
 /// Người mua `user` rút đồng ý nhận quảng cáo.
 pub(crate) fn deny_marketing(consents: &FakeConsentLedger, user: u128) {
     consents.deny(

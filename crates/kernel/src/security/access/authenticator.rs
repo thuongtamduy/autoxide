@@ -59,6 +59,19 @@ pub trait Authenticator: Send + Sync {
         Ok(None)
     }
 
+    /// Permissions the user `user_id` of tenant `tenant` ACTS with now, without a request: something they set up that
+    /// runs as them later (an automation rule). Unlike [`principal_of`](Self::principal_of) (their standing
+    /// permissions, to check someone assigned or mentioned), limits on WHEN they may act — a membership's working
+    /// hours — apply at the time of the run; limits on WHERE from (IP ranges) do not, as a run has no client address.
+    /// Default: [`principal_of`](Self::principal_of).
+    async fn acting_principal_of(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.principal_of(tenant, user_id).await
+    }
+
     /// Whether credential `credential` of tenant `tenant` (an API key or an OAuth grant, the value of
     /// [`Principal::credential_id`]) has not been revoked. Something that later acts with the rights of the caller
     /// who set it up (an automation rule, a branch webhook) asks before each run, so a revocation takes effect even

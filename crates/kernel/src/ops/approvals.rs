@@ -3,8 +3,8 @@
 //! A module marks a risky command with the OpenAPI extension `x-approval: "agent"` on `#[utoipa::path]`. When
 //! the caller is an agent (an API key of kind `agent`), the [`gate`] layer does not let the command run: it
 //! records an **approval request** (`kernel_approval_requests`, tenant level) and returns `202` with that
-//! request. A person holding one of the command's permissions (at least as widely as the agent: the request keeps the
-//! agent's reach) approves or rejects it
+//! request. A person holding every one of the command's permissions the agent holds (at least as widely as the agent:
+//! the request keeps the agent's reach) approves or rejects it
 //! (`POST /api/v1/kernel/approvals/{id}/approve` | `/reject`, event `kernel.approval_decided`). Once
 //! approved, the agent resends **exactly** the same request (same method, path, body, and the same
 //! `Idempotency-Key`) with the header `Autoxide-Approval: <id>`; each approval lets the command run once,

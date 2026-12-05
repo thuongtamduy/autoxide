@@ -255,6 +255,14 @@ impl Authenticator for ApiKeyLimited {
         self.inner.principal_of(tenant, user_id).await
     }
 
+    async fn acting_principal_of(
+        &self,
+        tenant: &crate::tenancy::TenantContext,
+        user_id: uuid::Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.inner.acting_principal_of(tenant, user_id).await
+    }
+
     async fn credential_active(
         &self,
         tenant: &crate::tenancy::TenantContext,

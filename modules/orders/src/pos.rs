@@ -45,7 +45,7 @@ use crate::errors;
 use crate::events::{PosShiftClosed, ShiftClosedSnapshot};
 use crate::lifecycle::{self, Cause, Transition};
 use crate::payments;
-use crate::permissions::{POS_SELL, POS_SHIFT};
+use crate::permissions::{POS_APPROVE, POS_SELL, POS_SHIFT};
 use crate::policy::CASH_VARIANCE_APPROVAL_MINOR;
 use crate::pricing::{self, PriceInput, Quote};
 use crate::reasons::CASH_VARIANCE;
@@ -370,18 +370,19 @@ impl OrdersService {
         self.shift(tenant, id).await
     }
 
-    /// `POST /pos/shifts/{id}/approve`: người KHÁC người đóng ca duyệt chênh lệch vượt ngưỡng.
+    /// `POST /pos/shifts/{id}/approve`: người KHÁC người đóng ca, có `orders.pos.approve` (quyền của người thứ hai, rủi
+    /// ro tiền — không phải quyền mở / đóng ca hằng ngày) ở cửa hàng, duyệt chênh lệch vượt ngưỡng.
     pub(crate) async fn approve_shift(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
     ) -> Result<PosShift, Error> {
-        principal.require(&POS_SHIFT)?;
+        principal.require(&POS_APPROVE)?;
         let shift = self.shift(tenant, id).await?;
         let org = OrgId::from_uuid(shift.org_id);
         let db = tenant.db();
-        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::new(org, None)).await?;
+        principal.require_at(&db.read(), &POS_APPROVE, OrgTarget::new(org, None)).await?;
         if shift.status != PENDING_APPROVAL {
             return Err(errors::shift_not_pending());
         }

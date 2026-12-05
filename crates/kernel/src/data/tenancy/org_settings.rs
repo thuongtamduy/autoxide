@@ -30,6 +30,8 @@ pub struct OrgSetting {
     schema: Option<&'static str>,
     /// Changing it needs the session's recent authentication ([`OrgSetting::needs_step_up`]).
     step_up: bool,
+    /// Changing it also needs this permission at the node ([`OrgSetting::guarded_by`]).
+    guard: Option<&'static crate::access::Permission>,
 }
 
 impl std::fmt::Debug for OrgSetting {
@@ -41,7 +43,15 @@ impl std::fmt::Debug for OrgSetting {
 impl OrgSetting {
     /// Setting `key` (`<module>.<name>`), with an English description for the administrator.
     pub const fn new(key: &'static str, description: &'static str) -> Self {
-        OrgSetting { key, description, default: None, check: None, schema: None, step_up: false }
+        OrgSetting {
+            key,
+            description,
+            default: None,
+            check: None,
+            schema: None,
+            step_up: false,
+            guard: None,
+        }
     }
 
     /// Default value when no node sets it, written as JSON: `.with_default("\"UTC\"")`.
@@ -69,6 +79,21 @@ impl OrgSetting {
     pub const fn needs_step_up(mut self) -> Self {
         self.step_up = true;
         self
+    }
+
+    /// Changing (or deleting) the setting — directly, or by moving a unit so it inherits another value — also needs
+    /// `permission` at the node, besides the permission of the service that stores settings: for a setting that is
+    /// part of a control the module guards with its own permission (e.g. the cash difference above which a second
+    /// person approves a shift close needs the permission of that second person, not merely the right to edit
+    /// settings).
+    pub const fn guarded_by(mut self, permission: &'static crate::access::Permission) -> Self {
+        self.guard = Some(permission);
+        self
+    }
+
+    /// The module's permission changing it also needs ([`guarded_by`](Self::guarded_by)).
+    pub fn guard(&self) -> Option<&'static crate::access::Permission> {
+        self.guard
     }
 
     /// Whether changing it needs the session's recent authentication ([`needs_step_up`](Self::needs_step_up)).

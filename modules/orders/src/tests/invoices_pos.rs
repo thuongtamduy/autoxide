@@ -179,6 +179,12 @@ async fn world(test: &TestDatabase) -> World {
             .provide::<dyn Notifier>(notifier_in)
             .principal("boss2", Principal::with_all_permissions(Uuid::from_u128(3)))
             .member("cashier_a", 4, tree.a, &[("orders.pos.sell", Scope::Unit)])
+            .member(
+                "shift_lead",
+                5,
+                tree.a,
+                &[("orders.pos.shift", Scope::Unit), ("orders.pos.sell", Scope::Unit)],
+            )
     })
     .await;
     World { shop, invoices, notifier }
@@ -570,6 +576,10 @@ async fn dong_ca_co_chenh_lech_can_ly_do_ghi_so_va_duyet_khi_vuot_nguong() {
         let (status, own) = boss.send("POST", &approve, None).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{own}");
         assert_eq!(own["code"], "orders.shift_approval_self");
+        // Quyền mở / đóng ca hằng ngày không đủ duyệt: cần `orders.pos.approve` (người thứ hai, rủi ro tiền).
+        let (status, refused) = Call::as_user(shop, "shift_lead").send("POST", &approve, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], "permission_denied");
         let (status, approved) = Call::as_user(shop, "boss2").send("POST", &approve, None).await;
         assert_eq!(status, StatusCode::OK, "{approved}");
         assert_eq!(approved["data"]["status"], "closed");

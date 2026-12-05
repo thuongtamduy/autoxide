@@ -38,7 +38,7 @@ use crate::events::{
     ReturnReceived, ReturnReceivedSnapshot, ReturnRequested, ReturnRequestedSnapshot,
     ReturnSnapshot, ReturnStatusChange, ReturnStatusChanged,
 };
-use crate::permissions::{READ, RETURNS_MANAGE};
+use crate::permissions::{READ, REFUND, RETURNS_MANAGE};
 use crate::reasons::RETURN_REJECTED;
 use crate::refunds::RefundRequest;
 use crate::return_refund::{self, Breakdown, Earlier};
@@ -453,6 +453,13 @@ impl OrdersService {
         action: ReturnAction,
     ) -> Result<ReturnRequest, Error> {
         let row = self.staff_return(tenant, principal, id, &RETURNS_MANAGE).await?;
+        // Bước `refund` trả tiền: cần cả `orders.refund` ở nút của đơn (rủi ro tiền, step-up); các bước nhận / từ chối
+        // hằng ngày chỉ cần `orders.returns.manage`.
+        if matches!(action, ReturnAction::Refund) {
+            principal.require(&REFUND)?;
+            let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+            principal.require_at(&tenant.db().read(), &REFUND, target).await?;
+        }
         if row.status == action.target() {
             // Gửi lại cùng bước (agent retry): kết quả hiện có.
             return Ok(row);

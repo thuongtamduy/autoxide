@@ -1563,6 +1563,11 @@ database theo hai bước ("mở rộng trước, thu hẹp sau"):
 bật máy chủ mới, rồi thay máy chủ cũ như mục "Cập nhật không làm rơi
 request".
 
+Ngoại lệ: bản phát hành thêm tổng khấu trừ thay theo năm của `ledger` (giảm 30% TNCN, xem
+[`TAX.vi.md`](TAX.vi.md)). Máy chủ bản cũ ghi bút toán `TaxWithheld` mà không cộng vào doanh thu năm của người bán,
+nên cập nhật cuốn chiếu có thể đếm thiếu và giảm cho một lần trả lẽ ra phải khấu trừ đủ. Với bản này, dừng hẳn mọi
+máy chủ bản cũ rồi mới bật bản mới.
+
 ### Nâng cấp bằng một lệnh
 
 `autoxide upgrade` chạy bằng binary của bản mới, ngay trước khi bật máy chủ của bản đó. Lệnh làm

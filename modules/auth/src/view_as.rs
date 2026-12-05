@@ -321,7 +321,7 @@ impl ViewAsService {
                 {
                     Some((actor, home, true)) if actor.is_active() => self
                         .support
-                        .enter(&home, tenant)
+                        .enter(&home, tenant, facts)
                         .await?
                         .filter(|entered| entered.access() == AccessPath::Support(grant)),
                     _ => None,

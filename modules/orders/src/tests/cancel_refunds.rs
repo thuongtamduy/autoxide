@@ -260,3 +260,86 @@ async fn lo_event_ledger_thi_job_doc_lai_ket_qua() {
     .await
     .unwrap();
 }
+
+/// Huỷ đơn đã trả tiền là hoàn tiền: nhân viên chỉ có `orders.manage` (quyền chuyển trạng thái hằng ngày) bị từ chối —
+/// cần thêm `orders.refund` (rủi ro tiền, step-up). Trước đây huỷ là hoàn được mà không cần `orders.refund`.
+#[tokio::test]
+async fn huy_don_da_tra_tien_can_quyen_hoan_tien() {
+    use autoxide_kernel::access::Scope;
+    TestDatabase::run(async |test| {
+        let shop = super::shop_with(test, |builder, tree| {
+            builder
+                .member(
+                    "clerk",
+                    31,
+                    tree.a,
+                    &[("orders.manage", Scope::Unit), ("orders.read", Scope::Unit)],
+                )
+                .member(
+                    "cashier",
+                    32,
+                    tree.a,
+                    &[
+                        ("orders.manage", Scope::Unit),
+                        ("orders.read", Scope::Unit),
+                        ("orders.refund", Scope::Unit),
+                    ],
+                )
+        })
+        .await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        let cancel = async |who: &str| {
+            let answer = shop
+                .post(&format!("/api/v1/orders/{id}/transitions"))
+                .token(who)
+                .header("If-Match", "*")
+                .json(json!({"to": "cancelled"}))
+                .send()
+                .await
+                .unwrap();
+            (answer.status_code(), answer.json())
+        };
+        let (status, refused) = cancel("clerk").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert!(super::refund_rows(&shop.ledger).is_empty(), "không hoàn gì");
+        let before = status_of(&shop, id).await;
+        assert_ne!(before, "cancelled", "đơn giữ nguyên");
+        let (status, cancelled) = cancel("cashier").await;
+        assert_eq!(status, StatusCode::OK, "{cancelled}");
+        drain(&shop).await;
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}
+
+/// Tool MCP: `transition_order` (khai `orders.manage`) không huỷ đơn đã trả tiền — việc trả tiền đi `cancel_order`
+/// (khai `orders.refund`), để người duyệt bước của luật tự động, xét theo permission khai trên tool, cũng phải có quyền
+/// hoàn tiền. Đơn chưa trả thì `transition_order` vẫn huỷ được.
+#[tokio::test]
+async fn tool_huy_don_da_tra_tien_di_tool_rieng() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        let call = |name: &str, arguments: serde_json::Value| {
+            autoxide_testkit::mcp::CallToolRequestParams::new(name.to_owned())
+                .with_arguments(arguments.as_object().unwrap().clone())
+        };
+        let client = shop.mcp("boss").await.unwrap();
+        let answer = client
+            .call_tool(call("orders.transition_order", json!({"id": id, "to": "cancelled"})))
+            .await
+            .unwrap();
+        assert_eq!(answer.is_error, Some(true), "{answer:?}");
+        assert_eq!(answer.structured_content.unwrap()["code"], "orders.cancel_paid_other_tool");
+        assert!(super::refund_rows(&shop.ledger).is_empty());
+        let answer =
+            client.call_tool(call("orders.cancel_order", json!({"id": id}))).await.unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        client.cancel().await.unwrap();
+        drain(&shop).await;
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}

@@ -628,7 +628,6 @@ mod tests {
                 max_hours: 8,
                 catalog: services.roles.catalog().clone(),
                 jobs: autoxide_kernel::job::JobQueue::new("auth"),
-                roles: services.roles.clone(),
             }),
             view_as: Arc::new(crate::view_as::ViewAsService {
                 roles: services.roles.clone(),
@@ -644,7 +643,6 @@ mod tests {
                     max_hours: 8,
                     catalog: services.roles.catalog().clone(),
                     jobs: autoxide_kernel::job::JobQueue::new("auth"),
-                    roles: services.roles.clone(),
                 }),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             }),
