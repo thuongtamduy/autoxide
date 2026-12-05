@@ -632,10 +632,15 @@ impl TenantExports {
         }
         // Link không qua lớp chặn khách tạm khoá của request đã đăng nhập: tự kiểm. Khách đã xoá / gộp: như link sai.
         let context = self.registry.tenant(TenantId::from_uuid(row.tenant_id.as_uuid())).await?;
+        // Chỉ khách đang phục vụ: bảo trì / đang dời như mọi route của khách, chưa khởi tạo xong hay đã xoá / gộp như
+        // link sai.
         match context.status() {
+            super::TenantStatus::Active => {}
             super::TenantStatus::Suspended => return Err(errors::tenant_suspended()),
-            super::TenantStatus::Deleted | super::TenantStatus::Merged => return Err(missing()),
-            _ => {}
+            super::TenantStatus::Maintenance | super::TenantStatus::Moving => {
+                return Err(errors::tenant_maintenance(60));
+            }
+            _ => return Err(missing()),
         }
         let response = self.stream(&row).await?;
         // Link không mang người dùng: bên tạo link đã ghi ở `link_created`.

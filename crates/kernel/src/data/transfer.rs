@@ -674,11 +674,20 @@ fn without_nested_sealed(text: String) -> String {
                 *value = serde_json::Value::Null;
                 true
             }
+            // Duyệt hết (không dừng ở giá trị đầu tiên): mọi giá trị niêm phong đều phải thành `null`.
             serde_json::Value::Array(items) => {
-                items.iter_mut().fold(false, |changed, item| scrub(item) || changed)
+                let mut changed = false;
+                for item in items {
+                    changed |= scrub(item);
+                }
+                changed
             }
             serde_json::Value::Object(fields) => {
-                fields.values_mut().fold(false, |changed, item| scrub(item) || changed)
+                let mut changed = false;
+                for item in fields.values_mut() {
+                    changed |= scrub(item);
+                }
+                changed
             }
             _ => false,
         }

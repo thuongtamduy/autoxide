@@ -47026,6 +47026,7 @@ export interface paths {
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

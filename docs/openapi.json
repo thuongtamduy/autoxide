@@ -213617,6 +213617,16 @@
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The tenant is under maintenance or being moved; code `tenant_maintenance`."
+          },
           "default": {
             "$ref": "#/components/responses/Problem"
           }
