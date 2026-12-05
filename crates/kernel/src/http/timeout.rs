@@ -54,8 +54,9 @@ pub(super) async fn call_deadline(request: Request, next: Next) -> Response {
     let limit = deadline.saturating_duration_since(Instant::now());
     if limit.is_zero() {
         // Đã quá hạn trước khi vào lệnh (vd chờ lâu ở lớp idempotency): chưa làm gì, KHÔNG đánh dấu "không rõ" — lớp
-        // idempotency bỏ dòng và gửi lại chạy được.
-        return timed_out(limit).into_response();
+        // idempotency bỏ dòng và gửi lại chạy được. Mã riêng (`request_not_started`), khác lệnh bị cắt giữa chừng
+        // (`request_timeout`, kết quả không rõ): client biết lệnh nào chắc chắn chưa chạy.
+        return not_started().into_response();
     }
     match tokio::time::timeout_at(deadline, next.run(request)).await {
         Ok(response) => response,
@@ -65,6 +66,16 @@ pub(super) async fn call_deadline(request: Request, next: Next) -> Response {
             response
         }
     }
+}
+
+/// The error for an internal call that never started because its request ran out of time: nothing was done, so
+/// sending it again runs it. A call cut midway answers [`timed_out`] instead (its outcome is unknown).
+pub(super) fn not_started() -> Error {
+    Error::unavailable(
+        "request_not_started",
+        "Not run: the request ran out of time before this call started; nothing was done. Send it again with \
+         the same key.",
+    )
 }
 
 /// The error when a request runs longer than `limit`.

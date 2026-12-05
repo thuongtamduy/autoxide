@@ -65,8 +65,10 @@ pub const MAX_CONNECTIONS: Setting = Setting::new(
      stops accepting until one closes: new connections wait in the operating system's queue instead \
      of being refused, so a flood of idle connections cannot use up the process's file descriptors. \
      Keep it below the open file limit (`ulimit -n`) with room for database connections and files; \
-     the server warns at startup when it is not. `0`: no limit (a reverse proxy in front limits \
-     connections per client better; this is the last line).",
+     the server warns at startup when it is not. It also caps the write commands with an \
+     `Idempotency-Key` running at once (they keep running after the client disconnects): over it a \
+     command answers 503 `request_not_started` and can be sent again with the same key. `0`: no limit \
+     (a reverse proxy in front limits connections per client better; this is the last line).",
 )
 .with_default("4096");
 

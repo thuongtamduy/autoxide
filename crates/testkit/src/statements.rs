@@ -14,17 +14,17 @@
 //! statement run by another task — a background task such as the request log writer, a job, a dispatcher — is
 //! not counted even when it lands exactly in a measurement (it used to turn hot-path tests red at random on a
 //! slow machine). Work the measured code hands to `tokio::spawn` is not counted either, so a test that pins a
-//! count also checks it is not zero (a measurement that sees nothing proves nothing).
+//! count also checks it is not zero (a measurement that sees nothing proves nothing) — except the work the kernel
+//! detaches on behalf of a request (the idempotency layer runs a write command with an `Idempotency-Key` and saves
+//! its result in a task of its own): it counts for that request.
+//!
+//! A read with a time limit (`Sql::within`) on PostgreSQL also shows its helper statements (`SET LOCAL
+//! statement_timeout`, `SELECT pg_backend_pid() …`); on SQLite only the read itself. Filter by text rather than pin an
+//! exact count on such a path.
 
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-
-tokio::task_local! {
-    // Số của lần đo mà task hiện tại thuộc về. `task_local` gắn giá trị vào task (không phải thread): code chạy
-    // trong `scope` thấy nó dù tokio chuyển task sang thread khác; task khác (việc nền) không thấy.
-    static MEASURING: u64;
-}
 
 /// Numbers the measurements, so a nested one takes its statements from the outer one.
 static NEXT_MEASUREMENT: AtomicU64 = AtomicU64::new(1);
@@ -45,7 +45,7 @@ impl StatementLog {
             // Một test panic giữa chừng làm Mutex "nhiễm độc"; dữ liệu bên trong vẫn dùng được.
             let mut recording = log.recording.lock().unwrap_or_else(PoisonError::into_inner);
             if let Some((measurement, statements)) = recording.as_mut()
-                && MEASURING.try_with(|current| current == measurement).unwrap_or(false)
+                && autoxide_kernel::database::statement_scope() == Some(*measurement)
             {
                 statements.push(sql.to_owned());
             }
@@ -60,7 +60,9 @@ impl StatementLog {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .replace((measurement, Vec::new()));
-        let output = MEASURING.scope(measurement, work).await;
+        // Phạm vi đo của kernel (task-local): câu của task khác không tính; việc kernel tách ra thay cho request
+        // (lệnh idempotent chạy và lưu kết quả trong task riêng) vẫn tính.
+        let output = autoxide_kernel::database::in_statement_scope(measurement, work).await;
         let mut recording = self.recording.lock().unwrap_or_else(PoisonError::into_inner);
         let statements = recording.take().map(|(_, statements)| statements).unwrap_or_default();
         *recording = previous;

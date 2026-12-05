@@ -43,7 +43,8 @@ unicode-normalization.workspace = true
 tokio.workspace = true
 tower.workspace = true
 hyper.workspace = true
-hyper-util.workspace = true
+# `client-legacy`: đọc địa chỉ máy bên kia của kết nối ra ngoài (`net::PublicPeer`, chặn SSRF).
+hyper-util = { workspace = true, features = ["client-legacy"] }
 tower-http.workspace = true
 tracing.workspace = true
 tracing-opentelemetry.workspace = true

@@ -246,8 +246,25 @@ async fn run(
     // chạy", hết `locked_until` lần gửi lại làm lệnh ghi lần hai. Thời gian chạy vẫn do lớp timeout bên trong giới
     // hạn (`enforce_timeout` của router chính, `call_deadline` của router con). Task mang span của request (log, trace).
     // Task được theo dõi (`DetachedTasks`): tắt tiến trình thì máy chủ chờ nó lưu xong rồi mới đóng database.
+    // Chỗ cho task chạy lệnh (`DetachedTasks`, trần chung bằng giới hạn số kết nối: lệnh vẫn chạy sau khi client ngắt
+    // nên giới hạn số kết nối không chặn được chúng). Chỉ lệnh thật sự chạy mới lấy chỗ — lần gửi lại nhận kết quả đã
+    // lưu hay 409 ở trên không tốn chỗ. Hết chỗ thì KHÔNG chờ (chờ là giữ kết nối, và client ngắt giữa lúc chờ thì
+    // dòng "đang chạy" kẹt tới hết khoá): bỏ dòng, trả 503 chưa chạy — gửi lại cùng key là chạy. Lệnh của lô đồng bộ
+    // chạy bên trong một lệnh đã giữ chỗ thì không lấy thêm.
+    let slot = if parts.extensions.get::<super::detached::SlotHeld>().is_some() {
+        super::detached::Slot::default()
+    } else if let Some(slot) = settings.detached.try_slot() {
+        slot
+    } else {
+        if let Err(error) = abandon(&settings, &tenant, id, save_by).await {
+            tracing::warn!(error = %error, "cannot release the idempotency key of a command not started");
+        }
+        return Err(super::timeout::not_started().with_retry_after(1));
+    };
     let detached = settings.detached.clone();
-    let saving = detached.spawn(tracing::Instrument::in_current_span(async move {
+    let mut parts = parts;
+    parts.extensions.insert(super::detached::SlotHeld);
+    let saving = detached.spawn(slot, tracing::Instrument::in_current_span(async move {
         let response = next.run(Request::from_parts(parts, body)).await;
         let (response, outcome) = settle(&settings, &tenant, id, save_by, response).await;
         if let Err(error) = &outcome {

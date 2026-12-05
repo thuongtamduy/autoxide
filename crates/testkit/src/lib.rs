@@ -64,6 +64,7 @@ mod statements;
 mod storage;
 #[cfg(feature = "unstable")]
 mod store;
+mod subscriber;
 mod template;
 mod tenancy;
 #[cfg(feature = "unstable")]
@@ -100,6 +101,7 @@ pub use schema::{
 pub use storage::{MemoryStorage, MemoryStorageOpener};
 #[cfg(feature = "unstable")]
 pub use store::FakeStorePurchases;
+pub use subscriber::thread_subscriber;
 pub use template::{
     TEST_DATABASE_TEMPLATE, enabled as template_enabled, prepare as prepare_from_template,
 };
