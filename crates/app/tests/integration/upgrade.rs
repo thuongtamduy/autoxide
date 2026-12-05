@@ -368,6 +368,45 @@ fn contained(old: &Value, new: &Value, path: &str, problems: &mut Vec<String>) {
     }
 }
 
+/// Bản cũ đọc lại sau nâng cấp không biết `paused_reason`, nên chưa tự xác nhận được endpoint webhook
+/// bị tạm dừng chờ rà (migration `m0009_endpoint_scope`). Hàm này bỏ riêng `disabled_at` khỏi cả hai
+/// bên khi và chỉ khi đó là webhook đổi từ null sang có giá trị, và ghi đường dẫn vào `pending`; nơi gọi
+/// PHẢI đọc lại các đường dẫn đó qua bản mới và assert `paused_reason == "review_after_upgrade"`
+/// (xem `assert_paused_for_review`). Mọi khác biệt khác vẫn đi qua `contained` như thường.
+fn except_review_pause(
+    old: &Value,
+    new: &Value,
+    path: &str,
+    pending: &mut Vec<String>,
+) -> (Value, Value) {
+    let (mut old, mut new) = (old.clone(), new.clone());
+    if path.starts_with("/api/v1/webhooks/")
+        && old["data"]["disabled_at"].is_null()
+        && !new["data"]["disabled_at"].is_null()
+    {
+        for body in [&mut old, &mut new] {
+            if let Some(data) = body["data"].as_object_mut() {
+                data.remove("disabled_at");
+            }
+        }
+        pending.push(path.to_owned());
+    }
+    (old, new)
+}
+
+/// Webhook đang bật ở bản cũ phải ở trạng thái tạm dừng chờ rà (bản mới trả lý do), không phải bị tắt vì
+/// lý do khác.
+async fn assert_paused_for_review(api: &Api, access: &str, path: &str) {
+    let answer = api.get(path, access).await;
+    assert_eq!(answer.status, 200, "{path} after the upgrade: {}", answer.body);
+    assert_eq!(
+        answer.body["data"]["paused_reason"], "review_after_upgrade",
+        "{path} must wait for review: {}",
+        answer.body
+    );
+    assert!(!answer.body["data"]["disabled_at"].is_null(), "{path}: {}", answer.body);
+}
+
 /// Ghi dữ liệu mẫu qua API của bản cũ. Trả các đường dẫn để đọc lại và ID của bài đã đăng.
 async fn write_sample(api: &Api, token: &str, version: (u64, u64, u64)) -> (Vec<String>, String) {
     let mut paths = Vec::new();

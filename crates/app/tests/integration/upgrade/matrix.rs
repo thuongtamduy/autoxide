@@ -130,10 +130,12 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
 
         // Bản cũ vẫn đọc và ghi được trên database đã nâng (migration mở rộng không phá bản đang chạy).
         let mut problems = Vec::new();
+        let mut paused = Vec::new();
         for (path, old) in paths.iter().zip(&before) {
             let answer = old_api.get(path, &access).await;
             if answer.status == 200 {
-                contained(old, &answer.body, path, &mut problems);
+                let (old, new) = except_review_pause(old, &answer.body, path, &mut paused);
+                contained(&old, &new, path, &mut problems);
             } else {
                 problems.push(format!(
                     "{path}: the old release answered {}: {}",
@@ -182,6 +184,10 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             }
         }
         assert!(problems.is_empty(), "new release beside the old one:\n{}", problems.join("\n"));
+        // Chỗ bản cũ thấy webhook bị tắt: bản mới phải xác nhận đó là tạm dừng chờ rà sau nâng cấp.
+        for path in &paused {
+            assert_paused_for_review(&new_api, &access, path).await;
+        }
         let listed = new_api.get("/api/v1/auth/roles", &access).await;
         assert_eq!(listed.status, 200, "{}", listed.body);
         assert!(role_names(&listed).iter().any(|name| name == "from-old"), "{}", listed.body);
