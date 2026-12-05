@@ -555,25 +555,23 @@ database mới.
 | `AUTOXIDE_SECRET_KEY` | Ký các token sống ngắn của mọi module, làm khoá băm địa chỉ IP của người lạ và khoá đếm hạn mức, mã hoá secret đã lưu. **Bắt buộc khi chạy thật** — khi `AUTOXIDE_HTTP_PUBLIC_URL` bắt đầu bằng `https://`, và ở `AUTOXIDE_TENANCY_MODE=multi` — thiếu thì máy chủ từ chối khởi động. Tạo bằng `openssl rand -base64 48`, đặt cùng giá trị trên mọi máy chủ, giữ một bản tách khỏi database và bản sao lưu. Chỉ máy phát triển (không đặt URL công khai, hay URL `http://`) mới được bỏ trống: khi đó máy chủ sinh một khoá và lưu trong database, nên ai có bản backup database cũng mở được các secret đã mã hoá và tính ngược được khối IP từ các bản băm đã lưu |
 | `AUTOXIDE_SECRET_KEY_PREVIOUS` | Các giá trị cũ của `AUTOXIDE_SECRET_KEY`, cách nhau dấu phẩy, trong lúc xoay khoá; bỏ đi sau khi chạy `autoxide secrets reseal` |
 | `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` | Các giá trị cũ của `AUTOXIDE_AUTH_TOKEN_SECRET`, cách nhau dấu phẩy, trong lúc xoay khoá; chỉ dùng để kiểm token, bỏ đi sau thời gian sống của access token |
-| `AUTOXIDE_HTTP_CLIENT_IP_HEADER` | Sau reverse proxy: header chứa địa chỉ client |
 | `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` | Số proxy của bạn mà một request đi qua (mặc định `1`) |
 | `AUTOXIDE_HTTP_TRUSTED_PROXIES` | Thay cho số proxy: địa chỉ và dải địa chỉ của proxy, vd `10.0.0.0/8, 192.0.2.7` |
-| `AUTOXIDE_HTTP_MAX_CONNECTIONS` | Số kết nối mở cùng lúc tối đa, tính cả WebSocket (mặc định `4096`, `0`: không giới hạn); quá số này thì kết nối mới phải chờ. Đặt thấp hơn giới hạn file mở (`ulimit -n`, thường 1024; systemd `LimitNOFILE`, `docker run --ulimit nofile=…`) và chừa chỗ cho kết nối database và file — máy chủ cảnh báo lúc khởi động khi không như vậy. Reverse proxy vẫn nên giới hạn số kết nối theo từng client |
 | `AUTOXIDE_HTTP_PUBLIC_URL` | Địa chỉ internet dùng để gọi API, vd `https://api.example.com`; cần cho link trỏ về API trong mail (huỷ đăng ký bản tin) |
 | `AUTOXIDE_HTTP_CORS_ORIGINS` | Trang web ở origin khác được gọi API; tên miền đã xác minh của khách được gọi cho chính khách đó mà không cần liệt kê, xem [Tên miền riêng của khách hàng](#tên-miền-riêng-của-khách-hàng) |
-| `AUTOXIDE_HTTP_HSTS_SECONDS` | `Strict-Transport-Security` **bật sẵn ở production**: khi `AUTOXIDE_HTTP_PUBLIC_URL` bắt đầu bằng `https://`, mọi response có `max-age=31536000` (một năm) nếu bạn không đặt biến này. Đặt số giây để đổi, hoặc `0` để tắt HSTS (vd khi còn client gọi host này bằng HTTP thường); `autoxide doctor` cảnh báo khi URL công khai là `https://` mà HSTS tắt. Không đặt URL công khai, hay URL `http://` (máy phát triển), thì không gửi HSTS. Trình duyệt bỏ qua header này trên HTTP thường, nên hãy dựng TLS phía trước API trước khi đặt URL công khai `https://`. Mọi response đã có sẵn `nosniff`, `Referrer-Policy`, `X-Frame-Options` và `Content-Security-Policy` chặt (`AUTOXIDE_HTTP_SECURITY_HEADERS`, `AUTOXIDE_HTTP_REFERRER_POLICY`) |
 | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` | Gửi mail (đặt lại mật khẩu, xác minh email) |
 | `AUTOXIDE_FILES_S3_BUCKET` và `AWS_…` | Lưu file trên S3 hay dịch vụ tương thích S3; nên đặt thêm lifecycle rule cho bucket để huỷ multipart upload dở sau một ngày |
 | `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL` | Mail dẫn tới trang của bạn |
 | `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` | Bật đăng nhập bằng passkey cho tên miền của bạn |
-| `AUTOXIDE_HTTP_DRAIN_SECONDS` | Sau bộ cân bằng tải: lúc tắt, phục vụ thêm bao lâu trong khi `/health/ready` trả `503`, xem [bên dưới](#cập-nhật-không-làm-rơi-request) |
 | `AUTOXIDE_PROCESS_ROLE` | `api` / `worker` để chạy API và việc nền ở tiến trình riêng |
-| `AUTOXIDE_HTTP_COMPRESSION` | `true` (mặc định): nén JSON và chữ bằng gzip hay brotli; `false` khi reverse proxy hay CDN phía trước đã nén |
-| `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` | CDN được giữ một lượt đọc công khai bao lâu (mặc định `60`), xem [CDN phía trước Autoxide](#cdn-phía-trước-autoxide) |
-| `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` | Nhiều khách: số request một khách gửi được mỗi phút, mọi người dùng và API key của khách cộng lại (mặc định `0`, tắt), để một khách ồn ào không làm chậm khách khác; vượt thì 429 `tenant_rate_limited` kèm `Retry-After`. Hạn mức `kernel.api_rate_per_minute` của gói thay giá trị này cho khách đó (trong gói `0` là chặn mọi request; ở biến này `0` là tắt). Chỉ tính người gọi đã đăng nhập, vào khách họ đang làm việc (khách của chính họ, hay khách đã uỷ quyền cho họ): request không có thông tin xác thực hợp lệ (trang công khai, webhook gửi đến), nhân sự nền tảng thao tác trong khách và quyền hỗ trợ chỉ chịu giới hạn theo địa chỉ, nên người ngoài không làm cạn hạn mức của khách được. Một lô ghi tính một lần. Với `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database`, burst nhỏ nghĩa là gần như mỗi request một lần ghi database: mức thấp trên một máy chủ thì nên dùng `memory` |
 | `AUTOXIDE_HTTP_METRICS` | Metrics Prometheus ở `/metrics`, không có xác thực. Thêm `AUTOXIDE_HTTP_METRICS_ADDRESS` (vd `127.0.0.1:9090`) để phục vụ nó ở port riêng, tách khỏi API; không có biến đó thì `/metrics` nằm cùng port với API: hãy chặn nó ở reverse proxy (Caddy: `respond /metrics 404`) và lấy số đo ngay trên máy chủ |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Gửi trace tới một OpenTelemetry collector (OTLP/HTTP, chỉ `http://`: chạy collector cạnh máy chủ) |
-| `AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS` | `true`: gửi thêm metrics, log tới collector đó (mặc định `false`). `/metrics` của Prometheus và log ra stderr vẫn như cấu hình; log gửi đi mang trace id và span id. `OTEL_METRIC_EXPORT_INTERVAL` đặt chu kỳ gửi metrics, tính bằng mili giây (mặc định `60000`) |
+
+Ở đây chỉ nêu các biến **ổn định**: tên, ý nghĩa và mặc định của chúng nằm trong
+[chính sách tương thích](COMPATIBILITY.vi.md#cấu-hình). Mọi biến khác là **advanced** (tinh chỉnh, tính năng tuỳ chọn,
+tuỳ chọn riêng từng module) và có thể đổi ở bản minor. Phần **Advanced** của [`.env.example`](../.env.example) liệt kê
+từng biến kèm mặc định và mô tả; [`docs/config.json`](config.json) liệt kê tất cả kèm hạng cho công cụ. Các mục khác của
+tài liệu này nêu biến advanced ở đúng chỗ việc cần tới.
 
 Kiểm cấu hình mà không khởi động gì: `autoxide config`. Lệnh liệt kê mọi biến kèm giá
 trị (secret được giấu) và báo mọi vấn đề cùng một lượt.

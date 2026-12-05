@@ -35,12 +35,24 @@ pub struct Setting {
     /// for at least one minor release and six months (`docs/COMPATIBILITY.md`). Set them with
     /// [`Setting::renamed_from`].
     pub old_names: &'static [&'static str],
+    /// The variable is part of the stable configuration (`docs/COMPATIBILITY.md`): from 1.0 its name, meaning and
+    /// default change only in a major release. `false` means an **advanced** setting that may change in a minor
+    /// release. Set it with [`Setting::stable`].
+    pub stable: bool,
 }
 
 impl Setting {
     // `const fn`: gọi được lúc biên dịch, nên `Setting` khai được bằng `const`.
     pub const fn new(name: &'static str, description: &'static str) -> Self {
-        Setting { name, description, default: None, secret: false, example: None, old_names: &[] }
+        Setting {
+            name,
+            description,
+            default: None,
+            secret: false,
+            example: None,
+            old_names: &[],
+            stable: false,
+        }
     }
 
     pub const fn with_default(mut self, default: &'static str) -> Self {
@@ -55,6 +67,21 @@ impl Setting {
 
     pub const fn with_example(mut self, example: &'static str) -> Self {
         self.example = Some(example);
+        self
+    }
+
+    /// Marks the variable as stable (see [`Setting::stable`](#structfield.stable)). The default is advanced, so a
+    /// new setting promises nothing until someone adds this call and lists it in `docs/COMPATIBILITY.md`.
+    ///
+    /// ```
+    /// use autoxide_kernel::config::Setting;
+    ///
+    /// const PORT: Setting = Setting::new("PORT", "Port.").with_default("8080").stable();
+    /// assert!(PORT.stable);
+    /// assert!(!Setting::new("OTHER", "Other.").stable);
+    /// ```
+    pub const fn stable(mut self) -> Self {
+        self.stable = true;
         self
     }
 

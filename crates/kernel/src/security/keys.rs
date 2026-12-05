@@ -43,6 +43,7 @@ pub(crate) const KEY_STORE: Setting = Setting::new(
      Back it up separately: losing it loses the encrypted data. Unset: tenant keys are \
      unavailable (`autoxide keys init` refuses).",
 )
+.stable()
 .with_example("/var/lib/autoxide/keys");
 
 /// Reads `AUTOXIDE_KEY_STORE` (optional): an absolute path. An existing directory that other users can read (or that

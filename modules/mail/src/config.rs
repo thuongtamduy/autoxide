@@ -13,6 +13,7 @@ pub(crate) const SMTP_URL: Setting = Setting::new(
      in the user and password. When unset, mail is written as `.eml` files to \
      AUTOXIDE_MAIL_FILE_DIR instead of being sent — fine for development, not for production.",
 )
+.stable()
 .secret()
 .with_example("smtps://user:password@smtp.example.com:465");
 
@@ -21,6 +22,7 @@ pub(crate) const FROM: Setting = Setting::new(
     "Sender of every mail, as `Name <address>` or `address`. Use an address your SMTP server \
      may send from.",
 )
+.stable()
 .with_default("Autoxide <noreply@localhost>");
 
 pub(crate) const FILE_DIR: Setting = Setting::new(

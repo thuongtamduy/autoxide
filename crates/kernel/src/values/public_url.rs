@@ -11,6 +11,7 @@ pub(crate) const PUBLIC_URL: Setting = Setting::new(
      `https://api.example.com`. Needed for absolute links back to the API, such as the \
      one-click unsubscribe link in newsletters; features that need it say so when it is unset.",
 )
+.stable()
 .with_example("https://api.example.com");
 
 /// The API's public URL, if configured.

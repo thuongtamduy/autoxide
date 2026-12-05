@@ -48,6 +48,7 @@ pub const INTERVAL_HOURS: Setting = Setting::new(
      (module `files`, a directory or S3) under `kernel/backups/`; `0` turns scheduled backups \
      off. `autoxide doctor` warns when the newest backup is older than twice this.",
 )
+.stable()
 .with_default("24");
 
 pub const KEEP: Setting = Setting::new(
@@ -55,6 +56,7 @@ pub const KEEP: Setting = Setting::new(
     "Scheduled backups kept per database (1 to 365); older ones are deleted. Data erased on \
      request stays in a backup until that backup is deleted.",
 )
+.stable()
 .with_default("7");
 
 pub const INCLUDE_FILES: Setting = Setting::new(
@@ -63,6 +65,7 @@ pub const INCLUDE_FILES: Setting = Setting::new(
      default: the backup goes to that same storage, so copying the files there doubles the space \
      without protecting them — copy the bucket or directory somewhere else instead.",
 )
+.stable()
 .with_default("false");
 
 /// Scheduled backup configuration.
