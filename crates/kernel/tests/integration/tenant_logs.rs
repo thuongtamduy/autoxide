@@ -6,7 +6,7 @@
 use autoxide_testkit::{TestApp, TestDatabase};
 use tracing::level_filters::LevelFilter;
 
-use super::http::json_subscriber;
+use super::http_log::json_subscriber;
 
 /// Nơi ghi log vào bộ nhớ, để test đọc lại.
 #[derive(Clone, Default)]

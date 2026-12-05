@@ -22,7 +22,6 @@ use axum::response::Response;
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tower::ServiceExt;
-use tracing::level_filters::LevelFilter;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
@@ -122,7 +121,7 @@ async fn whoami(client: http::ClientInfo) -> String {
     format!("{:?} {:?}", client.ip, client.user_agent)
 }
 
-fn notes_routes() -> OpenApiRouter {
+pub(super) fn notes_routes() -> OpenApiRouter {
     OpenApiRouter::new()
         .routes(routes!(list_notes, create_note))
         .routes(routes!(get_note))
@@ -134,14 +133,14 @@ fn notes_routes() -> OpenApiRouter {
         .route("/whoami", axum::routing::get(whoami))
 }
 
-fn default_config() -> HttpConfig {
+pub(super) fn default_config() -> HttpConfig {
     let source = ConfigSource::default();
     let mut reader = ConfigReader::new(&source);
     let config = HttpConfig::read(&mut reader);
     reader.finish(config).unwrap().0
 }
 
-fn api_with(config: &HttpConfig) -> Api {
+pub(super) fn api_with(config: &HttpConfig) -> Api {
     http::build(
         config,
         autoxide_kernel::http::Routes::new(),
@@ -150,11 +149,11 @@ fn api_with(config: &HttpConfig) -> Api {
     )
 }
 
-fn app() -> Router {
+pub(super) fn app() -> Router {
     api_with(&default_config()).router.into_axum()
 }
 
-fn get(path: &str) -> Request<Body> {
+pub(super) fn get(path: &str) -> Request<Body> {
     Request::builder().uri(path).body(Body::empty()).unwrap()
 }
 
@@ -167,17 +166,17 @@ fn post_json(path: &str, body: &str) -> Request<Body> {
         .unwrap()
 }
 
-async fn send(router: Router, request: Request<Body>) -> Response {
+pub(super) async fn send(router: Router, request: Request<Body>) -> Response {
     router.oneshot(request).await.unwrap()
 }
 
-async fn json(response: Response) -> serde_json::Value {
+pub(super) async fn json(response: Response) -> serde_json::Value {
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
 /// Kiểm response là Problem Details đúng dạng và trả về thân của nó.
-async fn problem(response: Response, status: u16, code: &str) -> Problem {
+pub(super) async fn problem(response: Response, status: u16, code: &str) -> Problem {
     assert_eq!(response.status().as_u16(), status);
     assert_eq!(response.headers()[header::CONTENT_TYPE], "application/problem+json");
     let problem: Problem = serde_json::from_value(json(response).await).unwrap();
@@ -795,370 +794,4 @@ fn trung_ten_schema_khac_noi_dung_bi_bao() {
     let api = build(OpenApiRouter::new().routes(routes!(clash::third)));
     assert_eq!(api.schema_conflicts, Vec::<String>::new());
     assert!(api_with(&default_config()).schema_conflicts.is_empty());
-}
-
-/// Nơi ghi log vào bộ nhớ, để test đọc lại.
-#[derive(Clone, Default)]
-struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-
-impl std::io::Write for LogBuffer {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
-    type Writer = LogBuffer;
-
-    fn make_writer(&'a self) -> Self::Writer {
-        self.clone()
-    }
-}
-
-/// Bộ ghi log JSON giống dạng `AUTOXIDE_LOG_FORMAT=json` của binary (`autoxide_host::logging`): trường của sự kiện
-/// ở cấp cao nhất, kèm trường của span hiện tại. Kernel không phụ thuộc `autoxide-host`, nên test tự dựng.
-pub(crate) fn json_subscriber<W>(
-    level: LevelFilter,
-    writer: W,
-) -> impl tracing::Subscriber + Send + Sync
-where
-    W: for<'a> tracing_subscriber::fmt::MakeWriter<'a> + Send + Sync + 'static,
-{
-    tracing_subscriber::fmt()
-        .json()
-        .flatten_event(true)
-        .with_current_span(true)
-        .with_span_list(false)
-        .with_ansi(false)
-        .with_max_level(level)
-        .with_writer(writer)
-        .finish()
-}
-
-/// Gửi `request` với log JSON ở mức `level` được bắt lại; trả về các dòng log.
-async fn logged(level: LevelFilter, request: Request<Body>) -> Vec<serde_json::Value> {
-    let buffer = LogBuffer::default();
-    let subscriber = json_subscriber(level, buffer.clone());
-    // Bộ nhận log này chỉ có hiệu lực trên thread hiện tại, tới khi `_guard` bị drop (vì sao qua testkit: xem
-    // `thread_subscriber`).
-    let _guard = autoxide_testkit::thread_subscriber(subscriber);
-    send(app(), request).await;
-    let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
-    text.lines().map(|line| serde_json::from_str(line).unwrap()).collect()
-}
-
-#[tokio::test]
-async fn moi_request_mot_dong_log_kem_request_id() {
-    let request = Request::builder()
-        .uri("/api/v1/notes/987654321?token=s3cr3t")
-        .header("x-request-id", "trace-1")
-        .body(Body::empty())
-        .unwrap();
-
-    let lines = logged(LevelFilter::INFO, request).await;
-
-    assert_eq!(lines.len(), 1, "{lines:?}");
-    let line = &lines[0];
-    assert_eq!(line["message"], "request completed");
-    assert_eq!(line["level"], "INFO");
-    assert_eq!(line["status"], 404);
-    assert_eq!(line["route"], "/api/v1/notes/{id}");
-    assert_eq!(line["span"]["request_id"], "trace-1");
-    assert_eq!(line["span"]["method"], "GET");
-    // Span ghi mẫu route, không ghi đường dẫn thô: đoạn đường dẫn có thể là token (link tải file
-    // số, trạng thái thanh toán, webhook của đối tác).
-    assert_eq!(line["span"]["http.route"], "/api/v1/notes/{id}");
-    assert!(line["span"].get("path").is_none(), "{line}");
-    assert!(line["elapsed_ms"].is_u64(), "{line}");
-    // Đường dẫn thô và query string không bao giờ vào log.
-    assert!(!line.to_string().contains("s3cr3t"), "{line}");
-    assert!(!line.to_string().contains("987654321"), "{line}");
-}
-
-#[tokio::test]
-async fn loi_5xx_duoc_ghi_kem_nguyen_nhan_goc() {
-    let lines = logged(LevelFilter::INFO, get("/api/v1/notes/panic")).await;
-
-    let line = lines.last().unwrap();
-    assert_eq!(line["level"], "ERROR");
-    assert_eq!(line["message"], "request failed");
-    assert_eq!(line["status"], 500);
-    // Thứ client không được thấy thì người vận hành thấy trong log.
-    assert!(line["error"].as_str().unwrap().contains("secret internal detail"), "{line}");
-}
-
-#[tokio::test]
-async fn request_khong_khop_route_va_health_check_duoc_ghi_dung_muc() {
-    let lines = logged(LevelFilter::INFO, get("/nowhere/s3cr3t")).await;
-    assert_eq!(lines[0]["route"], "unmatched");
-    assert!(!lines[0].to_string().contains("s3cr3t"), "{}", lines[0]);
-    assert_eq!(lines[0]["status"], 404);
-
-    // Health check ghi ở mức debug: ở mức info thì không có dòng nào.
-    assert!(logged(LevelFilter::INFO, get("/health/live")).await.is_empty());
-    let lines = logged(LevelFilter::DEBUG, get("/health/live")).await;
-    assert!(lines.iter().any(|line| line["level"] == "DEBUG"), "{lines:?}");
-}
-
-/// Request GET `path` đến từ địa chỉ `client` (như khi đi qua socket thật).
-fn from_client(path: &str, client: [u8; 4]) -> Request<Body> {
-    let mut request = Request::builder().uri(path).body(Body::empty()).unwrap();
-    let address = std::net::SocketAddr::from((client, 40000));
-    request.extensions_mut().insert(axum::extract::ConnectInfo(address));
-    request
-}
-
-#[tokio::test]
-async fn qua_gioi_han_thi_429_kem_retry_after() {
-    let mut config = default_config();
-    config.rate_limit.per_minute = 60;
-    config.rate_limit.burst = 2;
-    let app = api_with(&config).router;
-
-    // Header RateLimit (bản nháp IETF -12): chính sách `address` 2 request / 2 giây, còn lại giảm dần.
-    for available in [1, 0] {
-        let response = app
-            .clone()
-            .into_axum()
-            .oneshot(from_client("/api/v1/notes", [192, 0, 2, 1]))
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert_eq!(response.headers()["ratelimit-policy"], "\"address\";q=2;w=2");
-        let left = response.headers()["ratelimit"].to_str().unwrap().to_owned();
-        assert!(left.starts_with(&format!("\"address\";a={available};w=")), "{left}");
-    }
-    let limited = app
-        .clone()
-        .into_axum()
-        .oneshot(from_client("/api/v1/notes", [192, 0, 2, 1]))
-        .await
-        .unwrap();
-
-    assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(limited.headers()[header::RETRY_AFTER], "1");
-    assert_eq!(limited.headers()["ratelimit"], "\"address\";a=0;w=1");
-    assert_eq!(limited.headers()["ratelimit-policy"], "\"address\";q=2;w=2");
-    assert!(limited.headers().contains_key("x-request-id"));
-    // Header bảo mật có cả trên 429 (lớp đặt ngoài rate limiting).
-    assert_eq!(limited.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(limited.headers()[header::CONTENT_SECURITY_POLICY], http::API_CSP);
-    problem(limited, 429, "rate_limited").await;
-    // Client khác vẫn được phục vụ; health check không bị đếm.
-    let other = app.clone().into_axum().oneshot(from_client("/api/v1/notes", [192, 0, 2, 2])).await;
-    assert_eq!(other.unwrap().status(), StatusCode::OK);
-    let health = app.clone().into_axum().oneshot(from_client("/health/live", [192, 0, 2, 1])).await;
-    assert_ne!(health.unwrap().status(), StatusCode::TOO_MANY_REQUESTS);
-}
-
-/// Sau hai proxy (CDN → website → API): handler và rate limiter cùng thấy địa chỉ thật của
-/// trình duyệt (thứ hai từ cuối `X-Forwarded-For`), không phải của website.
-#[tokio::test]
-async fn sau_hai_proxy_dung_dia_chi_thu_hai_tu_cuoi() {
-    let mut config = default_config();
-    config.client_ip_header = Some("x-forwarded-for".to_owned());
-    config.trusted_proxy_count = 2;
-    config.rate_limit.per_minute = 60;
-    config.rate_limit.burst = 1;
-    let app = api_with(&config).router;
-    let visitor = |browser: &str| {
-        let mut request = from_client("/api/v1/notes/whoami", [10, 0, 0, 5]);
-        let list = format!("6.6.6.6, {browser}, 192.0.2.200");
-        request.headers_mut().insert("x-forwarded-for", list.parse().unwrap());
-        request.headers_mut().insert(header::USER_AGENT, "test-agent".parse().unwrap());
-        request
-    };
-
-    let response = app.clone().into_axum().oneshot(visitor("203.0.113.9")).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    assert_eq!(body, "Some(203.0.113.9) Some(\"test-agent\")");
-    // Cùng máy website, khách khác: không bị đếm chung.
-    let other = app.clone().into_axum().oneshot(visitor("203.0.113.10")).await.unwrap();
-    assert_eq!(other.status(), StatusCode::OK);
-    let again = app.clone().into_axum().oneshot(visitor("203.0.113.9")).await.unwrap();
-    assert_eq!(again.status(), StatusCode::TOO_MANY_REQUESTS);
-}
-
-/// Dải proxy tin cậy: header chỉ được đọc khi kết nối đến từ proxy; khách gọi thẳng
-/// từ ngoài dải thì header giả bị bỏ qua.
-#[tokio::test]
-async fn dai_proxy_tin_cay_chi_doc_header_tu_proxy() {
-    let mut config = default_config();
-    config.client_ip_header = Some("x-forwarded-for".to_owned());
-    let source = autoxide_kernel::config::ConfigSource::from_pairs([
-        ("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For"),
-        ("AUTOXIDE_HTTP_TRUSTED_PROXIES", "10.0.0.0/24, 192.0.2.200"),
-    ]);
-    let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
-    let read = autoxide_kernel::config::HttpConfig::read(&mut reader);
-    config.trusted_proxies = reader.finish(read).unwrap().0.trusted_proxies;
-    let app = api_with(&config).router;
-    let call = |connection: [u8; 4], list: &str| {
-        let mut request = from_client("/api/v1/notes/whoami", connection);
-        request.headers_mut().insert("x-forwarded-for", list.parse().unwrap());
-        request.headers_mut().insert(header::USER_AGENT, "test-agent".parse().unwrap());
-        request
-    };
-    let seen = |response: axum::response::Response| async move {
-        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        String::from_utf8(body.to_vec()).unwrap()
-    };
-
-    // Qua CDN rồi website: địa chỉ trình duyệt.
-    let via_cdn =
-        app.clone().into_axum().oneshot(call([10, 0, 0, 5], "6.6.6.6, 203.0.113.9, 192.0.2.200"));
-    assert_eq!(seen(via_cdn.await.unwrap()).await, "Some(203.0.113.9) Some(\"test-agent\")");
-    // Gọi thẳng website, bỏ qua CDN: vẫn địa chỉ trình duyệt.
-    let direct = app.clone().into_axum().oneshot(call([10, 0, 0, 5], "6.6.6.6, 203.0.113.9"));
-    assert_eq!(seen(direct.await.unwrap()).await, "Some(203.0.113.9) Some(\"test-agent\")");
-    // Gọi thẳng API từ ngoài dải: header giả bị bỏ qua.
-    let forged = app.clone().into_axum().oneshot(call([198, 51, 100, 7], "203.0.113.9"));
-    assert_eq!(seen(forged.await.unwrap()).await, "Some(198.51.100.7) Some(\"test-agent\")");
-}
-
-#[tokio::test]
-async fn tat_rate_limiting_thi_khong_gioi_han() {
-    let mut config = default_config();
-    config.rate_limit.per_minute = 0;
-    config.rate_limit.burst = 1;
-    let app = api_with(&config).router;
-
-    for _ in 0..5 {
-        let response = app
-            .clone()
-            .into_axum()
-            .oneshot(from_client("/api/v1/notes", [192, 0, 2, 1]))
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        assert!(!response.headers().contains_key("ratelimit"));
-    }
-}
-
-fn localized_app() -> Router {
-    let extras = http::Extras::default().translations(
-        autoxide_kernel::i18n::Translations::new(vec![(
-            "notes",
-            vec![("vi", r#"{"notes.note_not_found": "Không có ghi chú {id}."}"#)],
-        )])
-        .unwrap(),
-    );
-    http::build(
-        &default_config(),
-        autoxide_kernel::http::Routes::new(),
-        vec![("notes", notes_routes().into())],
-        extras,
-    )
-    .router
-    .into_axum()
-}
-
-fn with_language(path: &str, language: Option<&str>) -> Request<Body> {
-    let mut request = Request::builder().uri(path);
-    if let Some(language) = language {
-        request = request.header(header::ACCEPT_LANGUAGE, language);
-    }
-    request.body(Body::empty()).unwrap()
-}
-
-#[tokio::test]
-async fn loi_duoc_dich_theo_accept_language() {
-    let app = localized_app();
-
-    let english = send(app.clone(), with_language("/api/v1/notes/7", None)).await;
-    assert_eq!(english.headers()[header::CONTENT_LANGUAGE], "en");
-    let problem_en = problem(english, 404, "notes.note_not_found").await;
-    assert_eq!(problem_en.detail, "Note 7 does not exist.");
-
-    let vietnamese =
-        send(app.clone(), with_language("/api/v1/notes/7", Some("vi-VN,vi;q=0.9,en;q=0.5"))).await;
-    assert_eq!(vietnamese.headers()[header::CONTENT_LANGUAGE], "vi");
-    let problem_vi = problem(vietnamese, 404, "notes.note_not_found").await;
-    assert_eq!(problem_vi.detail, "Không có ghi chú 7.");
-    // `code` không đổi theo ngôn ngữ: máy vẫn rẽ nhánh như cũ.
-    assert_eq!(problem_vi.code, problem_en.code);
-
-    // Lỗi do thư viện sinh ra (không có route) cũng được dịch, bằng bản dịch của kernel.
-    let missing = send(app.clone(), with_language("/api/v1/nope", Some("vi"))).await;
-    let problem_missing = problem(missing, 404, "not_found").await;
-    assert!(problem_missing.detail.starts_with("Không có endpoint này"), "{problem_missing:?}");
-
-    // Ngôn ngữ chưa hỗ trợ: tiếng Anh.
-    let french = send(app, with_language("/api/v1/notes/7", Some("fr"))).await;
-    assert_eq!(french.headers()[header::CONTENT_LANGUAGE], "en");
-}
-
-#[tokio::test]
-async fn endpoint_deprecated_co_header_va_danh_dau_trong_tai_lieu() {
-    let deprecation = http::Deprecation::get("/{id}", "2026-11-01")
-        .sunset("2027-05-01")
-        .successor("/api/v2/notes/{id}");
-    let extras = http::Extras::default().deprecations(vec![("notes", deprecation)]);
-    let api = http::build(
-        &default_config(),
-        autoxide_kernel::http::Routes::new(),
-        vec![("notes", notes_routes().into())],
-        extras,
-    );
-
-    let old = send(api.router.clone().into_axum(), get("/api/v1/notes/7")).await;
-    assert_eq!(old.headers()["deprecation"], "@1793491200");
-    assert_eq!(old.headers()["sunset"], "Sat, 01 May 2027 00:00:00 GMT");
-    assert_eq!(old.headers()[header::LINK], "</api/v2/notes/{id}>; rel=\"successor-version\"");
-    let current = send(api.router.clone().into_axum(), get("/api/v1/notes")).await;
-    assert!(!current.headers().contains_key("deprecation"));
-
-    let document = serde_json::to_value(&api.openapi).unwrap();
-    let operation = &document["paths"]["/api/v1/notes/{id}"]["get"];
-    assert_eq!(operation["deprecated"], true);
-    let description = operation["description"].as_str().unwrap();
-    assert!(description.contains("Deprecated** since 2026-11-01"), "{description}");
-    assert!(description.contains("removed on 2027-05-01"), "{description}");
-    assert_eq!(operation["x-sunset"], "2027-05-01", "read by `cargo xtask api-diff`");
-    assert!(document["paths"]["/api/v1/notes"]["get"].get("deprecated").is_none());
-}
-
-/// Header chung được khai trên từng operation để SDK sinh tự động có sẵn tham số:
-/// `Accept-Language` ở mọi nơi; `Idempotency-Key` chỉ khi có nơi lưu key (và chỉ ở lệnh
-/// ghi cần đăng nhập — route mẫu ở đây không cần đăng nhập).
-#[tokio::test]
-async fn tai_lieu_khai_header_chung_tren_tung_endpoint() {
-    let document = serde_json::to_value(api_with(&default_config()).openapi).unwrap();
-    let operation = &document["paths"]["/api/v1/notes"]["post"];
-    let headers: Vec<&str> = operation["parameters"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|parameter| parameter["in"] == "header")
-        .map(|parameter| parameter["name"].as_str().unwrap())
-        .collect();
-    assert_eq!(headers, ["Accept-Language"]);
-}
-
-/// `GET` có `ETag`: client gửi lại đúng `ETag` trong `If-None-Match` thì nhận 304 không thân;
-/// `ETag` khác thì nhận đủ.
-#[tokio::test]
-async fn if_none_match_khop_thi_304() {
-    let request = |etag: &str| {
-        Request::builder()
-            .uri("/api/v1/notes/tagged")
-            .header(header::IF_NONE_MATCH, etag)
-            .body(Body::empty())
-            .unwrap()
-    };
-    let response = send(app(), request("\"1700000000000001\"")).await;
-    assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
-    assert_eq!(response.headers()[header::ETAG], "\"1700000000000001\"");
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-    assert!(body.is_empty());
-
-    let response = send(app(), request("\"1\"")).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(json(response).await["data"], 7);
 }
