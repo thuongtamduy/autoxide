@@ -232,7 +232,8 @@ async fn sync_batch(
     // Hạn chót của mọi lệnh, trước hạn của cả request lô một khoảng: lệnh đang chạy bị cắt BÊN TRONG lớp idempotency
     // (lưu "không rõ kết quả", gửi lại cùng key không làm hai lần); lệnh chưa bắt đầu thì không chạy (gửi lại an toàn).
     let deadline = super::timeout::inner_deadline(&parts.extensions, state.request_timeout);
-    let mut results = Vec::with_capacity(input.operations.len());
+    // `check` đã chặn quá `MAX_OPERATIONS`; `min` để cỡ cấp phát không bao giờ theo số client gửi.
+    let mut results = Vec::with_capacity(input.operations.len().min(MAX_OPERATIONS));
     for operation in input.operations {
         if tokio::time::Instant::now() >= deadline {
             results.push(failed(operation.id, &super::timed_out(state.request_timeout)));
