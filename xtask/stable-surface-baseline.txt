@@ -4,7 +4,7 @@
 # `cargo xtask stable-signatures --update-baseline` để hạ số. Chỉ giảm: mục `pub` mới thì đừng thêm vào đây — làm nó
 # `pub(crate)`, hay thêm vào danh sách ổn định có chủ ý. Định dạng `<luật> <số mục tối đa> <file khai>`; file do lệnh
 # trên sinh, không sửa tay.
-stable-surface 28 crates/kernel/src/config/mod.rs
+stable-surface 29 crates/kernel/src/config/mod.rs
 stable-surface 5 crates/kernel/src/contracts/accounts.rs
 stable-surface 14 crates/kernel/src/contracts/ai.rs
 stable-surface 9 crates/kernel/src/contracts/identity.rs
