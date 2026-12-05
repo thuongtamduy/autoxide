@@ -252,8 +252,9 @@ Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo
 - Tính năng mới cho module đến dưới dạng hàm builder mới của `Manifest` hay hàm đăng ký mới của
   `StartContext` (xem [Khai báo module](MODULE_GUIDE.vi.md#khai-báo-module)), nên module sẵn có biên dịch
   được mà không phải sửa.
-- `cargo-semver-checks` so các crate này với bản phát hành trước ở mọi pull request chạm vào chúng và
-  ở mọi pull request phát hành; từ 1.0, có phá vỡ thì kiểm tra đỏ.
+- `cargo-semver-checks` so `autoxide-kernel`, `autoxide-testkit` và `autoxide` với bản phát hành trước ở mọi pull
+  request chạm vào chúng và ở mọi pull request phát hành; từ 1.0, phá vỡ ở các đường trong danh sách thì kiểm tra đỏ
+  (mục ngoài danh sách nằm ngoài cam kết).
 - Thư viện bên thứ ba ra phiên bản lớn mới **không** buộc Autoxide ra bản major, và không buộc
   module phải sửa code. Module chạm database, HTTP, OpenAPI, kiểm đầu vào, migration và thời gian qua
   các lớp riêng của kernel (`autoxide_kernel::db`, `http`, `migration`, `time`…), và phần công khai
@@ -309,13 +310,12 @@ use autoxide_kernel::unstable::tenancy::Site;
 Không bật feature thì các đường này không có, và các mục ổn định nhận hay trả kiểu thử nghiệm (`Manifest::unstable`, các
 hàm lấy registry thử nghiệm của `StartContext`…) cũng không được biên dịch. Từ 0.22, `cargo semver-checks` chạy với
 feature mặc định nên hạng không ổn định nằm ngoài báo cáo của nó; `cargo xtask stable-signatures` kiểm không mục ổn định nào
-lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`), và `cargo xtask check` kiểm `api` của
-module core hay official không bao giờ nhắc `unstable::` (luật `module-api-tier`). Phần dùng chung của các lệnh sinh dữ
+lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`) ở các mục thuộc `xtask/stable-surface.txt`. Phần dùng chung của các lệnh sinh dữ
 liệu đo chuyển từ `autoxide_kernel::bench_seed` sang `autoxide_testkit::bench_seed`. Đường cũ liệt kê trong changelog ở
 mục **Breaking (Rust)**.
 
-Hạng của **module** (`official` / `experimental`, [`docs/MODULES.vi.md`](MODULES.vi.md)) tách khỏi hạng của API kernel:
-module official được dùng phần thử nghiệm của kernel bên trong, nhưng `api` của nó không bao giờ lộ chúng.
+Hạng của **module** (`official` / `experimental`, [`docs/MODULES.vi.md`](MODULES.vi.md)) tách khỏi hạng của API kernel;
+Rust `api` của crate module không thuộc cam kết.
 
 Enum và struct công khai của hạng ổn định có thể còn lớn thêm mang `#[non_exhaustive]` (dựng struct bằng hàm dựng, thêm
 nhánh `_ =>` khi `match` enum); thêm biến thể hay trường cho chúng không phải phá vỡ. Hiện đã làm cho hợp đồng module

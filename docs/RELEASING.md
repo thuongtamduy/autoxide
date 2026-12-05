@@ -27,7 +27,7 @@ Theo Semantic Versioning, một số cho cả workspace (`[workspace.package] ve
 - API HTTP `/api/v1` không bao giờ phá vỡ: endpoint thay thế đi qua deprecation.
 - **Từ `1.0.0`** theo [`docs/COMPATIBILITY.md`](COMPATIBILITY.md) (+ `.vi.md`):
   patch chỉ sửa lỗi; minor thêm, không phá vỡ; phá vỡ hợp đồng (REST, mã lỗi, cấu hình, migration, tool MCP,
-  event, CLI, Rust API của kernel / testkit / `autoxide::Autoxide` / `api` của module core và official) chỉ ở
+  event, CLI, các đường Rust trong `xtask/stable-surface.txt` của kernel / testkit / `autoxide`) chỉ ở
   bản major. Bản minor chạm hợp đồng thì kiểm theo bảng của trang đó trước khi merge.
 
 ## Kiểm hợp đồng REST/MCP (`cargo xtask api-diff`)
@@ -39,21 +39,19 @@ phá vỡ (log, tóm tắt job CI, dòng `::warning`) và gate vẫn xanh; `xtas
 
 ## Kiểm hợp đồng Rust (`cargo-semver-checks`)
 
-`cargo xtask semver` chạy `cargo semver-checks` (phiên bản ghim ở `STACK.md`) trên mọi crate thuộc hợp đồng:
-`autoxide-kernel`, `autoxide-testkit`, `autoxide` (thư viện) và crate của module hạng core / official — danh sách
-đọc từ bảng sinh tự động của `docs/MODULES.md`, module đổi hạng thì danh sách tự đổi. Baseline là tag git (chưa
-đăng crates.io). Job `semver` của CI (`.github/workflows/ci.yml`, job riêng, không làm chậm gate):
+`cargo xtask semver` chạy `cargo semver-checks` (phiên bản ghim ở `STACK.md`) trên ba crate thuộc hợp đồng:
+`autoxide-kernel`, `autoxide-testkit` và `autoxide` (thư viện); `api` Rust của crate module không còn là hợp đồng nên
+không kiểm. Phần nào của ba crate thuộc hạng ổn định do `xtask/stable-surface.txt` quyết (`cargo xtask
+stable-signatures` chặn mục `pub` mới ngoài danh sách). Baseline là tag git (chưa đăng crates.io). Job `semver` của CI (`.github/workflows/ci.yml`, job riêng, không làm chậm gate):
 
 - **PR phát hành** (đổi `version` của workspace): mọi crate hợp đồng so với tag phát hành trước; mục `### Breaking
   (Rust)` nằm ở tóm tắt của job để chép vào `CHANGELOG.md` (bước 4).
-- **PR khác** chạm phần công khai (`crates/kernel/`, `crates/testkit/`, `crates/app/src/lib.rs`,
-  `modules/*/src/lib.rs`, `modules/*/src/api.rs`, `modules/*/src/api/`): chỉ crate bị chạm, so với nhánh gốc
+- **PR khác** chạm phần công khai (`crates/kernel/`, `crates/testkit/`, `crates/app/src/lib.rs`): chỉ crate bị chạm, so với nhánh gốc
   của PR (`--base <sha> --changed <sha>`). PR sửa chính bộ kiểm (`xtask/src/semver.rs`) chạy như PR phát hành. PR
   không chạm thì job bỏ qua.
-- Crate chia ra 4 máy (`semver 1/4` … `4/4`, `cargo xtask semver --shard k/4`); job **"Rust API compatibility
+- Ba crate chia ra 3 máy (`semver 1/3` … `3/3`, `cargo xtask semver --shard k/3`); job **"Rust API compatibility
   (cargo-semver-checks)"** gộp kết quả thành một mục và là tên check ổn định. Mỗi máy dựng mọi crate của nó trong
-  một target dir chung (`target/semver-checks`) thay vì mỗi crate một thư mục riêng như công cụ tự làm. Đủ 28 crate: khoảng 23 phút thời gian chờ thực, phần chậm nhất 22 phút (đo ở
-  #506); giới hạn mỗi phần 45 phút.
+  một target dir chung (`target/semver-checks`) thay vì mỗi crate một thư mục riêng như công cụ tự làm. Giới hạn mỗi phần 45 phút.
 
 Chặn hay chỉ cảnh báo do `version` của workspace quyết, không cần sửa workflow:
 

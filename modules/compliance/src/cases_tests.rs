@@ -57,7 +57,7 @@ impl Module for FakeShop {
     }
 }
 
-async fn app(test: &TestDatabase) -> TestApp {
+pub(crate) async fn app(test: &TestDatabase) -> TestApp {
     TestApp::builder(test)
         .setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")
         .user("admin", 1, HANDLER)
@@ -75,7 +75,7 @@ async fn app(test: &TestDatabase) -> TestApp {
         .unwrap()
 }
 
-async fn events(database: &Database, name: &str) -> Vec<Value> {
+pub(crate) async fn events(database: &Database, name: &str) -> Vec<Value> {
     let rows: Vec<(String,)> = autoxide_testkit::all_tenants(database)
         .read()
         .sql("SELECT payload FROM compliance_events WHERE name = :name ORDER BY id")
@@ -87,7 +87,12 @@ async fn events(database: &Database, name: &str) -> Vec<Value> {
 }
 
 /// Dời một mốc của vụ `id` (thời gian giả).
-async fn set_time(app: &TestApp, id: &str, column: Col<case::Model, Timestamp>, at: &str) {
+pub(crate) async fn set_time(
+    app: &TestApp,
+    id: &str,
+    column: Col<case::Model, Timestamp>,
+    at: &str,
+) {
     let at: Timestamp = at.parse().unwrap();
     // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
@@ -113,7 +118,7 @@ async fn public(app: &TestApp, path: &str, body: Value) -> (StatusCode, Value) {
     (answer.status_code(), body)
 }
 
-fn staff_case(kind: &str, target: &str) -> Value {
+pub(crate) fn staff_case(kind: &str, target: &str) -> Value {
     json!({
         "kind": kind, "target": target, "reporter_kind": "rights_holder", "name": "Brand Co",
         "email": "legal@brand.example", "claim": "This item copies our registered trademark.",
@@ -329,7 +334,7 @@ async fn phan_hoi_sau_han_bi_tu_choi() {
 }
 
 #[derive(Serialize)]
-struct CaseDeadlines;
+pub(crate) struct CaseDeadlines;
 
 impl Job for CaseDeadlines {
     const KIND: &'static str = "compliance.case_deadlines";
@@ -586,7 +591,7 @@ async fn ben_bi_phan_anh_theo_nut_chi_thay_vu_cua_nut_minh() {
 }
 
 /// Yêu cầu gỡ của chủ thể quyền tác giả (theo luồng thông báo – phản đối).
-fn copyright_case(target: &str) -> Value {
+pub(crate) fn copyright_case(target: &str) -> Value {
     json!({
         "kind": "ip_infringement", "target": target, "reporter_kind": "rights_holder", "name": "Studio Co",
         "email": "legal@studio.example", "claim": "This page copies our registered photo series.",
@@ -606,7 +611,7 @@ async fn run_deadlines(app: &TestApp) {
 }
 
 /// Dời một mốc có thể trống của vụ `id` (thời gian giả).
-async fn set_optional(
+pub(crate) async fn set_optional(
     app: &TestApp,
     id: &str,
     column: Col<case::Model, Option<Timestamp>>,

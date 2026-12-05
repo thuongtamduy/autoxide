@@ -35,13 +35,18 @@ use std::process::Command;
 use serde_json::Value;
 
 use crate::boundaries::Violation;
+use crate::stable_surface::{self, Surface};
 
 /// Chỗ cũ của `stable-signatures` (cùng định dạng `security-baseline.txt`).
 pub const BASELINE: &str = "xtask/stable-signatures-baseline.txt";
 
 /// Crate có phần ổn định được kiểm: (tên package, tên crate trong JSON).
-const CRATES: [(&str, &str); 2] =
-    [("autoxide-kernel", "autoxide_kernel"), ("autoxide-testkit", "autoxide_testkit")];
+const CRATES: [(&str, &str); 3] = [
+    ("autoxide-kernel", "autoxide_kernel"),
+    ("autoxide-testkit", "autoxide_testkit"),
+    // Phần công khai của crate `autoxide` chỉ có `Autoxide`; kiểm để mục `pub` mới không lọt vào im lặng.
+    ("autoxide", "autoxide"),
+];
 
 /// Dựng rustdoc JSON của các crate trong [`CRATES`] rồi kiểm. `Err` là lỗi dựng / đọc, không phải vi phạm.
 pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
@@ -53,6 +58,10 @@ pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
     let host = unstable_modules(
         &std::fs::read_to_string(root.join(HOST_FILE))
             .map_err(|error| format!("{HOST_FILE}: {error}"))?,
+    );
+    let surface = Surface::parse(
+        &std::fs::read_to_string(root.join(stable_surface::LIST))
+            .map_err(|error| format!("{}: {error}", stable_surface::LIST))?,
     );
     let target_dir = root.join("target").join("rustdoc-json");
     let mut violations = Vec::new();
@@ -74,8 +83,9 @@ pub fn run(root: &Path) -> Result<Vec<Violation>, String> {
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let json: Value = serde_json::from_str(&text)
             .map_err(|error| format!("{}: not JSON: {error}", path.display()))?;
-        violations.extend(check(&json, &libraries, &unstable, &STABLE_FROM_UNSTABLE)?);
+        violations.extend(check(&json, &libraries, &unstable, &STABLE_FROM_UNSTABLE, &surface)?);
         violations.extend(check_host(&json, &host)?);
+        violations.extend(stable_surface::check(&json, &surface)?);
     }
     Ok(violations)
 }
@@ -139,11 +149,14 @@ pub fn check(
     libraries: &HashSet<String>,
     unstable: &[String],
     allowed: &[&str],
+    surface: &Surface,
 ) -> Result<Vec<Violation>, String> {
     let doc = Doc::new(json)?;
     let reachable = doc.reachable();
+    // Chữ ký chỉ kiểm cho phần thuộc danh sách ổn định (`xtask/stable-surface.txt`): mục ngoài danh sách đổi tự do.
+    let covered = doc.reachable_from(surface.covered_ids(&doc));
     let mut violations = Vec::new();
-    for id in &reachable.checked {
+    for id in &covered.checked {
         let Some(item) = doc.index.get(id) else { continue };
         let mut found = BTreeSet::new();
         references(item.get("inner").unwrap_or(&Value::Null), &mut found);
@@ -162,7 +175,7 @@ pub fn check(
             });
         }
     }
-    for id in &reachable.trait_impls {
+    for id in &covered.trait_impls {
         let Some(item) = doc.index.get(id) else { continue };
         let block = item.get("inner").and_then(|inner| inner.get("impl")).unwrap_or(&Value::Null);
         // Cài một trait thử nghiệm (`impl DnsTxtLookup for FakeDns`): chỉ gọi được khi bật feature, nên phần này
@@ -281,9 +294,9 @@ struct Reference {
     path: String,
 }
 
-struct Doc<'a> {
-    root: String,
-    index: HashMap<String, &'a Value>,
+pub(crate) struct Doc<'a> {
+    pub(crate) root: String,
+    pub(crate) index: HashMap<String, &'a Value>,
     paths: &'a serde_json::Map<String, Value>,
     crates: &'a serde_json::Map<String, Value>,
 }
@@ -298,7 +311,7 @@ struct Reachable {
 }
 
 impl<'a> Doc<'a> {
-    fn new(json: &'a Value) -> Result<Self, String> {
+    pub(crate) fn new(json: &'a Value) -> Result<Self, String> {
         let field = |name: &str| json.get(name).ok_or(format!("rustdoc JSON has no `{name}`"));
         let root = id_of(field("root")?).ok_or("rustdoc JSON: `root` is not an id")?;
         let index = field("index")?
@@ -315,12 +328,17 @@ impl<'a> Doc<'a> {
     }
 
     fn reachable(&self) -> Reachable {
+        self.reachable_from(vec![self.root.clone()])
+    }
+
+    /// Như [`Doc::reachable`], nhưng đi từ các item cho trước (item của danh sách ổn định) thay vì từ gốc crate.
+    fn reachable_from(&self, starts: Vec<String>) -> Reachable {
         let mut reachable = Reachable {
             ids: HashSet::new(),
             checked: BTreeSet::new(),
             trait_impls: BTreeSet::new(),
         };
-        let mut stack = vec![self.root.clone()];
+        let mut stack = starts;
         while let Some(id) = stack.pop() {
             if !reachable.ids.insert(id.clone()) {
                 continue;
@@ -498,12 +516,12 @@ fn impl_name(block: &Value) -> String {
     format!("impl {} for {}", path(block.get("trait")), path(block.get("for")))
 }
 
-fn is_public(item: &Value) -> bool {
+pub(crate) fn is_public(item: &Value) -> bool {
     matches!(item.get("visibility").and_then(Value::as_str), Some("public" | "default"))
 }
 
 /// Id của rustdoc: số (định dạng hiện tại) hay chuỗi (định dạng cũ).
-fn id_of(value: &Value) -> Option<String> {
+pub(crate) fn id_of(value: &Value) -> Option<String> {
     match value {
         Value::Number(number) => Some(number.to_string()),
         Value::String(text) => Some(text.clone()),
@@ -511,7 +529,7 @@ fn id_of(value: &Value) -> Option<String> {
     }
 }
 
-fn ids(value: Option<&Value>) -> Vec<String> {
+pub(crate) fn ids(value: Option<&Value>) -> Vec<String> {
     value
         .and_then(Value::as_array)
         .map(|list| list.iter().filter_map(id_of).collect())
@@ -541,7 +559,7 @@ fn references(value: &Value, found: &mut BTreeSet<Reference>) {
 }
 
 /// `file:dòng` của item (đường dẫn tương đối so với gốc workspace, như rustdoc ghi).
-fn location(item: &Value) -> String {
+pub(crate) fn location(item: &Value) -> String {
     let span = item.get("span");
     let file = span.and_then(|span| span.get("filename")).and_then(Value::as_str).unwrap_or("?");
     let line = span
@@ -586,6 +604,11 @@ mod tests {
         })
     }
 
+    /// Danh sách ổn định phủ cả crate giả: các test này kiểm chữ ký, không kiểm phạm vi danh sách.
+    fn all() -> Surface {
+        Surface::parse("k\n")
+    }
+
     fn unstable() -> Vec<String> {
         vec!["k::x::Hidden".to_owned()]
     }
@@ -611,7 +634,7 @@ mod tests {
     #[test]
     fn bat_kieu_thu_nghiem_va_thu_vien_boc() {
         let libraries = HashSet::from(["sea_orm".to_owned()]);
-        let found = check(&doc(), &libraries, &unstable(), &[]).unwrap();
+        let found = check(&doc(), &libraries, &unstable(), &[], &all()).unwrap();
         let messages: Vec<&str> = found.iter().map(|v| v.message.as_str()).collect();
         assert_eq!(found.len(), 2, "{messages:?}");
         assert!(messages.iter().any(|m| m.starts_with("`open`") && m.contains("k::x::Hidden")));
@@ -626,10 +649,29 @@ mod tests {
     }
 
     #[test]
+    fn chu_ky_chi_kiem_muc_thuoc_danh_sach() {
+        // `open` và `conn` đều vi phạm, nhưng chỉ mục nằm trong danh sách ổn định mới bị kiểm.
+        let libraries = HashSet::from(["sea_orm".to_owned()]);
+        let only = |list: &str| {
+            check(&doc(), &libraries, &unstable(), &[], &Surface::parse(list))
+                .unwrap()
+                .into_iter()
+                .map(|violation| violation.message)
+                .collect::<Vec<_>>()
+        };
+        let found = only("k::conn\n");
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(found[0].starts_with("`conn`"));
+        assert!(only("k::fine\n").is_empty());
+        assert!(only("").is_empty());
+    }
+
+    #[test]
     fn kieu_thu_nghiem_co_duong_on_dinh_thi_khong_bao() {
         // Cả `Hidden` và `Shown` khai trong `k::x` (thử nghiệm); `Shown` có `pub use` ở gốc nên là hạng ổn định.
         // Phải nằm trong danh sách cho phép; không thì là một `pub use` lạc.
-        let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()], &["k::x::Shown"]).unwrap();
+        let found =
+            check(&doc(), &HashSet::new(), &["k::x".to_owned()], &["k::x::Shown"], &all()).unwrap();
         assert_eq!(found.len(), 1);
         assert!(found[0].message.starts_with("`open`"));
     }
@@ -651,19 +693,19 @@ mod tests {
     #[test]
     fn kieu_rieng_khong_thu_nghiem_thi_khong_bao() {
         // `Hidden` không đi tới được bằng đường công khai nhưng không thuộc mô-đun thử nghiệm (như trait "sealed").
-        assert!(check(&doc(), &HashSet::new(), &[], &[]).unwrap().is_empty());
+        assert!(check(&doc(), &HashSet::new(), &[], &[], &all()).unwrap().is_empty());
     }
 
     #[test]
     fn thu_vien_khong_boc_thi_khong_bao() {
-        let found = check(&doc(), &HashSet::new(), &unstable(), &[]).unwrap();
+        let found = check(&doc(), &HashSet::new(), &unstable(), &[], &all()).unwrap();
         assert_eq!(found.len(), 1);
     }
 
     #[test]
     fn item_thu_nghiem_lot_ra_duong_on_dinh_thi_bao() {
         // `Shown` khai trong `k::x` (thử nghiệm), có `pub use` ở gốc mà không nằm trong danh sách cho phép.
-        let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()], &[]).unwrap();
+        let found = check(&doc(), &HashSet::new(), &["k::x".to_owned()], &[], &all()).unwrap();
         let messages: Vec<&str> = found.iter().map(|v| v.message.as_str()).collect();
         assert_eq!(found.len(), 2, "{messages:?}");
         assert!(messages.iter().any(|m| m.starts_with("`k::x::Shown` is declared")));
@@ -696,7 +738,7 @@ mod tests {
 
     #[test]
     fn impl_trait_nhan_kieu_thu_nghiem_thi_bao() {
-        let found = check(&doc_with_impls(), &HashSet::new(), &unstable(), &[]).unwrap();
+        let found = check(&doc_with_impls(), &HashSet::new(), &unstable(), &[], &all()).unwrap();
         let messages: Vec<&str> = found.iter().map(|v| v.message.as_str()).collect();
         assert_eq!(found.len(), 2, "{messages:?}");
         let from = found.iter().find(|v| v.message.starts_with("`impl From for Shown`")).unwrap();
@@ -711,7 +753,7 @@ mod tests {
     fn cai_trait_thu_nghiem_thi_khong_bao() {
         // `From` coi như trait thử nghiệm (khai trong `core::convert`): cài nó thuộc hạng thử nghiệm.
         let unstable = vec!["k::x::Hidden".to_owned(), "core::convert".to_owned()];
-        let found = check(&doc_with_impls(), &HashSet::new(), &unstable, &[]).unwrap();
+        let found = check(&doc_with_impls(), &HashSet::new(), &unstable, &[], &all()).unwrap();
         assert!(found.iter().all(|v| v.message.starts_with("`open`")), "{found:?}");
     }
 
@@ -721,7 +763,7 @@ mod tests {
         let mut json = doc_with_impls();
         json["paths"]["30"]["crate_id"] = json!(7);
         let libraries = HashSet::from(["sea_orm".to_owned()]);
-        let found = check(&json, &libraries, &[], &[]).unwrap();
+        let found = check(&json, &libraries, &[], &[], &all()).unwrap();
         assert!(found.iter().all(|v| v.message.starts_with("`conn`")), "{found:?}");
     }
 }
