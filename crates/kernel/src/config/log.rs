@@ -6,6 +6,7 @@ pub const LEVEL: Setting = Setting::new(
     "AUTOXIDE_LOG_LEVEL",
     "Least severe level to log: `trace`, `debug`, `info`, `warn` or `error`.",
 )
+.stable()
 .with_default("info");
 
 pub const FORMAT: Setting = Setting::new(
@@ -13,6 +14,7 @@ pub const FORMAT: Setting = Setting::new(
     "Log format: `text` for people reading a terminal, `json` (one object per line) for log \
      collectors.",
 )
+.stable()
 .with_default("text");
 
 /// Log level, from most detailed to most severe.

@@ -8,7 +8,7 @@ Hướng dẫn này đi từ một thư mục trống tới một module chạy 
 
 ## Bạn cần gì
 
-- Rust, đúng phiên bản của bản phát hành Autoxide bạn dựa vào (file `rust-toolchain.toml` của nó) hoặc mới hơn; `rustup` tự cài.
+- Rust 1.99 trở lên, đúng phiên bản của bản phát hành Autoxide bạn dựa vào (file `rust-toolchain.toml` của nó) hoặc mới hơn; `rustup update stable` là đủ. Cài lệnh `cargo autoxide` từ tag cần một bản phát hành đã chứa nó (`v0.21.0` chưa có): xem [Bắt đầu](../GETTING-STARTED.vi.md#3-module-của-riêng-bạn-cargo-autoxide-new).
 - Với SQLite thì không cần gì thêm. Để chạy test trên PostgreSQL: một máy chủ PostgreSQL 16 trở lên và một người dùng được phép `CREATE DATABASE` (ví dụ `docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16-alpine`).
 
 ## 1. Workspace

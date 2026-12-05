@@ -13,6 +13,7 @@ mod database;
 mod env_example;
 mod http;
 mod log;
+mod manifest;
 mod process;
 mod reader;
 mod setting;
@@ -25,6 +26,7 @@ pub use http::{
     CorsOrigins, HttpConfig, IpRange, RateLimit, RateLimitStore, RequestLogReads, SecurityHeaders,
 };
 pub use log::{LogConfig, LogFormat, LogLevel};
+pub use manifest::render_config_manifest;
 pub use process::{ProcessConfig, ProcessRole};
 pub use reader::{
     ConfigError, ConfigErrors, ConfigReader, Invalid, Origin, Renamed, SettingValue, parse_bool,

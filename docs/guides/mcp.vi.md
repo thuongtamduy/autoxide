@@ -53,6 +53,15 @@ Client MCP khác nhận một máy chủ Streamable HTTP kèm header, vd:
 }
 ```
 
+Chưa có client MCP? Thử endpoint bằng `curl` thường (JSON-RPC qua HTTP). Header `Accept` phải nêu cả hai kiểu, không thì máy chủ trả `406 not_acceptable`:
+
+```bash
+MCP_URL="$API/mcp"
+H=(-H "Authorization: Bearer $AUTOXIDE_AGENT_KEY" -H "Accept: application/json, text/event-stream")
+curl -sS "$MCP_URL" "${H[@]}" --json '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -sS "$MCP_URL" "${H[@]}" --json '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"content.list","arguments":{}}}'
+```
+
 Agent chỉ làm việc với một module thì nối thẳng tới endpoint riêng của module đó, `/mcp/<module>` (vd `https://api.example.com/mcp/content`): cùng xác thực và permission, nhưng chỉ có tool, resource và prompt của module đó, nên mô hình không phải đọc mô tả của mọi tool trên máy chủ. `/llms.txt` có link tới endpoint của từng module.
 
 ## 3. Agent làm được gì
