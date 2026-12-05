@@ -381,3 +381,64 @@ async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
     .await
     .unwrap();
 }
+
+const GUARD: autoxide_kernel::access::Permission =
+    autoxide_kernel::access::Permission::new("guarded.approve", "Approve.").scoped();
+
+/// Module giả khai một cài đặt module canh bằng permission riêng (như ngưỡng chênh lệch tiền két của `orders`).
+struct Guarded;
+
+impl autoxide_kernel::module::Module for Guarded {
+    fn manifest(&self) -> autoxide_kernel::module::Manifest {
+        autoxide_kernel::module::Manifest::new("guarded", "").permissions([GUARD]).org_settings([
+            autoxide_kernel::tenancy::OrgSetting::new("guarded.threshold", "Threshold.")
+                .with_default("100")
+                .with_schema(r#"{"type":"integer"}"#)
+                .guarded_by(&GUARD),
+        ])
+    }
+}
+
+/// Cài đặt khai `guarded_by`: quyền sửa cài đặt chung (`organizations.settings.write`) không đủ đặt / xoá nó, cũng
+/// không đủ dời nút (dời đổi giá trị kế thừa); có thêm permission canh thì được.
+#[tokio::test]
+async fn cai_dat_co_permission_canh_rieng() {
+    use autoxide_kernel::access::Principal;
+    TestDatabase::run(async |test| {
+        let mut with_guard: Vec<String> = ALL.map(str::to_owned).to_vec();
+        with_guard.push(GUARD.name().to_owned());
+        let app = build(test, |builder| {
+            builder
+                .module(Guarded)
+                .principal("editor", Principal::new(Uuid::from_u128(2), ALL.map(str::to_owned)))
+                .principal("approver", Principal::new(Uuid::from_u128(3), with_guard))
+        })
+        .await;
+        let key = "guarded.threshold";
+        let (status, body) = put(&app, "editor", &root(), key, json!(500)).await;
+        assert_eq!(
+            (status, body["code"].as_str()),
+            (StatusCode::FORBIDDEN, Some("permission_denied")),
+            "{body}"
+        );
+        let (status, body) = put(&app, "approver", &root(), key, json!(500)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let uri = format!("/units/{}/settings/{key}", root());
+        let (status, body) = call(&app, "DELETE", &uri, "editor", None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        // Cài đặt thường: người sửa cài đặt chung vẫn đổi được.
+        let (status, body) =
+            put(&app, "editor", &root(), "organizations.timezone", json!("Asia/Ho_Chi_Minh")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let tree = tree(&app).await;
+        let uri = format!("/units/{}/move", tree.s1);
+        let (status, body) =
+            call(&app, "POST", &uri, "editor", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        let (status, body) =
+            call(&app, "POST", &uri, "approver", Some(json!({"parent_id": tree.r2}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    })
+    .await
+    .unwrap();
+}

@@ -7,7 +7,7 @@
 //! chỉ cần đăng nhập và chỉ chạm giỏ / đơn của chính người đó — như sổ địa chỉ của `shipping`.
 //! Người mua vãng lai dùng `Cart-Token` / token xem đơn.
 
-use autoxide_kernel::access::Permission;
+use autoxide_kernel::access::{Permission, Risk};
 
 pub(crate) const READ: Permission = Permission::new(
     "orders.read",
@@ -26,13 +26,15 @@ pub(crate) const REFUND: Permission = Permission::new(
     "orders.refund",
     "Refund orders in your scope (through the payment partner when the payment went through it).",
 )
-.scoped();
+.scoped()
+.with_risk(Risk::Money);
 
 pub(crate) const RETURNS_MANAGE: Permission = Permission::new(
     "orders.returns.manage",
     "Approve, reject, receive and refund return requests in your scope.",
 )
-.scoped();
+.scoped()
+.with_risk(Risk::Money);
 
 pub(crate) const POS_SELL: Permission = Permission::new(
     "orders.pos.sell",
@@ -45,6 +47,14 @@ pub(crate) const POS_SHIFT: Permission = Permission::new(
     "Open and close cash register shifts of stores in your scope.",
 )
 .scoped();
+
+pub(crate) const POS_APPROVE: Permission = Permission::new(
+    "orders.pos.approve",
+    "Approve closing a cash register shift of a store in your scope whose cash difference is above \
+     the threshold, and change that threshold (the second person of the cash count).",
+)
+.scoped()
+.with_risk(Risk::Money);
 
 pub(crate) const REVIEWS_MODERATE: Permission = Permission::new(
     "orders.reviews.moderate",
@@ -84,6 +94,7 @@ pub(crate) fn all() -> Vec<Permission> {
         RETURNS_MANAGE,
         POS_SELL,
         POS_SHIFT,
+        POS_APPROVE,
         REVIEWS_MODERATE,
         RISK_MANAGE,
         WARRANTY_MANAGE,

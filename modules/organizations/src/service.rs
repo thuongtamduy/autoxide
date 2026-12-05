@@ -446,6 +446,12 @@ impl OrgService {
         hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(parent_id)).await?;
+        // Dời nhánh đổi giá trị kế thừa của cài đặt module canh bằng permission riêng (vd ngưỡng chênh lệch tiền két):
+        // người dời cũng phải có permission đó ở nhánh dời đi và ở nút cha mới — như tự đặt giá trị ở đó.
+        for guard in self.catalog.iter().filter_map(|setting| setting.guard()) {
+            principal.require_write_at(&transaction, guard, at(id)).await?;
+            principal.require_write_at(&transaction, guard, at(parent_id)).await?;
+        }
         OrgTree::move_subtree(
             &transaction,
             tenant.id(),

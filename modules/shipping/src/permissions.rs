@@ -4,7 +4,7 @@
 //! đăng nhập (kể cả tài khoản người mua, vốn không có permission — bước 34) chỉ chạm địa chỉ của
 //! mình.
 
-use autoxide_kernel::access::Permission;
+use autoxide_kernel::access::{Permission, Risk};
 
 pub(crate) const READ: Permission = Permission::new(
     "shipping.read",
@@ -58,7 +58,8 @@ pub(crate) fn require_cod_read(
 pub(crate) const COD_MANAGE: Permission = Permission::new(
     "shipping.cod.manage",
     "Import cash-on-delivery statements of carriers and resolve their discrepancies.",
-);
+)
+.with_risk(Risk::Money);
 
 pub(crate) fn all() -> Vec<Permission> {
     vec![

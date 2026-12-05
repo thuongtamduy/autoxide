@@ -153,7 +153,8 @@ impl OrgService {
     }
 
     /// Đặt cài đặt `key` của nút `unit_id` thành `value` (cần `organizations.settings.write` phủ
-    /// nút; nút phải hoạt động). Trả giá trị hiệu lực mới.
+    /// nút, cộng permission module canh cài đặt đó nếu có — `OrgSetting::guarded_by`; nút phải hoạt động). Trả giá
+    /// trị hiệu lực mới.
     pub(crate) async fn set_setting(
         &self,
         tenant: &TenantContext,
@@ -169,6 +170,11 @@ impl OrgService {
         if declared.requires_step_up() {
             principal.require_fresh(&SETTINGS_WRITE)?;
         }
+        // Cài đặt thuộc một kiểm soát module tự canh bằng permission riêng (vd ngưỡng chênh lệch tiền két → quyền của
+        // người thứ hai duyệt): quyền sửa cài đặt chung không đủ.
+        if let Some(guard) = declared.guard() {
+            principal.require(guard)?;
+        }
         let checked = match &value {
             Some(value) => {
                 Some(declared.check(value).map_err(|reason| setting_invalid(key, &reason))?)
@@ -181,6 +187,9 @@ impl OrgService {
         principal
             .require_write_at(&transaction, &SETTINGS_WRITE, OrgTarget::new(org, None))
             .await?;
+        if let Some(guard) = declared.guard() {
+            principal.require_write_at(&transaction, guard, OrgTarget::new(org, None)).await?;
+        }
         // Luật chéo của kernel (vd lý do cần ảnh ⊆ lý do được phép): khoá theo khách rồi đọc giá trị trong
         // transaction, nên hai lần lưu đồng thời không cùng lọt luật.
         let system = self.setting_system()?;
