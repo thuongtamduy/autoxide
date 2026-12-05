@@ -10,12 +10,16 @@ to be used by AI agents as well as by people.
 It is a foundation for new products. It is not tied to any company or industry:
 the core contains no business concepts — those belong to modules.
 
-**A commerce-ready backend for the Vietnamese market.** Taxes (a dated tax data pack), accounting
-documents and invoices, the official list of administrative units for addresses and the legal rules
-(e-commerce, personal data, record keeping) come built in. AI agents use it through MCP and the
-OpenAPI contract, with the same permissions as people. The core stays neutral and modules plug in.
-Payment, SMS, shipping and e-invoice providers sit behind interfaces that ship today with
-simulated providers only: connecting a real provider is still to be done.
+**What you get.** A multi-tenant core (tenants, organisation trees, plans and limits), accounts and
+permissions (passwords, two-step sign-in, passkeys, API keys), a REST API with its OpenAPI contract, an
+MCP endpoint so AI agents work with the same permissions as people, and a job queue, events, webhooks,
+files, mail, audit, backup and restore. Business modules (catalog, orders, bookings, content…) are
+examples on top of the core: most of them are **experimental**, off by default and not covered by the
+1.0 compatibility promise ([`docs/COMPATIBILITY.md`](docs/COMPATIBILITY.md)). One example ships ready:
+a compliance pack for Vietnam (a dated tax data pack, invoices and accounting documents, the official
+list of administrative units, data-protection rules). Payment, SMS, shipping and e-invoice providers
+sit behind interfaces; the five connectors that exist are experimental and not yet tried with real
+accounts.
 
 ## Try it in one command
 

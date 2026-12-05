@@ -585,6 +585,7 @@ impl TenantTables {
         source: &Database,
         tenant: TenantId,
         sink: &tokio::sync::mpsc::Sender<Result<bytes::Bytes, crate::error::Error>>,
+        hidden: &[(&str, &str)],
     ) -> Result<Vec<CopiedTable>, TransferError> {
         use base64::Engine as _;
         const CHUNK: usize = 64 * 1024;
@@ -595,8 +596,12 @@ impl TenantTables {
             || TransferError("the export was stopped while it was being written".to_owned());
         let mut counted = Vec::new();
         for table in self.tables.iter().filter(|table| table.kind() == TableKind::Data) {
-            let columns: Vec<&Column> =
-                table.from.iter().filter(|column| !is_secret_column(&column.name)).collect();
+            let columns: Vec<&Column> = table
+                .from
+                .iter()
+                .filter(|column| !is_secret_column(&column.name))
+                .filter(|column| !hidden.contains(&(table.name.as_str(), column.name.as_str())))
+                .collect();
             let mut select = Query::select();
             select.from(Alias::new(table.name.as_str()));
             for column in &columns {
@@ -623,8 +628,10 @@ impl TenantTables {
                             }),
                         // Giá trị mang dấu `sealed:` là secret theo chính dấu phân loại `Sealer` ghi lên nó: bỏ, dù
                         // cột tên gì (vd `notifications_device_tokens.token` không khớp luật tên ở trên).
+                        // Giá trị niêm phong lồng trong văn bản JSON cũng thành `null`.
                         Value::String(value) => value
                             .filter(|text| !crate::secret::is_sealed(text))
+                            .map(without_nested_sealed)
                             .map(serde_json::Value::from),
                         Value::SmallInt(value) => value.map(serde_json::Value::from),
                         Value::Int(value) => value.map(serde_json::Value::from),
@@ -657,6 +664,40 @@ impl TenantTables {
         }
         Ok(counted)
     }
+}
+
+/// `text` with every sealed string nested in it set to `null`, when it is a JSON object or array; otherwise as is.
+fn without_nested_sealed(text: String) -> String {
+    fn scrub(value: &mut serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::String(inner) if crate::secret::is_sealed(inner) => {
+                *value = serde_json::Value::Null;
+                true
+            }
+            // Duyệt hết (không dừng ở giá trị đầu tiên): mọi giá trị niêm phong đều phải thành `null`.
+            serde_json::Value::Array(items) => {
+                let mut changed = false;
+                for item in items {
+                    changed |= scrub(item);
+                }
+                changed
+            }
+            serde_json::Value::Object(fields) => {
+                let mut changed = false;
+                for item in fields.values_mut() {
+                    changed |= scrub(item);
+                }
+                changed
+            }
+            _ => false,
+        }
+    }
+    let trimmed = text.trim_start();
+    if !(trimmed.starts_with('{') || trimmed.starts_with('[')) || !text.contains("sealed:") {
+        return text;
+    }
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else { return text };
+    if scrub(&mut value) { serde_json::to_string(&value).unwrap_or(text) } else { text }
 }
 
 /// Whether `a` and `b` are the same database (two placements pointing at the same place): SQLite compares

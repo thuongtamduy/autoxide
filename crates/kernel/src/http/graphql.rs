@@ -430,6 +430,15 @@ async fn graphql(
                  for the same field inside it.",
             )));
         }
+        // Thay trần độ sâu của thư viện: introspection chuẩn của client GraphQL lồng `ofType` sâu hơn trần của field
+        // dữ liệu.
+        if crate::graphql::too_deep(document, state.config.max_depth) {
+            return Ok(refuse(Error::new(
+                ErrorKind::BadRequest,
+                "graphql_too_deep",
+                "The query is nested too deeply.",
+            )));
+        }
     }
     // Credential gửi kèm mà hỏng (hết hạn, bị thu hồi): trả 401 / 403 như REST ngay, để client làm mới token rồi gửi
     // lại, thay vì mỗi field một lỗi trong response 200. Kết quả xác thực không đi theo các field (`Caller::new`).
@@ -439,6 +448,11 @@ async fn graphql(
     {
         crate::tenancy::request::authenticate(&authenticator, &mut parts).await?;
     }
+    let mutation = request.parsed_query().ok().is_some_and(|document| {
+        document.operations.iter().any(|(_, operation)| {
+            operation.node.ty == async_graphql::parser::types::OperationType::Mutation
+        })
+    });
     let caller = Arc::new(Caller::new(
         router.clone(),
         &parts.headers,
@@ -450,18 +464,43 @@ async fn graphql(
         Some(error) => async_graphql::Response::from_errors(vec![error]),
         None => schema.execute(request.data(caller)).await,
     };
-    // Lớp chặn cuối: cỡ `data` trước khi serialize (thư viện tự trả introspection và `__typename`, không qua ngân sách
-    // byte của các field). Vượt thì bỏ `data`, một lỗi `graphql_response_too_large`.
+    // Lớp chặn cuối: cỡ `data` trước khi serialize (chỗ ngân sách lúc dựng tính thiếu). Vượt thì bỏ `data`: query một
+    // lỗi `graphql_response_too_large`; mutation thì mỗi field gốc đã chạy một lỗi `graphql_result_omitted` ở path
+    // của nó (lệnh đã commit, không để client tưởng thất bại).
+    let mut omitted_roots = Vec::new();
     if crate::graphql::json_size(&response.data, MAX_RESPONSE_BYTES) > MAX_RESPONSE_BYTES {
-        return Ok(refuse(Error::new(
-            ErrorKind::PayloadTooLarge,
-            "graphql_response_too_large",
-            "The answer is too large; select fewer fields or ask for smaller pages.",
-        )));
+        if !mutation {
+            return Ok(refuse(Error::new(
+                ErrorKind::PayloadTooLarge,
+                "graphql_response_too_large",
+                "The answer is too large; select fewer fields or ask for smaller pages.",
+            )));
+        }
+        if let async_graphql::Value::Object(roots) = std::mem::take(&mut response.data) {
+            omitted_roots = roots
+                .into_iter()
+                .filter(|(_, value)| !matches!(value, async_graphql::Value::Null))
+                .map(|(key, _)| key.to_string())
+                .collect();
+        }
     }
     classify_errors(&mut response.errors);
     // Dịch trước khi cắt: câu dịch dựng lại từ lỗi gốc với đủ tham số (đoạn query parser chép vào), nên phải cắt sau.
     crate::graphql::localize(&mut response.errors, &state.translations, language);
+    for key in omitted_roots {
+        let error = Error::new(
+            ErrorKind::PayloadTooLarge,
+            "graphql_result_omitted",
+            "Done, but the result is too large to return; read it back with a query instead of running this again.",
+        );
+        let mut extensions = async_graphql::ErrorExtensionValues::default();
+        extensions.set("code", error.code());
+        let mut omitted =
+            async_graphql::ServerError::new(state.translations.message(&error, language), None);
+        omitted.path = vec![async_graphql::PathSegment::Field(key)];
+        omitted.extensions = Some(extensions);
+        response.errors.insert(0, omitted);
+    }
     let omitted = crate::graphql::trim_errors(&mut response.errors, MAX_ERRORS);
     if omitted > 0 {
         let error = Error::new(
@@ -511,9 +550,9 @@ const MAX_ERRORS: usize = 50;
 // Chuỗi fragment spread sâu nhất (như trần đệ quy của thư viện).
 const MAX_SPREAD_DEPTH: usize = 32;
 
-// Cỡ JSON lớn nhất của `data` một response (đo trước khi serialize). Rộng hơn ngân sách dựng giá trị của các field
-// (32 MiB, `graphql/execute.rs`) và introspection đầy đủ không alias (đo trên schema đầy đủ ~11 MB).
-const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+// Cỡ JSON lớn nhất của `data` một response (đo trước khi serialize): lưới cuối, sát trên ngân sách dựng giá trị lúc
+// chạy (32 MiB, `graphql/execute.rs`, tính cả introspection, alias và escape) — chỉ chỗ ngân sách tính thiếu chạm tới.
+const MAX_RESPONSE_BYTES: usize = 40 * 1024 * 1024;
 
 // Trần trên của số phần viết ra / bước kiểm hợp lệ, dù `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` lớn tới đâu.
 const MAX_PARTS: usize = 10_000;

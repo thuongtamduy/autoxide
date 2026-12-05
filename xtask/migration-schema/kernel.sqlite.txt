@@ -1154,3 +1154,17 @@
     index kernel_approval_requests_list_idx (tenant_id, id)
     index kernel_approval_requests_reference_idx (tenant_id, kind, reference, status)
     index kernel_approval_requests_status_page_idx (tenant_id, status, id)
+
+## k0011_data_key_retired_sequence
+~ table kernel_data_keys
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column purpose varchar(120) NOT NULL
+    column kind varchar(16) NOT NULL
+    column sealed_key text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column retired_at timestamp_with_timezone_text NULL
+    column retired_sequence integer NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_data_keys_active (tenant_id, purpose, kind)
+    index kernel_data_keys_lookup (tenant_id, purpose, kind, id)

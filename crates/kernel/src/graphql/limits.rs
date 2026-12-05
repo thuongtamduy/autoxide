@@ -340,6 +340,19 @@ pub(crate) fn trim_errors(errors: &mut Vec<ServerError>, max: usize) -> usize {
     omitted
 }
 
+// Số byte của `text` trong JSON đã serialize (không kể hai dấu nháy): `serde_json` viết ký tự điều khiển thành `\uXXXX`
+// (6 byte; riêng `\b \t \n \f \r` 2 byte), `"` và `\` thành 2 byte. Đếm theo `len()` thì chuỗi toàn ký tự điều khiển
+// ra gấp 6 lần ngân sách. Mọi chỗ ước cỡ chuỗi (ngân sách lúc dựng, trần cuối) dùng chung hàm này.
+pub(crate) fn escaped_len(text: &str) -> usize {
+    text.bytes()
+        .map(|byte| match byte {
+            b'"' | b'\\' | 0x08 | b'\t' | b'\n' | 0x0C | b'\r' => 2,
+            0..0x20 => 6,
+            _ => 1,
+        })
+        .fold(0usize, usize::saturating_add)
+}
+
 // Cỡ JSON (byte, gần đúng) của `value` khi serialize, dừng đếm khi vượt `cap`. Duyệt bằng ngăn xếp (không đệ quy:
 // giá trị lồng sâu không làm tràn stack). Lớp chặn cuối trước khi serialize: các field tính phí lúc dựng
 // (`Caller::charge`), nhưng phần thư viện tự trả (introspection, `__typename`) hay chỗ tính thiếu vẫn bị chặn ở đây.
@@ -356,7 +369,9 @@ pub(crate) fn json_size(value: &async_graphql::Value, cap: usize) -> usize {
         match value {
             Value::Null | Value::Boolean(_) => total = total.saturating_add(4),
             Value::Number(_) | Value::Enum(_) => total = total.saturating_add(20),
-            Value::String(text) => total = total.saturating_add(text.len().saturating_add(2)),
+            Value::String(text) => {
+                total = total.saturating_add(escaped_len(text).saturating_add(2))
+            }
             Value::Binary(bytes) => total = total.saturating_add(bytes.len().saturating_mul(4)),
             Value::List(items) => {
                 total = total.saturating_add(1);
@@ -365,7 +380,7 @@ pub(crate) fn json_size(value: &async_graphql::Value, cap: usize) -> usize {
             Value::Object(map) => {
                 total = total.saturating_add(1);
                 for (key, value) in map {
-                    total = total.saturating_add(key.len().saturating_add(3));
+                    total = total.saturating_add(escaped_len(key).saturating_add(3));
                     stack.push(value);
                 }
             }
@@ -387,9 +402,7 @@ pub(crate) fn classify_errors(errors: &mut [ServerError]) {
         if has_code {
             continue;
         }
-        let kernel = if error.message.contains("nested too deep") {
-            super::execute::library_error(LibraryError::TooDeep, &error.message)
-        } else if error.message.contains("too complex") {
+        let kernel = if error.message.contains("too complex") {
             super::execute::library_error(LibraryError::TooComplex, &error.message)
         } else if error.path.is_empty() {
             super::execute::library_error(LibraryError::InvalidQuery, &error.message)
@@ -430,6 +443,17 @@ mod tests {
     fn fields(query: &str, name: Option<&str>) -> Option<usize> {
         let document = async_graphql::parser::parse_query(query).unwrap();
         root_fields(&document, name)
+    }
+
+    #[test]
+    fn do_dai_chuoi_sau_escape() {
+        assert_eq!(escaped_len("abc"), 3);
+        assert_eq!(escaped_len("a\"b\\c"), 7);
+        assert_eq!(escaped_len("\n\t\r\u{8}\u{c}"), 10);
+        assert_eq!(escaped_len("\u{1}\u{1f}"), 12);
+        assert_eq!(escaped_len("\u{7f}é"), 3);
+        let text = "\u{1}\"é\n".repeat(50);
+        assert_eq!(escaped_len(&text), serde_json::to_string(&text).unwrap().len() - 2);
     }
 
     #[test]

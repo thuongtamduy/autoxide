@@ -24,7 +24,9 @@ impl autoxide_kernel::migration::Migration for CreateShop {
                 .column(schema::pk_uuid("id"))
                 .column(schema::uuid("tenant_id"))
                 .column(schema::uuid_null("org_id"))
-                .column(schema::string_len("name", 100)),
+                .column(schema::string_len("name", 100))
+                // Secret niêm phong theo khách (thường trống): dời khách mở rồi niêm phong lại cho khách đích.
+                .column(schema::text_null("secret")),
         );
         plan.create_index(
             Index::unique("shop_items_name_unique").on("shop_items", ["tenant_id", "name"]),
@@ -136,6 +138,7 @@ impl Module for Shop {
                     .by_org(&["shop_items", "shop_notes"])
                     .follow("shop_lines", "item_id", "shop_items")
                     .copy_on_split(&["shop_settings"])
+                    .sealed("shop_items", "secret", "shop.item_secret", "id")
                     .table(
                         "shop_buyers",
                         TablePolicy::TenantWide {

@@ -1,0 +1,177 @@
+//! Xuất dữ liệu khách — file của lượt xuất: lượt bị đánh dấu thất bại trong lúc đang ghi thì không để lại file; lượt
+//! dọn hằng ngày quét kho và xoá file không còn lượt nào cần (file mồ côi). Huỷ lúc đang ghi: `tenant_exports`. Chạy trên
+//! cả SQLite và Postgres.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use autoxide_kernel::error::Error;
+use autoxide_kernel::event::Actor;
+use autoxide_kernel::storage::{ByteStream, Storage, StoredFile};
+use autoxide_kernel::tenancy::{TenantContext, TenantExports};
+use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
+use sea_orm::ConnectionTrait;
+use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
+use tokio::sync::Notify;
+use uuid::Uuid;
+
+use super::tenant_exports::{app_with, app_with_store};
+
+/// Nơi lưu chặn lần ghi file xuất kế tiếp (khi `armed`): báo `started` rồi chờ `release` mới ghi.
+#[derive(Default)]
+struct Gated {
+    inner: MemoryStorage,
+    armed: AtomicBool,
+    started: Notify,
+    release: Notify,
+}
+
+#[async_trait::async_trait]
+impl Storage for Gated {
+    async fn put(&self, key: &str, content: ByteStream) -> Result<u64, Error> {
+        if key.contains("exports/") && self.armed.swap(false, Ordering::SeqCst) {
+            self.started.notify_one();
+            self.release.notified().await;
+        }
+        self.inner.put(key, content).await
+    }
+
+    async fn get(&self, key: &str) -> Result<Option<StoredFile>, Error> {
+        self.inner.get(key).await
+    }
+
+    async fn delete(&self, key: &str) -> Result<(), Error> {
+        self.inner.delete(key).await
+    }
+
+    async fn keys(&self) -> Result<Vec<String>, Error> {
+        self.inner.keys().await
+    }
+}
+
+/// Khoá của file xuất `id` của khách `tenant` trong nơi lưu chung.
+fn file_key(tenant: &TenantContext, id: Uuid) -> String {
+    format!("{}exports/{id}.jsonl", tenant.storage_prefix())
+}
+
+/// Đặt trạng thái của lượt xuất `id`.
+async fn set_status(app: &TestApp, id: Uuid, status: &str) {
+    let update = Query::update()
+        .table(Alias::new("kernel_tenant_exports"))
+        .value(Alias::new("status"), status)
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .to_owned();
+    app.database().write().execute(&update).await.unwrap();
+}
+
+/// Lượt bị đánh dấu `failed` trong lúc lần chạy này còn ghi (worker mất lease, job hết lượt thử ở chỗ khác và `give_up`
+/// đã xoá file): lần chạy ghi nốt rồi phải xoá file của mình. Trước bản vá, file nằm lại mãi (lượt dọn không quét lại
+/// lượt `failed` cũ).
+#[tokio::test]
+async fn luot_that_bai_trong_luc_dang_ghi_khong_de_lai_file() {
+    TestDatabase::run(async |test| {
+        let gated = Arc::new(Gated::default());
+        let app = app_with_store(test, gated.clone()).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let exports = app.api::<TenantExports>().unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        gated.armed.store(true, Ordering::SeqCst);
+        let export = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
+        let control = async {
+            gated.started.notified().await;
+            set_status(&app, export.id, "failed").await;
+            gated.release.notify_one();
+        };
+        tokio::time::timeout(Duration::from_secs(30), async {
+            tokio::join!(worker.run_once(), control)
+        })
+        .await
+        .expect("the run ends")
+        .0
+        .unwrap();
+        assert_eq!(exports.get(acme.id(), export.id).await.unwrap().status, "failed");
+        assert!(gated.inner.bytes(&file_key(&acme, export.id)).is_none(), "orphan export file");
+    })
+    .await
+    .unwrap();
+}
+
+/// Lượt dọn hằng ngày quét kho của khách: xoá file xuất không có lượt, file của lượt `failed`; giữ file của lượt
+/// `ready` và file không phải file xuất.
+#[tokio::test]
+async fn luot_don_xoa_file_xuat_mo_coi() {
+    TestDatabase::run(async |test| {
+        let storage = Arc::new(MemoryStorage::new());
+        let app = app_with(test, storage.clone()).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let exports = app.api::<TenantExports>().unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        let ready = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        assert_eq!(exports.get(acme.id(), ready.id).await.unwrap().status, "ready");
+        assert!(storage.bytes(&file_key(&acme, ready.id)).is_some());
+
+        let failed = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
+        set_status(&app, failed.id, "failed").await;
+        storage.put_presigned(&file_key(&acme, failed.id), "left over");
+        let orphan = Uuid::now_v7();
+        storage.put_presigned(&file_key(&acme, orphan), "left over");
+        let other = format!("{}notes/{orphan}.jsonl", acme.storage_prefix());
+        storage.put_presigned(&other, "not an export");
+
+        // Chạy lại lượt dọn của hôm nay: xoá job đã chạy, worker mới xếp lại lịch.
+        let forget = Query::delete()
+            .from_table(Alias::new("kernel_jobs"))
+            .and_where(Expr::col(Alias::new("kind")).eq("kernel.clean_exports"))
+            .to_owned();
+        app.database().write().execute(&forget).await.unwrap();
+        let fresh = app.modules().worker(4).unwrap();
+        while fresh.run_once().await.unwrap() > 0 {}
+
+        assert!(storage.bytes(&file_key(&acme, orphan)).is_none(), "orphan kept");
+        assert!(storage.bytes(&file_key(&acme, failed.id)).is_none(), "failed export's file kept");
+        assert!(storage.bytes(&file_key(&acme, ready.id)).is_some(), "ready export's file deleted");
+        assert!(storage.bytes(&other).is_some(), "a file that is not an export was deleted");
+    })
+    .await
+    .unwrap();
+}
+
+/// Link tải của khách đang tạm khoá: bị từ chối (`tenant_suspended`); mở lại khách thì link dùng được.
+#[tokio::test]
+async fn link_tai_cua_khach_tam_khoa_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let storage = Arc::new(MemoryStorage::new());
+        let app = app_with(test, storage.clone()).await;
+        let acme = app.tenant("acme").await.unwrap();
+        let exports = app.api::<TenantExports>().unwrap();
+        let ready = exports.request(Actor::system(), acme.id(), "manual").await.unwrap();
+        let worker = app.modules().worker(4).unwrap();
+        while worker.run_once().await.unwrap() > 0 {}
+        let link = exports.link(Actor::system(), acme.id(), ready.id).await.unwrap();
+        let set_status = async |status: &str| {
+            let update = Query::update()
+                .table(Alias::new("kernel_tenants"))
+                .value(Alias::new("status"), status)
+                .and_where(Expr::col(Alias::new("id")).eq(acme.id().as_uuid()))
+                .to_owned();
+            app.database().write().execute(&update).await.unwrap();
+            app.registry().invalidate(acme.id());
+        };
+        set_status("suspended").await;
+        let refused = app.get(&link.url).send().await.unwrap();
+        assert_eq!(refused.status_code(), 403, "{}", refused.text());
+        assert_eq!(refused.json()["code"], "tenant_suspended");
+        set_status("active").await;
+        let opened = app.get(&link.url).send().await.unwrap();
+        assert_eq!(opened.status_code(), 200, "{}", opened.text());
+        // Token sai (cùng độ dài) vẫn là 404 như mọi link sai.
+        let (path, token) = link.url.rsplit_once('.').unwrap();
+        let wrong = format!("{path}.{}", "0".repeat(token.len()));
+        assert_eq!(app.get(&wrong).send().await.unwrap().status_code(), 404);
+    })
+    .await
+    .unwrap();
+}

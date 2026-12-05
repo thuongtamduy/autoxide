@@ -943,9 +943,11 @@ và liệt kê phần còn lại; [`docs/UPGRADING-1.0.vi.md`](UPGRADING-1.0.vi.
 
 ## Độ ổn định của hợp đồng module
 
-Thứ module dựa vào là **hợp đồng module**: các thứ công khai của `autoxide-kernel` và
-`autoxide-testkit`, điểm vào `autoxide::Autoxide`, và `api` của các module chính thức
-(`autoxide_<tên>::api`). Module không phụ thuộc vào các thư viện kernel dùng bên dưới: một thư
+Thứ module dựa vào là **hợp đồng module**: phần ổn định nhỏ của `autoxide-kernel` và `autoxide-testkit`
+liệt kê ở [`docs/COMPATIBILITY.vi.md`](COMPATIBILITY.vi.md#rust-api-cho-module) (khai module, endpoint, dữ
+liệu, migration, event, job, permission) và điểm vào `autoxide::Autoxide`. Thứ công khai khác của kernel là
+không ổn định, có thể đổi ở bản minor; `api` Rust của module khác không thuộc hợp đồng (dùng REST API và
+event của nó). Module không phụ thuộc vào các thư viện kernel dùng bên dưới: một thư
 viện đó lên phiên bản lớn mới thì kernel sửa, module của bạn không phải sửa, và Autoxide không vì
 thế mà ra bản major.
 

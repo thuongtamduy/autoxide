@@ -25,6 +25,7 @@ mod local;
 mod probe;
 mod provider;
 pub(crate) mod schema;
+mod sealing;
 mod store;
 
 pub use anchor::{AuditAnchor, Checkpoint};
@@ -44,12 +45,26 @@ pub(crate) const KEY_STORE: Setting = Setting::new(
 )
 .with_example("/var/lib/autoxide/keys");
 
-/// Reads `AUTOXIDE_KEY_STORE` (optional): an absolute path.
+/// Reads `AUTOXIDE_KEY_STORE` (optional): an absolute path. An existing directory that other users can read (or that
+/// holds such a file) is refused at startup, not only reported by `autoxide doctor`: the keys in it open every
+/// encrypted field. Group bits are left to `autoxide doctor` (a Kubernetes `fsGroup` mount sets them on every start).
 pub(crate) fn read_key_store(
     reader: &mut ConfigReader<'_>,
 ) -> Result<Option<std::path::PathBuf>, Invalid> {
     reader.optional_with(&KEY_STORE, |raw| {
         let path = std::path::PathBuf::from(raw.trim());
-        if path.is_absolute() { Ok(path) } else { Err("must be an absolute path".to_owned()) }
+        if !path.is_absolute() {
+            return Err("must be an absolute path".to_owned());
+        }
+        match local::permission_problems(&path, 0o007) {
+            Ok(problems) if problems.is_empty() => Ok(path),
+            Ok(problems) => Err(format!(
+                "is readable by other users ({}): run `chmod 700` on the directory and `chmod 600` on its files",
+                problems.join("; ")
+            )),
+            // Chưa có thư mục: `autoxide keys init` tạo nó với quyền `0700`.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(path),
+            Err(error) => Err(format!("cannot be read: {error}")),
+        }
     })
 }
