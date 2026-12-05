@@ -196,6 +196,15 @@ async fn run(
         &if_match,
         &content,
     ]);
+    // Chỗ cho task chạy lệnh (`DetachedTasks`, trần chung bằng giới hạn số kết nối): lấy TRƯỚC khi giữ dòng, để chờ
+    // lâu thì trả 503 mà chưa ghi gì. Lệnh của lô đồng bộ chạy bên trong một lệnh đã giữ chỗ thì không lấy thêm.
+    let slot = if parts.extensions.get::<super::detached::SlotHeld>().is_some() {
+        super::detached::Slot::default()
+    } else {
+        tokio::time::timeout(settings.request_timeout, settings.detached.slot())
+            .await
+            .map_err(|_| super::timed_out(settings.request_timeout))?
+    };
     let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)
         .map_err(Error::internal)?;
     // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng, để kết quả kịp lưu trước khi
@@ -247,7 +256,9 @@ async fn run(
     // hạn (`enforce_timeout` của router chính, `call_deadline` của router con). Task mang span của request (log, trace).
     // Task được theo dõi (`DetachedTasks`): tắt tiến trình thì máy chủ chờ nó lưu xong rồi mới đóng database.
     let detached = settings.detached.clone();
-    let saving = detached.spawn(tracing::Instrument::in_current_span(async move {
+    let mut parts = parts;
+    parts.extensions.insert(super::detached::SlotHeld);
+    let saving = detached.spawn(slot, tracing::Instrument::in_current_span(async move {
         let response = next.run(Request::from_parts(parts, body)).await;
         let (response, outcome) = settle(&settings, &tenant, id, save_by, response).await;
         if let Err(error) = &outcome {
