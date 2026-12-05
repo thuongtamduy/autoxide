@@ -163,7 +163,7 @@ async fn mcp_tools_mask_contact_and_share_services() {
             .structured_content
             .unwrap();
         let row = &found["data"][0];
-        assert_eq!(row["phone_masked"], "09•• ••• 412", "{found}");
+        assert_eq!(row["phone_masked"], "+84•••412", "{found}");
         let id = row["id"].as_str().unwrap().to_owned();
         let contact = client
             .call_tool(tool("customers.reveal_contact", json!({"id": id, "reason": "gọi lại"})))

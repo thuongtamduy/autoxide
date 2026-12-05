@@ -318,6 +318,9 @@ impl CommentsService {
                 if row.kind == "email" && !personal {
                     row.value = autoxide_kernel::privacy::mask_email(&row.value);
                 }
+                if row.kind == "ip" && !personal {
+                    row.value = autoxide_kernel::privacy::MASK.to_owned();
+                }
                 row
             })
             .collect();
@@ -544,9 +547,12 @@ fn checked_email(email: &str) -> Result<String, Error> {
 pub(crate) fn shown(principal: &Principal, mut found: Comment) -> Result<Comment, Error> {
     let own = found.row.user_id.is_some_and(|user| user == principal.user_id());
     if !own && !principal.sees_personal(&COMMENTS_READ_PERSONAL)? {
-        found.masked = found.row.author_email.is_some();
+        found.masked = found.row.author_email.is_some() || found.row.ip_fingerprint.is_some();
         found.row.author_email =
             found.row.author_email.as_deref().map(autoxide_kernel::privacy::mask_email);
+        // Vân tay mạng (băm khối IP) như ở `forms`: thiếu quyền thì che.
+        found.row.ip_fingerprint =
+            found.row.ip_fingerprint.as_ref().map(|_| autoxide_kernel::privacy::MASK.to_owned());
     }
     Ok(found)
 }

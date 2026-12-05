@@ -3,7 +3,7 @@
   (`Principal::sees_personal`).
 - Module `forms`: `forms.read_personal` is now granted per organization unit and unmasks only the submissions of
   forms at the units it reaches (also for search, exports and notification mails). Without it, `page_url` and
-  `referrer` keep only scheme, host and path, and `ip_fingerprint` (also inside `consent`) reads `•••`.
+  `referrer` keep only scheme and host, and `ip_fingerprint` (also inside `consent`) reads `•••`.
 - Module `newsletter`: without `newsletter.read_personal` a subscriber's `name` and every value of `attributes` are
   masked, like the email.
 - Module `auth`: without `auth.read_personal` the invitee's email (and a name that is an address) is masked in the
@@ -16,3 +16,7 @@
   its unit for search, export or notification emails. A `step_up_required` for `read_personal` is raised before a
   write command changes anything.
 - Module `newsletter`: the campaign template's masked recipient email reads `a•••@example.com` (kernel mask).
+- Modules `comments` and `newsletter` mask `ip_fingerprint` (a comment's, a banned fingerprint, the one inside a
+  subscription's consent proof) without their `read_personal`, like `forms`.
+- `privacy::mask_url` keeps only scheme and host (paths carry emails, order numbers and tokens too);
+  `privacy::mask_phone` shows at most half of a short number (8–9 digits keep 2 at each end).

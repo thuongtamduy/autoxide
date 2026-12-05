@@ -55,7 +55,8 @@ pub fn mask_email(email: &str) -> String {
 }
 
 /// `0901234567` → `090•••567`; `+84901234567` → `+84•••567`; `090 123 4567` → `090•••567` (spaces, dots, dashes and
-/// brackets are ignored). Fewer than 8 digits: masked entirely. The one phone mask of every module.
+/// brackets are ignored). A short number never shows more than half its digits: 8 or 9 digits keep 2 at each end
+/// (`12345678` → `12•••78`); fewer than 8 digits mask entirely. The one phone mask of every module.
 pub fn mask_phone(phone: &str) -> String {
     // Số quốc tế: dấu `+` đứng trước chữ số đầu tiên (`(+84) 90…` cũng vậy).
     let plus = phone.chars().find(|c| c.is_ascii_digit() || *c == '+') == Some('+');
@@ -63,25 +64,28 @@ pub fn mask_phone(phone: &str) -> String {
     if digits.len() < 8 {
         return MASK.to_owned();
     }
-    let head: String = digits[..if plus { 2 } else { 3 }].iter().collect();
-    let tail: String = digits[digits.len() - 3..].iter().collect();
+    // Số ngắn (8–9 chữ số): mỗi đầu 2 số, không lộ quá nửa; số dài: đầu 3 (số quốc tế: `+` và 2 số), đuôi 3.
+    let side = if digits.len() < 10 { 2 } else { 3 };
+    let head_len = if plus { 2 } else { side };
+    let head: String = digits[..head_len].iter().collect();
+    let tail: String = digits[digits.len() - side..].iter().collect();
     format!("{}{head}{MASK}{tail}", if plus { "+" } else { "" })
 }
 
-/// A web address: keeps the scheme, host and path, drops sign-in details (`user@`), the query and the fragment —
-/// where forms, trackers and links put emails, phone numbers and tokens. `https://ada@shop.example/contact?email=a@b`
-/// → `https://shop.example/contact`. A value that is not an absolute address masks entirely.
+/// A web address: keeps only the scheme and host (`https://shop.example`). Sign-in details, the path, the query and the
+/// fragment are dropped: forms, trackers and links put emails, phone numbers, order numbers and tokens in any of them
+/// (`/unsubscribe/ada@x.vn`, `?email=…`), and the site is what a reader without the permission needs. A value that is
+/// not an absolute address masks entirely.
 pub fn mask_url(url: &str) -> String {
     let Some((scheme, rest)) = url.split_once("://") else {
         return MASK.to_owned();
     };
-    let rest = rest.split(['?', '#']).next().unwrap_or_default();
-    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
     let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
     if scheme.is_empty() || host.is_empty() {
         return MASK.to_owned();
     }
-    format!("{scheme}://{host}{path}")
+    format!("{scheme}://{host}")
 }
 
 /// Any other text: masked entirely.
@@ -234,10 +238,14 @@ mod tests {
         assert_eq!(mask_phone("12345"), "•••");
         assert_eq!(mask_phone("090 123-4567"), "090•••567");
         assert_eq!(mask_phone("(+84) 90.123.4567"), "+84•••567");
+        assert_eq!(mask_phone("12345678"), "12•••78");
+        assert_eq!(mask_phone("+65 9123 4412"), "+65•••412");
+        assert_eq!(mask_phone("+65 9123 441"), "+65•••41");
+        assert_eq!(mask_phone("1234567"), "•••");
         assert_eq!(mask_text("Nguyễn Văn A"), "•••");
         assert_eq!(
-            mask_url("https://ada:pw@shop.example/contact?email=a@b.vn#top"),
-            "https://shop.example/contact"
+            mask_url("https://ada:pw@shop.example/unsubscribe/ada@b.vn?email=a@b.vn#top"),
+            "https://shop.example"
         );
         assert_eq!(mask_url("https://shop.example"), "https://shop.example");
         assert_eq!(mask_url("/relative?x=1"), "•••");
