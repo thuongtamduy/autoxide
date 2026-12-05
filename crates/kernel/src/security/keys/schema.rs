@@ -8,7 +8,7 @@
 use crate::db::{MigrationDb, Queries};
 use crate::error::Error;
 use crate::migration::schema;
-use crate::migration::{DataStep, Index, Migration, Plan, Table};
+use crate::migration::{Alter, DataStep, Index, Migration, Plan, Table};
 
 pub(crate) const TENANT_KEYS: &str = "kernel_tenant_keys";
 pub(crate) const DATA_KEYS: &str = "kernel_data_keys";
@@ -60,6 +60,27 @@ impl Migration for CreateKeyTables {
         plan.data(RefuseKeyLoss);
         plan.drop_table(DATA_KEYS);
         plan.drop_table(TENANT_KEYS);
+    }
+}
+
+/// The `retired_sequence` column of `kernel_data_keys`: for a key retired at a known position (an audit chain key),
+/// the last sequence number it may have protected. A retired key stays usable to verify what it protected, but no
+/// further: a leaked retired key cannot sign entries after its retirement. Expand-only (nullable column).
+pub(crate) struct AddRetiredSequence;
+
+impl Migration for AddRetiredSequence {
+    fn name(&self) -> &'static str {
+        "k0011_data_key_retired_sequence"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table(DATA_KEYS).add_column(schema::big_integer_null("retired_sequence")),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table(DATA_KEYS).drop_column("retired_sequence"));
     }
 }
 

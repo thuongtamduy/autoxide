@@ -10,12 +10,14 @@ PostgreSQL**, có REST API mô tả bằng OpenAPI, và được thiết kế đ
 Autoxide là nền cho sản phẩm mới. Nó không gắn với một công ty hay một ngành nào:
 core không chứa khái niệm nghiệp vụ — những thứ đó thuộc về module.
 
-**Backend thương mại sẵn cho thị trường Việt Nam.** Thuế (gói dữ liệu thuế có ngày hiệu lực), chứng từ
-kế toán và hoá đơn, danh mục đơn vị hành chính chính thức cho địa chỉ và các quy định pháp luật (thương
-mại điện tử, dữ liệu cá nhân, lưu trữ chứng từ) có sẵn. AI agent dùng được qua MCP và hợp đồng OpenAPI,
-với cùng permission như con người. Core giữ trung lập, module cắm vào. Nhà cung cấp thanh toán, SMS,
-vận chuyển và hoá đơn điện tử nằm sau các interface hiện mới đi kèm bộ giả lập: việc nối nhà cung cấp
-thật vẫn chưa làm.
+**Có gì.** Một core đa khách (khách, cây tổ chức, gói và hạn mức), tài khoản và phân quyền (mật khẩu,
+đăng nhập hai bước, passkey, API key), REST API kèm hợp đồng OpenAPI, endpoint MCP để AI agent làm việc với
+cùng permission như con người, cùng job queue, event, webhook, lưu file, mail, audit, backup và restore.
+Module nghiệp vụ (danh mục, đơn hàng, đặt lịch, nội dung…) là ví dụ dựng trên core: phần lớn ở hạng **thử
+nghiệm**, tắt sẵn và không nằm trong cam kết tương thích 1.0 ([`docs/COMPATIBILITY.vi.md`](docs/COMPATIBILITY.vi.md)).
+Có sẵn một ví dụ: gói tuân thủ cho Việt Nam (gói dữ liệu thuế có ngày hiệu lực, hoá đơn và chứng từ kế toán,
+danh mục đơn vị hành chính chính thức, quy định bảo vệ dữ liệu). Nhà cung cấp thanh toán, SMS, vận chuyển và
+hoá đơn điện tử nằm sau các interface; năm bộ nối đã có ở hạng thử nghiệm, chưa chạy thử với tài khoản thật.
 
 ## Chạy thử bằng một lệnh
 

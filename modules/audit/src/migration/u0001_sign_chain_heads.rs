@@ -81,18 +81,23 @@ impl DataUpgrade for SignChainHeads {
             .all_tenants("turn the audit chain of every tenant back to v1")
             .begin_write()
             .await?;
+        // Số thứ tự cuối của từng chuỗi lúc lùi: khoá chuỗi nghỉ ở đó, không ký được dòng nào sau mốc này.
+        let mut last = Vec::with_capacity(known.len());
         for (tenant, keys) in &known {
             let head = chain::lock_head(&transaction, *tenant).await?;
+            last.push((*tenant, head.sequence));
             let verdict = chain::verify(&transaction, *tenant, keys).await?;
             match chain::head_state(&head, *tenant, keys) {
                 // Lần lùi trước đã xong khách này (dấu "đã lùi" ký đúng): chỉ cần các dòng còn nguyên theo `v1`.
                 chain::HeadState::Downgraded
                     if rows_intact(&transaction, *tenant, keys).await? => {}
                 chain::HeadState::Signed(from) if matches!(verdict, Verdict::Intact(_)) => {
+                    // Khoá đang hoạt động; không có thì chính khoá đã ký đầu chuỗi (nó ký được ở số thứ tự này) — không
+                    // lấy bừa một khoá đã nghỉ sớm hơn (dấu "đã lùi" ký bằng nó sẽ bị coi là sửa).
                     let signer = keys
                         .values()
                         .find(|key| !key.is_retired())
-                        .or_else(|| keys.values().next())
+                        .or_else(|| head.key_id.and_then(|id| keys.get(&id)))
                         .ok_or_else(|| tampered(*tenant, "it has no chain key"))?;
                     downgrade(&transaction, *tenant, from, signer).await?;
                 }
@@ -109,9 +114,14 @@ impl DataUpgrade for SignChainHeads {
         transaction.commit().await?;
         // Sau khi lùi xong: cho nghỉ khoá chuỗi (vẫn kiểm được dòng cũ). Nâng cấp lại thấy đầu chuỗi chưa ký mà không có
         // khoá đang hoạt động nào là trạng thái hợp lệ; còn khoá đang hoạt động thì là dấu hiệu chữ ký bị xoá.
-        for (tenant, _) in &known {
-            keys.retire(TenantId::from_uuid(tenant.as_uuid()), chain::KEY_PURPOSE, KeyKind::Chain)
-                .await?;
+        for (tenant, sequence) in last {
+            keys.retire(
+                TenantId::from_uuid(tenant.as_uuid()),
+                chain::KEY_PURPOSE,
+                KeyKind::Chain,
+                Some(sequence),
+            )
+            .await?;
         }
         Ok(())
     }

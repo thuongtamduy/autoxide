@@ -216,3 +216,64 @@ async fn dong_chua_neo_qua_lau_thi_doctor_bao() {
     .await
     .unwrap();
 }
+
+/// Nơi lưu mà checkpoint mới được gửi trong lúc bước kiểm đang mở snapshot: `latest` (đọc trước snapshot) chưa thấy
+/// nó, `checkpoints` (đọc sau) thấy.
+struct PublishedMidway {
+    inner: Arc<DirectoryAnchor>,
+    newer: Checkpoint,
+}
+
+#[autoxide_kernel::async_trait]
+impl AuditAnchor for PublishedMidway {
+    fn name(&self) -> &'static str {
+        "midway"
+    }
+
+    async fn publish(&self, checkpoint: &Checkpoint) -> Result<(), Error> {
+        self.inner.publish(checkpoint).await
+    }
+
+    async fn tenants(&self) -> Result<Vec<TenantId>, Error> {
+        self.inner.tenants().await
+    }
+
+    async fn latest(&self, tenant: TenantId) -> Result<Option<Checkpoint>, Error> {
+        self.inner.latest(tenant).await
+    }
+
+    async fn checkpoints(&self, tenant: TenantId) -> Result<Vec<Checkpoint>, Error> {
+        let mut all = self.inner.checkpoints(tenant).await?;
+        all.push(self.newer.clone());
+        Ok(all)
+    }
+}
+
+/// Checkpoint gửi sau khi bước kiểm đã mở snapshot (cho dòng snapshot chưa thấy) không bị so: trước bản vá, task
+/// `audit.verify_anchors` báo nhầm "chuỗi bị cắt".
+#[tokio::test]
+async fn checkpoint_gui_trong_luc_kiem_khong_bao_nham() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        let (_scratch, directory) = scratch();
+        record(&database, 2).await;
+        assert!(take_checkpoint(&database, &directory).await.unwrap());
+        // Như job vừa ký dòng #3 (đã commit sau khi snapshot mở): snapshot không thấy dòng đó.
+        let key = keys(&database)
+            .on(&database)
+            .active(DEFAULT_TENANT, SIGN_PURPOSE, KeyKind::Sign)
+            .await
+            .unwrap();
+        let newer =
+            Checkpoint::sign(DEFAULT_TENANT, 3, "not-yet-visible", Timestamp::now(), &key).unwrap();
+        let racing: Arc<dyn AuditAnchor> =
+            Arc::new(PublishedMidway { inner: directory.clone(), newer });
+        let mut doctor = probe_with(DatabaseRegistry::single(database.clone()), None);
+        doctor.anchors.connector = autoxide_kernel::module::Later::ready(Some(racing));
+        let task = crate::chain::VerifyAnchors { probe: doctor };
+        let done = autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap();
+        assert!(done.contains("1 checkpoint(s)"), "{done}");
+    })
+    .await
+    .unwrap();
+}

@@ -736,3 +736,32 @@ async fn cau_hinh_cap_khach_can_quyen_o_nut_goc() {
     .await
     .unwrap();
 }
+
+/// Dòng chữ trơn (`secret = false`) cho setting khai secret (ghi thẳng vào database): không bị đọc như giá trị thật —
+/// trước đây `get` theo cờ của dòng và trả thẳng chữ trơn.
+#[tokio::test]
+async fn setting_khai_secret_luu_chu_tron_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (database, modules, app) = start(test).await;
+        let path = "/api/v1/kernel/settings/demo.api_key";
+        let (status, body) =
+            call(&app, Method::PUT, path, "admin", Some(json!({"value": "sk-real"}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        database
+            .write()
+            .execute_unprepared(
+                "UPDATE kernel_tenant_settings SET value = 'sk-forged', secret = false \
+                 WHERE name = 'demo.api_key'",
+            )
+            .await
+            .unwrap();
+        let settings = modules.api::<dyn TenantSettings>().unwrap();
+        let ours = TenantContext::default_on(database.clone());
+        let error = settings.get(&ours, &API_KEY).await.unwrap_err();
+        assert!(
+            error.to_string().contains("plain text") || format!("{error:?}").contains("plain text")
+        );
+    })
+    .await
+    .unwrap();
+}

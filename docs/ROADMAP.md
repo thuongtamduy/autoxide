@@ -165,8 +165,8 @@ phong, `http::AppRouter`, một luật email, `cargo xtask deps`.
 - [x] (04/12, 199b41cc + 71b7cb45: gỡ hẳn `TenantScoped` / `ScopeExt`, gate `mcp-principal` nhận thêm `.scope(`, `scope_on(`, `require_on(`…; `record_promotion` một lệnh upsert) Theo sau dọn kernel (04/12, a823c465): `TenantScoped` / `ScopeExt` còn nội bộ ở `tenancy/settings.rs` (khoá chính
       ghép) và `sandbox/copy.rs` — chuyển sang `Record` rồi gỡ; xoá `FindQuery::scope_condition` không ai gọi
       (`ops/find.rs`); gate `mcp-principal` (`crates/cli/src/mcp_principal.rs`) nhận thêm `.scope(`
-- [ ] (Không chặn 1.0) File xuất dữ liệu khách mồ côi: worker mất lease vẫn ghi nốt file sau khi lượt đã `failed` và file đã xoá;
-      lượt dọn không quét lại lượt failed cũ — thêm dọn theo quét thư mục kho so với bảng exports (kiểm độc lập 04/12)
+- [x] (f6f76024, 05/12) File xuất dữ liệu khách mồ côi: lượt mất lease / khách đã xoá tự xoá file; `kernel.clean_exports`
+      quét kho so với bảng exports
 - [x] Bản lớn thư viện còn chậm (`cargo xtask deps`, 02/12/2026) — xong phần nâng được: `mrml` 7, `rust_xlsxwriter` 0.105,
       `metrics` 0.25 + `metrics-exporter-prometheus` 0.19 (f238dd7c)
   - [ ] **(Không chặn 1.0, chờ thượng nguồn)** `matchit` 0.9 và `tokio-tungstenite` 0.30 chờ `axum` bản mới (giữ một bản
@@ -632,9 +632,8 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
         lượt); worker chết ở lượt thử cuối thì lượt kẹt `running` (cùng gốc móc "job hỏng hẳn" với `gave_up` dời khách);
         event ghi bù lúc khách đang dời có thể rơi vào nguồn cũ — xong: unique index một phần (k0009), móc
         `JobHandler::gave_up`, tự lành sau 7 ngày, trả về hàng đợi khi khách đang dời; ba lần kiểm độc lập (02ef7362, 04d51172)
-    - [ ] Còn: worker mất lease rồi lượt bị đánh dấu thất bại → file mồ côi; khách kẹt `moving` làm job xuất quay lại
-          hàng đợi mỗi 30 giây mãi; test data-step k0009 trên dữ liệu trùng có sẵn; unit test hàng đợi cho `gave_up`
-          chạy đúng một lần và không chạy khi thành công; chạy cả workspace trên Postgres
+    - [x] (f6f76024, 05/12) File mồ côi; khách kẹt `moving` chờ tăng dần 30 giây → 15 phút; test k0009 dữ liệu trùng;
+          test `gave_up` đúng một lần khi panic / tiến trình chết
 - [x] Chuyển `media`, `files` (cleanup, uploads) sang `read_latest()` nếu còn `begin_write` + rollback chỉ để đọc (eb09551b)
   - [x] `files` `uploads.find` / `uploads.expired` còn `begin_write` + rollback: API upload của kernel đòi `Executor` — cho nhận handle đọc — xong (04d51172)
 - [x] `catalog` `detail()` đọc phần con (bản dịch, biến thể, danh mục, ảnh) bằng `read()` ngay sau khi ghi — có bản sao
@@ -702,12 +701,11 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
   - [ ] Retention key: bọc lại DEK của bảng trong `Module::retained_tables` trước khi xoá khách huỷ tenant key
   - [ ] `KeyProvider` của module bộ nối (KMS / Vault) cắm thay `LocalKeyProvider` (hiện kernel luôn dùng bản local);
         lệnh xoay khoá chuỗi audit (`DataKeys::rotate` đã có, chưa có lệnh CLI)
-  - [ ] Rủi ro nhỏ từ kiểm độc lập (02/12), chưa sửa: `keys rotate-kek` chạy cùng lúc xoá khách có thể ghi lại file khoá
-        vừa huỷ (đừng chạy song song; nên khoá theo khách); khoá chuỗi đã nghỉ vẫn kiểm được dòng ở mọi số thứ tự (ghi
-        số thứ tự lúc nghỉ khoá); doctor chưa báo lỗi ở production khi khoá gốc nằm trong database mà chuỗi audit dựa
-        vào nó, chưa kiểm quyền kho khoá lúc khởi động; `DataKeys` (hạng `unstable`) mở `bytes()` / `provider()` cho
-        mọi module — §14.2 l muốn bộ khoá nội bộ kernel; khách mới chưa tự có tenant key (chạy lại `keys init`);
-        `autoxide migrate down kernel N` lùi riêng `k0003` khi `audit` còn `v2` thì mất khoá chuỗi (rollback theo phiên
+  - [x] (f6f76024, 05/12) `rotate-kek` khoá file (`flock`) không ghi lại khoá vừa huỷ; khoá chuỗi đã nghỉ gắn
+        `retired_sequence` vào AAD (k0011); kiểm quyền kho lúc khởi động; khách mới tự có tenant key; production thiếu
+        `AUTOXIDE_SECRET_KEY` đã từ chối khởi động; doctor đọc checkpoint trước snapshot
+  - [ ] Còn từ kiểm độc lập (02/12), chưa sửa: `DataKeys` (hạng `unstable`) mở `bytes()` / `provider()` cho
+        mọi module — §14.2 l muốn bộ khoá nội bộ kernel; `autoxide migrate down kernel N` lùi riêng `k0003` khi `audit` còn `v2` thì mất khoá chuỗi (rollback theo phiên
         bản lùi `audit` trước nên không gặp); khách `provisioning` gieo dữ liệu hỏng bị doctor báo nhầm "mất chuỗi"; kẻ ghi database xoá cả dòng khoá chuỗi + chữ ký
         đầu chuỗi + dòng lịch sử `u0001` thì `migrate up` ký lại chuỗi đã sửa (chờ neo ra ngoài); `migrate up` bị ngắt
         ngay sau khi tạo khoá chuỗi thì lần chạy lại từ chối, phải kiểm tay; bộ ghi có thể ký bằng khoá vừa nghỉ tới
@@ -780,6 +778,25 @@ Việc từ rà pháp lý vòng 1 do AI đóng vai (`docs/legal/review-2026-11-r
       `Vulnerabilities` (ba RUSTSEC đã chấp nhận có lý do trong `deny.toml`, chỉ đi qua `webauthn_rp`),
       `CII-Best-Practices` (chưa đăng ký huy hiệu OpenSSF Best Practices — việc của chủ dự án nếu muốn). Tên file test
       đã xong ở #688
+
+### G18 — Thu hẹp bề mặt ổn định 1.0 (chủ dự án 05/12/2026)
+
+Phạm vi đã chốt ở `docs/COMPATIBILITY.md` và `docs/DECISIONS.md`; kiểm kê và cách chia ở `docs/research/stable-surface-1.0.md` §6.
+Xong khi `stable-signatures` chỉ còn các đường trong `xtask/stable-surface.txt`, `semver` chỉ kiểm kernel / testkit /
+`autoxide`, và `docs/config.json` có ≤ 60 biến ổn định. Chặn 1.0.
+
+- [x] Giai đoạn 1: chốt phạm vi, sửa COMPATIBILITY / README / MODULE_GUIDE (EN + VI), kiểm kê (5916fce9, 05/12)
+- [ ] A. Danh sách + gate: `xtask/stable-surface.txt`; `stable-signatures` chặn mục mới ngoài danh sách; `semver` bỏ crate
+      module; gỡ `module-api-tier`
+- [ ] G. Cấu hình: `Setting::stable()`, `docs/config.json` + `api-diff`, luật hạng biến, tách mục Advanced trong
+      `.env.example` và DEPLOY (EN + VI)
+- [ ] B. ~430 mục `pub` không ai ngoài kernel dùng → `pub(crate)` (sau A)
+- [ ] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách)
+- [ ] D. db + migration + event + job (`*_for_tests` sang testkit, `Sql` sang `unstable::db`)
+- [ ] E. http + access + mcp (kiểm độc lập: phân quyền)
+- [ ] F. ~30 đường nhỏ chuyển nguyên đường sang `unstable::`
+- [ ] H. Tài liệu module + `examples/external-module` sau C–F
+- [ ] Giảm thời gian build (bản rà soát core: 14,5 phút, 641 crate) — đo lại sau C–F, cắt feature / phụ thuộc thừa
 
 ## Giai đoạn A — Hợp đồng và nền lõi
 
