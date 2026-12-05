@@ -11748,7 +11748,9 @@ class Operations:
     ) -> None:
         """`POST /api/v1/customers/me/recently-viewed`: Record that you looked at a product.
 
-        Any signed-in buyer. Looking again moves it to the top.
+        Any signed-in buyer. Kept only when you consented to the purpose `customers.recently_viewed` in the consent
+        register (a viewing history linked to your account is sensitive personal data); otherwise nothing is stored and
+        the answer is still `204`. Looking again moves it to the top.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """

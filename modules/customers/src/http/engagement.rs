@@ -305,12 +305,14 @@ pub(crate) async fn list_views(
 
 /// Record that you looked at a product.
 ///
-/// Any signed-in buyer. Looking again moves it to the top.
+/// Any signed-in buyer. Kept only when you consented to the purpose `customers.recently_viewed` in the consent
+/// register (a viewing history linked to your account is sensitive personal data); otherwise nothing is stored and
+/// the answer is still `204`. Looking again moves it to the top.
 #[endpoint(
     post, path = "/me/recently-viewed", signed_in,
     operation_id = "record_my_view", security(("bearer" = [])), request_body = ViewRequest,
     responses(
-        (status = 204, description = "Recorded."),
+        (status = 204, description = "Recorded, or ignored without the consent `customers.recently_viewed`."),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
     )
 )]
@@ -320,6 +322,7 @@ pub(crate) async fn record_view(
     principal: Principal,
     ValidJson(input): ValidJson<ViewRequest>,
 ) -> Result<NoContent, Error> {
+    // Không đồng ý thì không lưu, vẫn 204: client gọi mỗi lần xem hàng, không cần xử lý lỗi.
     service.record_view(&tenant, principal.user_id(), input.product_id).await?;
     Ok(NoContent)
 }

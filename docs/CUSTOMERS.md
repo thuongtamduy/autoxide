@@ -88,7 +88,10 @@ The buyer sees their own profile unmasked at `GET /api/v1/customers/me`.
   Right after signing in, send the list kept in the browser to `POST /me/wishlist/merge`; duplicates
   are skipped.
 - **Recently viewed** (`/me/recently-viewed`): signed-in buyers only (guests keep it in the browser),
-  newest first, old entries removed every day.
+  newest first, old entries removed every day. Kept only when the buyer consented to the purpose
+  `customers.recently_viewed` in the consent register: a viewing history linked to an account is sensitive personal
+  data (Decree 356/2025/ND-CP Article 4). Without it `POST` stores nothing (still `204`); withdrawing it deletes the
+  list.
 - **Wishlist alerts** (`GET`/`PUT /me/wishlist/alerts`): off until the buyer turns them on, with
   their consent (`consent_text`, `consent_version`, kept in the consent register under the purpose
   `customers.wishlist_alerts`). Two kinds: back in stock (needs `inventory`; skipped for products

@@ -356,7 +356,8 @@ pub trait ConsentLedger: Send + Sync {
     ) -> Result<Consent, Error>;
 
     /// Whether a consent is in force at exactly this key or a broader key (an empty `scope` / `channel`
-    /// covers the children), and there is no withdrawal at a broader key.
+    /// covers the children), and there is no withdrawal at a broader key. Reads the latest committed data, so a
+    /// withdrawal counts at once.
     async fn is_granted(
         &self,
         tenant: TenantId,

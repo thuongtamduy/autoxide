@@ -53,6 +53,9 @@ impl Ledger for Rates {
     async fn ensure_account(&self, _: &TenantContext, _: AccountKey) -> Result<Uuid, Error> {
         unused()
     }
+    async fn check_return_url(&self, _: &TenantContext, _: &str) -> Result<(), Error> {
+        unused()
+    }
     async fn open_account(&self, _: &TenantContext, _: OpenAccount) -> Result<Uuid, Error> {
         unused()
     }

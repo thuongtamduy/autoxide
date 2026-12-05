@@ -431,3 +431,30 @@ pub(crate) struct FxRate {
     pub created_by: Option<Uuid>,
     pub created_at: Timestamp,
 }
+
+/// Doanh thu trong năm của một người bán đã qua khấu trừ thay trên sổ của sàn (phạm vi khấu trừ của sàn), theo năm
+/// dương lịch của ngày khấu trừ và loại tiền: so với trần của mức giảm khấu trừ (giảm 30% TNCN, NQ 43/2026/QH16).
+/// Một dòng cho mỗi (sổ, người bán, năm), theo loại tiền của lần khấu trừ đầu; cộng dồn trong transaction ghi bút
+/// toán, khoá dòng.
+#[derive(Record, Clone, Debug, PartialEq, Eq)]
+#[record(table = "ledger_withholding_years", scope = tenant)]
+pub(crate) struct WithholdingYear {
+    #[record(primary_key)]
+    pub id: Uuid,
+    pub tenant_id: TenantKey,
+    pub book_id: Uuid,
+    /// Nút của sổ (sàn).
+    pub org_id: Uuid,
+    pub seller_org_id: Uuid,
+    pub year: i32,
+    pub currency: String,
+    /// Doanh thu đã khấu trừ thay trong năm.
+    pub revenue_minor: i64,
+    /// Tổng số thuế đã được giảm trong năm (người bán vượt trần thì phải nộp lại phần này).
+    pub reduced_minor: i64,
+    /// Doanh thu năm thật không biết → cả năm không giảm (khấu trừ đủ, hướng sai an toàn): người bán đã có bút toán
+    /// khấu trừ thay của năm này trước khi dòng được tạo (dữ liệu trước khi nâng cấp), hay có doanh thu loại tiền khác.
+    pub revenue_unknown: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}

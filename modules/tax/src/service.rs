@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Col, ControlPlane, Queries as _, TenantKey};
-use autoxide_kernel::decimal::{Decimal, Rounding, from_column, to_column};
+use autoxide_kernel::decimal::{Decimal, from_column, to_column};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::money::{Currency, Money};
@@ -17,8 +17,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{
-    InvoiceAdvice, InvoiceRequirements, InvoiceType, TaxComponent, TaxProfile, TaxQuote,
-    TaxQuoteRequest, WithholdingQuote, WithholdingRequest,
+    InvoiceAdvice, InvoiceRequirements, InvoiceType, TaxProfile, TaxQuote, TaxQuoteRequest,
+    WithholdingQuote, WithholdingRequest,
 };
 use crate::engine::{Basis, ResolvedRate, compute};
 use crate::entity::{Category, Jurisdiction, Profile, Rate, Rule, Withholding};
@@ -26,11 +26,13 @@ use crate::events;
 use crate::permissions::{PROFILES_MANAGE, READ};
 
 mod rules;
+mod withholding;
 
 pub(crate) use rules::{
     CANCEL_RULE, NOT_DECLARED_RULE, NOT_REQUIRED_RULE, NotDeclaredRule, TIME_ZONE_RULE,
 };
 use rules::{in_force, jurisdiction_date_in, not_declared_rules, rule_invalid, without_time_zone};
+pub(crate) use withholding::{REDUCTION_RULE, reduction_problems};
 
 pub(crate) fn now() -> Timestamp {
     Timestamp::now()
@@ -150,6 +152,8 @@ pub(crate) struct ProfileInput {
     pub regime: String,
     pub business_lines: Vec<String>,
     pub annual_revenue: Option<Money>,
+    /// `None`: giữ giá trị đang có của hồ sơ (hồ sơ mới: cư trú).
+    pub tax_resident: Option<bool>,
     pub legal_name: Option<String>,
     pub address: Option<autoxide_address::api::AddressInput>,
 }
@@ -166,6 +170,7 @@ pub(crate) fn describe_profile(row: &Profile) -> TaxProfile {
         regime: row.regime.clone(),
         business_lines: serde_json::from_str(&row.business_lines).unwrap_or_default(),
         annual_revenue,
+        tax_resident: row.tax_resident,
         legal_name: row.legal_name.clone(),
         address: row.address.as_deref().and_then(|raw| serde_json::from_str(raw).ok()),
     }
@@ -415,56 +420,7 @@ impl TaxService {
         &self,
         request: WithholdingRequest,
     ) -> Result<WithholdingQuote, Error> {
-        let tables = self.tables().await?;
-        if !tables.jurisdictions.iter().any(|found| found.code == request.jurisdiction) {
-            return Err(jurisdiction_unknown(&request.jurisdiction));
-        }
-        if request.amount.is_negative() {
-            return Err(Error::validation(vec![FieldError::new(
-                "amount",
-                "range",
-                "must not be negative",
-            )]));
-        }
-        let day = request.on.format("%Y-%m-%d").to_string();
-        let mut components = Vec::new();
-        let mut used = Vec::new();
-        let mut total = Money::zero(request.amount.currency());
-        for found in tables.withholding.iter().filter(|found| {
-            found.jurisdiction == request.jurisdiction
-                && found.payer_kind == request.payer_kind
-                && found.payee_regime == request.payee_regime
-                && found.business_line == request.business_line
-                && in_force(&found.effective_from, found.effective_to.as_deref(), &day)
-        }) {
-            // Dưới ngưỡng (nếu gói đặt) thì không khấu trừ.
-            if let (Some(minor), Some(currency)) =
-                (found.threshold_minor, &found.threshold_currency)
-                && let Ok(threshold) = Money::from_columns(minor, currency)
-                && threshold.currency() == request.amount.currency()
-                && request.amount.minor() < threshold.minor()
-            {
-                continue;
-            }
-            let rate = from_column(&found.rate_percent)?;
-            let amount =
-                request.amount.apply_rate(rate / Decimal::new(100, 0), Rounding::HalfUp)?;
-            total = total.checked_add(amount)?;
-            used.push(json!({"rate_id": found.id, "tax_kind": found.tax_kind, "rate_percent": found.rate_percent, "legal_basis": found.legal_basis}));
-            components.push(TaxComponent {
-                tax_kind: found.tax_kind.clone(),
-                rate_percent: found.rate_percent.clone(),
-                exempt: false,
-                not_declared: false,
-                amount,
-            });
-        }
-        components.sort_by(|a, b| a.tax_kind.cmp(&b.tax_kind));
-        Ok(WithholdingQuote {
-            components,
-            total,
-            snapshot: json!({"on": day, "payer_kind": request.payer_kind, "payee_regime": request.payee_regime, "business_line": request.business_line, "rates": used}),
-        })
+        withholding::compute(&*self.tables().await?, &request)
     }
 
     pub(crate) async fn invoice_requirements(
@@ -796,6 +752,11 @@ impl TaxService {
             annual_revenue_currency: input
                 .annual_revenue
                 .map(|money| money.currency().code().to_owned()),
+            // Thiếu trường thì giữ giá trị cũ: client không biết trường này không được lặng lẽ biến người không cư trú
+            // thành cư trú (họ sẽ được giảm sai).
+            tax_resident: input
+                .tax_resident
+                .unwrap_or_else(|| current.as_ref().is_none_or(|current| current.tax_resident)),
             legal_name,
             address,
             updated_by: Some(principal.user_id()),
@@ -812,6 +773,7 @@ impl TaxService {
                     Profile::BUSINESS_LINES.updated(),
                     Profile::ANNUAL_REVENUE_MINOR.updated(),
                     Profile::ANNUAL_REVENUE_CURRENCY.updated(),
+                    Profile::TAX_RESIDENT.updated(),
                     Profile::LEGAL_NAME.updated(),
                     Profile::ADDRESS.updated(),
                     Profile::UPDATED_BY.updated(),
