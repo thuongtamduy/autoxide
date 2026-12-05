@@ -2,6 +2,7 @@
 
 use std::future::Future;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tokio::task::JoinHandle;
@@ -17,6 +18,8 @@ use tokio::task::JoinHandle;
 pub struct DetachedTasks {
     alive: Arc<watch::Sender<()>>,
     slots: Option<Arc<Semaphore>>,
+    // Đã đóng (máy chủ đang tắt, sau khi ngừng nhận request): không cho task mới.
+    closed: Arc<AtomicBool>,
 }
 
 /// The right to run one more detached task ([`DetachedTasks::slot`]); given back when the task ends.
@@ -44,16 +47,20 @@ impl DetachedTasks {
         DetachedTasks {
             alive: Arc::new(watch::channel(()).0),
             slots: (limit > 0).then(|| Arc::new(Semaphore::new(limit))),
+            closed: Arc::new(AtomicBool::new(false)),
         }
     }
 
-    /// Waits for a free slot (at once without a limit).
-    pub(crate) async fn slot(&self) -> Slot {
-        // `acquire_owned` chỉ lỗi khi semaphore bị đóng — ở đây không bao giờ đóng; lỡ có thì chạy không giới hạn
-        // thay vì từ chối lệnh (như giới hạn số kết nối ở `server.rs`).
+    /// A free slot, or `None` when `limit` tasks are running (always a slot without a limit).
+    pub(crate) fn try_slot(&self) -> Option<Slot> {
+        if self.closed.load(Ordering::SeqCst) {
+            return None;
+        }
         match &self.slots {
-            Some(slots) => Slot { _permit: slots.clone().acquire_owned().await.ok() },
-            None => Slot::default(),
+            Some(slots) => {
+                slots.clone().try_acquire_owned().ok().map(|permit| Slot { _permit: Some(permit) })
+            }
+            None => Some(Slot::default()),
         }
     }
 
@@ -75,6 +82,13 @@ impl DetachedTasks {
             drop(slot);
             output
         })
+    }
+
+    /// Refuses new tasks from now on: a request still being served after the server stopped waiting for its
+    /// connections (`Shutdown::TimedOut`) cannot start a command while the database closes. Call before [`wait`](
+    /// Self::wait) on shutdown.
+    pub fn close(&self) {
+        self.closed.store(true, Ordering::SeqCst);
     }
 
     /// The number of tasks still running.
@@ -116,21 +130,23 @@ mod tests {
     async fn gioi_han_so_task_chay_cung_luc() {
         let tasks = DetachedTasks::limited(1);
         let (release, released) = tokio::sync::oneshot::channel::<()>();
-        let first = tasks.slot().await;
+        let first = tasks.try_slot().unwrap();
         tasks.spawn(first, async move {
             let _ = released.await;
         });
-        assert!(
-            tokio::time::timeout(Duration::from_millis(100), tasks.slot()).await.is_err(),
-            "hết chỗ thì chờ"
-        );
+        assert!(tasks.try_slot().is_none(), "hết chỗ");
         release.send(()).unwrap();
-        let second = tokio::time::timeout(Duration::from_secs(1), tasks.slot()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let second = tasks.try_slot().expect("task xong thì trả chỗ");
         tasks.spawn(second, async { panic!("task chết") });
-        tokio::time::timeout(Duration::from_secs(1), tasks.slot()).await.unwrap();
-        // Không giới hạn: không bao giờ chờ.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(tasks.try_slot().is_some(), "task panic cũng trả chỗ");
+        // Không giới hạn: luôn có chỗ.
         let free = DetachedTasks::default();
-        let _held = free.slot().await;
-        tokio::time::timeout(Duration::from_millis(100), free.slot()).await.unwrap();
+        let _held = free.try_slot().unwrap();
+        assert!(free.try_slot().is_some());
+        // Đóng: không task mới nào nữa.
+        free.close();
+        assert!(free.try_slot().is_none());
     }
 }

@@ -196,15 +196,6 @@ async fn run(
         &if_match,
         &content,
     ]);
-    // Chỗ cho task chạy lệnh (`DetachedTasks`, trần chung bằng giới hạn số kết nối): lấy TRƯỚC khi giữ dòng, để chờ
-    // lâu thì trả 503 mà chưa ghi gì. Lệnh của lô đồng bộ chạy bên trong một lệnh đã giữ chỗ thì không lấy thêm.
-    let slot = if parts.extensions.get::<super::detached::SlotHeld>().is_some() {
-        super::detached::Slot::default()
-    } else {
-        tokio::time::timeout(settings.request_timeout, settings.detached.slot())
-            .await
-            .map_err(|_| super::timed_out(settings.request_timeout))?
-    };
     let lock = SignedDuration::try_from(settings.request_timeout + LOCK_MARGIN)
         .map_err(Error::internal)?;
     // Hạn chót của mọi lần ghi lên dòng này (lưu, bỏ): trước khi khoá hết hạn một khoảng, để kết quả kịp lưu trước khi
@@ -255,6 +246,21 @@ async fn run(
     // chạy", hết `locked_until` lần gửi lại làm lệnh ghi lần hai. Thời gian chạy vẫn do lớp timeout bên trong giới
     // hạn (`enforce_timeout` của router chính, `call_deadline` của router con). Task mang span của request (log, trace).
     // Task được theo dõi (`DetachedTasks`): tắt tiến trình thì máy chủ chờ nó lưu xong rồi mới đóng database.
+    // Chỗ cho task chạy lệnh (`DetachedTasks`, trần chung bằng giới hạn số kết nối: lệnh vẫn chạy sau khi client ngắt
+    // nên giới hạn số kết nối không chặn được chúng). Chỉ lệnh thật sự chạy mới lấy chỗ — lần gửi lại nhận kết quả đã
+    // lưu hay 409 ở trên không tốn chỗ. Hết chỗ thì KHÔNG chờ (chờ là giữ kết nối, và client ngắt giữa lúc chờ thì
+    // dòng "đang chạy" kẹt tới hết khoá): bỏ dòng, trả 503 chưa chạy — gửi lại cùng key là chạy. Lệnh của lô đồng bộ
+    // chạy bên trong một lệnh đã giữ chỗ thì không lấy thêm.
+    let slot = if parts.extensions.get::<super::detached::SlotHeld>().is_some() {
+        super::detached::Slot::default()
+    } else if let Some(slot) = settings.detached.try_slot() {
+        slot
+    } else {
+        if let Err(error) = settings.store.abandon(&tenant, id).await {
+            tracing::warn!(error = %error, "cannot release the idempotency key of a command not started");
+        }
+        return Err(super::timeout::not_started().with_retry_after(1));
+    };
     let detached = settings.detached.clone();
     let mut parts = parts;
     parts.extensions.insert(super::detached::SlotHeld);
