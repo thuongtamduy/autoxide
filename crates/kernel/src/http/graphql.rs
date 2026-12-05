@@ -464,6 +464,7 @@ async fn graphql(
         }
     };
     if let Some(body) = cache_key.as_deref().and_then(|key| state.introspection.get(key)) {
+        tracing::debug!(bytes = body.len(), "graphql introspection answered from cache");
         return Ok(json_reply(body));
     }
     let mutation = request.parsed_query().ok().is_some_and(|document| {
@@ -563,6 +564,7 @@ async fn graphql(
         && let Ok(bytes) = serde_json::to_vec(&body)
     {
         let bytes = axum::body::Bytes::from(bytes);
+        tracing::debug!(bytes = bytes.len(), "graphql introspection answer cached");
         state.introspection.put(key, bytes.clone());
         return Ok(json_reply(bytes));
     }

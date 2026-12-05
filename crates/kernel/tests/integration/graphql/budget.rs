@@ -292,13 +292,34 @@ async fn chan_introspection_lap_va_cac_duong_dem_le() {
     .unwrap();
 }
 
+/// Nơi ghi log vào bộ nhớ, để test đếm số lần câu introspection được dựng hay lấy từ cache.
+#[derive(Clone, Default)]
+struct LogBuffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogBuffer {
+    type Writer = LogBuffer;
+
+    fn make_writer(&'a self) -> Self::Writer {
+        self.clone()
+    }
+}
+
 #[tokio::test]
 async fn cache_cau_introspection() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).build().await.unwrap();
-        // Gửi câu không đăng nhập; trả thân và thời gian máy chủ trả lời (không tính đọc JSON ở phía test).
-        async fn timed(app: &TestApp, query: &str) -> (String, std::time::Duration) {
-            let started = std::time::Instant::now();
+        async fn send(app: &TestApp, query: &str) -> String {
             let response = app
                 .post("/api/v1/graphql")
                 .without_idempotency_key()
@@ -307,27 +328,39 @@ async fn cache_cau_introspection() {
                 .await
                 .unwrap();
             let text = response.text();
-            let spent = started.elapsed();
             assert_eq!(response.status_code(), StatusCode::OK, "{text}");
-            (text, spent)
+            text
         }
-        let (first, built) = timed(&app, INTROSPECTION_QUERY).await;
+        let buffer = LogBuffer::default();
+        let guard = autoxide_testkit::thread_subscriber(crate::http_log::json_subscriber(
+            tracing::level_filters::LevelFilter::DEBUG,
+            buffer.clone(),
+        ));
+        let first = send(&app, INTROSPECTION_QUERY).await;
         assert!(!first.contains("\"errors\""), "{first}");
-        // Cùng câu, và cùng câu viết lại (dấu cách, comment, tên operation khác): cùng câu trả lời, không dựng lại —
-        // nhanh hơn hẳn lần đầu.
+        // Cùng câu, và cùng câu viết lại (dấu cách, dấu phẩy, comment, tên operation khác): cùng câu trả lời, lấy từ
+        // cache — không dựng lại.
         let rewritten = format!(
             "# viết lại\n{}",
             INTROSPECTION_QUERY.replace("IntrospectionQuery", "Other").replace('\n', " , ")
         );
         for query in [INTROSPECTION_QUERY, rewritten.as_str(), INTROSPECTION_QUERY] {
-            let (again, cached) = timed(&app, query).await;
-            assert_eq!(again, first);
-            assert!(cached * 3 < built, "lần sau {cached:?}, lần đầu {built:?}");
+            assert_eq!(send(&app, query).await, first);
         }
-        // Câu introspection khác: câu trả lời khác (khoá theo nội dung câu).
-        let (other, _) = timed(&app, "{ __schema { queryType { name } } }").await;
+        // Câu introspection khác: dựng riêng, câu trả lời khác.
+        let other = send(&app, "{ __schema { queryType { name } } }").await;
+        drop(guard);
         assert_ne!(other, first);
         assert!(other.contains("queryType"), "{other}");
+        let text = String::from_utf8(buffer.0.lock().unwrap().clone()).unwrap();
+        let count = |message: &str| {
+            text.lines()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter(|line| line["message"] == message)
+                .count()
+        };
+        assert_eq!(count("graphql introspection answer cached"), 2, "{text}");
+        assert_eq!(count("graphql introspection answered from cache"), 3, "{text}");
     })
     .await
     .unwrap();
