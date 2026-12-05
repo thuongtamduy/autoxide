@@ -25,7 +25,7 @@ use crate::runtime::{self, Migrations};
 use crate::settings::{self, Settings};
 
 pub(crate) use super::backup_format::read_manifest;
-use autoxide_host::backup::{self, FILES_DIR, MANIFEST, private_dir, read_file};
+use autoxide_host::backup::{self, FILES_DIR, MANIFEST, new_private_dir, private_dir, read_file};
 
 use super::backup_checks::{open_checked, placements_to_restore};
 
@@ -268,7 +268,7 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
     empty?;
 
     let scratch = std::env::temp_dir().join(format!("autoxide-restore-{}", uuid::Uuid::now_v7()));
-    private_dir(&scratch).map_err(|error| error.to_string())?;
+    new_private_dir(&scratch).map_err(|error| error.to_string())?;
     let result = async {
         let (source, dormant) =
             open_checked(&settings.modules, &migrator, &manifest, &directory, &scratch).await?;
@@ -564,6 +564,23 @@ mod tests {
         let mode = std::fs::metadata(path.join("inner")).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
         std::fs::remove_dir_all(&path).unwrap();
+    }
+
+    /// Thư mục tạm tạo mới với quyền 0700 ngay từ đầu; đường dẫn đã có (thư mục hay symlink) bị từ chối.
+    #[cfg(unix)]
+    #[test]
+    fn thu_muc_tam_tao_moi_va_tu_choi_co_san() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let root = std::env::temp_dir().join(format!("autoxide-private-{}", uuid::Uuid::now_v7()));
+        std::fs::create_dir(&root).unwrap();
+        let fresh = root.join("fresh");
+        new_private_dir(&fresh).unwrap();
+        assert_eq!(std::fs::metadata(&fresh).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(new_private_dir(&fresh).is_err(), "an existing directory is refused");
+        let link = root.join("link");
+        std::os::unix::fs::symlink(&fresh, &link).unwrap();
+        assert!(new_private_dir(&link).is_err(), "a symlink is refused");
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     /// Chế độ `multi` có placement riêng: không `--all` thì backup nói rõ database của placement không được chép;

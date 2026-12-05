@@ -125,6 +125,17 @@ async fn backup_khong_chep_thu_muc_backup() {
         assert_eq!(row.try_get_by_index::<i64>(0).unwrap(), 2);
         copy.close().await.unwrap();
         let _ = std::fs::remove_file(&file);
+
+        // Thư mục tạm đã có sẵn (người khác tạo trước ở thư mục tạm dùng chung): từ chối, không ghi vào, không xoá.
+        let planted = std::env::temp_dir().join(format!("autoxide-test-{}", Uuid::now_v7()));
+        std::fs::create_dir(&planted).unwrap();
+        std::fs::write(planted.join("keep"), "x").unwrap();
+        let sink = StorageSink::new(storage.clone(), format!("{BACKUP_PREFIX}main/planted/"));
+        let refused = write_backup(&database, &migrator, &["shop"], None, &sink, &planted).await;
+        assert!(refused.is_err(), "an existing scratch directory is refused");
+        assert!(planted.join("keep").exists(), "someone else's directory is left alone");
+        assert!(!planted.join(DATABASE_FILE).exists());
+        std::fs::remove_dir_all(&planted).unwrap();
         database.close().await.unwrap();
     })
     .await
