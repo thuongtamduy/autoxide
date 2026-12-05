@@ -80,7 +80,18 @@ reduction at the yearly settlement (Article 2 clause 4 point d). When the ledger
 already has withholding entries in the current year has an unknown yearly revenue, so nothing is reduced for them
 that year (`revenue_unknown`); the next year starts clean. Stop every server of the old version before starting
 this release (no rolling update): an old server books withholding without counting it, so the yearly total would
-come out short ([`DEPLOY.md`](DEPLOY.md#updating-while-two-versions-run)). Each ledger book is its own withholding
+come out short ([`DEPLOY.md`](DEPLOY.md#updating-while-two-versions-run)). What revenue counts (Decree 398/2026/ND-CP
+Article 2 clause 3 refers to Decree 68/2026/ND-CP Articles 4 and 5; Decree 141/2026/ND-CP changes only the 500
+million threshold in Article 4, not Article 5; checked by AI on 2026-12-05 against the signed texts): the whole price
+of the goods or services including surcharges, extra fees, payment discounts, rewards and sales support (also in
+kind) and compensation the seller gets, whether paid yet or not, but **not** trade discounts, price reductions or
+returned goods (Article 5 clause 1); instalment and deferred sales count the one-off price without interest
+(clause 2 point b). The marketplace fee is not deducted. The `revenue` a caller passes with `TaxWithheld` should be
+that amount; the ledger does not take refunds off the yearly total (it overstates revenue, so fewer reductions —
+the safe side for the platform; the seller gets the difference back in their own settlement under Decree 68/2026
+Article 12). Revenue belongs to the year goods change hands or a service is completed (Article 5 clause 3): when that
+day differs from the day of the settlement, pass it as the settlement's effective date. Decree 68/2026 says nothing
+about foreign-currency revenue, so the ledger does not convert it (see above: no reduction). Each ledger book is its own withholding
 scope: the yearly total belongs to (book, seller, year), so a platform that moves to another book mid-year starts
 that seller from zero there and does not add the old book's revenue. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
 when a settlement asks for it (`ledger`, entry `TaxWithheld`). What it does **not** do yet (with the
