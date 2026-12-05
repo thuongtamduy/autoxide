@@ -75,11 +75,16 @@ pub struct DataKey {
     id: Uuid,
     key: Arc<Zeroizing<[u8; 32]>>,
     retired: bool,
+    retired_sequence: Option<i64>,
 }
 
 impl std::fmt::Debug for DataKey {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DataKey").field("id", &self.id).field("retired", &self.retired).finish()
+        f.debug_struct("DataKey")
+            .field("id", &self.id)
+            .field("retired", &self.retired)
+            .field("retired_sequence", &self.retired_sequence)
+            .finish()
     }
 }
 
@@ -99,10 +104,16 @@ impl DataKey {
         self.retired
     }
 
+    /// For a key retired at a known position (see [`DataKeys::retire`]): the last sequence number it may have
+    /// protected. `None` for an active key, or a key retired without a position.
+    pub fn retired_sequence(&self) -> Option<i64> {
+        self.retired_sequence
+    }
+
     /// A key with fixed bytes, for unit tests of code that takes a key.
     #[cfg(test)]
     pub(crate) fn for_tests(id: Uuid, bytes: [u8; 32]) -> Self {
-        DataKey { id, key: Arc::new(Zeroizing::new(bytes)), retired: false }
+        DataKey { id, key: Arc::new(Zeroizing::new(bytes)), retired: false, retired_sequence: None }
     }
 }
 
@@ -198,8 +209,9 @@ impl DataKeysOn {
         tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
+        last_sequence: Option<i64>,
     ) -> Result<u64, Error> {
-        self.keys.retire(&self.database, tenant, purpose, kind).await
+        self.keys.retire(&self.database, tenant, purpose, kind, last_sequence).await
     }
 
     /// See [`DataKeys::rotate`].
@@ -208,8 +220,9 @@ impl DataKeysOn {
         tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
+        last_sequence: Option<i64>,
     ) -> Result<DataKey, Error> {
-        self.keys.rotate(&self.database, tenant, purpose, kind).await
+        self.keys.rotate(&self.database, tenant, purpose, kind, last_sequence).await
     }
 }
 
@@ -276,7 +289,7 @@ impl DataKeys {
         }
         let key = match self.read_active(database, tenant, purpose, kind).await? {
             Some(key) => key,
-            None => self.create(database, tenant, purpose, kind, false).await?,
+            None => self.create(database, tenant, purpose, kind, None).await?,
         };
         let mut active = lock(&self.0.active);
         if active.len() >= CACHE_LIMIT {
@@ -305,32 +318,41 @@ impl DataKeys {
     }
 
     /// Retires the active key of (`tenant`, `purpose`, `kind`) and creates a new one; returns the new key.
+    /// `last_sequence`: as for [`retire`](Self::retire).
     pub async fn rotate(
         &self,
         database: &Database,
         tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
+        last_sequence: Option<i64>,
     ) -> Result<DataKey, Error> {
         check_purpose(purpose)?;
         lock(&self.0.active).remove(&(tenant, purpose.to_owned(), kind));
-        self.create(database, tenant, purpose, kind, true).await
+        self.create(database, tenant, purpose, kind, Some(last_sequence)).await
     }
 
     /// Retires the active key of (`tenant`, `purpose`, `kind`) without creating a new one (the next
     /// [`active`](Self::active) creates one); retired keys still open and verify. Returns how many were retired.
+    ///
+    /// `last_sequence`: for a key that protects a numbered sequence (an audit chain), the last number it protected —
+    /// recorded so a verifier refuses anything it signs past that point (a leaked retired key cannot extend the
+    /// sequence). The caller reads it while nothing can append (holding the sequence's lock, or offline). Other
+    /// servers may keep using the retired key for up to [`ACTIVE_TTL`].
     pub async fn retire(
         &self,
         database: &Database,
         tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
+        last_sequence: Option<i64>,
     ) -> Result<u64, Error> {
         check_purpose(purpose)?;
         lock(&self.0.active).remove(&(tenant, purpose.to_owned(), kind));
         let retire = Query::update()
             .table(Alias::new(DATA_KEYS))
             .value(Alias::new("retired_at"), Timestamp::now())
+            .value(Alias::new("retired_sequence"), last_sequence)
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
             .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
             .and_where(Expr::col(Alias::new("kind")).eq(kind.as_str()))
@@ -500,7 +522,8 @@ impl DataKeys {
         tenant: TenantId,
         purpose: &str,
         kind: KeyKind,
-        retire_current: bool,
+        // `Some(last_sequence)`: cho nghỉ khoá đang hoạt động (kèm số thứ tự cuối nếu có) rồi mới tạo.
+        retire_current: Option<Option<i64>>,
     ) -> Result<DataKey, Error> {
         let with = kind.wrapped_with(tenant);
         if let WrapKey::Tenant(_) = with {
@@ -543,10 +566,11 @@ impl DataKeys {
                 let insert = insert.clone();
                 async move {
                     let transaction = database.begin_write().await?;
-                    if retire_current {
+                    if let Some(last_sequence) = retire_current {
                         let retire = Query::update()
                             .table(Alias::new(DATA_KEYS))
                             .value(Alias::new("retired_at"), Timestamp::now())
+                            .value(Alias::new("retired_sequence"), last_sequence)
                             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
                             .and_where(Expr::col(Alias::new("purpose")).eq(purpose))
                             .and_where(Expr::col(Alias::new("kind")).eq(kind.as_str()))
@@ -576,9 +600,10 @@ impl DataKeys {
     ) -> Result<DataKey, Error> {
         let id: Uuid = row.try_get("", "id")?;
         let retired = row.try_get::<Option<Timestamp>>("", "retired_at")?.is_some();
+        let retired_sequence = row.try_get::<Option<i64>>("", "retired_sequence")?;
         let slot = (id, (tenant, purpose.to_owned(), kind));
         if let Some(key) = lock(&self.0.opened).get(&slot).cloned() {
-            return Ok(DataKey { id, key, retired });
+            return Ok(DataKey { id, key, retired, retired_sequence });
         }
         let with = kind.wrapped_with(tenant);
         if let WrapKey::Tenant(_) = with {
@@ -600,7 +625,7 @@ impl DataKeys {
             opened.clear();
         }
         opened.insert(slot, key.clone());
-        Ok(DataKey { id, key, retired })
+        Ok(DataKey { id, key, retired, retired_sequence })
     }
 
     /// The tenant key recorded on `database` must be the one the provider holds; checked once per process.
@@ -657,7 +682,7 @@ fn select(
 ) -> sea_orm::sea_query::SelectStatement {
     let mut query = Query::select();
     query
-        .columns(["id", "sealed_key", "retired_at"].map(Alias::new))
+        .columns(["id", "sealed_key", "retired_at", "retired_sequence"].map(Alias::new))
         .from(Alias::new(DATA_KEYS))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.as_uuid()))
         .and_where(Expr::col(Alias::new("purpose")).eq(purpose))

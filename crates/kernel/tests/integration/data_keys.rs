@@ -96,8 +96,10 @@ async fn khoa_dang_hoat_dong_tao_mot_lan_xoay_giu_khoa_cu() {
             keys.active(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Sign).await.unwrap();
         assert_ne!(sign.id(), first.id());
 
-        let rotated =
-            keys.rotate(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain).await.unwrap();
+        let rotated = keys
+            .rotate(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain, Some(7))
+            .await
+            .unwrap();
         assert_ne!(rotated.id(), first.id());
         assert_eq!(
             keys.active(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain)
@@ -108,8 +110,10 @@ async fn khoa_dang_hoat_dong_tao_mot_lan_xoay_giu_khoa_cu() {
         );
         let all = keys.all(&database, DEFAULT_TENANT, "audit.chain", KeyKind::Chain).await.unwrap();
         assert_eq!(
-            all.iter().map(|key| (key.id(), key.is_retired())).collect::<Vec<_>>(),
-            vec![(first.id(), true), (rotated.id(), false)]
+            all.iter()
+                .map(|key| (key.id(), key.is_retired(), key.retired_sequence()))
+                .collect::<Vec<_>>(),
+            vec![(first.id(), true, Some(7)), (rotated.id(), false, None)]
         );
         // Máy chủ khác (không cache) mở được cả khoá cũ.
         let fresh = start(test, &[("AUTOXIDE_SECRET_KEY", SECRET)]).await.1;

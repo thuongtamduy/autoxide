@@ -620,7 +620,12 @@ async fn xoay_khoa_chuoi_giu_khoa_cu_de_kiem() {
         let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
         let fresh = keys(&database)
             .on(&database)
-            .rotate(tenant, KEY_PURPOSE, autoxide_kernel::unstable::security::KeyKind::Chain)
+            .rotate(
+                tenant,
+                KEY_PURPOSE,
+                autoxide_kernel::unstable::security::KeyKind::Chain,
+                Some(2),
+            )
             .await
             .unwrap();
         record(&database, 2).await;
@@ -649,6 +654,73 @@ async fn xoay_khoa_chuoi_giu_khoa_cu_de_kiem() {
                 ..
             }
         ));
+    })
+    .await
+    .unwrap();
+}
+
+/// Kẻ giữ được khoá chuỗi đã nghỉ (lộ từ bản sao cũ) ký lại đuôi chuỗi bằng nó: dòng và đầu chuỗi ký bằng khoá đã nghỉ
+/// ở số thứ tự sau mốc nghỉ bị báo. Trước bản vá, khoá đã nghỉ kiểm được dòng ở mọi số thứ tự — chuỗi giả vẫn "nguyên vẹn".
+#[tokio::test]
+async fn khoa_chuoi_da_nghi_khong_ky_duoc_sau_moc_nghi() {
+    TestDatabase::run(async |test| {
+        let database = database(test).await;
+        record(&database, 2).await;
+        let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
+        let kind = autoxide_kernel::unstable::security::KeyKind::Chain;
+        keys(&database).on(&database).rotate(tenant, KEY_PURPOSE, kind, Some(2)).await.unwrap();
+        record(&database, 2).await;
+        assert_eq!(verdict(&database).await, Verdict::Intact(4));
+        let all = keys(&database).on(&database).all(tenant, KEY_PURPOSE, kind).await.unwrap();
+        let old = all.iter().find(|key| key.is_retired()).unwrap().clone();
+        assert_eq!(old.retired_sequence(), Some(2));
+
+        let rows = all_tenants(&database)
+            .read()
+            .find::<AuditEntry>()
+            .order_asc(AuditEntry::SEQUENCE)
+            .all()
+            .await
+            .unwrap();
+        let tenant_key = rows[3].tenant_id;
+        let head = all_tenants(&database)
+            .read()
+            .find::<ChainHead>()
+            .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        let link = Link::of(&rows[3], 4, rows[3].payload_hash.as_deref().unwrap());
+        let forged = chain_hash_v2(&old, tenant_key, rows[2].chain_hash.as_deref().unwrap(), &link);
+        let tx = all_tenants(&database).begin_write().await.unwrap();
+        tx.update::<AuditEntry>()
+            .set(AuditEntry::CHAIN_KEY_ID, Some(old.id()))
+            .set(AuditEntry::CHAIN_HASH, Some(forged.clone()))
+            .filter(AuditEntry::ID.eq(rows[3].id))
+            .exec()
+            .await
+            .unwrap();
+        write_head(&tx, tenant_key, &old, 4, &forged, head.v2_from).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(matches!(
+            verdict(&database).await,
+            Verdict::Broken {
+                sequence: 4,
+                reason: "the entry is signed with an audit chain key after it was retired",
+                ..
+            }
+        ));
+        let known = keys_of(&keys(&database).on(&database), tenant_key).await.unwrap();
+        let head = all_tenants(&database)
+            .read()
+            .find::<ChainHead>()
+            .filter(ChainHead::NAME.eq(HEAD.to_owned()))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(head_state(&head, tenant_key, &known), HeadState::RetiredKey);
     })
     .await
     .unwrap();

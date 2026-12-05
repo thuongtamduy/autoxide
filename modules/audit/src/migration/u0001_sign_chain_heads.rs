@@ -81,8 +81,11 @@ impl DataUpgrade for SignChainHeads {
             .all_tenants("turn the audit chain of every tenant back to v1")
             .begin_write()
             .await?;
+        // Số thứ tự cuối của từng chuỗi lúc lùi: khoá chuỗi nghỉ ở đó, không ký được dòng nào sau mốc này.
+        let mut last = Vec::with_capacity(known.len());
         for (tenant, keys) in &known {
             let head = chain::lock_head(&transaction, *tenant).await?;
+            last.push((*tenant, head.sequence));
             let verdict = chain::verify(&transaction, *tenant, keys).await?;
             match chain::head_state(&head, *tenant, keys) {
                 // Lần lùi trước đã xong khách này (dấu "đã lùi" ký đúng): chỉ cần các dòng còn nguyên theo `v1`.
@@ -109,9 +112,14 @@ impl DataUpgrade for SignChainHeads {
         transaction.commit().await?;
         // Sau khi lùi xong: cho nghỉ khoá chuỗi (vẫn kiểm được dòng cũ). Nâng cấp lại thấy đầu chuỗi chưa ký mà không có
         // khoá đang hoạt động nào là trạng thái hợp lệ; còn khoá đang hoạt động thì là dấu hiệu chữ ký bị xoá.
-        for (tenant, _) in &known {
-            keys.retire(TenantId::from_uuid(tenant.as_uuid()), chain::KEY_PURPOSE, KeyKind::Chain)
-                .await?;
+        for (tenant, sequence) in last {
+            keys.retire(
+                TenantId::from_uuid(tenant.as_uuid()),
+                chain::KEY_PURPOSE,
+                KeyKind::Chain,
+                Some(sequence),
+            )
+            .await?;
         }
         Ok(())
     }
