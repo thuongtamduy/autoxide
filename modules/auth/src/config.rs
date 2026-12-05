@@ -11,6 +11,7 @@ pub(crate) const TOKEN_SECRET: Setting = Setting::new(
      unset, a random key is generated at startup: access tokens then stop working after a \
      restart (clients refresh them), and several servers cannot share them.",
 )
+.stable()
 .secret()
 .with_example("change-me-to-a-long-random-value-from-openssl-rand");
 
@@ -21,6 +22,7 @@ pub(crate) const TOKEN_SECRET_PREVIOUS: Setting = Setting::new(
      nobody is signed out. Remove them once AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS has passed. Do not \
      list a leaked key here.",
 )
+.stable()
 .secret();
 
 pub(crate) const ACCESS_TOKEN_SECONDS: Setting = Setting::new(
@@ -28,6 +30,7 @@ pub(crate) const ACCESS_TOKEN_SECONDS: Setting = Setting::new(
     "How long an access token stays valid, in seconds (60 to 86400). Short is safer: a stolen \
      token works only until it expires.",
 )
+.stable()
 .with_default("900");
 
 pub(crate) const REFRESH_TOKEN_DAYS: Setting = Setting::new(
@@ -36,6 +39,7 @@ pub(crate) const REFRESH_TOKEN_DAYS: Setting = Setting::new(
      with a fresh lifetime; a session left unused this long must sign in again. A tenant may \
      shorten it for itself with the setting `auth.session_days` at its root unit.",
 )
+.stable()
 .with_default("30");
 
 pub(crate) const LOGIN_MAX_FAILURES: Setting = Setting::new(
@@ -131,7 +135,8 @@ pub(crate) const INVITATION_URL: Setting = Setting::new(
     "Address of the interface's page that accepts an invitation, with `{token}` where the token \
      goes, e.g. `https://app.example.com/invitation?token={token}`. Unset: the mail carries the \
      token for `POST /api/v1/auth/invitations/accept`.",
-);
+)
+.stable();
 
 pub(crate) const INVITATION_DAYS: Setting = Setting::new(
     "AUTOXIDE_AUTH_INVITATION_DAYS",
@@ -175,6 +180,7 @@ pub(crate) const SELF_REGISTRATION: Setting = Setting::new(
      create accounts. A tenant may decide for itself with the setting \
      `auth.staff_registration` at its root unit.",
 )
+.stable()
 .with_default("false");
 
 pub(crate) const TOTP_ISSUER: Setting = Setting::new(
@@ -183,6 +189,7 @@ pub(crate) const TOTP_ISSUER: Setting = Setting::new(
      when a user turns on two-step sign-in. Usually your product name; no `:`. A tenant may \
      use its own name with the setting `auth.totp_issuer` at its root unit.",
 )
+.stable()
 .with_default("Autoxide");
 
 pub(crate) const PASSWORD_RESET_URL: Setting = Setting::new(
@@ -191,6 +198,7 @@ pub(crate) const PASSWORD_RESET_URL: Setting = Setting::new(
      token goes. Password-reset mail links there. When unset, the mail contains the token and \
      says to call `POST /api/v1/auth/password-reset/confirm`.",
 )
+.stable()
 .with_example("https://app.example.com/reset-password?token={token}");
 
 pub(crate) const EMAIL_VERIFICATION_URL: Setting = Setting::new(
@@ -199,6 +207,7 @@ pub(crate) const EMAIL_VERIFICATION_URL: Setting = Setting::new(
      token goes. Verification mail links there. When unset, the mail contains the token and \
      says to call `POST /api/v1/auth/email-verification/confirm`.",
 )
+.stable()
 .with_example("https://app.example.com/verify-email?token={token}");
 
 pub(crate) const EMAIL_CHANGE_REPORT_URL: Setting = Setting::new(
@@ -227,6 +236,7 @@ pub(crate) const PASSKEY_RP_ID: Setting = Setting::new(
      its subdomains. When unset, passkey sign-in is off. Changing it later makes every \
      registered passkey unusable.",
 )
+.stable()
 .with_example("example.com");
 
 pub(crate) const PASSKEY_ORIGINS: Setting = Setting::new(
@@ -235,6 +245,7 @@ pub(crate) const PASSKEY_ORIGINS: Setting = Setting::new(
      `https://app.example.com,https://example.com`. Each must be on AUTOXIDE_AUTH_PASSKEY_RP_ID \
      or a subdomain of it. Unset: `https://<AUTOXIDE_AUTH_PASSKEY_RP_ID>`.",
 )
+.stable()
 .with_example("https://app.example.com");
 
 /// Độ dài tối thiểu của khoá ký token: 256 bit, bằng độ dài đầu ra của SHA-256.

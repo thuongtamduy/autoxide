@@ -180,6 +180,10 @@ const FIXES: &[(&str, &str)] = &[
         "Remove the entry from scripts/rust-free-paths.txt: the file is read by Rust (a crate directory, `include_str!`, or a test that reads it at run time), so a change to it must run the Rust tests.",
     ),
     (
+        "setting-tier",
+        "Keep one list of stable settings: a setting marked `.stable()` in code must be in the stable settings table of docs/COMPATIBILITY.md (and .vi.md), and the other way round; at most 60, each with a full English description. Then run `cargo xtask regen`.",
+    ),
+    (
         "single-copy",
         "Use the same version as the library that pins it (for `matchit`: the one axum uses); align it in [workspace.dependencies] so Cargo.lock keeps one copy.",
     ),

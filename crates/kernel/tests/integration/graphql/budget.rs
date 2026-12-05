@@ -349,6 +349,10 @@ async fn cache_cau_introspection() {
         }
         // Câu introspection khác: dựng riêng, câu trả lời khác.
         let other = send(&app, "{ __schema { queryType { name } } }").await;
+        // Bốn request cùng lúc cùng một câu chưa có trong cache: chỉ một lần dựng, ba lần chờ rồi đọc cache.
+        let same = "{ __schema { mutationType { name } } }";
+        let answers = futures_util::future::join_all((0..4).map(|_| send(&app, same))).await;
+        assert!(answers.iter().all(|answer| *answer == answers[0]), "{answers:?}");
         drop(guard);
         assert_ne!(other, first);
         assert!(other.contains("queryType"), "{other}");
@@ -359,8 +363,60 @@ async fn cache_cau_introspection() {
                 .filter(|line| line["message"] == message)
                 .count()
         };
-        assert_eq!(count("graphql introspection answer cached"), 2, "{text}");
-        assert_eq!(count("graphql introspection answered from cache"), 3, "{text}");
+        assert_eq!(count("graphql introspection answer cached"), 3, "{text}");
+        assert_eq!(count("graphql introspection answered from cache"), 6, "{text}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn dung_introspection_tinh_nang_vao_gioi_han_theo_dia_chi() {
+    TestDatabase::run(async |test| {
+        // Mặc định của máy chủ: 600 lượt / phút, burst 60, theo địa chỉ.
+        let app = TestApp::builder(test)
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE", "600")
+            .setting("AUTOXIDE_HTTP_RATE_LIMIT_BURST", "60")
+            .build()
+            .await
+            .unwrap();
+        // Request không đăng nhập từ một địa chỉ cố định (như qua socket thật).
+        async fn send(app: &TestApp, query: &str) -> (StatusCode, Value) {
+            use tower::ServiceExt;
+            let mut request = axum::http::Request::post("/api/v1/graphql")
+                .header("content-type", "application/json")
+                .body(axum::body::Body::from(json!({ "query": query }).to_string()))
+                .unwrap();
+            let address = std::net::SocketAddr::from(([198, 51, 100, 7], 40000));
+            request.extensions_mut().insert(axum::extract::ConnectInfo(address));
+            let response = app.router().into_axum().oneshot(request).await.unwrap();
+            let status = StatusCode::from_u16(response.status().as_u16()).unwrap();
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice(&body).unwrap())
+        }
+        let first = "{ __type(name: \"Query\") { name } }";
+        let (status, answer) = send(&app, first).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        // Câu trúng cache chỉ tính một lượt như request thường: 30 lần đều được (tính 20 lượt mỗi lần thì đã vượt).
+        for _ in 0..30 {
+            let (status, answer) = send(&app, first).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(answer["data"]["__type"]["name"], "Query");
+        }
+        // Câu introspection khác văn bản (không trúng cache): mỗi lần dựng tính 20 lượt — vài lần là hết hạn mức,
+        // `429 rate_limited` như đường thường (với một lượt mỗi lần thì cả 8 câu đều lọt).
+        let mut limited = None;
+        for index in 0..8 {
+            let (status, answer) =
+                send(&app, &format!("{{ __type(name: \"T{index}\") {{ name }} }}")).await;
+            if status == StatusCode::TOO_MANY_REQUESTS {
+                assert_eq!(answer["code"], "rate_limited", "{answer}");
+                limited = Some(index);
+                break;
+            }
+            assert_eq!(status, StatusCode::OK, "{answer}");
+        }
+        assert!(limited.is_some_and(|index| index >= 1), "{limited:?}");
     })
     .await
     .unwrap();

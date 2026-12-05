@@ -40,6 +40,7 @@ pub const MODULES: Setting = Setting::new(
      hold rows must be selected or left out with `-name`, or the server refuses to start. See \
      docs/MODULES.md for the list of modules.",
 )
+.stable()
 .with_default("official")
 .with_example("official,tax,ledger,invoices,-plans");
 

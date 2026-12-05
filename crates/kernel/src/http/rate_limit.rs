@@ -103,6 +103,25 @@ impl<K: Eq + std::hash::Hash + Copy> Gcra<K> {
     }
 }
 
+impl<K: Eq + std::hash::Hash + Copy> Gcra<K> {
+    /// Charges `units` more requests to a request already let through (an expensive one): allowed while the client
+    /// is within the state its request was admitted in, then pushes its next allowed time by `units` intervals.
+    fn charge(&self, client: K, units: u32, now: Instant) -> Decision {
+        let Ok(mut clients) = self.clients.lock() else {
+            return Decision::Allow;
+        };
+        let tat = clients.get(&client).copied().unwrap_or(now).max(now);
+        let ahead = tat - now;
+        // Request đang chạy đã được lớp ngoài nhận (đẩy `tat` thêm một `interval`): còn trong trạng thái đó thì được.
+        let room = self.tolerance + self.interval;
+        if ahead > room {
+            return Decision::Deny(ahead - room);
+        }
+        clients.insert(client, tat + self.interval * units);
+        Decision::Allow
+    }
+}
+
 /// The outcome of evaluating a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Decision {
@@ -118,6 +137,16 @@ impl RateLimiter {
             cells,
             policy: super::rate_limit_headers::gcra_policy("address", limit),
         })
+    }
+
+    /// Charges `units` more requests to a request from `client` already let through (see `Gcra::charge`); `Some(wait)`
+    /// when the client has no room left (answer with [`refused`]). An unknown address is not limited.
+    pub(super) fn charge(&self, client: Option<&ClientIp>, units: u32) -> Option<Duration> {
+        let client = client.and_then(|ip| ip.0).map(group)?;
+        match self.cells.charge(client, units, Instant::now()) {
+            Decision::Allow => None,
+            Decision::Deny(wait) => Some(wait),
+        }
     }
 
     /// Evaluates one request from `client` at time `now`.
@@ -316,21 +345,23 @@ pub(super) async fn limit(
             }
             response
         }
-        (Decision::Deny(wait), ..) => {
-            metrics::counter!("http_rate_limited_total").increment(1);
-            // Làm tròn lên: chờ đúng số giây báo thì chắc chắn được nhận.
-            let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
-            Error::too_many_requests(
-                "rate_limited",
-                "Too many requests from your address. Wait {seconds} seconds, then retry; send \
-                 requests more slowly to avoid this.",
-            )
-            .with_param("seconds", seconds)
-            .with_retry_after(seconds)
-            .with_rate_limit(limiter.policy)
-            .into_response()
-        }
+        (Decision::Deny(wait), ..) => refused(&limiter, wait).into_response(),
     }
+}
+
+/// The `429 rate_limited` error for a client that must wait `wait`.
+pub(super) fn refused(limiter: &RateLimiter, wait: Duration) -> Error {
+    metrics::counter!("http_rate_limited_total").increment(1);
+    // Làm tròn lên: chờ đúng số giây báo thì chắc chắn được nhận.
+    let seconds = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+    Error::too_many_requests(
+        "rate_limited",
+        "Too many requests from your address. Wait {seconds} seconds, then retry; send \
+         requests more slowly to avoid this.",
+    )
+    .with_param("seconds", seconds)
+    .with_retry_after(seconds)
+    .with_rate_limit(limiter.policy)
 }
 
 #[cfg(test)]
@@ -443,6 +474,28 @@ mod tests {
         assert_eq!(acting.permissions(), ["acting"]);
         let standing = limited.principal_of(&tenant, user).await.unwrap().unwrap();
         assert_eq!(standing.permissions(), ["standing"]);
+    }
+
+    #[test]
+    fn tinh_them_luot_cho_request_nang() {
+        // 600/phút, burst 60: mỗi lần tính thêm 19 lượt; ba lần liền được, lần thứ tư phải chờ.
+        let limiter = limiter(600, 60);
+        let client = ip("203.0.113.9");
+        let now = Instant::now();
+        for _ in 0..3 {
+            assert_eq!(limiter.check(client, now), Decision::Allow);
+            assert_eq!(limiter.cells.charge(client, 19, now), Decision::Allow);
+        }
+        // Lần thứ tư bị chặn (ở lớp ngoài hay lúc tính thêm).
+        let fourth = match limiter.check(client, now) {
+            Decision::Allow => limiter.cells.charge(client, 19, now),
+            denied => denied,
+        };
+        assert!(matches!(fourth, Decision::Deny(_)));
+        // Một phút sau: đủ chỗ cho ~30 lần nặng mỗi phút (600 / 20), tức lại được.
+        let later = now + Duration::from_secs(60);
+        assert_eq!(limiter.check(client, later), Decision::Allow);
+        assert_eq!(limiter.cells.charge(client, 19, later), Decision::Allow);
     }
 
     #[test]
