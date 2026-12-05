@@ -90,7 +90,7 @@ pub(crate) struct ViewAsClaim {
 pub(crate) struct Verified {
     pub tenant: TenantId,
     pub user: Uuid,
-    /// Phiên cấp token; `None` với token cũ.
+    /// Phiên cấp token; luôn có với access token thường, `None` chỉ với token "xem như".
     pub session: Option<Uuid>,
     /// Lần xác thực gần nhất của phiên; `None` với token cũ.
     pub authenticated_at: Option<Timestamp>,
@@ -220,7 +220,8 @@ impl AccessTokens {
         let signature = URL_SAFE_NO_PAD.decode(signature).map_err(|_| invalid_token())?;
         // Nội dung chưa được tin: chỉ đọc `tid` để chọn khoá kiểm chữ ký.
         let claims: Claims = decode_json(payload)?;
-        let tenant = claims.tid.map_or(DEFAULT_TENANT, TenantId::from_uuid);
+        // Mọi token đang cấp đều mang `tid`; thiếu là token hỏng (trước 1.0 không giữ đường token cũ).
+        let tenant = claims.tid.map(TenantId::from_uuid).ok_or_else(invalid_token)?;
         // `verify_slice` so sánh trong thời gian không đổi: không lộ dần chữ ký đúng
         // qua thời gian trả lời. Thử khoá hiện tại rồi từng khoá cũ (đang đổi khoá).
         let mut valid = false;
@@ -253,9 +254,11 @@ impl AccessTokens {
             authenticated_at: claims.auth_time.and_then(Timestamp::from_unix_seconds),
             multi_factor: claims.acr.as_deref() == Some(autoxide_kernel::access::ACR_MULTI_FACTOR),
             // Chỉ nhận khi có đủ cả hai: thiếu một trong hai là token hỏng, không phải token thường.
-            view_as: match (claims.vas, claims.act) {
-                (Some(session), Some(act)) => Some(ViewAsClaim { session, actor: act.sub }),
-                (None, None) => None,
+            view_as: match (claims.vas, claims.act, claims.sid) {
+                (Some(session), Some(act), None) => Some(ViewAsClaim { session, actor: act.sub }),
+                // Access token thường phải mang phiên (`sid`): thiếu thì không kiểm được phiên đã đăng xuất
+                // hay bị thu hồi chưa, nên không nhận (không còn đường "token cũ chỉ kiểm người dùng").
+                (None, None, Some(_)) => None,
                 _ => return Err(invalid_token()),
             },
         })
@@ -403,8 +406,8 @@ mod tests {
         assert_eq!(claims.tid, Some(DEFAULT_TENANT.as_uuid()));
     }
 
-    /// Khách khác ký bằng khoá riêng; đổi `tid` mà giữ chữ ký thì bị từ chối; token cũ không có
-    /// `tid` (ký bằng khoá cấu hình) thuộc khách mặc định và vẫn dùng được.
+    /// Khách khác ký bằng khoá riêng; đổi `tid` mà giữ chữ ký thì bị từ chối; token thiếu `tid` hay
+    /// thiếu `sid` bị từ chối.
     #[test]
     fn khoa_theo_khach_va_token_cu() {
         let other = TenantId::from_uuid(Uuid::now_v7());
@@ -429,15 +432,34 @@ mod tests {
             assert_eq!(tokens().verify(&forged, now()).unwrap_err().code(), "auth.invalid_token");
         }
 
-        // Token cấp trước bước 33: không `tid`, ký bằng khoá cấu hình.
+        // Token không `tid` (ký bằng khoá cấu hình), hay không `sid` (không kiểm được phiên): bị từ chối,
+        // trước 1.0 không giữ đường token cũ.
         let legacy = sign_with(
             b"0123456789abcdef0123456789abcdef",
-            &format!(r#"{{"iss":"autoxide","sub":"{user}","iat":0,"exp":9999999999}}"#),
+            &format!(
+                r#"{{"iss":"autoxide","sub":"{user}","sid":"{}","iat":0,"exp":9999999999}}"#,
+                Uuid::now_v7()
+            ),
         );
-        assert_eq!(
-            tokens().verify(&legacy, now()).map(|v| (v.tenant, v.user)).unwrap(),
-            (DEFAULT_TENANT, user)
-        );
+        assert_eq!(tokens().verify(&legacy, now()).unwrap_err().code(), "auth.invalid_token");
+        let sessionless = tokens()
+            .sign(
+                other,
+                &Claims {
+                    iss: ISSUER.to_owned(),
+                    sub: user,
+                    tid: Some(other.as_uuid()),
+                    iat: 0,
+                    exp: 9_999_999_999,
+                    auth_time: None,
+                    sid: None,
+                    acr: None,
+                    act: None,
+                    vas: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(tokens().verify(&sessionless, now()).unwrap_err().code(), "auth.invalid_token");
     }
 
     #[test]
