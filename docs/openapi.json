@@ -61281,7 +61281,7 @@
         "description": "A template written with the template engine (`{{ name }}`, `{% if %}`, `{% for %}`). Only the\nvariables of `GET /kinds/{kind}/schema` may be used; required ones must be used. Values put into\n`body_html` are always HTML-escaped.",
         "properties": {
           "body_html": {
-            "description": "HTML of the email body (`email` only), placed in the branded mail layout; omitted → made\nfrom `body_text`. Not allowed for messages of category `security` (codes, sign-in notices).",
+            "description": "HTML of the email body (`email` only), placed in the branded mail layout; omitted → made\nfrom `body_text`.",
             "type": [
               "string",
               "null"
@@ -243800,7 +243800,7 @@
                 }
               }
             },
-            "description": "Unknown kind (`notifications.kind_unknown`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule)."
+            "description": "Unknown kind (`notifications.kind_unknown`), a kind that always uses its default text — the opt-out confirmation and every `security` message (`notifications.template_locked`), a template too big (`template.limit_exceeded`), or invalid fields (`validation_failed`; each problem has code `template.syntax_error`, `template.unknown_variable`, `template.required_variable_missing` or a length rule)."
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -252196,7 +252196,7 @@
                 }
               }
             },
-            "description": "Missing `orders.returns.manage` at the order's shop (code `permission_denied`), or an AI agent asked for `refund` with money due back (code `orders.agent_cannot_refund_return`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `orders.returns.manage` at the order's shop, or `orders.refund` there for `refund` (code `permission_denied`), or an AI agent asked for `refund` with money due back (code `orders.agent_cannot_refund_return`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {
@@ -255644,7 +255644,7 @@
                 }
               }
             },
-            "description": "Missing `orders.manage` at the order's shop (code `permission_denied`), or an AI agent tried to cancel an order that still holds money (code `orders.agent_cannot_refund`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
+            "description": "Missing `orders.manage` at the order's shop (code `permission_denied`), cancelling a paid order without `orders.refund` there (code `permission_denied` or `orders.cancel_needs_refund`), or an AI agent tried to cancel an order that still holds money (code `orders.agent_cannot_refund`). The tenant's plan does not include this module (`module_not_enabled`), or the subscription is suspended or canceled and data can only be read (`tenant_read_only`)."
           },
           "404": {
             "content": {

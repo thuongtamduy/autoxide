@@ -17439,7 +17439,7 @@ class NotificationTemplateDraftRequest(TypedDict):
     """
 
     #: HTML of the email body (`email` only), placed in the branded mail layout; omitted → made
-    #: from `body_text`. Not allowed for messages of category `security` (codes, sign-in notices).
+    #: from `body_text`.
     body_html: NotRequired[str | None]
 
     #: Plain text: the text part of the email and the inbox body. Required on `email` and `in_app`.

@@ -193,6 +193,21 @@ pub(crate) fn cancel_needs_refund() -> Error {
     )
 }
 
+pub(crate) fn cancel_paid_other_tool() -> Error {
+    Error::conflict(
+        "orders.cancel_paid_other_tool",
+        "The order was paid, so cancelling it pays the money back: use the tool `orders.cancel_order` (it needs \
+         `orders.refund`).",
+    )
+}
+
+pub(crate) fn return_refund_other_tool() -> Error {
+    Error::conflict(
+        "orders.return_refund_other_tool",
+        "The `refund` step of a return pays money back: use the tool `orders.refund_return` (it needs `orders.refund`).",
+    )
+}
+
 /// AI agent không chạy bước `refund` của đổi trả khi còn tiền phải trả. Không trỏ
 /// sang lệnh hoàn tiền của đơn: hoàn ở đó rồi người chạy bước `refund` sẽ là hoàn hai lần.
 pub(crate) fn agent_cannot_refund_return() -> Error {

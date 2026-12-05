@@ -600,6 +600,10 @@ impl NotificationsService {
     ) -> Result<TemplateVersion, Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
+        // Loại tin luôn dùng mẫu mặc định: không đưa bản cũ (lưu trước khi khoá) trở lại dùng.
+        if locked(&kind) {
+            return Err(template_locked());
+        }
         let transaction = tenant.db().begin_write().await?;
         let found = transaction
             .find::<TemplateVersion>()

@@ -312,3 +312,34 @@ async fn huy_don_da_tra_tien_can_quyen_hoan_tien() {
     .await
     .unwrap();
 }
+
+/// Tool MCP: `transition_order` (khai `orders.manage`) không huỷ đơn đã trả tiền — việc trả tiền đi `cancel_order`
+/// (khai `orders.refund`), để người duyệt bước của luật tự động, xét theo permission khai trên tool, cũng phải có quyền
+/// hoàn tiền. Đơn chưa trả thì `transition_order` vẫn huỷ được.
+#[tokio::test]
+async fn tool_huy_don_da_tra_tien_di_tool_rieng() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let (id, payment, amount) = paid_order(&shop).await;
+        let call = |name: &str, arguments: serde_json::Value| {
+            autoxide_testkit::mcp::CallToolRequestParams::new(name.to_owned())
+                .with_arguments(arguments.as_object().unwrap().clone())
+        };
+        let client = shop.mcp("boss").await.unwrap();
+        let answer = client
+            .call_tool(call("orders.transition_order", json!({"id": id, "to": "cancelled"})))
+            .await
+            .unwrap();
+        assert_eq!(answer.is_error, Some(true), "{answer:?}");
+        assert_eq!(answer.structured_content.unwrap()["code"], "orders.cancel_paid_other_tool");
+        assert!(super::refund_rows(&shop.ledger).is_empty());
+        let answer =
+            client.call_tool(call("orders.cancel_order", json!({"id": id}))).await.unwrap();
+        assert_ne!(answer.is_error, Some(true), "{answer:?}");
+        client.cancel().await.unwrap();
+        drain(&shop).await;
+        refunded_once(&shop, id, payment, amount).await;
+    })
+    .await
+    .unwrap();
+}

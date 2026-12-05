@@ -34,6 +34,16 @@ const STAFF_TARGETS: [OrderStatus; 5] = [
     OrderStatus::Cancelled,
 ];
 
+/// Huỷ đơn đã trả tiền (là hoàn tiền) có được làm qua đường này không.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refunds {
+    /// Được, khi người gọi có `orders.refund` ở nút của đơn (REST, tool `orders.cancel_order`).
+    Allowed,
+    /// Không: tool `orders.transition_order` khai `orders.manage`, nên người duyệt bước của luật tự động chỉ cần
+    /// quyền đó — việc trả tiền đi tool `orders.cancel_order` khai `orders.refund`.
+    OtherTool,
+}
+
 impl OrdersService {
     /// Nhân viên chuyển đơn `id` sang `to` (`orders.manage` ở nút của đơn; huỷ đơn đã trả tiền cần thêm
     /// `orders.refund`). `expected`: `updated_at`
@@ -46,6 +56,7 @@ impl OrdersService {
         to: OrderStatus,
         reason: Option<String>,
         expected: Option<Timestamp>,
+        refunds: Refunds,
     ) -> Result<order::Model, Error> {
         principal.require(&MANAGE)?;
         let row = self.order(tenant, id).await?;
@@ -64,9 +75,15 @@ impl OrdersService {
         }
         // Huỷ đơn đã trả tiền là hoàn tiền: cần cả `orders.refund` ở nút của đơn (rủi ro tiền, step-up) — quyền chuyển
         // trạng thái hằng ngày không đủ. Kiểm trước theo dòng vừa đọc, kiểm lại trên dòng đã khoá (đơn vừa được trả).
-        let may_refund = principal.require(&REFUND).is_ok()
+        let cancelling = to == OrderStatus::Cancelled;
+        let may_refund = cancelling
+            && refunds == Refunds::Allowed
+            && principal.require(&REFUND).is_ok()
             && principal.require_at(&tenant.db().read(), &REFUND, target).await.is_ok();
-        if to == OrderStatus::Cancelled && row.paid_minor > row.refunded_minor {
+        if cancelling && row.paid_minor > row.refunded_minor {
+            if refunds == Refunds::OtherTool {
+                return Err(errors::cancel_paid_other_tool());
+            }
             principal.require(&REFUND)?;
             principal.require_at(&tenant.db().read(), &REFUND, target).await?;
         }
@@ -84,11 +101,11 @@ impl OrdersService {
                 {
                     Err(errors::agent_cannot_refund())
                 }
-                _ if !may_refund
-                    && to == OrderStatus::Cancelled
-                    && current.paid_minor > current.refunded_minor =>
-                {
-                    Err(errors::cancel_needs_refund())
+                _ if !may_refund && cancelling && current.paid_minor > current.refunded_minor => {
+                    Err(match refunds {
+                        Refunds::OtherTool => errors::cancel_paid_other_tool(),
+                        Refunds::Allowed => errors::cancel_needs_refund(),
+                    })
                 }
                 _ => Ok(true),
             }

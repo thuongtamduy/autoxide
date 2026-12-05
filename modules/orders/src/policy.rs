@@ -35,7 +35,9 @@ pub(crate) const ACCEPTANCE_HOURS: OrgSetting = OrgSetting::new(
 .checked(|value| match value.as_i64() {
     Some(hours) if (0..=720).contains(&hours) => Ok(value.clone()),
     _ => Err("must be a whole number from 0 to 720".to_owned()),
-});
+})
+// Hạn ngắn làm job tự huỷ — tức hoàn tiền — mọi đơn đã trả chưa nhận kịp: người đổi phải có quyền hoàn tiền.
+.guarded_by(&crate::permissions::REFUND);
 
 /// Hạn đổi trả, ngày sau khi giao (đơn hoàn tất khi hết hạn).
 pub(crate) const RETURN_WINDOW_DAYS: OrgSetting = OrgSetting::new(

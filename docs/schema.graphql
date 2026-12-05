@@ -34296,7 +34296,7 @@ variables of `GET /kinds/{kind}/schema` may be used; required ones must be used.
 input NotificationTemplateDraftRequestInput {
 	"""
 	HTML of the email body (`email` only), placed in the branded mail layout; omitted → made
-	from `body_text`. Not allowed for messages of category `security` (codes, sign-in notices).
+	from `body_text`.
 	"""
 	body_html: String
 	"""

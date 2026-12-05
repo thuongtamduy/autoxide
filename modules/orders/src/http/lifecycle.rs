@@ -68,7 +68,17 @@ pub(crate) async fn transition(
     let to = OrderStatus::parse(&input.to).ok_or_else(|| {
         Error::validation(vec![FieldError::new("to", "invalid", "is not an order status")])
     })?;
-    let row = service.staff_transition(&tenant, &principal, id, to, input.reason, expected).await?;
+    let row = service
+        .staff_transition(
+            &tenant,
+            &principal,
+            id,
+            to,
+            input.reason,
+            expected,
+            crate::actions::Refunds::Allowed,
+        )
+        .await?;
     let version = row.updated_at;
     let view = service.order_view(&tenant, row).await?;
     Ok(Tagged { version, data: OrderResponse::new(view)? })

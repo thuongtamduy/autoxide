@@ -116,6 +116,27 @@ pub(crate) struct ListReturnsInput {
     pub count: Option<bool>,
 }
 
+/// An order to cancel.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = OrdersCancelOrderInput)]
+pub(crate) struct CancelOrderInput {
+    /// Id of the order.
+    pub id: Uuid,
+    /// Why (kept in the history; shown to the buyer).
+    #[validate(length(min = 1, max = 200))]
+    pub reason: Option<String>,
+}
+
+/// A received return to refund.
+#[derive(Debug, Deserialize, Validate, Schema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = OrdersRefundReturnInput)]
+pub(crate) struct RefundReturnInput {
+    /// Id of the return.
+    pub id: Uuid,
+}
+
 /// A step of a return.
 #[derive(Debug, Deserialize, Validate, Schema)]
 #[serde(deny_unknown_fields)]
@@ -173,6 +194,7 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
     let s = || service.clone();
     let (list, get, transition, ship) = (s(), s(), s(), s());
     let (refund, returns, decide) = (s(), s(), s());
+    let (cancel, refund_step) = (s(), s());
     let (lookup, claim) = (s(), s());
     vec![
         Tool::new(
@@ -220,9 +242,8 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
         Tool::new(
             "transition_order",
             "Move an order through its lifecycle: accept it (`preparing`), mark it shipping, \
-             delivered or failed, or cancel it (a paid order is refunded through the payment \
-             partner). An AI agent cannot cancel an order that still holds money \
-             (`orders.agent_cannot_refund`): refund it first with `orders.refund_order`.",
+             delivered or failed, or cancel an unpaid one. Cancelling a paid order refunds it: use \
+             `orders.cancel_order` (`orders.cancel_paid_other_tool` otherwise).",
             move |tenant: TenantContext, principal: Principal, input: TransitionOrderInput| {
                 let service = transition.clone();
                 async move {
@@ -234,13 +255,50 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
                         )])
                     })?;
                     let row = service
-                        .staff_transition(&tenant, &principal, input.id, to, input.reason, None)
+                        .staff_transition(
+                            &tenant,
+                            &principal,
+                            input.id,
+                            to,
+                            input.reason,
+                            None,
+                            crate::actions::Refunds::OtherTool,
+                        )
                         .await?;
                     OrderResponse::new(service.order_view(&tenant, row).await?)
                 }
             },
         )
         .requires(MANAGE)
+        .open_world()
+        .destructive(),
+        // Huỷ đơn đã trả tiền là hoàn tiền: tool riêng khai `orders.refund`, để người duyệt bước của luật tự động
+        // (xét theo permission khai trên tool) cũng phải có quyền hoàn tiền và xác nhận lại (rủi ro tiền).
+        Tool::new(
+            "cancel_order",
+            "Cancel an order; a paid order is refunded through the payment partner (needs \
+             `orders.refund` and `orders.manage` at the order's shop). An AI agent cannot cancel an \
+             order that still holds money (`orders.agent_cannot_refund`): refund it first with \
+             `orders.refund_order`.",
+            move |tenant: TenantContext, principal: Principal, input: CancelOrderInput| {
+                let service = cancel.clone();
+                async move {
+                    let row = service
+                        .staff_transition(
+                            &tenant,
+                            &principal,
+                            input.id,
+                            OrderStatus::Cancelled,
+                            input.reason,
+                            None,
+                            crate::actions::Refunds::Allowed,
+                        )
+                        .await?;
+                    OrderResponse::new(service.order_view(&tenant, row).await?)
+                }
+            },
+        )
+        .requires(REFUND)
         .open_world()
         .destructive(),
         Tool::new(
@@ -324,10 +382,9 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
         Tool::new(
             "decide_return",
             "Move a return forward: `approve` or `reject` (with a reason code of \
-             `orders.return_rejected`) the request, `receive` the items, `refund` the computed \
-             amount, or `close` it. Returns the return with its photos (`media_ids`). An AI agent \
-             cannot `refund` when money is due back (`orders.agent_cannot_refund_return`): a person does \
-             that step.",
+             `orders.return_rejected`) the request, `receive` the items, or `close` it. Returns the \
+             return with its photos (`media_ids`). Refunding it is `orders.refund_return` \
+             (`orders.return_refund_other_tool` otherwise).",
             move |tenant: TenantContext, principal: Principal, input: DecideReturnInput| {
                 let service = decide.clone();
                 async move {
@@ -339,6 +396,9 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
                     };
                     let action =
                         return_action(&service, &tenant, &principal, input.id, body).await?;
+                    if matches!(action, crate::returns::ReturnAction::Refund) {
+                        return Err(crate::errors::return_refund_other_tool());
+                    }
                     let row =
                         service.transition_return(&tenant, &principal, input.id, action).await?;
                     ReturnResponse::new(row)
@@ -346,6 +406,31 @@ pub(crate) fn all(service: &Arc<OrdersService>) -> Vec<Tool> {
             },
         )
         .requires(RETURNS_MANAGE)
+        .idempotent()
+        .open_world()
+        .destructive(),
+        // Bước `refund` của đổi trả trả tiền: tool riêng khai `orders.refund` (như `cancel_order`).
+        Tool::new(
+            "refund_return",
+            "Refund the computed amount of a received return (needs `orders.refund` and \
+             `orders.returns.manage` at the order's shop). An AI agent cannot do it when money is due \
+             back (`orders.agent_cannot_refund_return`): a person does that step.",
+            move |tenant: TenantContext, principal: Principal, input: RefundReturnInput| {
+                let service = refund_step.clone();
+                async move {
+                    let row = service
+                        .transition_return(
+                            &tenant,
+                            &principal,
+                            input.id,
+                            crate::returns::ReturnAction::Refund,
+                        )
+                        .await?;
+                    ReturnResponse::new(row)
+                }
+            },
+        )
+        .requires(REFUND)
         .idempotent()
         .open_world()
         .destructive(),
