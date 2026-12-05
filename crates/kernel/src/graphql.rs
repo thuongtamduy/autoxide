@@ -12,6 +12,7 @@
 //! 64 KiB body, no batching, no subscriptions. Guide: `docs/guides/graphql.md`.
 
 mod execute;
+mod introspection;
 mod limits;
 mod project;
 mod prune;
@@ -20,12 +21,12 @@ mod settings;
 mod shape;
 
 pub(crate) use execute::Caller;
+pub(crate) use introspection::introspection_repeated;
 pub(crate) use limits::{
-    classify_errors, expanded_size, localize, longest_name, nesting, root_fields, tokens,
-    trim_errors, written_parts,
+    classify_errors, expanded_size, localize, root_fields, scan, trim_errors, written_parts,
 };
 pub(crate) use project::project;
-pub(crate) use prune::{merge_cost, prune, spread_depth, variable_copies};
+pub(crate) use prune::{merge_cost, prune, spread_depth, variable_copies, variable_weights};
 pub use relation::Relation;
 pub(crate) use settings::{GraphqlConfig, read_settings};
 

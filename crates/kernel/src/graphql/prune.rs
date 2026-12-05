@@ -188,10 +188,7 @@ pub(crate) fn argument_weight<V: std::fmt::Display>(
     arguments
         .iter()
         .map(|(_, value)| {
-            let nodes = value
-                .node
-                .to_string()
-                .bytes()
+            let nodes = outside_strings(&value.node.to_string())
                 .filter(|byte| matches!(byte, b',' | b'[' | b'{' | b':' | b'$'))
                 .count();
             1usize.saturating_add(nodes)
@@ -201,9 +198,32 @@ pub(crate) fn argument_weight<V: std::fmt::Display>(
 
 // Số tham chiếu biến (`$x`) trong một giá trị đối số, kể cả trong list và object (mỗi tham chiếu có thể là một lỗi
 // "biến chưa khai báo" hay "sai vị trí"). Đếm dấu `$` trong dạng chữ GraphQL của giá trị: kiểu giá trị chưa hằng của
-// parser không được thư viện xuất ra để khớp mẫu; `$` trong chuỗi cũng tính (đếm thừa vô hại).
+// parser không được thư viện xuất ra để khớp mẫu; `$` trong chuỗi không tính.
 pub(crate) fn variables_in(value: &impl std::fmt::Display) -> usize {
-    value.to_string().bytes().filter(|byte| *byte == b'$').count()
+    outside_strings(&value.to_string()).filter(|byte| *byte == b'$').count()
+}
+
+// Các byte của dạng chữ GraphQL một giá trị, bỏ phần trong chuỗi: văn bản dài viết thẳng trong đối số (có dấu phẩy, `$`,
+// ngoặc) không phải nút của giá trị, đếm vào thì một mutation hợp lệ bị từ chối nhầm. Dạng chữ do thư viện in ra: mọi
+// chuỗi (kể cả chuỗi khối) in thành `"…"` với `"` và `\` thoát bằng `\`.
+fn outside_strings(text: &str) -> impl Iterator<Item = u8> + '_ {
+    let (mut inside, mut escaped) = (false, false);
+    text.bytes().filter(move |byte| {
+        if inside {
+            match (escaped, byte) {
+                (true, _) => escaped = false,
+                (false, b'\\') => escaped = true,
+                (false, b'"') => inside = false,
+                _ => {}
+            }
+            false
+        } else if *byte == b'"' {
+            inside = true;
+            false
+        } else {
+            true
+        }
+    })
 }
 
 // Độ sâu dài nhất của chuỗi fragment spread (A dùng B, B dùng C…) từ operation, tính bằng vòng lặp (không đệ quy): các
@@ -261,7 +281,7 @@ pub(crate) fn spread_depth(document: &ExecutableDocument) -> usize {
 // thêm không quá `cap` × 64 byte.
 pub(crate) fn variable_copies(
     document: &ExecutableDocument,
-    variables: &serde_json::Map<String, serde_json::Value>,
+    variables: &HashMap<String, usize>,
     cap: usize,
 ) -> usize {
     let mut walk = CopyWalk {
@@ -291,7 +311,7 @@ pub(crate) fn variable_copies(
 
 struct CopyWalk<'a> {
     document: &'a ExecutableDocument,
-    variables: &'a serde_json::Map<String, serde_json::Value>,
+    variables: &'a HashMap<String, usize>,
     cap: usize,
     // Cỡ giá trị mặc định của biến (`$d: String = "…"`): biến không gửi trong `variables` thì lúc chạy thư viện chép giá
     // trị mặc định cho MỖI lần dùng, như giá trị gửi lên.
@@ -306,7 +326,7 @@ struct CopyWalk<'a> {
 impl<'a> CopyWalk<'a> {
     fn weight_of(&self, name: &str) -> usize {
         match self.variables.get(name) {
-            Some(value) => json_weight(value),
+            Some(weight) => *weight,
             None => self.defaults.get(name).copied().unwrap_or(1),
         }
     }
@@ -418,6 +438,14 @@ fn default_weights(document: &ExecutableDocument) -> HashMap<String, usize> {
     found
 }
 
+// Cỡ giá trị của mỗi biến gửi lên (`json_weight`), tính trước khi giá trị chuyển vào request của thư viện — không
+// phải giữ thêm một bản sao biến chỉ để đếm.
+pub(crate) fn variable_weights(
+    variables: &serde_json::Map<String, serde_json::Value>,
+) -> HashMap<String, usize> {
+    variables.iter().map(|(name, value)| (name.clone(), json_weight(value))).collect()
+}
+
 // Cỡ một giá trị JSON: mỗi phần tử, trường, giá trị lá một nút, cộng mỗi 64 byte chuỗi (cả tên trường) thêm một.
 fn json_weight(value: &serde_json::Value) -> usize {
     match value {
@@ -501,23 +529,26 @@ mod tests {
         let mut variables = serde_json::Map::new();
         variables.insert("v".to_owned(), serde_json::json!([1, 2, 3, 4]));
         let once = parse("{ a(x: $v) }");
-        assert_eq!(variable_copies(&once, &variables, 1000), 0);
+        assert_eq!(variable_copies(&once, &variable_weights(&variables), 1000), 0);
         let repeated = parse("{ a(x: [$v, $v, $v]) b @skip(if: $w) c @skip(if: $w) }");
         // Hai lần dùng lại `$v` (5 nút mỗi lần) + một lần dùng lại `$w` không có giá trị (1).
-        assert_eq!(variable_copies(&repeated, &variables, 1000), 11);
+        assert_eq!(variable_copies(&repeated, &variable_weights(&variables), 1000), 11);
         // Chuỗi lớn tính theo byte; fragment mở nhiều lần tính mỗi lần.
         variables.insert("s".to_owned(), serde_json::json!("a".repeat(6400)));
-        assert_eq!(variable_copies(&parse("{ a(x: $s) }"), &variables, 1000), 0);
-        assert_eq!(variable_copies(&parse("{ a(x: [$s, $s]) }"), &variables, 1000), 101);
+        assert_eq!(variable_copies(&parse("{ a(x: $s) }"), &variable_weights(&variables), 1000), 0);
+        assert_eq!(
+            variable_copies(&parse("{ a(x: [$s, $s]) }"), &variable_weights(&variables), 1000),
+            101
+        );
         let spreads = parse("{ ...F ...F ...F } fragment F on Query { a(x: $s) }");
-        assert_eq!(variable_copies(&spreads, &variables, 1000), 202);
+        assert_eq!(variable_copies(&spreads, &variable_weights(&variables), 1000), 202);
         // Biến không gửi lên mà có giá trị mặc định: tính theo cỡ giá trị mặc định.
         let big = "a".repeat(6400);
         let defaulted = parse(&format!("query($d: String = \"{big}\") {{ a(x: [$d, $d]) }}"));
-        assert_eq!(variable_copies(&defaulted, &variables, 1000), 101);
+        assert_eq!(variable_copies(&defaulted, &variable_weights(&variables), 1000), 101);
         // List rỗng lồng: mỗi phần tử một nút như `json_weight`.
         let lists = format!("query($d: [[Int]] = [{}]) {{ a(x: [$d, $d]) }}", "[] ".repeat(100));
-        assert!(variable_copies(&parse(&lists), &variables, 1000) >= 100);
+        assert!(variable_copies(&parse(&lists), &variable_weights(&variables), 1000) >= 100);
     }
 
     #[test]
@@ -530,5 +561,29 @@ mod tests {
         let count: usize =
             field.node.arguments.iter().map(|(_, value)| variables_in(&value.node)).sum();
         assert_eq!(count, 3);
+    }
+
+    #[test]
+    fn khong_dem_ky_tu_trong_chuoi() {
+        let first_field = |query: &str| {
+            let document = parse(query);
+            let (_, operation) = document.operations.iter().next().unwrap();
+            let Selection::Field(field) = &operation.node.selection_set.node.items[0].node else {
+                panic!("a field");
+            };
+            field.node.clone()
+        };
+        // Văn bản dài viết thẳng: dấu phẩy, ngoặc, `$`, dấu nháy thoát bên trong không phải nút của giá trị.
+        let text = "a, b: [c] {d} $e \\\" ".repeat(500);
+        let field = first_field(&format!("{{ a(x: \"{text}\", y: \"\"\"{text}\"\"\") }}"));
+        assert_eq!(argument_weight(&field.arguments), 2);
+        let count: usize = field.arguments.iter().map(|(_, value)| variables_in(&value.node)).sum();
+        assert_eq!(count, 0);
+        // Ngoài chuỗi vẫn đếm.
+        let field = first_field("{ a(x: [\"$,\", $v, {k: \"[\"}]) }");
+        // `[`, `,`, `,`, `{`, `:` và `$` của `$v`.
+        assert_eq!(argument_weight(&field.arguments), 1 + 6);
+        let count: usize = field.arguments.iter().map(|(_, value)| variables_in(&value.node)).sum();
+        assert_eq!(count, 1);
     }
 }
