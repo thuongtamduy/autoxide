@@ -161,7 +161,7 @@ impl Reach {
 impl Principal {
     /// The part `permission` allows; `None` when there is no grant.
     pub(super) fn reach(&self, permission: &Permission) -> Option<Reach> {
-        let grants = self.grants(permission);
+        let grants = self.role_grants(permission);
         if grants.is_empty() {
             return None;
         }
