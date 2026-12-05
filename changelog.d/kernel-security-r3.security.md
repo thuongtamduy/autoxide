@@ -3,7 +3,7 @@
   can enter.
 - GraphQL: a small anonymous query could make the server build megabytes of validation errors. Now, before
   validation: only the operation that runs and the fragments it uses are checked (several operations need
-  `operationName`, `graphql_operation_required`); a name is at most 256 characters (`graphql_name_too_long`); a query has at most 65,536 names, values and punctuation marks (`graphql_too_many_tokens`), checked before parsing;
+  `operationName`, `graphql_operation_required`); a name is at most 256 characters (`graphql_name_too_long`); a query has at most 65,536 names, values and punctuation marks (`graphql_too_many_tokens`), checked before parsing; a query with a block string that is never closed is refused early as `graphql_invalid_query`;
   fragments nest at most 32 deep; a fragment spread several times counts its root fields each time; and a query writes
   at most twice `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` (never more than 10,000) fields, fragments, variables, directives and
   arguments, a large variable reused counting again by its size each time, also through every fragment spread (`graphql_too_many_parts`). Unknown fields no longer get
