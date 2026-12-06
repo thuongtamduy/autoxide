@@ -11,8 +11,8 @@ use std::process::ExitCode;
 use autoxide_host::tenancy::{NewPlacement, PlacementCheck, Placements};
 use autoxide_kernel::config::DatabaseUrl;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::storage::{S3Location, StorageLocation};
 use autoxide_kernel::tenancy::{Placement, PlacementKind};
+use autoxide_kernel::unstable::storage::{S3Location, StorageLocation};
 
 use super::{
     EXIT_FAILURE, describe_error, report_failure, report_invalid_configuration,

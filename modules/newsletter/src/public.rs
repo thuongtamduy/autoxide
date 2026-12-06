@@ -30,15 +30,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{Queries, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -163,7 +163,7 @@ impl NewsletterService {
     ) -> Result<(), Error> {
         let mut problems = Vec::new();
         let email = match input.email.as_deref() {
-            Some(email) => autoxide_kernel::email::checked(email, "email", &mut problems),
+            Some(email) => autoxide_kernel::unstable::email::checked(email, "email", &mut problems),
             None => {
                 problems.push(FieldError::new("email", "required", "is required"));
                 None
@@ -234,9 +234,9 @@ impl NewsletterService {
             Verdict::Quarantine { reasons } => Some(reasons.join(",")),
         };
         let ip_fingerprint = match client.ip {
-            Some(ip) => {
-                Some(autoxide_kernel::ip_hash::fingerprint(&self.secret, MODULE, ip).await?)
-            }
+            Some(ip) => Some(
+                autoxide_kernel::unstable::ip_hash::fingerprint(&self.secret, MODULE, ip).await?,
+            ),
             None => None,
         };
         let consent = to_json(&json!({
@@ -809,7 +809,7 @@ async fn mark_unsubscribed(
 /// lượt đếm — chữ hoa / thường, phần `+nhãn` sau tên (hầu hết nhà cung cấp giao về hộp chính), dấu chấm trong tên và
 /// tên miền `googlemail.com` của Gmail. Chỉ dùng làm khoá đếm; địa chỉ lưu và gửi giữ nguyên như người dùng nhập.
 pub(crate) fn mailbox(email: &str) -> String {
-    let email = autoxide_kernel::email::normalize(email);
+    let email = autoxide_kernel::unstable::email::normalize(email);
     let Some((local, domain)) = email.rsplit_once('@') else { return email };
     let local = local.split('+').next().unwrap_or(local);
     match domain {

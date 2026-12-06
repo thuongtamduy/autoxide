@@ -5,10 +5,10 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Queries as _};
-use autoxide_kernel::entitlement::Limit;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::entitlement::Limit;
 use uuid::Uuid;
 
 use super::{PromotionView, not_found, record_version, store};

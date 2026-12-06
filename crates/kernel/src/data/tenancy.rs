@@ -384,14 +384,25 @@ impl TenantContext {
     /// Same tenant, with files stored at `storage` (the placement's own store) instead of the shared store.
     /// Built by the database registry; tests build it to try a placement with its own store.
     #[must_use]
+    #[cfg(feature = "unstable")]
     pub fn with_storage(self, storage: Arc<dyn crate::storage::Storage>) -> Self {
+        let inner = Arc::unwrap_or_clone(self.0);
+        TenantContext(Arc::new(Inner { storage: Some(storage), ..inner }))
+    }
+    #[cfg(not(feature = "unstable"))]
+    pub(crate) fn with_storage(self, storage: Arc<dyn crate::storage::Storage>) -> Self {
         let inner = Arc::unwrap_or_clone(self.0);
         TenantContext(Arc::new(Inner { storage: Some(storage), ..inner }))
     }
 
     /// The own file store of the tenant's placement; `None`: the tenant uses the shared store.
     /// [`TenantStorage::new`](crate::storage::TenantStorage::new) chooses it automatically.
+    #[cfg(feature = "unstable")]
     pub fn own_storage(&self) -> Option<&Arc<dyn crate::storage::Storage>> {
+        self.0.storage.as_ref()
+    }
+    #[cfg(not(feature = "unstable"))]
+    pub(crate) fn own_storage(&self) -> Option<&Arc<dyn crate::storage::Storage>> {
         self.0.storage.as_ref()
     }
 

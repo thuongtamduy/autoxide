@@ -58,7 +58,7 @@ pub(crate) async fn limit_use_page(
 /// trang khách của `expand=usage`).
 pub(crate) fn limit_uses_of(
     service: &PlansService,
-    snapshot: &autoxide_kernel::entitlement::TenantEntitlements,
+    snapshot: &autoxide_kernel::unstable::entitlement::TenantEntitlements,
     used: &crate::usage::Usage,
 ) -> Vec<LimitUse> {
     let mut uses = Vec::new();

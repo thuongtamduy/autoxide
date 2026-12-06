@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::ai::TextModel;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::ai::TextModel;
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::ai::FakeTextModel;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse, tool};
@@ -795,13 +795,14 @@ struct FakeAuth;
 struct Names;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::resource::ResourceResolver for Names {
+impl autoxide_kernel::unstable::resource::ResourceResolver for Names {
     async fn resolve(
         &self,
         _: &autoxide_kernel::tenancy::TenantContext,
         _: &str,
-    ) -> Result<Option<autoxide_kernel::resource::Resource>, autoxide_kernel::error::Error> {
-        Ok(Some(autoxide_kernel::resource::Resource::new("Ada")))
+    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, autoxide_kernel::error::Error>
+    {
+        Ok(Some(autoxide_kernel::unstable::resource::Resource::new("Ada")))
     }
 }
 

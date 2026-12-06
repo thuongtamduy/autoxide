@@ -164,7 +164,7 @@ impl SandboxRecipients for StaffRecipients {
         let user = read
             .find::<UserRow>()
             .filter(UserRow::REALM.eq("staff".to_owned()))
-            .filter(UserRow::EMAIL.eq(autoxide_kernel::email::normalize(email)))
+            .filter(UserRow::EMAIL.eq(autoxide_kernel::unstable::email::normalize(email)))
             .filter(UserRow::EMAIL_VERIFIED_AT.is_not_null())
             .filter(UserRow::DISABLED_AT.is_null())
             .one()

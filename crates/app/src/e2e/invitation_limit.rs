@@ -5,9 +5,11 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements, limit_exceeded};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::entitlement::{
+    Entitlements, Limit, TenantEntitlements, limit_exceeded,
+};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 

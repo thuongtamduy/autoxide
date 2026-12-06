@@ -23,7 +23,7 @@ pub(crate) struct BookingsService {
     pub notifier: Option<std::sync::Arc<dyn autoxide_notifications::api::Notifier>>,
     pub sms: Option<std::sync::Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
     /// Ngân sách mã SMS chung của kernel: mọi chỗ gửi mã một lần cùng tiêu.
-    pub sms_codes: autoxide_kernel::throttle::SmsCodeBudget,
+    pub sms_codes: autoxide_kernel::unstable::throttle::SmsCodeBudget,
     /// Cấu hình theo khách (mẫu câu SMS mang mã).
     pub tenant_settings: std::sync::Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
     pub secret: Option<autoxide_kernel::secret::SecretKey>,

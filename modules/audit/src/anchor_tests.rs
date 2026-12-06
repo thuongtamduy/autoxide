@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::TenantKey;
-use autoxide_kernel::doctor::{Probe, Status};
 use autoxide_kernel::event::EventHandler;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
+use autoxide_kernel::unstable::doctor::{Probe, Status};
 use autoxide_testkit::{TestDatabase, all_tenants};
 use serde_json::json;
 
@@ -105,8 +105,9 @@ async fn checkpoint_bat_duoc_dat_lai_dau_chuoi_cu_va_xoa_duoi() {
         assert_eq!(anchor.checkpoints(DEFAULT_TENANT).await.unwrap().len(), 2);
         assert_eq!(doctor.probe().await.status, Status::Failed);
         let task = crate::chain::VerifyAnchors { probe: doctor };
-        let error =
-            autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap_err();
+        let error = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("checkpoint"), "{error}");
     })
     .await
@@ -125,7 +126,9 @@ async fn checkpoint_sua_hay_khoa_la_bi_bao() {
         let task = crate::chain::VerifyAnchors {
             probe: probe_with(DatabaseRegistry::single(database.clone()), Some(anchor.clone())),
         };
-        let done = autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap();
+        let done = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
+            .await
+            .unwrap();
         assert!(done.contains("1 checkpoint(s)"), "{done}");
 
         let file =
@@ -164,8 +167,9 @@ async fn khach_con_checkpoint_ma_mat_chuoi_bi_bao() {
         let task = crate::chain::VerifyAnchors {
             probe: probe_with(DatabaseRegistry::single(database.clone()), Some(anchor)),
         };
-        let error =
-            autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap_err();
+        let error = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("no audit chain"), "{error}");
     })
     .await
@@ -181,7 +185,9 @@ async fn khong_co_noi_luu_thi_tat() {
         let doctor = probe_with(DatabaseRegistry::single(database.clone()), None);
         assert_eq!(doctor.probe().await.status, Status::Ok);
         let task = crate::chain::VerifyAnchors { probe: doctor };
-        let done = autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap();
+        let done = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
+            .await
+            .unwrap();
         assert!(done.contains("No checkpoint store"), "{done}");
     })
     .await
@@ -271,7 +277,9 @@ async fn checkpoint_gui_trong_luc_kiem_khong_bao_nham() {
         let mut doctor = probe_with(DatabaseRegistry::single(database.clone()), None);
         doctor.anchors.connector = autoxide_kernel::module::Later::ready(Some(racing));
         let task = crate::chain::VerifyAnchors { probe: doctor };
-        let done = autoxide_kernel::task::TaskRun::run(&task, &Default::default()).await.unwrap();
+        let done = autoxide_kernel::unstable::task::TaskRun::run(&task, &Default::default())
+            .await
+            .unwrap();
         assert!(done.contains("1 checkpoint(s)"), "{done}");
     })
     .await

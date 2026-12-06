@@ -18,10 +18,10 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::JobQueue;
-use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
-use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
+use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
 use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use uuid::Uuid;
 
 use crate::api::User;
@@ -109,7 +109,7 @@ impl EmailVerifications {
     ) {
         let sent = async {
             let cooldown = std::time::Duration::from_secs(COOLDOWN_SECONDS.unsigned_abs());
-            let throttle = autoxide_kernel::throttle::Throttle::new("auth", 1, cooldown)?;
+            let throttle = autoxide_kernel::unstable::throttle::Throttle::new("auth", 1, cooldown)?;
             let key = format!("registration-notice:{}", user.id);
             if !throttle.hit(tenant, &key).await?.is_allowed() {
                 return Ok(());
@@ -186,7 +186,7 @@ impl EmailVerifications {
         new_email: &str,
         language: Language,
     ) -> Result<(), Error> {
-        let email = autoxide_kernel::email::normalize(new_email);
+        let email = autoxide_kernel::unstable::email::normalize(new_email);
         let confirm = crate::reauth::Confirm::from_request(current_password, reauth_token);
         let problems: Vec<FieldError> = user::check_email_field("new_email", &email)
             .into_iter()

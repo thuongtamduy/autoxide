@@ -7,12 +7,12 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::provider::{
-    Environment, ProviderAccounts, ProviderReply, Target, http_client, send,
-};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::connections::ConnectionStatus;
 use autoxide_kernel::unstable::einvoice::{provider_unavailable, rejected};
+use autoxide_kernel::unstable::provider::{
+    Environment, ProviderAccounts, ProviderReply, Target, http_client, send,
+};
 use serde_json::Value;
 
 use crate::api::PROVIDER;
@@ -66,7 +66,9 @@ impl Client {
     async fn base_url(&self, tenant: &TenantContext) -> Result<&str, Error> {
         let chosen = self.accounts.get(tenant, &ENVIRONMENT).await?;
         let environment = Environment::parse(chosen.as_ref().map(|value| value.as_str()))
-            .ok_or_else(|| autoxide_kernel::provider::not_configured(ENVIRONMENT.name()))?;
+            .ok_or_else(|| {
+                autoxide_kernel::unstable::provider::not_configured(ENVIRONMENT.name())
+            })?;
         Ok(environment.pick(&self.config.api_url, &self.config.sandbox_api_url))
     }
 

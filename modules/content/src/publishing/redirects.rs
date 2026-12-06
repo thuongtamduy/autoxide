@@ -58,8 +58,8 @@ impl ContentService {
         let read = tenant.db().read();
         let mut select = read.find::<Redirect>();
         if let Some(q) = q.map(str::trim).filter(|q| !q.is_empty()) {
-            select =
-                select.filter(Redirect::SEARCH_KEY.contains(&autoxide_kernel::search::fold(q)));
+            select = select
+                .filter(Redirect::SEARCH_KEY.contains(&autoxide_kernel::unstable::search::fold(q)));
         }
         if let Some(locale) = locale {
             select = select.filter(Redirect::LOCALE.eq(locale.to_owned()));
@@ -484,7 +484,7 @@ pub(crate) fn redirect_not_found(id: Uuid) -> Error {
 }
 
 /// Khoá tìm của một chuyển hướng: đường dẫn cũ và địa chỉ đích, bỏ dấu, viết thường — tìm như nhau
-/// trên SQLite và Postgres (`autoxide_kernel::search`).
+/// trên SQLite và Postgres (`autoxide_kernel::unstable::search`).
 pub(crate) fn search_key(from_path: &str, to_url: Option<&str>) -> String {
-    autoxide_kernel::search::fold(&format!("{from_path} {}", to_url.unwrap_or_default()))
+    autoxide_kernel::unstable::search::fold(&format!("{from_path} {}", to_url.unwrap_or_default()))
 }

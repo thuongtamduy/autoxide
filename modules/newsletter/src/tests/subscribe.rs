@@ -3,8 +3,8 @@
 use autoxide_kernel::time::Timestamp;
 use std::time::Duration;
 
-use autoxide_kernel::antispam::AntispamConfig;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::unstable::antispam::AntispamConfig;
 use autoxide_testkit::TestDatabase;
 
 use super::{

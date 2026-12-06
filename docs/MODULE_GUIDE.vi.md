@@ -437,7 +437,7 @@ Route nằm trong `src/http.rs`, đăng ký bằng `OpenApiRouter::routes(routes
 - Muốn bắt buộc `If-Match` khi sửa thì gọi `if_match.required()?` thay cho
   `expected()?` (thiếu header: 428).
 - Danh sách sắp theo thứ khác thời gian tạo dùng `Find::page_by` (keyset pagination trên
-  `(cột, id)`, có index trên cả hai); tìm theo chữ dùng `autoxide_kernel::search` trên một
+  `(cột, id)`, có index trên cả hai); tìm theo chữ dùng `autoxide_kernel::unstable::search` trên một
   cột viết thường. `GET` trả `ETag` thì tự trả `304` khi `If-None-Match` khớp, không phải
   viết thêm gì.
 - Nội dung đã lưu đọc theo khoảng byte bằng `Storage::get_range`, và module chỉ liệt kê
@@ -609,7 +609,7 @@ theo cách đó: `dyn Mailer` (gửi mail; module `mail`) và `dyn Storage` (lư
 ### Bản ghi mà module khác gắn dữ liệu vào
 
 Module như `comments` gắn dữ liệu vào bản ghi của module khác mà không phụ thuộc module đó
-(`autoxide_kernel::resource`):
+(`autoxide_kernel::unstable::resource`):
 
 - `context.resource_type("shop.item", resolver)` trong `Module::start` cho module khác hỏi bản ghi
   có không, có công khai không, lấy tiêu đề, đường dẫn và ảnh (`Resource::image`). Cài `resolve_many`
@@ -658,7 +658,7 @@ Module giữ số tiền, số dư hay giao dịch dùng các công cụ của k
   hơn 2^53. Dùng thẳng `Money` trong kiểu request và response; schema OpenAPI của nó nói rõ
   điều này.
 - **Tính bằng số thập phân, không bao giờ bằng `f64`**: thuế suất, tỉ giá hay số lượng là
-  `autoxide_kernel::decimal::Decimal`. `Money::apply_rate(rate, rounding)` và
+  `autoxide_kernel::unstable::decimal::Decimal`. `Money::apply_rate(rate, rounding)` và
   `Money::convert(rate, to, rounding)` nhân rồi làm tròn về đơn vị nhỏ nhất;
   `Money::to_decimal` / `Money::from_decimal(value, currency, rounding)` đổi qua lại chính xác.
   Mỗi lần đổi nêu một `Rounding` (`HalfUp`, `HalfEven`, `Down`, `Up`, `Floor`, `Ceiling`) —
@@ -699,12 +699,12 @@ Module giữ số tiền, số dư hay giao dịch dùng các công cụ của k
   giá. Bảng số dư riêng chỉ dành cho thứ không phải kế toán (tồn kho, điểm, hạn mức). Xem
   [MONEY.vi.md](MONEY.vi.md).
 - **Số không nhảy** (số hoá đơn, số đơn, số phiếu) lấy bằng
-  `autoxide_kernel::numbering::next(&transaction, tenant, scope)` trong chính transaction ghi bản
+  `autoxide_kernel::unstable::numbering::next(&transaction, tenant, scope)` trong chính transaction ghi bản
   ghi: rollback thì số không bị tiêu.
 - **Chứng từ in ra** (phiếu giao hàng, phiếu nhập, phiếu thu) là chứng từ của module `invoices`:
   lập bằng `dyn Invoices::create_document` và in bằng `Invoices::render` (HTML theo mẫu của khách,
   hay PDF). Mẫu khách tự soạn cho việc khác (mail, thông báo) đi qua
-  `autoxide_kernel::template::TemplateEngine` (`context.require::<TemplateEngine>()`): khai
+  `autoxide_kernel::unstable::template::TemplateEngine` (`context.require::<TemplateEngine>()`): khai
   `TemplateSchema`, gọi `validate` khi lưu và `render` khi in — không dùng ngôn ngữ mẫu nào khác.
 
 ### Tính năng và hạn mức (gói)

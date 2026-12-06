@@ -91,9 +91,9 @@ fn span_duoc_gui_toi_collector_va_noi_vao_trace_cua_ben_goi() {
     assert_eq!(remote.span().span_context().trace_id().to_string(), trace_id);
     // Request không mang header đó thì không có trace nào để nối vào.
     assert!(!remote_context(&[]).span().span_context().is_valid());
-    let client = autoxide_kernel::provider::http_client(
+    let client = autoxide_kernel::unstable::provider::http_client(
         std::time::Duration::from_secs(5),
-        autoxide_kernel::provider::Target::Fixed,
+        autoxide_kernel::unstable::provider::Target::Fixed,
     )
     .unwrap();
 

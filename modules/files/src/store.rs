@@ -7,7 +7,7 @@ mod s3;
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::storage::{
+use autoxide_kernel::unstable::storage::{
     ByteStream, ObjectInfo, PresignedUpload, Storage, StorageLocation, StorageOpener, StoredFile,
     UploadConstraints,
 };

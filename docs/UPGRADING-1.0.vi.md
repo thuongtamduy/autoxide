@@ -52,7 +52,7 @@ database.
 | `context.outbox()?`, `context.jobs()`, `context.entitlements()`… | `context.kernel::<Outbox>()?`, `context.kernel::<JobQueue>()?`… |
 | `context.personal_data(x)?`, `context.work_source(x)?`… | `context.contribute::<dyn PersonalData>(x)?`… |
 | `autoxide_kernel::{sms, payment, blocks, sync, …}` và phần nâng cao của `tenancy` | `autoxide_kernel::unstable::…`, và feature `unstable` trong `Cargo.toml` ([hạng thử nghiệm](#hạng-thử-nghiệm-unstable-tier)) |
-| `autoxide_kernel::sms::PhoneNumber` | `autoxide_kernel::phone::PhoneNumber` |
+| `autoxide_kernel::sms::PhoneNumber` | `autoxide_kernel::unstable::phone::PhoneNumber` |
 | `autoxide_kernel::bench_seed` | `autoxide_testkit::bench_seed` |
 | `jiff::SignedDuration`, `autoxide_kernel::time::SignedDuration` | `autoxide_kernel::time::Duration` |
 | Trong test: `axum::http::StatusCode`, `response.status()` | `autoxide_testkit::http::StatusCode`, `response.status_code()` |

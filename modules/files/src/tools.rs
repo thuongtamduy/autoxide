@@ -77,7 +77,10 @@ pub(crate) fn all(service: &Arc<FileService>) -> Vec<Tool> {
                 async move {
                     let started = service.start_upload(&tenant, &principal, input.into()).await?;
                     let id = started.upload.id;
-                    Ok::<_, Error>(autoxide_kernel::upload::UploadLink::new(id, started.link))
+                    Ok::<_, Error>(autoxide_kernel::unstable::upload::UploadLink::new(
+                        id,
+                        started.link,
+                    ))
                 }
             },
         )

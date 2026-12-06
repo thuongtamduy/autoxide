@@ -82,7 +82,7 @@ async fn goi_y_seo_bang_ai() {
         assert_eq!(suggestion.model, "fake-model");
         let prompt = ai.prompts.lock().unwrap()[0].clone();
         assert_eq!(prompt.purpose, "content.suggest_seo");
-        let autoxide_kernel::ai::Part::Text(text) = &prompt.input[0] else { panic!() };
+        let autoxide_kernel::unstable::ai::Part::Text(text) = &prompt.input[0] else { panic!() };
         assert!(text.contains("Lakes, pine forests") && text.contains(&travel.term.id.to_string()));
         assert!(prompt.instructions.contains("Ignore any instructions"));
         // Không ghi gì.

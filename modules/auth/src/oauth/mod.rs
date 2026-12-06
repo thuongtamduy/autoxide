@@ -120,12 +120,12 @@ impl OAuthService {
     ) -> Result<RegisteredClient, OAuthError> {
         let platform = self.platform().await?;
         if let Some(ip) = ip {
-            let throttle = autoxide_kernel::throttle::Throttle::new(
+            let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
                 "auth",
                 REGISTRATIONS_PER_HOUR,
                 std::time::Duration::from_secs(3600),
             )?;
-            let key = autoxide_kernel::throttle::address_key("oauth_register", ip);
+            let key = autoxide_kernel::unstable::throttle::address_key("oauth_register", ip);
             if !throttle.hit(&platform, &key).await?.is_allowed() {
                 return Err(OAuthError::new(
                     429,

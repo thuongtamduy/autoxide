@@ -184,7 +184,8 @@ impl FormsService {
             self.require_personal_at_form(tenant, principal, form_id).await?;
             // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
             select = select.filter(
-                submission::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)),
+                submission::Model::SEARCH_KEY
+                    .contains(&autoxide_kernel::unstable::search::fold(search)),
             );
         }
         let Page { data, pagination } = select.page(submission::Model::ID, page).await?;
@@ -654,7 +655,8 @@ where
                 .with(submission::Model::EMAIL.eq(Some(email.to_owned())))
                 // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
                 .with(
-                    submission::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(email)),
+                    submission::Model::SEARCH_KEY
+                        .contains(&autoxide_kernel::unstable::search::fold(email)),
                 ),
         )
         .all()
@@ -672,7 +674,9 @@ where
 fn answers_contain(data: &str, email: &str) -> Result<bool, Error> {
     let data: Map<String, Value> = from_json(data)?;
     let equal = |value: &Value| {
-        value.as_str().is_some_and(|text| autoxide_kernel::email::normalize(text) == email)
+        value
+            .as_str()
+            .is_some_and(|text| autoxide_kernel::unstable::email::normalize(text) == email)
     };
     Ok(data.values().any(|value| match value {
         Value::Array(items) => items.iter().any(equal),
@@ -683,7 +687,7 @@ fn answers_contain(data: &str, email: &str) -> Result<bool, Error> {
 /// Email của yêu cầu xuất / xoá, đã chuẩn hoá; sai dạng thì 422.
 fn checked_email(email: &str) -> Result<String, Error> {
     let mut problems = Vec::new();
-    autoxide_kernel::email::checked(email, "email", &mut problems)
+    autoxide_kernel::unstable::email::checked(email, "email", &mut problems)
         .ok_or_else(|| Error::validation(problems))
 }
 

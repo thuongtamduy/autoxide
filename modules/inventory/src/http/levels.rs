@@ -9,10 +9,10 @@ use autoxide_kernel::http::{
     Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::reference::Submitted;
 use serde::Deserialize;
 use uuid::Uuid;
 

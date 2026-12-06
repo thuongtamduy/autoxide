@@ -4,13 +4,13 @@ use autoxide_kernel::time::Date;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::decimal::Rounding;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::decimal::Rounding;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -394,7 +394,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
                             continue;
                         };
                         let amount = Money::from_decimal(
-                            autoxide_kernel::decimal::parse(&item.amount)?,
+                            autoxide_kernel::unstable::decimal::parse(&item.amount)?,
                             currency,
                             Rounding::HalfUp,
                         )?;
@@ -443,7 +443,7 @@ pub(crate) fn all(service: &Arc<LedgerService>) -> Vec<Tool> {
             move |tenant: TenantContext, principal: Principal, input: RateRecordInput| {
                 let service = record.clone();
                 async move {
-                    let rate = autoxide_kernel::decimal::parse(&input.rate)?;
+                    let rate = autoxide_kernel::unstable::decimal::parse(&input.rate)?;
                     let input = crate::fx::RateInput {
                         base: input.base,
                         quote: input.quote,

@@ -46,17 +46,17 @@ pub(crate) struct Parts {
     /// Trả lời tự động của `support`; `None` khi không cài `support`.
     pub responder: Option<Arc<dyn autoxide_support::api::AutoResponder>>,
     /// Mô hình soạn bản nháp (module `ai`); `None` khi không cài.
-    pub ai: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
+    pub ai: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     /// Quyền hiện tại của người khác (`principal_of`): kiểm người được giao làm được cuộc trò chuyện.
     pub authenticator: Option<Arc<dyn autoxide_kernel::access::Authenticator>>,
     /// Sổ đối tượng: kiểm bản ghi được hỏi; `None` trong test dựng tay.
-    pub resources: Option<autoxide_kernel::resource::ResourceDirectory>,
+    pub resources: Option<autoxide_kernel::unstable::resource::ResourceDirectory>,
     /// Nhà cung cấp thoại các bộ nối đã góp; rỗng thì không gọi điện được.
     pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
     /// Số điện thoại đã xác thực của tài khoản (gọi lại); `None` khi không cài `compliance`.
     pub accounts: Option<Arc<dyn autoxide_compliance::api::AccountVerification>>,
     /// Nơi lưu bản ghi âm (`files`); `None` thì không lưu được bản ghi.
-    pub storage: Option<Arc<dyn autoxide_kernel::storage::Storage>>,
+    pub storage: Option<Arc<dyn autoxide_kernel::unstable::storage::Storage>>,
     /// Khoá gốc: mã hoá số điện thoại của yêu cầu gọi lại theo khách.
     pub secret: Option<autoxide_kernel::secret::SecretKey>,
     /// Bản dịch (câu thông báo ghi âm, tóm tắt cuộc gọi).

@@ -13,12 +13,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use autoxide_kernel::access::{OrgTarget, Principal, PrincipalSnapshot};
-use autoxide_kernel::ai::{Effort, Part, Prompt};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::ai::{Effort, Part, Prompt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;

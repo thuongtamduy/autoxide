@@ -34,10 +34,13 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         // Thẻ quà tặng và số dư cửa hàng, tắt mặc định (bước 47 mục 4).
         Box::new(m0008_stored_value::Migration),
         // Đếm lượt tra mã thẻ (chống dò mã).
-        autoxide_kernel::throttle::throttle_migration("m0009_create_throttle", "customers"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0009_create_throttle",
+            "customers",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0010_tenancy_throttle",
-            vec![autoxide_kernel::throttle::tenant_table("customers")],
+            vec![autoxide_kernel::unstable::throttle::tenant_table("customers")],
         ),
         // Báo yêu thích có hàng lại / giảm giá (bước 47).
         Box::new(m0011_wishlist_alerts::Migration),

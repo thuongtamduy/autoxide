@@ -7,9 +7,9 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::Deserialize;
 use uuid::Uuid;
@@ -166,8 +166,8 @@ pub(crate) async fn create_ticket(
     principal.require(&TICKETS_REPLY)?;
     let requester = match (input.requester.user_id, input.requester.email, input.requester.phone) {
         (Some(user), None, None) => Who::User(user),
-        (None, Some(email), None) if autoxide_kernel::email::is_valid(email.trim()) => {
-            Who::Email(autoxide_kernel::email::normalize(&email))
+        (None, Some(email), None) if autoxide_kernel::unstable::email::is_valid(email.trim()) => {
+            Who::Email(autoxide_kernel::unstable::email::normalize(&email))
         }
         (None, None, Some(raw)) => match PhoneNumber::parse(&raw, "84") {
             Some(phone) => Who::Phone(phone.as_str().to_owned()),

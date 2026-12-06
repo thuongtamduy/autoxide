@@ -16,8 +16,8 @@ use std::sync::LazyLock;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::template::Output;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::template::Output;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
@@ -321,7 +321,7 @@ mod tests {
     #[test]
     fn moi_mau_doc_duoc_va_than_hop_le() {
         assert_eq!(templates().len(), FILES.len(), "a template file does not parse");
-        let engine = autoxide_kernel::template::TemplateEngine::default();
+        let engine = autoxide_kernel::unstable::template::TemplateEngine::default();
         for file in templates() {
             assert!(LOCALES.contains(&file.locale.as_str()));
             // Thân theo allowlist của `content`.
@@ -357,7 +357,7 @@ mod tests {
             let mut body = file.body.clone();
             fn walk(
                 node: &mut Value,
-                engine: &autoxide_kernel::template::TemplateEngine,
+                engine: &autoxide_kernel::unstable::template::TemplateEngine,
                 context: &Value,
             ) {
                 if let Some(Value::String(text)) = node.get_mut("text") {

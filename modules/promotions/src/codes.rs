@@ -306,7 +306,7 @@ impl PromotionsService {
             .await
     }
 
-    /// Mọi mã của chương trình dạng CSV (chống CSV injection bằng `autoxide_kernel::csv`).
+    /// Mọi mã của chương trình dạng CSV (chống CSV injection bằng `autoxide_kernel::unstable::csv`).
     pub(crate) async fn export_codes(
         &self,
         tenant: &TenantContext,
@@ -343,7 +343,7 @@ impl PromotionsService {
                 ]
             })
             .collect();
-        Ok(autoxide_kernel::csv::write(&header, &lines))
+        Ok(autoxide_kernel::unstable::csv::write(&header, &lines))
     }
 }
 

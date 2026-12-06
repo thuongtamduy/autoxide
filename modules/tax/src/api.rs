@@ -4,12 +4,12 @@
 //!
 //! Every function is read-only; do NOT call in a write transaction (it reads the control database — SQLite blocks other writes).
 
-use autoxide_kernel::decimal::{Decimal, DecimalString};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::decimal::{Decimal, DecimalString};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

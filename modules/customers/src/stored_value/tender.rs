@@ -108,10 +108,10 @@ impl Tender for StoreCreditTender {
 pub(crate) struct StoredValueCheck(pub bool);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::doctor::Probe for StoredValueCheck {
-    async fn probe(&self) -> autoxide_kernel::doctor::Finding {
+impl autoxide_kernel::unstable::doctor::Probe for StoredValueCheck {
+    async fn probe(&self) -> autoxide_kernel::unstable::doctor::Finding {
         if self.0 {
-            autoxide_kernel::doctor::Finding::warning(
+            autoxide_kernel::unstable::doctor::Finding::warning(
                 "gift cards and store credit are turned on (AUTOXIDE_CUSTOMERS_STORED_VALUE_ENABLED)",
             )
             .with_hint(
@@ -119,7 +119,7 @@ impl autoxide_kernel::doctor::Probe for StoredValueCheck {
                  usable only in the issuing shop, no cash out, no transfer.",
             )
         } else {
-            autoxide_kernel::doctor::Finding::ok("gift cards and store credit are off")
+            autoxide_kernel::unstable::doctor::Finding::ok("gift cards and store credit are off")
         }
     }
 }

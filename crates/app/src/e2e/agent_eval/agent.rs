@@ -9,8 +9,8 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use autoxide_kernel::ai::{Effort, Part, Prompt, TextModel, Usage};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::unstable::ai::{Effort, Part, Prompt, TextModel, Usage};
 use autoxide_testkit::TestApp;
 use autoxide_testkit::ai::FakeTextModel;
 use autoxide_testkit::http::Method;
@@ -90,7 +90,7 @@ async fn generate(
     model: &dyn TextModel,
     tools: &Tools<'_>,
     prompt: Prompt,
-) -> Result<autoxide_kernel::ai::Generation, Error> {
+) -> Result<autoxide_kernel::unstable::ai::Generation, Error> {
     let mut waits = [10, 30].into_iter();
     loop {
         match model.generate(&tools.app.default_tenant(), prompt.clone()).await {

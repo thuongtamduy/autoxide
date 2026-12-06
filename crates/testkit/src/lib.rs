@@ -33,6 +33,7 @@
 //!
 //! This crate may only be declared in `[dev-dependencies]` (checked by `cargo xtask check`).
 
+#[cfg(feature = "unstable")]
 pub mod ai;
 mod app;
 pub mod bench_seed;

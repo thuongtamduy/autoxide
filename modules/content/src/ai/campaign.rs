@@ -15,12 +15,12 @@
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::{Principal, PrincipalSnapshot};
-use autoxide_kernel::ai::{Effort, Part, Prompt};
 use autoxide_kernel::db::{Queries as _, TenantKey};
-use autoxide_kernel::entitlement::{Limit, Period};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
+use autoxide_kernel::unstable::ai::{Effort, Part, Prompt};
+use autoxide_kernel::unstable::entitlement::{Limit, Period};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;

@@ -328,7 +328,7 @@ async fn danh_sach_co_q_va_goi_y_qua_cung_chot() {
 struct SlowQueries(FakeEmbedder);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::ai::Embedder for SlowQueries {
+impl autoxide_kernel::unstable::ai::Embedder for SlowQueries {
     fn enabled(&self) -> bool {
         self.0.enabled()
     }
@@ -346,9 +346,9 @@ impl autoxide_kernel::ai::Embedder for SlowQueries {
         tenant: &TenantContext,
         purpose: &'static str,
         texts: &[String],
-        kind: autoxide_kernel::ai::EmbedKind,
+        kind: autoxide_kernel::unstable::ai::EmbedKind,
     ) -> Result<Vec<Vec<f32>>, autoxide_kernel::error::Error> {
-        if kind == autoxide_kernel::ai::EmbedKind::Query {
+        if kind == autoxide_kernel::unstable::ai::EmbedKind::Query {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
         }
         self.0.embed(tenant, purpose, texts, kind).await

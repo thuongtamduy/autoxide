@@ -34,7 +34,7 @@ impl FinderSource for Users {
         // Bước 54 P8: thiếu `auth.read_personal` thì chỉ tìm theo tên (tìm theo email làm lộ email) và email đã che.
         let personal = principal.sees_personal(&crate::permissions::READ_PERSONAL)?;
         let matching = if personal {
-            UserRow::SEARCH_TEXT.contains(&autoxide_kernel::search::fold(query))
+            UserRow::SEARCH_TEXT.contains(&autoxide_kernel::unstable::search::fold(query))
         } else {
             UserRow::NAME.contains(query)
         };

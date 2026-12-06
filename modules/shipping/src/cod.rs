@@ -47,7 +47,7 @@ pub(crate) fn parse_csv(
     text: &str,
     currency: autoxide_kernel::money::Currency,
 ) -> Result<Vec<CodStatementLine>, Error> {
-    let rows = autoxide_kernel::csv::read(text, MAX_LINES + 1).map_err(|error| {
+    let rows = autoxide_kernel::unstable::csv::read(text, MAX_LINES + 1).map_err(|error| {
         Error::validation(vec![
             FieldError::new("csv", "csv", "is not valid CSV: {problem}")
                 .with_param("problem", error),

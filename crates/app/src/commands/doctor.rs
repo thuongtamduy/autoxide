@@ -10,9 +10,9 @@ mod update_check;
 use std::process::ExitCode;
 
 use autoxide_kernel::database::Database;
-use autoxide_kernel::doctor::{Finding, Status};
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::doctor::{Finding, Status};
 use serde::Serialize;
 
 use super::{EXIT_FAILURE, EXIT_INVALID_CONFIGURATION};

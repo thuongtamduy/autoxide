@@ -4,7 +4,7 @@
 use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
-use autoxide_kernel::storage::StoredFile;
+use autoxide_kernel::unstable::storage::StoredFile;
 use autoxide_testkit::MemoryStorage;
 use bytes::Bytes;
 use futures_util::TryStreamExt as _;
@@ -429,9 +429,13 @@ async fn ban_xuat_bi_xoa_giua_chung_thi_khong_event_va_xoa_file() {
             b"a,b
 ",
         ))]);
-        autoxide_kernel::storage::Storage::put(&service.store(&tenant), &key, Box::pin(content))
-            .await
-            .unwrap();
+        autoxide_kernel::unstable::storage::Storage::put(
+            &service.store(&tenant),
+            &key,
+            Box::pin(content),
+        )
+        .await
+        .unwrap();
         assert!(storage.bytes(&key).is_some());
         let transaction = tenant.db().begin_write().await.unwrap();
         transaction

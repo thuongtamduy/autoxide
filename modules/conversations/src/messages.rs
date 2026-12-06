@@ -10,7 +10,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::EnqueueOptions;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -341,14 +341,16 @@ impl ConversationsService {
         let limit = self.config.messages_per_minute;
         let throttle = Throttle::new(MODULE, limit, StdDuration::from_secs(60))?;
         match throttle.hit(tenant, &format!("send:{user}")).await? {
-            autoxide_kernel::throttle::Outcome::Allowed => Ok(()),
-            autoxide_kernel::throttle::Outcome::Limited { retry_after } => Err(Error::new(
-                ErrorKind::TooManyRequests,
-                "conversations.too_many_messages",
-                "You send messages too fast ({limit} a minute). Wait {retry_after} seconds.",
-            )
-            .with_param("limit", limit)
-            .with_param("retry_after", retry_after)),
+            autoxide_kernel::unstable::throttle::Outcome::Allowed => Ok(()),
+            autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } => {
+                Err(Error::new(
+                    ErrorKind::TooManyRequests,
+                    "conversations.too_many_messages",
+                    "You send messages too fast ({limit} a minute). Wait {retry_after} seconds.",
+                )
+                .with_param("limit", limit)
+                .with_param("retry_after", retry_after))
+            }
         }
     }
 

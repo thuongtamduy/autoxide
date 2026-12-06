@@ -17,8 +17,8 @@ use autoxide_host::migration::MigrationLock;
 use autoxide_host::migration::rollback;
 use autoxide_host::tenancy::Placements;
 use autoxide_host::transfer::{CopiedTable, copy_modules};
-use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, PlacementId, TenancyMode};
+use autoxide_kernel::unstable::storage::Storage;
 
 use super::backup::{
     describe, load_files, migrations_behind, read_manifest, refuse_non_empty, summary,

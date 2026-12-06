@@ -172,7 +172,7 @@ async fn kich_ban_dung_lam_xong_moi_viec_va_ghi_file_ket_qua() {
     let written: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
     std::fs::remove_file(&file).unwrap();
     let schema = read_json("docs/quality/agent-eval.schema.json");
-    let problems = autoxide_kernel::ai::schema::problems(&schema, &written);
+    let problems = autoxide_kernel::unstable::ai::schema::problems(&schema, &written);
     assert!(problems.is_empty(), "{problems:?}\n{written}");
 }
 

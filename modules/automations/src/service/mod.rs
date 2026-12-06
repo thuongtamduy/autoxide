@@ -18,9 +18,9 @@ use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{EventCatalog, Outbox};
 use autoxide_kernel::job::JobQueue;
-use autoxide_kernel::template::TemplateEngine;
 use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::automation::AutomationDirectory;
+use autoxide_kernel::unstable::template::TemplateEngine;
 use uuid::Uuid;
 
 use crate::config::AutomationsConfig;
@@ -42,7 +42,7 @@ pub(crate) struct Automations {
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     /// Nơi lưu idempotency key chung với REST (module `idempotency`): bước gọi tool không chạy hai
     /// lần.
-    pub idempotency: Option<Arc<dyn autoxide_kernel::idempotency::IdempotencyStore>>,
+    pub idempotency: Option<Arc<dyn autoxide_kernel::unstable::idempotency::IdempotencyStore>>,
     /// Gửi thông báo (bước `notify`, luật tự tạm dừng).
     pub notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
     /// Số liệu dùng được làm kích hoạt `metric`.

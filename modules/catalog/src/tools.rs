@@ -11,8 +11,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
-use autoxide_kernel::reference::Reference;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::reference::Reference;
 use serde::Deserialize;
 use uuid::Uuid;
 

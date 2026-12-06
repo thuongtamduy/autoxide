@@ -281,7 +281,7 @@ async fn tac_gia() {
 /// khai, tra theo lô, danh mục con có giới hạn; `content.entry` trả ảnh đại diện.
 #[tokio::test]
 async fn so_doi_tuong_content_term() {
-    use autoxide_kernel::resource::{ResourceRef, ResourceResolver};
+    use autoxide_kernel::unstable::resource::{ResourceRef, ResourceResolver};
     TestDatabase::run(async |test| {
         let (content, media, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());

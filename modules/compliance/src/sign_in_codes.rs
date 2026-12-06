@@ -15,12 +15,12 @@ use autoxide_auth::api::{PhoneCodeSent, PhoneCodes};
 use autoxide_kernel::db::{Expr, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, sms_disabled};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use uuid::Uuid;
 
 use crate::entity::{account_verification, phone_challenge};
@@ -92,7 +92,12 @@ impl ComplianceService {
         // không khoá chủ số ở khối khác.
         let block = match ip {
             Some(ip) => Some(
-                autoxide_kernel::ip_hash::client_fingerprint(&self.secret, BLOCK_SCOPE, ip).await?,
+                autoxide_kernel::unstable::ip_hash::client_fingerprint(
+                    &self.secret,
+                    BLOCK_SCOPE,
+                    ip,
+                )
+                .await?,
             ),
             None => None,
         };
@@ -142,7 +147,7 @@ impl ComplianceService {
         if let Some(ip) = ip {
             limits.push((
                 Throttle::new("compliance", otp.per_ip_per_hour, HOUR)?,
-                autoxide_kernel::throttle::address_key("otp-ip", ip),
+                autoxide_kernel::unstable::throttle::address_key("otp-ip", ip),
             ));
         }
         for (throttle, key) in &limits {
@@ -154,9 +159,9 @@ impl ComplianceService {
         // Client quen (đã đăng nhập đúng bằng số này) tiêu ở ngăn riêng: người lạ dội SMS không làm chủ số hết đường
         // đăng nhập, mà mã gửi tới client quen vẫn có trần (kẻ tấn công tự làm "quen" số của chính nó được).
         let used = if known {
-            autoxide_kernel::throttle::SmsCodeUse::SignInKnown
+            autoxide_kernel::unstable::throttle::SmsCodeUse::SignInKnown
         } else {
-            autoxide_kernel::throttle::SmsCodeUse::SignIn
+            autoxide_kernel::unstable::throttle::SmsCodeUse::SignIn
         };
         if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip, used).await? {
             return Err(otp_throttled(retry_after));

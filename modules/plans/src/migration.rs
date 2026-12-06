@@ -35,13 +35,16 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(CreateProvisionings),
         Box::new(CreateSignups),
         // Bảng `plans_throttle` và `plans_antispam_nonces`: chống spam cho đăng ký công khai.
-        autoxide_kernel::throttle::throttle_migration("m0012_create_throttle", "plans"),
-        autoxide_kernel::antispam::antispam_migration("m0013_create_antispam_nonces", "plans"),
+        autoxide_kernel::unstable::throttle::throttle_migration("m0012_create_throttle", "plans"),
+        autoxide_kernel::unstable::antispam::antispam_migration(
+            "m0013_create_antispam_nonces",
+            "plans",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0014_tenancy_signup_helpers",
             vec![
-                autoxide_kernel::throttle::tenant_table("plans"),
-                autoxide_kernel::antispam::tenant_table("plans"),
+                autoxide_kernel::unstable::throttle::tenant_table("plans"),
+                autoxide_kernel::unstable::antispam::tenant_table("plans"),
             ],
         ),
         // Mua trong ứng dụng qua App Store / Google Play (bước 69 P4).

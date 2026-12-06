@@ -17,12 +17,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, count_distinct, is_unique_violation};
-use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, require_platform};
+use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;

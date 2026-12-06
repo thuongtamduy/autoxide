@@ -10,7 +10,7 @@
 use std::cmp::Ordering;
 use std::time::Duration;
 
-use autoxide_kernel::doctor::Finding;
+use autoxide_kernel::unstable::doctor::Finding;
 
 /// Trang "bản mới nhất" của repo, lấy từ `repository` của `Cargo.toml` (bản fork hỏi repo của chính nó).
 const LATEST: &str = concat!(env!("CARGO_PKG_REPOSITORY"), "/releases/latest");
@@ -31,9 +31,11 @@ pub(super) async fn probe() -> Finding {
 async fn latest_tag() -> Result<String, String> {
     // Client của kernel cho nhà cung cấp: có timeout, KHÔNG đi theo chuyển hướng. `User-Agent` mặc định của nó kèm phiên
     // bản; header nêu ở lời gọi thắng header mặc định, nên chỉ gửi `autoxide`.
-    let client =
-        autoxide_kernel::provider::http_client(TIMEOUT, autoxide_kernel::provider::Target::Fixed)
-            .map_err(|error| error.message())?;
+    let client = autoxide_kernel::unstable::provider::http_client(
+        TIMEOUT,
+        autoxide_kernel::unstable::provider::Target::Fixed,
+    )
+    .map_err(|error| error.message())?;
     let response =
         client.get(LATEST).header("user-agent", "autoxide").send().await.map_err(|error| {
             if error.is_timeout() {
@@ -80,7 +82,7 @@ fn judge(latest: &str, current: &str) -> Finding {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::doctor::Status;
+    use autoxide_kernel::unstable::doctor::Status;
 
     #[test]
     fn doc_ten_tag_tu_location() {

@@ -87,8 +87,8 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
             vec![
                 autoxide_kernel::event::tenant_table("auth"),
                 autoxide_kernel::job::tenant_table("auth"),
-                autoxide_kernel::throttle::tenant_table("auth"),
-                autoxide_kernel::tokens::tenant_table("auth"),
+                autoxide_kernel::unstable::throttle::tenant_table("auth"),
+                autoxide_kernel::unstable::tokens::tenant_table("auth"),
             ],
         ),
         Box::new(m0023_add_last_sign_in::Migration),

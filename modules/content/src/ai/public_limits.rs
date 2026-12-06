@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{PlacementId, TenantContext};
-use autoxide_kernel::throttle::address_key;
+use autoxide_kernel::unstable::throttle::address_key;
 
 /// Trần thời gian trả lời một lượt tìm công khai.
 pub(crate) const TIMEOUT: Duration = Duration::from_secs(3);

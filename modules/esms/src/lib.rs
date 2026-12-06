@@ -36,8 +36,8 @@ use std::sync::Arc;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
-use autoxide_kernel::provider::ProviderAccounts;
 use autoxide_kernel::unstable::connections::ConnectionProbe;
+use autoxide_kernel::unstable::provider::ProviderAccounts;
 use autoxide_kernel::unstable::sms::SmsSender;
 
 use crate::config::EsmsConfig;

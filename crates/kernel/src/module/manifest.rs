@@ -161,6 +161,7 @@ impl Manifest {
     }
 
     /// The declared lifecycle events of the module's object kinds.
+    #[cfg(feature = "unstable")]
     pub fn declared_resource_events(&self) -> &[crate::resource::ResourceEvent] {
         &self.resource_events
     }
@@ -298,6 +299,7 @@ impl Manifest {
     }
 
     /// Plan-based on / off features (`<module>.<name>`, step 35).
+    #[cfg(feature = "unstable")]
     pub fn features(
         mut self,
         features: impl IntoIterator<Item = crate::entitlement::Feature>,
@@ -308,7 +310,16 @@ impl Manifest {
 
     /// Plan-based quotas (`<module>.<name>`, step 35). A real counter for a quota is registered at start with
     /// [`StartContext::usage_counter`](super::StartContext::usage_counter).
+    #[cfg(feature = "unstable")]
     pub fn limits(mut self, limits: impl IntoIterator<Item = crate::entitlement::Limit>) -> Self {
+        self.limits.extend(limits);
+        self
+    }
+    #[cfg(not(feature = "unstable"))]
+    pub(crate) fn limits(
+        mut self,
+        limits: impl IntoIterator<Item = crate::entitlement::Limit>,
+    ) -> Self {
         self.limits.extend(limits);
         self
     }
@@ -349,6 +360,7 @@ impl Manifest {
 
     /// Lifecycle events of the object kinds the module owns; each event must be one of the module's own
     /// [`events`](Self::events).
+    #[cfg(feature = "unstable")]
     pub fn resource_events(
         mut self,
         events: impl IntoIterator<Item = crate::resource::ResourceEvent>,

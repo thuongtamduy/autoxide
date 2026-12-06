@@ -26,7 +26,7 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -784,7 +784,7 @@ impl ComplianceService {
         }
         let ip_hash = match ip {
             Some(ip) => {
-                let bucket = autoxide_kernel::ip_hash::bucket(
+                let bucket = autoxide_kernel::unstable::ip_hash::bucket(
                     &self.secret,
                     "compliance.cookies",
                     ip,
@@ -803,8 +803,12 @@ impl ComplianceService {
                     return Err(consents_throttled(retry_after));
                 }
                 Some(
-                    autoxide_kernel::ip_hash::fingerprint(&self.secret, "compliance.cookies", ip)
-                        .await?,
+                    autoxide_kernel::unstable::ip_hash::fingerprint(
+                        &self.secret,
+                        "compliance.cookies",
+                        ip,
+                    )
+                    .await?,
                 )
             }
             None => None,

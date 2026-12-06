@@ -13,9 +13,9 @@ use autoxide_kernel::http::{
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::routes;
-use autoxide_kernel::storage::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::upload::UploadLink;
+use autoxide_kernel::unstable::storage::ByteStream;
+use autoxide_kernel::unstable::upload::UploadLink;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -307,7 +307,7 @@ impl From<StartUploadRequest> for crate::uploads::StartUpload {
     operation_id = "start_file_upload",
     request_body = StartUploadRequest,
     responses(
-        (status = 201, description = "The upload link. `Location` is the file it will become once completed.", body = Data<autoxide_kernel::upload::UploadLink>),
+        (status = 201, description = "The upload link. `Location` is the file it will become once completed.", body = Data<autoxide_kernel::unstable::upload::UploadLink>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `files.upload`; code `permission_denied`.", body = Problem),
         (status = 409, description = "Files are stored where they cannot be uploaded straight to; code `files.direct_upload_unavailable`. Use `POST /api/v1/files`.", body = Problem),
@@ -319,7 +319,7 @@ async fn start_upload(
     tenant: TenantContext,
     principal: Principal,
     ValidJson(request): ValidJson<StartUploadRequest>,
-) -> Result<Created<autoxide_kernel::upload::UploadLink>, Error> {
+) -> Result<Created<autoxide_kernel::unstable::upload::UploadLink>, Error> {
     let started = service.start_upload(&tenant, &principal, request.into()).await?;
     let id = started.upload.id;
     Ok(Created::new(format!("/files/{id}"), UploadLink::new(id, started.link)))
@@ -364,8 +364,8 @@ async fn complete_upload(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::storage::Storage as _;
     use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::storage::Storage as _;
     use autoxide_testkit::TestResponse;
     use autoxide_testkit::http::StatusCode;
     use autoxide_testkit::{TestApp, TestDatabase, TestRequest};
@@ -533,7 +533,7 @@ mod tests {
             let id = json(&body)["data"]["id"].as_str().unwrap().to_owned();
 
             let a = app.tenant("a").await.unwrap();
-            let shared = app.api::<dyn autoxide_kernel::storage::Storage>().unwrap();
+            let shared = app.api::<dyn autoxide_kernel::unstable::storage::Storage>().unwrap();
             let key = format!("tenants/{}/files/{id}", a.id().as_uuid());
             assert!(shared.get(&key).await.unwrap().is_some(), "content under the tenant's prefix");
             assert!(shared.get(&format!("files/{id}")).await.unwrap().is_none());
@@ -583,7 +583,7 @@ mod tests {
                 .build()
                 .await
                 .unwrap();
-            let location = autoxide_kernel::storage::StorageLocation::Local {
+            let location = autoxide_kernel::unstable::storage::StorageLocation::Local {
                 dir: own_dir.to_str().unwrap().to_owned(),
             };
             // `b` đã nằm trên placement `b` (chưa có file nào): đổi nơi lưu cần `force`.
@@ -605,7 +605,7 @@ mod tests {
             let a_id = json(&body)["data"]["id"].as_str().unwrap().to_owned();
 
             let (a, b) = (app.tenant("a").await.unwrap(), app.tenant("b").await.unwrap());
-            let shared = app.api::<dyn autoxide_kernel::storage::Storage>().unwrap();
+            let shared = app.api::<dyn autoxide_kernel::unstable::storage::Storage>().unwrap();
             let own = crate::store::ObjectStorage::open(&crate::config::Backend::Local {
                 dir: own_dir.clone(),
             })
@@ -622,7 +622,8 @@ mod tests {
 
             // Mồ côi ở nơi lưu riêng (của `b`) và ở nơi lưu chung (của `a`): bị xoá. Khoá của `b` ở
             // nơi lưu chung (`b` không lưu ở đó): để nguyên.
-            let put = async |storage: &dyn autoxide_kernel::storage::Storage, key: String| {
+            let put = async |storage: &dyn autoxide_kernel::unstable::storage::Storage,
+                             key: String| {
                 let stream =
                     futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"x"))]).boxed();
                 storage.put(&key, stream).await.unwrap()

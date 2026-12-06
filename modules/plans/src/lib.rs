@@ -150,7 +150,7 @@ impl Module for PlansModule {
             cache: Cache::new(config.cache),
             hold: config.hold,
             tenants: context.require::<autoxide_kernel::tenancy::TenantAdmin>().ok(),
-            mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
+            mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
             translations: context.translations().clone(),
             reminder_days: config.reminder_days.clone(),
             exports: context.require::<autoxide_kernel::tenancy::TenantExports>().ok(),
@@ -163,7 +163,7 @@ impl Module for PlansModule {
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
             kyc: context.require::<dyn autoxide_compliance::api::KycGate>().ok(),
             acceptance: context.require::<dyn autoxide_compliance::api::AcceptanceGate>().ok(),
-            guard: context.require::<autoxide_kernel::antispam::SpamGuard>()?,
+            guard: context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?,
             signup: config.signup.clone(),
             // Cửa hàng ứng dụng (bước 69 P4): module kết nối đăng ký TRƯỚC `plans` góp vào.
             stores: context.contributions::<dyn autoxide_kernel::unstable::store::StorePurchases>(),
@@ -184,7 +184,7 @@ impl Module for PlansModule {
         context.provide::<dyn api::Provisioning>(Arc::new(provisioning::Provisioner(
             service.clone(),
         )))?;
-        context.provide::<dyn autoxide_kernel::entitlement::Entitlements>(Arc::new(
+        context.provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(Arc::new(
             provider::Provider(service.clone()),
         ))?;
         // Chỉ nghe event của module có mặt (event chưa ai khai thì kernel từ chối đăng ký nghe).

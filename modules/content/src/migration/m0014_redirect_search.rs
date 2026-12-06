@@ -1,6 +1,6 @@
 //! Cột `search_key` của `content_redirects` (đề bài giao diện W-059): `q` của danh sách chuyển
 //! hướng tìm trong đường dẫn cũ và địa chỉ đích, bỏ dấu, viết thường — như nhau trên SQLite và
-//! Postgres (`autoxide_kernel::search`). Dòng có sẵn được tính lại ngay trong migration.
+//! Postgres (`autoxide_kernel::unstable::search`). Dòng có sẵn được tính lại ngay trong migration.
 
 use autoxide_kernel::db::{MigrationDb, Queries};
 use autoxide_kernel::error::Error;

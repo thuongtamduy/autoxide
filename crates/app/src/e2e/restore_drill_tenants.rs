@@ -4,8 +4,8 @@
 //! từng byte, `b` không bị chạm suốt thời gian đó. Diễn tập cho database chính có ở `restore_drill.rs`.
 
 use autoxide_kernel::config::ConfigSource;
-use autoxide_kernel::storage::StorageLocation;
 use autoxide_kernel::tenancy::PlacementId;
+use autoxide_kernel::unstable::storage::StorageLocation;
 use autoxide_testkit::{TestApp, TestDatabase};
 
 use crate::commands::backup::run_backup;

@@ -7,10 +7,10 @@ use std::sync::Arc;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobQueue;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantId};
 use autoxide_kernel::unstable::custom_fields::CustomFields;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 
 /// Mã nước mặc định khi chuẩn hoá số điện thoại nhập không có `+` (Việt Nam).
 pub(crate) const DEFAULT_COUNTRY: &str = "84";
@@ -42,7 +42,7 @@ pub(crate) struct CustomersService {
     /// Khung giờ gửi quảng cáo (`notifications.send_windows`); thiếu thì 07:00–22:00.
     pub rules: Option<Arc<dyn autoxide_compliance::api::ComplianceRules>>,
     /// Tính năng theo khách (thẻ quà tặng, số dư).
-    pub entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
 impl CustomersService {

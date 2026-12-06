@@ -45,10 +45,10 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         // Mua không cần tài khoản: mã một lần, token xem đơn, chống trùng thao tác vãng lai (mục 8).
         Box::new(m0010_guests::Migration),
         // Bảng `orders_throttle`: giới hạn tra đơn theo (số đơn, số điện thoại) và theo IP băm.
-        autoxide_kernel::throttle::throttle_migration("m0011_create_throttle", "orders"),
+        autoxide_kernel::unstable::throttle::throttle_migration("m0011_create_throttle", "orders"),
         autoxide_kernel::tenancy::migration::adopt(
             "m0012_tenancy_throttle",
-            vec![autoxide_kernel::throttle::tenant_table("orders")],
+            vec![autoxide_kernel::unstable::throttle::tenant_table("orders")],
         ),
         // Hoá đơn điện tử của đơn, ca và lượt bán tại quầy (mục 7, 9).
         Box::new(m0013_invoices_pos::Migration),

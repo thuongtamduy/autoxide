@@ -21,7 +21,7 @@ impl EsmsConfig {
     pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<Self, Invalid> {
         // Chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
         let api_url = reader.get_with(&API_URL, |raw| {
-            autoxide_kernel::provider::api_base_url(raw, "https://rest.esms.vn")
+            autoxide_kernel::unstable::provider::api_base_url(raw, "https://rest.esms.vn")
         });
         Ok(EsmsConfig { api_url: api_url? })
     }

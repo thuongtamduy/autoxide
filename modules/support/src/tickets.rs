@@ -5,11 +5,11 @@
 use autoxide_kernel::db::{Cond, Executor, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::numbering;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::numbering;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -106,7 +106,7 @@ impl SupportService {
         actor: Actor,
         uploader: Option<Uuid>,
         opening: Opening,
-        checked: Option<&autoxide_kernel::antispam::Checked>,
+        checked: Option<&autoxide_kernel::unstable::antispam::Checked>,
     ) -> Result<Opened, Error> {
         if let Some(reference) = &opening.reference
             && let Some(existing) = self.by_reference(tenant, reference).await?
@@ -215,7 +215,7 @@ impl SupportService {
         if let Some(checked) = checked {
             // Pha hai của chống spam: token form đã dùng → trả phiếu của lần gửi đầu.
             let claim = checked.claim(&transaction, tenant, MODULE, Some(&id.to_string())).await?;
-            if !matches!(claim, autoxide_kernel::antispam::Claim::New) {
+            if !matches!(claim, autoxide_kernel::unstable::antispam::Claim::New) {
                 transaction.rollback().await?;
                 let existing = self.replayed(tenant, claim).await?.ok_or_else(|| not_found(id))?;
                 return Ok(Opened { ticket: existing, access_token: None, created: false });
@@ -399,8 +399,9 @@ impl SupportService {
         }
         if let Some(q) = filter.q.as_deref().filter(|q| !q.trim().is_empty()) {
             // `search_key` lưu dạng đã gấp (không dấu, chữ thường): gấp chuỗi tìm rồi so nguyên văn.
-            condition = condition
-                .with(Ticket::SEARCH_KEY.contains_verbatim(&autoxide_kernel::search::fold(q)));
+            condition = condition.with(
+                Ticket::SEARCH_KEY.contains_verbatim(&autoxide_kernel::unstable::search::fold(q)),
+            );
         }
         read.find::<Ticket>().filter(condition).page(Ticket::ID, page).await
     }
@@ -640,7 +641,7 @@ const NUMBERING: &str = "support:tickets";
 
 /// Khoá tìm: số phiếu và tiêu đề, không dấu.
 pub(crate) fn search_key(number: &str, subject: &str) -> String {
-    autoxide_kernel::search::fold(&format!("{number} {subject}"))
+    autoxide_kernel::unstable::search::fold(&format!("{number} {subject}"))
 }
 
 fn dedupe(links: Vec<String>) -> Vec<String> {

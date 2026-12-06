@@ -7,16 +7,16 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::Translations;
 use autoxide_kernel::job::JobQueue;
-use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::storage::{Storage, TenantStorage};
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings, parsed_setting};
+use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::public_url::PublicUrl;
+use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 
 use crate::config::FormsConfig;
 

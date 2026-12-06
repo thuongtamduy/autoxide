@@ -223,7 +223,7 @@ async fn but_toan_ngoai_te_can_o_tien_so_va_giu_anh_chup_ti_gia() {
         assert_eq!(reversed_total, 507_163);
         // Tỉ giá do bên gọi chụp sẵn (chứng từ) thắng tỉ giá trong bảng.
         let explicit =
-            entry("F-2").exchange_rate(autoxide_kernel::decimal::parse("24000").unwrap());
+            entry("F-2").exchange_rate(autoxide_kernel::unstable::decimal::parse("24000").unwrap());
         let posted = ledger.post(&tenant, Actor::system(), explicit).await.unwrap().into_inner();
         assert!(posted.lines.iter().all(|line| line.exchange_rate.as_deref() == Some("24000")));
         // Sổ nhật ký chung: dòng mang số hiệu tài khoản theo ánh xạ "vn", dòng nợ = dòng có ở tiền sổ.

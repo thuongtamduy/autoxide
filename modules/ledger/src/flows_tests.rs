@@ -262,7 +262,7 @@ async fn flow_self_collect_entries() {
             )
             .await
             .unwrap();
-        assert!(matches!(again, autoxide_kernel::reference::Submitted::Replayed(_)));
+        assert!(matches!(again, autoxide_kernel::unstable::reference::Submitted::Replayed(_)));
         assert_eq!(balance(app, shop, "revenue.sales", None).await, 909_091);
         // Tự thu: sàn không trừ phí, không khấu trừ thay trên sổ của người bán.
         let fee = settle(

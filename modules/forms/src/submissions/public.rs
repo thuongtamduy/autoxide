@@ -13,13 +13,13 @@
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::{self, Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::antispam::{self, Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -126,7 +126,7 @@ impl FormsService {
         }
         let email =
             fields::sender_email(&form.fields, form.row.reply_to_field.as_deref(), &answers.data)
-                .map(|email| autoxide_kernel::email::normalize(&email));
+                .map(|email| autoxide_kernel::unstable::email::normalize(&email));
         let content_hash = antispam::content_hash(&data);
         let since = now() - autoxide_kernel::time::Duration::from_hours(DUPLICATE_HOURS);
         let duplicate = tenant
@@ -169,9 +169,9 @@ impl FormsService {
             Verdict::Quarantine { reasons } => (SubmissionStatus::Spam, Some(reasons.join(","))),
         };
         let ip_fingerprint = match client.ip {
-            Some(ip) => {
-                Some(autoxide_kernel::ip_hash::fingerprint(&self.secret, "forms", ip).await?)
-            }
+            Some(ip) => Some(
+                autoxide_kernel::unstable::ip_hash::fingerprint(&self.secret, "forms", ip).await?,
+            ),
             None => None,
         };
         let now = now();
@@ -208,7 +208,7 @@ impl FormsService {
             ip_fingerprint,
             consent: consent.as_ref().map(to_json).transpose()?,
             content_hash,
-            search_key: autoxide_kernel::search::fold(&answers.text),
+            search_key: autoxide_kernel::unstable::search::fold(&answers.text),
             created_at: now,
             updated_at: now,
         };

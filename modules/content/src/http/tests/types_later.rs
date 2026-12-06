@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 
 use super::*;
-use autoxide_kernel::ai::Prompt;
+use autoxide_kernel::unstable::ai::Prompt;
 
 async fn app(test: &TestDatabase, model: Arc<FakeTextModel>) -> TestApp {
     let media: Arc<dyn Media> = Arc::new(FakeMedia::default());

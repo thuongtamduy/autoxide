@@ -154,7 +154,7 @@ impl Module for CustomersModule {
         {
             context.job(job)?;
         }
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "customers.stored_value",
             "Gift cards and store credit stay off unless the operator turned them on on purpose.",
             Arc::new(stored_value::StoredValueCheck(service.config.stored_value_enabled)),

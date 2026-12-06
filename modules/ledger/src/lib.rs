@@ -270,7 +270,7 @@ impl Module for LedgerModule {
             jobs: context.kernel()?,
             config: self.config,
             accounts: context
-                .require::<autoxide_kernel::provider::ProviderAccounts>()
+                .require::<autoxide_kernel::unstable::provider::ProviderAccounts>()
                 .ok()
                 .map(|accounts| (*accounts).clone()),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
@@ -326,7 +326,7 @@ impl Module for LedgerModule {
             Arc::new(bank::PollBankFeedJob(service.clone())),
         ))?;
         context.check(
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "chain",
                 "No ledger entry was changed or removed after it was sealed, and new entries \
                  get sealed (hash chain).",
@@ -338,7 +338,7 @@ impl Module for LedgerModule {
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
         context.check(
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "balances",
                 "Every ledger account balance matches the sum of its entry lines.",
                 Arc::new(chain::BalancesProbe {

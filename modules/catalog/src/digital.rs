@@ -26,8 +26,8 @@ use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::storage::{Storage as _, StoredFile, TenantStorage};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::storage::{Storage as _, StoredFile, TenantStorage};
 use uuid::Uuid;
 
 use crate::api::ProductKind;

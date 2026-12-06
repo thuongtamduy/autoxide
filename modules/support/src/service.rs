@@ -9,12 +9,12 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::db::{Cond, Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_media::api::Media;
 use autoxide_notifications::api::Notifier;
 use uuid::Uuid;
@@ -44,11 +44,11 @@ pub(crate) struct Parts {
     /// Quyền hiện tại của người khác (`principal_of`): kiểm người được giao làm được phiếu.
     pub authenticator: Option<Arc<dyn autoxide_kernel::access::Authenticator>>,
     /// Sổ đối tượng: kiểm bản ghi được gắn vào phiếu; `None` trong test dựng tay.
-    pub resources: Option<autoxide_kernel::resource::ResourceDirectory>,
+    pub resources: Option<autoxide_kernel::unstable::resource::ResourceDirectory>,
     /// Chuyển phiếu thành khiếu nại người tiêu dùng; `None` khi không cài `compliance`.
     pub complaints: Option<Arc<dyn autoxide_compliance::api::ComplaintIntake>>,
     /// Mô hình soạn bản nháp (module `ai`); `None` khi không cài.
-    pub ai: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
+    pub ai: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     /// Sổ nguồn câu trả lời từ dữ liệu (điểm cắm `SupportFacts`).
     pub facts: crate::facts::FactRegistry,
     /// Hàng đợi job (trả lời tự động).

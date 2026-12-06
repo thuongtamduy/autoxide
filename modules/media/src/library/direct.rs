@@ -1,5 +1,5 @@
 //! Tải item lớn thẳng lên S3 (bước 40 P4): cấp link ký sẵn, xác nhận, dọn lượt bỏ dở —
-//! cùng khung với `files` (`autoxide_kernel::upload`, bảng `media_uploads`). Nơi lưu là ổ đĩa thì
+//! cùng khung với `files` (`autoxide_kernel::unstable::upload`, bảng `media_uploads`). Nơi lưu là ổ đĩa thì
 //! không có link: tải qua `POST /api/v1/media` như cũ.
 //!
 //! Xác nhận đọc lại cả item qua **cùng bộ kiểm** như tải qua máy chủ (`upload.rs`): loại thật bằng
@@ -14,9 +14,11 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::storage::{PresignedUpload, Storage as _, UploadConstraints};
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext};
-use autoxide_kernel::upload::{DirectUpload, NewDirectUpload, UploadStatus, parse_sha256};
+use autoxide_kernel::unstable::storage::{PresignedUpload, Storage as _, UploadConstraints};
+use autoxide_kernel::unstable::upload::{
+    DirectUpload, NewDirectUpload, UploadStatus, parse_sha256,
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -128,7 +130,7 @@ impl MediaService {
             principal.user_id(),
             key,
             input.size,
-            autoxide_kernel::upload::hex(&digest),
+            autoxide_kernel::unstable::upload::hex(&digest),
             link.expires_at,
         )
         .name(name)

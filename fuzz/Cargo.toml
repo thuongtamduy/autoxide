@@ -13,7 +13,7 @@ license = "MIT OR Apache-2.0"
 cargo-fuzz = true
 
 [dependencies]
-autoxide-kernel = { path = "../crates/kernel" }
+autoxide-kernel = { path = "../crates/kernel", features = ["unstable"] }
 libfuzzer-sys = "0.4"
 http = "1"
 

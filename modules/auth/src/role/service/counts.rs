@@ -112,8 +112,8 @@ impl RoleService {
 }
 
 /// Hạn mức số nhân sự của một khách (bước 35): người khác nhau có ít nhất một role ở khách.
-pub(crate) const MEMBERS_LIMIT: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::count(
+pub(crate) const MEMBERS_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
+    autoxide_kernel::unstable::entitlement::Limit::count(
         "auth.members",
         "People who hold at least one role in the tenant (staff accounts with access).",
     );
@@ -161,7 +161,7 @@ pub(crate) async fn holds_any_role(
 pub(crate) struct MemberCounter;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for MemberCounter {
+impl autoxide_kernel::unstable::entitlement::UsageCounter for MemberCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         let users: BTreeSet<Uuid> = tenant
             .db()

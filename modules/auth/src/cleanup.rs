@@ -36,7 +36,7 @@ impl JobHandler for Cleanup {
         let sweep = job.all_tenants("expired sign-in data of every tenant");
         let mut removed = 0;
         // Số đếm của cửa sổ đã qua lâu và không còn khoá (bảng `auth_throttle` của kernel).
-        let throttle = autoxide_kernel::throttle::Throttle::new(
+        let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
             "auth",
             1,
             std::time::Duration::from_secs(60),
@@ -52,8 +52,9 @@ impl JobHandler for Cleanup {
         // Token đặt lại mật khẩu và xác minh email đã hết hạn hay đã dùng (bảng `auth_tokens`
         // của kernel).
         let transaction = sweep.begin_write().await?;
-        removed +=
-            autoxide_kernel::tokens::OneTimeTokens::new("auth").purge(&transaction, now).await?;
+        removed += autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
+            .purge(&transaction, now)
+            .await?;
         transaction.commit().await?;
         // Lời mời hết hạn quá lâu; event audit của nó giữ.
         let stale = now - Duration::from_days(crate::invitation::KEEP_DAYS);

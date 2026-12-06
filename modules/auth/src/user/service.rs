@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tokens::OneTimeTokens;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
 use super::entity::{self, UserRow};
@@ -328,7 +328,7 @@ impl UserService {
             transaction.rollback().await?;
             return Err(crate::role::last_admin());
         }
-        autoxide_kernel::tokens::OneTimeTokens::new("auth")
+        autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .forget(&transaction, tenant, &id.to_string())
             .await?;
         // Lần kích hoạt role (bước 54): không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
@@ -369,7 +369,7 @@ impl UserService {
             .read()
             .find::<UserRow>()
             .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
-            .filter(UserRow::EMAIL.eq(autoxide_kernel::email::normalize(email)))
+            .filter(UserRow::EMAIL.eq(autoxide_kernel::unstable::email::normalize(email)))
             .one()
             .await?;
         Ok(row.map(User::from))
@@ -432,8 +432,9 @@ impl UserService {
             read.find::<UserRow>().filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()));
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
             // Không có index nào giúp được tìm "chứa": quét bảng người dùng. Cột lưu sẵn dạng bỏ dấu, viết thường.
-            select = select
-                .filter(UserRow::SEARCH_TEXT.contains(&autoxide_kernel::search::fold(search)));
+            select = select.filter(
+                UserRow::SEARCH_TEXT.contains(&autoxide_kernel::unstable::search::fold(search)),
+            );
         }
         select = match status {
             Some(UserStatus::Active) => select.filter(UserRow::DISABLED_AT.is_null()),
@@ -590,7 +591,7 @@ impl UserService {
 /// (tự liên kết). Gọi ở mọi đường khoá hết cửa vào (`lock_out_in`, nhận lại tài khoản chưa xác minh)
 /// và khi khoá tài khoản — không thì mở khoá lại làm chúng sống lại.
 ///
-/// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::accounts::ACCESS_REVOKED`, lý do `reason`):
+/// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::unstable::accounts::ACCESS_REVOKED`, lý do `reason`):
 /// module khác dừng thứ tài khoản dựng để làm thay nó (luật tự động của `automations`) mà không đọc bảng của
 /// `auth`.
 pub(crate) async fn revoke_durable_grants_in(
@@ -667,7 +668,7 @@ fn check_locale(raw: &str) -> Result<String, FieldError> {
 /// Email và tên viết thường, bỏ dấu, lưu ở `auth_user.search_text` để tìm (m0016, m0017):
 /// "dat" tìm ra "Đạt".
 pub(crate) fn search_text(email: &str, name: &str) -> String {
-    autoxide_kernel::search::fold(&format!("{email} {name}"))
+    autoxide_kernel::unstable::search::fold(&format!("{email} {name}"))
 }
 
 fn now() -> Timestamp {
@@ -686,7 +687,8 @@ pub(crate) fn email_taken(email: &str) -> Error {
 /// Lỗi của trường `field` nếu `email` (đã chuẩn hoá) không phải địa chỉ email hợp lệ — luật chung của kernel
 /// (`email::is_valid`), như mọi module.
 pub(crate) fn check_email_field(field: &str, email: &str) -> Option<FieldError> {
-    (!autoxide_kernel::email::is_valid(email)).then(|| autoxide_kernel::email::invalid(field))
+    (!autoxide_kernel::unstable::email::is_valid(email))
+        .then(|| autoxide_kernel::unstable::email::invalid(field))
 }
 
 fn check_name(name: &str) -> Option<FieldError> {

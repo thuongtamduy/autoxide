@@ -24,7 +24,7 @@ pub(crate) struct Filter {
 // Service không giữ database: database là của khách, đi theo `TenantContext` của từng lời gọi.
 pub(crate) struct AuditService {
     /// Sổ đối tượng của kernel: tên người làm (`auth.user`) không cần biết module `auth`.
-    resources: autoxide_kernel::resource::ResourceDirectory,
+    resources: autoxide_kernel::unstable::resource::ResourceDirectory,
     /// Event của mọi module: câu hoạt động và permission để thấy nó (bước 51 P5).
     events: autoxide_kernel::event::EventCatalog,
     translations: autoxide_kernel::i18n::Translations,
@@ -41,7 +41,7 @@ pub(crate) struct ActivityLine {
 const USER_KIND: &str = "auth.user";
 
 impl AuditService {
-    pub(crate) fn new(resources: autoxide_kernel::resource::ResourceDirectory) -> Self {
+    pub(crate) fn new(resources: autoxide_kernel::unstable::resource::ResourceDirectory) -> Self {
         AuditService {
             resources,
             events: autoxide_kernel::event::EventCatalog::default(),
@@ -276,14 +276,14 @@ impl AuditService {
 /// Lịch sử theo bản ghi (bước 51 P13): event có chủ thể `<kind>:<id>`, mới trước, kèm câu đọc được
 /// của event nào có. Kernel đã kiểm người gọi đọc được bản ghi.
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::resource::RecordHistory for AuditService {
+impl autoxide_kernel::unstable::resource::RecordHistory for AuditService {
     async fn history(
         &self,
         tenant: &TenantContext,
         subject: &str,
         limit: u32,
         language: autoxide_kernel::i18n::Language,
-    ) -> Result<Vec<autoxide_kernel::resource::HistoryLine>, Error> {
+    ) -> Result<Vec<autoxide_kernel::unstable::resource::HistoryLine>, Error> {
         let page = PageRequest::first(limit, autoxide_kernel::pagination::Order::Desc);
         Ok(self.history_page(tenant, subject, &page, language).await?.data)
     }
@@ -295,7 +295,7 @@ impl autoxide_kernel::resource::RecordHistory for AuditService {
         subject: &str,
         page: &PageRequest,
         language: autoxide_kernel::i18n::Language,
-    ) -> Result<Page<autoxide_kernel::resource::HistoryLine>, Error> {
+    ) -> Result<Page<autoxide_kernel::unstable::resource::HistoryLine>, Error> {
         let rows = tenant
             .db()
             .read()
@@ -317,7 +317,7 @@ impl autoxide_kernel::resource::RecordHistory for AuditService {
                 let sentence = sentences
                     .get(row.action.as_str())
                     .map(|template| self.sentence(template, row, &names, language));
-                autoxide_kernel::resource::HistoryLine::new(
+                autoxide_kernel::unstable::resource::HistoryLine::new(
                     row.id,
                     row.occurred_at,
                     row.action.clone(),

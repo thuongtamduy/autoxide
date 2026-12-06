@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
@@ -184,9 +184,9 @@ fn thread(
             author_name: name.clone(),
             author_email: None,
             email_verified: false,
-            search_key: autoxide_kernel::search::fold(&format!("{body} {shown}")),
-            match_key: autoxide_kernel::search::exact_key(&format!("{body} {shown}")),
-            content_hash: autoxide_kernel::antispam::content_hash(&body),
+            search_key: autoxide_kernel::unstable::search::fold(&format!("{body} {shown}")),
+            match_key: autoxide_kernel::unstable::search::exact_key(&format!("{body} {shown}")),
+            content_hash: autoxide_kernel::unstable::antispam::content_hash(&body),
             body,
             format: Format::Text.as_str().to_owned(),
             status: Status::Published.as_str().to_owned(),

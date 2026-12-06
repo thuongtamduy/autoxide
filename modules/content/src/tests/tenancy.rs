@@ -6,9 +6,9 @@
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
-use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Embedder, TextModel};
 use autoxide_media::api::Media;
 use autoxide_testkit::TestApp;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};

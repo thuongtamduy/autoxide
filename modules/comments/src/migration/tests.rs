@@ -130,7 +130,7 @@ async fn buoc_du_lieu_cua_migration_dien_dung_cot_moi() {
             let expected = if status == "deleted" {
                 String::new()
             } else {
-                autoxide_kernel::search::exact_key(&format!("{body} Khách"))
+                autoxide_kernel::unstable::search::exact_key(&format!("{body} Khách"))
             };
             assert_eq!(key, expected, "{body}");
         }

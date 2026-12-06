@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::{Mail, Mailer};
 
 #[derive(Default)]
 struct State {

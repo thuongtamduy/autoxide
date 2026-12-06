@@ -7,7 +7,7 @@
 //!   lựa chọn của website và địa chỉ người gửi; thư quảng cáo có nhãn đầu tiêu đề.
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::mail::{Mail, MailTemplate};
+use autoxide_kernel::unstable::mail::{Mail, MailTemplate};
 
 use crate::audience::lists::List;
 use crate::campaigns::CampaignFormat;
@@ -86,7 +86,7 @@ impl NewsletterService {
                 (row.subject.clone(), row.body_text.clone(), row.body_html.clone())
             }
             CampaignFormat::Template => {
-                use autoxide_kernel::template::Output;
+                use autoxide_kernel::unstable::template::Output;
                 let context = serde_json::json!({
                     "subscriber": {"name": name.unwrap_or_default(), "email": mask_email(to)},
                     "list": {"name": list.name.get(locale)},

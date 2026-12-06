@@ -125,12 +125,12 @@ impl Module for TaxModule {
         context
             .job(JobRegistration::new(IMPORT_BUNDLED, Arc::new(ImportBundled(service.clone()))))?;
         context.task(pack::task(service.clone()))?;
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "tax_rates",
             "Tax rates are imported, and none ends soon without a rate after it.",
             Arc::new(ExpiringRates(service.clone())),
         ))?;
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "tax_time_zones",
             "Every imported tax jurisdiction declares the time zone of its tax dates.",
             Arc::new(MissingTimeZones(service.clone())),
@@ -143,9 +143,9 @@ impl Module for TaxModule {
 struct ExpiringRates(Arc<TaxService>);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::doctor::Probe for ExpiringRates {
-    async fn probe(&self) -> autoxide_kernel::doctor::Finding {
-        use autoxide_kernel::doctor::Finding;
+impl autoxide_kernel::unstable::doctor::Probe for ExpiringRates {
+    async fn probe(&self) -> autoxide_kernel::unstable::doctor::Finding {
+        use autoxide_kernel::unstable::doctor::Finding;
         match self.0.expiring_rates(Timestamp::now().date_utc()).await {
             Ok(None) => Finding::warning("No tax data pack is imported: taxes cannot be computed.")
                 .with_hint("Run `autoxide task tax.import_pack` to import the pack shipped with the server."),
@@ -165,9 +165,9 @@ impl autoxide_kernel::doctor::Probe for ExpiringRates {
 struct MissingTimeZones(Arc<TaxService>);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::doctor::Probe for MissingTimeZones {
-    async fn probe(&self) -> autoxide_kernel::doctor::Finding {
-        use autoxide_kernel::doctor::Finding;
+impl autoxide_kernel::unstable::doctor::Probe for MissingTimeZones {
+    async fn probe(&self) -> autoxide_kernel::unstable::doctor::Finding {
+        use autoxide_kernel::unstable::doctor::Finding;
         match self.0.jurisdictions_without_time_zone(Timestamp::now()).await {
             Ok(missing) if missing.is_empty() => {
                 Finding::ok("Every imported tax jurisdiction declares its time zone.")

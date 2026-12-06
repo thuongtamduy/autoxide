@@ -12,8 +12,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::response::{Data, Problem};
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::{Deserialize, Serialize};
 
 use crate::events;

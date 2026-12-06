@@ -18,8 +18,8 @@ use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey, Tenant
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -384,7 +384,7 @@ impl OrdersService {
             let issue = issue.clone();
             async move {
                 let transaction = db.begin_write().await?;
-                let sequence = autoxide_kernel::numbering::next(
+                let sequence = autoxide_kernel::unstable::numbering::next(
                     &transaction,
                     tenant.id(),
                     &format!("orders.warranty_claim:{year}"),

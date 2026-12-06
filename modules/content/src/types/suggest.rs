@@ -6,9 +6,9 @@
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{Part, Prompt};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Part, Prompt};
 use autoxide_kernel::unstable::custom_fields::DATA_TYPES;
 use serde_json::{Value, json};
 
@@ -162,11 +162,11 @@ fn clean(output: &Value, locale: &str) -> (Value, Vec<Value>) {
     let prefix = if raw_prefix.is_empty() {
         String::new()
     } else {
-        autoxide_kernel::slug::from_title(&raw_prefix, uuid::Uuid::nil())
+        autoxide_kernel::unstable::slug::from_title(&raw_prefix, uuid::Uuid::nil())
     };
     let routable = output.get("routable").and_then(Value::as_bool).unwrap_or(false)
         && !raw_prefix.is_empty()
-        && autoxide_kernel::slug::is_valid(&prefix)
+        && autoxide_kernel::unstable::slug::is_valid(&prefix)
         && !super::RESERVED_PREFIXES.contains(&prefix.as_str());
     let mut content_type = json!({
         "key": key,

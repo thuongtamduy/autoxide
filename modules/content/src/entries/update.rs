@@ -231,10 +231,11 @@ impl ContentService {
         }
         match trim(fields.slug) {
             Some(slug) if slug.is_empty() => {
-                candidate.slug = autoxide_kernel::slug::from_title(&candidate.title, candidate.id);
+                candidate.slug =
+                    autoxide_kernel::unstable::slug::from_title(&candidate.title, candidate.id);
             }
             Some(slug) => {
-                if !autoxide_kernel::slug::is_valid(&slug) {
+                if !autoxide_kernel::unstable::slug::is_valid(&slug) {
                     problems.push(FieldError::new(
                         "slug",
                         "invalid",
@@ -244,7 +245,8 @@ impl ContentService {
                 candidate.slug = slug;
             }
             None if candidate.slug.is_empty() => {
-                candidate.slug = autoxide_kernel::slug::from_title(&candidate.title, candidate.id);
+                candidate.slug =
+                    autoxide_kernel::unstable::slug::from_title(&candidate.title, candidate.id);
             }
             None => {}
         }
@@ -301,7 +303,7 @@ impl ContentService {
         candidate.word_count = info.word_count;
         candidate.reading_time_minutes =
             body::reading_minutes(info.word_count, self.config.words_per_minute);
-        candidate.search_key = autoxide_kernel::search::fold(&format!(
+        candidate.search_key = autoxide_kernel::unstable::search::fold(&format!(
             "{}\n{}\n{}",
             candidate.title, candidate.excerpt, info.plain_text
         ));

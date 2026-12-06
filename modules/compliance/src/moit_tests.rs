@@ -9,8 +9,8 @@ use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId};
+use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -497,11 +497,19 @@ async fn doctor_canh_bao_website_thieu_muc() {
                 .1
         };
         let finding = check().run().await;
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Warning, "{finding:?}");
+        assert_eq!(
+            finding.status,
+            autoxide_kernel::unstable::doctor::Status::Warning,
+            "{finding:?}"
+        );
         assert!(finding.message.contains("No website"), "{finding:?}");
         website(&app, "sales", "shop.example").await;
         let finding = check().run().await;
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Warning, "{finding:?}");
+        assert_eq!(
+            finding.status,
+            autoxide_kernel::unstable::doctor::Status::Warning,
+            "{finding:?}"
+        );
         assert!(finding.message.contains("shop.example"), "{finding:?}");
     })
     .await

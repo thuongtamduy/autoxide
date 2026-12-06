@@ -19,9 +19,9 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::mail::MailTemplate;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

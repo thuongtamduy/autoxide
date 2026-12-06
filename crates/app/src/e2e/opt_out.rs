@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentLedger, ConsentSubject};
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::sms::SmsSender;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeMailer, FakeSmsSender, TestApp, TestDatabase, all_tenants};

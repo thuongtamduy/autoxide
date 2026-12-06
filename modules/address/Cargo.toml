@@ -16,7 +16,7 @@ publish.workspace = true
 testing = []
 
 [dependencies]
-autoxide-kernel.workspace = true
+autoxide-kernel = { workspace = true, features = ["unstable"] }
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

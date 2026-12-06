@@ -264,14 +264,18 @@ async fn doctor_canh_bao_khach_vn_chua_dat_noi_luu() {
         };
         // Khách mặc định theo luật Việt Nam, chưa đặt nơi lưu: cảnh báo (Luật 116/2025 Điều 25, NĐ 333/2026).
         let finding = check().run().await;
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Warning, "{finding:?}");
+        assert_eq!(
+            finding.status,
+            autoxide_kernel::unstable::doctor::Status::Warning,
+            "{finding:?}"
+        );
         assert!(finding.message.contains("has no data residency VN"), "{finding:?}");
         app.set_placement_country("main", Some("VN")).await.unwrap();
         let (status, set) =
             call(&app, "PUT", "/residency", "admin", Some(json!({"data_residency": "VN"}))).await;
         assert_eq!(status, StatusCode::OK, "{set}");
         let finding = check().run().await;
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Ok, "{finding:?}");
+        assert_eq!(finding.status, autoxide_kernel::unstable::doctor::Status::Ok, "{finding:?}");
     })
     .await
     .unwrap();

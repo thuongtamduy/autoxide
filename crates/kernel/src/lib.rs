@@ -6,7 +6,7 @@
 //! other), `data/` (database), `security/`, `ops/` (operations), `values/` (value types). On top are the
 //! parts every module touches: `error`, `response`, `i18n`, `module`, `config`, `http`, `event`, `job`,
 //! `mcp`. Public paths do NOT carry the group name: the `pub use` below keeps
-//! `autoxide_kernel::ai::TextModel` for modules in separate repos, and `crate::ai::…` inside the
+//! `autoxide_kernel::unstable::ai::TextModel` for modules in separate repos, and `crate::ai::…` inside the
 //! kernel - the group is private so there is no second path (`autoxide_kernel::contracts::ai`). A new
 //! module goes into the group that fits it (each group file records which step 33+ modules belong there)
 //! and is then added to `pub use`; the test `tests/public_paths.rs` guards every public path.
@@ -21,16 +21,17 @@ mod security;
 mod untrusted;
 mod values;
 
-pub use contracts::{accounts, ai, identity, mail, privacy, provider, resource, storage};
+pub use contracts::privacy;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use contracts::{
-    analytics, blocks, einvoice, moderation, payment, push, report, sms, voice, zns,
+    accounts, ai, analytics, blocks, einvoice, identity, mail, moderation, payment, provider, push,
+    report, resource, sms, storage, voice, zns,
 };
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use data::sync;
-pub use data::{
-    database, db, migration, numbering, pagination, reference, search, tenancy, upload, version,
-};
+pub use data::{database, db, migration, pagination, tenancy, version};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use data::{numbering, reference, search};
 // Hạng nội bộ: chính kernel chạy `backup` (backup theo lịch) và `transfer` (dời / tách / xuất khách) nên code ở đây,
 // nhưng chỉ binary dùng — bên ngoài đi qua `autoxide_kernel::host::…` khi bật feature `host` (chỉ `autoxide-host`
 // bật). Tắt feature thì phần chỉ binary gọi thành "không ai gọi": `allow` là vì thế, không phải mã chết.
@@ -45,11 +46,15 @@ pub(crate) use data::rows;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub(crate) use ops::{automation, find, work};
 pub(crate) use ops::{builtin, module_catalog, user_flags};
-pub use ops::{doctor, setup, task, telemetry};
-pub use security::{
-    access, antispam, entitlement, idempotency, ip_hash, net, secret, throttle, tls, tokens,
-};
-pub use values::{csv, decimal, email, money, phone, public_url, slug, template, time};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use ops::{doctor, task};
+pub use ops::{setup, telemetry};
+pub use security::{access, secret, tls};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use security::{antispam, entitlement, idempotency, ip_hash, net, throttle};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use values::{csv, email, public_url, template};
+pub use values::{money, time};
 // Hạng thử nghiệm: các mô-đun trên ở `pub(crate) use` chỉ cho mã bên trong kernel
 // (`crate::blocks::…`); bên ngoài đi qua `autoxide_kernel::unstable::…` khi bật feature `unstable`. Tắt feature thì
 // phần mà chỉ module dùng thành "không ai gọi" — `allow` ở trên và ở chỗ khai mô-đun là vì thế, không phải mã chết.

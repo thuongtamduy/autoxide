@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal, Risk};
-use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Routes, Schema, State, endpoint};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Embedder, TextModel};
 use serde::{Deserialize, Serialize};
 
 use crate::service::{Embeddings, Text};

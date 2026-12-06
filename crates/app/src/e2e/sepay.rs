@@ -2,8 +2,8 @@
 //! riêng của từng khách, chữ ký theo tài liệu, gửi lại không ghi trùng, hai khách hai tài khoản không
 //! lẫn nhau, thanh toán VietQR tự khớp theo mã và số tiền như luồng sẵn có của `ledger`.
 
-use autoxide_kernel::provider::{hex, hmac_sha256};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};
 use serde_json::{Value, json};

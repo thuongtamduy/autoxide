@@ -2,8 +2,8 @@
 //!
 //! - tenant-level tables (every table except control-plane tables a module declares through
 //!   `Manifest::control_plane_tables`, the history table `<m>_migrations` and the tables of a kernel "contains" index,
-//!   [`autoxide_kernel::search::index_source_table`]) have `tenant_id` NOT NULL, with no `DEFAULT`;
-//! - the kernel's Postgres "contains" index ([`autoxide_kernel::search::is_text_index`]) is exempt from the index rule;
+//!   [`autoxide_kernel::unstable::search::index_source_table`]) have `tenant_id` NOT NULL, with no `DEFAULT`;
+//! - the kernel's Postgres "contains" index ([`autoxide_kernel::unstable::search::is_text_index`]) is exempt from the index rule;
 //! - every unique key (primary keys included) starts with `tenant_id`, except a key made only of UUID columns
 //!   (IDs generated in the application, globally unique — e.g. the primary key `id`);
 //! - every ordinary index starts with `tenant_id`, except an index that sweeps the whole database and is named `…_sweep_idx`.
@@ -67,7 +67,7 @@ pub fn schema_tenancy_violations(snapshot: &SchemaSnapshot, control_plane: &[&st
         // Bảng của chỉ mục "chứa" (SQLite FTS5 và bảng phụ của nó, danh sách tên chính xác do kernel giữ) là dữ liệu
         // phái sinh của bảng nguồn: không có `tenant_id` được, mọi câu tìm đọc nó qua bảng nguồn đã lọc khách. Chỉ bỏ
         // qua khi bảng nguồn có mặt — chính bảng nguồn vẫn bị xét đủ luật.
-        if autoxide_kernel::search::index_source_table(name)
+        if autoxide_kernel::unstable::search::index_source_table(name)
             .is_some_and(|source| snapshot.tables.iter().any(|table| table.name == source))
         {
             continue;
@@ -108,7 +108,7 @@ fn index_violations(table: &TableSnapshot) -> Vec<String> {
         let scoped = index.columns.first().is_some_and(|column| column == "tenant_id");
         // Index "chứa" của kernel (Postgres GIN trigram, đúng tên, đúng bảng nguồn): index theo chữ, không theo khách;
         // câu tìm qua nó vẫn giữ điều kiện khách trên chính bảng này.
-        if scoped || autoxide_kernel::search::is_text_index(&table.name, &index.name) {
+        if scoped || autoxide_kernel::unstable::search::is_text_index(&table.name, &index.name) {
             continue;
         }
         if index.unique {

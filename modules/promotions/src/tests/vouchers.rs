@@ -4,7 +4,7 @@
 use super::CatalogExt as _;
 use std::sync::Arc;
 
-use autoxide_kernel::reference::Submitted;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
 use serde_json::json;

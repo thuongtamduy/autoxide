@@ -34,10 +34,10 @@ use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::reference::Submitted;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

@@ -15,9 +15,9 @@ use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, JobContext, JobHandler};
-use autoxide_kernel::mail::{Mail, MailTemplate};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::{Mail, MailTemplate};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::push::{
     DeviceToken, PushContent, PushDelivery, WebPushSubscription,
 };
@@ -58,7 +58,7 @@ const SMS_MAX_CHARS: usize = autoxide_kernel::unstable::sms::SMS_TEMPLATE_MAX;
 const MAX_DEVICE_FAILURES: i32 = 10;
 
 /// Lỗi vĩnh viễn của nhà cung cấp (địa chỉ / token sai, bị chặn): không thử lại.
-/// Mã lỗi của bộ nối khi khách chưa nhập tài khoản nhà cung cấp (`autoxide_kernel::provider`).
+/// Mã lỗi của bộ nối khi khách chưa nhập tài khoản nhà cung cấp (`autoxide_kernel::unstable::provider`).
 const NOT_CONFIGURED: &str = "provider.not_configured";
 
 fn is_permanent(error: &Error) -> bool {

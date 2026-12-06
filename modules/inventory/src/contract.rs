@@ -8,8 +8,8 @@ use autoxide_kernel::db::{AllTenants, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
+use autoxide_kernel::unstable::reference::Submitted;
 use uuid::Uuid;
 
 use crate::api::{

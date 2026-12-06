@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::ErrorKind;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeProviderServer, TestApp, TestDatabase};

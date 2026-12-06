@@ -585,7 +585,7 @@ impl FakeExchangeRateSource {
 
     /// Loads the rate 1 `base` = `rate` `quote` (decimal string, e.g. `"25345.5"`).
     pub fn set(&self, base: Currency, quote: Currency, rate: &str) {
-        let Ok(rate) = autoxide_kernel::decimal::parse(rate) else { return };
+        let Ok(rate) = autoxide_kernel::unstable::decimal::parse(rate) else { return };
         if let Ok(mut rates) = self.rates.lock() {
             rates.retain(|(b, q, _)| !(*b == base && *q == quote));
             rates.push((base, quote, rate));

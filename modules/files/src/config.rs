@@ -202,7 +202,7 @@ impl FilesConfig {
                 .collect::<Result<Vec<_>, _>>()
         });
         let direct_max = reader.get_with(&DIRECT_MAX_BYTES, |raw| {
-            parse_in_range(raw, 1u64, autoxide_kernel::upload::MAX_SINGLE_PUT_BYTES)
+            parse_in_range(raw, 1u64, autoxide_kernel::unstable::upload::MAX_SINGLE_PUT_BYTES)
         });
         let direct_seconds =
             reader.get_with(&DIRECT_UPLOAD_SECONDS, |raw| parse_in_range(raw, 60u64, 3600));

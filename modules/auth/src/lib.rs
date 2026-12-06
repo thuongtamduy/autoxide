@@ -105,8 +105,8 @@ use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::JobRegistration;
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::mail::Mailer;
 
 use crate::access::RequestAuthenticator;
 use crate::api_key::ApiKeyService;
@@ -191,7 +191,8 @@ impl Module for AuthModule {
         let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
         let outbox: autoxide_kernel::event::Outbox = context.kernel()?;
         let jobs: autoxide_kernel::job::JobQueue = context.kernel()?;
-        let entitlements: autoxide_kernel::entitlement::EntitlementsHandle = context.kernel()?;
+        let entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle =
+            context.kernel()?;
         let administrator = Arc::new(doctor::Administrator { databases: databases.clone() });
         // Chính sách đăng nhập theo khách: đọc cài đặt ở nút gốc qua `organizations`.
         let policy = policy::TenantPolicy::new(
@@ -322,7 +323,7 @@ impl Module for AuthModule {
         // Máy chủ uỷ quyền OAuth cho client MCP (bước 71 G4): bật khi có public URL và trang
         // consent; kernel phục vụ tài liệu khám phá từ metadata nó công bố.
         let public_url = context
-            .require::<autoxide_kernel::public_url::PublicUrl>()
+            .require::<autoxide_kernel::unstable::public_url::PublicUrl>()
             .ok()
             .and_then(|url| url.base().ok().map(str::to_owned));
         let oauth_config = config.oauth_consent_url.clone().map(|consent_url| oauth::OAuthConfig {
@@ -571,18 +572,18 @@ impl AuthModule {
             email_report::SEND_EMAIL_CHANGED,
             Arc::new(email_report::EmailChangedMailer(verifications)),
         ))?;
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "administrator",
             "An active account with the `admin` role exists, so someone can manage the server.",
             administrator.clone(),
         ))?;
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "token_secret",
             "AUTOXIDE_AUTH_TOKEN_SECRET is set, so access tokens survive a restart and work \
              on every server.",
             Arc::new(doctor::TokenSecret { configured: config.token_secret.is_some() }),
         ))?;
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "mcp_oauth",
             "MCP clients (Claude, ChatGPT, IDEs) can sign in with OAuth instead of an API key.",
             Arc::new(doctor::McpOAuth { issuer: oauth_issuer }),

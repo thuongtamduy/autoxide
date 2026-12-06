@@ -17,9 +17,9 @@ use autoxide_kernel::db::{Col, Queries, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::search::fold;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_immutable, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::search::fold;
 
 use uuid::Uuid;
 
@@ -84,7 +84,7 @@ pub(crate) struct OrgService {
     /// Kiểm địa chỉ của hồ sơ công khai (module `address`); `None`: app không có module đó.
     pub(crate) units: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Hạn mức số nút theo gói (bước 35).
-    pub(crate) entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
     pub(crate) settings: Option<autoxide_kernel::tenancy::SettingSystem>,
@@ -737,8 +737,8 @@ fn now() -> Timestamp {
 }
 
 /// Hạn mức số nút tổ chức (bước 35): mọi nút trừ gốc, trừ nút đã lưu trữ.
-pub(crate) const UNITS_LIMIT: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::count(
+pub(crate) const UNITS_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
+    autoxide_kernel::unstable::entitlement::Limit::count(
         "organizations.units",
         "Organization units a tenant can have, besides its root (archived units do not count).",
     )

@@ -217,7 +217,7 @@ async fn trang_co_cha() {
 /// tiêu đề, tóm tắt, đường dẫn, ngôn ngữ của bản công khai; ID lạ thì không có.
 #[tokio::test]
 async fn so_doi_tuong_content_entry() {
-    use autoxide_kernel::resource::ResourceResolver;
+    use autoxide_kernel::unstable::resource::ResourceResolver;
     TestDatabase::run(async |test| {
         let (content, _, database) = service(test, config(&[])).await;
         let tenant = TenantContext::default_on(database.clone());

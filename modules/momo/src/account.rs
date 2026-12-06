@@ -3,8 +3,8 @@
 
 use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
 use autoxide_kernel::error::FieldError;
-use autoxide_kernel::provider::Environment;
 use autoxide_kernel::tenancy::{CONNECTION_GROUP, TenantSetting};
+use autoxide_kernel::unstable::provider::Environment;
 
 /// Kết nối mà mọi trường bên dưới thuộc về.
 pub(crate) const CONNECTION: &str = "momo.connection.account";
@@ -91,7 +91,7 @@ pub(crate) struct MomoConfig {
 
 // Yêu cầu tới MoMo mang dữ liệu đã ký: chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
 pub(crate) fn base_url(raw: &str) -> Result<String, String> {
-    autoxide_kernel::provider::api_base_url(raw, "https://payment.momo.vn")
+    autoxide_kernel::unstable::provider::api_base_url(raw, "https://payment.momo.vn")
 }
 
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<MomoConfig, Invalid> {
@@ -99,7 +99,7 @@ pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<MomoConfig, Invalid>
         api_url: reader.get_with(&API_URL, base_url)?,
         // Ví dụ trong lỗi là địa chỉ sandbox, để không dán nhầm địa chỉ production vào biến sandbox.
         sandbox_api_url: reader.get_with(&SANDBOX_API_URL, |raw| {
-            autoxide_kernel::provider::api_base_url(raw, "https://test-payment.momo.vn")
+            autoxide_kernel::unstable::provider::api_base_url(raw, "https://test-payment.momo.vn")
         })?,
     })
 }

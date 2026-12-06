@@ -27,7 +27,7 @@ uuid.workspace = true
 autoxide-media = { workspace = true, features = ["testing"] }
 # Bộ gửi thông báo giả dùng chung (`autoxide_notifications::api::testing`).
 autoxide-notifications = { workspace = true, features = ["testing"] }
-autoxide-testkit.workspace = true
+autoxide-testkit = { workspace = true, features = ["unstable"] }
 # MCP client thật cho test tool của module.
 serde_json.workspace = true
 tokio.workspace = true

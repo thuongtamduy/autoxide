@@ -171,21 +171,30 @@ mod tests {
 
     #[test]
     fn email_va_key() {
-        assert!(autoxide_kernel::email::is_valid("ada@example.com"));
+        assert!(autoxide_kernel::unstable::email::is_valid("ada@example.com"));
         for bad in
             ["", "ada", "ada@", "@example.com", "a b@example.com", "ada@example", "a..b@x.io"]
         {
-            assert!(!autoxide_kernel::email::is_valid(bad), "{bad}");
+            assert!(!autoxide_kernel::unstable::email::is_valid(bad), "{bad}");
         }
-        assert_eq!(autoxide_kernel::email::normalize("  Ada@Example.COM "), "ada@example.com");
+        assert_eq!(
+            autoxide_kernel::unstable::email::normalize("  Ada@Example.COM "),
+            "ada@example.com"
+        );
         // Đếm byte như bên gửi mail: 33 chữ `é` là 66 byte.
-        assert!(autoxide_kernel::email::is_valid(&format!("{}@example.com", "é".repeat(32))));
-        assert!(!autoxide_kernel::email::is_valid(&format!("{}@example.com", "é".repeat(33))));
-        assert!(!autoxide_kernel::email::is_valid(&format!("a@{}.com", "é".repeat(32))));
+        assert!(autoxide_kernel::unstable::email::is_valid(&format!(
+            "{}@example.com",
+            "é".repeat(32)
+        )));
+        assert!(!autoxide_kernel::unstable::email::is_valid(&format!(
+            "{}@example.com",
+            "é".repeat(33)
+        )));
+        assert!(!autoxide_kernel::unstable::email::is_valid(&format!("a@{}.com", "é".repeat(32))));
         // Kiểm sau khi chuẩn hoá: `İ` viết thường dài ra (2 → 3 byte).
         let mut problems = Vec::new();
         assert_eq!(
-            autoxide_kernel::email::checked(
+            autoxide_kernel::unstable::email::checked(
                 &format!("{}@x.io", "İ".repeat(30)),
                 "email",
                 &mut problems

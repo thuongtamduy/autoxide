@@ -163,7 +163,7 @@ impl ClientDirectory {
             .no_proxy()
             .user_agent(concat!("Autoxide/", env!("CARGO_PKG_VERSION")));
         if !allow_private_networks {
-            builder = builder.dns_resolver(autoxide_kernel::net::PublicOnly);
+            builder = builder.dns_resolver(autoxide_kernel::unstable::net::PublicOnly);
         }
         let http = builder
             .build()
@@ -351,7 +351,7 @@ impl ClientDirectory {
             return Err(invalid("is this server"));
         }
         // reqwest không hỏi bộ phân giải khi host là IP: kiểm ở đây.
-        if !self.allow_private_networks && !autoxide_kernel::net::is_public_host(&url) {
+        if !self.allow_private_networks && !autoxide_kernel::unstable::net::is_public_host(&url) {
             return Err(invalid("points to a private address"));
         }
         Ok(url)

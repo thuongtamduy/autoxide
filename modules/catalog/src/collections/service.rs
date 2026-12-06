@@ -520,7 +520,7 @@ impl CatalogService {
             check_length(problems, &at("meta_description"), &text.meta_description, 0, 500);
             let slug = match text.slug.as_deref().map(str::trim).filter(|slug| !slug.is_empty()) {
                 Some(slug) => {
-                    if !autoxide_kernel::slug::is_valid(slug) {
+                    if !autoxide_kernel::unstable::slug::is_valid(slug) {
                         problems.push(FieldError::new(
                             at("slug"),
                             "format",
@@ -529,7 +529,7 @@ impl CatalogService {
                     }
                     slug.to_owned()
                 }
-                None => autoxide_kernel::slug::from_title(&title, id),
+                None => autoxide_kernel::unstable::slug::from_title(&title, id),
             };
             out.push((locale, CollectionText { title, ..text.clone() }, slug));
         }

@@ -9,7 +9,7 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeMap, BTreeSet};
 
-use autoxide_kernel::entitlement::{TenantAccess, TenantEntitlements};
+use autoxide_kernel::unstable::entitlement::{TenantAccess, TenantEntitlements};
 
 /// Phần quyền dùng một gói cấp.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

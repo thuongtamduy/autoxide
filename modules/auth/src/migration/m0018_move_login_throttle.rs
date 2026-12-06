@@ -2,7 +2,7 @@
 //! cũ không được chép: chúng sống tối đa một cửa sổ (mặc định 15 phút).
 
 use autoxide_kernel::migration::Plan;
-use autoxide_kernel::throttle::throttle_migration;
+use autoxide_kernel::unstable::throttle::throttle_migration;
 
 pub(crate) struct Migration;
 

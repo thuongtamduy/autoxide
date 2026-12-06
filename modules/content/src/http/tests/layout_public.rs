@@ -6,11 +6,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::unstable::ai::{Embedder, TextModel};
 use autoxide_kernel::unstable::blocks::{
     BlockCategory, BlockData, BlockRef, BlockRequest, BlockType,
 };

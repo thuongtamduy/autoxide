@@ -52,7 +52,7 @@ async fn create(
         return Err(Error::internal("boom"));
     }
     if body.contains("throttled") {
-        return Err(autoxide_kernel::entitlement::quota_exhausted("notes.notes", 60));
+        return Err(autoxide_kernel::unstable::entitlement::quota_exhausted("notes.notes", 60));
     }
     if body.contains("panic") {
         // Như handler đã commit rồi mới chết.

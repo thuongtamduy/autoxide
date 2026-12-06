@@ -6,8 +6,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::search;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::search;
 use autoxide_kernel::unstable::suggest::{SuggestSource, Suggestion};
 use autoxide_kernel::unstable::tenancy::Site;
 

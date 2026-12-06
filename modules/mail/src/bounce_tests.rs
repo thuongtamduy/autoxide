@@ -2,8 +2,8 @@
 //! thư tới địa chỉ đang chặn không xếp hàng mà để dấu vết, chặn theo từng khách, gỡ chặn và xoá qua REST.
 
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::Value;

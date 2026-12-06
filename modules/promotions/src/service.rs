@@ -18,8 +18,8 @@ use uuid::Uuid;
 use std::sync::Arc;
 
 use autoxide_catalog::api::Catalog;
-use autoxide_kernel::entitlement::EntitlementsHandle;
 use autoxide_kernel::i18n::Translations;
+use autoxide_kernel::unstable::entitlement::EntitlementsHandle;
 use autoxide_organizations::api::OrgDirectory;
 
 use crate::compiled::CompiledCache;

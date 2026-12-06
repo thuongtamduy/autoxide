@@ -18,7 +18,7 @@
 //! ceilings — so strangers cannot fill what the number's owner needs, while codes sent to known clients are still
 //! capped (an attacker can make its own numbers "known" and pump codes to them).
 //!
-//! A module gets the budget at start with `context.require::<autoxide_kernel::throttle::SmsCodeBudget>()`.
+//! A module gets the budget at start with `context.require::<autoxide_kernel::unstable::throttle::SmsCodeBudget>()`.
 
 use std::net::IpAddr;
 use std::time::Duration;

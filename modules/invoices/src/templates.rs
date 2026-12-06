@@ -1,12 +1,12 @@
 //! Mẫu in theo khách (bước 36 mục 11): lưu, kiểm theo hợp đồng biến, chọn mẫu khi in, dựng
-//! HTML / PDF. Mẫu là dữ liệu không tin cậy — dựng trong hộp cát của `autoxide_kernel::template`.
+//! HTML / PDF. Mẫu là dữ liệu không tin cậy — dựng trong hộp cát của `autoxide_kernel::unstable::template`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::template::Output;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::template::Output;
 use uuid::Uuid;
 
 use crate::api::{Document, KINDS, RenderFormat, Rendered};

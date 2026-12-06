@@ -4,7 +4,7 @@
 //! - Hard bounce hay khiếu nại một lần là chặn; soft bounce chặn khi tới
 //!   `AUTOXIDE_NEWSLETTER_SOFT_BOUNCE_LIMIT` lần.
 //! - Nguồn: event `mail.delivery_failed` của module `mail` (máy chủ nhận từ chối hẳn — coi là
-//!   hard bounce), nghe **bằng tên** (`autoxide_kernel::mail::DELIVERY_FAILED`), và endpoint chung
+//!   hard bounce), nghe **bằng tên** (`autoxide_kernel::unstable::mail::DELIVERY_FAILED`), và endpoint chung
 //!   `POST /api/v1/newsletter/bounces` cho dịch vụ gửi mail bên ngoài gọi.
 
 use std::sync::Arc;
@@ -96,8 +96,9 @@ impl NewsletterService {
         {
             // Lọc theo email làm lộ email (bước 54 P8).
             principal.require(&NEWSLETTER_READ_PERSONAL)?;
-            select = select
-                .filter(SuppressionRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
+            select = select.filter(
+                SuppressionRow::EMAIL.contains(&autoxide_kernel::unstable::search::fold(email)),
+            );
         }
         let Page { data, pagination } = select.page(SuppressionRow::ID, page).await?;
         let data = data
@@ -122,7 +123,7 @@ impl NewsletterService {
     ) -> Result<SuppressionRow, Error> {
         principal.require(&NEWSLETTER_MANAGE)?;
         let mut problems = Vec::new();
-        let email = autoxide_kernel::email::checked(email, "email", &mut problems);
+        let email = autoxide_kernel::unstable::email::checked(email, "email", &mut problems);
         let note = text::line(note, "note", 255, &mut problems);
         let Some(email) = email.filter(|_| problems.is_empty()) else {
             return Err(Error::validation(problems));
@@ -193,7 +194,7 @@ impl NewsletterService {
     ) -> Result<BounceOutcome, Error> {
         principal.require(&NEWSLETTER_MANAGE)?;
         let mut problems = Vec::new();
-        let email = autoxide_kernel::email::checked(email, "email", &mut problems);
+        let email = autoxide_kernel::unstable::email::checked(email, "email", &mut problems);
         let note = text::line(note, "reason", 255, &mut problems);
         let Some(email) = email.filter(|_| problems.is_empty()) else {
             return Err(Error::validation(problems));
@@ -297,7 +298,7 @@ pub(crate) struct DeliveryFailures(pub Arc<NewsletterService>);
 #[autoxide_kernel::async_trait]
 impl EventHandler for DeliveryFailures {
     async fn handle(&self, event: &Delivered) -> Result<(), Error> {
-        if event.name != autoxide_kernel::mail::DELIVERY_FAILED {
+        if event.name != autoxide_kernel::unstable::mail::DELIVERY_FAILED {
             return Ok(());
         }
         let service = &self.0;
@@ -309,7 +310,7 @@ impl EventHandler for DeliveryFailures {
             (Some(start), Some(end)) if start < end => &to[start + 1..end],
             _ => to,
         };
-        let email = autoxide_kernel::email::normalize(address);
+        let email = autoxide_kernel::unstable::email::normalize(address);
         let code = event.payload.get("code").and_then(|code| code.as_str()).map(str::to_owned);
         // Chỉ lỗi chắc chắn của địa chỉ người nhận mới chặn; lỗi của bên gửi (5.1.7,
         // 5.1.8…), hộp thư đầy, thư quá cỡ thì chỉ ghi thư đó hỏng. Event thiếu `hard` (ghi trước khi nâng cấp, hay
@@ -342,7 +343,10 @@ impl EventHandler for DeliveryFailures {
             .filter(SubscriberRow::EMAIL.eq(email.clone()))
             .exists()
             .await?;
-        if hard && (delivery_id.is_some() || known) && autoxide_kernel::email::is_valid(&email) {
+        if hard
+            && (delivery_id.is_some() || known)
+            && autoxide_kernel::unstable::email::is_valid(&email)
+        {
             let note = code.map(|code| format!("smtp {code}"));
             service.bounce(tenant, Actor::system(), &email, BounceKind::Hard, note).await?;
         }

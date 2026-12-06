@@ -661,8 +661,8 @@ impl FormsService {
             }
             let mut clean = Vec::new();
             for (index, email) in emails.iter().enumerate() {
-                let email = autoxide_kernel::email::normalize(email);
-                if !autoxide_kernel::email::is_valid(&email) {
+                let email = autoxide_kernel::unstable::email::normalize(email);
+                if !autoxide_kernel::unstable::email::is_valid(&email) {
                     problems.push(FieldError::new(
                         format!("notify_emails[{index}]"),
                         "email",

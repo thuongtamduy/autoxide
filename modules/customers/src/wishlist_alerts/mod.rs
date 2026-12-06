@@ -12,11 +12,11 @@ pub(crate) mod signals;
 
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentSubject};
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
-use autoxide_kernel::entitlement::Feature;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::entitlement::Feature;
 use autoxide_notifications::api::{Category, Channel, NotificationKind, NotificationTemplate};
 use uuid::Uuid;
 

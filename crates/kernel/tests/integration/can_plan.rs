@@ -7,13 +7,13 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::entitlement::{
-    Entitlements, Limit, PlanNeed, TenantEntitlements, UsageCounter,
-};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::entitlement::{
+    Entitlements, Limit, PlanNeed, TenantEntitlements, UsageCounter,
+};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 

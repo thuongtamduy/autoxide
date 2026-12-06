@@ -44,10 +44,10 @@ pub(crate) struct InvoicesService {
     pub ledger: Arc<dyn Ledger>,
     pub providers: Vec<Arc<dyn EInvoiceProvider>>,
     /// Bộ dựng mẫu của kernel (mẫu in).
-    pub templates: Arc<autoxide_kernel::template::TemplateEngine>,
+    pub templates: Arc<autoxide_kernel::unstable::template::TemplateEngine>,
     /// Nơi lưu chung (module `files`): bản xuất kế toán, bản lưu trữ. Không có thì hai việc đó báo
     /// `invoices.storage_unavailable`.
-    pub storage: Option<Arc<dyn autoxide_kernel::storage::Storage>>,
+    pub storage: Option<Arc<dyn autoxide_kernel::unstable::storage::Storage>>,
 }
 
 // ---- Lỗi ----------------------------------------------------------------------------------------
@@ -244,10 +244,12 @@ pub(crate) async fn describe_fresh(
 pub(crate) async fn submit_once<T, F, Work>(
     db: &TenantDb<'_>,
     mut work: F,
-) -> Result<autoxide_kernel::reference::Submitted<T>, Error>
+) -> Result<autoxide_kernel::unstable::reference::Submitted<T>, Error>
 where
     F: FnMut() -> Work,
-    Work: std::future::Future<Output = Result<autoxide_kernel::reference::Submitted<T>, Error>>,
+    Work: std::future::Future<
+            Output = Result<autoxide_kernel::unstable::reference::Submitted<T>, Error>,
+        >,
 {
     let mut raced = false;
     loop {

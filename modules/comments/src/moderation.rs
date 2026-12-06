@@ -107,7 +107,8 @@ impl CommentsService {
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
             // Cột lưu dạng `search::fold` (chữ thường, bỏ dấu): so chuỗi tìm cùng dạng.
             select = select.filter(
-                comment::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)),
+                comment::Model::SEARCH_KEY
+                    .contains(&autoxide_kernel::unstable::search::fold(search)),
             );
         }
         let Page { data, pagination } = select.page(comment::Model::ID, page).await?;
@@ -345,7 +346,7 @@ impl CommentsService {
                     None
                 }
             },
-            "email" => autoxide_kernel::email::checked(raw, "value", &mut problems),
+            "email" => autoxide_kernel::unstable::email::checked(raw, "value", &mut problems),
             "ip" => {
                 let valid = (1..=64).contains(&raw.len())
                     && raw.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
@@ -537,7 +538,7 @@ fn ban_summary(row: &ban::Model) -> events::BanSummary {
 /// Email của yêu cầu xuất / xoá, đã chuẩn hoá; sai dạng thì 422.
 fn checked_email(email: &str) -> Result<String, Error> {
     let mut problems = Vec::new();
-    autoxide_kernel::email::checked(email, "email", &mut problems)
+    autoxide_kernel::unstable::email::checked(email, "email", &mut problems)
         .ok_or_else(|| Error::validation(problems))
 }
 

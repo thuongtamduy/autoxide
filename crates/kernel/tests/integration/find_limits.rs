@@ -193,10 +193,12 @@ mod goi {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use autoxide_kernel::access::{OrgTarget, Permission, Principal};
-    use autoxide_kernel::entitlement::{Entitlements, Limit, PlanNeed, TenantEntitlements};
     use autoxide_kernel::error::Error;
     use autoxide_kernel::module::{Manifest, Module, StartContext};
     use autoxide_kernel::tenancy::{TenantContext, TenantId};
+    use autoxide_kernel::unstable::entitlement::{
+        Entitlements, Limit, PlanNeed, TenantEntitlements,
+    };
     use autoxide_kernel::unstable::find::{FinderSource, Found};
     use autoxide_testkit::{TestApp, TestDatabase};
 

@@ -6,12 +6,12 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::custom_fields::CustomFieldTarget;
+use autoxide_kernel::unstable::entitlement::{Entitlements, Limit, TenantEntitlements};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;

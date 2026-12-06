@@ -1,5 +1,5 @@
 //! Mẫu in chứng từ (bước 36 mục 11): view model cố định, bản HTML dựng bằng bộ dựng mẫu của
-//! kernel (`autoxide_kernel::template`) từ mẫu của khách hay mẫu mặc định, bản PDF dựng thẳng từ
+//! kernel (`autoxide_kernel::unstable::template`) từ mẫu của khách hay mẫu mặc định, bản PDF dựng thẳng từ
 //! view model (bố cục cố định) bằng `krilla`.
 //!
 //! - **View model** (hợp đồng biến của mẫu, [`schema`]): `document`, `seller`, `buyer`, `lines`,
@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::template::{
+use autoxide_kernel::unstable::template::{
     TemplateSchema, Variable, format_date, format_money, format_number,
 };
 use krilla::Document as PdfDocument;

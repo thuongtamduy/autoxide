@@ -177,7 +177,7 @@ impl Module for PromotionsModule {
             context.job(job)?;
         }
         context.task(legal::task(service.clone()))?;
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "promotion_limits",
             "Promotion law limits are loaded and none ends soon without one after it.",
             Arc::new(legal::LegalCheck(service.clone())),

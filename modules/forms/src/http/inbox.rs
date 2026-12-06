@@ -376,7 +376,7 @@ pub(crate) async fn get_email_data(
     // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422.
     principal.require(&crate::permissions::FORMS_EXPORT)?;
     let found = service.submissions_of_email(&tenant, &principal, query.email()?).await?;
-    let email = autoxide_kernel::email::normalize(query.email()?);
+    let email = autoxide_kernel::unstable::email::normalize(query.email()?);
     let submissions = found.into_iter().map(SubmissionResponse::from).collect();
     Ok(Data { data: EmailDataResponse { email, submissions } })
 }

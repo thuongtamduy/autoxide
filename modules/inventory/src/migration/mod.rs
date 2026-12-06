@@ -33,13 +33,19 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         Box::new(CreatePreorders),
         // Báo khi có hàng lại (mục 9): bảng đăng ký, bảng throttle và nonce chống spam của kernel.
         Box::new(restock_alerts::CreateRestockAlerts),
-        autoxide_kernel::throttle::throttle_migration("m0013_create_throttle", "inventory"),
-        autoxide_kernel::antispam::antispam_migration("m0014_create_antispam_nonces", "inventory"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0013_create_throttle",
+            "inventory",
+        ),
+        autoxide_kernel::unstable::antispam::antispam_migration(
+            "m0014_create_antispam_nonces",
+            "inventory",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0015_tenancy_antispam",
             vec![
-                autoxide_kernel::throttle::tenant_table("inventory"),
-                autoxide_kernel::antispam::tenant_table("inventory"),
+                autoxide_kernel::unstable::throttle::tenant_table("inventory"),
+                autoxide_kernel::unstable::antispam::tenant_table("inventory"),
             ],
         ),
         // Trả riêng phần đặt trước bị huỷ của một đơn (`orders.preorder_cancelled`).

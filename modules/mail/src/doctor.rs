@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::doctor::{Finding, Probe};
+use autoxide_kernel::unstable::doctor::{Finding, Probe};
 
 use crate::transport::Transport;
 
@@ -37,7 +37,7 @@ impl Probe for SmtpProbe {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::doctor::Status;
+    use autoxide_kernel::unstable::doctor::Status;
 
     use super::*;
 

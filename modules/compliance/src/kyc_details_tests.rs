@@ -2,9 +2,9 @@
 //! Postgres).
 
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::identity::{OutcomeStatus, VerificationOutcome};
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::time::{Date, Duration, Timestamp};
+use autoxide_kernel::unstable::identity::{OutcomeStatus, VerificationOutcome};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use serde_json::json;

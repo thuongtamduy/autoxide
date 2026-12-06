@@ -23,11 +23,11 @@ use std::sync::Arc;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Delivered, Event, EventHandler};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::mail::MailTemplate;
-use autoxide_kernel::resource::Resource;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::tokens::Issued;
+use autoxide_kernel::unstable::mail::MailTemplate;
+use autoxide_kernel::unstable::resource::Resource;
 use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
+use autoxide_kernel::unstable::tokens::Issued;
 use uuid::Uuid;
 
 use crate::entity::{comment, subscription};

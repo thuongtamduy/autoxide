@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::storage::{ByteStream, Storage, StoredFile};
 use autoxide_kernel::tenancy::{TenantContext, TenantExports};
+use autoxide_kernel::unstable::storage::{ByteStream, Storage, StoredFile};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};

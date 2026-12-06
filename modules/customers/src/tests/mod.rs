@@ -26,8 +26,8 @@ use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantId, root_of};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_orders::api::{BuyerGroups, OrderExtensions, SellerSplit, Tender};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -502,8 +502,10 @@ impl autoxide_promotions::api::Promotions for FakePromotions {
         &self,
         _: &autoxide_kernel::tenancy::TenantContext,
         _: &autoxide_promotions::api::ReserveRequest,
-    ) -> Result<autoxide_kernel::reference::Submitted<autoxide_promotions::api::Redemption>, Error>
-    {
+    ) -> Result<
+        autoxide_kernel::unstable::reference::Submitted<autoxide_promotions::api::Redemption>,
+        Error,
+    > {
         Err(Error::internal("not used"))
     }
     async fn confirm(
@@ -531,8 +533,10 @@ impl autoxide_promotions::api::Promotions for FakePromotions {
         &self,
         _: &autoxide_kernel::tenancy::TenantContext,
         request: &autoxide_promotions::api::GrantVoucher,
-    ) -> Result<autoxide_kernel::reference::Submitted<autoxide_promotions::api::Voucher>, Error>
-    {
+    ) -> Result<
+        autoxide_kernel::unstable::reference::Submitted<autoxide_promotions::api::Voucher>,
+        Error,
+    > {
         if *self.fail.lock().unwrap() {
             return Err(Error::internal("promotions is down"));
         }
@@ -551,9 +555,9 @@ impl autoxide_promotions::api::Promotions for FakePromotions {
         }))
         .unwrap();
         Ok(if replay {
-            autoxide_kernel::reference::Submitted::Replayed(voucher)
+            autoxide_kernel::unstable::reference::Submitted::Replayed(voucher)
         } else {
-            autoxide_kernel::reference::Submitted::Created(voucher)
+            autoxide_kernel::unstable::reference::Submitted::Created(voucher)
         })
     }
     async fn vouchers_of(

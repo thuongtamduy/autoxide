@@ -13,8 +13,8 @@ use autoxide_invoices::api::{
 use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_ledger::api::AccountKey;
 use autoxide_notifications::api::{Notifier, Recipient};
 use autoxide_testkit::TestDatabase;

@@ -15,8 +15,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::resource::{Resource, ResourceChange, ResourceEvent};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::resource::{Resource, ResourceChange, ResourceEvent};
 
 use crate::entity::target;
 use crate::events;

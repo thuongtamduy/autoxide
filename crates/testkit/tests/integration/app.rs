@@ -294,7 +294,7 @@ async fn dem_cau_cua_lenh_chay_trong_task_tach_ra() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
             .user("ada", 1, &[])
-            .provide::<dyn autoxide_kernel::idempotency::IdempotencyStore>(Arc::new(
+            .provide::<dyn autoxide_kernel::unstable::idempotency::IdempotencyStore>(Arc::new(
                 autoxide_testkit::MemoryIdempotencyStore::default(),
             ))
             .module(Counter)

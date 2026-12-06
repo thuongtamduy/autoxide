@@ -205,7 +205,7 @@ impl PlansService {
             ));
         }
         let email = input.email.trim().to_owned();
-        if !autoxide_kernel::email::is_valid(&email) {
+        if !autoxide_kernel::unstable::email::is_valid(&email) {
             problems.push(FieldError::new("email", "email", "must be an email address"));
         }
         let phone = input.phone.map(|phone| phone.trim().to_owned()).filter(|p| !p.is_empty());

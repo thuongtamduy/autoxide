@@ -11,10 +11,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal, Scope};
 use autoxide_kernel::db::Executor;
-use autoxide_kernel::entitlement::{EntitlementsHandle, Feature, Limit};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature, Limit};
 
 use crate::config::CatalogConfig;
 
@@ -72,11 +72,11 @@ pub(crate) struct CatalogService {
     /// Sổ nguồn gợi ý tìm của mọi module (kernel), cho `GET /public/search/suggest`.
     pub(crate) suggestions: autoxide_kernel::unstable::suggest::SuggestSources,
     /// `dyn Embedder` của module `ai` khi đã cài: sản phẩm tương tự theo ý nghĩa.
-    pub(crate) embedder: Option<Arc<dyn autoxide_kernel::ai::Embedder>>,
+    pub(crate) embedder: Option<Arc<dyn autoxide_kernel::unstable::ai::Embedder>>,
     /// `dyn Storage` của module `files` khi đã cài: file nhập / xuất CSV.
-    pub(crate) storage: Option<Arc<dyn autoxide_kernel::storage::Storage>>,
+    pub(crate) storage: Option<Arc<dyn autoxide_kernel::unstable::storage::Storage>>,
     /// `dyn TextModel` của module `ai` khi đã cài: bản nháp mô tả và SEO.
-    pub(crate) text_model: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
+    pub(crate) text_model: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     /// `dyn Files` của module `files` khi đã cài: nhận file của hàng số người bán đã tải lên.
     pub(crate) files: Option<Arc<dyn autoxide_files::api::Files>>,
     /// Khoá ký của kernel: ký địa chỉ file của hàng số theo khách.
@@ -266,7 +266,7 @@ pub(crate) fn pick_text(
 pub(crate) struct ProductCounter;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for ProductCounter {
+impl autoxide_kernel::unstable::entitlement::UsageCounter for ProductCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         use autoxide_kernel::db::Queries as _;
         tenant.db().read().find::<crate::entity::product::ProductRow>().count().await
@@ -279,10 +279,12 @@ impl autoxide_kernel::entitlement::UsageCounter for ProductCounter {
 pub(crate) async fn submit_once<T, F, Work>(
     db: &autoxide_kernel::db::TenantDb<'_>,
     mut work: F,
-) -> Result<autoxide_kernel::reference::Submitted<T>, Error>
+) -> Result<autoxide_kernel::unstable::reference::Submitted<T>, Error>
 where
     F: FnMut() -> Work,
-    Work: std::future::Future<Output = Result<autoxide_kernel::reference::Submitted<T>, Error>>,
+    Work: std::future::Future<
+            Output = Result<autoxide_kernel::unstable::reference::Submitted<T>, Error>,
+        >,
 {
     let mut raced = false;
     loop {

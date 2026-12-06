@@ -7,7 +7,7 @@ use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use autoxide_kernel::resource::Resource;
+use autoxide_kernel::unstable::resource::Resource;
 
 use crate::entity::{ban, report};
 use crate::posting::Posted;
