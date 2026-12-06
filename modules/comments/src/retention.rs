@@ -19,21 +19,20 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 use std::time::Duration;
 
-use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
-use autoxide_kernel::throttle::Throttle;
-use autoxide_kernel::tokens::OneTimeTokens;
-use serde_json::json;
+use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::throttle::Throttle;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
 use crate::config::CommentsConfig;
 use crate::entity::{comment, report, subscription, target};
-use crate::events::{self, Change};
+use crate::events;
 use crate::posting::authoring::{Deletion, soft_delete};
 use crate::service::{CommentsService, MODULE, Status, now, shift_counts};
 
@@ -273,11 +272,12 @@ impl Sweep<'_> {
             }
         }
         if !ids.is_empty() {
-            let change = Change {
-                before: Some(
-                    json!({"comment_ids": ids, "count": ids.len(), "reason": "retention"}),
-                ),
-                after: None,
+            let change = events::ExpiredSnapshot {
+                before: events::ExpiredComments {
+                    count: ids.len(),
+                    comment_ids: ids,
+                    reason: "retention".to_owned(),
+                },
             };
             if let Some(outbox) = self.outbox {
                 let transaction = tenant.db().begin_write().await?;

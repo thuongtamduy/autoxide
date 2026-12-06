@@ -80,7 +80,7 @@ mod tests {
 
     use autoxide_kernel::error::Error;
     use autoxide_kernel::module::Module;
-    use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
+    use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
 
     use super::*;
     use autoxide_kernel::module::Manifest;

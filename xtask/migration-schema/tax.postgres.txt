@@ -250,3 +250,20 @@
     UNIQUE index (auto) (tenant_id, unique_key)
     index tax_jobs_pending_sweep_idx (completed_at, failed_at, run_at)
     index tax_jobs_tenant_pending_idx (tenant_id, completed_at, failed_at, run_at)
+
+## m0007_profile_tax_resident
+~ table tax_profiles
+    column tenant_id uuid NOT NULL
+    column org_id uuid NOT NULL
+    column jurisdiction character varying(8) NOT NULL
+    column tax_code character varying(14) NULL
+    column regime character varying(16) NOT NULL
+    column business_lines text NOT NULL
+    column annual_revenue_minor bigint NULL
+    column annual_revenue_currency character varying(3) NULL
+    column legal_name character varying(200) NULL
+    column address text NULL
+    column updated_by uuid NULL
+    column updated_at timestamp with time zone NOT NULL
+    column tax_resident boolean NOT NULL DEFAULT true
+    UNIQUE index (auto) (tenant_id, org_id)

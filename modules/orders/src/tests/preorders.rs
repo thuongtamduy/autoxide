@@ -240,6 +240,26 @@ async fn ngung_dat_truoc_huy_va_hoan_tien_tu_dong() {
     .unwrap();
 }
 
+/// Biến thể đặt trước đã tắt từ trước được sửa tiếp (catalog không đòi `catalog.preorders.stop` lúc này): orders
+/// không huỷ, không hoàn gì.
+#[tokio::test]
+async fn sua_bien_the_dat_truoc_da_tat_khong_hoan_tien() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let phone = preorder_item(&shop, 200_000);
+        let id = place(&shop, &[(phone, 1)], "card").await;
+        let edited = json!({"before": {"id": phone, "sale_mode": "preorder", "active": false},
+            "after": {"id": phone, "sale_mode": "preorder", "active": false}});
+        emit_from(&shop, &shop.catalog_outbox, &VariantUpdated(edited)).await;
+        drain(&shop).await;
+        assert_ne!(status_of(&shop, id).await, "cancelled");
+        assert!(super::refund_rows(&shop.ledger).is_empty());
+        assert_eq!(count_events(&shop, "orders.preorder_cancelled").await, 0);
+    })
+    .await
+    .unwrap();
+}
+
 /// `after` của event `orders.fulfillment_delivered` (một event).
 async fn fulfillment_delivered(shop: &Shop) -> serde_json::Value {
     let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())

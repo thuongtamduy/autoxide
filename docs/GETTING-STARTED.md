@@ -41,7 +41,7 @@ administrator account (`POST /api/v1/auth/login`).
 ### Your first requests
 
 Sign in, keep the token, create a post and list the posts again (`jq` is only used to pick the token out; `--json`
-needs curl 7.82 or newer). Use the password the demo printed:
+needs curl 7.82 or newer; `uuidgen` makes a random id, and on a minimal Linux without it `cat /proc/sys/kernel/random/uuid` does the same). Use the password the demo printed:
 
 ```bash
 API=http://127.0.0.1:8080
@@ -106,12 +106,15 @@ Docker Compose, a volume for the data, secrets of your own: see the Quickstart i
 
 A feature of your own lives in a module, in a repository of your own — no copy of Autoxide needed. Install the
 `cargo autoxide` command once (Rust from [rustup.rs](https://rustup.rs); `vX.Y.Z` is the release you build on, see the
-release page), then create and test the module:
+release page), then create and test the module. The command needs Rust 1.99 or newer (`rustup update stable`; an older
+`cargo` stops with "requires rustc 1.99 or newer"). A release only has the command if its tag contains `crates/cli`
+(`v0.21.0` does not): until the next release, install from the main branch (`--branch main` in place of `--tag vX.Y.Z`) and
+give `cargo autoxide new` the path of a checkout of Autoxide with `--core-path <checkout>`.
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, a server `acme` that runs it, tests, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first build takes a few minutes)
+cd bookmarks && ./check.sh       # format, lints, every test on SQLite (the first build takes 10–25 minutes on a 4-core machine: an outside module recompiles the whole core)
 cargo autoxide check             # the rules of the core, with how to fix each finding
 ```
 

@@ -52,7 +52,7 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
             "list_entries",
             "List audit log entries — who changed what, when, before and after — newest first; \
              filter by user, record, action or module. Follow `pagination.next_cursor` for more.",
-            move |tenant: TenantContext, _: Principal, input: ListEntriesInput| {
+            move |tenant: TenantContext, principal: Principal, input: ListEntriesInput| {
                 let service = list.clone();
                 async move {
                     let page = PageInput::new(input.limit, input.cursor, input.order)
@@ -64,7 +64,7 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
                         module: input.module,
                         actor_kind: Vec::new(),
                     };
-                    let page = service.list(&tenant, filter, &page.page()?).await?;
+                    let page = service.list(&tenant, &principal, filter, &page.page()?).await?;
                     Ok::<Page<AuditEntryResponse>, Error>(page.map(AuditEntryResponse::from))
                 }
             },
@@ -74,10 +74,12 @@ pub(crate) fn all(service: &Arc<AuditService>) -> Vec<Tool> {
         Tool::new(
             "get_entry",
             "Get one audit log entry.",
-            move |tenant: TenantContext, _: Principal, input: EntryId| {
+            move |tenant: TenantContext, principal: Principal, input: EntryId| {
                 let service = get.clone();
                 async move {
-                    Ok::<_, Error>(AuditEntryResponse::from(service.get(&tenant, input.id).await?))
+                    Ok::<_, Error>(AuditEntryResponse::from(
+                        service.get(&tenant, &principal, input.id).await?,
+                    ))
                 }
             },
         )

@@ -10,25 +10,22 @@
 use autoxide_kernel::time::{Duration as Span, Timestamp};
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
 
-use autoxide_kernel::antispam::SpamGuard;
-use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{AllTenants, Queries};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
-use autoxide_kernel::throttle::Throttle;
-use autoxide_kernel::tokens::OneTimeTokens;
-use serde_json::json;
+use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
 use crate::audience::subscribers::SubscriptionStatus;
 use crate::config::NewsletterConfig;
 use crate::entity::{DeliveryRow, SubscriberRow, SubscriptionRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::service::{MODULE, NewsletterService, now};
+use autoxide_kernel::event::Change;
 
 pub(crate) const CLEANUP: &str = "newsletter.cleanup";
 
@@ -49,7 +46,7 @@ pub(crate) struct Cleanup {
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let all = job.all_tenants("newsletter cleanup sweep");
-        self.service.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+        self.service.cleanup(&self.databases, all, now()).await.map(|_| ())
     }
 }
 
@@ -73,7 +70,7 @@ impl JobHandler for DormantCleanup {
             outbox: None,
         };
         let all = job.all_tenants("newsletter cleanup sweep (module turned off)");
-        sweep.cleanup(&self.databases, &job.database, all, now()).await.map(|_| ())
+        sweep.cleanup(&self.databases, all, now()).await.map(|_| ())
     }
 }
 
@@ -98,15 +95,14 @@ impl NewsletterService {
         }
     }
 
-    /// Dọn `database` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai).
+    /// Dọn database của `all` theo thời hạn, coi `now` là bây giờ (test truyền thời điểm tương lai).
     pub(crate) async fn cleanup(
         &self,
         databases: &DatabaseRegistry,
-        database: &Database,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
-        self.sweep().cleanup(databases, database, all, now).await
+        self.sweep().cleanup(databases, all, now).await
     }
 }
 
@@ -115,7 +111,6 @@ impl Sweep<'_> {
     pub(crate) async fn cleanup(
         &self,
         databases: &DatabaseRegistry,
-        database: &Database,
         all: AllTenants<'_>,
         now: Timestamp,
     ) -> Result<Cleaned, Error> {
@@ -160,9 +155,7 @@ impl Sweep<'_> {
             guard.purge_nonces(&write, MODULE).await?;
         }
         write.commit().await?;
-        Throttle::new(MODULE, 1, Duration::from_secs(3600))?
-            .purge(database, now - Span::from_hours(24 * 2))
-            .await?;
+        // Bảng `newsletter_throttle` do kernel dọn (lượt dọn hằng giờ của job worker, `throttle::purge_all`).
         if cleaned != Cleaned::default() {
             tracing::info!(
                 subscriptions = cleaned.subscriptions,
@@ -199,10 +192,8 @@ impl Sweep<'_> {
         if (subscriptions > 0 || subscribers > 0)
             && let Some(outbox) = self.outbox
         {
-            let change = Change {
-                before: Some(json!({"subscriptions": subscriptions, "subscribers": subscribers})),
-                after: None,
-            };
+            let change =
+                Change::new(Some(events::ExpiredSnapshot { subscriptions, subscribers }), None);
             outbox
                 .record(
                     &transaction,

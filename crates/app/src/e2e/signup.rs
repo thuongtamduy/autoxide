@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use autoxide_compliance::api::{AcceptanceGate, Subject};
-use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::identity::IdentityVerifier;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;

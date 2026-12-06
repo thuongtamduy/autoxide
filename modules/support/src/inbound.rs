@@ -77,7 +77,9 @@ impl InboundMail for SupportService {
         }
         // Chỉ người hỏi (email của phiếu) trả lời được; phiếu của tài khoản không có email lưu thì
         // không nhận qua thư.
-        let sender = autoxide_kernel::email::normalize(mail.sender.trim().trim_matches(['<', '>']));
+        let sender = autoxide_kernel::unstable::email::normalize(
+            mail.sender.trim().trim_matches(['<', '>']),
+        );
         if row.requester_email.as_deref() != Some(sender.as_str()) {
             return Ok(InboundOutcome::Dropped);
         }

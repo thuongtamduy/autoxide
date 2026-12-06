@@ -253,3 +253,64 @@ async fn unchecked_bo_qua_kiem() {
     .await
     .unwrap();
 }
+
+/// Module whose write runs one SQL statement: with an `Idempotency-Key`, the kernel runs it in a detached task.
+struct Counter;
+
+impl Module for Counter {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("counter", "")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.routes(autoxide_kernel::routes![count_logged])
+    }
+}
+
+/// Count the request log rows of the caller's tenant.
+#[autoxide_kernel::http::endpoint(
+    post,
+    path = "/",
+    signed_in,
+    responses((status = 200, description = "Number of rows.", body = Data<i64>))
+)]
+async fn count_logged(
+    tenant: autoxide_kernel::tenancy::TenantContext,
+    _principal: Principal,
+) -> Result<Data<i64>, Error> {
+    use autoxide_kernel::db::Queries as _;
+    let rows = tenant
+        .db()
+        .read()
+        .sql("SELECT COUNT(*) FROM kernel_request_log WHERE tenant_id = :tenant")
+        .all::<(i64,)>()
+        .await?;
+    Ok(Data { data: rows.first().map_or(0, |row| row.0) })
+}
+
+/// Lệnh có `Idempotency-Key` chạy (và lưu kết quả) trong task kernel tách ra: câu SQL của nó vẫn tính cho request.
+#[tokio::test]
+async fn dem_cau_cua_lenh_chay_trong_task_tach_ra() {
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("ada", 1, &[])
+            .provide::<dyn autoxide_kernel::unstable::idempotency::IdempotencyStore>(Arc::new(
+                autoxide_testkit::MemoryIdempotencyStore::default(),
+            ))
+            .module(Counter)
+            .build()
+            .await
+            .unwrap();
+        let send = app
+            .post("/api/v1/counter")
+            .token("ada")
+            .header("idempotency-key", &Uuid::now_v7().to_string())
+            .send();
+        let (answer, statements) = app.statements(send).await;
+        let answer = answer.unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.text());
+        assert!(statements.iter().any(|sql| sql.contains("kernel_request_log")), "{statements:#?}");
+    })
+    .await
+    .unwrap();
+}

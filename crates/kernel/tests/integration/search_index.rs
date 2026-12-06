@@ -12,11 +12,11 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::pagination::{Order, Page, PageQuery, PageRequest, Pagination};
-use autoxide_kernel::search::{
+use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::search::{
     SearchBackend, SearchDoc, SearchHit, SearchHits, SearchIndex, SearchKind, SearchRequest,
     SearchSource,
 };
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
@@ -802,7 +802,10 @@ async fn do_tim_kiem_100k_thuc_te() {
             vocabulary[3].clone(),
             vocabulary[150].clone(),
             vocabulary[2900].clone(),
-            autoxide_kernel::search::fold(&format!("{} {}", vocabulary[0], vocabulary[1])),
+            autoxide_kernel::unstable::search::fold(&format!(
+                "{} {}",
+                vocabulary[0], vocabulary[1]
+            )),
             "zzzqqq".to_owned(),
         ];
         for text in queries {

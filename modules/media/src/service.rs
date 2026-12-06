@@ -20,8 +20,8 @@ use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::storage::{Storage, StoredFile, TenantStorage};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::storage::{Storage, StoredFile, TenantStorage};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -159,15 +159,15 @@ pub(crate) struct MediaService {
     pub(crate) outbox: Outbox,
     pub(crate) jobs: JobQueue,
     /// Mô hình AI của module `ai` (bản "đã tắt" khi chưa cấu hình): gợi ý alt text.
-    pub(crate) ai: Arc<dyn autoxide_kernel::ai::TextModel>,
+    pub(crate) ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
     pub(crate) config: MediaConfig,
     /// Sổ đối tượng của kernel: tên người tải lên (`auth.user`) mà không biết module `auth`.
-    pub(crate) resources: autoxide_kernel::resource::ResourceDirectory,
+    pub(crate) resources: autoxide_kernel::unstable::resource::ResourceDirectory,
     /// Cấu hình theo khách của kernel (`media.alt_locales`); `None` (test dựng tay): chỉ dùng
     /// cấu hình của máy chủ.
     pub(crate) settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
     /// Lượt tải thẳng lên S3 (bước 40 P4), bảng `media_uploads`.
-    pub(crate) uploads: autoxide_kernel::upload::DirectUploads,
+    pub(crate) uploads: autoxide_kernel::unstable::upload::DirectUploads,
     /// Chỗ giải mã ảnh (`AUTOXIDE_MEDIA_IMAGE_JOBS`): mỗi lần giải mã giữ một chỗ, để nhiều job
     /// ảnh lớn chạy cùng lúc không làm hết bộ nhớ.
     pub(crate) image_slots: Arc<tokio::sync::Semaphore>,
@@ -178,11 +178,11 @@ impl MediaService {
         storage: Arc<dyn Storage>,
         outbox: Outbox,
         jobs: JobQueue,
-        ai: Arc<dyn autoxide_kernel::ai::TextModel>,
+        ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
         config: MediaConfig,
     ) -> Self {
-        let resources = autoxide_kernel::resource::ResourceDirectory::default();
-        let uploads = autoxide_kernel::upload::DirectUploads::new("media");
+        let resources = autoxide_kernel::unstable::resource::ResourceDirectory::default();
+        let uploads = autoxide_kernel::unstable::upload::DirectUploads::new("media");
         let image_slots = Arc::new(tokio::sync::Semaphore::new(config.image_jobs.max(1)));
         MediaService {
             storage,
@@ -248,7 +248,7 @@ impl MediaService {
     /// Dùng sổ đối tượng của chương trình (tên người tải lên).
     pub(crate) fn with_resources(
         mut self,
-        resources: autoxide_kernel::resource::ResourceDirectory,
+        resources: autoxide_kernel::unstable::resource::ResourceDirectory,
     ) -> Self {
         self.resources = resources;
         self
@@ -290,7 +290,8 @@ impl MediaService {
             select = select.filter(Item::VISIBILITY.eq(visibility.as_str().to_owned()));
         }
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
-            select = select.filter(Item::NAME_KEY.contains(&autoxide_kernel::search::fold(search)));
+            select = select
+                .filter(Item::NAME_KEY.contains(&autoxide_kernel::unstable::search::fold(search)));
         }
         if let Some(missing) = filter.alt_missing {
             let condition = alt_missing();
@@ -500,7 +501,7 @@ impl MediaService {
             .filter(Item::TRASHED_AT.is_null());
         if let Some(name) = name {
             update = update
-                .set(Item::NAME_KEY, autoxide_kernel::search::fold(&name))
+                .set(Item::NAME_KEY, autoxide_kernel::unstable::search::fold(&name))
                 .set(Item::NAME, name);
         }
         for (column, value) in [

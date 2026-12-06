@@ -10,6 +10,7 @@ pub(crate) const DIR: Setting = Setting::new(
     "Directory where uploaded files are stored when AUTOXIDE_FILES_S3_BUCKET is unset; created \
      when missing. Back it up together with the database.",
 )
+.stable()
 .with_default("data/files");
 
 pub(crate) const S3_BUCKET: Setting = Setting::new(
@@ -17,6 +18,7 @@ pub(crate) const S3_BUCKET: Setting = Setting::new(
     "Store files in this S3 bucket (or a bucket of an S3-compatible service, with \
      AWS_ENDPOINT_URL) instead of AUTOXIDE_FILES_DIR. The bucket must exist.",
 )
+.stable()
 .with_example("my-app-files");
 
 pub(crate) const S3_PREFIX: Setting = Setting::new(
@@ -30,6 +32,7 @@ pub(crate) const AWS_REGION: Setting = Setting::new(
     "AWS_REGION",
     "Region of the S3 bucket. S3-compatible services usually accept any value.",
 )
+.stable()
 .with_default("us-east-1");
 
 pub(crate) const AWS_ENDPOINT_URL: Setting = Setting::new(
@@ -37,16 +40,19 @@ pub(crate) const AWS_ENDPOINT_URL: Setting = Setting::new(
     "Address of an S3-compatible service (Cloudflare R2, Backblaze B2, Garage, SeaweedFS…). \
      Unset: Amazon S3.",
 )
+.stable()
 .with_example("https://<account>.r2.cloudflarestorage.com");
 
 pub(crate) const AWS_ACCESS_KEY_ID: Setting = Setting::new(
     "AWS_ACCESS_KEY_ID",
     "Access key for the S3 bucket. Unset on AWS: the server's IAM role is used.",
 )
+.stable()
 .with_example("AKIAIOSFODNN7EXAMPLE");
 
 pub(crate) const AWS_SECRET_ACCESS_KEY: Setting =
     Setting::new("AWS_SECRET_ACCESS_KEY", "Secret of AWS_ACCESS_KEY_ID.")
+        .stable()
         .secret()
         .with_example("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY");
 
@@ -196,7 +202,7 @@ impl FilesConfig {
                 .collect::<Result<Vec<_>, _>>()
         });
         let direct_max = reader.get_with(&DIRECT_MAX_BYTES, |raw| {
-            parse_in_range(raw, 1u64, autoxide_kernel::upload::MAX_SINGLE_PUT_BYTES)
+            parse_in_range(raw, 1u64, autoxide_kernel::unstable::upload::MAX_SINGLE_PUT_BYTES)
         });
         let direct_seconds =
             reader.get_with(&DIRECT_UPLOAD_SECONDS, |raw| parse_in_range(raw, 60u64, 3600));

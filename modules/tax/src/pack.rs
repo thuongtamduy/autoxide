@@ -11,14 +11,13 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::decimal::{Decimal, parse, to_column};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
+use autoxide_kernel::unstable::decimal::{Decimal, parse, to_column};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::Deserialize;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::engine::Basis;
@@ -246,6 +245,13 @@ pub(crate) fn parse_pack(text: &str) -> Result<Pack, Error> {
         }
         if found.code == crate::service::CANCEL_RULE && !found.value["allowed"].is_boolean() {
             problems.push(format!("{what}: `value.allowed` must be true or false"));
+        }
+        if found.code == crate::service::REDUCTION_RULE {
+            problems.extend(
+                crate::service::reduction_problems(&found.value)
+                    .into_iter()
+                    .map(|problem| format!("{what}: {problem}")),
+            );
         }
         if found.code == crate::service::NOT_DECLARED_RULE {
             not_declared_problems(found, &what, &categories, &pack.rates, &mut problems);
@@ -477,9 +483,8 @@ impl TaxService {
             .exec()
             .await?;
         let platform = self.databases.default_tenant();
-        let event = events::PackImported(json!({
-            "code": parsed.code, "version": version, "rates": parsed.rates.len()
-        }));
+        let event =
+            events::PackImported { code: parsed.code.clone(), version, rates: parsed.rates.len() };
         self.outbox
             .record(
                 &transaction,

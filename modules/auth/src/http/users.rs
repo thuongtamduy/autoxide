@@ -15,7 +15,7 @@ use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Accepted, Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::version::{IfMatch, Tagged};
+use autoxide_kernel::version::{IfMatch, Masked, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -89,12 +89,13 @@ pub(crate) struct UserRole {
 impl UserResponse {
     fn new(
         principal: &Principal,
+        personal: bool,
         user: User,
         facts: AccountFacts,
         roles: Option<Vec<UserRole>>,
     ) -> Self {
         // Che ở bước dựng câu trả lời dùng chung cho REST và tool MCP (bước 54 P8).
-        let email = email_for(principal, user.id, user.email);
+        let email = email_for(principal, personal, user.id, user.email);
         UserResponse {
             id: user.id,
             email,
@@ -121,6 +122,7 @@ pub(crate) async fn describe_page(
     page: Page<User>,
     with_roles: bool,
 ) -> Result<Page<UserResponse>, Error> {
+    let personal = sees_personal(principal)?;
     let ids: Vec<Uuid> = page.data.iter().map(|user| user.id).collect();
     let facts = users.facts(tenant, &ids).await?;
     let mut names =
@@ -131,7 +133,7 @@ pub(crate) async fn describe_page(
             let held = names.remove(&user.id).unwrap_or_default();
             held.into_iter().map(|(id, name)| UserRole { id, name }).collect()
         });
-        UserResponse::new(principal, user, found, held)
+        UserResponse::new(principal, personal, user, found, held)
     }))
 }
 
@@ -143,14 +145,31 @@ pub(crate) async fn describe(
     user: User,
 ) -> Result<UserResponse, Error> {
     let facts = users.facts(tenant, &[user.id]).await?.remove(&user.id).unwrap_or_default();
-    Ok(UserResponse::new(principal, user, facts, None))
+    // Tài khoản của chính mình không bao giờ che: không hỏi quyền (phiên cũ không bị đòi xác nhận lại vô cớ).
+    let personal = user.id == principal.user_id() || sees_personal(principal)?;
+    Ok(UserResponse::new(principal, personal, user, facts, None))
 }
 
-/// Email của tài khoản `owner` cho người xem `principal` (bước 54 P8): đầy đủ khi là chính chủ hay có
-/// `auth.read_personal`, không thì đã che. Một chỗ cho mọi câu trả lời có email người dùng của `auth`.
-pub(crate) fn email_for(principal: &Principal, owner: Uuid, email: String) -> String {
-    if owner == principal.user_id() || principal.require(&crate::permissions::READ_PERSONAL).is_ok()
-    {
+/// Người xem `principal` có thấy dữ liệu cá nhân của `auth` không che không (bước 54 P8): `false` khi thiếu
+/// `auth.read_personal`; có quyền mà phiên cần xác nhận lại (step-up) thì trả lỗi `step_up_required`, không che lặng lẽ.
+pub(crate) fn sees_personal(principal: &Principal) -> Result<bool, Error> {
+    principal.sees_personal(&crate::permissions::READ_PERSONAL)
+}
+
+/// Câu trả lời về tài khoản `owner` có bị che cho người xem `principal` không (ETag biến thể riêng, `version::Masked`).
+pub(crate) fn masked_for(principal: &Principal, owner: Uuid) -> Result<bool, Error> {
+    Ok(owner != principal.user_id() && !sees_personal(principal)?)
+}
+
+/// Email của tài khoản `owner` cho người xem `principal`: đầy đủ khi là chính chủ hay `personal` (kết quả
+/// [`sees_personal`]), không thì đã che. Một chỗ cho mọi câu trả lời có email người dùng của `auth`.
+pub(crate) fn email_for(
+    principal: &Principal,
+    personal: bool,
+    owner: Uuid,
+    email: String,
+) -> String {
+    if personal || owner == principal.user_id() {
         email
     } else {
         autoxide_kernel::privacy::mask_email(&email)
@@ -324,6 +343,8 @@ async fn create_user(
     principal.require(&USERS_MANAGE)?;
     let input = NewUser { email: input.email, name: input.name, password: input.password };
     let actor = Actor::from(&principal);
+    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+    sees_personal(&principal)?;
     let user = state.users.create(&tenant, actor, input).await?;
     state.verifications.after_signup(&tenant, actor, &user, language).await;
     let path = format!("/auth/users/{}", user.id);
@@ -351,7 +372,7 @@ async fn get_user(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Tagged<UserResponse>, Error> {
+) -> Result<Masked<Tagged<UserResponse>>, Error> {
     principal.require(&USERS_READ)?;
     let user = state
         .users
@@ -359,10 +380,12 @@ async fn get_user(
         .await?
         .filter(|user| user.realm == autoxide_kernel::access::Realm::Staff)
         .ok_or_else(|| crate::user::user_not_found(id))?;
-    Ok(Tagged {
+    let masked = masked_for(&principal, user.id)?;
+    let tagged = Tagged {
         version: user.updated_at,
         data: describe(&state.users, &tenant, &principal, user).await?,
-    })
+    };
+    Ok(Masked::new(masked, tagged))
 }
 
 /// Rename, disable or enable a user account.
@@ -394,18 +417,22 @@ async fn update_user(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateUserRequest>,
-) -> Result<Tagged<UserResponse>, Error> {
+) -> Result<Masked<Tagged<UserResponse>>, Error> {
     principal.require(&USERS_MANAGE)?;
     state.roles.require_covers(&tenant, &principal, id).await?;
     state.users.require_fresh_to_enable(&tenant, &principal, id, input.disabled).await?;
     let changes = UserChanges { name: input.name, disabled: input.disabled, ..Default::default() };
+    // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+    masked_for(&principal, id)?;
     let user =
         state.users.update(&tenant, Actor::from(&principal), id, changes, if_match.expected()?);
     let user = user.await?;
-    Ok(Tagged {
+    let masked = masked_for(&principal, user.id)?;
+    let tagged = Tagged {
         version: user.updated_at,
         data: describe(&state.users, &tenant, &principal, user).await?,
-    })
+    };
+    Ok(Masked::new(masked, tagged))
 }
 
 /// Delete a user account and everything it owns.
@@ -468,7 +495,7 @@ async fn request_registration(
 ) -> Result<Accepted<RegistrationResponse>, Error> {
     let customer = registration_open(&state, &tenant, input.realm).await?;
     let realm = input.realm;
-    let email = autoxide_kernel::email::normalize(&input.email);
+    let email = autoxide_kernel::unstable::email::normalize(&input.email);
     let input = NewUser { email: input.email, name: input.name, password: Some(input.password) };
     // Kiểm đầu vào và hash mật khẩu xảy ra ở cả hai nhánh (trong `create`): thời gian trả lời
     // không cho biết email đã có tài khoản hay chưa.

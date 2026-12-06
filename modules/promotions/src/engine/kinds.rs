@@ -1,8 +1,8 @@
 //! Cách tính của từng loại khuyến mại. Mọi danh sách dòng xếp theo `line_key` (không theo vị trí
 //! trong giỏ) để giỏ xáo trộn thứ tự dòng vẫn ra cùng kết quả.
 
-use autoxide_kernel::decimal::{Decimal, Rounding};
 use autoxide_kernel::money::Money;
+use autoxide_kernel::unstable::decimal::{Decimal, Rounding};
 
 use super::{
     Applied, Input, LinePart, ReasonDraft, State, Unlock, VariantFacts, cart_conditions,

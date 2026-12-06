@@ -80,14 +80,26 @@ impl StartContext<'_> {
     }
 
     /// An admin command for `autoxide task`, declared short; the kernel adds `<module>.`.
+    #[cfg(feature = "unstable")]
     pub fn task(&mut self, task: crate::task::Task) -> Result<(), Error> {
+        self.registered.tasks.push(task);
+        Ok(())
+    }
+    #[cfg(not(feature = "unstable"))]
+    pub(crate) fn task(&mut self, task: crate::task::Task) -> Result<(), Error> {
         self.registered.tasks.push(task);
         Ok(())
     }
 
     /// An installation check for `autoxide doctor`, declared short; the kernel adds `<module>.`. A check
     /// is read-only, or cleans up whatever it wrote as a probe.
+    #[cfg(feature = "unstable")]
     pub fn check(&mut self, check: crate::doctor::Check) -> Result<(), Error> {
+        self.registered.checks.push(check);
+        Ok(())
+    }
+    #[cfg(not(feature = "unstable"))]
+    pub(crate) fn check(&mut self, check: crate::doctor::Check) -> Result<(), Error> {
         self.registered.checks.push(check);
         Ok(())
     }

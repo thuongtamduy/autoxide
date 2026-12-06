@@ -23,8 +23,9 @@ pub(crate) fn lists() -> Vec<ReasonList> {
                 ReasonDefault::new("personal_data", "Discloses personal data of someone").legal(),
                 ReasonDefault::new("abusive_language", "Insults or abusive language").legal(),
                 ReasonDefault::new("spam_or_advertising", "Spam or advertising").legal(),
-                ReasonDefault::new("not_about_product", "Not about the product or the purchase")
-                    .legal(),
+                // Không có lý do "không liên quan sản phẩm": luật chỉ cho ẩn đánh giá vi phạm pháp luật, trái đạo
+                // đức xã hội (Luật 19/2023/QH15 Điều 10 khoản 3 điểm c) — đánh giá về giao hàng, người bán vẫn
+                // được bảo vệ.
             ],
         ),
         ReasonList::new(

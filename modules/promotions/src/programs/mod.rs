@@ -18,17 +18,18 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::entity::{
     channel, condition, customer_group, flash_item, funding, gift_option, promotion, schedule,
     target, tier, translation, version,
 };
-use crate::events::{self, Change};
+use crate::events;
 use crate::model::{Role, Status, TargetType};
 use crate::permissions::{READ, WRITE};
 use crate::service::{PromotionsService, bump_revision, default_org, readable, writable};
+use autoxide_kernel::event::Change;
 
 pub(crate) use input::PromotionInput;
 pub(crate) use store::{input_of, load_children};
@@ -86,30 +87,49 @@ impl PromotionView {
 
     /// Ảnh chụp cho event: [`snapshot`](Self::snapshot) kèm `org_id` ở đầu — luật tự động hoá của đơn vị con chỉ
     /// thấy event nêu đơn vị ở `/after/org_id` (bản lưu vết không cần, `promotion` đã có).
-    pub(crate) fn event_snapshot(&self) -> Value {
-        let mut snapshot = self.snapshot();
-        if let Value::Object(fields) = &mut snapshot {
-            fields.insert("org_id".to_owned(), json!(self.row.org_id));
-        }
-        snapshot
+    pub(crate) fn event_snapshot(&self) -> events::PromotionSnapshot {
+        events::PromotionSnapshot { state: self.state(), org_id: self.row.org_id }
     }
 
-    /// Ảnh chụp đủ để dựng lại chương trình (lưu vết).
+    /// Ảnh chụp đủ để dựng lại chương trình (lưu vết), dạng JSON.
     pub(crate) fn snapshot(&self) -> Value {
-        json!({
-            "promotion": store::row_json(&self.row),
-            "texts": self.texts.iter().map(|text| json!({
-                "locale": text.locale, "title": text.title, "terms": text.terms,
-            })).collect::<Vec<_>>(),
-            "targets": self.targets.iter().map(|found| json!({
-                "target_type": found.target_type, "target_id": found.target_id, "role": found.role,
-            })).collect::<Vec<_>>(),
-            "flash_items": self.flash.iter().map(|item| json!({
-                "variant_id": item.variant_id, "sale_price_minor": item.sale_price_minor,
-                "value_bp": item.value_bp, "quantity_limit": item.quantity_limit,
-            })).collect::<Vec<_>>(),
-            "input": serde_json::to_value(store::input_of(self)).unwrap_or(Value::Null),
-        })
+        serde_json::to_value(self.state()).unwrap_or(Value::Null)
+    }
+
+    /// Ảnh chụp đủ để dựng lại chương trình: dòng, văn bản, mục tiêu, giá sốc và đầu vào.
+    fn state(&self) -> events::PromotionState {
+        events::PromotionState {
+            promotion: store::event_row(&self.row),
+            texts: self
+                .texts
+                .iter()
+                .map(|text| events::PromotionText {
+                    locale: text.locale.clone(),
+                    title: text.title.clone(),
+                    terms: text.terms.clone(),
+                })
+                .collect(),
+            targets: self
+                .targets
+                .iter()
+                .map(|found| events::PromotionTarget {
+                    target_type: found.target_type.clone(),
+                    target_id: found.target_id,
+                    role: found.role.clone(),
+                })
+                .collect(),
+            flash_items: self
+                .flash
+                .iter()
+                .map(|item| events::PromotionFlashItem {
+                    variant_id: item.variant_id,
+                    sale_price_minor: item.sale_price_minor,
+                    value_bp: item.value_bp,
+                    quantity_limit: item.quantity_limit,
+                })
+                .collect(),
+            input: store::input_of(self),
+        }
     }
 }
 
@@ -194,7 +214,7 @@ impl PromotionsService {
                 tenant,
                 actor,
                 events::promotion_subject(id),
-                &events::PromotionCreated(Change::after(view.event_snapshot())),
+                &events::PromotionCreated(Change::created(view.event_snapshot())),
             )
             .await?;
         transaction.commit().await?;
@@ -560,9 +580,9 @@ async fn record_change<C: Executor>(
             tenant,
             actor,
             events::promotion_subject(after.row.id),
-            &events::PromotionUpdated(Change {
+            &events::PromotionUpdated(events::PromotionUpdateChange {
                 before: Some(before.event_snapshot()),
-                after: Some(after.event_snapshot()),
+                after: events::PromotionUpdateAfter::Snapshot(Box::new(after.event_snapshot())),
             }),
         )
         .await

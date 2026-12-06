@@ -13,10 +13,10 @@ use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -73,7 +73,7 @@ fn parse_subject(raw: &str) -> Option<(&'static str, String)> {
     if let Ok(id) = raw.parse::<Uuid>() {
         return Some(("user", id.to_string()));
     }
-    if autoxide_kernel::email::is_valid(raw) {
+    if autoxide_kernel::unstable::email::is_valid(raw) {
         return Some(("email", raw.to_lowercase()));
     }
     PhoneNumber::parse(raw, "84").map(|phone| ("phone", phone.as_str().to_owned()))

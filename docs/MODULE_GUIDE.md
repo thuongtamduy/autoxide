@@ -449,7 +449,7 @@ and are mounted under `/api/v1/<name>`; a module declares only the tail (`/`, `/
   `expected()?` (missing header: 428).
 - Lists sorted by something other than creation time use `Find::page_by` (keyset
   pagination on `(column, id)`, with an index on both); text search uses
-  `autoxide_kernel::search` on a lower-cased column. A `GET` that returns an `ETag`
+  `autoxide_kernel::unstable::search` on a lower-cased column. A `GET` that returns an `ETag`
   answers `304` to a matching `If-None-Match` without extra code.
 - Stored content is read with `Storage::get_range` for byte ranges, and a module lists
   only its own keys with `Storage::keys_with_prefix("<name>/")`. The `media` module is
@@ -627,7 +627,7 @@ services work the same way: `dyn Mailer` (send mail; module `mail`) and `dyn Sto
 ### Records other modules attach things to
 
 Modules such as `comments` attach data to records of other modules without depending on them
-(`autoxide_kernel::resource`):
+(`autoxide_kernel::unstable::resource`):
 
 - `context.resource_type("shop.item", resolver)` in `Module::start` lets others ask whether an
   item exists and is public, and get its title, path and picture (`Resource::image`). Implement
@@ -677,7 +677,7 @@ databases.
   rounds numbers above 2^53. Use `Money` directly in request and response types; its
   OpenAPI schema says this.
 - **Calculate with decimals, never with `f64`**: a tax rate, an exchange rate or a quantity
-  is an `autoxide_kernel::decimal::Decimal`. `Money::apply_rate(rate, rounding)` and
+  is an `autoxide_kernel::unstable::decimal::Decimal`. `Money::apply_rate(rate, rounding)` and
   `Money::convert(rate, to, rounding)` multiply and round back to minor units;
   `Money::to_decimal` / `Money::from_decimal(value, currency, rounding)` convert exactly.
   Every conversion names a `Rounding` (`HalfUp`, `HalfEven`, `Down`, `Up`, `Floor`,
@@ -721,12 +721,12 @@ databases.
   `Ledger::exchange_rate` — never keep your own rate table. Your own balance table is only for
   things that are not accounting (stock, points, quotas). See [MONEY.md](MONEY.md).
 - **Numbers without gaps** (invoice, order or receipt numbers) come from
-  `autoxide_kernel::numbering::next(&transaction, tenant, scope)` inside the transaction that
+  `autoxide_kernel::unstable::numbering::next(&transaction, tenant, scope)` inside the transaction that
   writes the record: a rollback does not use up the number.
 - **Printed documents** (delivery notes, goods receipts, receipts) are documents of the
   `invoices` module: create them with `dyn Invoices::create_document` and print them with
   `Invoices::render` (HTML from the tenant's template, or PDF). Templates a tenant writes for
-  anything else (mails, notifications) go through `autoxide_kernel::template::TemplateEngine`
+  anything else (mails, notifications) go through `autoxide_kernel::unstable::template::TemplateEngine`
   (`context.require::<TemplateEngine>()`): declare a `TemplateSchema`, call `validate` on save
   and `render` to print — never another template language.
 
@@ -972,9 +972,11 @@ mechanical changes and lists the rest; [`docs/UPGRADING-1.0.md`](UPGRADING-1.0.m
 
 ## Stability of the module contract
 
-What a module builds on is the **module contract**: the public items of
-`autoxide-kernel` and `autoxide-testkit`, the entry point `autoxide::Autoxide`, and the `api` of
-the official modules (`autoxide_<name>::api`). A module does not depend on the libraries the kernel
+What a module builds on is the **module contract**: the small stable part of `autoxide-kernel` and
+`autoxide-testkit` listed in [`docs/COMPATIBILITY.md`](COMPATIBILITY.md#rust-api-for-modules) (declaring
+the module, endpoints, data, migrations, events, jobs, permissions) and the entry point
+`autoxide::Autoxide`. Other public items of the kernel are unstable and may change in a minor release;
+the Rust `api` of other modules is not part of the contract (use their REST API and events). A module does not depend on the libraries the kernel
 uses underneath: a new major version of one of them changes the kernel, not your module, and does
 not make a major release of Autoxide.
 

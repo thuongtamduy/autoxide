@@ -22,7 +22,7 @@ use crate::errors;
 use crate::jobs::BATCH;
 use crate::lifecycle::{Applied, Cause, Transition};
 use crate::payments::{self, Method};
-use crate::permissions::MANAGE;
+use crate::permissions::{MANAGE, REFUND};
 use crate::service::OrdersService;
 
 /// Trạng thái nhân viên được chuyển tay (xác nhận do thanh toán, hoàn tất do job).
@@ -34,18 +34,38 @@ const STAFF_TARGETS: [OrderStatus; 5] = [
     OrderStatus::Cancelled,
 ];
 
+/// Huỷ đơn đã trả tiền (là hoàn tiền) có được làm qua đường này không.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refunds {
+    /// Được, khi người gọi có `orders.refund` ở nút của đơn (REST, tool `orders.cancel_order`).
+    Allowed,
+    /// Không: tool `orders.transition_order` khai `orders.manage`, nên người duyệt bước của luật tự động chỉ cần
+    /// quyền đó — việc trả tiền đi tool `orders.cancel_order` khai `orders.refund`.
+    OtherTool,
+}
+
+/// Một lần nhân viên chuyển trạng thái đơn: đích, lý do, `updated_at` người gọi đã đọc (`If-Match`), và có được
+/// hoàn tiền khi huỷ đơn đã trả không.
+#[derive(Debug, Clone)]
+pub(crate) struct StaffMove {
+    pub(crate) to: OrderStatus,
+    pub(crate) reason: Option<String>,
+    pub(crate) expected: Option<Timestamp>,
+    pub(crate) refunds: Refunds,
+}
+
 impl OrdersService {
-    /// Nhân viên chuyển đơn `id` sang `to` (`orders.manage` ở nút của đơn). `expected`: `updated_at`
+    /// Nhân viên chuyển đơn `id` sang `to` (`orders.manage` ở nút của đơn; huỷ đơn đã trả tiền cần thêm
+    /// `orders.refund`). `expected`: `updated_at`
     /// người gọi đã đọc (`If-Match`); khác → 412.
     pub(crate) async fn staff_transition(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
-        to: OrderStatus,
-        reason: Option<String>,
-        expected: Option<Timestamp>,
+        change: StaffMove,
     ) -> Result<order::Model, Error> {
+        let StaffMove { to, reason, expected, refunds } = change;
         principal.require(&MANAGE)?;
         let row = self.order(tenant, id).await?;
         let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
@@ -61,6 +81,20 @@ impl OrdersService {
         if to == OrderStatus::Cancelled {
             transition = transition.refund_paid(0);
         }
+        // Huỷ đơn đã trả tiền là hoàn tiền: cần cả `orders.refund` ở nút của đơn (rủi ro tiền, step-up) — quyền chuyển
+        // trạng thái hằng ngày không đủ. Kiểm trước theo dòng vừa đọc, kiểm lại trên dòng đã khoá (đơn vừa được trả).
+        let cancelling = to == OrderStatus::Cancelled;
+        let may_refund = cancelling
+            && refunds == Refunds::Allowed
+            && principal.require(&REFUND).is_ok()
+            && principal.require_at(&tenant.db().read(), &REFUND, target).await.is_ok();
+        if cancelling && row.paid_minor > row.refunded_minor {
+            if refunds == Refunds::OtherTool {
+                return Err(errors::cancel_paid_other_tool());
+            }
+            principal.require(&REFUND)?;
+            principal.require_at(&tenant.db().read(), &REFUND, target).await?;
+        }
         // Huỷ đơn đã trả tiền là hoàn tiền: AI agent không làm được qua đường này (lệnh hoàn tiền riêng chờ người
         // duyệt), kiểm trên dòng đã khoá.
         let agent = principal.actor_kind() == autoxide_kernel::access::ActorKind::Agent;
@@ -74,6 +108,12 @@ impl OrdersService {
                     && current.paid_minor > current.refunded_minor =>
                 {
                     Err(errors::agent_cannot_refund())
+                }
+                _ if !may_refund && cancelling && current.paid_minor > current.refunded_minor => {
+                    Err(match refunds {
+                        Refunds::OtherTool => errors::cancel_paid_other_tool(),
+                        Refunds::Allowed => errors::cancel_needs_refund(),
+                    })
                 }
                 _ => Ok(true),
             }

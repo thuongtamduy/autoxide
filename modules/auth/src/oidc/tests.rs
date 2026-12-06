@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::mail::Mailer;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, Reply};
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -621,7 +621,7 @@ async fn mfa_van_ap_dung() {
         let setup = services.mfa.start_totp(&tenant, root.id, "root@example.com").await.unwrap();
         let seconds = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
         let code = crate::mfa::service::tests::code_at(&setup.secret, seconds);
-        services.mfa.confirm_totp(&tenant, root.id, &code).await.unwrap();
+        services.mfa.confirm_totp(&tenant, root.id, &code, None).await.unwrap();
         let (status, body) =
             sign_in(&app, &fake, "idp", claims(&fake, "idp", "s-1", "root@example.com", true))
                 .await;

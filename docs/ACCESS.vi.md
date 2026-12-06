@@ -34,7 +34,9 @@ Mỗi request, kernel dựng một `Principal`:
 5. Trừ phần nằm ngoài **guardrail** của các khách cha.
 
 Thiếu permission → 403 `permission_denied`, trường `reason` là một trong `missing`, `denied_by_role`,
-`outside_guardrail`, `read_only`, `outside_grant_scope`. Đúng permission nhưng bản ghi / nút ngoài phạm vi → 403
+`outside_guardrail`, `read_only`, `outside_grant_scope`. Permission bị giữ chỉ vì role của nó `requires_mfa` mà
+tài khoản chưa có MFA → 403 `mfa_enrollment_required` thay vào đó (bật MFA là có; uỷ quyền xuống khách con thì vẫn
+`permission_denied`). Đúng permission nhưng bản ghi / nút ngoài phạm vi → 403
 `org_out_of_scope` (module có thể đổi thành 404 để không lộ bản ghi có tồn tại, như `notes`).
 
 Mọi `POST` ở endpoint có khai permission đều cần header `Idempotency-Key` (thiếu → 400 `idempotency_key_required`).
@@ -59,8 +61,11 @@ permission của họ (403 `auth.target_has_more_permissions`). Gỡ deny cần 
 **Điều kiện.** Membership có thể mang `conditions`: `allowed_ips` (IP hay dải CIDR, tối đa 50) và `hours` (`days`
 1–7, `from`, `to`, `time_zone` IANA). Mọi điều kiện đã khai đều phải thoả, kiểm mỗi request (phiên, API key của chủ,
 OAuth). Không thoả thì phần cấp của membership đó bị bỏ, người gọi thấy `permission_denied` với `reason: missing`.
-Có điều kiện IP mà không biết IP người gọi thì coi là không thoả. Người có membership có điều kiện không tự cấp role
-hay tự đổi điều kiện của mình (403 `auth.own_conditions`).
+Có điều kiện IP mà không biết IP người gọi thì coi là không thoả. Luật tự động chạy thay người dùng xét `hours` theo
+lúc chạy (không xét `allowed_ips`: việc chạy ngầm không có địa chỉ máy khách); việc xét VỀ một người chứ không phải do
+họ làm (giao việc, nhắc tên, người mời hay chủ token SCIM còn giữ role) coi điều kiện là thoả. Nhân sự nền tảng vào
+khách bằng lần cấp hỗ trợ phải thoả điều kiện của membership của chính họ ở khách nền tảng. Người có membership có
+điều kiện không tự cấp role hay tự đổi điều kiện của mình (403 `auth.own_conditions`).
 
 ### Guardrail (rào của khách cha, như SCP của AWS)
 
@@ -91,7 +96,10 @@ chủ). Chủ mất permission thì key mất ngay ở request kế.
   `POST /api/v1/kernel/approvals/{id}/approve`; agent gửi lại đúng y request kèm `Autoxide-Approval: <id>`. Một lần
   duyệt = một lần chạy, hiệu lực 24 giờ, chỉ cho đúng credential đã xin (sai → 409 `kernel.approval_invalid`). Lần chạy
   đã duyệt không với xa hơn lúc agent xin: chủ key được nới phạm vi trong lúc chờ thì permission của lệnh vẫn giữ phạm vi
-  đã được duyệt. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
+  đã được duyệt. Lệnh còn cần người thứ hai thì trả 202 lần nữa kèm yêu cầu thứ hai: khi nó được duyệt, gửi lại request
+  nêu cả hai, cách nhau dấu phẩy (`Autoxide-Approval: <yêu cầu của agent>, <yêu cầu người thứ hai>`, đọc tối đa 4 ID);
+  bản duyệt agent không bị dùng mất trong lúc lệnh chờ, gửi lại khi người thứ hai chưa quyết thì nhận 202 với đúng yêu
+  cầu đó. Tool MCP đánh dấu như vậy trả 403 `approval_required`: gọi bằng REST.
 
 ### AI agent và MCP
 
@@ -126,7 +134,7 @@ permission `destructive`, `money`, `sensitive_data` hoặc khách đánh dấu, 
 thêm hay nới permission như vậy vào role hoặc bỏ cấm nó (`PUT /roles/{id}`, kể cả role chưa ai giữ: luật SCIM, OIDC có
 thể trỏ tới nó), bỏ `requires_mfa` của role đó, xoá hay gỡ role cấm permission như vậy, hay đặt luật kích hoạt của nó.
 Ánh xạ nhóm và token SCIM, nhà cung cấp OIDC, uỷ quyền, cấp quyền hỗ trợ của nền tảng, guardrail cần permission
-`destructive` nên luôn hỏi; đồng bộ SCIM và đăng nhập OIDC sau đó chạy theo luật đã lưu (không có người để hỏi). Chia
+`destructive` nên luôn hỏi; đồng bộ SCIM và đăng nhập OIDC sau đó chạy theo luật đã lưu (không có người để hỏi). Luật nhóm SCIM cấp role mãi, nên người đặt luật phải cấp được role bằng quyền lâu dài của mình, không bằng role đủ điều kiện đang kích hoạt (403 `auth.role_beyond_you`). Chia
 sẻ bản ghi với quan hệ mang permission như vậy cũng hỏi. Cài đặt theo nút nới kiểm soát hai người
 (`catalog.price_change_requires_second_person`, `orders.cash_variance_approval_minor`) đòi step-up khi đổi, dời nút khi
 có cài đặt như vậy cũng hỏi (dời đổi giá trị kế thừa). Bước của
@@ -145,8 +153,12 @@ step-up (như khi duyệt); không thì chờ duyệt.
 Trường của response được phân loại trong OpenAPI bằng `x-data-class` (`personal`, `sensitive`, `financial`). Thiếu
 `<module>.read_personal` thì **service** trả trường đã che (`a•••@example.com`, `090•••567`, `•••`), nên REST, MCP và
 GraphQL như nhau; người dùng luôn thấy dữ liệu của chính mình không che. Lọc hay sắp theo trường đã phân loại cũng đòi
-cùng permission. Hiện `read_personal` có ở `auth`, `comments`, `forms`, `newsletter` (không theo nút). Đọc trường
-`sensitive` của bài gửi biểu mẫu ghi event `kernel.sensitive_data_read` (module, kind, id, trường).
+cùng permission. Hiện `read_personal` có ở `auth`, `comments`, `forms`, `newsletter`; ở `forms` nó được trao theo nút và
+chỉ bỏ che bài gửi của form ở các nút nó phủ. Có quyền mà khách đòi đăng nhập gần đây để dùng nó và phiên đã cũ thì nhận
+`401 step_up_required`, không bao giờ là câu trả lời bị che lặng lẽ. Bản đã che có `ETag` riêng (`"…-masked"`); `If-Match`
+nhận nó. Đọc trường `sensitive` của bài gửi biểu mẫu ghi event `kernel.sensitive_data_read` (module, kind, id, trường).
+Event có payload mang dữ liệu cá nhân nêu `personal_permission` trong `GET /api/v1/kernel/modules`: endpoint webhook chỉ
+đăng ký được khi người tạo có quyền đó, và event không bao giờ đi qua luồng thời gian thực.
 
 ### Chia sẻ bản ghi (có hạn)
 
@@ -179,11 +191,15 @@ người, theo lệnh và tiền tệ: `PUT /api/v1/kernel/dual-control/threshol
 effective_from?}` (step-up); `GET /api/v1/kernel/dual-control` liệt kê. Nâng ngưỡng chỉ có hiệu lực sau ≥ 24 giờ (422
 `too_soon`); chưa đặt ngưỡng = không cần người thứ hai; `amount_minor = 0` = mọi số tiền. Người tạo lệnh không tự duyệt
 (403 `kernel.approval_self`). Cặp permission module đánh dấu xung đột không bị chặn: lưu role giữ cả hai thì response
-có cảnh báo `conflicts`.
+có cảnh báo `conflicts` (chỉ tính permission role cấp, không tính permission role cấm; `reason` theo `Accept-Language`).
 
 **Hộp duyệt** (`/api/v1/kernel/approvals`, `GET`, `GET /{id}`, `POST /{id}/approve|reject`): chỉ người đăng nhập quyết
-định (không phải key hay agent); người duyệt giữ một trong các permission của lệnh, ít nhất rộng bằng người xin; yêu
-cầu do module tạo (kích hoạt role, hai người, vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up.
+định (không phải key hay agent); người duyệt giữ mọi permission của lệnh mà agent giữ, ít nhất rộng bằng người xin (không
+thì 403 `kernel.approval_out_of_scope`) — một grant phủ từng grant của agent, hay nhiều grant `unit` / `subtree` cùng phủ
+mọi nút của nhánh; `subtree` ở gốc khách phủ cả khách; grant `own` là bản ghi của chủ agent ở mọi đơn vị, nên chỉ `own`
+của cùng người ở cùng nút, hay phạm vi phủ cả cây, mới phủ được nó. Yêu cầu do module tạo (kích hoạt role, hai người,
+vào hỗ trợ) cần người của chính khách, vào trực tiếp, có step-up; kích hoạt role và yêu cầu vào hỗ trợ kiểm người
+duyệt theo quyền họ có lúc quyết (đã áp rào khách và điều kiện membership của request đó).
 
 ## 3. Nhân sự nền tảng vào dữ liệu của khách
 
@@ -265,12 +281,15 @@ tên (`….read` → `read`, còn lại `write`). `destructive` và `money` kíc
 vào thì gọi `principal.require_fresh(&PERMISSION)?` trong service.
 
 **Phân loại trường**: `#[schema(extensions(("x-data-class" = json!("personal"))))]` trên trường; che ở service khi người
-gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`, `mask_phone`, `mask_text`;
-`SensitiveReads::record` cho event audit), không che ở handler.
+gọi thiếu `<module>.read_personal` — hỏi `principal.sees_personal(&READ_PERSONAL)?` (`sees_personal_at` cho dữ liệu theo
+nút) — bằng `autoxide_kernel::privacy` (`mask_email`, `mask_phone`, `mask_url`, `mask_text`; `SensitiveReads::record` cho
+event audit), không che ở handler; bọc `Tagged` đã che trong `version::Masked`. Event có payload mang dữ liệu cá nhân khai
+`EventInfo::personal(READ_PERSONAL)`.
 
 **Chia sẻ**: `ShareKind::new("notes.note", NOTES_WRITE, &[ShareRelation::new("viewer", &[NOTES_READ]), ShareRelation::new("editor", &[NOTES_READ, NOTES_WRITE])])`,
-đăng ký bằng `StartContext::shareable(kind, target)` trong `start`. Ai lọc danh sách bằng `Principal::grants()` thay vì
-`scope_on` thì tự phải xét `has_record_fence()`.
+đăng ký bằng `StartContext::shareable(kind, target)` trong `start`; `ShareTarget` đọc bằng `read_latest()`.
+`Principal::grants()` không trả grant nào cho permission bị rào của API key "chỉ bản ghi đã chọn", nên module lọc danh sách
+bằng grant thay vì `scope_on` tự đóng (rào nút của key thì module vẫn tự áp).
 
 **Lệnh hai người**: trong service gọi `unstable::approvals::second_person(…)` với `SecondPersonCheck`; trả `NotNeeded`,
 `Pending(id)` hay `Approved`. Chưa module sản phẩm nào dùng.
@@ -282,6 +301,7 @@ gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`
 | Mã | HTTP | Khi nào |
 |---|---|---|
 | `permission_denied` | 403 | thiếu permission; `reason` như ở "Một request được quyết định thế nào" |
+| `mfa_enrollment_required` | 403 | permission đến từ role `requires_mfa` mà tài khoản chưa có MFA |
 | `org_out_of_scope` | 403 | đúng permission, nút ngoài phạm vi |
 | `step_up_required` | 401 | permission nhạy cảm, chưa xác thực gần đây |
 | `step_up_not_automatable` | 403 | luật tự động làm việc cần một người vừa xác nhận lại |
@@ -308,6 +328,5 @@ gọi thiếu `<module>.read_personal` (`autoxide_kernel::privacy`: `mask_email`
 - Cột nhật ký request nối dòng với lần cấp hỗ trợ / phiên xem như; `GET /support-access/{id}/requests`.
 - Permission `read_financial` (chưa module nào khai).
 
-Giới hạn đáng biết: kiểm điều kiện IP / giờ của membership không áp cho job; gỡ membership không kết thúc lần kích hoạt
-role đang chạy; xoá nút không dọn chia sẻ cho nút đó; step-up không tự đòi cho rủi ro `sensitive_data` (việc trao
+Giới hạn đáng biết: kiểm điều kiện IP / giờ của membership không áp cho job; xoá nút không dọn chia sẻ cho nút đó; step-up không tự đòi cho rủi ro `sensitive_data` (việc trao
 quyền vào tự đòi riêng; xem Step-up).

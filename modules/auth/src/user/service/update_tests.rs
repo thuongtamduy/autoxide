@@ -146,7 +146,7 @@ async fn hai_admin_cuoi_xoa_nhau_cung_luc_van_con_mot() {
 }
 
 /// mọi đường cắt cửa vào tài khoản ghi `auth.access_revoked` (hợp đồng
-/// `autoxide_kernel::accounts`) kèm lý do — khoá hết cửa vào, khoá tài khoản, xoá.
+/// `autoxide_kernel::unstable::accounts`) kèm lý do — khoá hết cửa vào, khoá tài khoản, xoá.
 #[tokio::test]
 async fn cat_cua_vao_tai_khoan_ghi_event_access_revoked() {
     TestDatabase::run(async |test| {

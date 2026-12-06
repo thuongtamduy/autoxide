@@ -7,8 +7,8 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase, TestResponse, tool};
 use serde_json::{Value, json};
@@ -215,6 +215,8 @@ async fn vong_doi_qua_http() {
         assert_eq!(one.json()["data"]["answers"][0]["value"], "•••");
         let full = send(&app, "GET", &format!("/forms/submissions/{submission}"), Some("admin"), &[], None).await;
         assert_eq!(full.json()["data"]["email"], "ada@example.com");
+        // Bản che và bản đầy đủ: hai biểu diễn, hai ETag (ETag của bản che vẫn dùng được cho `If-Match` bên dưới).
+        assert_ne!(one.header("etag"), full.header("etag"));
         // Đọc câu trả lời đầy đủ (dữ liệu nhạy cảm) có dấu vết audit: ai, bản ghi nào, trường nào.
         use autoxide_kernel::db::Queries as _;
         let audited: Vec<(String, String)> = autoxide_testkit::all_tenants(app.database())
@@ -686,7 +688,7 @@ async fn cau_hinh_module_theo_khach_ghi_de_bien_moi_truong() {
         }
 
         let settings = app.api::<dyn autoxide_kernel::tenancy::TenantSettings>().unwrap();
-        let antispam = autoxide_kernel::antispam::AntispamConfig::default();
+        let antispam = autoxide_kernel::unstable::antispam::AntispamConfig::default();
         let config = crate::config::FormsConfig::default();
         assert_eq!(config.retention_days, 0);
         let (service, _, _, _) =

@@ -8,9 +8,9 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::reference::Submitted;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -175,20 +175,21 @@ pub(crate) async fn close_shift(
 
 /// Approve the cash difference of a shift.
 ///
-/// Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.
+/// Requires `orders.pos.approve` at the store (not the everyday `orders.pos.shift`), and being someone else than
+/// who closed the shift.
 ///
 /// An AI agent's call waits for a person's approval (202, see `x-approval`).
 #[endpoint(
     post,
     path = "/pos/shifts/{id}/approve",
-    permission = "orders.pos.shift",
+    permission = "orders.pos.approve",
     approval = "agent",
     operation_id = "approve_pos_shift",
     params(("id" = Uuid, Path, description = "Id of the shift.")),
     responses(
         (status = 200, description = "The closed shift.", body = Data<ShiftResponse>),
         (status = 401, description = "Not signed in; code `unauthenticated`.", body = Problem),
-        (status = 403, description = "Missing `orders.pos.shift` (`permission_denied`) or you closed the shift (`orders.shift_approval_self`).", body = Problem),
+        (status = 403, description = "Missing `orders.pos.approve` (`permission_denied`) or you closed the shift (`orders.shift_approval_self`).", body = Problem),
         (status = 404, description = "No such shift; code `orders.shift_not_found`.", body = Problem),
         (status = 409, description = "The shift waits for no approval; code `orders.shift_not_pending`.", body = Problem),
     )

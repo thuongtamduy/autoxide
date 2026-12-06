@@ -9,10 +9,10 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{ControlPlane, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
-use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::unstable::identity::IdentityVerifier;
 use serde::Deserialize;
 use serde_json::Value;
 use uuid::Uuid;
@@ -49,16 +49,20 @@ pub(crate) struct ComplianceService {
     pub secret: autoxide_kernel::secret::SecretKey,
     /// Giới hạn của mã một lần (`AUTOXIDE_COMPLIANCE_OTP_*`).
     pub otp: crate::config::Otp,
+    /// Ngân sách mã SMS chung của kernel (theo mạng /48 · /24, trần cả khách): mọi chỗ gửi mã cùng tiêu.
+    pub sms_codes: autoxide_kernel::unstable::throttle::SmsCodeBudget,
     /// Kiểm địa chỉ của hồ sơ pháp lý (module `address`); `None` thì không nhận địa chỉ.
     pub units: Option<Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Sổ đối tượng: kiểm trang bắt buộc gắn với website (`content.entry`).
-    pub resources: autoxide_kernel::resource::ResourceDirectory,
+    pub resources: autoxide_kernel::unstable::resource::ResourceDirectory,
     /// Bộ dựng mẫu của kernel: bản nháp đề án, quy chế của bộ hồ sơ.
-    pub templates: autoxide_kernel::template::TemplateEngine,
+    pub templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// "Fact" của danh sách kiểm do module khác đăng ký.
     pub facts: Arc<crate::checklist::FactRegistry>,
     /// Gửi mail nhắc hạn sự cố (module `mail`); `None` thì chỉ phát event.
-    pub mailer: Option<Arc<dyn autoxide_kernel::mail::Mailer>>,
+    pub mailer: Option<Arc<dyn autoxide_kernel::unstable::mail::Mailer>>,
+    /// Tra email của bên bị phản ánh (báo khi đích bị tạm gỡ theo yêu cầu của chủ thể quyền).
+    pub users: Option<Arc<dyn autoxide_auth::api::Users>>,
     /// Bản dịch (mẫu mail, bản nháp thông báo sự cố, câu chữ của banner cookie).
     pub translations: autoxide_kernel::i18n::Translations,
     /// Sổ dữ liệu cá nhân của mọi module (yêu cầu `access` của chủ thể).
@@ -68,7 +72,7 @@ pub(crate) struct ComplianceService {
     /// `AUTOXIDE_COMPLIANCE_COOKIE_CONSENTS_PER_IP_PER_HOUR`.
     pub cookie_consents_per_hour: u32,
     /// Chống spam cho hai kênh báo công khai.
-    pub guard: autoxide_kernel::antispam::SpamGuard,
+    pub guard: autoxide_kernel::unstable::antispam::SpamGuard,
     /// `AUTOXIDE_COMPLIANCE_PUBLIC_REPORTS_PER_IP_PER_HOUR`.
     pub public_reports_per_hour: u32,
     /// `AUTOXIDE_COMPLIANCE_CASE_TRACKING_URL`.
@@ -425,9 +429,9 @@ impl ComplianceService {
             }
             "incident.alert_emails" => value.as_array().is_some_and(|items| {
                 items.len() <= 20
-                    && items
-                        .iter()
-                        .all(|item| item.as_str().is_some_and(autoxide_kernel::email::is_valid))
+                    && items.iter().all(|item| {
+                        item.as_str().is_some_and(autoxide_kernel::unstable::email::is_valid)
+                    })
             }),
             "complaints.contact" | "privacy.contact" => value.is_object(),
             "cases.auto_restrict" => value.is_boolean(),

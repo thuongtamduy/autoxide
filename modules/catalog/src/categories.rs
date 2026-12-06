@@ -10,7 +10,6 @@ use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::entity::category::CategoryRow;
@@ -18,9 +17,10 @@ use crate::entity::category_path::CategoryPathRow;
 use crate::entity::category_translation::CategoryTranslationRow;
 use crate::entity::product_category::ProductCategoryRow;
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::CATEGORIES_MANAGE;
 use crate::service::{CatalogService, check_length, fail_if_any, now};
+use autoxide_kernel::event::Change;
 
 /// Độ sâu tối đa của cây (gốc là 0).
 const MAX_DEPTH: i32 = 6;
@@ -48,13 +48,13 @@ pub(crate) struct CategoryDetail {
     pub translations: Vec<CategoryTranslationRow>,
 }
 
-fn snapshot(row: &CategoryRow) -> Value {
-    json!({
-        "id": row.id,
-        "parent_id": row.parent_id,
-        "depth": row.depth,
-        "position": row.position,
-        "visible": row.visible,
+fn snapshot(row: &CategoryRow) -> events::CategorySnapshot {
+    events::CategorySnapshot::Fields(events::CategoryFields {
+        id: row.id,
+        parent_id: row.parent_id,
+        depth: row.depth,
+        position: row.position,
+        visible: row.visible,
     })
 }
 
@@ -81,7 +81,7 @@ impl CatalogService {
             check_length(&mut problems, &format!("texts.{locale}.name"), &name, 1, 200);
             let slug = match text.slug.as_deref().map(str::trim).filter(|slug| !slug.is_empty()) {
                 Some(slug) => {
-                    if !autoxide_kernel::slug::is_valid(slug) {
+                    if !autoxide_kernel::unstable::slug::is_valid(slug) {
                         problems.push(FieldError::new(
                             format!("texts.{locale}.slug"),
                             "format",
@@ -90,7 +90,7 @@ impl CatalogService {
                     }
                     slug.to_owned()
                 }
-                None => autoxide_kernel::slug::from_title(&name, id),
+                None => autoxide_kernel::unstable::slug::from_title(&name, id),
             };
             out.push((locale, name, slug));
         }
@@ -195,7 +195,7 @@ impl CatalogService {
             transaction.insert(path).exec().await?;
         }
         self.write_texts(&transaction, tenant, id, texts).await?;
-        let event = events::CategoryChanged(Change { before: None, after: Some(snapshot(&row)) });
+        let event = events::CategoryChanged(Change::created(snapshot(&row)));
         self.outbox
             .record(&transaction, tenant, actor, events::category_subject(id), &event)
             .await?;
@@ -299,10 +299,7 @@ impl CatalogService {
         .exec()
         .await?;
         self.write_texts(&transaction, tenant, id, texts).await?;
-        let event = events::CategoryChanged(Change {
-            before: Some(snapshot(&before)),
-            after: Some(snapshot(&after)),
-        });
+        let event = events::CategoryChanged(Change::updated(snapshot(&before), snapshot(&after)));
         self.outbox
             .record(&transaction, tenant, actor, events::category_subject(id), &event)
             .await?;
@@ -402,10 +399,7 @@ impl CatalogService {
             .one()
             .await?
             .ok_or_else(|| errors::category_not_found(id))?;
-        let event = events::CategoryChanged(Change {
-            before: Some(snapshot(&before)),
-            after: Some(snapshot(&after)),
-        });
+        let event = events::CategoryChanged(Change::updated(snapshot(&before), snapshot(&after)));
         self.outbox
             .record(&transaction, tenant, actor, events::category_subject(id), &event)
             .await?;
@@ -448,8 +442,7 @@ impl CatalogService {
             .exec()
             .await?;
         transaction.delete::<CategoryRow>().filter(CategoryRow::ID.eq(id)).exec().await?;
-        let event =
-            events::CategoryChanged(Change { before: Some(snapshot(&before)), after: None });
+        let event = events::CategoryChanged(Change::deleted(snapshot(&before)));
         self.outbox
             .record(&transaction, tenant, actor, events::category_subject(id), &event)
             .await?;

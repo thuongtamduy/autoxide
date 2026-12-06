@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -359,10 +359,10 @@ async fn lo_ghi_chi_nhan_duong_dan_dong_bo_va_quyen_nhu_rest() {
     .unwrap();
 }
 
-/// Giới hạn request theo khách: một lô ghi tính MỘT lượt, không một lượt cho mỗi lệnh,
-/// nên lô không bị 429 giữa chừng.
+/// Giới hạn request theo khách: mỗi lệnh ghi của lô tính một lượt như một request riêng (mô hình mối đe doạ 04/12),
+/// nên lô 3 lệnh với trần 2 có lệnh nhận 429 trong kết quả của nó (không chạy), các lệnh khác vẫn chạy.
 #[tokio::test]
-async fn lo_ghi_tinh_mot_luot_vao_khach() {
+async fn lo_ghi_tinh_moi_lenh_vao_khach() {
     TestDatabase::run(async |test| {
         let own = [("notes.read", Scope::Own), ("notes.write", Scope::Own)];
         let app = TestApp::builder(test)
@@ -385,11 +385,15 @@ async fn lo_ghi_tinh_mot_luot_vao_khach() {
             .collect();
         let (status, answer) = batch(&app, "ada", json!(operations)).await;
         assert_eq!(status, StatusCode::OK, "{answer}");
-        for result in answer["data"].as_array().unwrap() {
-            assert_eq!(result["status"], 201, "{answer}");
-        }
+        let statuses: Vec<u64> = answer["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result["status"].as_u64().unwrap())
+            .collect();
+        assert!(statuses.contains(&201), "{answer}");
+        assert!(statuses.contains(&429), "each write counts: {answer}");
         let list = || app.get("/api/v1/notes").token("ada").send();
-        assert_eq!(list().await.unwrap().status_code(), StatusCode::OK);
         assert_eq!(list().await.unwrap().status_code(), StatusCode::TOO_MANY_REQUESTS);
     })
     .await

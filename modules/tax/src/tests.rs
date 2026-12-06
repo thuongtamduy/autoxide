@@ -9,6 +9,7 @@ mod farm_produce;
 mod listing;
 mod migrations;
 mod pages;
+mod pit_reduction;
 mod tenants;
 mod vn_2026;
 
@@ -556,7 +557,7 @@ async fn doctor_bao_vung_thue_thieu_mui_gio() {
             check.run().await
         };
         let finding = time_zones().await;
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Ok, "{finding:?}");
+        assert_eq!(finding.status, autoxide_kernel::unstable::doctor::Status::Ok, "{finding:?}");
 
         let mut pack: Value = serde_json::from_str(crate::pack::BUNDLED_VN).unwrap();
         pack["version"] = json!(pack["version"].as_i64().unwrap() + 1);
@@ -567,7 +568,11 @@ async fn doctor_bao_vung_thue_thieu_mui_gio() {
         let (status, body) = call(&app, "POST", "/packs", "ops", Some(json!({"pack": pack}))).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let finding = time_zones().await;
-        assert_eq!(finding.status, autoxide_kernel::doctor::Status::Warning, "{finding:?}");
+        assert_eq!(
+            finding.status,
+            autoxide_kernel::unstable::doctor::Status::Warning,
+            "{finding:?}"
+        );
         assert!(finding.message.contains(": XX."), "{finding:?}");
     })
     .await

@@ -18,13 +18,13 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::numbering;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::einvoice::{
     EInvoice, EInvoiceCancel, EInvoiceFormat, EInvoiceKind, EInvoiceLine, EInvoiceStatus,
     EInvoiceTaxTotal, Party, RelatedInvoice, Relation,
 };
+use autoxide_kernel::unstable::numbering;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_ledger::api::{AccountKey, LineAccount, NewEntry, NewLine, NewReversal};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -73,17 +73,25 @@ fn address_line(address: &Value) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-fn document_payload(row: &document::Model, symbol: Option<&str>) -> Result<Value, Error> {
-    Ok(json!({
-        "document_id": row.id, "org_id": row.org_id, "kind": row.kind, "symbol": symbol,
-        "number": row.number, "total": money(row.total_minor, &row.currency)?,
-        "source_module": row.source_module, "source_id": row.source_id,
-    }))
+fn document_payload(
+    row: &document::Model,
+    symbol: Option<&str>,
+) -> Result<events::DocumentIssued, Error> {
+    Ok(events::DocumentIssued {
+        document_id: row.id,
+        org_id: row.org_id,
+        kind: row.kind.clone(),
+        symbol: symbol.map(str::to_owned),
+        number: row.number,
+        total: money(row.total_minor, &row.currency)?,
+        source_module: row.source_module.clone(),
+        source_id: row.source_id.clone(),
+    })
 }
 
 /// Ảnh chụp tỉ giá của một chứng từ ngoại tệ.
 pub(crate) struct FxSnapshot {
-    pub rate: autoxide_kernel::decimal::Decimal,
+    pub rate: autoxide_kernel::unstable::decimal::Decimal,
     pub rate_id: Uuid,
     /// Tổng tiền của chứng từ quy ra tiền của sổ.
     pub base_total: Money,
@@ -134,7 +142,7 @@ impl InvoicesService {
         let base_total = Money::new(row.total_minor, currency).convert(
             rate,
             base,
-            autoxide_kernel::decimal::Rounding::HalfUp,
+            autoxide_kernel::unstable::decimal::Rounding::HalfUp,
         )?;
         Ok(Some(FxSnapshot { rate, rate_id: found.id, base_total }))
     }
@@ -379,10 +387,10 @@ impl InvoicesService {
                     let base_total = Money::new(total, Currency::parse(&row.currency)?).convert(
                         fx.rate,
                         fx.base_total.currency(),
-                        autoxide_kernel::decimal::Rounding::HalfUp,
+                        autoxide_kernel::unstable::decimal::Rounding::HalfUp,
                     )?;
                     update = update
-                        .set(document::Model::EXCHANGE_RATE, Some(autoxide_kernel::decimal::to_column(fx.rate)))
+                        .set(document::Model::EXCHANGE_RATE, Some(autoxide_kernel::unstable::decimal::to_column(fx.rate)))
                         .set(document::Model::EXCHANGE_RATE_ID, Some(fx.rate_id))
                         .set(document::Model::BASE_CURRENCY, Some(base_total.currency().code().to_owned()))
                         .set(document::Model::BASE_TOTAL_MINOR, Some(base_total.minor()));
@@ -422,12 +430,15 @@ impl InvoicesService {
                             .unwrap_or_default();
                         return Err(not_correctable(&now_status));
                     }
-                    let event = events::DocumentCorrected(json!({
-                        "document_id": original, "org_id": saved.org_id, "relation": relation, "by_document_id": saved.id,
-                    }));
+                    let event = events::DocumentCorrected {
+                        document_id: original,
+                        org_id: saved.org_id,
+                        relation: relation.to_owned(),
+                        by_document_id: saved.id,
+                    };
                     outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{original}")), &event).await?;
                 }
-                let event = events::DocumentIssued(document_payload(&saved, Some(&symbol_row.symbol))?);
+                let event = document_payload(&saved, Some(&symbol_row.symbol))?;
                 outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{id}")), &event).await?;
                 if symbol_row.einvoice_provider.is_some() {
                     jobs.enqueue(
@@ -529,7 +540,7 @@ impl InvoicesService {
             // Đơn giá gửi đi là giá chưa thuế, kể cả khi dòng nhập giá gồm thuế (kiểm độc lập #733).
             let unit_price = crate::line_tax::invoiced_unit_price(
                 Money::new(item.unit_price_minor, currency),
-                autoxide_kernel::decimal::from_column(&item.quantity)?,
+                autoxide_kernel::unstable::decimal::from_column(&item.quantity)?,
                 Money::new(item.discount_minor, currency),
                 net,
                 Money::new(item.total_minor, currency),
@@ -755,14 +766,21 @@ impl InvoicesService {
             )?;
             let subject = Some(format!("invoices.document:{id}"));
             if next == "accepted" {
-                let event = events::DocumentAccepted(
-                    json!({"document_id": id, "org_id": row.org_id, "authority_code": authority}),
-                );
+                let event = events::DocumentAccepted {
+                    document_id: id,
+                    org_id: row.org_id,
+                    authority_code: authority.clone(),
+                };
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             } else {
-                let event = events::DocumentRejected(
-                    json!({"document_id": id, "org_id": row.org_id, "reason": reason}),
-                );
+                // Nhánh `rejected` luôn mang lý do (trạng thái `Rejected` của nhà cung cấp có `reason`).
+                let event = events::DocumentRejected {
+                    document_id: id,
+                    org_id: row.org_id,
+                    reason: reason
+                        .clone()
+                        .ok_or_else(|| Error::internal("rejected e-invoice without a reason"))?,
+                };
                 outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
             }
             transaction.commit().await?;
@@ -922,10 +940,21 @@ impl InvoicesService {
                         .returning()
                         .await?,
                 )?;
-                let event = events::DocumentCancelled(json!({
-                    "document_id": id, "org_id": saved.org_id, "source_module": saved.source_module, "source_id": saved.source_id,
-                }));
-                outbox.record(&transaction, tenant, actor, Some(format!("invoices.document:{id}")), &event).await?;
+                let event = events::DocumentCancelled {
+                    document_id: id,
+                    org_id: saved.org_id,
+                    source_module: saved.source_module.clone(),
+                    source_id: saved.source_id.clone(),
+                };
+                outbox
+                    .record(
+                        &transaction,
+                        tenant,
+                        actor,
+                        Some(format!("invoices.document:{id}")),
+                        &event,
+                    )
+                    .await?;
                 transaction.commit().await?;
                 Ok(saved)
             })
@@ -1050,7 +1079,7 @@ fn issue_entry(row: &document::Model) -> Result<Option<NewEntry>, Error> {
     }
     // Chứng từ ngoại tệ: bút toán quy đổi bằng đúng tỉ giá đã chụp trên chứng từ.
     if let Some(rate) = row.exchange_rate.as_deref() {
-        entry = entry.exchange_rate(autoxide_kernel::decimal::from_column(rate)?);
+        entry = entry.exchange_rate(autoxide_kernel::unstable::decimal::from_column(rate)?);
     }
     Ok(Some(entry))
 }

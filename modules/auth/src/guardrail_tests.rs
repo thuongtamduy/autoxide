@@ -5,8 +5,8 @@ use autoxide_kernel::db::Queries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -242,6 +242,110 @@ async fn tach_khach_dang_bi_rao_khach_moi_van_bi_rao() {
         // Khách đặt rào không còn ở trên `spinoff` nhưng vẫn gỡ được rào của mình.
         let (status, _) = call(&app, "DELETE", &rail(&spinoff), &boss, None).await;
         assert_eq!(status, StatusCode::NO_CONTENT);
+    })
+    .await
+    .unwrap();
+}
+
+/// Duyệt kích hoạt role xét theo quyền SAU RÀO của người duyệt: khách cha rào khách con bỏ `auth.users.read` thì admin
+/// khách con (vẫn còn `auth.roles.manage` nên kernel cho bấm duyệt) không mở được role mang `auth.users.read` cho người
+/// khác — lần kích hoạt bị từ chối, người xin không có quyền đó.
+#[tokio::test]
+async fn duyet_kich_hoat_role_theo_quyen_sau_rao() {
+    TestDatabase::run(async |test| {
+        let services = crate::testing::services(test).await;
+        let mailer: Arc<dyn Mailer> = services.mails.clone();
+        let app = TestApp::builder(test)
+            .tenant("parent")
+            .tenant("child")
+            .provide::<dyn Mailer>(mailer)
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let parent = app.tenant("parent").await.unwrap();
+        let child = app.tenant("child").await.unwrap();
+        let control = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        control
+            .sql("UPDATE kernel_tenants SET parent_id = :up WHERE id = :down")
+            .bind("up", parent.id().as_uuid())
+            .bind("down", child.id().as_uuid())
+            .execute()
+            .await
+            .unwrap();
+        control.commit().await.unwrap();
+        let boss = admin_of(&services, &app, &parent, "parent").await;
+        let young = admin_of(&services, &app, &child, "child").await;
+        // Khách con: role `reader` (`auth.users.read`) đủ điều kiện cho ada, kích hoạt cần duyệt.
+        let role = json!({"name": "reader", "permissions": ["auth.users.read"]});
+        let (status, role) = call(&app, "POST", "/roles", &young, Some(role)).await;
+        assert_eq!(status, StatusCode::CREATED, "{role}");
+        let role_id = role["data"]["id"].as_str().unwrap().to_owned();
+        let rule = json!({"max_minutes": 60, "requires_approval": true});
+        let path = format!("/roles/{role_id}/activation");
+        let (status, rule) = call(&app, "PUT", &path, &young, Some(rule)).await;
+        assert_eq!(status, StatusCode::OK, "{rule}");
+        let email = "ada@child.example".to_owned();
+        let input = NewUser {
+            email: email.clone(),
+            name: "Ada".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let ada_id = services.users.create(&child, Actor::system(), input).await.unwrap().id;
+        let memberships = json!({"memberships": [{
+            "org_id": child.id().as_uuid(),
+            "role_ids": [role_id],
+            "eligible_role_ids": [role_id],
+        }]});
+        let path = format!("/users/{ada_id}/memberships");
+        let (status, saved) = call(&app, "PUT", &path, &young, Some(memberships)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let login = app
+            .post("/api/v1/auth/login")
+            .header("autoxide-tenant", "child")
+            .json(json!({"email": email, "password": PASSWORD}))
+            .send()
+            .await
+            .unwrap();
+        let ada = login.json()["data"]["access_token"].as_str().unwrap().to_owned();
+        let body = json!({
+            "role_id": role_id,
+            "org_id": child.id().as_uuid(),
+            "reason": "Check who signed up this week",
+            "minutes": 30,
+        });
+        let (status, pending) = call(&app, "POST", "/me/role-activations", &ada, Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{pending}");
+
+        // Khách cha rào khách con: còn quản lý role, không còn xem người dùng.
+        let rail = json!({"max_permissions": ["auth.roles.read", "auth.roles.manage"]});
+        let path = format!("/guardrails/{}", child.id().as_uuid());
+        let (status, set) = call(&app, "PUT", &path, &boss, Some(rail)).await;
+        assert_eq!(status, StatusCode::OK, "{set}");
+
+        let approval = pending["data"]["approval_id"].as_str().unwrap();
+        let answer = app
+            .post(&format!("/api/v1/kernel/approvals/{approval}/approve"))
+            .token(&young)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(answer.status_code(), StatusCode::OK, "{}", answer.json());
+        let worker = app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO);
+        let dispatcher = app.modules().dispatcher().unwrap();
+        for _ in 0..10 {
+            if dispatcher.run_once().await.unwrap() + worker.run_once().await.unwrap() == 0 {
+                break;
+            }
+        }
+        let path = format!("/me/role-activations/{}", pending["data"]["id"].as_str().unwrap());
+        let (_, seen) = call(&app, "GET", &path, &ada, None).await;
+        assert_eq!(
+            seen["data"]["status"], "rejected",
+            "người duyệt bị rào không mở được role: {seen}"
+        );
+        let (status, _) = call(&app, "GET", "/users", &ada, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
     })
     .await
     .unwrap();

@@ -95,6 +95,9 @@ pub(crate) struct CodeRequest {
 }
 
 /// Get your two-step sign-in settings.
+///
+/// Whether sign-in asks for a code from an authenticator app, and how many unused recovery codes
+/// are left. Turn it on with `POST /api/v1/auth/me/mfa/totp`.
 #[endpoint(
     get,
     path = "/me/mfa",
@@ -155,7 +158,10 @@ async fn start_totp(
 /// Confirm two-step sign-in with the first code from the app.
 ///
 /// From now on, signing in asks for a code. The response holds ten one-time
-/// recovery codes, shown only this once. Needs a password session.
+/// recovery codes, shown only this once. Needs a password session. Every other
+/// session of the account ends (their refresh tokens stop working) and the MCP
+/// clients it approved lose access, as with `DELETE /api/v1/auth/me/sessions`;
+/// the session making this call stays signed in.
 #[endpoint(
     post,
     path = "/me/mfa/totp/confirm",
@@ -174,10 +180,17 @@ async fn confirm_totp(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     principal: Principal,
+    headers: autoxide_kernel::http::Headers,
     ValidJson(input): ValidJson<CodeRequest>,
 ) -> Result<Data<RecoveryCodesResponse>, Error> {
     require_session(&principal)?;
-    let recovery_codes = state.mfa.confirm_totp(&tenant, principal.user_id(), &input.code).await?;
+    // Phiên của chính token đang gọi: giữ lại; mọi phiên khác kết thúc khi TOTP bật.
+    let keep = crate::session::bearer_token(headers.get("authorization"))
+        .and_then(|token| state.sessions.verify_access(token))
+        .ok()
+        .and_then(|verified| verified.session);
+    let recovery_codes =
+        state.mfa.confirm_totp(&tenant, principal.user_id(), &input.code, keep).await?;
     Ok(Data { data: RecoveryCodesResponse { recovery_codes } })
 }
 
@@ -352,6 +365,43 @@ mod tests {
                 call(&app, "POST", "/me/mfa/totp/disable", Some(&ada), Some(body)).await;
             assert_eq!(status, StatusCode::OK, "{off}");
             assert_eq!(off["data"]["totp_enabled"], false);
+        })
+        .await
+        .unwrap();
+    }
+    /// Kiểm thử bảo mật vòng 2: bật TOTP kết thúc mọi phiên mở bằng mật khẩu ở nơi khác (refresh token của chúng
+    /// không làm mới được nữa); phiên đang bật giữ nguyên.
+    #[tokio::test]
+    async fn bat_totp_ket_thuc_cac_phien_khac() {
+        TestDatabase::run(async |test| {
+            let (app, _) = app(test).await;
+            let credentials = json!({"email": "ada@example.com", "password": PASSWORD});
+            let mut sessions = Vec::new();
+            for _ in 0..2 {
+                let (status, _, login) =
+                    call(&app, "POST", "/login", None, Some(credentials.clone())).await;
+                assert_eq!(status, StatusCode::OK, "{login}");
+                sessions.push(login["data"].clone());
+            }
+            let (here, elsewhere) = (&sessions[0], &sessions[1]);
+            let ada = format!("Bearer {}", here["access_token"].as_str().unwrap());
+            let body = json!({"current_password": PASSWORD});
+            let (status, _, setup) =
+                call(&app, "POST", "/me/mfa/totp", Some(&ada), Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{setup}");
+            let secret = setup["data"]["secret"].as_str().unwrap();
+            let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
+            let body = json!({"code": code_at(secret, now)});
+            let (status, _, on) =
+                call(&app, "POST", "/me/mfa/totp/confirm", Some(&ada), Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{on}");
+
+            let body = json!({"refresh_token": elsewhere["refresh_token"]});
+            let (status, _, problem) = call(&app, "POST", "/refresh", None, Some(body)).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED, "{problem}");
+            let body = json!({"refresh_token": here["refresh_token"]});
+            let (status, _, renewed) = call(&app, "POST", "/refresh", None, Some(body)).await;
+            assert_eq!(status, StatusCode::OK, "{renewed}");
         })
         .await
         .unwrap();

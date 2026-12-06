@@ -23,11 +23,11 @@ use autoxide_inventory::api::ReleaseReason;
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::reference::{Submitted, fingerprint};
 use autoxide_ledger::api::{
     AccountKey, Counterparty, LineAccount, NewEntry, NewLine, OpenAccount, Side,
 };
@@ -42,10 +42,10 @@ use crate::entity::payment::Model as Payment;
 use crate::entity::pos_sale::Model as PosSale;
 use crate::entity::pos_shift::Model as PosShift;
 use crate::errors;
-use crate::events::{Change, PosShiftClosed};
+use crate::events::{PosShiftClosed, ShiftClosedSnapshot};
 use crate::lifecycle::{self, Cause, Transition};
 use crate::payments;
-use crate::permissions::{POS_SELL, POS_SHIFT};
+use crate::permissions::{POS_APPROVE, POS_SELL, POS_SHIFT};
 use crate::policy::CASH_VARIANCE_APPROVAL_MINOR;
 use crate::pricing::{self, PriceInput, Quote};
 use crate::reasons::CASH_VARIANCE;
@@ -370,18 +370,19 @@ impl OrdersService {
         self.shift(tenant, id).await
     }
 
-    /// `POST /pos/shifts/{id}/approve`: người KHÁC người đóng ca duyệt chênh lệch vượt ngưỡng.
+    /// `POST /pos/shifts/{id}/approve`: người KHÁC người đóng ca, có `orders.pos.approve` (quyền của người thứ hai, rủi
+    /// ro tiền — không phải quyền mở / đóng ca hằng ngày) ở cửa hàng, duyệt chênh lệch vượt ngưỡng.
     pub(crate) async fn approve_shift(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
         id: Uuid,
     ) -> Result<PosShift, Error> {
-        principal.require(&POS_SHIFT)?;
+        principal.require(&POS_APPROVE)?;
         let shift = self.shift(tenant, id).await?;
         let org = OrgId::from_uuid(shift.org_id);
         let db = tenant.db();
-        principal.require_at(&db.read(), &POS_SHIFT, OrgTarget::new(org, None)).await?;
+        principal.require_at(&db.read(), &POS_APPROVE, OrgTarget::new(org, None)).await?;
         if shift.status != PENDING_APPROVAL {
             return Err(errors::shift_not_pending());
         }
@@ -418,13 +419,18 @@ impl OrdersService {
     ) -> Result<(), Error> {
         let shift = self.shift(tenant, id).await?;
         let transaction = tenant.db().begin_write().await?;
-        let event = PosShiftClosed(Change::after(json!({
-            "shift_id": shift.id, "tenant_id": shift.tenant_id.as_uuid(), "org_id": shift.org_id,
-            "register_code": shift.register_code, "currency": shift.currency,
-            "expected_cash_minor": shift.expected_cash_minor,
-            "counted_cash_minor": shift.counted_cash_minor, "variance_minor": shift.variance_minor,
-            "variance_reason": shift.variance_reason, "approved_by": shift.approved_by,
-        })));
+        let event = PosShiftClosed(Change::created(ShiftClosedSnapshot {
+            shift_id: shift.id,
+            tenant_id: shift.tenant_id.as_uuid(),
+            org_id: shift.org_id,
+            register_code: shift.register_code.clone(),
+            currency: shift.currency.clone(),
+            expected_cash_minor: shift.expected_cash_minor,
+            counted_cash_minor: shift.counted_cash_minor,
+            variance_minor: shift.variance_minor,
+            variance_reason: shift.variance_reason.clone(),
+            approved_by: shift.approved_by,
+        }));
         self.outbox
             .record(&transaction, tenant, actor, Some(format!("orders.pos_shift:{id}")), &event)
             .await?;
@@ -793,7 +799,7 @@ impl OrdersService {
             if inserted == 0 {
                 return Ok(false);
             }
-            let sequence = autoxide_kernel::numbering::next(
+            let sequence = autoxide_kernel::unstable::numbering::next(
                 &transaction,
                 tenant.id(),
                 &format!("orders.order:{year}"),

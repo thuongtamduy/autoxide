@@ -74,7 +74,7 @@ mod tests {
             let setup = services.mfa.start_totp(&tenant, ada.id, "ada@example.com").await.unwrap();
             let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
             let code = crate::mfa::service::tests::code_at(&setup.secret, now);
-            services.mfa.confirm_totp(&tenant, ada.id, &code).await.unwrap();
+            services.mfa.confirm_totp(&tenant, ada.id, &code, None).await.unwrap();
             assert!(services.mfa.status(&tenant, ada.id).await.unwrap().totp_enabled);
 
             let recovery = OperatorRecovery {

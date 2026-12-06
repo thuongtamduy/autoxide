@@ -15,15 +15,16 @@ use std::sync::Arc;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
-use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::moderation::{RestrictionChange, restriction};
+use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use uuid::Uuid;
 
 use crate::entity::comment;
-use crate::events::{self, Change};
+use crate::events;
 use crate::posting::authoring::update_if_unchanged;
 use crate::service::{CommentsService, Status, now, shift_counts, summary};
+use autoxide_kernel::event::Change;
 
 /// Loại đối tượng của bình luận trong sổ đối tượng.
 pub(crate) const COMMENT: &str = "comments.comment";
@@ -143,7 +144,7 @@ impl CommentsService {
         if from != to {
             shift_counts(&transaction, &after, Some(from), Some(to)).await?;
         }
-        let change = Change { before: Some(summary(&before)), after: Some(summary(&after)) };
+        let change = Change::updated(summary(&before), summary(&after));
         self.outbox
             .record(
                 &transaction,

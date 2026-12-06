@@ -92,8 +92,9 @@ struct Inner {
     /// read, or after a domain changed on this server.
     verified: super::verified_domains::VerifiedDomains,
     pools: Mutex<Pools>,
-    /// Root key used to open encrypted placement URLs; the `kernel` module sets it at startup.
-    secret: OnceLock<SecretKey>,
+    /// Root key used to open encrypted placement URLs; the `kernel` module sets it at startup. Shared with every
+    /// tenant context the registry builds (`TenantContext::secret`: keyed limiter keys).
+    secret: Arc<OnceLock<SecretKey>>,
     /// Shared storage and the opener for own storage; filled after every module starts.
     storage: OnceLock<StorageSlot>,
     /// Own storages already opened, by placement, with the stored (encrypted) value used to build each.
@@ -200,9 +201,10 @@ impl DatabaseRegistry {
     }
 
     fn build(control: Database, base: Option<DatabaseConfig>, config: TenancyConfig) -> Self {
+        let secret = Arc::new(OnceLock::new());
         DatabaseRegistry(Arc::new(Inner {
             mode: config.mode,
-            default: TenantContext::default_on(control.clone()),
+            default: TenantContext::default_on(control.clone()).with_secret(Arc::clone(&secret)),
             config,
             control,
             base,
@@ -210,7 +212,7 @@ impl DatabaseRegistry {
             slugs: Mutex::default(),
             verified: Default::default(),
             pools: Mutex::default(),
-            secret: OnceLock::new(),
+            secret,
             storage: OnceLock::new(),
             stores: Mutex::default(),
             opening: tokio::sync::Mutex::new(()),
@@ -612,11 +614,11 @@ impl DatabaseRegistry {
         Some(target_key(&url))
     }
 
-    /// Opens an encrypted placement URL. An unencrypted value (copied into the table by hand) is returned verbatim.
+    /// Opens an encrypted placement URL. A value without the `sealed:` prefix is refused ([`Sealer::open`]): a URL
+    /// written into the table by hand would otherwise point a tenant's pool at any database without the key.
+    ///
+    /// [`Sealer::open`]: crate::secret::Sealer::open
     async fn unseal(&self, id: PlacementId, purpose: &str, sealed: &str) -> Result<String, Error> {
-        if !crate::secret::is_sealed(sealed) {
-            return Ok(sealed.to_owned());
-        }
         let plain = self.sealer().await?.open(NO_TENANT, purpose, &id.to_string(), sealed)?;
         String::from_utf8(plain.to_vec())
             .map_err(|_| Error::internal(format!("placement {id}: the stored URL is not text")))
@@ -666,7 +668,8 @@ impl DatabaseRegistry {
         let database = self.placement_database(placement).await?;
         let mut tenant = TenantContext::new(id, slug.clone(), name, status, placement, database)
             .with_schema_ready(ready)
-            .with_read_only(read_only);
+            .with_read_only(read_only)
+            .with_secret(Arc::clone(&self.0.secret));
         if let Some(of) = sandbox_of {
             tenant = tenant.with_sandbox_of(TenantId::from_uuid(of), sandbox_expires_at);
         }

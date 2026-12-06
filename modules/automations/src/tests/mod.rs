@@ -7,6 +7,7 @@
 mod dormant;
 mod metrics;
 mod rules;
+mod run_hours;
 mod runs;
 mod step_up;
 
@@ -19,11 +20,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use autoxide_kernel::access::{Authenticator, Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Delivered, Event, EventInfo, Outbox};
-use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::report::{Fact, FactKind, FactSource, Measure, money_field};
 use autoxide_kernel::unstable::summary::{MetricInfo, MetricValue, SummaryMetric};
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -220,6 +221,8 @@ mod fixtures {
 
     pub(crate) const SHOP_WRITE: Permission = Permission::new("shop.write", "Change the shop.");
     pub(crate) const SHOP_READ: Permission = Permission::new("shop.read", "See the shop.");
+    pub(crate) const SHOP_PERSONAL: Permission =
+        Permission::new("shop.read_personal", "See customer emails unmasked.");
     /// Đụng tới tiền: REST đòi xác nhận lại (step-up) khi phiên đã cũ.
     pub(crate) const SHOP_REFUND: Permission = Permission::new("shop.refund", "Refund an order.")
         .with_risk(autoxide_kernel::access::Risk::Money);
@@ -315,10 +318,12 @@ mod fixtures {
                 ),
                 autoxide_kernel::event::outbox_access_migration("k0001_access", "shop"),
             ])
-.permissions([SHOP_WRITE, SHOP_READ, SHOP_REFUND])
+.permissions([SHOP_WRITE, SHOP_READ, SHOP_REFUND, SHOP_PERSONAL])
 .events([
                 EventInfo::new("shop.order_placed", "An order was placed (`total`, `code`).")
                     .streamable(SHOP_READ),
+                EventInfo::new("shop.customer_joined", "A customer signed up (`email`).")
+                    .personal(SHOP_PERSONAL),
             ])
 .unstable(|unstable| unstable.facts([FactSource::new("shop.order_placed", vec![REVENUE], revenue)]).automation_templates({
 let tag = |tag: &str| {
@@ -488,9 +493,15 @@ let tag = |tag: &str| {
         }
     }
 
-    /// Bộ xác thực của test: người dùng theo ID, đổi quyền được giữa chừng (mất quyền).
+    /// Bộ xác thực của test: người dùng theo ID, đổi quyền được giữa chừng (mất quyền); credential (API key, grant)
+    /// thu hồi được mà không phát event.
     #[derive(Clone, Default)]
-    pub(crate) struct People(pub Arc<Mutex<HashMap<Uuid, Principal>>>);
+    pub(crate) struct People(
+        pub Arc<Mutex<HashMap<Uuid, Principal>>>,
+        pub Arc<Mutex<std::collections::HashSet<Uuid>>>,
+        // Người đang ngoài khung giờ làm việc: quyền khi CHẠY THAY họ (`acting_principal_of`) trống.
+        pub Arc<Mutex<std::collections::HashSet<Uuid>>>,
+    );
 
     impl People {
         pub(crate) fn set(&self, principal: Principal) {
@@ -499,6 +510,14 @@ let tag = |tag: &str| {
 
         pub(crate) fn remove(&self, id: Uuid) {
             self.0.lock().unwrap().remove(&id);
+        }
+
+        pub(crate) fn revoke(&self, credential: Uuid) {
+            self.1.lock().unwrap().insert(credential);
+        }
+
+        pub(crate) fn off_hours(&self, id: Uuid) {
+            self.2.lock().unwrap().insert(id);
         }
     }
 
@@ -524,6 +543,25 @@ let tag = |tag: &str| {
             user_id: Uuid,
         ) -> Result<Option<Principal>, Error> {
             Ok(self.0.lock().unwrap().get(&user_id).cloned())
+        }
+
+        async fn acting_principal_of(
+            &self,
+            tenant: &TenantContext,
+            user_id: Uuid,
+        ) -> Result<Option<Principal>, Error> {
+            if self.2.lock().unwrap().contains(&user_id) {
+                return Ok(Some(Principal::new(user_id, Vec::<String>::new())));
+            }
+            self.principal_of(tenant, user_id).await
+        }
+
+        async fn credential_active(
+            &self,
+            _: &TenantContext,
+            credential: Uuid,
+        ) -> Result<bool, Error> {
+            Ok(!self.1.lock().unwrap().contains(&credential))
         }
     }
 }

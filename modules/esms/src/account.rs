@@ -2,8 +2,8 @@
 //! Khách đặt bằng `PUT /api/v1/kernel/settings/{name}`.
 
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::provider::{Environment, ProviderAccounts};
 use autoxide_kernel::tenancy::{CONNECTION_GROUP, SettingValue, TenantContext, TenantSetting};
+use autoxide_kernel::unstable::provider::{Environment, ProviderAccounts};
 
 /// Kết nối mà bốn cấu hình dưới thuộc về (tên của `ConnectionProbe` và của trạng thái lần dùng cuối).
 pub(crate) const CONNECTION: &str = "esms.connection.sms";
@@ -73,7 +73,9 @@ impl Account {
         // là báo lỗi, nên báo lỗi cấu hình.
         let stored = accounts.get(tenant, &ENVIRONMENT).await?;
         let environment = Environment::parse(stored.as_ref().map(|value| value.as_str()))
-            .ok_or_else(|| autoxide_kernel::provider::not_configured(ENVIRONMENT.name()))?;
+            .ok_or_else(|| {
+                autoxide_kernel::unstable::provider::not_configured(ENVIRONMENT.name())
+            })?;
         Ok(Account { api_key, secret_key, brandname, environment })
     }
 }

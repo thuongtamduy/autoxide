@@ -129,7 +129,7 @@ pub(crate) fn counts_as_hard(enhanced: Option<&str>) -> bool {
 /// Địa chỉ chuẩn hoá để tra (`Ada <Ada@Example.com>` → `ada@example.com`); `None` khi không phải địa chỉ.
 pub(crate) fn address_of(raw: &str) -> Option<String> {
     let mailbox: Mailbox = raw.parse().ok()?;
-    Some(autoxide_kernel::email::normalize(mailbox.email.as_ref()))
+    Some(autoxide_kernel::unstable::email::normalize(mailbox.email.as_ref()))
 }
 
 /// Nguồn của thư (phần đầu khoá chống trùng của bên gửi, vd `auth.password_reset:…` → `auth.password_reset`).

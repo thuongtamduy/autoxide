@@ -19,7 +19,7 @@ use std::sync::Arc;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -260,7 +260,7 @@ impl AddressService {
                     level: new.level,
                     code: new.code.clone(),
                     name: new.name.clone(),
-                    name_folded: autoxide_kernel::search::fold(&new.name),
+                    name_folded: autoxide_kernel::unstable::search::fold(&new.name),
                     kind: new.kind.clone(),
                     parent_code: new.parent_code.clone(),
                     valid_from: from.to_owned(),

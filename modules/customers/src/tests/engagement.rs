@@ -64,6 +64,7 @@ async fn wishlist_merges_browser_items_without_duplicates() {
 async fn recently_viewed_keeps_latest_first() {
     TestDatabase::run(async |test| {
         let shop = shop(test).await;
+        super::allow_recent_views(&shop.consents, BUYER);
         let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
         for product in [a, b, a] {
             let (status, _) = call(
@@ -80,6 +81,50 @@ async fn recently_viewed_keeps_latest_first() {
         let rows = list["data"].as_array().unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(rows[0]["product_id"], json!(a));
+    })
+    .await
+    .unwrap();
+}
+
+/// "Vừa xem" là lịch sử hoạt động trực tuyến (dữ liệu nhạy cảm, NĐ 356/2025 Điều 4): không đồng ý
+/// `customers.recently_viewed` thì không lưu (vẫn 204); rút đồng ý thì xoá, người khác còn đồng ý giữ nguyên.
+#[tokio::test]
+async fn vua_xem_chi_luu_khi_dong_y_rieng() {
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        let view = |who: &'static str| {
+            let shop = &shop;
+            async move {
+                let body = Some(json!({"product_id": Uuid::now_v7()}));
+                let (status, _) = call(shop, "POST", "/me/recently-viewed", who, body).await;
+                assert_eq!(status, StatusCode::NO_CONTENT);
+                let (_, list) = call(shop, "GET", "/me/recently-viewed", who, None).await;
+                list["data"].as_array().unwrap().len()
+            }
+        };
+        assert_eq!(view("buyer").await, 0);
+        // Không đồng ý thì không trả ra, kể cả dòng đã có trong database (lưu trước khi cần đồng ý).
+        super::allow_recent_views(&shop.consents, BUYER);
+        assert_eq!(view("buyer").await, 1);
+        super::deny_recent_views(&shop.consents, BUYER);
+        let (_, hidden) = call(&shop, "GET", "/me/recently-viewed", "buyer", None).await;
+        assert!(hidden["data"].as_array().unwrap().is_empty(), "{hidden}");
+        super::allow_recent_views(&shop.consents, BUYER);
+        super::allow_recent_views(&shop.consents, 102);
+        assert_eq!(view("buyer").await, 2);
+        assert_eq!(view("buyer2").await, 1);
+        let consent = super::deny_recent_views(&shop.consents, BUYER);
+        let withdrawn = json!({"consent_id": consent.id, "purpose": "customers.recently_viewed",
+                               "scope": "", "channel": ""});
+        shop.compliance_event(&ConsentWithdrawn(withdrawn.clone())).await;
+        drain(&shop).await;
+        // Nhận lại: vô hại.
+        shop.compliance_event(&ConsentWithdrawn(withdrawn)).await;
+        drain(&shop).await;
+        let (_, mine) = call(&shop, "GET", "/me/recently-viewed", "buyer", None).await;
+        assert!(mine["data"].as_array().unwrap().is_empty(), "{mine}");
+        let (_, other) = call(&shop, "GET", "/me/recently-viewed", "buyer2", None).await;
+        assert_eq!(other["data"].as_array().unwrap().len(), 1, "{other}");
     })
     .await
     .unwrap();
@@ -289,6 +334,7 @@ async fn walk(shop: &Shop, first: &str, who: &str, field: &str) -> Vec<String> {
 async fn vua_xem_va_quy_tac_phan_trang() {
     TestDatabase::run(async |test| {
         let shop = shop(test).await;
+        super::allow_recent_views(&shop.consents, BUYER);
         let products: Vec<Uuid> = (0..5).map(|_| Uuid::now_v7()).collect();
         for product in &products {
             let body = Some(json!({"product_id": product}));
@@ -327,6 +373,7 @@ async fn vua_xem_va_quy_tac_phan_trang() {
 async fn wishlist_pages_newest_first() {
     TestDatabase::run(async |test| {
         let shop = shop(test).await;
+        super::allow_recent_views(&shop.consents, BUYER);
         let products: Vec<Uuid> = (0..5).map(|_| Uuid::now_v7()).collect();
         for product in &products {
             let (status, body) =

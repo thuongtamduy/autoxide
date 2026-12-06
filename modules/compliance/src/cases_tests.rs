@@ -13,8 +13,8 @@ use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
+use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::Serialize;
@@ -57,7 +57,7 @@ impl Module for FakeShop {
     }
 }
 
-async fn app(test: &TestDatabase) -> TestApp {
+pub(crate) async fn app(test: &TestDatabase) -> TestApp {
     TestApp::builder(test)
         .setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")
         .user("admin", 1, HANDLER)
@@ -75,7 +75,7 @@ async fn app(test: &TestDatabase) -> TestApp {
         .unwrap()
 }
 
-async fn events(database: &Database, name: &str) -> Vec<Value> {
+pub(crate) async fn events(database: &Database, name: &str) -> Vec<Value> {
     let rows: Vec<(String,)> = autoxide_testkit::all_tenants(database)
         .read()
         .sql("SELECT payload FROM compliance_events WHERE name = :name ORDER BY id")
@@ -87,7 +87,12 @@ async fn events(database: &Database, name: &str) -> Vec<Value> {
 }
 
 /// Dời một mốc của vụ `id` (thời gian giả).
-async fn set_time(app: &TestApp, id: &str, column: Col<case::Model, Timestamp>, at: &str) {
+pub(crate) async fn set_time(
+    app: &TestApp,
+    id: &str,
+    column: Col<case::Model, Timestamp>,
+    at: &str,
+) {
     let at: Timestamp = at.parse().unwrap();
     // tenant-scope: việc nền / kiểm tra quét mọi khách của database, chủ ý không lọc khách (rà soát bảo mật 2026-11)
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
@@ -113,7 +118,7 @@ async fn public(app: &TestApp, path: &str, body: Value) -> (StatusCode, Value) {
     (answer.status_code(), body)
 }
 
-fn staff_case(kind: &str, target: &str) -> Value {
+pub(crate) fn staff_case(kind: &str, target: &str) -> Value {
     json!({
         "kind": kind, "target": target, "reporter_kind": "rights_holder", "name": "Brand Co",
         "email": "legal@brand.example", "claim": "This item copies our registered trademark.",
@@ -329,7 +334,7 @@ async fn phan_hoi_sau_han_bi_tu_choi() {
 }
 
 #[derive(Serialize)]
-struct CaseDeadlines;
+pub(crate) struct CaseDeadlines;
 
 impl Job for CaseDeadlines {
     const KIND: &'static str = "compliance.case_deadlines";
@@ -580,6 +585,191 @@ async fn ben_bi_phan_anh_theo_nut_chi_thay_vu_cua_nut_minh() {
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+    })
+    .await
+    .unwrap();
+}
+
+/// Yêu cầu gỡ của chủ thể quyền tác giả (theo luồng thông báo – phản đối).
+pub(crate) fn copyright_case(target: &str) -> Value {
+    json!({
+        "kind": "ip_infringement", "target": target, "reporter_kind": "rights_holder", "name": "Studio Co",
+        "email": "legal@studio.example", "claim": "This page copies our registered photo series.",
+        "rights": [{"kind": "copyright", "number": "1234/2025/QTG"}],
+    })
+}
+
+/// Chạy lịch `compliance.case_deadlines` một lượt.
+async fn run_deadlines(app: &TestApp) {
+    let write_tx = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    JobQueue::new("compliance")
+        .enqueue_database(&write_tx, &CaseDeadlines, EnqueueOptions::default())
+        .await
+        .unwrap();
+    write_tx.commit().await.unwrap();
+    run_jobs(app).await;
+}
+
+/// Dời một mốc có thể trống của vụ `id` (thời gian giả).
+pub(crate) async fn set_optional(
+    app: &TestApp,
+    id: &str,
+    column: Col<case::Model, Option<Timestamp>>,
+    at: &str,
+) {
+    let at: Timestamp = at.parse().unwrap();
+    // tenant-scope: test sửa thẳng dòng của khách mặc định.
+    let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+    transaction
+        .update::<case::Model>()
+        .set(column, Some(at))
+        .filter(case::Model::ID.eq(id.parse::<Uuid>().unwrap()))
+        .exec()
+        .await
+        .unwrap();
+    transaction.commit().await.unwrap();
+}
+
+/// Luồng thông báo – phản đối quyền tác giả (NĐ 17/2023/NĐ-CP Điều 114, quy tắc `cases.deadlines` bản 3): hạn tạm
+/// gỡ 72 giờ và nhắc một lần khi quá hạn; tạm gỡ mở hạn phản đối 10 ngày làm việc; bên bị yêu cầu phản đối thì đích
+/// hiện lại ngay và không phản đối lại được; hết hạn không phản đối thì gỡ hẳn (`upheld`); loại khác không theo luồng.
+#[tokio::test]
+async fn thong_bao_phan_doi_quyen_tac_gia() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        let (status, opened) =
+            call(&app, "POST", "/cases", "admin", Some(copyright_case("shop.item:1"))).await;
+        assert_eq!(status, StatusCode::CREATED, "{opened}");
+        let id = opened["data"]["id"].as_str().unwrap().to_owned();
+        let created: Timestamp = opened["data"]["created_at"].as_str().unwrap().parse().unwrap();
+        let due: Timestamp = opened["data"]["restrict_due_at"].as_str().unwrap().parse().unwrap();
+        assert_eq!(due, created + autoxide_kernel::time::Duration::from_hours(72));
+        assert_eq!(opened["data"]["objection_due_at"], Value::Null);
+        // Chưa tạm gỡ: không phản đối được.
+        let objection =
+            json!({"body": "I own this design; licence attached. I take legal responsibility."});
+        let (status, problem) =
+            call(&app, "POST", &format!("/cases/{id}/objections"), "bob", Some(objection.clone()))
+                .await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["code"], "compliance.objection_closed");
+
+        // Quá hạn tạm gỡ: nhắc đúng một lần.
+        set_optional(&app, &id, case::Model::RESTRICT_DUE_AT, "2020-01-01T00:00:00Z").await;
+        run_deadlines(&app).await;
+        run_deadlines(&app).await;
+        let overdue = events(app.database(), "compliance.case_overdue").await;
+        assert_eq!(
+            overdue.iter().filter(|event| event["step"] == "restrict").count(),
+            1,
+            "{overdue:?}"
+        );
+
+        // Tạm gỡ: hết hạn tạm gỡ, mở hạn phản đối.
+        let (status, restricted) = call(
+            &app,
+            "POST",
+            &format!("/cases/{id}/restrict"),
+            "admin",
+            Some(json!({"reason": "evidence checked"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{restricted}");
+        assert_eq!(restricted["data"]["restricted"], true);
+        assert_eq!(restricted["data"]["restrict_due_at"], Value::Null);
+        let objection_due: Timestamp =
+            restricted["data"]["objection_due_at"].as_str().unwrap().parse().unwrap();
+        assert!(
+            objection_due > Timestamp::now() + autoxide_kernel::time::Duration::from_hours(24 * 10)
+        );
+
+        // Hạn phản đối còn mở: người xử lý không quyết vi phạm thay được.
+        let decision = json!({"decision": "upheld", "reason": "infringing"});
+        let (status, problem) =
+            call(&app, "POST", &format!("/cases/{id}/decision"), "admin", Some(decision)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["code"], "compliance.objection_pending");
+        // Người không phải bên bị phản ánh: như không có vụ.
+        let (status, _) = call(
+            &app,
+            "POST",
+            &format!("/cases/{id}/objections"),
+            "alice",
+            Some(objection.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, objected) =
+            call(&app, "POST", &format!("/cases/{id}/objections"), "bob", Some(objection.clone()))
+                .await;
+        assert_eq!(status, StatusCode::CREATED, "{objected}");
+        assert_eq!(objected["data"]["kind"], "objection");
+        let (_, found) = call(&app, "GET", &format!("/cases/{id}"), "admin", None).await;
+        assert_eq!(found["data"]["restricted"], false);
+        assert_eq!(found["data"]["objection_due_at"], Value::Null);
+        assert!(found["data"]["objected_at"].is_string());
+        assert_eq!(found["data"]["status"], "under_review");
+        assert_eq!(events(app.database(), "compliance.target_restored").await.len(), 1);
+        let (status, _) =
+            call(&app, "POST", &format!("/cases/{id}/objections"), "bob", Some(objection.clone()))
+                .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+        // Bên bị phản ánh thấy phản đối của mình.
+        let (_, mine) = call(&app, "GET", "/respondent/cases", "bob", None).await;
+        let entries = mine["data"][0]["entries"].as_array().unwrap();
+        assert!(entries.iter().any(|item| item["kind"] == "objection"), "{mine}");
+
+        // Vụ thứ hai: tạm gỡ, hết hạn không bị phản đối → gỡ hẳn.
+        let (_, second) =
+            call(&app, "POST", "/cases", "admin", Some(copyright_case("shop.item:2"))).await;
+        let second = second["data"]["id"].as_str().unwrap().to_owned();
+        let (status, _) = call(
+            &app,
+            "POST",
+            &format!("/cases/{second}/restrict"),
+            "admin",
+            Some(json!({"reason": "evidence checked"})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        set_optional(&app, &second, case::Model::OBJECTION_DUE_AT, "2020-01-01T00:00:00Z").await;
+        run_deadlines(&app).await;
+        let (_, decided) = call(&app, "GET", &format!("/cases/{second}"), "admin", None).await;
+        assert_eq!(decided["data"]["status"], "decided", "{decided}");
+        assert_eq!(decided["data"]["decision"], "upheld");
+        assert_eq!(decided["data"]["restricted"], true);
+        assert!(decided["data"]["decision_reason"].as_str().unwrap().contains("Article 114"));
+        let (status, _) = call(
+            &app,
+            "POST",
+            &format!("/cases/{second}/objections"),
+            "bob",
+            Some(objection.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CONFLICT);
+
+        // Đã phản đối: không ẩn lại đích khi chưa có cơ quan / toà án.
+        let again = json!({"reason": "again"});
+        let (status, problem) =
+            call(&app, "POST", &format!("/cases/{id}/restrict"), "admin", Some(again)).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{problem}");
+        assert_eq!(problem["code"], "compliance.objection_made");
+        // Nhãn hiệu: không theo luồng của Điều 114.
+        let (_, mark) = call(
+            &app,
+            "POST",
+            "/cases",
+            "admin",
+            Some(staff_case("ip_infringement", "shop.item:1")),
+        )
+        .await;
+        assert_eq!(mark["data"]["restrict_due_at"], Value::Null);
+        // Hàng giả: không theo luồng quyền tác giả.
+        let (_, fake) =
+            call(&app, "POST", "/cases", "admin", Some(staff_case("counterfeit", "shop.item:1")))
+                .await;
+        assert_eq!(fake["data"]["restrict_due_at"], Value::Null);
     })
     .await
     .unwrap();

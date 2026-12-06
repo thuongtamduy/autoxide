@@ -10,8 +10,8 @@ use autoxide_kernel::http::{
 };
 use autoxide_kernel::pagination::{Page, SortChoicePageQuery};
 use autoxide_kernel::response::{Created, Data, Problem};
-use autoxide_kernel::storage::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

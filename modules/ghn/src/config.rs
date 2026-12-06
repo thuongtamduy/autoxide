@@ -36,7 +36,7 @@ impl Default for GhnConfig {
 
 // Chỉ `https://` (`http://` chỉ cho localhost — máy giả lập khi test).
 fn base(raw: &str, example: &str) -> Result<String, String> {
-    autoxide_kernel::provider::api_base_url(raw, example)
+    autoxide_kernel::unstable::provider::api_base_url(raw, example)
 }
 
 pub(crate) fn read(reader: &mut ConfigReader<'_>) -> Result<GhnConfig, Invalid> {

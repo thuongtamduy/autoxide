@@ -36,17 +36,17 @@
 use autoxide_kernel::db::{
     AcceptedBy, Access, ControlPlane, Handle, Queries as _, Tenant, TenantKey, Tx,
 };
-use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::provider::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::tenancy::{TenantId, TenantStatus};
 use autoxide_kernel::time::{Precision, Timestamp};
+use autoxide_kernel::unstable::doctor::{Finding, Probe};
+use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn, KeyKind};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
-use crate::entity::{AuditEntry, ChainHead};
+use crate::entity::{AuditEntry, ChainHead, ChainedEntry};
 
 /// Khoá chính của dòng duy nhất trong `audit_chain`.
 pub(crate) const HEAD: &str = "entries";
@@ -83,21 +83,32 @@ pub(crate) struct Link<'a> {
     pub payload_hash: &'a str,
 }
 
+// Hai Record của cùng bảng có cùng tên trường: một khuôn cho cả hai, khỏi chép tay.
+macro_rules! link_of {
+    ($row:expr, $sequence:expr, $payload_hash:expr) => {
+        Link {
+            sequence: $sequence,
+            id: $row.id,
+            module: &$row.module,
+            action: &$row.action,
+            actor_user_id: $row.actor_user_id,
+            actor_api_key_id: $row.actor_api_key_id,
+            actor_kind: $row.actor_kind.as_deref(),
+            subject: $row.subject.as_deref(),
+            occurred_at: $row.occurred_at,
+            recorded_at: $row.recorded_at,
+            payload_hash: $payload_hash,
+        }
+    };
+}
+
 impl<'a> Link<'a> {
     pub(crate) fn of(row: &'a AuditEntry, sequence: i64, payload_hash: &'a str) -> Self {
-        Link {
-            sequence,
-            id: row.id,
-            module: &row.module,
-            action: &row.action,
-            actor_user_id: row.actor_user_id,
-            actor_api_key_id: row.actor_api_key_id,
-            actor_kind: row.actor_kind.as_deref(),
-            subject: row.subject.as_deref(),
-            occurred_at: row.occurred_at,
-            recorded_at: row.recorded_at,
-            payload_hash,
-        }
+        link_of!(row, sequence, payload_hash)
+    }
+
+    pub(crate) fn of_chained(row: &'a ChainedEntry, sequence: i64, payload_hash: &'a str) -> Self {
+        link_of!(row, sequence, payload_hash)
     }
 }
 
@@ -271,6 +282,8 @@ pub(crate) enum HeadState {
     Unsigned,
     /// Ký bằng khoá không có trong `keys`.
     UnknownKey,
+    /// Ký bằng khoá đã nghỉ, ở số thứ tự sau lúc khoá nghỉ ([`signs_up_to`]).
+    RetiredKey,
     /// Chữ ký không khớp, hay thiếu một phần.
     Forged,
 }
@@ -291,13 +304,33 @@ pub(crate) fn head_state(head: &ChainHead, tenant: TenantKey, keys: &ChainKeys) 
             if (1..=head.sequence + 1).contains(&from)
                 && matches(head_mac(key, tenant, head.sequence, &head.hash, from)) =>
         {
-            HeadState::Signed(from)
+            if head.sequence > signs_up_to(key) {
+                HeadState::RetiredKey
+            } else {
+                HeadState::Signed(from)
+            }
         }
         None if matches(downgrade_mac(key, tenant, head.sequence, &head.hash)) => {
-            HeadState::Downgraded
+            // Dấu "đã lùi" ký trước khi khoá nghỉ (khoá nghỉ không mốc: bản cũ lùi rồi mới cho nghỉ).
+            if key.retired_sequence().is_some_and(|last| head.sequence > last) {
+                HeadState::RetiredKey
+            } else {
+                HeadState::Downgraded
+            }
         }
         _ => HeadState::Forged,
     }
+}
+
+/// Số thứ tự cuối cùng khoá chuỗi `key` được ký dòng `v2` / đầu chuỗi `v2`: khoá đang hoạt động không giới hạn; khoá đã
+/// nghỉ tới số thứ tự ghi lúc nghỉ (mốc nằm trong AAD của khoá đã bọc: sửa cột trong database thì khoá không mở được).
+/// Khoá nghỉ không có mốc chỉ có thể do lượt lùi `u0001` của bản cũ (băm lại mọi dòng `v2` thành `v1`, rồi ký lại đầu
+/// chuỗi bằng khoá mới): nó không ký dòng hay đầu chuỗi `v2` nào. Khoá cũ bị lộ không ký thêm được gì.
+fn signs_up_to(key: &DataKey) -> i64 {
+    if !key.is_retired() {
+        return i64::MAX;
+    }
+    key.retired_sequence().unwrap_or(-1)
 }
 
 /// Dấu "đã lùi về `v1`" của đầu chuỗi: data upgrade lùi ký nó, để chạy lại lượt lùi (hay lượt ký lại) phân biệt được
@@ -435,11 +468,11 @@ where
     let v2_from = head.v2_from.unwrap_or(i64::MAX);
     // Subject đã có event xoá tài khoản: dòng về chúng được phép đã bỏ dữ liệu.
     let forgotten: HashSet<String> = handle
-        .find::<AuditEntry>()
-        .filter(AuditEntry::TENANT_ID.eq(tenant))
-        .filter(AuditEntry::ACTION.eq(USER_DELETED.to_owned()))
-        .filter(AuditEntry::SUBJECT.is_not_null())
-        .select((AuditEntry::SUBJECT,))
+        .find::<ChainedEntry>()
+        .filter(ChainedEntry::TENANT_ID.eq(tenant))
+        .filter(ChainedEntry::ACTION.eq(USER_DELETED.to_owned()))
+        .filter(ChainedEntry::SUBJECT.is_not_null())
+        .select((ChainedEntry::SUBJECT,))
         .all()
         .await?
         .into_iter()
@@ -450,10 +483,10 @@ where
     let mut expected: i64 = 1;
     loop {
         let rows = handle
-            .find::<AuditEntry>()
-            .filter(AuditEntry::TENANT_ID.eq(tenant))
-            .filter(AuditEntry::SEQUENCE.gte(Some(expected)))
-            .order_asc(AuditEntry::SEQUENCE)
+            .find::<ChainedEntry>()
+            .filter(ChainedEntry::TENANT_ID.eq(tenant))
+            .filter(ChainedEntry::SEQUENCE.gte(Some(expected)))
+            .order_asc(ChainedEntry::SEQUENCE)
             .limit(BATCH)
             .all()
             .await?;
@@ -483,11 +516,16 @@ where
             } else if payload_hash(data.0, data.1, data.2) != stored_payload {
                 return Ok(broken("its data was changed"));
             }
-            let link = Link::of(row, sequence, stored_payload);
+            let link = Link::of_chained(row, sequence, stored_payload);
             let hash = if sequence >= v2_from {
                 let Some(key) = row.chain_key_id.and_then(|id| keys.get(&id)) else {
                     return Ok(broken("the entry is not signed with a known audit chain key"));
                 };
+                if sequence > signs_up_to(key) {
+                    return Ok(broken(
+                        "the entry is signed with an audit chain key after it was retired",
+                    ));
+                }
                 chain_hash_v2(key, tenant, &previous, &link)
             } else if row.chain_key_id.is_some() {
                 return Ok(broken("the entry claims a key before the keyed part of the chain"));
@@ -505,9 +543,9 @@ where
         }
     }
     let unchained = handle
-        .find::<AuditEntry>()
-        .filter(AuditEntry::TENANT_ID.eq(tenant))
-        .filter(AuditEntry::SEQUENCE.is_null())
+        .find::<ChainedEntry>()
+        .filter(ChainedEntry::TENANT_ID.eq(tenant))
+        .filter(ChainedEntry::SEQUENCE.is_null())
         .limit(1)
         .one()
         .await?;
@@ -534,337 +572,18 @@ where
         HeadState::UnknownKey => {
             return Ok(head_broken("the head of the chain is signed with an unknown key"));
         }
+        HeadState::RetiredKey => {
+            return Ok(head_broken("the head of the chain is signed with a retired key"));
+        }
         HeadState::Forged => return Ok(head_broken("the head of the chain was changed")),
     }
     Ok(Verdict::Intact(u64::try_from(expected - 1).unwrap_or_default()))
 }
 
-/// Bước kiểm `audit.chain` của `autoxide doctor`: kiểm chuỗi của từng khách trên từng database.
-/// Kết quả kiểm một database.
-#[derive(Debug, Default)]
-pub(crate) struct Checked {
-    /// Số dòng audit đã kiểm.
-    pub entries: u64,
-    /// Số checkpoint đã so.
-    pub checkpoints: u64,
-    /// Chỗ hỏng đầu tiên.
-    pub broken: Option<String>,
-    /// Khách có dòng mới mà checkpoint mới nhất đã quá cũ (job ký bị chặn hay không chạy).
-    pub stale: Option<String>,
-}
-
-pub(crate) struct ChainProbe {
-    pub databases: autoxide_kernel::tenancy::DatabaseRegistry,
-    /// Handle control-plane của `audit`: mở handle quét mọi khách trên từng database (đếm theo module).
-    pub control: ControlPlane,
-    /// Khoá chuỗi của mọi khách.
-    pub keys: DataKeys,
-    /// Nơi lưu checkpoint neo ra ngoài (không có: bỏ phần so checkpoint).
-    pub anchors: crate::anchor::Anchors,
-    /// Dòng chưa có checkpoint quá tuổi này thì báo ([`crate::anchor::LATE`]; test đặt ngắn hơn).
-    pub late: autoxide_kernel::time::Duration,
-}
-
-impl ChainProbe {
-    /// Kiểm mọi chuỗi trên `database`, và chuỗi với checkpoint ngoài database — checkpoint mới nhất, hay mọi checkpoint
-    /// khi `every_checkpoint`: (số dòng đã kiểm, số checkpoint đã so, chỗ hỏng đầu tiên nếu có).
-    async fn check(
-        &self,
-        placement: autoxide_kernel::tenancy::PlacementId,
-        database: &autoxide_kernel::database::Database,
-        every_checkpoint: bool,
-    ) -> Result<Checked, Error> {
-        // Sổ khách đọc TRƯỚC khi mở snapshot: trong lúc snapshot mở, một kết nối đọc đã bận (pool đọc có thể chỉ có
-        // một kết nối). Tra cả khách đã xoá / gộp (không có trong `all_tenants`) để biết placement và trạng thái của
-        // họ; khách tra lỗi thì coi như đang phục vụ ở đây (đóng khi lỗi).
-        let mut registry: std::collections::HashMap<
-            Uuid,
-            (autoxide_kernel::tenancy::PlacementId, TenantStatus),
-        > = std::collections::HashMap::new();
-        if self.anchors.get()?.is_some() {
-            // tenant-scope: liệt kê khách có chuỗi trên database này để tra sổ khách trước khi kiểm.
-            let chained: Vec<(TenantKey,)> = self
-                .control
-                .all_tenants_in(database, "list tenants with an audit chain")
-                .read()
-                .find::<ChainHead>()
-                .select((ChainHead::TENANT_ID,))
-                .all()
-                .await?;
-            for (tenant,) in chained {
-                if let Ok(found) =
-                    self.databases.tenant(TenantId::from_uuid(tenant.as_uuid())).await
-                {
-                    registry.insert(tenant.as_uuid(), (found.placement(), found.status()));
-                }
-            }
-        }
-        // Một bức ảnh nhất quán: dòng mới ghi giữa chừng không làm lệch đầu chuỗi với các dòng. Bước kiểm đọc
-        // chuỗi của mọi khách nên dùng handle quét mọi khách (có lý do, đếm trong số đo của kernel).
-        let snapshot = self
-            .control
-            .all_tenants_in(database, "verify every tenant's audit hash chain")
-            .begin_snapshot()
-            .await?;
-        let tenants: Vec<(TenantKey,)> =
-            snapshot.find::<ChainHead>().select((ChainHead::TENANT_ID,)).all().await?;
-        let mut checked = Checked::default();
-        let anchor = self.anchors.get()?;
-        for (tenant,) in tenants {
-            let keys = keys_of(&self.keys.on(database), tenant).await?;
-            match verify(&snapshot, tenant, &keys).await? {
-                Verdict::Intact(count) => checked.entries += count,
-                Verdict::Broken { sequence, id, reason } => {
-                    let at = id.map_or_else(String::new, |id| format!(" (id {id})"));
-                    let tenant = tenant.as_uuid();
-                    snapshot.finish().await?;
-                    checked.broken =
-                        Some(format!("tenant {tenant}: entry #{sequence}{at} — {reason}"));
-                    return Ok(checked);
-                }
-            }
-            let Some(anchor) = &anchor else { continue };
-            let id = TenantId::from_uuid(tenant.as_uuid());
-            // Bản sao cũ để lại trên placement nguồn sau khi dời khách (`--keep-source`): checkpoint mới hơn thuộc
-            // placement hiện tại của khách, không so ở đây.
-            let current = registry.get(&tenant.as_uuid()).copied();
-            if current.is_some_and(|(at, _)| at != placement) {
-                continue;
-            }
-            let checkpoints = if every_checkpoint {
-                anchor.checkpoints(id).await?
-            } else {
-                anchor.latest(id).await?.into_iter().collect()
-            };
-            let head = snapshot
-                .find::<ChainHead>()
-                .filter(ChainHead::TENANT_ID.eq(tenant))
-                .filter(ChainHead::NAME.eq(HEAD.to_owned()))
-                .one()
-                .await?;
-            let head_sequence = head.map_or(0, |head| head.sequence);
-            let anchored_up_to = checkpoints.last().map_or(0, |checkpoint| checkpoint.sequence);
-            // Job ký bị chặn (lịch nằm trong chính database) thì cửa sổ tấn công dài ra: dòng đầu tiên chưa được neo
-            // đã ghi quá ba chu kỳ mà vẫn chưa có checkpoint là đáng ngờ. Giờ ghi của dòng nằm trong HMAC của chuỗi nên
-            // không sửa được. Khách đã xoá / gộp (job không ký nữa) không tính; khách đang dời / khởi tạo có hạn dài hơn.
-            if head_sequence > anchored_up_to && checked.stale.is_none() {
-                let first = snapshot
-                    .find::<AuditEntry>()
-                    .filter(AuditEntry::TENANT_ID.eq(tenant))
-                    .filter(AuditEntry::SEQUENCE.eq(Some(anchored_up_to + 1)))
-                    .one()
-                    .await?;
-                // Job bỏ qua khách đang dời / đang khởi tạo: với khách đó cho hạn dài hơn, không bỏ hẳn (đổi trạng thái
-                // trong sổ không được thành cách tắt bước kiểm).
-                let limit = match current.map(|(_, status)| status) {
-                    Some(TenantStatus::Moving | TenantStatus::Provisioning) => {
-                        Some(crate::anchor::LATE_WHILE_MOVING)
-                    }
-                    Some(TenantStatus::Deleted | TenantStatus::Merged) => None,
-                    _ => Some(self.late),
-                };
-                if let Some(first) = first
-                    && let Some(limit) = limit
-                    && first.recorded_at + limit < autoxide_kernel::time::Timestamp::now()
-                {
-                    checked.stale = Some(format!(
-                        "tenant {}: entry #{} (written {}) still has no checkpoint{}",
-                        tenant.as_uuid(),
-                        anchored_up_to + 1,
-                        first.recorded_at,
-                        if checkpoints.is_empty() {
-                            " (none yet: the `audit.anchor` job may not have run since checkpoints were \
-                             turned on)"
-                        } else {
-                            ""
-                        }
-                    ));
-                }
-            }
-            if checkpoints.is_empty() {
-                continue;
-            }
-            let sign_keys = crate::anchor::sign_keys(&self.keys.on(database), tenant).await?;
-            for checkpoint in &checkpoints {
-                if let Some(reason) =
-                    crate::anchor::check(&snapshot, tenant, checkpoint, &sign_keys).await?
-                {
-                    snapshot.finish().await?;
-                    checked.broken = Some(format!(
-                        "tenant {}: checkpoint #{} — {reason}",
-                        tenant.as_uuid(),
-                        checkpoint.sequence
-                    ));
-                    return Ok(checked);
-                }
-                checked.checkpoints += 1;
-            }
-        }
-        snapshot.finish().await?;
-        Ok(checked)
-    }
-}
-
-#[autoxide_kernel::async_trait]
-impl Probe for ChainProbe {
-    async fn probe(&self) -> Finding {
-        let databases = match self.databases.databases().await {
-            Ok(databases) => databases,
-            Err(error) => return Finding::failed(format!("cannot list the databases: {error}")),
-        };
-        let (mut total, mut stale) = (0, None);
-        for (placement, name, database) in databases {
-            match self.check(placement, &database, false).await {
-                Ok(Checked { entries, broken: None, stale: late, .. }) => {
-                    total += entries;
-                    stale = stale.or(late);
-                }
-                Ok(Checked { broken: Some(broken), .. }) => {
-                    return Finding::failed(format!(
-                        "The audit log was tampered with on placement `{name}`: {broken} does \
-                         not match the hash chain."
-                    ))
-                    .with_hint(
-                        "Restore the audit_entry table from a backup taken before that entry, and \
-                         find out who had write access to the database.",
-                    );
-                }
-                Err(error) => {
-                    return Finding::failed(format!(
-                        "cannot verify the audit log on placement `{name}`: {error}"
-                    ));
-                }
-            }
-        }
-        // Xoá trọn đầu chuỗi cùng mọi dòng của một khách thì không còn chuỗi để kiểm: đối chiếu với sổ khách.
-        let tenants = match self.databases.all_tenants().await {
-            Ok(tenants) => tenants,
-            Err(error) => return Finding::failed(format!("cannot list the tenants: {error}")),
-        };
-        for tenant in tenants {
-            let head = tenant
-                .db()
-                .read()
-                .find::<ChainHead>()
-                .filter(ChainHead::NAME.eq(HEAD.to_owned()))
-                .exists()
-                .await;
-            match head {
-                Ok(true) => {}
-                Ok(false) => {
-                    return Finding::failed(format!(
-                        "The audit log of tenant `{}` has no chain head: its entries were removed.",
-                        tenant.slug()
-                    ))
-                    .with_hint(
-                        "Restore the audit_entry and audit_chain tables from a backup, and find out \
-                         who had write access to the database.",
-                    );
-                }
-                Err(error) => {
-                    return Finding::failed(format!(
-                        "cannot read the audit chain of tenant `{}`: {error}",
-                        tenant.slug()
-                    ));
-                }
-            }
-        }
-        if let Some(stale) = stale {
-            return Finding::failed(format!("Audit checkpoints are not being written: {stale}."))
-                .with_hint(
-                    "Check that the `audit.anchor` job runs (`autoxide jobs`) and that the checkpoint \
-                     store is reachable; a blocked job leaves recent audit entries unprotected.",
-                );
-        }
-        Finding::ok(format!("The audit log hash chains are intact ({total} entries)."))
-    }
-}
-
-/// Task `audit.verify_anchors`: kiểm chuỗi của mọi khách với MỌI checkpoint ngoài database.
-pub(crate) struct VerifyAnchors {
-    pub probe: ChainProbe,
-}
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::task::TaskRun for VerifyAnchors {
-    async fn run(&self, _: &autoxide_kernel::task::TaskArgs) -> Result<String, Error> {
-        let Some(anchor) = self.probe.anchors.get()? else {
-            return Ok(
-                "No checkpoint store is configured (AUTOXIDE_AUDIT_ANCHOR_DIR or a connector \
-                       module); nothing to compare."
-                    .to_owned(),
-            );
-        };
-        let (mut total, mut anchored) = (0, 0);
-        let mut chained = std::collections::HashSet::new();
-        // Chuỗi bị sửa báo trước; checkpoint trễ báo sau khi đã kiểm mọi placement.
-        let mut late = None;
-        for (placement, name, database) in self.probe.databases.databases().await? {
-            let Checked { entries, checkpoints, broken, stale, .. } =
-                self.probe.check(placement, &database, true).await?;
-            if late.is_none() {
-                late = stale.map(|stale| format!("placement `{name}`: {stale}"));
-            }
-            if let Some(broken) = broken {
-                return Err(Error::internal(format!(
-                    "the audit log on placement `{name}` does not match its checkpoints: {broken}"
-                )));
-            }
-            total += entries;
-            anchored += checkpoints;
-            // tenant-scope: liệt kê khách có chuỗi trên database này, để đối chiếu với nơi lưu checkpoint.
-            let heads: Vec<(TenantKey,)> = self
-                .probe
-                .control
-                .all_tenants_in(&database, "list tenants with an audit chain")
-                .read()
-                .find::<ChainHead>()
-                .select((ChainHead::TENANT_ID,))
-                .all()
-                .await?;
-            // Chỉ đầu chuỗi ở placement hiện tại của khách: bản sao cũ sau khi dời khách không che việc xoá chuỗi thật.
-            for (tenant,) in heads {
-                let id = TenantId::from_uuid(tenant.as_uuid());
-                match self.probe.databases.tenant(id).await {
-                    Ok(current) if current.placement() != placement => {}
-                    _ => {
-                        chained.insert(tenant.as_uuid());
-                    }
-                }
-            }
-        }
-        // Khách có checkpoint ở nơi lưu mà không còn chuỗi: chỉ hợp lệ khi khách đã bị xoá hẳn / gộp (bia mộ trong sổ).
-        let mut gone = Vec::new();
-        for id in anchor.tenants().await? {
-            if chained.contains(&id.as_uuid()) {
-                continue;
-            }
-            let erased = matches!(
-                self.probe.databases.tenant(id).await.map(|tenant| tenant.status()),
-                Ok(autoxide_kernel::tenancy::TenantStatus::Deleted
-                    | autoxide_kernel::tenancy::TenantStatus::Merged)
-            );
-            if !erased {
-                return Err(Error::internal(format!(
-                    "tenant {} has checkpoints but no audit chain: its audit log was removed",
-                    id.as_uuid()
-                )));
-            }
-            gone.push(id);
-        }
-        if let Some(late) = late {
-            return Err(Error::internal(format!(
-                "audit checkpoints are not being written: {late}"
-            )));
-        }
-        Ok(format!(
-            "{total} audit entries intact; {anchored} checkpoint(s) in `{}` match; {} erased \
-             tenant(s) still have checkpoints.",
-            anchor.name(),
-            gone.len()
-        ))
-    }
-}
+// Bước kiểm của doctor và task so checkpoint: file riêng (chỉ tách theo trách nhiệm).
+#[path = "chain_probe.rs"]
+mod probe;
+pub(crate) use probe::{ChainProbe, VerifyAnchors};
 
 #[cfg(test)]
 #[path = "chain_tests.rs"]

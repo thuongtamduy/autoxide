@@ -98,6 +98,8 @@ impl Module for OrdersModule {
         // Thử nghiệm từ bước 71 G1: chưa có người dùng thật. Chỉ chạy khi
         // `AUTOXIDE_MODULES` nêu tên.
         .stability(autoxide_kernel::module::Stability::Experimental)
+        // Mã nhận hàng 6 số đọc ở quầy: ai có nó nhận được hàng — không vào bản xuất dữ liệu khách.
+        .secret_columns([("orders_pickups", "code")])
         // Module buộc phải có (`context.require::<…>()?` trong `start`); bật module này thì chúng được
         // bật kèm (bước 70 P1). Thứ dùng "nếu có" (`.ok()`) không khai ở đây.
         .depends_on(["catalog"])
@@ -160,6 +162,10 @@ impl Module for OrdersModule {
             // Ảnh kèm yêu cầu trả: hỏi `media` ai đã tải lên (chưa cài: không nhận ảnh).
             media: context.require::<dyn autoxide_media::api::Media>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
+            // Ngân sách mã SMS chung (kernel luôn cung cấp): chặn dội SMS qua tra đơn / đổi địa chỉ.
+            sms_codes: (*context
+                .require::<autoxide_kernel::unstable::throttle::SmsCodeBudget>()?)
+            .clone(),
             // `support` đăng ký trước `orders`; chưa cài thì nút "mở hỗ trợ" trả 404.
             support: context.require::<dyn autoxide_support::api::SupportIntake>().ok(),
             translations: context.translations().clone(),
@@ -168,7 +174,7 @@ impl Module for OrdersModule {
             invoices: context.require::<dyn autoxide_invoices::api::Invoices>().ok(),
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
             posting: context.kernel()?,
-            text_model: context.require::<dyn autoxide_kernel::ai::TextModel>().ok(),
+            text_model: context.require::<dyn autoxide_kernel::unstable::ai::TextModel>().ok(),
             custom_fields: context.kernel()?,
             // `compliance` đăng ký trước `orders`: ẩn đánh giá chỉ vì lý do luật cho (LG-12).
             moderation: context

@@ -18,10 +18,10 @@ use crate::config::ShippingConfig;
 pub(crate) struct Parts {
     pub outbox: autoxide_kernel::event::Outbox,
     pub jobs: autoxide_kernel::job::JobQueue,
-    pub entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     pub databases: autoxide_kernel::tenancy::DatabaseRegistry,
     pub secret: autoxide_kernel::secret::SecretKey,
-    pub providers: autoxide_kernel::provider::ProviderAccounts,
+    pub providers: autoxide_kernel::unstable::provider::ProviderAccounts,
     pub carriers: Arc<crate::registry::Registry>,
     pub ledger: Option<Arc<dyn autoxide_ledger::api::Ledger>>,
     pub reasons: autoxide_kernel::unstable::reasons::ReasonCodes,
@@ -31,27 +31,30 @@ pub(crate) struct Parts {
 }
 
 /// Tính năng theo gói (bước 35).
-pub(crate) const CARRIERS_FEATURE: autoxide_kernel::entitlement::Feature =
-    autoxide_kernel::entitlement::Feature::new(
+pub(crate) const CARRIERS_FEATURE: autoxide_kernel::unstable::entitlement::Feature =
+    autoxide_kernel::unstable::entitlement::Feature::new(
         "shipping.carriers",
         "Connect carrier accounts (quotes, bookings, labels and tracking from the carrier).",
     );
-pub(crate) const COD_FEATURE: autoxide_kernel::entitlement::Feature =
-    autoxide_kernel::entitlement::Feature::new(
+pub(crate) const COD_FEATURE: autoxide_kernel::unstable::entitlement::Feature =
+    autoxide_kernel::unstable::entitlement::Feature::new(
         "shipping.cod",
         "Cash on delivery with reconciliation of carrier statements.",
     );
-pub(crate) const PICKUP_FEATURE: autoxide_kernel::entitlement::Feature =
-    autoxide_kernel::entitlement::Feature::new("shipping.pickup", "Store pickup methods.");
+pub(crate) const PICKUP_FEATURE: autoxide_kernel::unstable::entitlement::Feature =
+    autoxide_kernel::unstable::entitlement::Feature::new(
+        "shipping.pickup",
+        "Store pickup methods.",
+    );
 
 /// Hạn mức số tài khoản hãng của một khách.
-pub(crate) const CARRIER_ACCOUNTS_LIMIT: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::count(
+pub(crate) const CARRIER_ACCOUNTS_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
+    autoxide_kernel::unstable::entitlement::Limit::count(
         "shipping.carrier_accounts",
         "Carrier accounts a tenant can connect.",
     );
 
-pub(crate) fn features() -> Vec<autoxide_kernel::entitlement::Feature> {
+pub(crate) fn features() -> Vec<autoxide_kernel::unstable::entitlement::Feature> {
     vec![CARRIERS_FEATURE, COD_FEATURE, PICKUP_FEATURE]
 }
 
@@ -60,12 +63,12 @@ pub(crate) fn features() -> Vec<autoxide_kernel::entitlement::Feature> {
 pub(crate) struct ShippingService {
     pub(crate) outbox: autoxide_kernel::event::Outbox,
     pub(crate) jobs: autoxide_kernel::job::JobQueue,
-    pub(crate) entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     pub(crate) databases: autoxide_kernel::tenancy::DatabaseRegistry,
     /// Khoá gốc: mã hoá thông tin đăng nhập hãng.
     pub(crate) secret: autoxide_kernel::secret::SecretKey,
     /// Định tuyến webhook về đúng khách từ định danh trong URL.
-    pub(crate) providers: autoxide_kernel::provider::ProviderAccounts,
+    pub(crate) providers: autoxide_kernel::unstable::provider::ProviderAccounts,
     /// Sổ hãng vận chuyển (bộ nối đăng ký sau `shipping`).
     pub(crate) carriers: Arc<crate::registry::Registry>,
     /// `dyn Ledger` khi module `ledger` đã cài: ghi nghĩa vụ COD.

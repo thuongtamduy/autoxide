@@ -55,6 +55,7 @@ pub struct Manifest {
     pub(crate) tenant_settings: Vec<crate::tenancy::TenantSetting>,
     pub(crate) org_settings: Vec<crate::tenancy::OrgSetting>,
     pub(crate) retained_tables: Vec<&'static str>,
+    pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
     pub(crate) retention: Vec<crate::privacy::RetentionPolicy>,
     pub(crate) control_plane_tables: Vec<&'static str>,
     pub(crate) features: Vec<crate::entitlement::Feature>,
@@ -94,6 +95,7 @@ impl Manifest {
             tenant_settings: Vec::new(),
             org_settings: Vec::new(),
             retained_tables: Vec::new(),
+            secret_columns: Vec::new(),
             retention: Vec::new(),
             control_plane_tables: Vec::new(),
             features: Vec::new(),
@@ -159,6 +161,7 @@ impl Manifest {
     }
 
     /// The declared lifecycle events of the module's object kinds.
+    #[cfg(feature = "unstable")]
     pub fn declared_resource_events(&self) -> &[crate::resource::ResourceEvent] {
         &self.resource_events
     }
@@ -268,6 +271,16 @@ impl Manifest {
         self
     }
 
+    /// Columns (`(table, column)`) holding secrets that are not marked as such by their name or by sealing (a
+    /// pick-up code, a sign-in ceremony state): left out of a tenant's data export. Tables are the module's own.
+    pub fn secret_columns(
+        mut self,
+        columns: impl IntoIterator<Item = (&'static str, &'static str)>,
+    ) -> Self {
+        self.secret_columns.extend(columns);
+        self
+    }
+
     /// The kinds of personal data the module holds and how long each is kept (step 37). The manifest is
     /// read again after `configure`, so periods may come from the module's configuration.
     pub fn retention(
@@ -286,6 +299,7 @@ impl Manifest {
     }
 
     /// Plan-based on / off features (`<module>.<name>`, step 35).
+    #[cfg(feature = "unstable")]
     pub fn features(
         mut self,
         features: impl IntoIterator<Item = crate::entitlement::Feature>,
@@ -296,7 +310,16 @@ impl Manifest {
 
     /// Plan-based quotas (`<module>.<name>`, step 35). A real counter for a quota is registered at start with
     /// [`StartContext::usage_counter`](super::StartContext::usage_counter).
+    #[cfg(feature = "unstable")]
     pub fn limits(mut self, limits: impl IntoIterator<Item = crate::entitlement::Limit>) -> Self {
+        self.limits.extend(limits);
+        self
+    }
+    #[cfg(not(feature = "unstable"))]
+    pub(crate) fn limits(
+        mut self,
+        limits: impl IntoIterator<Item = crate::entitlement::Limit>,
+    ) -> Self {
         self.limits.extend(limits);
         self
     }
@@ -337,6 +360,7 @@ impl Manifest {
 
     /// Lifecycle events of the object kinds the module owns; each event must be one of the module's own
     /// [`events`](Self::events).
+    #[cfg(feature = "unstable")]
     pub fn resource_events(
         mut self,
         events: impl IntoIterator<Item = crate::resource::ResourceEvent>,

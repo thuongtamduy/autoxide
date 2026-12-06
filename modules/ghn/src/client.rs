@@ -1,12 +1,12 @@
 //! Gọi API của GHN và đọc câu trả lời theo tài liệu: mọi câu trả lời là
 //! `{"code": <int>, "message": "...", "data": ..., "code_message": "..."}`; `code` 200 là xong.
 //! Header `Token` + `ShopId`. Không bao giờ ghi token, địa chỉ có tham số hay thân vào log
-//! (`autoxide_kernel::provider::send` lo phần log và số đo).
+//! (`autoxide_kernel::unstable::provider::send` lo phần log và số đo).
 
 use std::time::Duration;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::provider::{ProviderReply, Target, http_client, send};
+use autoxide_kernel::unstable::provider::{ProviderReply, Target, http_client, send};
 use autoxide_shipping::api::errors as carrier;
 use serde_json::Value;
 

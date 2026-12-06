@@ -5,12 +5,12 @@
 //! 1. Xác nhận địa chỉ mới (`verify.rs`, `confirm`) xếp job [`SEND_EMAIL_CHANGED`] trong CÙNG
 //!    transaction: email không đổi (rollback) thì không có mail. Request không chờ mail.
 //! 2. Job tạo token một lần (mục đích [`PURPOSE`], `subject` là ID người dùng, `data` là địa chỉ
-//!    cũ kèm lúc đổi ([`ReportData`]), sống [`REPORT_DAYS`] ngày) và gửi tới **địa chỉ cũ**: tài khoản đã đổi sang địa chỉ
+//!    cũ, sống [`REPORT_DAYS`] ngày) và gửi tới **địa chỉ cũ**: tài khoản đã đổi sang địa chỉ
 //!    mới (che bớt), lúc nào, và cách báo "không phải tôi".
 //! 3. `report(token)` (`POST /api/v1/auth/email-change/report`, không cần đăng nhập), một
 //!    transaction: dùng token, khoá dòng người dùng, trả email về địa chỉ cũ khi chưa ai lấy,
-//!    khoá tài khoản (`UserService::lock_out_since_in`: bỏ mật khẩu, thu hồi phiên, API key,
-//!    passkey, token đang chờ — KHÔNG gỡ TOTP: gỡ thì người giữ hộp thư cũ báo, đặt lại mật khẩu rồi vào thẳng,
+//!    khoá tài khoản (`UserService::lock_out_keeping_in`: bỏ mật khẩu, thu hồi phiên, API key,
+//!    passkey, token đang chờ — KHÔNG gỡ TOTP, hay passkey là yếu tố thứ hai duy nhất của role đòi MFA: gỡ thì người giữ hộp thư cũ báo, đặt lại mật khẩu rồi vào thẳng,
 //!    không cần mã), ghi event `auth.email_change_reported`, rồi — khi email đã về địa
 //!    chỉ cũ — xếp job gửi mail đặt lại mật khẩu tới đó. Địa chỉ cũ đã bị người khác lấy
 //!    thì tài khoản vẫn bị khoá, nhưng không gửi mail đặt lại nào (mail đó sẽ tới tay người
@@ -24,11 +24,11 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
+use autoxide_kernel::unstable::mail::MailTemplate;
 use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -36,24 +36,6 @@ use crate::events;
 use crate::reset::ResetJob;
 use crate::user::entity::UserRow;
 use crate::verify::EmailVerifications;
-
-/// `data` của token báo: địa chỉ cũ và lúc đổi email.
-#[derive(Debug, Serialize, Deserialize)]
-struct ReportData {
-    old_email: String,
-    changed_at: Timestamp,
-}
-
-impl ReportData {
-    /// Token phát trước khi `data` mang lúc đổi chỉ có địa chỉ cũ: lấy mốc sớm nhất lần đổi có thể xảy ra
-    /// (token sống [`REPORT_DAYS`] ngày) — passkey thêm trước mốc đó chắc chắn có trước lần đổi.
-    fn parse(data: &str) -> Self {
-        serde_json::from_str(data).unwrap_or_else(|_| Self {
-            old_email: data.to_owned(),
-            changed_at: now() - Duration::from_days(REPORT_DAYS),
-        })
-    }
-}
 
 /// Loại job gửi mail báo tới địa chỉ cũ.
 pub(crate) const SEND_EMAIL_CHANGED: &str = "auth.send_email_changed";
@@ -141,10 +123,10 @@ impl EmailVerifications {
         let ttl = Duration::from_days(REPORT_DAYS);
         let subject = job.user_id.to_string();
         let transaction = tenant.db().begin_write().await?;
-        let data = ReportData { old_email: job.old_email.clone(), changed_at: job.changed_at };
-        let data = serde_json::to_string(&data).map_err(Error::internal)?;
-        let raw =
-            tokens().issue(&transaction, tenant, PURPOSE, &subject, Some(&data), ttl).await?.token;
+        let raw = tokens()
+            .issue(&transaction, tenant, PURPOSE, &subject, Some(&job.old_email), ttl)
+            .await?
+            .token;
         transaction.commit().await?;
         // Token trong mail mang khách: link mở trên tên miền chính vẫn tìm được khách.
         let token = link_token(tenant, &raw);
@@ -197,11 +179,9 @@ impl EmailVerifications {
         let tenant = &tenant;
         let transaction = tenant.db().begin_write().await?;
         let consumed = tokens().consume(&transaction, tenant, PURPOSE, token).await?;
-        let found = consumed.and_then(|consumed| {
-            let data = ReportData::parse(consumed.data.as_deref()?);
-            Some((consumed.subject.parse::<Uuid>().ok()?, data))
-        });
-        let Some((user_id, ReportData { old_email, changed_at })) = found else {
+        let found = consumed
+            .and_then(|consumed| Some((consumed.subject.parse::<Uuid>().ok()?, consumed.data?)));
+        let Some((user_id, old_email)) = found else {
             let why = tokens().rejection(&transaction, tenant, PURPOSE, token).await?;
             transaction.rollback().await?;
             return Err(invalid_report_token().with_reason(why.as_str()));
@@ -228,8 +208,7 @@ impl EmailVerifications {
             self.users.apply_verified_email(&transaction, user_id, &old_email, now()).await?;
         }
         let actor = Actor::user(user_id);
-        let since = Some(changed_at);
-        self.users.lock_out_since_in(tenant, &transaction, actor, user_id, since).await?;
+        self.users.lock_out_keeping_in(tenant, &transaction, actor, user_id, true).await?;
         // Mọi token báo khác của người này cũng hết dùng được.
         tokens().revoke(&transaction, tenant, PURPOSE, &user_id.to_string()).await?;
         let after = if restored { old_email.clone() } else { current.clone() };
@@ -286,7 +265,7 @@ mod tests {
     use crate::passkey::testing::SoftAuthenticator;
     use crate::testing::{Services, take_jobs};
     use crate::user::NewUser;
-    use autoxide_kernel::tokens::OneTimeTokens;
+    use autoxide_kernel::unstable::tokens::OneTimeTokens;
 
     const PASSWORD: &str = "correct horse battery staple";
 
@@ -406,7 +385,7 @@ mod tests {
             let setup = services.mfa.start_totp(&tenant, ada, "ada@example.com").await.unwrap();
             let unix = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
             let code = crate::mfa::service::tests::code_at(&setup.secret, unix);
-            services.mfa.confirm_totp(&tenant, ada, &code).await.unwrap();
+            services.mfa.confirm_totp(&tenant, ada, &code, None).await.unwrap();
             // Kẻ chiếm còn gắn tài khoản ngoài của nó, và giữ link đăng nhập / token xác nhận lại
             // chưa dùng (rà soát bảo mật 2026-11): khoá tài khoản phải gỡ cả hai cửa này.
             let external = crate::oidc::identity::External {
@@ -485,7 +464,7 @@ mod tests {
             let setup = services.mfa.start_totp(&tenant, ada, "thief@evil.example").await.unwrap();
             let unix = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
             let code = crate::mfa::service::tests::code_at(&setup.secret, unix);
-            services.mfa.confirm_totp(&tenant, ada, &code).await.unwrap();
+            services.mfa.confirm_totp(&tenant, ada, &code, None).await.unwrap();
             services.verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
             let status = services.mfa.status(&tenant, ada).await.unwrap();
             assert!(status.totp_enabled);
@@ -495,8 +474,8 @@ mod tests {
         .unwrap();
     }
 
-    /// Passkey là yếu tố thứ hai duy nhất của role đòi MFA: báo "không phải tôi" giữ passkey có trước lần đổi
-    /// email (như TOTP), nên mail đặt lại mật khẩu tới hộp thư cũ không mở được phiên.
+    /// Passkey là yếu tố thứ hai duy nhất của role đòi MFA: báo "không phải tôi" giữ passkey (như TOTP), có trước
+    /// hay sau lần đổi email, nên mail đặt lại mật khẩu tới hộp thư cũ không mở được phiên.
     #[tokio::test]
     async fn bao_khong_phai_toi_giu_passkey_cua_role_doi_mfa() {
         TestDatabase::run(async |test| {
@@ -516,6 +495,34 @@ mod tests {
             let report = token_to(&services, "bob@example.com");
             verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
             assert!(crate::role::passkey_required(&tenant, bob).await.unwrap(), "passkey còn");
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Chủ đổi email A→B (A bị lộ), được cấp role đòi MFA rồi thêm passkey (yếu tố thứ hai duy nhất) SAU lần đổi;
+    /// người giữ A báo "không phải tôi": passkey vẫn còn, mật khẩu đặt qua mail tới A không mở được phiên.
+    #[tokio::test]
+    async fn bao_khong_phai_toi_giu_passkey_them_sau_khi_doi_email() {
+        TestDatabase::run(async |test| {
+            let (services, ada) = setup(test).await;
+            let tenant = services.tenant.clone();
+            let report = change(&services, ada, "ada@new.example").await;
+            crate::session::grant_mfa_role_and_passkey(&services, ada).await;
+            services.verifications.report(Some(&tenant), &report, Language::En).await.unwrap();
+            assert!(crate::role::passkey_required(&tenant, ada).await.unwrap(), "passkey còn");
+            let fresh = "a brand new password for ada".to_owned();
+            services
+                .users
+                .recover_password(&tenant, Actor::user(ada), ada, fresh.clone())
+                .await
+                .unwrap();
+            let refused = services
+                .sessions
+                .login(&tenant, "ada@example.com", &fresh, None)
+                .await
+                .unwrap_err();
+            assert_eq!(refused.code(), "auth.passkey_required");
         })
         .await
         .unwrap();

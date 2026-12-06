@@ -3,12 +3,18 @@
 //! A module marks a risky command with the OpenAPI extension `x-approval: "agent"` on `#[utoipa::path]`. When
 //! the caller is an agent (an API key of kind `agent`), the [`gate`] layer does not let the command run: it
 //! records an **approval request** (`kernel_approval_requests`, tenant level) and returns `202` with that
-//! request. A person holding one of the command's permissions (at least as widely as the agent: the request keeps the
-//! agent's reach) approves or rejects it
+//! request. A person holding every one of the command's permissions the agent holds (at least as widely as the agent:
+//! the request keeps the agent's reach) approves or rejects it
 //! (`POST /api/v1/kernel/approvals/{id}/approve` | `/reject`, event `kernel.approval_decided`). Once
 //! approved, the agent resends **exactly** the same request (same method, path, body, and the same
 //! `Idempotency-Key`) with the header `Autoxide-Approval: <id>`; each approval lets the command run once,
 //! within the deadline (24 hours by default).
+//!
+//! A command can also need a second person ([`second_person`]). An agent calling such a command names BOTH approvals
+//! in the one header, comma-separated (`Autoxide-Approval: <agent request>, <second-person request>`): the layer uses
+//! the agent's and leaves the other to the command ([`NamedApprovals`]). When the command answers that it waits for a
+//! second person ([`waiting`]), the agent's approval is given back, so the agent resends with both once the second
+//! person approved.
 //!
 //! The idempotency layer does not keep this `202` response (see [`Pending`]): resending the same key after
 //! approval runs the command for real. The corresponding MCP tool declares `Tool::requires_approval_for_agent`:
@@ -54,10 +60,11 @@ pub(crate) use dual::THRESHOLD_SET;
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
 pub use dual::{SecondPerson, SecondPersonCheck, second_person};
 pub(crate) use migration::{
-    AddApprovalKind, AddApprovalRequester, CreateApprovalRequests, CreateDualControlThresholds,
+    AddApprovalDecider, AddApprovalKind, AddApprovalRequester, CreateApprovalRequests,
+    CreateDualControlThresholds,
 };
 #[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
-pub use raise::{NewApproval, raise, withdraw};
+pub use raise::{NewApproval, decider, raise, withdraw};
 pub(crate) use rest::{ApprovalsState, routes, tools};
 use store::*;
 #[allow(unused_imports)]
@@ -111,6 +118,72 @@ impl crate::event::Event for ApprovalDecided {
 /// after approval.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pending(pub(crate) Uuid);
+
+/// The agent's approval the layer used for this request (see the top of the file).
+#[derive(Debug, Clone, Copy)]
+struct UsedByGate(Uuid);
+
+/// At most this many requests are read from `Autoxide-Approval` (an agent's and a second person's are enough).
+const MAX_NAMED: usize = 4;
+
+/// The request ids the header `Autoxide-Approval` names (comma-separated; what is not an id is skipped; at most
+/// [`MAX_NAMED`], so a long header does not turn into many updates).
+fn named_in(headers: &axum::http::HeaderMap) -> Vec<Uuid> {
+    headers
+        .get_all(&APPROVAL_HEADER)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|raw| raw.trim().parse::<Uuid>().ok())
+        .take(MAX_NAMED)
+        .collect()
+}
+
+/// The approval requests the caller names in `Autoxide-Approval` for the command itself (e.g. a second person's,
+/// for [`SecondPersonCheck::approvals`]): every id of the header except the agent's approval the approval layer
+/// already used for this request.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NamedApprovals(pub Vec<Uuid>);
+
+impl<S: Send + Sync> FromRequestParts<S> for NamedApprovals {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let used = parts.extensions.get::<UsedByGate>().map(|used| used.0);
+        let ids = named_in(&parts.headers).into_iter().filter(|id| Some(*id) != used).collect();
+        Ok(NamedApprovals(ids))
+    }
+}
+
+/// The answer of a command that waits for approval request `id` (e.g. [`SecondPerson::Pending`]): `202` with the
+/// request, as the approval layer answers an agent. The idempotency layer does not keep it, and an agent's approval
+/// used for this request is given back, so the caller resends the same request (same `Idempotency-Key`) naming the
+/// approvals once decided. Answer it only when the command changed nothing: the agent's approval can run it again.
+pub async fn waiting(tenant: &TenantContext, id: Uuid) -> Result<Response, Error> {
+    let view = find_view_latest(tenant, id).await?;
+    let mut response = (StatusCode::ACCEPTED, axum::Json(Data { data: view })).into_response();
+    response.extensions_mut().insert(Pending(id));
+    Ok(response)
+}
+
+/// Puts the agent's approval `id`, used for a request that ended up waiting for another approval, back to
+/// `approved` (still within its deadline), so the same command can use it once more.
+async fn give_back(tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
+    let update = SqlQuery::update()
+        .table(Alias::new(TABLE))
+        .value(Alias::new("status"), "approved")
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .and_where(Expr::col(Alias::new("status")).eq("used"))
+        .and_where(Expr::col(Alias::new("kind")).is_null())
+        .to_owned();
+    tenant.database().write().execute(&update).await?;
+    Ok(())
+}
 
 /// A module's command that needs approval when an agent calls it: (method, full path template) -> permission.
 #[derive(Debug, Clone, Default)]
@@ -242,13 +315,18 @@ async fn checked(
     ));
     // Credential uỷ quyền (API key hay grant OAuth): lệnh đã duyệt chỉ dùng lại được bằng đúng credential đó.
     let api_key = principal.credential_id();
-    if let Some(approval) = parts.headers.get(&APPROVAL_HEADER) {
-        let id = approval.to_str().ok().and_then(|raw| raw.parse::<Uuid>().ok());
-        let used = match id {
-            Some(id) => consume(&tenant, id, principal.user_id(), api_key, &hash).await?,
-            None => None,
-        };
-        let Some(requester) = used else {
+    if parts.headers.contains_key(&APPROVAL_HEADER) {
+        // Header có thể nêu nhiều yêu cầu (của agent, của người thứ hai): dùng cái là bản duyệt agent cho đúng lệnh này.
+        let mut used = None;
+        for id in named_in(&parts.headers) {
+            if let Some(requester) =
+                consume(&tenant, id, principal.user_id(), api_key, &hash).await?
+            {
+                used = Some((id, requester));
+                break;
+            }
+        }
+        let Some((used_id, requester)) = used else {
             return Err(Error::conflict(
                 "kernel.approval_invalid",
                 "The `Autoxide-Approval` header names no approved request for exactly this \
@@ -261,7 +339,13 @@ async fn checked(
         let bounded =
             within_requested(&tenant, principal, &requester, &permissions, catalog).await?;
         parts.extensions.insert(crate::tenancy::request::Authenticated(bounded));
-        return Ok(next.run(Request::from_parts(parts, Body::from(bytes))).await);
+        parts.extensions.insert(UsedByGate(used_id));
+        let response = next.run(Request::from_parts(parts, Body::from(bytes))).await;
+        // Lệnh còn chờ người thứ hai (chưa chạy): trả lại bản duyệt agent để gửi lại cùng bản duyệt của người thứ hai.
+        if response.extensions().get::<Pending>().is_some() {
+            give_back(&tenant, used_id).await?;
+        }
+        return Ok(response);
     }
     let id = Uuid::now_v7();
     let now = now();

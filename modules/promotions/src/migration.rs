@@ -30,10 +30,13 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
             vec![autoxide_kernel::job::tenant_table("promotions")],
         ),
         // Bảng `promotions_throttle`: giới hạn số lần thử mã nhận voucher.
-        autoxide_kernel::throttle::throttle_migration("m0007_create_throttle", "promotions"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0007_create_throttle",
+            "promotions",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0008_tenancy_throttle",
-            vec![autoxide_kernel::throttle::tenant_table("promotions")],
+            vec![autoxide_kernel::unstable::throttle::tenant_table("promotions")],
         ),
         Box::new(m0009_list_indexes::Migration),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.

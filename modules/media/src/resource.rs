@@ -7,8 +7,8 @@ use std::collections::HashMap;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use uuid::Uuid;
 
 use crate::entity::item::Model as Item;

@@ -15,9 +15,8 @@ use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{legal_limit, legal_pack, notice_rule};
@@ -534,9 +533,13 @@ impl PromotionsService {
                 &platform,
                 actor,
                 Some(format!("promotions.legal_pack:{}", pack.code)),
-                &events::LegalDataImported(events::Change::after(json!({
-                    "code": pack.code, "version": pack.version, "limits": pack.limits.len(),
-                }))),
+                &events::LegalDataImported(autoxide_kernel::event::Change::created(
+                    events::LegalPackSnapshot {
+                        code: pack.code.clone(),
+                        version: pack.version,
+                        limits: pack.limits.len(),
+                    },
+                )),
             )
             .await?;
         transaction.commit().await?;
@@ -611,9 +614,9 @@ impl TaskRun for LoadTask {
 pub(crate) struct LegalCheck(pub Arc<PromotionsService>);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::doctor::Probe for LegalCheck {
-    async fn probe(&self) -> autoxide_kernel::doctor::Finding {
-        use autoxide_kernel::doctor::Finding;
+impl autoxide_kernel::unstable::doctor::Probe for LegalCheck {
+    async fn probe(&self) -> autoxide_kernel::unstable::doctor::Finding {
+        use autoxide_kernel::unstable::doctor::Finding;
         let jurisdiction = self.0.config.jurisdiction.clone();
         let today = Timestamp::now().date_utc();
         match self.0.legal().await {
@@ -733,7 +736,12 @@ mod tests {
                 .max_bp,
             10_000
         );
-        assert!(data.rule("VN", "purchase_voucher", day("2026-11-18")).unwrap().notice_required);
+        // Bản 3: NĐ 239/2026 bỏ thông báo phiếu mua hàng và trần số ngày giảm giá mỗi năm từ 26/6/2026, giữ trần 50%.
+        assert!(data.rule("VN", "purchase_voucher", day("2026-06-25")).unwrap().notice_required);
+        assert!(!data.rule("VN", "purchase_voucher", day("2026-11-18")).unwrap().notice_required);
+        let now =
+            data.limit("VN", "price_reduction", ProgramKind::Regular, day("2026-11-18")).unwrap();
+        assert_eq!((now.max_days_per_year, now.max_bp), (None, 5000));
     }
 
     #[test]

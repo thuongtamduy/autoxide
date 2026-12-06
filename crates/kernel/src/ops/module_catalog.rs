@@ -381,6 +381,11 @@ pub(crate) struct ModuleEvent {
     /// (e.g. the customer and the assigned agent of a conversation).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     stream_audience: bool,
+    /// The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,
+    /// and the event is never streamed. Absent when the payload holds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(example = "auth.read_personal")]
+    personal_permission: Option<String>,
 }
 
 /// A recurring job.

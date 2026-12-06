@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{Part, Prompt};
 use autoxide_kernel::error::Error;
+use autoxide_kernel::unstable::ai::{Part, Prompt};
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
 
 use super::*;

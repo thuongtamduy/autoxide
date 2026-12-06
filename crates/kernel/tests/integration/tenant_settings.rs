@@ -562,7 +562,7 @@ async fn tool_dat_va_bo_cau_hinh_khong_nhan_secret() {
 /// đường của nó.
 #[tokio::test]
 async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
-    use autoxide_kernel::provider::{ProviderAccounts, WebhookEndpoint};
+    use autoxide_kernel::unstable::provider::{ProviderAccounts, WebhookEndpoint};
 
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
@@ -623,8 +623,8 @@ async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
 #[tokio::test]
 async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
     use autoxide_kernel::access::StepUp;
-    use autoxide_kernel::provider::ProviderAccounts;
     use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::provider::ProviderAccounts;
 
     TestDatabase::run(async |test| {
         let window = jiff::SignedDuration::from_mins(15);
@@ -635,6 +635,7 @@ async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
         let stale_at = Timestamp::now() - jiff::SignedDuration::from_mins(16);
         let app = TestApp::builder(test)
             .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
+            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
             .principal("fresh", manage(1, Some(Timestamp::now())))
             .principal("stale", manage(2, Some(stale_at)))
             .user("key", 3, &["kernel.settings.manage"])
@@ -731,6 +732,35 @@ async fn cau_hinh_cap_khach_can_quyen_o_nut_goc() {
         )
         .await;
         assert_eq!(with_actor, ["2"], "đặt và bỏ đều ghi người làm");
+    })
+    .await
+    .unwrap();
+}
+
+/// Dòng chữ trơn (`secret = false`) cho setting khai secret (ghi thẳng vào database): không bị đọc như giá trị thật —
+/// trước đây `get` theo cờ của dòng và trả thẳng chữ trơn.
+#[tokio::test]
+async fn setting_khai_secret_luu_chu_tron_bi_tu_choi() {
+    TestDatabase::run(async |test| {
+        let (database, modules, app) = start(test).await;
+        let path = "/api/v1/kernel/settings/demo.api_key";
+        let (status, body) =
+            call(&app, Method::PUT, path, "admin", Some(json!({"value": "sk-real"}))).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        database
+            .write()
+            .execute_unprepared(
+                "UPDATE kernel_tenant_settings SET value = 'sk-forged', secret = false \
+                 WHERE name = 'demo.api_key'",
+            )
+            .await
+            .unwrap();
+        let settings = modules.api::<dyn TenantSettings>().unwrap();
+        let ours = TenantContext::default_on(database.clone());
+        let error = settings.get(&ours, &API_KEY).await.unwrap_err();
+        assert!(
+            error.to_string().contains("plain text") || format!("{error:?}").contains("plain text")
+        );
     })
     .await
     .unwrap();

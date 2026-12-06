@@ -63,6 +63,8 @@ pub struct EventInfo {
     deprecated: Option<(&'static str, &'static str)>,
     /// The Rust type of the payload, when declared with [`EventInfo::of`].
     payload: Option<PayloadType>,
+    /// The payload carries personal data: reading it also needs this permission (`<module>.read_personal`).
+    personal: Option<crate::access::Permission>,
 }
 
 // Kiểu payload của một event, giữ dạng con trỏ hàm vì `EventInfo` là hằng (`const`) dựng lúc biên dịch: chưa gọi được
@@ -121,6 +123,7 @@ impl EventInfo {
             scope: None,
             deprecated: None,
             payload: None,
+            personal: None,
         }
     }
 
@@ -212,6 +215,29 @@ impl EventInfo {
     pub const fn streamable(mut self, reader: crate::access::Permission) -> Self {
         self.stream = Some(reader);
         self
+    }
+
+    /// The payload carries personal data (an email, a phone number…) that the module's REST answers mask without
+    /// `reader` (its `<module>.read_personal`). Whoever receives the payload outside the module must hold `reader`
+    /// too: a webhook endpoint subscribes to the event only when its creator holds it (and a branch endpoint stops
+    /// receiving it when its owner loses it), and the event is never pushed through the real-time stream (one
+    /// permission cannot say "both"; read the record over REST instead).
+    pub const fn personal(mut self, reader: crate::access::Permission) -> Self {
+        self.personal = Some(reader);
+        self
+    }
+
+    /// The permission a reader of the payload needs besides the event's own, when the event declares
+    /// [`personal`](Self::personal).
+    pub fn personal_permission(&self) -> Option<crate::access::Permission> {
+        self.personal
+    }
+
+    /// Every permission someone must hold to receive this event's payload outside its module (a webhook endpoint, an
+    /// automation rule that keeps the event in its runs): its [`stream_permission`](Self::stream_permission) and its
+    /// [`personal_permission`](Self::personal_permission), when declared. One list for every such receiver.
+    pub fn reader_permissions(&self) -> impl Iterator<Item = crate::access::Permission> {
+        self.stream.into_iter().chain(self.personal)
     }
 
     /// This event also reaches people named in the payload: the payload's `audience` field (an array of user
@@ -434,6 +460,9 @@ pub struct Delivered {
     /// Trace context of the request that recorded the event (`traceparent`), when the outbox stores it: the
     /// delivery's span joins that trace.
     pub(crate) traceparent: Option<String>,
+    /// Whether the event is declared [`EventInfo::about_unit`], as the dispatcher knows from the catalog; `None` for
+    /// an event built by hand ([`Delivered::new`], tests), which reads `org_id` from the payload as written.
+    pub(crate) about_unit: Option<bool>,
 }
 
 impl Delivered {
@@ -455,6 +484,7 @@ impl Delivered {
             payload,
             occurred_at: Timestamp::now(),
             traceparent: None,
+            about_unit: None,
         }
     }
 
@@ -484,10 +514,17 @@ impl Delivered {
 
     /// The organization node the event is about, read the one uniform way: the
     /// payload's top-level `org_id`, else `after.org_id`, else `before.org_id` (the `{"before", "after"}`
-    /// snapshot modules record). `None`: the event names no node - it concerns the whole tenant, or its
-    /// module does not record one; a consumer limited to one branch must then treat it as outside that
-    /// branch.
+    /// snapshot modules record). Only for an event declared [`EventInfo::about_unit`]: any other event delivered
+    /// by the kernel answers `None` whatever its payload holds (a field named `org_id` there may mean something
+    /// else). `None`: the event names no node - it concerns the whole tenant, or its module does not record one; a
+    /// consumer limited to one branch must then treat it as outside that branch. An event built with
+    /// [`Delivered::new`] reads the payload as written.
     pub fn org_id(&self) -> Option<crate::tenancy::OrgId> {
+        // Event không khai `about_unit`: payload có thể có `org_id` mang nghĩa khác (nút của người dùng, của đơn
+        // hàng nguồn…), không được coi là "event thuộc nút đó" — người nhận giới hạn theo nhánh sẽ nhận nhầm.
+        if self.about_unit == Some(false) {
+            return None;
+        }
         ["/org_id", "/after/org_id", "/before/org_id"]
             .iter()
             .find_map(|pointer| self.payload.pointer(pointer).and_then(serde_json::Value::as_str))

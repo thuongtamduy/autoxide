@@ -6,7 +6,7 @@
 use std::sync::Mutex;
 
 use super::*;
-use autoxide_kernel::ai::{Part, Prompt};
+use autoxide_kernel::unstable::ai::{Part, Prompt};
 
 /// Câu trả lời lần lượt theo kịch bản; hết kịch bản thì lặp câu cuối.
 fn scripted(answers: Vec<Value>) -> FakeTextModel {

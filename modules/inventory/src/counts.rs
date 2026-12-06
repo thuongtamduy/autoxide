@@ -11,17 +11,17 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{count, count_line, level};
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
 use crate::levels::ADJUSTMENT_REASONS;
 use crate::permissions::{ADJUST, COUNT, READ};
 use crate::service::{InventoryService, MAX_QUANTITY, fail_if_any, now, readable, writable};
 use crate::stock::{self, MovementKind, NewMovement, Touched};
 use crate::transfers::{document_number, invalid_transition};
+use autoxide_kernel::event::Change;
 
 /// Số dòng tối đa mỗi lần nhập số đếm (REST hay CSV).
 pub(crate) const MAX_LINES: usize = 5000;
@@ -273,7 +273,7 @@ impl InventoryService {
         id: Uuid,
         csv: &str,
     ) -> Result<Count, Error> {
-        let rows = autoxide_kernel::csv::read(csv, MAX_LINES + 1).map_err(|error| {
+        let rows = autoxide_kernel::unstable::csv::read(csv, MAX_LINES + 1).map_err(|error| {
             Error::validation(vec![
                 FieldError::new("csv", "format", "is not a valid CSV file: {problem}")
                     .with_param("problem", error.to_string()),
@@ -421,22 +421,25 @@ impl InventoryService {
                 .ok_or_else(|| not_found(id))?;
             let count = load(&transaction, row).await?;
             let actor = Actor::from(principal);
-            let after = json!({
-                "id": count.row.id,
-                "number": count.row.number,
-                "org_id": count.row.org_id,
-                "differences": keyed.iter().map(|(_, line, difference)| json!({
-                    "variant_id": line.variant_id,
-                    "difference": difference,
-                })).collect::<Vec<_>>(),
-            });
+            let after = events::CountSnapshot {
+                id: count.row.id,
+                number: count.row.number.clone(),
+                org_id: count.row.org_id,
+                differences: keyed
+                    .iter()
+                    .map(|(_, line, difference)| events::CountDifference {
+                        variant_id: line.variant_id,
+                        difference: *difference,
+                    })
+                    .collect(),
+            };
             self.outbox
                 .record(
                     &transaction,
                     tenant,
                     actor,
                     Some(format!("inventory.count:{id}")),
-                    &events::CountApplied(Change::after(after)),
+                    &events::CountApplied(Change::created(after)),
                 )
                 .await?;
             stock::publish(&transaction, tenant, &self.outbox, &actor, touched).await?;

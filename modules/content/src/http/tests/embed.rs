@@ -10,15 +10,16 @@ struct Shop;
 struct ShopItems;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::resource::ResourceResolver for ShopItems {
+impl autoxide_kernel::unstable::resource::ResourceResolver for ShopItems {
     async fn resolve(
         &self,
         _: &TenantContext,
         id: &str,
-    ) -> Result<Option<autoxide_kernel::resource::Resource>, autoxide_kernel::error::Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, autoxide_kernel::error::Error>
+    {
         Ok((id.starts_with('p') || id.starts_with('h')).then(|| {
             let public = id.starts_with('p');
-            autoxide_kernel::resource::Resource::new(if public {
+            autoxide_kernel::unstable::resource::Resource::new(if public {
                 format!("Item {id}")
             } else {
                 String::new()

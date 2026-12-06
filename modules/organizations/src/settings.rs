@@ -146,6 +146,33 @@ impl OrgService {
             .collect())
     }
 
+    /// Dời nút `unit` từ dưới `old_parent` sang dưới `new_parent` có đổi giá trị hiệu lực của cài đặt `key` ở nút (và
+    /// phần nhánh kế thừa từ nút) không: không khi nút tự đặt giá trị, hay hai nút cha cùng giá trị hiệu lực.
+    pub(crate) async fn inherited_changes(
+        &self,
+        tenant: &TenantContext,
+        unit: Uuid,
+        old_parent: Option<Uuid>,
+        new_parent: Uuid,
+        key: &str,
+    ) -> Result<bool, Error> {
+        let value_at = async |org: Option<Uuid>| -> Result<Option<EffectiveSetting>, Error> {
+            match org {
+                Some(org) => {
+                    Ok(self.resolve_settings(tenant, OrgId::from_uuid(org), Some(key)).await?.pop())
+                }
+                None => Ok(None),
+            }
+        };
+        let here = value_at(Some(unit)).await?;
+        if here.as_ref().is_some_and(|here| !here.inherited) {
+            return Ok(false);
+        }
+        let before = value_at(old_parent).await?.and_then(|found| found.value);
+        let after = value_at(Some(new_parent)).await?.and_then(|found| found.value);
+        Ok(before != after)
+    }
+
     fn setting_system(&self) -> Result<&SettingSystem, Error> {
         self.settings.as_ref().ok_or_else(|| {
             Error::internal("module `organizations` needs the kernel's settings system")
@@ -153,7 +180,8 @@ impl OrgService {
     }
 
     /// Đặt cài đặt `key` của nút `unit_id` thành `value` (cần `organizations.settings.write` phủ
-    /// nút; nút phải hoạt động). Trả giá trị hiệu lực mới.
+    /// nút, cộng permission module canh cài đặt đó nếu có — `OrgSetting::guarded_by`; nút phải hoạt động). Trả giá
+    /// trị hiệu lực mới.
     pub(crate) async fn set_setting(
         &self,
         tenant: &TenantContext,
@@ -169,6 +197,11 @@ impl OrgService {
         if declared.requires_step_up() {
             principal.require_fresh(&SETTINGS_WRITE)?;
         }
+        // Cài đặt thuộc một kiểm soát module tự canh bằng permission riêng (vd ngưỡng chênh lệch tiền két → quyền của
+        // người thứ hai duyệt): quyền sửa cài đặt chung không đủ.
+        if let Some(guard) = declared.guard() {
+            principal.require(guard)?;
+        }
         let checked = match &value {
             Some(value) => {
                 Some(declared.check(value).map_err(|reason| setting_invalid(key, &reason))?)
@@ -181,6 +214,9 @@ impl OrgService {
         principal
             .require_write_at(&transaction, &SETTINGS_WRITE, OrgTarget::new(org, None))
             .await?;
+        if let Some(guard) = declared.guard() {
+            principal.require_write_at(&transaction, guard, OrgTarget::new(org, None)).await?;
+        }
         // Luật chéo của kernel (vd lý do cần ảnh ⊆ lý do được phép): khoá theo khách rồi đọc giá trị trong
         // transaction, nên hai lần lưu đồng thời không cùng lọt luật.
         let system = self.setting_system()?;

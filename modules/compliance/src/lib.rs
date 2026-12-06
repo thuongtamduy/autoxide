@@ -1,6 +1,6 @@
 //! Module `compliance` (bước 37): tuân thủ pháp luật Việt Nam ở mức nền.
 //!
-//! - Định danh (KYC) qua nhà cung cấp ([`autoxide_kernel::identity::IdentityVerifier`]) hay duyệt tay;
+//! - Định danh (KYC) qua nhà cung cấp ([`autoxide_kernel::unstable::identity::IdentityVerifier`]) hay duyệt tay;
 //!   module khác chặn hoạt động cần định danh qua [`api::KycGate`].
 //! - Quy tắc pháp lý là dữ liệu có ngày hiệu lực (gói `rules/vn.json`, nhập vào mặt điều khiển).
 //! - Văn bản pháp lý có phiên bản, bằng chứng chấp nhận ([`api::AcceptanceGate`]).
@@ -34,6 +34,7 @@ mod incidents;
 mod kyc;
 mod kyc_details;
 mod legal;
+mod marketing_limits;
 mod migration;
 mod overview;
 mod permissions;
@@ -53,11 +54,17 @@ mod verification;
 mod websites;
 
 #[cfg(test)]
+mod cases_deadline_tests;
+#[cfg(test)]
 mod cases_tests;
 #[cfg(test)]
 mod dormant_tests;
 #[cfg(test)]
+mod incident_deadline_tests;
+#[cfg(test)]
 mod kyc_details_tests;
+#[cfg(test)]
+mod marketing_limits_tests;
 #[cfg(test)]
 mod moit_tests;
 #[cfg(test)]
@@ -125,7 +132,13 @@ impl Module for ComplianceModule {
         // Tách / gộp khách (bước 38).
         .relocation(relocation())
         .migrations(migration::all)
-        .records(entity::records())
+        .records(
+            [
+                entity::records(),
+                vec![autoxide_kernel::db::RecordInfo::of::<marketing_limits::record::Model>()],
+            ]
+            .concat(),
+        )
         .control_plane_tables(["compliance_rules"])
         // Bằng chứng chấp nhận và đồng ý phải giữ để chứng minh, kể cả khi xoá hẳn khách; sổ cung cấp thông tin cho
         // cơ quan cũng vậy.
@@ -159,23 +172,31 @@ impl Module for ComplianceModule {
             control: context.kernel()?,
             outbox: context.kernel()?,
             jobs: context.kernel()?,
-            verifier: context.require::<dyn autoxide_kernel::identity::IdentityVerifier>().ok(),
+            verifier: context
+                .require::<dyn autoxide_kernel::unstable::identity::IdentityVerifier>()
+                .ok(),
             callback_retention_days: self.config.callback_retention_days,
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             domains: context.require::<autoxide_kernel::unstable::tenancy::TenantDomains>().ok(),
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
             otp: self.config.otp,
+            sms_codes: (*context
+                .require::<autoxide_kernel::unstable::throttle::SmsCodeBudget>()?)
+            .clone(),
             units: context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok(),
             resources: context.kernel()?,
-            templates: (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),
+            templates: (*context
+                .require::<autoxide_kernel::unstable::template::TemplateEngine>()?)
+            .clone(),
             facts: Arc::new(checklist::FactRegistry::default()),
-            mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
+            mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
+            users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             translations: context.translations().clone(),
             personal_data: context.kernel()?,
             retention: context.kernel()?,
             cookie_consents_per_hour: self.config.cookie_consents_per_hour,
-            guard: (*context.require::<autoxide_kernel::antispam::SpamGuard>()?).clone(),
+            guard: (*context.require::<autoxide_kernel::unstable::antispam::SpamGuard>()?).clone(),
             public_reports_per_hour: self.config.public_reports_per_hour,
             case_tracking_url: self.config.case_tracking_url.clone(),
             purposes_tenant_max: self.config.purposes_tenant_max,
@@ -201,6 +222,7 @@ impl Module for ComplianceModule {
         context.provide::<dyn api::KycGate>(provider.clone())?;
         context.provide::<dyn api::AcceptanceGate>(provider.clone())?;
         context.provide::<dyn api::ConsentLedger>(provider.clone())?;
+        context.provide::<dyn api::MarketingLimits>(provider.clone())?;
         context.provide::<dyn api::PostingGate>(provider.clone())?;
         context.provide::<dyn api::AccountVerification>(provider.clone())?;
         context.provide::<dyn api::LegalProfiles>(provider.clone())?;
@@ -266,7 +288,7 @@ impl ComplianceModule {
         context.task(phone_locks::task(service.clone()))?;
         let service = service.clone();
         for check in [
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "moit_readiness",
                 "Every website has a legal profile and, before it is submitted to the Ministry of \
                      Industry and Trade (Vietnam), nothing its checklist needs is missing.",
@@ -276,19 +298,19 @@ impl ComplianceModule {
                 }),
             )
             .with_timeout(Duration::from_secs(60)),
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "retention",
                 "No kind of personal data is kept forever or longer than the legal rule \
                      `privacy.retention_limits` allows.",
                 Arc::new(privacy::RetentionProbe(service.clone())),
             ),
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "data_residency",
                 "Every tenant that must keep its data in one country is on a placement in that \
                      country.",
                 Arc::new(privacy::ResidencyProbe(service.clone())),
             ),
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "privacy_deadlines",
                 "No personal data breach is past its 72-hour reporting deadline and no data \
                      subject request is past its due date.",
@@ -367,6 +389,16 @@ impl ComplianceModule {
                 Keep::Days(1825),
             ),
             RetentionPolicy::new(
+                "compliance.marketing_sends",
+                "Count of marketing messages sent to one phone number or email address in the last 24 hours \
+                 (a keyed hash of the address, never the address), deleted after 2 days.",
+                // Khoá HMAC của địa chỉ vẫn nhận ra một người khi có khoá: dữ liệu cá nhân cơ bản, giữ ngắn.
+                DataCategory::Basic,
+                Keep::Days(
+                    u32::try_from((marketing_limits::KEEP_HOURS + 23) / 24).unwrap_or(u32::MAX),
+                ),
+            ),
+            RetentionPolicy::new(
                 "compliance.cases",
                 "Reports of infringements and consumer complaints with the reporter's name and \
                  contact, the log and the record of disclosures to authorities, kept to answer \
@@ -434,6 +466,8 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
         .follow("compliance_consent_records", "consent_id", "compliance_consents")
         .follow("compliance_incident_entries", "incident_id", "compliance_incidents")
         .ephemeral(&[
+            // Bộ đếm tin quảng cáo 24 giờ: chỉ cần trong cửa sổ đếm, không mang theo khi tách / gộp.
+            "compliance_marketing_sends",
             "compliance_kyc_callbacks",
             "compliance_phone_challenges",
             "compliance_phone_known_clients",

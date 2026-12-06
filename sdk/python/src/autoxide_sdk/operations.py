@@ -706,7 +706,10 @@ class Operations:
         """`POST /api/v1/auth/me/mfa/totp/confirm`: Confirm two-step sign-in with the first code from the app.
 
         From now on, signing in asks for a code. The response holds ten one-time
-        recovery codes, shown only this once. Needs a password session.
+        recovery codes, shown only this once. Needs a password session. Every other
+        session of the account ends (their refresh tokens stop working) and the MCP
+        clients it approved lose access, as with `DELETE /api/v1/auth/me/sessions`;
+        the session making this call stays signed in.
         """
         return cast(
             'RecoveryCodesResponse',
@@ -1210,7 +1213,11 @@ class Operations:
     def auth_get_mfa(
         self,
     ) -> MfaStatusResponse:
-        """`GET /api/v1/auth/me/mfa`: Get your two-step sign-in settings."""
+        """`GET /api/v1/auth/me/mfa`: Get your two-step sign-in settings.
+
+        Whether sign-in asks for a code from an authenticator app, and how many unused recovery codes
+        are left. Turn it on with `POST /api/v1/auth/me/mfa/totp`.
+        """
         return cast(
             'MfaStatusResponse',
             self._call('get', '/api/v1/auth/me/mfa'),
@@ -2051,7 +2058,12 @@ class Operations:
     def auth_me(
         self,
     ) -> MeResponse:
-        """`GET /api/v1/auth/me`: Get the signed-in user and their permissions."""
+        """`GET /api/v1/auth/me`: Get the signed-in user and their permissions.
+
+        Answers for the caller of the access token, in the tenant of the request: their account, the
+        permissions of their roles there and how they got in (their own tenant, a delegation or a support
+        grant). A client reads it after signing in to know what to show; it needs no permission.
+        """
         return cast(
             'MeResponse',
             self._call('get', '/api/v1/auth/me'),
@@ -2400,10 +2412,11 @@ class Operations:
         Needs no sign-in: the token comes from the mail sent to the old address after the
         account's email changed. The account is then locked against whoever changed it: signed
         out everywhere, its password removed (sign-in with a password stops working), its API
-        keys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so does a
-        passkey older than the change that is the only second step of a role requiring two-step
-        sign-in: the password-reset mail alone does not get past them. If one is not yours, ask an
-        administrator (TOTP) or sign in with your own passkey and remove it. When no other account took
+        keys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so do
+        passkeys that are the only second step of a role requiring two-step sign-in: the
+        password-reset mail alone does not get past them. Such a kept passkey still signs in, so if
+        one is not yours, sign in with your own passkey and remove it, or ask an administrator to
+        remove it; a TOTP that is not yours: ask an administrator. When no other account took
         the old address meanwhile, the email goes back to it and a mail to choose a new password
         is sent there (in the language of `Accept-Language`); otherwise ask an administrator.
         Needs no tenant header: the token names its tenant.
@@ -2805,7 +2818,11 @@ class Operations:
         attributes: str | None = None,
         excludedAttributes: str | None = None,
     ) -> ScimGroup:
-        """`GET /api/v1/auth/scim/v2/Groups/{id}`: Get a SCIM Group."""
+        """`GET /api/v1/auth/scim/v2/Groups/{id}`: Get a SCIM Group.
+
+        For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
+        Only Groups of this tenant are found.
+        """
         return cast(
             'ScimGroup',
             self._call('get', '/api/v1/auth/scim/v2/Groups/{id}', path_params={'id': id}, query={'filter': filter, 'startIndex': startIndex, 'count': count, 'attributes': attributes, 'excludedAttributes': excludedAttributes}),
@@ -2815,7 +2832,11 @@ class Operations:
         self,
         id: str,
     ) -> ScimUser:
-        """`GET /api/v1/auth/scim/v2/Users/{id}`: Get a SCIM User."""
+        """`GET /api/v1/auth/scim/v2/Users/{id}`: Get a SCIM User.
+
+        For the identity provider of the tenant, with a SCIM token (`Authorization: Bearer axscim1_…`).
+        Only staff accounts of this tenant are Users; the id is the account id.
+        """
         return cast(
             'ScimUser',
             self._call('get', '/api/v1/auth/scim/v2/Users/{id}', path_params={'id': id}),
@@ -2974,7 +2995,8 @@ class Operations:
 
         Public, for buyers. The answer is the same whether the number already has an account or not. The
         number must be a mobile number the shop accepts. Codes per number, per address and per hour are
-        limited.
+        limited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together
+        with the other endpoints that text a code.
         """
         return cast(
             'PhoneCodeResponse',
@@ -4047,7 +4069,8 @@ class Operations:
 
         Guests book and cancel with a code sent to their phone number. A code works once, for 10
         minutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at
-        most 20 (all numbers together).
+        most 20 (all numbers together). Codes for one network (an IPv6 /48 or an IPv4 /24) and for the
+        whole shop are also limited per hour, together with the other endpoints that text a code.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
@@ -4579,6 +4602,8 @@ class Operations:
         """`DELETE /api/v1/catalog/variants/{id}`: Delete a variant.
 
         Requires `catalog.products.write` covering its product. A product keeps at least one variant.
+        Deleting a pre-order variant cancels and refunds the buyers still waiting, so it also needs
+        `catalog.preorders.stop` there, and an AI agent cannot do it.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
 
@@ -5924,7 +5949,8 @@ class Operations:
         """`PATCH /api/v1/catalog/variants/{id}`: Change a variant.
 
         Requires `catalog.products.write` covering its product. Moving the date of a pre-order also
-        emits `catalog.preorder_date_changed`.
+        emits `catalog.preorder_date_changed`. Turning off a selling pre-order variant cancels and refunds
+        the buyers still waiting, so it also needs `catalog.preorders.stop` there, and an AI agent cannot do it.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
@@ -7516,6 +7542,25 @@ class Operations:
         return cast(
             'Page_CompliancePurpose',
             self._call('get', '/api/v1/compliance/public/purposes', query={'limit': limit, 'cursor': cursor, 'order': order, 'count': count}),
+        )
+
+    def compliance_object_compliance_case(
+        self,
+        id: str,
+        *,
+        body: ComplianceCaseResponseRequest,
+        idempotency_key: str | None = None,
+    ) -> ComplianceCaseEntry:
+        """`POST /api/v1/compliance/cases/{id}/objections`: Object to the temporary removal of your content at a rights holder's request.
+
+        Signed in, as the reported party (see `GET /respondent/cases`), while the content is temporarily removed and
+        before `objection_due_at`. Give your reasons and evidence and state that you take legal responsibility for the
+        objection. The content is shown again at once and your objection is sent to the reporter (Decree
+        17/2023/ND-CP Article 114); without an objection the content is removed for good after the period.
+        """
+        return cast(
+            'ComplianceCaseEntry',
+            self._call('post', '/api/v1/compliance/cases/{id}/objections', path_params={'id': id}, headers={'Idempotency-Key': idempotency_key}, body=body, content_type='application/json'),
         )
 
     def compliance_open_compliance_case(
@@ -11706,7 +11751,9 @@ class Operations:
     ) -> None:
         """`POST /api/v1/customers/me/recently-viewed`: Record that you looked at a product.
 
-        Any signed-in buyer. Looking again moves it to the top.
+        Any signed-in buyer. Kept only when you consented to the purpose `customers.recently_viewed` in the consent
+        register (a viewing history linked to your account is sensitive personal data); otherwise nothing is stored and
+        the answer is still `204`. Looking again moves it to the top.
 
         **Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
         """
@@ -14028,8 +14075,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/approve`: Approve an agent's command.
 
-        A person holding one of the command's permissions, at least as widely as the agent that asked, signed in
-        recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
+        A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+        asked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
         The agent may then send the command again,
         once, before `expires_at`. Emits `kernel.approval_decided`.
         """
@@ -15526,8 +15573,8 @@ class Operations:
     ) -> ApprovalRequest:
         """`POST /api/v1/kernel/approvals/{id}/reject`: Reject an agent's command.
 
-        A person holding one of the command's permissions, at least as widely as the agent that asked;
-        `reason` is shown to the agent. Emits
+        A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+        asked; `reason` is shown to the agent. Emits
         `kernel.approval_decided`.
         """
         return cast(
@@ -15826,7 +15873,11 @@ class Operations:
         already have. Reconnect with the `Last-Event-ID` header (browsers' `EventSource` does it for
         you) or `last_event_id` to receive what you missed; events are kept 7 days, and when the id is
         older the stream sends `event: reset` first — reload your data over REST. The server closes a
-        stream after 30 minutes and when it shuts down; reconnect the same way. Disabled unless the
+        stream after 30 minutes and when it shuts down; reconnect the same way. Every
+        `AUTOXIDE_EVENTS_RECHECK_SECONDS` (10 s by default) the server checks your credentials and
+        permissions again: when your token was revoked or your account locked, or you may receive none
+        of the named events any more, it closes the stream (reconnecting then answers 401 or 403);
+        when your permissions narrowed, it stops sending what you may no longer see. Disabled unless the
         server sets `AUTOXIDE_EVENTS_STREAM=true`.
         """
         return cast(
@@ -15846,7 +15897,10 @@ class Operations:
         answers), and answers one result per write; a failed write does not stop the others. Give each
         write an `idempotency_key` and keep it: sending the batch again does not repeat what was done.
         Send the record's `ETag` in `if_match`: a write over someone else's change answers `412` with
-        the current record. Each write needs the permission of its endpoint.
+        the current record. Each write needs the permission of its endpoint. Each write counts as one
+        request against the rate limits (per address, per API key, per tenant), on top of the batch
+        request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
+        result and is not run; send it again later with the same key.
         """
         return cast(
             'list[BatchResult]',
@@ -19136,7 +19190,8 @@ class Operations:
     ) -> OrdersPosShift | dict[str, Any]:
         """`POST /api/v1/orders/pos/shifts/{id}/approve`: Approve the cash difference of a shift.
 
-        Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.
+        Requires `orders.pos.approve` at the store (not the everyday `orders.pos.shift`), and being someone else than
+        who closed the shift.
 
         An AI agent's call waits for a person's approval (202, see `x-approval`).
 
@@ -25011,8 +25066,11 @@ class Operations:
     ) -> CreatedEndpointResponse:
         """`POST /api/v1/webhooks`: Create a webhook endpoint.
 
-        Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its
-        `stream_permission` (`*`: all of them), as for the event stream. From now on, every event it subscribes to is sent to
+        Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
+        and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
+        endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
+        and only while you can still see them: if you lose the permissions, your account or the credential you used, the
+        server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
         `url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
         `webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
         (`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
@@ -25064,7 +25122,8 @@ class Operations:
     ) -> Page_DeliveryResponse:
         """`GET /api/v1/webhooks/deliveries`: List the deliveries of every endpoint, e.g. the failed ones.
 
-        Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.
+        Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
+        30 days.
         """
         return cast(
             'Page_DeliveryResponse',
@@ -25169,7 +25228,10 @@ class Operations:
     ) -> EndpointResponse:
         """`PATCH /api/v1/webhooks/{id}`: Change a webhook endpoint, or turn it off and on.
 
-        Requires `webhooks.manage`; changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up).
+        Requires `webhooks.manage` at the endpoint's unit. Changing `url` or `events`, or turning it on, also needs the
+        `stream_permission` of every event it receives there and a recent sign-in (step-up); for an endpoint of one unit,
+        whoever does so becomes the person who answers for it (someone who entered from another tenant cannot:
+        `webhooks.owner_outside_tenant`). Changing only the description, or turning it off, keeps its owner.
         """
         return cast(
             'EndpointResponse',

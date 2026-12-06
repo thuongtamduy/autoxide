@@ -24,9 +24,9 @@ impl autoxide_kernel::migration::Migration for Migration {
 }
 
 /// Dùng chính hàm của kernel: đổi cách bỏ dấu về sau thì phải thêm migration tính
-/// lại như migration này (xem `autoxide_kernel::search`).
+/// lại như migration này (xem `autoxide_kernel::unstable::search`).
 fn folded(email: &str, name: &str) -> String {
-    autoxide_kernel::search::fold(&format!("{email} {name}"))
+    autoxide_kernel::unstable::search::fold(&format!("{email} {name}"))
 }
 
 /// Tính lại `auth_user.search_text` của mọi dòng bằng hàm cho trước, từng dòng.

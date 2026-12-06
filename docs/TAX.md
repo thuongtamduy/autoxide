@@ -62,7 +62,38 @@ the highest rates (Article 5 clause 2 point c), so `other` and `digital_content`
 2026-06-30. Asset leasing and insurance, lottery and multi-level sales agents (PIT 5%) are not in the pack yet: do
 not withhold them as `services`. A business line not in the table withholds
 nothing; a platform that cannot tell the business line must withhold the
-highest rate — pass that line. Businesses declare themselves: nothing is withheld. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
+highest rate — pass that line. Businesses declare themselves: nothing is withheld.
+
+**30% PIT reduction (2026 and 2027 tax years).** From 2026-10-29 to 2027-12-31 the PIT withheld from a
+resident household business is reduced by 30% while its revenue for the calendar year in the platform's withholding
+scope, this payment included, is at most 10 billion VND (Resolution 43/2026/QH16; Decree 398/2026/ND-CP Article 2
+clause 4 point b, checked by AI on 2026-12-05 against the signed texts on vanban.chinhphu.vn; pack rule
+`withholding.reduction`; VAT is not reduced). `POST /api/v1/tax/withholding` returns the full
+components plus `reductions`, each with its `annual_revenue_cap`: the caller that tracks the seller's yearly revenue
+applies it. `ledger` does: it adds every `TaxWithheld` revenue to the seller's yearly total on the platform's book
+and reduces only while the total stays within the cap; the payment that goes above it and every later one that year
+withhold in full, and the reduction the seller got earlier that year is theirs to pay back (Form 03). A tax profile
+with `tax_resident: false` gets no reduction (a `PUT` without the field keeps the value it had). Revenue in another
+currency than the year's first withholding makes the yearly total unknown: no reduction for the rest of that year. PIT withheld at the full rate before 2026-10-29 is not refunded by the
+platform: the decree has no transition rule for it, and the seller adjusts their own declaration or claims the
+reduction at the yearly settlement (Article 2 clause 4 point d). When the ledger starts counting (on upgrade), a seller who
+already has withholding entries in the current year has an unknown yearly revenue, so nothing is reduced for them
+that year (`revenue_unknown`); the next year starts clean. Stop every server of the old version before starting
+this release (no rolling update): an old server books withholding without counting it, so the yearly total would
+come out short ([`DEPLOY.md`](DEPLOY.md#updating-while-two-versions-run)). What revenue counts (Decree 398/2026/ND-CP
+Article 2 clause 3 refers to Decree 68/2026/ND-CP Articles 4 and 5; Decree 141/2026/ND-CP changes only the 500
+million threshold in Article 4, not Article 5; checked by AI on 2026-12-05 against the signed texts): the whole price
+of the goods or services including surcharges, extra fees, payment discounts, rewards and sales support (also in
+kind) and compensation the seller gets, whether paid yet or not, but **not** trade discounts, price reductions or
+returned goods (Article 5 clause 1); instalment and deferred sales count the one-off price without interest
+(clause 2 point b). The marketplace fee is not deducted. The `revenue` a caller passes with `TaxWithheld` should be
+that amount; the ledger does not take refunds off the yearly total (it overstates revenue, so fewer reductions —
+the safe side for the platform; the seller gets the difference back in their own settlement under Decree 68/2026
+Article 12). Revenue belongs to the year goods change hands or a service is completed (Article 5 clause 3): when that
+day differs from the day of the settlement, pass it as the settlement's effective date. Decree 68/2026 says nothing
+about foreign-currency revenue, so the ledger does not convert it (see above: no reduction). Each ledger book is its own withholding
+scope: the yearly total belongs to (book, seller, year), so a platform that moves to another book mid-year starts
+that seller from zero there and does not add the old book's revenue. What core does today: computes the amount (`POST /api/v1/tax/withholding`) and books it
 when a settlement asks for it (`ledger`, entry `TaxWithheld`). What it does **not** do yet (with the
 marketplace module, after 1.0): withhold by itself on every payout to a household seller, issue the
 withholding certificate (`withholding_certificate` exists as a document kind, nothing creates it), and

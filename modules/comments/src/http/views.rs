@@ -7,7 +7,7 @@ use autoxide_kernel::time::Timestamp;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use autoxide_kernel::resource::Resource;
+use autoxide_kernel::unstable::resource::Resource;
 
 use crate::entity::{ban, report};
 use crate::posting::Posted;
@@ -222,7 +222,9 @@ pub(crate) struct CommentDetail {
     pub format: Format,
     pub body_html: String,
     /// Keyed hash of the author's network block (never the address itself); use it to ban;
-    /// cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.
+    /// cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except
+    /// on your own comments.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub ip_fingerprint: Option<String>,
     /// `en` or `vi`.
     pub locale: Option<String>,
@@ -354,8 +356,8 @@ pub(crate) struct BanResponse {
     pub id: Uuid,
     /// `user`, `email` or `ip`.
     pub kind: String,
-    /// User id, email address or `ip_fingerprint`. An email address is masked
-    /// (`a•••@example.com`) in lists without `comments.read_personal`.
+    /// User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked
+    /// (`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.
     #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub value: String,
     pub reason: String,

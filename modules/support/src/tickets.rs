@@ -5,22 +5,23 @@
 use autoxide_kernel::db::{Cond, Executor, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::numbering;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
+use autoxide_kernel::unstable::numbering;
+use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{link, message, ticket};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{TICKETS_READ, TICKETS_REPLY};
 use crate::service::{
     MODULE, SupportService, Ticket, Viewer, finish, hidden, not_found, now, org_exists,
     required_text, target,
 };
 use crate::status::{self, AuthorKind, Channel, MessageKind, Priority, Resolution, Status};
+use autoxide_kernel::event::Change;
 
 /// Loại phiếu mặc định khi nút chưa khai loại riêng (bước 53 — agent tự quyết).
 pub(crate) const DEFAULT_CATEGORIES: [&str; 5] =
@@ -105,7 +106,7 @@ impl SupportService {
         actor: Actor,
         uploader: Option<Uuid>,
         opening: Opening,
-        checked: Option<&autoxide_kernel::antispam::Checked>,
+        checked: Option<&autoxide_kernel::unstable::antispam::Checked>,
     ) -> Result<Opened, Error> {
         if let Some(reference) = &opening.reference
             && let Some(existing) = self.by_reference(tenant, reference).await?
@@ -214,7 +215,7 @@ impl SupportService {
         if let Some(checked) = checked {
             // Pha hai của chống spam: token form đã dùng → trả phiếu của lần gửi đầu.
             let claim = checked.claim(&transaction, tenant, MODULE, Some(&id.to_string())).await?;
-            if !matches!(claim, autoxide_kernel::antispam::Claim::New) {
+            if !matches!(claim, autoxide_kernel::unstable::antispam::Claim::New) {
                 transaction.rollback().await?;
                 let existing = self.replayed(tenant, claim).await?.ok_or_else(|| not_found(id))?;
                 return Ok(Opened { ticket: existing, access_token: None, created: false });
@@ -256,13 +257,10 @@ impl SupportService {
         }
         let outbox = &self.parts.outbox;
         let subject = events::ticket_subject(id);
-        let created =
-            events::TicketCreated(Change { before: None, after: Some(snapshot(&inserted)) });
+        let created = events::TicketCreated(Change::created(snapshot(&inserted)));
         outbox.record(&transaction, tenant, actor, subject.clone(), &created).await?;
-        let added = events::MessageAdded(Change {
-            before: None,
-            after: Some(message_snapshot(&first, inserted.org_id)),
-        });
+        let added =
+            events::MessageAdded(Change::created(message_snapshot(&first, inserted.org_id)));
         outbox.record(&transaction, tenant, actor, subject, &added).await?;
         transaction.commit().await?;
         tracing::info!(ticket_id = %id, channel = opening.channel.as_str(), "support ticket opened");
@@ -401,8 +399,9 @@ impl SupportService {
         }
         if let Some(q) = filter.q.as_deref().filter(|q| !q.trim().is_empty()) {
             // `search_key` lưu dạng đã gấp (không dấu, chữ thường): gấp chuỗi tìm rồi so nguyên văn.
-            condition = condition
-                .with(Ticket::SEARCH_KEY.contains_verbatim(&autoxide_kernel::search::fold(q)));
+            condition = condition.with(
+                Ticket::SEARCH_KEY.contains_verbatim(&autoxide_kernel::unstable::search::fold(q)),
+            );
         }
         read.find::<Ticket>().filter(condition).page(Ticket::ID, page).await
     }
@@ -546,7 +545,7 @@ impl SupportService {
     ) -> Result<(), Error> {
         let outbox = &self.parts.outbox;
         let subject = events::ticket_subject(after.id);
-        let change = || Change { before: Some(snapshot(before)), after: Some(snapshot(after)) };
+        let change = || Change::updated(snapshot(before), snapshot(after));
         if before.status != after.status {
             let event = events::TicketStatusChanged(change());
             outbox.record(connection, tenant, actor, subject.clone(), &event).await?;
@@ -642,7 +641,7 @@ const NUMBERING: &str = "support:tickets";
 
 /// Khoá tìm: số phiếu và tiêu đề, không dấu.
 pub(crate) fn search_key(number: &str, subject: &str) -> String {
-    autoxide_kernel::search::fold(&format!("{number} {subject}"))
+    autoxide_kernel::unstable::search::fold(&format!("{number} {subject}"))
 }
 
 fn dedupe(links: Vec<String>) -> Vec<String> {
@@ -670,30 +669,32 @@ pub(crate) fn assignee_out_of_scope(assignee: Uuid) -> Error {
 }
 
 /// Những gì audit cần biết về một phiếu — không email, số điện thoại hay token.
-pub(crate) fn snapshot(ticket: &Ticket) -> Value {
-    json!({
-        "number": ticket.number,
-        "org_id": ticket.org_id,
-        "status": ticket.status,
-        "resolution": ticket.resolution,
-        "priority": ticket.priority,
-        "category": ticket.category,
-        "channel": ticket.channel,
-        "assignee_user_id": ticket.assignee_user_id,
-        "team_id": ticket.team_id,
-        "requester_user_id": ticket.requester_user_id,
-    })
+pub(crate) fn snapshot(ticket: &Ticket) -> events::TicketSnapshot {
+    events::TicketSnapshot {
+        number: ticket.number.clone(),
+        org_id: ticket.org_id,
+        status: ticket.status.clone(),
+        resolution: ticket.resolution.clone(),
+        priority: ticket.priority.clone(),
+        category: ticket.category.clone(),
+        channel: ticket.channel.clone(),
+        assignee_user_id: ticket.assignee_user_id,
+        team_id: ticket.team_id,
+        requester_user_id: ticket.requester_user_id,
+    }
 }
 
 /// Event về tin nhắn: không mang nội dung. `org_id`: đơn vị của phiếu (automation của đơn vị con
 /// chỉ thấy event nêu đơn vị).
-pub(crate) fn message_snapshot(message: &message::Model, org_id: Uuid) -> Value {
-    json!({
-        "id": message.id,
-        "ticket_id": message.ticket_id,
-        "org_id": org_id,
-        "kind": message.kind,
-        "author_kind": message.author_kind,
-        "author_user_id": message.author_user_id,
-    })
+pub(crate) fn message_snapshot(message: &message::Model, org_id: Uuid) -> events::MessageSnapshot {
+    events::MessageSnapshot {
+        id: message.id,
+        ticket_id: message.ticket_id,
+        org_id,
+        kind: message.kind.clone(),
+        author_kind: message.author_kind.clone(),
+        author_user_id: message.author_user_id,
+        mentions: None,
+        hidden_reason: None,
+    }
 }

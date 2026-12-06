@@ -26,8 +26,8 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::resource::{ResourceChange, ResourceEvent};
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::resource::{ResourceChange, ResourceEvent};
 
 use crate::config::{CommentsConfig, Mode};
 use crate::entity::{comment, target};

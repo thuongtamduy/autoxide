@@ -1109,8 +1109,6 @@
     column module varchar(64) NOT NULL
     column tenant_id uuid_text NOT NULL
     column marked_at timestamp_with_timezone_text NOT NULL
-    column claimed_by uuid_text NULL
-    column claimed_until timestamp_with_timezone_text NULL
     UNIQUE index (auto) (module, tenant_id)
 
 ## k0009_tenant_export_unfinished
@@ -1132,3 +1130,41 @@
     UNIQUE index kernel_tenant_exports_unfinished_unique (tenant_id)
     index kernel_tenant_exports_expiry_idx (status, expires_at)
     index kernel_tenant_exports_tenant_idx (tenant_id, id)
+
+## k0010_approval_decider
+~ table kernel_approval_requests
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column requested_by uuid_text NOT NULL
+    column api_key_id uuid_text NULL
+    column summary varchar(600) NOT NULL
+    column body_hash varchar(64) NOT NULL
+    column permissions text NOT NULL
+    column status varchar(16) NOT NULL
+    column decided_by uuid_text NULL
+    column decided_at timestamp_with_timezone_text NULL
+    column reason varchar(2000) NULL
+    column expires_at timestamp_with_timezone_text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column requester text NULL
+    column kind varchar(64) NULL
+    column reference varchar(128) NULL
+    column decider text NULL
+    UNIQUE index (auto) (id)
+    index kernel_approval_requests_list_idx (tenant_id, id)
+    index kernel_approval_requests_reference_idx (tenant_id, kind, reference, status)
+    index kernel_approval_requests_status_page_idx (tenant_id, status, id)
+
+## k0011_data_key_retired_sequence
+~ table kernel_data_keys
+    column id uuid_text NOT NULL
+    column tenant_id uuid_text NOT NULL
+    column purpose varchar(120) NOT NULL
+    column kind varchar(16) NOT NULL
+    column sealed_key text NOT NULL
+    column created_at timestamp_with_timezone_text NOT NULL
+    column retired_at timestamp_with_timezone_text NULL
+    column retired_sequence integer NULL
+    UNIQUE index (auto) (id)
+    UNIQUE index kernel_data_keys_active (tenant_id, purpose, kind)
+    index kernel_data_keys_lookup (tenant_id, purpose, kind, id)

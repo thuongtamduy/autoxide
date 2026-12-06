@@ -25,6 +25,7 @@ mod migration;
 mod permissions;
 mod privacy;
 mod profiles;
+mod recent_views;
 mod referrals;
 mod relocation;
 mod resource;
@@ -85,6 +86,7 @@ impl Module for CustomersModule {
         .relocation(relocation::relocation())
         .migrations(migration::all)
         .records(entity::all())
+        .retention(self.retention())
         .permissions(permissions::all())
         .events(events::all())
         .features([
@@ -152,7 +154,7 @@ impl Module for CustomersModule {
         {
             context.job(job)?;
         }
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "customers.stored_value",
             "Gift cards and store credit stay off unless the operator turned them on on purpose.",
             Arc::new(stored_value::StoredValueCheck(service.config.stored_value_enabled)),
@@ -194,6 +196,36 @@ impl Module for CustomersModule {
             engagement::PURGE_RECENT_VIEWS,
             Arc::new(engagement::DormantPurgeRecentViewsJob(config.recent_views_days)),
         ))
+    }
+}
+
+impl CustomersModule {
+    // Thời hạn lưu và loại dữ liệu (bước 37), đọc từ cấu hình đang có (rỗng trước `configure`).
+    fn retention(&self) -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
+        use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+        let Some(config) = &self.config else {
+            return Vec::new();
+        };
+        vec![
+            RetentionPolicy::new(
+                "customers.profiles",
+                "Customer profiles: name, phone number, email, birthday, gender, purchase history, groups, \
+                 points; deleted (personal fields) with the account.",
+                DataCategory::Basic,
+                Keep::UntilDeleted,
+            ),
+            RetentionPolicy::new(
+                "customers.recent_views",
+                "Products a signed-in buyer viewed, kept only with the separate consent \
+                 `customers.recently_viewed` and deleted when it is withdrawn. Sensitive: linked to an account \
+                 they are a history of online activity.",
+                // Nhạy cảm: lịch sử xem hàng gắn tài khoản là lịch sử hoạt động trực tuyến của một người — NĐ
+                // 356/2025/NĐ-CP Điều 4 xếp vào dữ liệu nhạy cảm; chỉ lưu khi có đồng ý riêng.
+                DataCategory::Sensitive,
+                Keep::Days(u32::try_from(config.recent_views_days).unwrap_or(u32::MAX)),
+            )
+            .setting(config::RECENT_VIEWS_DAYS.name),
+        ]
     }
 }
 

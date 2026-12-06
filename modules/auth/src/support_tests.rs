@@ -7,8 +7,8 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -300,7 +300,6 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
             max_hours: 8,
             catalog: services.roles.catalog().clone(),
             jobs: autoxide_kernel::job::JobQueue::new("auth"),
-            roles: services.roles.clone(),
         };
         let boss = autoxide_kernel::access::Principal::with_all_permissions(uuid::Uuid::now_v7())
             .in_tenant(services.tenant.id());
@@ -320,7 +319,11 @@ async fn khach_tat_ho_tro_chi_con_yeu_cau_co_tham_quyen() {
         support.grant(&boss, input("legal_request")).await.unwrap();
         let agent = autoxide_kernel::access::Principal::new(setup.agent_id, [])
             .in_tenant(services.tenant.id());
-        let entered = support.enter(&agent, &setup.shop).await.unwrap().unwrap();
+        let entered = support
+            .enter(&agent, &setup.shop, &crate::role::conditions::RequestFacts::new(None))
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(entered.access().as_str(), "support");
         assert!(entered.allows("auth.customers.read"));
     })
@@ -376,6 +379,53 @@ async fn chi_nhan_su_nen_tang_xem_va_thu_hoi_lan_cap() {
         // Trần thời hạn có trong cấu hình cho giao diện.
         let config = setup.app.get("/api/v1/kernel/client-config").send().await.unwrap().json();
         assert!(config["data"]["auth"]["support_access_max_hours"].as_u64().is_some(), "{config}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Nhân sự nền tảng có membership có điều kiện IP ở khách nền tảng: ngoài dải thì lần cấp hỗ trợ (kể cả cấp thẳng)
+/// không cho vào khách; trong dải thì vào được. Trước đây lần cấp bỏ qua điều kiện.
+#[tokio::test]
+async fn vao_ho_tro_theo_dieu_kien_membership_o_khach_nen_tang() {
+    use crate::role::conditions::RequestFacts;
+    TestDatabase::run(async |test| {
+        let (setup, services) = setup(test).await;
+        let (status, granted) = call(
+            &setup,
+            "POST",
+            "/support-grants",
+            &setup.platform_admin,
+            None,
+            Some(grant_body(&setup, "support", 2)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{granted}");
+        let memberships = json!({"memberships": [{
+            "org_id": services.tenant.id().as_uuid(),
+            "role_ids": [setup.role_id],
+            "conditions": {"allowed_ips": ["203.0.113.0/24"]},
+        }]});
+        let path = format!("/users/{}/memberships", setup.agent_id);
+        let (status, saved) =
+            call(&setup, "PUT", &path, &setup.platform_admin, None, Some(memberships)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        let support = crate::support::SupportService {
+            databases: setup.app.modules().tenancy().unwrap(),
+            outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
+            max_hours: 8,
+            catalog: services.roles.catalog().clone(),
+            jobs: autoxide_kernel::job::JobQueue::new("auth"),
+        };
+        let agent = autoxide_kernel::access::Principal::new(setup.agent_id, [])
+            .in_tenant(services.tenant.id());
+        let from = |ip: &str| RequestFacts::new(Some(ip.parse().unwrap()));
+        let outside = support.enter(&agent, &setup.shop, &from("198.51.100.1")).await.unwrap();
+        assert!(outside.is_none(), "ngoài dải: không vào");
+        let unknown = support.enter(&agent, &setup.shop, &RequestFacts::new(None)).await.unwrap();
+        assert!(unknown.is_none(), "không biết địa chỉ: không vào");
+        let inside = support.enter(&agent, &setup.shop, &from("203.0.113.9")).await.unwrap();
+        assert!(inside.is_some_and(|entered| entered.allows("auth.customers.read")));
     })
     .await
     .unwrap();

@@ -16,19 +16,19 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-use autoxide_kernel::mail::{MailTemplate, Mailer};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
+use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
 use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::events;
 use crate::permissions::INVITATIONS_MANAGE;
 use crate::session::{SessionService, Tokens};
-use crate::user::{NewUser, UserService};
+use crate::user::{NewUser, PreparedUser, UserService};
 
 const PURPOSE: &str = "invitation";
 /// Lời mời hết hạn quá chừng này ngày thì job dọn xoá dòng (event audit giữ).
@@ -149,7 +149,7 @@ pub(crate) struct Invitations {
     /// `AUTOXIDE_AUTH_INVITATION_DAYS`.
     pub days: i64,
     /// Hạn mức số nhân sự theo gói (bước 35).
-    pub entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
 }
 
 fn now() -> Timestamp {
@@ -166,7 +166,7 @@ impl Invitations {
         input: NewInvitation,
         language: Language,
     ) -> Result<Invitation, Error> {
-        let email = autoxide_kernel::email::normalize(&input.email);
+        let email = autoxide_kernel::unstable::email::normalize(&input.email);
         let name = input.name.as_deref().map(str::trim).unwrap_or_default().to_owned();
         let org_id = input.org_id.unwrap_or(root_of(tenant.id()).as_uuid());
         let roles: BTreeSet<Uuid> = input.role_ids.into_iter().collect();
@@ -274,11 +274,23 @@ impl Invitations {
         if let Some(status) = status {
             select = select.filter(InvitationRow::STATUS.eq(status.to_owned()));
         }
-        select.page_keyed(InvitationRow::ID, |row| row.id, page).await
+        let personal = crate::http::users::sees_personal(principal)?;
+        let found = select.page_keyed(InvitationRow::ID, |row| row.id, page).await?;
+        Ok(found.map(|row| shown(personal, row)))
     }
 
-    /// Thu hồi: link đã gửi hết dùng được. Đã thu hồi: giữ nguyên.
+    /// Thu hồi: link đã gửi hết dùng được. Đã thu hồi: giữ nguyên. Email người được mời che như ở [`list`](Self::list).
     pub(crate) async fn revoke(
+        &self,
+        tenant: &TenantContext,
+        principal: &Principal,
+        id: Uuid,
+    ) -> Result<Invitation, Error> {
+        let personal = crate::http::users::sees_personal(principal)?;
+        Ok(shown(personal, self.revoke_row(tenant, principal, id).await?))
+    }
+
+    async fn revoke_row(
         &self,
         tenant: &TenantContext,
         principal: &Principal,
@@ -328,6 +340,8 @@ impl Invitations {
         id: Uuid,
         language: Language,
     ) -> Result<Invitation, Error> {
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        let personal = crate::http::users::sees_personal(principal)?;
         let current = self.managed(tenant, principal, id).await?;
         if current.status != "pending" {
             return Err(not_pending(id));
@@ -345,7 +359,7 @@ impl Invitations {
         let job = InvitationJob { invitation_id: id, language: language.tag().to_owned() };
         self.jobs.enqueue(&transaction, tenant, &job, EnqueueOptions::default()).await?;
         transaction.commit().await?;
-        self.find(tenant, id).await
+        Ok(shown(personal, self.find(tenant, id).await?))
     }
 
     /// Job: phát token và gửi mail cho lời mời còn chờ.
@@ -452,46 +466,30 @@ impl Invitations {
                 None
             }
             None => {
-                let name = name
-                    .map(|name| name.trim().to_owned())
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or_else(|| {
-                        if invitation.name.is_empty() {
-                            invitation.email.clone()
-                        } else {
-                            invitation.name.clone()
-                        }
-                    });
-                let problems: Vec<FieldError> = match password.as_deref() {
-                    Some(password) => {
-                        self.users.password_problem(&tenant, "password", password).await?
-                    }
-                    None => None,
-                }
-                .into_iter()
-                .collect();
-                if !problems.is_empty() {
-                    return Err(Error::validation(problems));
-                }
-                Some(NewUser { email: invitation.email.clone(), name, password })
+                // Tên người nhận tự gõ; không thì tên trong lời mời; không thì phần trước `@` — không bao giờ là email
+                // đầy đủ (tên hiển thị không che).
+                let name = match name.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+                    Some(name) => name.to_owned(),
+                    None => crate::user::display_name(Some(&invitation.name), &invitation.email),
+                };
+                // Kiểm đầu vào và hash mật khẩu NGOÀI transaction; chưa ghi gì.
+                let input = NewUser { email: invitation.email.clone(), name, password };
+                Some(self.users.prepare_new(&tenant, input, Realm::Staff).await?)
             }
         };
         self.inviter_still_covers(&tenant, &invitation, existing.as_ref().map(|user| user.id))
             .await?;
-        // Chỉ một request thắng (16 request cùng token: một thành công).
-        let consumed = crate::token::consume_once(&tokens(), &tenant, PURPOSE, raw).await?;
-        if consumed.is_none() {
-            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
-            return Err(invalid().with_reason(why.as_str()));
-        }
-        let user_id = match new_account {
-            Some(input) => self.users.create(&tenant, Actor::system(), input).await?.id,
-            None => existing.map(|user| user.id).ok_or_else(invalid)?,
+        let user_id = match (&new_account, &existing) {
+            (Some(prepared), _) => prepared.id(),
+            (None, Some(user)) => user.id,
+            (None, None) => return Err(invalid()),
         };
         let roles: BTreeSet<Uuid> = invitation.roles().into_iter().collect();
-        // Hạn mức số nhân sự (bước 35): người chưa giữ role nào ở khách chiếm thêm một chỗ — giữ chỗ
-        // ngoài transaction của module, lỗi thì trả lại.
-        let joining = !roles.is_empty() && !crate::role::has_membership(&tenant, user_id).await?;
+        // Hạn mức số nhân sự (bước 35): người chưa giữ role nào ở khách chiếm thêm một chỗ. Giữ chỗ TRƯỚC
+        // mọi lần ghi (kiểm thử bảo mật vòng 2): gói từ chối thì không tạo tài khoản, không lưu mật khẩu, không
+        // tiêu token. Giữ chỗ ngoài transaction của module, lỗi thì trả lại.
+        let joining = !roles.is_empty()
+            && (new_account.is_some() || !crate::role::has_membership(&tenant, user_id).await?);
         let reference = crate::role::member_reference(user_id);
         let tenant_id = tenant.id();
         if joining {
@@ -499,8 +497,9 @@ impl Invitations {
                 .reserve(tenant_id, &crate::role::MEMBERS_LIMIT, 1, &reference)
                 .await?;
         }
+        let account = Accepting { raw, new_account, user_id };
         let accepted =
-            self.accept_roles(tenant, user_id, &invitation, &roles, principal, user_agent).await;
+            self.accept_roles(tenant, account, &invitation, &roles, principal, user_agent).await;
         if joining {
             match &accepted {
                 Ok(done) => {
@@ -556,27 +555,23 @@ impl Invitations {
         Ok(())
     }
 
-    /// Gán role của lời mời `invitation` cho `user_id` trong một transaction (đã tiêu token).
+    /// Tiêu token, tạo tài khoản mới (nếu có) và gán role của lời mời `invitation` — tất cả trong MỘT transaction.
     async fn accept_roles(
         &self,
         tenant: TenantContext,
-        user_id: Uuid,
+        account: Accepting<'_>,
         invitation: &Invitation,
         roles: &BTreeSet<Uuid>,
         principal: Option<&Principal>,
         user_agent: Option<&str>,
     ) -> Result<Accepted, Error> {
+        let Accepting { raw, new_account, user_id } = account;
         let id = invitation.id;
         let transaction = tenant.db().begin_write().await?;
-        if principal.is_none() {
-            // Tài khoản mới: email nhận được mail mời là của người này.
-            self.users
-                .apply_verified_email(&transaction, user_id, &invitation.email, now())
-                .await?;
-        }
-        // Chốt lời mời trước khi gán role, chỉ khi nó còn `pending`: quản trị vừa thu hồi
-        // (`revoke` đổi có điều kiện cùng dòng) trong lúc người được mời đang nhận thì bên nhận thấy
-        // lời mời đã đóng và không nhận role — không ghi đè `revoked` thành `accepted`.
+        // Chốt lời mời TRƯỚC, chỉ khi nó còn `pending`: quản trị vừa thu hồi (`revoke` đổi có điều kiện cùng dòng)
+        // trong lúc người được mời đang nhận thì bên nhận thấy lời mời đã đóng và không nhận role — không ghi đè
+        // `revoked` thành `accepted`. Dòng lời mời rồi mới tới token: cùng thứ tự khoá với `revoke` / `resend`, không
+        // deadlock trên Postgres. Request cùng lời mời chạy đồng thời chờ ở đây; chỉ một thắng.
         let accepted = transaction
             .update::<InvitationRow>()
             .set(InvitationRow::STATUS, "accepted".to_owned())
@@ -589,6 +584,24 @@ impl Invitations {
         if accepted == 0 {
             transaction.rollback().await?;
             return Err(invalid().with_reason("closed"));
+        }
+        // Token tiêu trong CÙNG transaction với tài khoản mới và role — hỏng bước nào thì không bước nào được ghi.
+        if tokens().consume(&transaction, &tenant, PURPOSE, raw).await?.is_none() {
+            transaction.rollback().await?;
+            let why = tokens().rejection(&tenant.db().read(), &tenant, PURPOSE, raw).await?;
+            return Err(invalid().with_reason(why.as_str()));
+        }
+        if let Some(prepared) = new_account {
+            self.users
+                .insert_new_in(&transaction, &tenant, Actor::system(), prepared, false)
+                .await?;
+            tracing::info!(%user_id, "user created from an invitation");
+        }
+        if principal.is_none() {
+            // Tài khoản mới: email nhận được mail mời là của người này.
+            self.users
+                .apply_verified_email(&transaction, user_id, &invitation.email, now())
+                .await?;
         }
         crate::role::add_roles(&transaction, &tenant, user_id, invitation.org_id, roles).await?;
         let event = events::InvitationAccepted {
@@ -610,6 +623,13 @@ impl Invitations {
         };
         Ok(Accepted { tenant, user_id, tokens })
     }
+}
+
+/// Người nhận lời mời: token thô (tiêu trong transaction ghi), tài khoản mới đã chuẩn bị (nếu chưa có), ID người dùng.
+struct Accepting<'a> {
+    raw: &'a str,
+    new_account: Option<PreparedUser>,
+    user_id: Uuid,
 }
 
 fn existing_account(principal: Option<&Principal>) -> bool {
@@ -686,6 +706,19 @@ impl crate::api::Invitations for Invitations {
             expires_at: row.expires_at,
         })
     }
+}
+
+/// Lời mời cho người quản lý xem (bước 54 P8): email người được mời là dữ liệu cá nhân của người ngoài — che khi thiếu
+/// `auth.read_personal` (`personal` = [`crate::http::users::sees_personal`]); tên người mời gõ mà là một địa chỉ email
+/// cũng che như email.
+fn shown(personal: bool, mut row: Invitation) -> Invitation {
+    if !personal {
+        row.email = autoxide_kernel::privacy::mask_email(&row.email);
+        if row.name.contains('@') {
+            row.name = autoxide_kernel::privacy::mask_email(&row.name);
+        }
+    }
+    row
 }
 
 #[cfg(test)]

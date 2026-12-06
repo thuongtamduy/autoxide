@@ -85,10 +85,13 @@ pub(crate) fn parse_user(body: &Value) -> Result<UserInput, ScimError> {
         .flatten()
         .collect::<Vec<_>>()
         .join(" ");
-    let display = text(body.get("displayname"))
+    // Tên hiển thị không che (đồng nghiệp đều thấy) nên không bao giờ là email: Entra / Okta hay để `userName` (và
+    // đôi khi `displayName`) là email — lấy phần trước `@` (`display_name`).
+    let given = text(body.get("displayname"))
         .or(formatted)
         .or((!joined.is_empty()).then_some(joined))
         .unwrap_or_else(|| user_name.clone());
+    let display = crate::user::display_name(Some(&given), &user_name);
     for (field, value) in [
         ("displayName", Some(&display)),
         ("name.givenName", given_name.as_ref()),
@@ -110,7 +113,7 @@ pub(crate) fn parse_user(body: &Value) -> Result<UserInput, ScimError> {
         })
         .and_then(|email| text(email.get("value")))
         .unwrap_or_else(|| user_name.clone());
-    let email = autoxide_kernel::email::normalize(&email);
+    let email = autoxide_kernel::unstable::email::normalize(&email);
     if !user_name.is_empty() && crate::user::check_email_field("emails", &email).is_some() {
         problems
             .push("`emails` must hold a valid work email (or `userName` must be one)".to_owned());

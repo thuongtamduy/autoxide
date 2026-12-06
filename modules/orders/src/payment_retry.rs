@@ -8,9 +8,9 @@
 //! thanh toán). Gọi lại cùng `Idempotency-Key` không tính thêm lượt.
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::reference::{Submitted, fingerprint};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use serde_json::json;
 use uuid::Uuid;
 

@@ -91,6 +91,8 @@ pub(crate) struct KernelModule {
     stream_config: crate::event::stream::StreamConfig,
     /// `AUTOXIDE_GRAPHQL_*` (step 71 G7); filled at `configure`, published at `start` for the HTTP layer.
     graphql: crate::graphql::GraphqlConfig,
+    /// `AUTOXIDE_SMS_CODES_*`; filled at `configure`, published at `start` for modules that text codes.
+    sms_codes: crate::throttle::SmsCodeLimits,
     /// SSE event stream hub; available after `start`.
     stream: Option<crate::event::StreamHub>,
     /// `AUTOXIDE_SEARCH_BACKEND` (step 40 P7); filled at `configure`.
@@ -150,6 +152,7 @@ impl KernelModule {
             jobs: None,
             stream_config: Default::default(),
             graphql: Default::default(),
+            sms_codes: Default::default(),
             stream: None,
             search_backend: crate::search::DATABASE_BACKEND.to_owned(),
             search: None,
@@ -337,6 +340,15 @@ impl Module for KernelModule {
                  encrypted with it, and a key kept in the database does not protect a backup. \
                  Generate one with `openssl rand -base64 48` and back it up apart from the database",
             ),
+            // Production (cùng cách nhận biết như HSTS mặc định: URL công khai `https://`): khoá gốc nằm trong database
+            // thì đi theo mọi bản sao lưu — ai có bản sao lưu mở được mọi secret đã mã hoá.
+            Ok(None) if production(reader) => reader.reject(
+                &crate::secret::SECRET_KEY,
+                "is required in production (AUTOXIDE_HTTP_PUBLIC_URL starts with `https://`): \
+                 without it the root key is kept in the database, so every backup holds the key to \
+                 the secrets stored encrypted. Generate one with `openssl rand -base64 48`, set the \
+                 same value on every server and keep a copy apart from the database and its backups",
+            ),
             other => other,
         };
         let previous = crate::secret::read_previous(reader);
@@ -354,6 +366,7 @@ impl Module for KernelModule {
         });
         let stream_config = crate::event::stream::StreamConfig::read(reader);
         let graphql = crate::graphql::read_settings(reader);
+        let sms_codes = crate::throttle::SmsCodeLimits::read(reader);
         let relocation_drain = crate::tenancy::relocate::Wiring::read(reader);
         let sandbox = crate::tenancy::sandbox::Wiring::read(reader);
         let search_backend = reader.get_with(&crate::search::SEARCH_BACKEND, |raw| {
@@ -392,6 +405,7 @@ impl Module for KernelModule {
         self.source_timeout = source_timeout?;
         self.stream_config = stream_config?;
         self.graphql = graphql?;
+        self.sms_codes = sms_codes?;
         self.search_backend = search_backend?;
         self.relocations.set(relocation_drain?);
         self.sandboxes.set(sandbox?);
@@ -419,6 +433,9 @@ impl Module for KernelModule {
         self.stream = Some(hub.clone());
         context.provide::<crate::event::StreamHub>(Arc::new(hub))?;
         context.provide::<crate::graphql::GraphqlConfig>(Arc::new(self.graphql.clone()))?;
+        // Ngân sách mã SMS chung mọi module gửi mã (kiểm thử bảo mật vòng 2).
+        let sms_codes = crate::throttle::SmsCodeBudget::new(self.sms_codes)?;
+        context.provide::<crate::throttle::SmsCodeBudget>(Arc::new(sms_codes))?;
         // Chỉ mục tìm kiếm thay được (bước 40 P7): module khai loại tài liệu, bộ máy theo cấu hình.
         let search = crate::search::SearchIndex::new(&self.search_backend);
         self.search = Some(search.clone());
@@ -695,6 +712,10 @@ pub(crate) fn migrations() -> Vec<Box<dyn crate::migration::Migration>> {
         Box::new(crate::tenancy::dormant_seeds::CreateDormantSeeds),
         // Mỗi khách nhiều nhất một lượt xuất chưa xong: hai lần xin cùng lúc trên Postgres thành một lượt (G16).
         Box::new(crate::tenancy::exports::AddTenantExportUnfinished),
+        // Quyền của người quyết yêu cầu do module tạo, lúc quyết: module kiểm lại theo đúng quyền đó (bước 54).
+        Box::new(crate::ops::approvals::AddApprovalDecider),
+        // Khoá đã nghỉ chỉ kiểm được tới số thứ tự lúc nghỉ: khoá chuỗi audit cũ bị lộ không ký thêm được dòng (G16).
+        Box::new(crate::security::keys::schema::AddRetiredSequence),
     ]
 }
 
@@ -736,6 +757,12 @@ fn request_timeout(reader: &ConfigReader<'_>) -> Option<u64> {
         .iter()
         .find(|value| value.setting.name == "AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS")
         .and_then(|value| value.display_value().trim().parse().ok())
+}
+
+/// The server runs in production: its public URL (`AUTOXIDE_HTTP_PUBLIC_URL`) is `https://` — the same test that turns
+/// HSTS on by default. A development machine has no public URL or an `http://` one.
+fn production(reader: &ConfigReader<'_>) -> bool {
+    reader.configured(&crate::public_url::PUBLIC_URL).is_some_and(crate::public_url::is_https)
 }
 
 /// The kernel settings (read before modules) set `AUTOXIDE_TENANCY_MODE=multi`.

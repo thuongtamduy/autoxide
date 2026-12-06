@@ -15,10 +15,10 @@ mod store;
 
 use std::sync::Arc;
 
-use autoxide_kernel::entitlement::{EntitlementsHandle, Feature, Limit, Period};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature, Limit, Period};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};
@@ -46,7 +46,7 @@ struct CountGate {
 struct RealCount(Arc<std::sync::atomic::AtomicI64>, Option<Arc<CountGate>>);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for RealCount {
+impl autoxide_kernel::unstable::entitlement::UsageCounter for RealCount {
     async fn count(
         &self,
         _tenant: &autoxide_kernel::tenancy::TenantContext,

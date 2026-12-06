@@ -26,7 +26,7 @@ pub(crate) fn check_buyer(buyer: &Buyer, kind: &str, problems: &mut Vec<FieldErr
         ));
     }
     if let Some(email) = &buyer.email {
-        autoxide_kernel::email::checked(email, "buyer.email", problems);
+        autoxide_kernel::unstable::email::checked(email, "buyer.email", problems);
     }
     match &buyer.tax_code {
         Some(code) if !valid_tax_code(code) => problems.push(FieldError::new(

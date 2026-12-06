@@ -241,7 +241,7 @@ pub(crate) fn token_in(text: &str) -> String {
 }
 
 /// Token huỷ đăng ký trong header `List-Unsubscribe` của `mail`.
-pub(crate) fn unsubscribe_token(mail: &autoxide_kernel::mail::Mail) -> String {
+pub(crate) fn unsubscribe_token(mail: &autoxide_kernel::unstable::mail::Mail) -> String {
     let header = mail
         .headers
         .iter()

@@ -10,8 +10,8 @@ use std::sync::Arc;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::Deserialize;
 use uuid::Uuid;
 

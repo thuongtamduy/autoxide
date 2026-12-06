@@ -5,10 +5,6 @@ use std::time::Duration;
 
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::provider::{
-    Environment, ProviderAccounts, Target, WebhookAck, constant_time_eq, hex, hmac_sha256,
-    http_client, not_configured, send,
-};
 use autoxide_kernel::tenancy::{SettingValue, TenantContext, TenantId};
 use autoxide_kernel::time::{Date, Timestamp};
 use autoxide_kernel::unstable::connections::{ConnectionProbe, ConnectionStatus};
@@ -16,6 +12,10 @@ use autoxide_kernel::unstable::payment::{
     self, GatewayCapabilities, GatewayNotification, GatewayPayment, GatewayPaymentStatus,
     GatewayRefund, NotificationKind, PaymentGateway, PaymentIntent, RefundIntent, RefundStatus,
     StatementPage,
+};
+use autoxide_kernel::unstable::provider::{
+    Environment, ProviderAccounts, Target, WebhookAck, constant_time_eq, hex, hmac_sha256,
+    http_client, not_configured, send,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;

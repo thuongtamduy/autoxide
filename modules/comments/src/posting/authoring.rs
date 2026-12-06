@@ -15,18 +15,18 @@ use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
-use autoxide_kernel::tokens::OneTimeTokens;
-use serde_json::json;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
 use crate::entity::{comment, profile, subscription};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{COMMENTS_MODERATE, COMMENTS_POST};
 use crate::posting::{banned, banned_word};
 use crate::service::{
     Comment, CommentsService, Status, is_unique_violation, now, shift_counts, summary,
 };
 use crate::text::{self, Format};
+use autoxide_kernel::event::Change;
 
 fn not_author() -> Error {
     Error::forbidden(
@@ -147,15 +147,15 @@ impl CommentsService {
         let to = if hold.is_some() { Status::Pending } else { from };
 
         let mut row = before.clone();
-        row.search_key = autoxide_kernel::search::fold(&format!(
+        row.search_key = autoxide_kernel::unstable::search::fold(&format!(
             "{body} {}",
             before.author_name.as_deref().unwrap_or_default()
         ));
-        row.match_key = autoxide_kernel::search::exact_key(&format!(
+        row.match_key = autoxide_kernel::unstable::search::exact_key(&format!(
             "{body} {}",
             before.author_name.as_deref().unwrap_or_default()
         ));
-        row.content_hash = autoxide_kernel::antispam::content_hash(&body);
+        row.content_hash = autoxide_kernel::unstable::antispam::content_hash(&body);
         row.body = body;
         row.format = format.as_str().to_owned();
         row.edited_at = Some(now);
@@ -168,7 +168,7 @@ impl CommentsService {
         let after = update_if_unchanged(&transaction, row, &before).await?;
         shift_counts(&transaction, &after, Some(from), Some(to)).await?;
         let actor = principal.map_or_else(Actor::public, Actor::from);
-        let change = Change { before: Some(summary(&before)), after: Some(summary(&after)) };
+        let change = Change::updated(summary(&before), summary(&after));
         self.outbox
             .record(
                 &transaction,
@@ -421,7 +421,7 @@ pub(crate) async fn soft_delete(
     row.hold_reason = None;
     row.search_key = String::new();
     row.match_key = String::new();
-    row.content_hash = autoxide_kernel::antispam::content_hash("");
+    row.content_hash = autoxide_kernel::unstable::antispam::content_hash("");
     row.updated_at = now;
     if matches!(how, Deletion::Erased) {
         row.user_id = None;
@@ -436,9 +436,14 @@ pub(crate) async fn soft_delete(
         .await?;
     tokens.forget(connection, tenant, &before.id.to_string()).await?;
     if let (Deletion::ByAuthor(actor), Some(outbox)) = (how, outbox) {
-        let mut after_summary = summary(&after);
-        after_summary["hard"] = json!(false);
-        let change = Change { before: Some(summary(before)), after: Some(after_summary) };
+        let change = events::CommentDeletedSnapshot {
+            before: summary(before),
+            after: events::CommentDeletedAfter {
+                hard: false,
+                count: None,
+                summary: Some(summary(&after)),
+            },
+        };
         outbox
             .record(
                 connection,

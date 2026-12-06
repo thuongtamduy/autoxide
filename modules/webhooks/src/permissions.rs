@@ -2,12 +2,15 @@
 
 use autoxide_kernel::access::{Permission, Risk};
 
+// `scoped`: người quản lý một nhánh chỉ tạo / thấy webhook của nhánh mình, webhook đó chỉ nhận event của nhánh.
 pub(crate) const WEBHOOKS_MANAGE: Permission = Permission::new(
     "webhooks.manage",
     "Create, change and delete webhook endpoints and see their deliveries. An endpoint receives \
      every event it subscribes to, including users' personal data: give it to administrators \
-     only.",
+     only. Granted for one unit, it manages that unit's endpoints, which receive only that \
+     unit's events.",
 )
+.scoped()
 // Điểm nhận webhook là một chương trình nhận dữ liệu cá nhân: trao permission này (role, lời mời) và trỏ điểm nhận tới
 // nơi mới đều là trao quyền xem dữ liệu nhạy cảm — đòi phiên vừa xác nhận lại (bước 54 P5).
 .with_risk(Risk::SensitiveData);

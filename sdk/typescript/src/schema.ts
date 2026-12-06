@@ -583,9 +583,12 @@ export type AuditEntryResponse = {
    * self-registration).
    */
   actor_user_id?: string | null;
-  /** State after the change, when it applies. */
+  /** State after the change, when it applies; `null` like `before`. */
   after?: unknown;
-  /** State before the change, when it applies. */
+  /**
+   * State before the change, when it applies. `null` for an event whose payload carries personal data
+   * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
+   */
   before?: unknown;
   /** Other facts about the change. */
   details?: unknown;
@@ -3113,8 +3116,8 @@ export type CommentBan = {
   /** When it ends; `null`: never. */
   until?: string | null;
   /**
-   * User id, email address or `ip_fingerprint`. An email address is masked
-   * (`a•••@example.com`) in lists without `comments.read_personal`.
+   * User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked
+   * (`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.
    */
   value: string;
 };
@@ -3161,7 +3164,8 @@ export type CommentDetail = {
   id: string;
   /**
    * Keyed hash of the author's network block (never the address itself); use it to ban;
-   * cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.
+   * cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except
+   * on your own comments.
    */
   ip_fingerprint?: string | null;
   /** `en` or `vi`. */
@@ -3423,6 +3427,13 @@ export type ComplianceCase = {
   id: string;
   /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
   kind: string;
+  /** When the reported party objected (the target was shown again). */
+  objected_at?: string | null;
+  /**
+   * The reported party may object until this time; with no objection the case is decided `upheld`
+   * (removed for good) by itself afterwards.
+   */
+  objection_due_at?: string | null;
   /** `true` while open and past `decide_by`. */
   overdue: boolean;
   /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -3439,6 +3450,11 @@ export type ComplianceCase = {
   respondent_org_id?: string | null;
   /** Users who may answer: the owners of the target. */
   respondent_user_ids: string[];
+  /**
+   * A rights holder's copyright request: temporarily remove the target before this time (Decree
+   * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+   */
+  restrict_due_at?: string | null;
   /** The target is hidden while the case is handled (or after an upheld decision). */
   restricted: boolean;
   /** Certificates, registrations, links given as evidence. */
@@ -3485,8 +3501,8 @@ export type ComplianceCaseEntry = {
   files: string[];
   id: string;
   /**
-   * `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-   * party), `decision` or `disclosure`.
+   * `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+   * reported party), `decision` or `disclosure`.
    */
   kind: string;
 };
@@ -4449,6 +4465,12 @@ export type ComplianceRespondentCase = {
   entries: ComplianceCaseEntry[];
   id: string;
   kind: string;
+  objected_at?: string | null;
+  /**
+   * Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+   * before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+   */
+  objection_due_at?: string | null;
   reference: string;
   reporter_kind: string;
   /** Name of the reporter when it is a rights holder or an authority; `null` otherwise. */
@@ -4811,7 +4833,7 @@ export type ConfirmedList = {
 /** Two permissions one person should not hold together. */
 export type ConflictResponse = {
   first: string;
-  /** Why one person should not hold both. */
+  /** Why one person should not hold both, in the language of `Accept-Language`. */
   reason: string;
   second: string;
 };
@@ -5418,6 +5440,13 @@ export type CreateEndpointRequest = {
    * event.
    */
   events: string[];
+  /**
+   * The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`
+   * and the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole
+   * tenant, otherwise the only unit where you do (required when there are several). Events that name no unit
+   * reach only endpoints of the whole tenant.
+   */
+  org_id?: string | null;
   /** Where to send events: an `https://` address, up to 2048 characters. */
   url: string;
 };
@@ -5994,7 +6023,7 @@ export type CustomerProfile = {
   orders_count: number;
   /** Unit where the customer registered or first bought. */
   org_id: string;
-  /** Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full. */
+  /** Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full. */
   phone_masked?: string | null;
   /** Membership tier code. */
   tier?: string | null;
@@ -6371,9 +6400,12 @@ export type Data_AuditEntryResponse = {
      * self-registration).
      */
     actor_user_id?: string | null;
-    /** State after the change, when it applies. */
+    /** State after the change, when it applies; `null` like `before`. */
     after?: unknown;
-    /** State before the change, when it applies. */
+    /**
+     * State before the change, when it applies. `null` for an event whose payload carries personal data
+     * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
+     */
     before?: unknown;
     /** Other facts about the change. */
     details?: unknown;
@@ -7376,8 +7408,8 @@ export type Data_CommentBan = {
     /** When it ends; `null`: never. */
     until?: string | null;
     /**
-     * User id, email address or `ip_fingerprint`. An email address is masked
-     * (`a•••@example.com`) in lists without `comments.read_personal`.
+     * User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked
+     * (`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.
      */
     value: string;
   };
@@ -7421,7 +7453,8 @@ export type Data_CommentDetail = {
     id: string;
     /**
      * Keyed hash of the author's network block (never the address itself); use it to ban;
-     * cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.
+     * cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except
+     * on your own comments.
      */
     ip_fingerprint?: string | null;
     /** `en` or `vi`. */
@@ -7667,6 +7700,13 @@ export type Data_ComplianceCase = {
     id: string;
     /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
     kind: string;
+    /** When the reported party objected (the target was shown again). */
+    objected_at?: string | null;
+    /**
+     * The reported party may object until this time; with no objection the case is decided `upheld`
+     * (removed for good) by itself afterwards.
+     */
+    objection_due_at?: string | null;
     /** `true` while open and past `decide_by`. */
     overdue: boolean;
     /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -7683,6 +7723,11 @@ export type Data_ComplianceCase = {
     respondent_org_id?: string | null;
     /** Users who may answer: the owners of the target. */
     respondent_user_ids: string[];
+    /**
+     * A rights holder's copyright request: temporarily remove the target before this time (Decree
+     * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+     */
+    restrict_due_at?: string | null;
     /** The target is hidden while the case is handled (or after an upheld decision). */
     restricted: boolean;
     /** Certificates, registrations, links given as evidence. */
@@ -7713,8 +7758,8 @@ export type Data_ComplianceCaseEntry = {
     files: string[];
     id: string;
     /**
-     * `note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-     * party), `decision` or `disclosure`.
+     * `note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+     * reported party), `decision` or `disclosure`.
      */
     kind: string;
   };
@@ -8878,7 +8923,7 @@ export type Data_CustomerProfile = {
     orders_count: number;
     /** Unit where the customer registered or first bought. */
     org_id: string;
-    /** Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full. */
+    /** Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full. */
     phone_masked?: string | null;
     /** Membership tier code. */
     tier?: string | null;
@@ -9050,6 +9095,20 @@ export type Data_EndpointResponse = {
     events: string[];
     id: string;
     last_delivery?: LastDelivery | null;
+    /**
+     * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+     * whole tenant, receiving every unit's events.
+     */
+    org_id?: string | null;
+    /**
+     * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+     * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+     * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+     * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+     * receive every unit's events, then turn it on). `null` when a person turned it off, or
+     * while it is on. Turning it on again makes you the person who answers for it.
+     */
+    paused_reason?: string | null;
     updated_at: string;
     url: string;
   };
@@ -11254,7 +11313,7 @@ export type Data_OrdersCodeSent = {
     /** Id of the code: confirm with it. */
     lookup_id: string;
     order_id: string;
-    /** Where the code went, masked (`090•••567`). */
+    /** Where the code went, masked (`+84•••567`). */
     phone: string;
     /** Seconds to wait before asking for another code. */
     resend_after: number;
@@ -13529,7 +13588,8 @@ export type Data_SubmissionResponse = {
     answers: AnswerResponse[];
     /**
      * Proof of consent when the form has a `consent` field: `{text, version, at, source,
-     * field, ip_fingerprint}` — the exact text shown, the form version, when.
+     * field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+     * `ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
      */
     consent?: Record<string, unknown> | null;
     created_at: string;
@@ -13550,14 +13610,20 @@ export type Data_SubmissionResponse = {
     id: string;
     /**
      * Keyed hash of the sender's network block (never the address itself); cleared after
-     * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+     * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
      */
     ip_fingerprint?: string | null;
     /** Language the sender saw: `en` or `vi`. */
     locale?: string | null;
-    /** Page the form was sent from. */
+    /**
+     * Page the form was sent from. Without `forms.read_personal` only its scheme and host
+     * (`https://shop.example`): the path, query and fragment may carry personal data.
+     */
     page_url?: string | null;
-    /** Page that led the sender to the form, when the website sends it. */
+    /**
+     * Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+     * without `forms.read_personal`.
+     */
     referrer?: string | null;
     /**
      * Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
@@ -13594,7 +13660,7 @@ export type Data_SubscribeResponse = {
 export type Data_SubscriberResponse = {
   /** A subscriber (one per email address). */
   data: {
-    /** Set by admins (and imports). */
+    /** Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`. */
     attributes: Record<string, unknown>;
     blocked_reason?: string | null;
     created_at: string;
@@ -13603,6 +13669,7 @@ export type Data_SubscriberResponse = {
     id: string;
     /** Language of the confirmation mail. */
     locale: NewsletterLocale;
+    /** Masked (`•••`) without `newsletter.read_personal`. */
     name?: string | null;
     /** Soft bounces since the address was last taken off the suppression list. */
     soft_bounces: number;
@@ -15191,8 +15258,12 @@ export type Data_WishlistAlerts = {
 export type Data_WithholdingQuote = {
   /** Taxes to withhold. */
   data: {
+    /** Taxes to withhold in full, before any of `reductions`. */
     components: TaxComponent[];
+    /** Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies. */
+    reductions?: TaxWithholdingReduction[];
     snapshot: Record<string, unknown>;
+    /** Sum of `components`, before any of `reductions`. */
     total: Money;
   };
 };
@@ -15496,6 +15567,20 @@ export type EndpointResponse = {
   events: string[];
   id: string;
   last_delivery?: LastDelivery | null;
+  /**
+   * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+   * whole tenant, receiving every unit's events.
+   */
+  org_id?: string | null;
+  /**
+   * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+   * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+   * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+   * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+   * receive every unit's events, then turn it on). `null` when a person turned it off, or
+   * while it is on. Turning it on again makes you the person who answers for it.
+   */
+  paused_reason?: string | null;
   updated_at: string;
   url: string;
 };
@@ -18743,6 +18828,11 @@ export type ModuleEvent = {
   description: string;
   name: string;
   /**
+   * The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,
+   * and the event is never streamed. Absent when the payload holds none.
+   */
+  personal_permission?: string | null;
+  /**
    * The event also reaches, without `stream_permission`, the users it names as its audience
    * (e.g. the customer and the assigned agent of a conversation).
    */
@@ -19549,7 +19639,7 @@ export type NotificationRequest = {
 };
 
 /** Why a channel was not used. */
-export type NotificationSkipReason = "no_consent" | "consent_withdrawn" | "preference_off" | "no_address" | "channel_disabled" | "quiet_hours_expired" | "invitation_used" | "throttled";
+export type NotificationSkipReason = "no_consent" | "consent_withdrawn" | "preference_off" | "no_address" | "channel_disabled" | "quiet_hours_expired" | "marketing_limit" | "invitation_used" | "throttled";
 
 /** A channel that was not used, and why. */
 export type NotificationSkipped = {
@@ -20248,7 +20338,7 @@ export type OrdersCodeSent = {
   /** Id of the code: confirm with it. */
   lookup_id: string;
   order_id: string;
-  /** Where the code went, masked (`090•••567`). */
+  /** Where the code went, masked (`+84•••567`). */
   phone: string;
   /** Seconds to wait before asking for another code. */
   resend_after: number;
@@ -20382,7 +20472,7 @@ export type OrdersLookupRequest = {
 export type OrdersMaskedContact = {
   /** Initials of family and middle names, then the given name (`N. V. An`). */
   name: string;
-  /** First 3 and last 3 digits (`090•••567`). */
+  /** First 3 and last 3 digits (`090•••567`; `+84•••567` for an international number). */
   phone: string;
 };
 
@@ -21412,9 +21502,12 @@ export type Page_AuditEntryResponse = {
      * self-registration).
      */
     actor_user_id?: string | null;
-    /** State after the change, when it applies. */
+    /** State after the change, when it applies; `null` like `before`. */
     after?: unknown;
-    /** State before the change, when it applies. */
+    /**
+     * State before the change, when it applies. `null` for an event whose payload carries personal data
+     * (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
+     */
     before?: unknown;
     /** Other facts about the change. */
     details?: unknown;
@@ -22195,8 +22288,8 @@ export type Page_CommentBan = {
     /** When it ends; `null`: never. */
     until?: string | null;
     /**
-     * User id, email address or `ip_fingerprint`. An email address is masked
-     * (`a•••@example.com`) in lists without `comments.read_personal`.
+     * User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked
+     * (`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.
      */
     value: string;
   }[];
@@ -22233,7 +22326,8 @@ export type Page_CommentDetail = {
     id: string;
     /**
      * Keyed hash of the author's network block (never the address itself); use it to ban;
-     * cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.
+     * cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except
+     * on your own comments.
      */
     ip_fingerprint?: string | null;
     /** `en` or `vi`. */
@@ -22370,6 +22464,13 @@ export type Page_ComplianceCase = {
     id: string;
     /** `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`. */
     kind: string;
+    /** When the reported party objected (the target was shown again). */
+    objected_at?: string | null;
+    /**
+     * The reported party may object until this time; with no objection the case is decided `upheld`
+     * (removed for good) by itself afterwards.
+     */
+    objection_due_at?: string | null;
     /** `true` while open and past `decide_by`. */
     overdue: boolean;
     /** Short reference for people, e.g. `C-1A2B3C4D`. */
@@ -22386,6 +22487,11 @@ export type Page_ComplianceCase = {
     respondent_org_id?: string | null;
     /** Users who may answer: the owners of the target. */
     respondent_user_ids: string[];
+    /**
+     * A rights holder's copyright request: temporarily remove the target before this time (Decree
+     * 17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+     */
+    restrict_due_at?: string | null;
     /** The target is hidden while the case is handled (or after an upheld decision). */
     restricted: boolean;
     /** Certificates, registrations, links given as evidence. */
@@ -22661,6 +22767,12 @@ export type Page_ComplianceRespondentCase = {
     entries: ComplianceCaseEntry[];
     id: string;
     kind: string;
+    objected_at?: string | null;
+    /**
+     * Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+     * before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+     */
+    objection_due_at?: string | null;
     reference: string;
     reporter_kind: string;
     /** Name of the reporter when it is a rights holder or an authority; `null` otherwise. */
@@ -23150,7 +23262,7 @@ export type Page_CustomerProfile = {
     orders_count: number;
     /** Unit where the customer registered or first bought. */
     org_id: string;
-    /** Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full. */
+    /** Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full. */
     phone_masked?: string | null;
     /** Membership tier code. */
     tier?: string | null;
@@ -23277,6 +23389,20 @@ export type Page_EndpointResponse = {
     events: string[];
     id: string;
     last_delivery?: LastDelivery | null;
+    /**
+     * The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+     * whole tenant, receiving every unit's events.
+     */
+    org_id?: string | null;
+    /**
+     * Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+     * longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+     * (the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+     * the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+     * receive every unit's events, then turn it on). `null` when a person turned it off, or
+     * while it is on. Turning it on again makes you the person who answers for it.
+     */
+    paused_reason?: string | null;
     updated_at: string;
     url: string;
   }[];
@@ -27109,7 +27235,8 @@ export type Page_SubmissionResponse = {
     answers: AnswerResponse[];
     /**
      * Proof of consent when the form has a `consent` field: `{text, version, at, source,
-     * field, ip_fingerprint}` — the exact text shown, the form version, when.
+     * field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+     * `ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
      */
     consent?: Record<string, unknown> | null;
     created_at: string;
@@ -27130,14 +27257,20 @@ export type Page_SubmissionResponse = {
     id: string;
     /**
      * Keyed hash of the sender's network block (never the address itself); cleared after
-     * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+     * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
      */
     ip_fingerprint?: string | null;
     /** Language the sender saw: `en` or `vi`. */
     locale?: string | null;
-    /** Page the form was sent from. */
+    /**
+     * Page the form was sent from. Without `forms.read_personal` only its scheme and host
+     * (`https://shop.example`): the path, query and fragment may carry personal data.
+     */
     page_url?: string | null;
-    /** Page that led the sender to the form, when the website sends it. */
+    /**
+     * Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+     * without `forms.read_personal`.
+     */
     referrer?: string | null;
     /**
      * Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
@@ -27155,7 +27288,7 @@ export type Page_SubmissionResponse = {
 export type Page_SubscriberResponse = {
   /** The items of this page, in the requested order. */
   data: {
-    /** Set by admins (and imports). */
+    /** Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`. */
     attributes: Record<string, unknown>;
     blocked_reason?: string | null;
     created_at: string;
@@ -27164,6 +27297,7 @@ export type Page_SubscriberResponse = {
     id: string;
     /** Language of the confirmation mail. */
     locale: NewsletterLocale;
+    /** Masked (`•••`) without `newsletter.read_personal`. */
     name?: string | null;
     /** Soft bounces since the address was last taken off the suppression list. */
     soft_bounces: number;
@@ -31107,6 +31241,7 @@ export type RoleCountResponse = {
 
 /** A permission a role grants, with how far it reaches in the organization tree. */
 export type RoleGrant = {
+  /** Name of the permission the role grants (see `GET /api/v1/auth/permissions`). */
   permission: string;
   /**
    * How far a permission reaches in the organization tree, from the unit of the membership:
@@ -31131,6 +31266,7 @@ export type RoleRequest = {
    * `tenant`). A permission is listed once, in `permissions` (whole tenant) or here.
    */
   grants?: {
+    /** Name of the permission the role grants (see `GET /api/v1/auth/permissions`). */
     permission: string;
     /**
      * How far a permission reaches in the organization tree, from the unit of the membership:
@@ -32942,7 +33078,8 @@ export type SubmissionResponse = {
   answers: AnswerResponse[];
   /**
    * Proof of consent when the form has a `consent` field: `{text, version, at, source,
-   * field, ip_fingerprint}` — the exact text shown, the form version, when.
+   * field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+   * `ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
    */
   consent?: Record<string, unknown> | null;
   created_at: string;
@@ -32963,14 +33100,20 @@ export type SubmissionResponse = {
   id: string;
   /**
    * Keyed hash of the sender's network block (never the address itself); cleared after
-   * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+   * `AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
    */
   ip_fingerprint?: string | null;
   /** Language the sender saw: `en` or `vi`. */
   locale?: string | null;
-  /** Page the form was sent from. */
+  /**
+   * Page the form was sent from. Without `forms.read_personal` only its scheme and host
+   * (`https://shop.example`): the path, query and fragment may carry personal data.
+   */
   page_url?: string | null;
-  /** Page that led the sender to the form, when the website sends it. */
+  /**
+   * Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+   * without `forms.read_personal`.
+   */
   referrer?: string | null;
   /**
    * Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by
@@ -33054,7 +33197,7 @@ export type SubscribeResponse = {
 
 /** A subscriber (one per email address). */
 export type SubscriberResponse = {
-  /** Set by admins (and imports). */
+  /** Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`. */
   attributes: Record<string, unknown>;
   blocked_reason?: string | null;
   created_at: string;
@@ -33063,6 +33206,7 @@ export type SubscriberResponse = {
   id: string;
   /** Language of the confirmation mail. */
   locale: NewsletterLocale;
+  /** Masked (`•••`) without `newsletter.read_personal`. */
   name?: string | null;
   /** Soft bounces since the address was last taken off the suppression list. */
   soft_bounces: number;
@@ -33089,7 +33233,10 @@ export type SubscriptionCounts = {
 /** A subscription of a subscriber to one list. */
 export type SubscriptionResponse = {
   confirmed_at?: string | null;
-  /** Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded. */
+  /**
+   * Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded; `ip_fingerprint` is masked (`•••`)
+   * without `newsletter.read_personal`.
+   */
   consent?: Record<string, unknown> | null;
   /** Why the anti-spam checks held the sign-up (it then needed confirming by mail). */
   hold_reason?: string | null;
@@ -33780,6 +33927,11 @@ export type TaxProfile = {
    * as tax code.
    */
   tax_code?: string | null;
+  /**
+   * `true` (the default): the unit (or the person behind a household business) is a tax resident. Some
+   * reductions are for residents only (Vietnam: the 30% PIT reduction of Resolution 43/2026/QH16).
+   */
+  tax_resident?: boolean;
 };
 
 /** The whole tax profile of a unit. */
@@ -33798,6 +33950,12 @@ export type TaxProfileRequest = {
    * code.
    */
   tax_code?: string | null;
+  /**
+   * Whether the unit (or the person behind a household business) is a tax resident. Left out: the value the
+   * unit's profile already has (`true` for a new profile). A non-resident gets no reduction meant for residents
+   * (Vietnam: the 30% PIT reduction on withholding).
+   */
+  tax_resident?: boolean | null;
 };
 
 /** The tax profile that applies to a unit. */
@@ -33894,6 +34052,8 @@ export type TaxWithholdingInput = {
   on: string;
   /** The payee's regime: `household`… (a business declares itself: nothing is withheld). */
   payee_regime: string;
+  /** Whether the payee is a tax resident; default `true`. Reductions for residents only skip a non-resident. */
+  payee_resident?: boolean | null;
   /** `marketplace` or `affiliate`. */
   payer_kind: string;
 };
@@ -33913,6 +34073,28 @@ export type TaxWithholdingRateResponse = {
   /** `vat` or `pit`. */
   tax_kind: string;
   threshold?: Money | null;
+};
+
+/**
+ * A reduction of one withheld tax that holds only while the payee's revenue for the calendar year stays within a
+ * cap (Vietnam: PIT withheld from a resident household business is reduced by 30% for the 2026 and 2027 tax years
+ * while its revenue in the withholding scope is at most 10 billion VND — Resolution 43/2026/QH16, Decree
+ * 398/2026/ND-CP).
+ * 
+ * The reduction applies when the payee's revenue withheld by this payer in the calendar year of the payment,
+ * counting this payment, is at most `annual_revenue_cap`: then withhold the component of `tax_kind` minus
+ * `amount`. A payer that does not track that revenue withholds the components in full.
+ */
+export type TaxWithholdingReduction = {
+  /** Amount taken off the component (rounded down: never more than `percent`). */
+  amount: Money;
+  /** Highest revenue for the year, this payment included, that still gets the reduction. */
+  annual_revenue_cap: Money;
+  legal_basis: string;
+  /** Share of the component taken off, in percent as a decimal string. */
+  percent: string;
+  /** The component it reduces, e.g. `pit`. */
+  tax_kind: string;
 };
 
 /** One line to tax. */
@@ -35231,8 +35413,12 @@ export type WishlistItemInput = {
 
 /** Taxes to withhold. */
 export type WithholdingQuote = {
+  /** Taxes to withhold in full, before any of `reductions`. */
   components: TaxComponent[];
+  /** Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies. */
+  reductions?: TaxWithholdingReduction[];
   snapshot: Record<string, unknown>;
+  /** Sum of `components`, before any of `reductions`. */
   total: Money;
 };
 
@@ -40500,6 +40686,23 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        412: Problem;
+        422: Problem;
+        429: Problem;
+        default: Problem;
+      };
+    };
+  };
+  "/api/v1/compliance/cases/{id}/objections": {
+    /** Object to the temporary removal of your content at a rights holder's request. */
+    post: {
+      parameters: { header: { "Accept-Language"?: string; "Idempotency-Key": string }; path: { id: string }; };
+      requestBody: ComplianceCaseResponseRequest;
+      responses: {
+        201: Data_ComplianceCaseEntry;
+        401: Problem;
+        404: Problem;
+        409: Problem;
         412: Problem;
         422: Problem;
         429: Problem;
@@ -46906,9 +47109,11 @@ export interface paths {
       parameters: { header: { "Accept-Language"?: string }; query: { token: string }; };
       responses: {
         200: string;
+        403: Problem;
         404: Problem;
         409: Problem;
         429: Problem;
+        503: Problem;
         default: Problem;
       };
     };

@@ -7,24 +7,25 @@
 use autoxide_kernel::time::{Duration, Timestamp};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use autoxide_notifications::api::{Notification, Recipient};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::events::{self, Change};
+use crate::events;
 use crate::notify::VERIFICATION_CODE;
 use crate::service::{MODULE, SupportService, Ticket, finish, not_found, now};
 use crate::status::{Channel, Status};
 use crate::tickets::{Opened, Opening, Who};
+use autoxide_kernel::event::Change;
 
 /// Phạm vi token form của form mở phiếu (`GET /api/v1/antispam/token?scope=support:tickets`).
 pub(crate) const FORM_SCOPE: &str = "support:tickets";
@@ -348,10 +349,10 @@ impl SupportService {
             .filter(Ticket::REQUESTER_USER_ID.is_null())
             .exec()
             .await?;
-        let event = events::TicketsClaimed(Change {
-            before: None,
-            after: Some(json!({"user_id": user, "ticket_ids": ids})),
-        });
+        let event = events::TicketsClaimed(Change::created(events::TicketsClaimedSnapshot {
+            user_id: user,
+            ticket_ids: ids,
+        }));
         self.parts
             .outbox
             .record(&transaction, tenant, Actor::from(principal), None, &event)
@@ -383,10 +384,10 @@ fn contact(email: Option<&str>, phone: Option<&str>) -> Result<Who, Error> {
     let mut problems = Vec::new();
     let who = match (email, phone) {
         (Some(email), None) => {
-            if !autoxide_kernel::email::is_valid(email) {
+            if !autoxide_kernel::unstable::email::is_valid(email) {
                 problems.push(FieldError::new("email", "invalid", "is not an email address"));
             }
-            Who::Email(autoxide_kernel::email::normalize(email))
+            Who::Email(autoxide_kernel::unstable::email::normalize(email))
         }
         (None, Some(raw)) => match PhoneNumber::parse(raw, DEFAULT_COUNTRY) {
             Some(phone) => Who::Phone(phone.as_str().to_owned()),

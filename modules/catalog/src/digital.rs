@@ -26,9 +26,8 @@ use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::storage::{Storage as _, StoredFile, TenantStorage};
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::json;
+use autoxide_kernel::unstable::storage::{Storage as _, StoredFile, TenantStorage};
 use uuid::Uuid;
 
 use crate::api::ProductKind;
@@ -36,10 +35,11 @@ use crate::entity::digital_asset::DigitalAssetRow;
 use crate::entity::download_grant::DownloadGrantRow;
 use crate::entity::product::ProductRow;
 use crate::entity::variant::VariantRow;
-use crate::events::{Change, DownloadsIssued, DownloadsRevoked};
+use crate::events::{DownloadsIssued, DownloadsRevoked};
 use crate::permissions::{PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::service::{CatalogService, DIGITAL_FEATURE, fail_if_any, now, readable};
 use crate::{errors, products::parse_kind};
+use autoxide_kernel::event::Change;
 
 /// Gắn một file vào biến thể hàng số.
 #[derive(Debug, Clone)]
@@ -356,20 +356,26 @@ impl CatalogService {
                 let token = (inserted > 0).then_some(token);
                 if token.is_some() {
                     fresh_orgs.insert(grant.org_id);
-                    fresh.push(json!({
-                        "grant_id": grant.id, "asset_id": grant.asset_id,
-                        "variant_id": grant.variant_id, "order_line_id": grant.order_line_id,
-                        "remaining": grant.remaining, "expires_at": grant.expires_at,
-                    }));
+                    fresh.push(crate::events::GrantSnapshot {
+                        grant_id: grant.id,
+                        asset_id: grant.asset_id,
+                        variant_id: grant.variant_id,
+                        order_line_id: grant.order_line_id,
+                        remaining: grant.remaining,
+                        expires_at: grant.expires_at,
+                    });
                 }
                 issued.push(GrantView { grant, file_name: asset.file_name.clone(), token });
             }
         }
         if !fresh.is_empty() {
-            let after = json!({
-                "order_id": order_id, "org_id": single_org(&fresh_orgs), "buyer_id": buyer_id, "grants": fresh,
-            });
-            let event = DownloadsIssued(Change { before: None, after: Some(after) });
+            let after = crate::events::DownloadsIssuedSnapshot {
+                order_id,
+                org_id: single_org(&fresh_orgs),
+                buyer_id,
+                grants: fresh.clone(),
+            };
+            let event = DownloadsIssued(Change::created(after));
             let subject = Some(format!("orders.order:{order_id}"));
             self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
         }
@@ -409,10 +415,13 @@ impl CatalogService {
                 .into_iter()
                 .map(|grant| grant.org_id)
                 .collect();
-            let after = json!({
-                "order_id": order_id, "org_id": single_org(&orgs), "revoked": revoked, "reason": reason,
-            });
-            let event = DownloadsRevoked(Change { before: None, after: Some(after) });
+            let after = crate::events::DownloadsRevokedSnapshot {
+                order_id,
+                org_id: single_org(&orgs),
+                revoked,
+                reason: reason.to_owned(),
+            };
+            let event = DownloadsRevoked(Change::created(after));
             let subject = Some(format!("orders.order:{order_id}"));
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }

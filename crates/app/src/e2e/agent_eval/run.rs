@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{ActorKind, Principal};
-use autoxide_kernel::ai::{TextModel, Usage};
+use autoxide_kernel::unstable::ai::{TextModel, Usage};
 use autoxide_testkit::http::Method;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde::Serialize;

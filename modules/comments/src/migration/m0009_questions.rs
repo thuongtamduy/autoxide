@@ -83,7 +83,7 @@ impl DataStep for FillMatchKeys {
                 if status == "deleted" {
                     continue;
                 }
-                let key = autoxide_kernel::search::exact_key(&format!(
+                let key = autoxide_kernel::unstable::search::exact_key(&format!(
                     "{body} {}",
                     name.as_deref().unwrap_or_default()
                 ));

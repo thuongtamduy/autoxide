@@ -12,11 +12,11 @@ use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{self, Extras};
-use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::module::{Module, Modules, Selection, StartContext};
 use autoxide_kernel::tenancy::{
     NewTenant, OrgId, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
 };
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::tenancy::TenantDomains;
 use uuid::Uuid;
 
@@ -354,7 +354,7 @@ impl<'a> TestAppBuilder<'a> {
             .modules(modules.descriptions())
             .public_url(
                 modules
-                    .api::<autoxide_kernel::public_url::PublicUrl>()
+                    .api::<autoxide_kernel::unstable::public_url::PublicUrl>()
                     .and_then(|url| url.base().ok().map(str::to_owned)),
             )
             .entitlements(modules.entitlements())

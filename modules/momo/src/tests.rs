@@ -3,12 +3,12 @@
 //! `ledger` (tạo giao dịch, IPN, hoàn tiền, hai khách) test ở `crates/app/src/e2e/momo.rs`.
 
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::provider::ProviderAccounts;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::connections::ConnectionStatus;
 use autoxide_kernel::unstable::payment::{
     GatewayPaymentStatus, PaymentGateway, PaymentIntent, RefundIntent,
 };
+use autoxide_kernel::unstable::provider::ProviderAccounts;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -42,6 +42,7 @@ async fn setup(test: &TestDatabase) -> Setup {
         .setting("AUTOXIDE_MOMO_API_URL", momo.url())
         .setting("AUTOXIDE_MOMO_SANDBOX_API_URL", sandbox.url())
         .setting("AUTOXIDE_HTTP_PUBLIC_URL", PUBLIC)
+        .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
         .tenant("one")
         .tenant("two")
         .user_in("one", "one", 1, &ALL)

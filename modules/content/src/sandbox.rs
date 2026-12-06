@@ -49,7 +49,7 @@ fn fields_of(row: &Entry) -> EntryFields {
 
 fn fingerprint_of(row: &Entry, parent: Option<Uuid>) -> Result<String, Error> {
     let body: Value = serde_json::from_str(&row.body).unwrap_or(Value::Null);
-    autoxide_kernel::reference::fingerprint(&json!({
+    autoxide_kernel::unstable::reference::fingerprint(&json!({
         "title": row.title,
         "slug": row.slug,
         "excerpt": row.excerpt,

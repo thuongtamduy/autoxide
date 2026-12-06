@@ -7,7 +7,7 @@
 //! `orders.write` at one branch when the rule was saved and is later given it for the whole tenant would hand the
 //! rule the wider reach. [`Principal::bounded_by`] keeps, per permission, only the part both callers reach.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{Grant, Grants, PermissionCatalog, Principal, Scope};
@@ -33,7 +33,9 @@ impl Principal {
         self.keep_record_fence_of(limit);
         let Grants::Only(narrow) = &limit.grants else { return Ok(self) };
         let root = root_of(self.tenant);
-        let mut tree = Tree { tenant, memo: HashMap::new() };
+        // `own` là "bản ghi của chính người đó": chỉ so được giữa hai bên cùng một người.
+        let same_user = self.user_id() == limit.user_id();
+        let mut tree = Tree::new(tenant);
         let mut kept: BTreeMap<String, Vec<Grant>> = BTreeMap::new();
         for (name, bounds) in narrow.iter() {
             let current = match &self.grants {
@@ -54,9 +56,9 @@ impl Principal {
             let mut both = Vec::new();
             for a in &current {
                 for b in bounds {
-                    let narrower = if tree.covers(*b, *a).await? {
+                    let narrower = if tree.covers(*b, *a, same_user).await? {
                         Some(*a)
-                    } else if tree.covers(*a, *b).await? {
+                    } else if tree.covers(*a, *b, same_user).await? {
                         Some(*b)
                     } else {
                         None
@@ -77,24 +79,105 @@ impl Principal {
     }
 }
 
+/// Whether the grants `outer` together reach everything grant `inner` reaches (step 54: who approves an agent's
+/// command must reach at least as far as the agent). One grant may cover `inner` alone; otherwise several `unit` /
+/// `subtree` grants together cover a `subtree`, `tenant` or `own` grant when every unit of its branch (the whole tree
+/// for `tenant` and `own`, whose records may sit at any unit) is reached by one of them. `same_user`: both sides are
+/// the same person — only then does an `own` grant cover another `own` grant.
+///
+/// A record whose unit is not in the tenant's tree is not counted: the per-record decision refuses it at every depth.
+pub(crate) async fn covered(
+    tenant: &TenantContext,
+    outer: &[Grant],
+    inner: Grant,
+    same_user: bool,
+) -> Result<bool, Error> {
+    let mut tree = Tree::new(tenant);
+    for grant in outer {
+        if tree.covers(*grant, inner, same_user).await? {
+            return Ok(true);
+        }
+    }
+    // Hợp nhiều grant hẹp: chỉ `unit` (một nút) và `subtree` (cả nhánh) góp trọn nút; `own` chỉ góp bản ghi của một
+    // người nên không góp gì. `unit` chỉ là một nút: đã xét ở trên.
+    let branch = match inner.scope {
+        Scope::Unit => return Ok(false),
+        Scope::Subtree => inner.org,
+        Scope::Tenant | Scope::Own => root_of(tenant.id()),
+    };
+    let pick = |scope: Scope| -> Vec<OrgId> {
+        outer.iter().filter(|grant| grant.scope == scope).map(|grant| grant.org).collect()
+    };
+    let (units, subtrees) = (pick(Scope::Unit), pick(Scope::Subtree));
+    if subtrees.is_empty() && units.len() < 2 {
+        return Ok(false);
+    }
+    let read = crate::db::Raw::of(tenant.database().read());
+    let needed = OrgTree::descendants(&read, tenant.id(), &[branch]).await?;
+    if needed.is_empty() {
+        // Nhánh chưa có trong cây (khách chưa dựng cây): không hợp nào phủ chắc được.
+        return Ok(false);
+    }
+    let mut reached: HashSet<OrgId> = units.into_iter().collect();
+    reached.extend(OrgTree::descendants(&read, tenant.id(), &subtrees).await?);
+    Ok(needed.iter().all(|unit| reached.contains(unit)))
+}
+
+/// `grants` cut to what they reach inside the branch `fence` (an API key attached to a unit): for the approver check,
+/// a SUPERSET of the fenced reach is safe (who decides must cover at least that). `own` becomes the whole branch (the
+/// person's records inside it, which no narrower grant describes); a grant around the branch becomes the branch; a
+/// grant outside it drops.
+pub(crate) async fn within_fence(
+    tenant: &TenantContext,
+    grants: Vec<Grant>,
+    fence: OrgId,
+) -> Result<Vec<Grant>, Error> {
+    let mut tree = Tree::new(tenant);
+    let branch = Grant::new(fence, Scope::Subtree);
+    let mut kept = Vec::new();
+    for grant in grants {
+        let cut = match grant.scope {
+            Scope::Own => Some(branch),
+            _ if tree.covers(branch, grant, true).await? => Some(grant),
+            _ if tree.covers(grant, branch, true).await? => Some(branch),
+            _ => None,
+        };
+        if let Some(cut) = cut
+            && !kept.contains(&cut)
+        {
+            kept.push(cut);
+        }
+    }
+    Ok(kept)
+}
+
 /// The tenant's tree, asked at most once per pair of units.
 struct Tree<'a> {
     tenant: &'a TenantContext,
     memo: HashMap<(OrgId, OrgId), bool>,
 }
 
-impl Tree<'_> {
+impl<'a> Tree<'a> {
+    fn new(tenant: &'a TenantContext) -> Self {
+        Tree { tenant, memo: HashMap::new() }
+    }
+
     /// Whether everything grant `inner` reaches is also reached by grant `outer`. Regions of the tree are
     /// either nested or apart, so "the narrower of two nested grants" is exactly their intersection.
-    async fn covers(&mut self, outer: Grant, inner: Grant) -> Result<bool, Error> {
+    ///
+    /// `own` reaches the person's own records at EVERY unit (and, on a table without an owner, the records of its
+    /// unit), so no single `unit` / `subtree` grant covers it here, and it covers only an `own` grant of the same
+    /// person at the same unit. (A `subtree` grant at the root covering `tenant` / `own` is left to [`covered`]: as an
+    /// intersection, keeping `tenant` for it would be wider by the records whose unit is not in the tree.)
+    async fn covers(&mut self, outer: Grant, inner: Grant, same_user: bool) -> Result<bool, Error> {
         Ok(match (outer.scope, inner.scope) {
             (Scope::Tenant, _) => true,
             (_, Scope::Tenant) => false,
+            (Scope::Subtree, Scope::Own) => false,
             (Scope::Subtree, _) if outer.org == inner.org => true,
             (Scope::Subtree, _) => self.within(inner.org, outer.org).await?,
-            (Scope::Unit, Scope::Unit | Scope::Own) | (Scope::Own, Scope::Own) => {
-                outer.org == inner.org
-            }
+            (Scope::Unit, Scope::Unit) => outer.org == inner.org,
+            (Scope::Own, Scope::Own) => same_user && outer.org == inner.org,
             (Scope::Unit | Scope::Own, _) => false,
         })
     }

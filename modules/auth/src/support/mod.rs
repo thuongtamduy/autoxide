@@ -15,7 +15,6 @@
 //! được vào): một chỗ tra cho mọi request vào, mọi danh sách.
 
 use autoxide_kernel::time::Timestamp;
-use std::sync::Arc;
 
 use autoxide_kernel::access::{AccessPath, Grant, Principal, Realm};
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
@@ -102,8 +101,6 @@ pub(crate) struct SupportService {
     pub catalog: autoxide_kernel::access::PermissionCatalog,
     /// Hàng job của `auth`: mở yêu cầu duyệt ở khách (bước 54 P12).
     pub jobs: autoxide_kernel::job::JobQueue,
-    /// Quyền của người duyệt ở khách.
-    pub roles: Arc<crate::role::RoleService>,
 }
 
 pub(super) fn now() -> Timestamp {
@@ -475,10 +472,12 @@ impl SupportService {
 
     /// Nhân sự nền tảng `principal` vào khách `target` bằng lần cấp còn hạn: quyền của role được
     /// cấp, ở nút gốc của khách. Không có: `None`. Lần vào đầu ghi `auth.support_access_started`.
+    /// Request `facts` phải thoả điều kiện (dải IP, khung giờ) của mọi membership có điều kiện của họ ở khách nền tảng.
     pub(crate) async fn enter(
         &self,
         principal: &Principal,
         target: &TenantContext,
+        facts: &crate::role::conditions::RequestFacts,
     ) -> Result<Option<Principal>, Error> {
         let platform = self.platform();
         if principal.tenant_id() != platform.id()
@@ -490,6 +489,13 @@ impl SupportService {
         }
         let grants = self.live_for(principal.user_id(), Some(target.id())).await?;
         if grants.is_empty() {
+            return Ok(None);
+        }
+        // Lần cấp hỗ trợ không đi qua membership ở khách được vào, nên điều kiện của membership ở khách nền tảng là
+        // giới hạn duy nhất về nơi / lúc nhân sự làm việc: ngoài giới hạn đó thì không vào (kể cả lần cấp trực tiếp).
+        if crate::role::conditions::any_unmet(&platform.db().read(), principal.user_id(), facts)
+            .await?
+        {
             return Ok(None);
         }
         let policy = self.policy(target).await?;

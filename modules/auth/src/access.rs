@@ -93,23 +93,14 @@ impl Authenticator for RequestAuthenticator {
             let principal = self.view_as.authenticate(&tenant, user_id, claim, &facts).await?;
             return self.guardrails.apply(principal).await;
         }
-        // Dòng người dùng, quyền và phiên còn sống đọc trong một câu. Token cũ không mang phiên (`sid`) thì chỉ kiểm
-        // người dùng, như trước.
-        let (user, principal, live) = match verified.session {
-            Some(session) => self
-                .roles
-                .session_principal(&tenant, user_id, session, &facts)
-                .await?
-                .ok_or_else(crate::token::invalid_token)?,
-            None => {
-                let (user, principal) = self
-                    .roles
-                    .user_principal_at(&tenant, user_id, &facts)
-                    .await?
-                    .ok_or_else(crate::token::invalid_token)?;
-                (user, principal, true)
-            }
-        };
+        // Dòng người dùng, quyền và phiên còn sống đọc trong một câu. Token thường luôn mang phiên (`sid`,
+        // `token::verify` từ chối token thiếu nó).
+        let session = verified.session.ok_or_else(crate::token::invalid_token)?;
+        let (user, principal, live) = self
+            .roles
+            .session_principal(&tenant, user_id, session, &facts)
+            .await?
+            .ok_or_else(crate::token::invalid_token)?;
         // Tài khoản bị khoá báo `user_disabled` trước: khoá cũng thu hồi mọi phiên, nhưng lý do
         // đúng cho client là "bị khoá", không phải "phiên đã kết thúc".
         if !user.is_active() {
@@ -143,7 +134,7 @@ impl Authenticator for RequestAuthenticator {
         // Người từ khách khác vào cũng bị rào của khách được vào.
         let entered = match self.delegations.enter(principal, target, &facts).await? {
             Some(entered) => Some(entered),
-            None => self.support.enter(principal, target).await?,
+            None => self.support.enter(principal, target, &facts).await?,
         };
         // Lần xác thực của phiên đi theo người vào khách khác; chính sách step-up là bản CHẶT HƠN của khách nhà và
         // khách được vào — không bên nào hạ được mức bảo vệ bên kia đặt.
@@ -176,18 +167,39 @@ impl Authenticator for RequestAuthenticator {
         tenant: &TenantContext,
         user_id: uuid::Uuid,
     ) -> Result<Option<Principal>, Error> {
-        let found = self.roles.user_principal(tenant, user_id).await?;
-        let principal = found.and_then(|(user, principal)| {
-            (user.is_active() && user.realm != autoxide_kernel::access::Realm::Customer)
-                .then_some(principal)
-        });
-        match principal {
-            Some(principal) => {
-                let principal = self.guardrails.apply(principal).await?;
-                Ok(Some(self.step_up.marked_only(tenant, principal).await?))
-            }
-            None => Ok(None),
+        self.background_principal(tenant, user_id, None).await
+    }
+
+    // Luật tự động chạy thay người dùng: khung giờ của membership có điều kiện xét theo lúc chạy (dải IP không — việc
+    // chạy ngầm không có địa chỉ máy khách); ngoài giờ thì không có permission của nút đó.
+    async fn acting_principal_of(
+        &self,
+        tenant: &TenantContext,
+        user_id: uuid::Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.background_principal(tenant, user_id, Some(&RequestFacts::background())).await
+    }
+
+    // API key thu hồi thì dòng bị xoá: còn dòng key là chưa thu hồi; không thấy thì xem bảng grant OAuth; không thấy
+    // cả hai: đã thu hồi. Hết hạn không tính là thu hồi (như luật tự động hoá vẫn chạy khi grant chỉ hết hạn).
+    async fn credential_active(
+        &self,
+        tenant: &TenantContext,
+        credential: uuid::Uuid,
+    ) -> Result<bool, Error> {
+        if api_key::exists(tenant, credential).await? {
+            return Ok(true);
         }
+        Ok(crate::oauth::grant_active(tenant, credential).await?.unwrap_or(false))
+    }
+
+    // Role của khách: đọc qua handle của khách (tự lọc `tenant_id`), nên ID bịa hay role của khách khác là `false`.
+    async fn role_exists(
+        &self,
+        tenant: &TenantContext,
+        role: uuid::Uuid,
+    ) -> Result<Option<bool>, Error> {
+        Ok(Some(crate::role::role_grants(tenant, &[role]).await?.contains_key(&role)))
     }
 }
 
@@ -203,5 +215,32 @@ impl RequestAuthenticator {
         };
         ensure_serving(&tenant)?;
         Ok(tenant)
+    }
+}
+
+impl RequestAuthenticator {
+    /// Quyền của người dùng ngoài request: `facts` `None` — quyền thường trực (điều kiện membership coi như thoả);
+    /// có `facts` — xét điều kiện theo đó.
+    async fn background_principal(
+        &self,
+        tenant: &TenantContext,
+        user_id: uuid::Uuid,
+        facts: Option<&RequestFacts>,
+    ) -> Result<Option<Principal>, Error> {
+        let found = match facts {
+            Some(facts) => self.roles.user_principal_at(tenant, user_id, facts).await?,
+            None => self.roles.user_principal(tenant, user_id).await?,
+        };
+        let principal = found.and_then(|(user, principal)| {
+            (user.is_active() && user.realm != autoxide_kernel::access::Realm::Customer)
+                .then_some(principal)
+        });
+        match principal {
+            Some(principal) => {
+                let principal = self.guardrails.apply(principal).await?;
+                Ok(Some(self.step_up.marked_only(tenant, principal).await?))
+            }
+            None => Ok(None),
+        }
     }
 }

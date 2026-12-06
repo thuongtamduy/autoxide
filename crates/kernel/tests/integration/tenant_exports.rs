@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;
@@ -22,8 +22,12 @@ async fn app(test: &TestDatabase) -> TestApp {
 }
 
 pub(super) async fn app_with(test: &TestDatabase, storage: Arc<MemoryStorage>) -> TestApp {
+    app_with_store(test, storage).await
+}
+
+/// Như [`app_with`], với nơi lưu bất kỳ (test bọc nơi lưu để chặn giữa lúc ghi).
+pub(super) async fn app_with_store(test: &TestDatabase, storage: Arc<dyn Storage>) -> TestApp {
     // Bản xuất cần nơi lưu file (ở bản thật: module `files`).
-    let storage: Arc<dyn Storage> = storage;
     TestApp::builder(test)
         .provide::<dyn Storage>(storage)
         .tenant("acme")
@@ -599,7 +603,7 @@ impl Storage for HangingStorage {
     async fn put(
         &self,
         key: &str,
-        content: autoxide_kernel::storage::ByteStream,
+        content: autoxide_kernel::unstable::storage::ByteStream,
     ) -> Result<u64, autoxide_kernel::error::Error> {
         if !key.contains("exports/") {
             return self.inner.put(key, content).await;
@@ -612,7 +616,8 @@ impl Storage for HangingStorage {
     async fn get(
         &self,
         key: &str,
-    ) -> Result<Option<autoxide_kernel::storage::StoredFile>, autoxide_kernel::error::Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::storage::StoredFile>, autoxide_kernel::error::Error>
+    {
         self.inner.get(key).await
     }
 

@@ -1062,11 +1062,12 @@ type AuditEntryResponse {
 	"""
 	actor_user_id: ID
 	"""
-	State after the change, when it applies.
+	State after the change, when it applies; `null` like `before`.
 	"""
 	after: JSON
 	"""
-	State before the change, when it applies.
+	State before the change, when it applies. `null` for an event whose payload carries personal data
+	(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
 	"""
 	before: JSON
 	"""
@@ -5489,8 +5490,8 @@ type CommentBan {
 	"""
 	until: String
 	"""
-	User id, email address or `ip_fingerprint`. An email address is masked
-	(`a•••@example.com`) in lists without `comments.read_personal`.
+	User id, email address or `ip_fingerprint`. Without `comments.read_personal` an email address is masked
+	(`a•••@example.com`) in lists and an `ip_fingerprint` reads `•••`.
 	"""
 	value: String
 }
@@ -5577,7 +5578,8 @@ type CommentDetail {
 	id: ID
 	"""
 	Keyed hash of the author's network block (never the address itself); use it to ban;
-	cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.
+	cleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except
+	on your own comments.
 	"""
 	ip_fingerprint: String
 	"""
@@ -6072,6 +6074,15 @@ type ComplianceCase {
 	"""
 	kind: String
 	"""
+	When the reported party objected (the target was shown again).
+	"""
+	objected_at: String
+	"""
+	The reported party may object until this time; with no objection the case is decided `upheld`
+	(removed for good) by itself afterwards.
+	"""
+	objection_due_at: String
+	"""
 	`true` while open and past `decide_by`.
 	"""
 	overdue: Boolean
@@ -6099,6 +6110,11 @@ type ComplianceCase {
 	Users who may answer: the owners of the target.
 	"""
 	respondent_user_ids: [ID]
+	"""
+	A rights holder's copyright request: temporarily remove the target before this time (Decree
+	17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.
+	"""
+	restrict_due_at: String
 	"""
 	The target is hidden while the case is handled (or after an upheld decision).
 	"""
@@ -6193,8 +6209,8 @@ type ComplianceCaseEntry {
 	files: [ID]
 	id: ID
 	"""
-	`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported
-	party), `decision` or `disclosure`.
+	`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the
+	reported party), `decision` or `disclosure`.
 	"""
 	kind: String
 }
@@ -7862,6 +7878,12 @@ type ComplianceRespondentCase {
 	entries: [ComplianceCaseEntry]
 	id: ID
 	kind: String
+	objected_at: String
+	"""
+	Content temporarily removed at a rights holder's request: object with `POST /cases/{id}/objections`
+	before this time, or it is removed for good (Decree 17/2023/ND-CP Article 114).
+	"""
+	objection_due_at: String
 	reference: String
 	reporter_kind: String
 	"""
@@ -8609,7 +8631,7 @@ Two permissions one person should not hold together.
 type ConflictResponse {
 	first: String
 	"""
-	Why one person should not hold both.
+	Why one person should not hold both, in the language of `Accept-Language`.
 	"""
 	reason: String
 	second: String
@@ -9690,6 +9712,13 @@ input CreateEndpointRequestInput {
 	"""
 	events: [String]!
 	"""
+	The unit whose events it receives (that unit and the units below it), where you hold `webhooks.manage`
+	and the events' `stream_permission`. Omitted: the whole tenant when you manage webhooks for the whole
+	tenant, otherwise the only unit where you do (required when there are several). Events that name no unit
+	reach only endpoints of the whole tenant.
+	"""
+	org_id: ID
+	"""
 	Where to send events: an `https://` address, up to 2048 characters.
 	"""
 	url: String!
@@ -10565,7 +10594,7 @@ type CustomerProfile {
 	"""
 	org_id: ID
 	"""
-	Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.
+	Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.
 	"""
 	phone_masked: String
 	"""
@@ -11128,6 +11157,20 @@ type EndpointResponse {
 	events: [String]
 	id: ID
 	last_delivery: LastDelivery
+	"""
+	The unit whose events it receives (its own and those of the units below it); `null`: an endpoint of the
+	whole tenant, receiving every unit's events.
+	"""
+	org_id: ID
+	"""
+	Why the server turned it off: `owner_unavailable` (the person who answers for this unit's endpoint no
+	longer has an account), `permission_lost` (they can no longer receive its events) or `credential_revoked`
+	(the API key or app approval used to create, point or turn it on last was revoked — also for an endpoint of
+	the whole tenant), or `review_after_upgrade` (it existed before endpoints had a unit; check it is meant to
+	receive every unit's events, then turn it on). `null` when a person turned it off, or
+	while it is on. Turning it on again makes you the person who answers for it.
+	"""
+	paused_reason: String
 	updated_at: String
 	url: String
 }
@@ -17243,6 +17286,11 @@ type ModuleEvent {
 	description: String
 	name: String
 	"""
+	The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,
+	and the event is never streamed. Absent when the payload holds none.
+	"""
+	personal_permission: String
+	"""
 	The event also reaches, without `stream_permission`, the users it names as its audience
 	(e.g. the customer and the assigned agent of a conversation).
 	"""
@@ -17891,7 +17939,10 @@ type Mutation {
 	Confirm two-step sign-in with the first code from the app.
 	
 	From now on, signing in asks for a code. The response holds ten one-time
-	recovery codes, shown only this once. Needs a password session.
+	recovery codes, shown only this once. Needs a password session. Every other
+	session of the account ends (their refresh tokens stop working) and the MCP
+	clients it approved lose access, as with `DELETE /api/v1/auth/me/sessions`;
+	the session making this call stays signed in.
 	
 	REST: `POST /api/v1/auth/me/mfa/totp/confirm`.
 	"""
@@ -18800,10 +18851,11 @@ type Mutation {
 	Needs no sign-in: the token comes from the mail sent to the old address after the
 	account's email changed. The account is then locked against whoever changed it: signed
 	out everywhere, its password removed (sign-in with a password stops working), its API
-	keys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so does a
-	passkey older than the change that is the only second step of a role requiring two-step
-	sign-in: the password-reset mail alone does not get past them. If one is not yours, ask an
-	administrator (TOTP) or sign in with your own passkey and remove it. When no other account took
+	keys, passkeys and pending tokens removed. Two-step sign-in with TOTP stays, and so do
+	passkeys that are the only second step of a role requiring two-step sign-in: the
+	password-reset mail alone does not get past them. Such a kept passkey still signs in, so if
+	one is not yours, sign in with your own passkey and remove it, or ask an administrator to
+	remove it; a TOTP that is not yours: ask an administrator. When no other account took
 	the old address meanwhile, the email goes back to it and a mail to choose a new password
 	is sent there (in the language of `Accept-Language`); otherwise ask an administrator.
 	Needs no tenant header: the token names its tenant.
@@ -19199,7 +19251,8 @@ type Mutation {
 	
 	Public, for buyers. The answer is the same whether the number already has an account or not. The
 	number must be a mobile number the shop accepts. Codes per number, per address and per hour are
-	limited.
+	limited, as are codes for one network (an IPv6 /48 or an IPv4 /24) and for the whole shop, together
+	with the other endpoints that text a code.
 	
 	REST: `POST /api/v1/auth/phone/codes`.
 	"""
@@ -19980,7 +20033,8 @@ type Mutation {
 	
 	Guests book and cancel with a code sent to their phone number. A code works once, for 10
 	minutes, and allows 5 tries; a number gets at most 5 codes an hour, and one client address at
-	most 20 (all numbers together).
+	most 20 (all numbers together). Codes for one network (an IPv6 /48 or an IPv4 /24) and for the
+	whole shop are also limited per hour, together with the other endpoints that text a code.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -20522,6 +20576,8 @@ type Mutation {
 	Delete a variant.
 	
 	Requires `catalog.products.write` covering its product. A product keeps at least one variant.
+	Deleting a pre-order variant cancels and refunds the buyers still waiting, so it also needs
+	`catalog.preorders.stop` there, and an AI agent cannot do it.
 	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
 	
@@ -21151,7 +21207,8 @@ type Mutation {
 	Change a variant.
 	
 	Requires `catalog.products.write` covering its product. Moving the date of a pre-order also
-	emits `catalog.preorder_date_changed`.
+	emits `catalog.preorder_date_changed`. Turning off a selling pre-order variant cancels and refunds
+	the buyers still waiting, so it also needs `catalog.preorders.stop` there, and an AI agent cannot do it.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -21755,6 +21812,26 @@ type Mutation {
 		"""
 		idempotency_key: String,		input: ComplianceWebsitePageRequestInput!
 	): ComplianceWebsitePage
+	"""
+	Object to the temporary removal of your content at a rights holder's request.
+	
+	Signed in, as the reported party (see `GET /respondent/cases`), while the content is temporarily removed and
+	before `objection_due_at`. Give your reasons and evidence and state that you take legal responsibility for the
+	objection. The content is shown again at once and your objection is sent to the reporter (Decree
+	17/2023/ND-CP Article 114); without an objection the content is removed for good after the period.
+	
+	REST: `POST /api/v1/compliance/cases/{id}/objections`.
+	"""
+	compliance_object_compliance_case(
+		"""
+		Id of the case.
+		"""
+		id: ID!,
+		"""
+		A new random UUID for each new request, the same one when retrying it: a repeat with the same key within 24 hours returns the first result (with `Idempotent-Replayed: true`) instead of doing it twice. Required: without it the answer is `400` (code `idempotency_key_required`).
+		"""
+		idempotency_key: String!,		input: ComplianceCaseResponseRequestInput!
+	): ComplianceCaseEntry
 	"""
 	Record a case received outside the public forms.
 	
@@ -24652,7 +24729,9 @@ type Mutation {
 	"""
 	Record that you looked at a product.
 	
-	Any signed-in buyer. Looking again moves it to the top.
+	Any signed-in buyer. Kept only when you consented to the purpose `customers.recently_viewed` in the consent
+	register (a viewing history linked to your account is sensitive personal data); otherwise nothing is stored and
+	the answer is still `204`. Looking again moves it to the top.
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
@@ -26097,8 +26176,8 @@ type Mutation {
 	"""
 	Approve an agent's command.
 	
-	A person holding one of the command's permissions, at least as widely as the agent that asked, signed in
-	recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
+	A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+	asked, signed in recently (step-up): the agent itself is never asked to confirm, so the approval is where a person does.
 	The agent may then send the command again,
 	once, before `expires_at`. Emits `kernel.approval_decided`.
 	
@@ -26639,8 +26718,8 @@ type Mutation {
 	"""
 	Reject an agent's command.
 	
-	A person holding one of the command's permissions, at least as widely as the agent that asked;
-	`reason` is shown to the agent. Emits
+	A person holding every one of the command's permissions the agent holds, at least as widely as the agent that
+	asked; `reason` is shown to the agent. Emits
 	`kernel.approval_decided`.
 	
 	REST: `POST /api/v1/kernel/approvals/{id}/reject`.
@@ -26945,7 +27024,10 @@ type Mutation {
 	answers), and answers one result per write; a failed write does not stop the others. Give each
 	write an `idempotency_key` and keep it: sending the batch again does not repeat what was done.
 	Send the record's `ETag` in `if_match`: a write over someone else's change answers `412` with
-	the current record. Each write needs the permission of its endpoint.
+	the current record. Each write needs the permission of its endpoint. Each write counts as one
+	request against the rate limits (per address, per API key, per tenant), on top of the batch
+	request: a write over a limit answers `429` (`rate_limited` or `tenant_rate_limited`) in its
+	result and is not run; send it again later with the same key.
 	
 	REST: `POST /api/v1/kernel/sync/batch`.
 	"""
@@ -29121,13 +29203,14 @@ type Mutation {
 	"""
 	Approve the cash difference of a shift.
 	
-	Requires `orders.pos.shift` at the store, and being someone else than who closed the shift.
+	Requires `orders.pos.approve` at the store (not the everyday `orders.pos.shift`), and being someone else than
+	who closed the shift.
 	
 	An AI agent's call waits for a person's approval (202, see `x-approval`).
 	
 	**Experimental**: this belongs to an experimental module; it may change between releases, breaking changes included (see the changelog).
 	
-	REST: `POST /api/v1/orders/pos/shifts/{id}/approve`. Permission: `orders.pos.shift`.
+	REST: `POST /api/v1/orders/pos/shifts/{id}/approve`. Permission: `orders.pos.approve`.
 	"""
 	orders_approve_pos_shift(
 		"""
@@ -33076,8 +33159,11 @@ type Mutation {
 	"""
 	Create a webhook endpoint.
 	
-	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its
-	`stream_permission` (`*`: all of them), as for the event stream. From now on, every event it subscribes to is sent to
+	Requires `webhooks.manage` with a recent sign-in (step-up), and for each subscribed event its `stream_permission`
+	and, when its payload carries personal data, its `personal_permission` (`*`: all of them) — all at the endpoint's unit (`org_id`; the whole tenant for an
+	endpoint of the whole tenant). An endpoint of one unit receives only events of that unit and the units below it,
+	and only while you can still see them: if you lose the permissions, your account or the credential you used, the
+	server turns it off (`paused_reason`, event `webhooks.endpoint_paused`). From now on, every event it subscribes to is sent to
 	`url` as a signed `POST` (Standard Webhooks headers `webhook-id`,
 	`webhook-timestamp`, `webhook-signature`); answer with any 2xx within 10 seconds
 	(`AUTOXIDE_WEBHOOKS_TIMEOUT_SECONDS`).
@@ -33149,7 +33235,10 @@ type Mutation {
 	"""
 	Change a webhook endpoint, or turn it off and on.
 	
-	Requires `webhooks.manage`; changing `url` or `events`, or turning it on, also needs a recent sign-in (step-up).
+	Requires `webhooks.manage` at the endpoint's unit. Changing `url` or `events`, or turning it on, also needs the
+	`stream_permission` of every event it receives there and a recent sign-in (step-up); for an endpoint of one unit,
+	whoever does so becomes the person who answers for it (someone who entered from another tenant cannot:
+	`webhooks.owner_outside_tenant`). Changing only the description, or turning it off, keeps its owner.
 	
 	REST: `PATCH /api/v1/webhooks/{id}`. Permission: `webhooks.manage`.
 	"""
@@ -35338,7 +35427,7 @@ type OrdersCodeSent {
 	lookup_id: ID
 	order_id: ID
 	"""
-	Where the code went, masked (`090•••567`).
+	Where the code went, masked (`+84•••567`).
 	"""
 	phone: String
 	"""
@@ -41801,6 +41890,9 @@ type Query {
 	"""
 	Get your two-step sign-in settings.
 	
+	Whether sign-in asks for a code from an authenticator app, and how many unused recovery codes
+	are left. Turn it on with `POST /api/v1/auth/me/mfa/totp`.
+	
 	REST: `GET /api/v1/auth/me/mfa`.
 	"""
 	auth_get_mfa: MfaStatusResponse
@@ -42825,6 +42917,10 @@ type Query {
 	): UserResponseConnection
 	"""
 	Get the signed-in user and their permissions.
+	
+	Answers for the caller of the access token, in the tenant of the request: their account, the
+	permissions of their roles there and how they got in (their own tenant, a delegation or a support
+	grant). A client reads it after signing in to know what to show; it needs no permission.
 	
 	REST: `GET /api/v1/auth/me`.
 	"""
@@ -55320,7 +55416,8 @@ type Query {
 	"""
 	List the deliveries of every endpoint, e.g. the failed ones.
 	
-	Requires `webhooks.manage`. Newest first unless `order=asc`. Kept for 30 days.
+	Requires `webhooks.manage`; only deliveries to endpoints you manage. Newest first unless `order=asc`. Kept for
+	30 days.
 	
 	REST: `GET /api/v1/webhooks/deliveries`. Permission: `webhooks.manage`.
 	"""
@@ -56782,6 +56879,9 @@ type RoleCountResponseEdge {
 A permission a role grants, with how far it reaches in the organization tree.
 """
 type RoleGrant {
+	"""
+	Name of the permission the role grants (see `GET /api/v1/auth/permissions`).
+	"""
 	permission: String
 	"""
 	How far a permission reaches in the organization tree, from the unit of the membership:
@@ -56795,6 +56895,9 @@ type RoleGrant {
 A permission a role grants, with how far it reaches in the organization tree.
 """
 input RoleRequestGrantsInputItem {
+	"""
+	Name of the permission the role grants (see `GET /api/v1/auth/permissions`).
+	"""
 	permission: String!
 	"""
 	How far a permission reaches in the organization tree, from the unit of the membership:
@@ -59938,7 +60041,8 @@ type SubmissionResponse {
 	answers: [AnswerResponse]
 	"""
 	Proof of consent when the form has a `consent` field: `{text, version, at, source,
-	field, ip_fingerprint}` — the exact text shown, the form version, when.
+	field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+	`ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
 	"""
 	consent: JSON
 	created_at: String
@@ -59961,7 +60065,7 @@ type SubmissionResponse {
 	id: ID
 	"""
 	Keyed hash of the sender's network block (never the address itself); cleared after
-	`AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+	`AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
 	"""
 	ip_fingerprint: String
 	"""
@@ -59969,11 +60073,13 @@ type SubmissionResponse {
 	"""
 	locale: String
 	"""
-	Page the form was sent from.
+	Page the form was sent from. Without `forms.read_personal` only its scheme and host
+	(`https://shop.example`): the path, query and fragment may carry personal data.
 	"""
 	page_url: String
 	"""
-	Page that led the sender to the form, when the website sends it.
+	Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+	without `forms.read_personal`.
 	"""
 	referrer: String
 	"""
@@ -60122,7 +60228,7 @@ A subscriber (one per email address).
 """
 type SubscriberResponse {
 	"""
-	Set by admins (and imports).
+	Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`.
 	"""
 	attributes: JSON
 	blocked_reason: String
@@ -60136,6 +60242,9 @@ type SubscriberResponse {
 	Language of the confirmation mail.
 	"""
 	locale: String
+	"""
+	Masked (`•••`) without `newsletter.read_personal`.
+	"""
 	name: String
 	"""
 	Soft bounces since the address was last taken off the suppression list.
@@ -60190,7 +60299,8 @@ A subscription of a subscriber to one list.
 type SubscriptionResponse {
 	confirmed_at: String
 	"""
-	Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded.
+	Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded; `ip_fingerprint` is masked (`•••`)
+	without `newsletter.read_personal`.
 	"""
 	consent: JSON
 	"""
@@ -61492,6 +61602,12 @@ input TaxProfileRequestInput {
 	code.
 	"""
 	tax_code: String
+	"""
+	Whether the unit (or the person behind a household business) is a tax resident. Left out: the value the
+	unit's profile already has (`true` for a new profile). A non-resident gets no reduction meant for residents
+	(Vietnam: the 30% PIT reduction on withholding).
+	"""
+	tax_resident: Boolean
 }
 
 """
@@ -61671,6 +61787,10 @@ input TaxWithholdingInputInput {
 	"""
 	payee_regime: String!
 	"""
+	Whether the payee is a tax resident; default `true`. Reductions for residents only skip a non-resident.
+	"""
+	payee_resident: Boolean
+	"""
 	`marketplace` or `affiliate`.
 	"""
 	payer_kind: String!
@@ -61721,6 +61841,36 @@ type TaxWithholdingRateResponseEdge {
 	Set on the last edge when there is a next page (the REST API gives one cursor per page); prefer `pageInfo.endCursor`.
 	"""
 	cursor: String
+}
+
+"""
+A reduction of one withheld tax that holds only while the payee's revenue for the calendar year stays within a
+cap (Vietnam: PIT withheld from a resident household business is reduced by 30% for the 2026 and 2027 tax years
+while its revenue in the withholding scope is at most 10 billion VND — Resolution 43/2026/QH16, Decree
+398/2026/ND-CP).
+
+The reduction applies when the payee's revenue withheld by this payer in the calendar year of the payment,
+counting this payment, is at most `annual_revenue_cap`: then withhold the component of `tax_kind` minus
+`amount`. A payer that does not track that revenue withholds the components in full.
+"""
+type TaxWithholdingReduction {
+	"""
+	Amount taken off the component (rounded down: never more than `percent`).
+	"""
+	amount: Money
+	"""
+	Highest revenue for the year, this payment included, that still gets the reduction.
+	"""
+	annual_revenue_cap: Money
+	legal_basis: String
+	"""
+	Share of the component taken off, in percent as a decimal string.
+	"""
+	percent: String
+	"""
+	The component it reduces, e.g. `pit`.
+	"""
+	tax_kind: String
 }
 
 """
@@ -63894,8 +64044,18 @@ input WishlistItemInputInput {
 Taxes to withhold.
 """
 type WithholdingQuote {
+	"""
+	Taxes to withhold in full, before any of `reductions`.
+	"""
 	components: [TaxComponent]
+	"""
+	Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies.
+	"""
+	reductions: [TaxWithholdingReduction]
 	snapshot: JSON
+	"""
+	Sum of `components`, before any of `reductions`.
+	"""
 	total: Money
 }
 

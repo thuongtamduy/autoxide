@@ -10,9 +10,9 @@ use autoxide_kernel::http::{
     Headers, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_kernel::version::Tagged;
 
 use serde::Deserialize;

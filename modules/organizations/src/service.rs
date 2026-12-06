@@ -13,31 +13,33 @@
 //! người gọi tự nêu (cha của nút mới, cha mới khi dời) ngoài phạm vi thì 403 `org_out_of_scope`.
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::db::{Col, Queries, TenantKey, count, is_unique_violation};
+use autoxide_kernel::db::{Col, Queries, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::search::fold;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_immutable, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::search::fold;
 
 use uuid::Uuid;
 
-use crate::api::{OrgDirectory, Unit, UnitStatus};
+use crate::api::{Unit, UnitStatus};
 use crate::config::OrganizationsConfig;
 use crate::entity::{Unit as UnitRecord, UnitType};
-use crate::events::{
-    self, UnitPlacement, UnitSnapshot, UnitStatusAfter, UnitStatusBefore, UnitTypeSnapshot,
-};
-use crate::permissions::{TYPES_MANAGE, UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
+use crate::events::{self, UnitPlacement, UnitSnapshot, UnitStatusAfter, UnitStatusBefore};
+use crate::permissions::{UNITS_MANAGE, UNITS_READ, UNITS_WRITE};
+
+// Phần của `OrgService` tách ra file riêng cho file ngắn (module con thấy được phần riêng tư ở đây).
+mod directory;
+mod types;
+
+pub(crate) use directory::UnitCounter;
 
 /// Loại của nút gốc; dành riêng, không tạo hay xoá được.
 pub(crate) const ROOT_TYPE: &str = "tenant";
 
 const NAME_MAX: usize = 200;
 const CODE_MAX: usize = 64;
-const TYPE_NAME_MAX: usize = 100;
-const DESCRIPTION_MAX: usize = 1000;
 const REASON_MAX: usize = 500;
 
 pub(crate) type UnitRow = UnitRecord;
@@ -82,7 +84,7 @@ pub(crate) struct OrgService {
     /// Kiểm địa chỉ của hồ sơ công khai (module `address`); `None`: app không có module đó.
     pub(crate) units: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Hạn mức số nút theo gói (bước 35).
-    pub(crate) entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
     pub(crate) settings: Option<autoxide_kernel::tenancy::SettingSystem>,
@@ -446,6 +448,19 @@ impl OrgService {
         hidden(principal.require_at(&transaction, &UNITS_WRITE, at(id)).await, id)?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(id)).await?;
         principal.require_write_at(&transaction, &UNITS_WRITE, at(parent_id)).await?;
+        // Dời nhánh làm đổi giá trị kế thừa của cài đặt module canh bằng permission riêng (vd ngưỡng chênh lệch tiền két):
+        // người dời cũng phải có permission đó ở nhánh dời đi và ở nút cha mới — như tự đặt giá trị ở đó. Chỉ khi giá
+        // trị thật sự đổi: nút tự đặt giá trị (cả nhánh theo nút) hay hai nút cha cùng giá trị thì dời không đổi gì.
+        for setting in self.catalog.iter() {
+            let Some(guard) = setting.guard() else { continue };
+            if self
+                .inherited_changes(tenant, id, before.parent_id, parent_id, setting.key())
+                .await?
+            {
+                principal.require_write_at(&transaction, guard, at(id)).await?;
+                principal.require_write_at(&transaction, guard, at(parent_id)).await?;
+            }
+        }
         OrgTree::move_subtree(
             &transaction,
             tenant.id(),
@@ -602,240 +617,6 @@ impl OrgService {
         tracing::info!(unit_id = %id, status = target.as_str(), "organization unit status changed");
         Ok(after)
     }
-
-    /// Loại nút của khách theo mã, keyset trong database. Bảng không có cột ID riêng: khoá chính
-    /// (`tenant_id`, `code`) và mọi câu lọc một khách, nên mã đã duy nhất trong câu — cột phụ phá hoà
-    /// của keyset là `tenant_id` (bằng nhau trên mọi dòng, không bao giờ quyết thứ tự; cursor chỉ mang
-    /// ID của chính khách gọi). Index: khoá chính (`tenant_id`, `code`).
-    /// Cần `organizations.units.read` ở bất kỳ độ sâu nào.
-    pub(crate) async fn list_types(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        page: &PageRequest,
-    ) -> Result<Page<UnitTypeRow>, Error> {
-        principal.require(&UNITS_READ)?;
-        self.ensure_root(tenant).await?;
-        tenant
-            .db()
-            .read()
-            .find::<UnitType>()
-            .page_by_keyed(
-                UnitType::CODE,
-                |row| row.code.clone(),
-                UnitType::TENANT_ID,
-                |row| row.tenant_id.as_uuid(),
-                page,
-            )
-            .await
-    }
-
-    pub(crate) async fn create_type(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        input: NewUnitType,
-    ) -> Result<UnitTypeRow, Error> {
-        principal.require(&TYPES_MANAGE)?;
-        let code = input.code.trim().to_owned();
-        let (name, description) =
-            check_type(Some(&code), Some(&input.name), Some(&input.description))?;
-        self.ensure_root(tenant).await?;
-        let now = now();
-        let transaction = tenant.db().begin_write().await?;
-        let row = UnitType {
-            tenant_id: TenantKey::new(tenant.id()),
-            code: code.clone(),
-            name: name.unwrap_or_default(),
-            description: description.unwrap_or_default(),
-            created_at: now,
-            updated_at: now,
-        };
-        transaction
-            .insert(row.clone())
-            .exec()
-            .await
-            .map_err(|error| if is_unique_violation(&error) { type_taken(&code) } else { error })?;
-        let change = Change::created(type_snapshot(&row));
-        self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                events::type_subject(&code),
-                &events::UnitTypeChanged(change),
-            )
-            .await?;
-        transaction.commit().await?;
-        Ok(row)
-    }
-
-    pub(crate) async fn update_type(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        code: &str,
-        name: Option<String>,
-        description: Option<String>,
-    ) -> Result<UnitTypeRow, Error> {
-        principal.require(&TYPES_MANAGE)?;
-        let (name, description) = check_type(None, name.as_deref(), description.as_deref())?;
-        self.ensure_root(tenant).await?;
-        let transaction = tenant.db().begin_write().await?;
-        let before = find_type(&transaction, code).await?;
-        let mut update = transaction
-            .update::<UnitType>()
-            .set(UnitType::UPDATED_AT, now())
-            .filter(UnitType::CODE.eq(code.to_owned()));
-        if let Some(name) = name {
-            update = update.set(UnitType::NAME, name);
-        }
-        if let Some(description) = description {
-            update = update.set(UnitType::DESCRIPTION, description);
-        }
-        let after =
-            update.returning().await?.into_iter().next().ok_or_else(|| type_not_found(code))?;
-        let change = Change::updated(type_snapshot(&before), type_snapshot(&after));
-        self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                events::type_subject(code),
-                &events::UnitTypeChanged(change),
-            )
-            .await?;
-        transaction.commit().await?;
-        Ok(after)
-    }
-
-    /// Xoá loại nút `code`; loại đang dùng → 409 `organizations.unit_type_in_use`.
-    pub(crate) async fn delete_type(
-        &self,
-        tenant: &TenantContext,
-        principal: &Principal,
-        code: &str,
-    ) -> Result<(), Error> {
-        principal.require(&TYPES_MANAGE)?;
-        if code == ROOT_TYPE {
-            return Err(Error::conflict(
-                "organizations.unit_type_reserved",
-                "The unit type `tenant` belongs to the root unit and cannot be deleted.",
-            ));
-        }
-        // Khoá cây như lệnh thêm nút (thêm nút kiểm loại rồi ghi nút trong khi giữ khoá này): đếm nút dùng loại
-        // rồi xoá loại trong cùng khoá, nên không có nút nào mang loại vừa xoá. Không khoá thì trên Postgres
-        // (READ COMMITTED) lượt đếm không thấy nút đang thêm dở, cả hai cùng commit.
-        self.ensure_root(tenant).await?;
-        let transaction = tenant.db().begin_write().await?;
-        OrgTree::lock(&transaction, tenant.id()).await?;
-        let before = find_type(&transaction, code).await?;
-        let used = transaction
-            .find::<UnitRow>()
-            .filter(UnitRow::UNIT_TYPE.eq(code.to_owned()))
-            .count()
-            .await?;
-        if used > 0 {
-            return Err(Error::conflict(
-                "organizations.unit_type_in_use",
-                "The unit type `{code}` is used by {count} units; change their type first.",
-            )
-            .with_param("code", code)
-            .with_param("count", used));
-        }
-        transaction.delete::<UnitType>().filter(UnitType::CODE.eq(code.to_owned())).exec().await?;
-        let change = Change::deleted(type_snapshot(&before));
-        self.outbox
-            .record(
-                &transaction,
-                tenant,
-                Actor::from(principal),
-                events::type_subject(code),
-                &events::UnitTypeChanged(change),
-            )
-            .await?;
-        transaction.commit().await?;
-        Ok(())
-    }
-}
-
-/// Khách mới bắt đầu với nút gốc (gọi khi tạo khách; chạy lại được).
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::tenancy::TenantSeed for OrgService {
-    async fn seed(&self, tenant: &TenantContext) -> Result<(), Error> {
-        self.ensure_root(tenant).await.map(|_| ())
-    }
-}
-
-#[autoxide_kernel::async_trait]
-impl OrgDirectory for OrgService {
-    async fn unit(&self, tenant: &TenantContext, id: OrgId) -> Result<Option<Unit>, Error> {
-        let row =
-            tenant.db().read().find::<UnitRow>().filter(UnitRow::ID.eq(id.as_uuid())).one().await?;
-        // Khách mặc định của bản cài một khách không qua bước tạo khách (seed) nên nút gốc có thể
-        // chưa có: module khác hỏi nút gốc (vd `ledger` mở sổ) thì tạo, như `root()`.
-        if row.is_none() && id == root_of(tenant.id()) {
-            return Ok(Some(to_unit(&self.ensure_root(tenant).await?)));
-        }
-        Ok(row.map(|row| to_unit(&row)))
-    }
-
-    async fn units(&self, tenant: &TenantContext, ids: &[OrgId]) -> Result<Vec<Unit>, Error> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
-        let rows = tenant
-            .db()
-            .read()
-            .find::<UnitRow>()
-            .filter(UnitRow::ID.is_in(ids.iter().map(|id| id.as_uuid())))
-            .all()
-            .await?;
-        let mut found: Vec<Unit> = rows.iter().map(to_unit).collect();
-        // Như `unit`: nút gốc của khách mặc định tạo khi được hỏi tới lần đầu.
-        let root = root_of(tenant.id());
-        if ids.contains(&root) && !found.iter().any(|unit| unit.id == root) {
-            found.push(to_unit(&self.ensure_root(tenant).await?));
-        }
-        Ok(found)
-    }
-
-    async fn root(&self, tenant: &TenantContext) -> Result<Unit, Error> {
-        Ok(to_unit(&self.ensure_root(tenant).await?))
-    }
-
-    async fn ancestors(&self, tenant: &TenantContext, id: OrgId) -> Result<Vec<Unit>, Error> {
-        Ok(self.lineage(tenant, id).await?.iter().map(to_unit).collect())
-    }
-
-    async fn is_within(
-        &self,
-        tenant: &TenantContext,
-        id: OrgId,
-        root: OrgId,
-    ) -> Result<bool, Error> {
-        OrgTree::is_within(&tenant.db().read(), tenant.id(), id, &[root]).await
-    }
-
-    async fn setting(
-        &self,
-        tenant: &TenantContext,
-        id: OrgId,
-        key: &str,
-    ) -> Result<Option<crate::api::EffectiveSetting>, Error> {
-        if self.catalog.get(key).is_none() {
-            return Err(crate::settings::setting_unknown(key));
-        }
-        Ok(self.resolve_settings(tenant, id, Some(key)).await?.into_iter().next())
-    }
-
-    async fn opening_hours(
-        &self,
-        tenant: &TenantContext,
-        id: OrgId,
-    ) -> Result<Option<Vec<crate::api::OpeningRange>>, Error> {
-        self.opening_ranges(tenant, id.as_uuid()).await
-    }
 }
 
 pub(crate) fn to_unit(row: &UnitRow) -> Unit {
@@ -891,14 +672,6 @@ pub(crate) fn not_found(id: Uuid) -> Error {
         .with_param("id", id)
 }
 
-fn type_taken(code: &str) -> Error {
-    Error::conflict(
-        "organizations.unit_type_taken",
-        "The unit type `{code}` already exists. Choose another code.",
-    )
-    .with_param("code", code)
-}
-
 fn code_conflict(error: Error, code: Option<&str>) -> Error {
     if !is_unique_violation(&error) {
         return error;
@@ -946,49 +719,6 @@ fn check_unit(name: Option<&str>, code: Option<Option<&str>>) -> Result<CheckedU
     Ok((name.map(str::to_owned), code.map(|code| code.map(str::to_owned))))
 }
 
-/// Mã loại nút: `[a-z][a-z0-9_]{0,31}`.
-fn valid_type_code(code: &str) -> bool {
-    let mut chars = code.chars();
-    chars.next().is_some_and(|first| first.is_ascii_lowercase())
-        && code.len() <= 32
-        && chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-fn check_type(
-    code: Option<&str>,
-    name: Option<&str>,
-    description: Option<&str>,
-) -> Result<(Option<String>, Option<String>), Error> {
-    let mut problems = Vec::new();
-    if let Some(code) = code {
-        if !valid_type_code(code) {
-            problems.push(FieldError::new(
-                "code",
-                "pattern",
-                "must start with a lower-case letter, then up to 31 lower-case letters, digits or `_`",
-            ));
-        } else if code == ROOT_TYPE {
-            problems.push(FieldError::new(
-                "code",
-                "reserved",
-                "`tenant` is the type of the root unit",
-            ));
-        }
-    }
-    let name = name.map(str::trim);
-    if name.is_some_and(|name| !(1..=TYPE_NAME_MAX).contains(&name.chars().count())) {
-        problems.push(length("name", TYPE_NAME_MAX));
-    }
-    let description = description.map(str::trim);
-    if description.is_some_and(|text| text.chars().count() > DESCRIPTION_MAX) {
-        problems.push(too_long("description", DESCRIPTION_MAX));
-    }
-    if !problems.is_empty() {
-        return Err(Error::validation(problems));
-    }
-    Ok((name.map(str::to_owned), description.map(str::to_owned)))
-}
-
 /// `org_id`: chính nút này (event của một nút thuộc nhánh của nút đó và các nút cha).
 fn snapshot(row: &UnitRow) -> UnitSnapshot {
     UnitSnapshot {
@@ -1001,22 +731,14 @@ fn snapshot(row: &UnitRow) -> UnitSnapshot {
     }
 }
 
-fn type_snapshot(row: &UnitTypeRow) -> UnitTypeSnapshot {
-    UnitTypeSnapshot {
-        code: row.code.clone(),
-        name: row.name.clone(),
-        description: row.description.clone(),
-    }
-}
-
 /// Bây giờ, cắt tới micro giây: hai database trả cùng một giá trị.
 fn now() -> Timestamp {
     Timestamp::now()
 }
 
 /// Hạn mức số nút tổ chức (bước 35): mọi nút trừ gốc, trừ nút đã lưu trữ.
-pub(crate) const UNITS_LIMIT: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::count(
+pub(crate) const UNITS_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
+    autoxide_kernel::unstable::entitlement::Limit::count(
         "organizations.units",
         "Organization units a tenant can have, besides its root (archived units do not count).",
     )
@@ -1026,56 +748,4 @@ pub(crate) const UNITS_LIMIT: autoxide_kernel::entitlement::Limit =
 /// Mã giữ chỗ hạn mức của nút `id`.
 fn unit_reference(id: Uuid) -> String {
     format!("organizations.unit:{id}")
-}
-
-/// Bộ đếm thật cho job đối soát của `plans`: số nút không lưu trữ, trừ gốc.
-/// Phần hẹp kernel cần về cây tổ chức (`OrgNodes`): vd gắn tên miền với một cửa hàng. Nút lưu trữ
-/// không còn dùng được.
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::tenancy::OrgNodes for OrgService {
-    async fn has_node(&self, tenant: &TenantContext, org: OrgId) -> Result<bool, Error> {
-        let found = tenant
-            .db()
-            .read()
-            .find::<UnitRow>()
-            .filter(UnitRow::ID.eq(org.as_uuid()))
-            .one()
-            .await?;
-        Ok(found.is_some_and(|unit| unit.status != UnitStatus::Archived.as_str()))
-    }
-}
-
-pub(crate) struct UnitCounter;
-
-#[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for UnitCounter {
-    async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
-        tenant
-            .db()
-            .read()
-            .find::<UnitRow>()
-            .filter(UnitRow::PARENT_ID.is_not_null())
-            .filter(UnitRow::STATUS.ne(UnitStatus::Archived.as_str().to_owned()))
-            .count()
-            .await
-    }
-
-    async fn count_parts(
-        &self,
-        tenant: &TenantContext,
-    ) -> Result<std::collections::BTreeMap<String, i64>, Error> {
-        // Một câu `GROUP BY` theo loại, không tải từng nút.
-        let counts: Vec<(String, i64)> = tenant
-            .db()
-            .read()
-            .find::<UnitRow>()
-            .filter(UnitRow::PARENT_ID.is_not_null())
-            .filter(UnitRow::STATUS.ne(UnitStatus::Archived.as_str().to_owned()))
-            .select((UnitRow::UNIT_TYPE, count()))
-            .group_by(UnitRow::UNIT_TYPE)
-            .all()
-            .await?;
-        let parts: std::collections::BTreeMap<String, i64> = counts.into_iter().collect();
-        Ok(parts)
-    }
 }

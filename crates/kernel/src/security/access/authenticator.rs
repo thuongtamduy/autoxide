@@ -58,4 +58,41 @@ pub trait Authenticator: Send + Sync {
         let _ = (tenant, user_id);
         Ok(None)
     }
+
+    /// Permissions the user `user_id` of tenant `tenant` ACTS with now, without a request: something they set up that
+    /// runs as them later (an automation rule). Unlike [`principal_of`](Self::principal_of) (their standing
+    /// permissions, to check someone assigned or mentioned), limits on WHEN they may act — a membership's working
+    /// hours — apply at the time of the run; limits on WHERE from (IP ranges) do not, as a run has no client address.
+    /// Default: [`principal_of`](Self::principal_of).
+    async fn acting_principal_of(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<Principal>, Error> {
+        self.principal_of(tenant, user_id).await
+    }
+
+    /// Whether credential `credential` of tenant `tenant` (an API key or an OAuth grant, the value of
+    /// [`Principal::credential_id`]) has not been revoked. Something that later acts with the rights of the caller
+    /// who set it up (an automation rule, a branch webhook) asks before each run, so a revocation takes effect even
+    /// if its event never reached the module. A credential that merely expired still counts as not revoked: what it
+    /// set up keeps the rights it was given (bounded by the snapshot taken then). Default: `true` (the authenticator
+    /// issues no credential that can be revoked).
+    async fn credential_active(
+        &self,
+        tenant: &TenantContext,
+        credential: Uuid,
+    ) -> Result<bool, Error> {
+        let _ = (tenant, credential);
+        Ok(true)
+    }
+
+    /// Whether `role` is a role of tenant `tenant` (not a made-up id, nor another tenant's role): checked before
+    /// something names a role to grant access with, such as a new sandbox's `role_id`, so a wrong id is refused
+    /// with a clear error instead of granting nothing in silence. `None`: the authenticator does not keep roles,
+    /// and the caller accepts the id as before. Default: `None`.
+    async fn role_exists(&self, tenant: &TenantContext, role: Uuid) -> Result<Option<bool>, Error> {
+        let _ = (tenant, role);
+        Ok(None)
+    }
 }

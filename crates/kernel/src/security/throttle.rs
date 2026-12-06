@@ -8,7 +8,14 @@
 //!   migrations (table `<module>_throttle`), like `jobs_migration`.
 //! - Each key has a counting window of length `window`. Exceeding `limit` hits within the window blocks the key
 //!   for `lock` (default equal to `window`), then counting restarts from zero.
-//! - Counted keys are hashed with SHA-256 before storing: emails or IPs are not stored verbatim in the table.
+//! - Counted keys are stored as an HMAC-SHA256 under a key derived from the server's root key
+//!   (`AUTOXIDE_SECRET_KEY`) for the tenant: emails, IPs or phone numbers are not stored verbatim, and a copy of the
+//!   table without the server key cannot be reversed by trying every IPv4 address or phone number. A context built by
+//!   hand (tests, tools — not from the database registry) falls back to plain SHA-256.
+//! - Windows are at most one day ([`MAX_WINDOW`]): the job worker's hourly clean-up deletes, in
+//!   every `<module>_throttle` table of every database, the rows whose window started more than 25 hours ago and
+//!   that are not blocked — no module has to remember to purge. A module may still call [`Throttle::purge`] in its
+//!   own clean-up to keep rows for a shorter time.
 //! - Each count is ONE "insert or add" statement that returns the count — the database queues
 //!   concurrent requests itself, and no request overwrites another request's count. [`Throttle::hit`] counts
 //!   FIRST and then checks, so N requests fired at once cannot exceed `limit`.
@@ -27,10 +34,28 @@ use crate::migration::{Index, Plan, Table};
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Condition, Expr, ExprTrait as _, OnConflict, Query};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use hmac::{Hmac, KeyInit, Mac};
+use sha2::Sha256;
+
 use crate::database::Database;
 use crate::error::Error;
 use crate::secret::sha256;
 use crate::tenancy::TenantContext;
+
+mod sms_codes;
+
+pub use sms_codes::{SmsCodeBudget, SmsCodeLimits, SmsCodeUse};
+
+/// The longest counting window a [`Throttle`] accepts.
+pub const MAX_WINDOW: Duration = Duration::from_secs(24 * 3600);
+
+/// Rows are kept this long after their window started (when not blocked): longer than [`MAX_WINDOW`].
+const KEEP_AFTER_WINDOW: Duration = Duration::from_secs(25 * 3600);
+
+/// Purpose of the key that keys stored limiter keys (derived from the root key, per tenant).
+const KEY_PURPOSE: &str = "autoxide/throttle/v1";
 
 /// The key of a limit counted per client: `kind` plus one IPv4 address, or the /64 block of an IPv6 address
 /// (an IPv4 address written as IPv6, `::ffff:a.b.c.d`, counts as IPv4). One IPv6 client usually owns a whole
@@ -40,6 +65,13 @@ use crate::tenancy::TenantContext;
 /// rejects keys built from a raw address.
 pub fn address_key(kind: &str, ip: std::net::IpAddr) -> String {
     format!("{kind}:{}", crate::ip_hash::client(ip))
+}
+
+/// The key of a limit counted per network, looser than [`address_key`]: `kind` plus the /48 block of an IPv6
+/// address or the /24 block of an IPv4 address ([`crate::ip_hash::network`]). A client that rotates through the
+/// many /64 blocks of its /48 gets past a per-/64 limit; this second limit still counts it as one.
+pub fn network_key(kind: &str, ip: std::net::IpAddr) -> String {
+    format!("{kind}:{}", crate::ip_hash::network(ip))
 }
 
 /// Result of one evaluation.
@@ -77,8 +109,13 @@ impl std::fmt::Debug for Throttle {
 }
 
 impl Throttle {
-    /// Allows `limit` hits per `window` on the table `<module>_throttle`.
+    /// Allows `limit` hits per `window` (at most [`MAX_WINDOW`]) on the table `<module>_throttle`.
     pub fn new(module: &str, limit: u32, window: Duration) -> Result<Self, Error> {
+        if window > MAX_WINDOW {
+            return Err(Error::internal(format!(
+                "a throttle window is at most one day (the kernel purges older rows); got {window:?}"
+            )));
+        }
         let limit = <i32 as TryFrom<u32>>::try_from(limit).map_err(Error::internal)?;
         let window = SignedDuration::try_from(window).map_err(Error::internal)?;
         Ok(Throttle { table: table_name(module), limit, window, lock: window })
@@ -102,7 +139,7 @@ impl Throttle {
             .column(Alias::new("locked_until"))
             .from(Alias::new(&self.table))
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-            .and_where(Expr::col(Alias::new("key")).eq(sha256(key)))
+            .and_where(Expr::col(Alias::new("key")).eq(stored_key(tenant, key).await?))
             .to_owned();
         let row = tenant.database().write().query_one(&select).await?;
         let until = match row {
@@ -126,7 +163,7 @@ impl Throttle {
         if !before.is_allowed() {
             return Ok(before);
         }
-        let hashed = sha256(key);
+        let hashed = stored_key(tenant, key).await?;
         let now = now();
         let counted = self.count(tenant, &hashed, now).await?;
         // Một lượt đồng thời khác vừa khoá (và đặt lại số đếm về 0) sau khi lượt này qua bước
@@ -143,7 +180,7 @@ impl Throttle {
 
     /// Counts once for `key` without evaluating (e.g. recording one failed login).
     pub async fn record(&self, tenant: &TenantContext, key: &str) -> Result<(), Error> {
-        let hashed = sha256(key);
+        let hashed = stored_key(tenant, key).await?;
         let now = now();
         if self.count(tenant, &hashed, now).await?.count > i64::from(self.limit) {
             self.lock_if_exceeded(tenant, &hashed, now).await?;
@@ -210,7 +247,7 @@ impl Throttle {
             .columns(["tenant_id", "key", "count", "window_started_at"].map(Alias::new))
             .values_panic([
                 tenant.id().as_uuid().into(),
-                sha256(key).into(),
+                stored_key(tenant, key).await?.into(),
                 wanted.into(),
                 now.into(),
             ])
@@ -248,7 +285,7 @@ impl Throttle {
             .table(Alias::new(&self.table))
             .value(Alias::new("count"), Expr::col(Alias::new("count")).sub(1))
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-            .and_where(Expr::col(Alias::new("key")).eq(sha256(key)))
+            .and_where(Expr::col(Alias::new("key")).eq(stored_key(tenant, key).await?))
             .and_where(Expr::col(Alias::new("count")).gt(0))
             .to_owned();
         tenant.database().write().execute(&update).await?;
@@ -260,14 +297,15 @@ impl Throttle {
         let delete = Query::delete()
             .from_table(Alias::new(&self.table))
             .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
-            .and_where(Expr::col(Alias::new("key")).eq(sha256(key)))
+            .and_where(Expr::col(Alias::new("key")).eq(stored_key(tenant, key).await?))
             .to_owned();
         tenant.database().write().execute(&delete).await?;
         Ok(())
     }
 
-    /// Deletes the rows (all tenants) of `database` whose window ended before `before` and that are no longer
-    /// blocked. Modules call it in their own periodic cleanup job. Returns the number of rows deleted.
+    /// Deletes the rows (all tenants) of `database` whose window started before `before` and that are no longer
+    /// blocked. The kernel already does this every hour for rows older than 25 hours; a module calls it in its own
+    /// clean-up only to keep rows for a shorter time. Returns the number of rows deleted.
     pub async fn purge(&self, database: &Database, before: Timestamp) -> Result<u64, Error> {
         let now = now();
         let delete = Query::delete()
@@ -341,6 +379,81 @@ fn table_name(module: &str) -> String {
     format!("{module}_throttle")
 }
 
+/// The stored form of the counted key `key`: HMAC-SHA256 under the key derived from the server's root key for
+/// `tenant` (base64url, 43 characters); plain SHA-256 for a context built by hand (see the top of the file). Rows
+/// stored before keys were keyed simply stop matching: those counters start again from zero.
+async fn stored_key(tenant: &TenantContext, key: &str) -> Result<String, Error> {
+    let Some(secret) = tenant.secret() else { return Ok(sha256(key)) };
+    let derived = secret.derive_for(tenant.id(), KEY_PURPOSE).await?;
+    let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&derived)
+        .map_err(|error| Error::internal(format!("hmac key: {error}")))?;
+    mac.update(key.as_bytes());
+    Ok(URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes()))
+}
+
+/// Purges every limiter table (`<module>_throttle`, found in the database's catalog — every module that uses
+/// [`Throttle`], enabled or turned off) of `database`: rows whose window started more than 25 hours ago and that are
+/// not blocked. The job worker calls it in its hourly clean-up of every database. Returns the number of rows deleted.
+pub(crate) async fn purge_all(database: &Database) -> Result<u64, Error> {
+    let before = now() - SignedDuration::try_from(KEEP_AFTER_WINDOW).map_err(Error::internal)?;
+    let mut deleted = 0;
+    for table in throttle_tables(database).await? {
+        let throttle =
+            Throttle { table, limit: 1, window: SignedDuration::ZERO, lock: SignedDuration::ZERO };
+        // Một bảng lạ (module ngoài repo, khác cột) không chặn việc dọn các bảng khác.
+        match throttle.purge(database, before).await {
+            Ok(count) => deleted += count,
+            Err(error) => {
+                tracing::warn!(table = %throttle.table, error = %error, "purging a limiter table failed")
+            }
+        }
+    }
+    Ok(deleted)
+}
+
+/// The limiter tables of `database`: names ending in `_throttle`, made only of lowercase letters, digits and `_`
+/// (module names). Reads only the catalog (`information_schema` / `sqlite_master`).
+async fn throttle_tables(database: &Database) -> Result<Vec<String>, Error> {
+    use sea_orm::DbBackend;
+    let read = database.read();
+    let mut query = Query::select();
+    match read.get_database_backend() {
+        DbBackend::Postgres => {
+            query
+                // `::text`: `table_name` is an `information_schema` identifier type, not read as a string.
+                .expr_as(Expr::cust("table_name::text"), Alias::new("name"))
+                .from((Alias::new("information_schema"), Alias::new("tables")))
+                .and_where(Expr::col(Alias::new("table_schema")).eq(Expr::cust("CURRENT_SCHEMA()")))
+                .and_where(Expr::col(Alias::new("table_type")).eq("BASE TABLE"));
+        }
+        DbBackend::Sqlite => {
+            query
+                .column(Alias::new("name"))
+                .from(Alias::new("sqlite_master"))
+                .and_where(Expr::col(Alias::new("type")).eq("table"));
+        }
+        other => {
+            return Err(Error::internal(format!(
+                "listing limiter tables is not supported on {}",
+                other.as_str()
+            )));
+        }
+    }
+    let mut tables = Vec::new();
+    for row in read.query_all(&query).await? {
+        let name: String = row.try_get("", "name")?;
+        let module = name.strip_suffix("_throttle").unwrap_or_default();
+        let plain = module
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_');
+        if !module.is_empty() && plain {
+            tables.push(name);
+        }
+    }
+    tables.sort();
+    Ok(tables)
+}
+
 /// Migration that creates the table `<module>_throttle`. A module that uses [`Throttle`] adds it to its list of
 /// migrations.
 pub fn throttle_migration(
@@ -393,7 +506,7 @@ pub fn tenant_table(module: &str) -> crate::tenancy::migration::TenantTable {
 
 #[cfg(test)]
 mod tests {
-    use super::address_key;
+    use super::{address_key, network_key};
 
     #[test]
     fn khoa_theo_khoi_dia_chi() {
@@ -413,5 +526,26 @@ mod tests {
             address_key("otp-ip", ip("203.0.113.200"))
         );
         assert_eq!(address_key("otp-ip", ip("::ffff:203.0.113.7")), "otp-ip:203.0.113.7");
+    }
+
+    #[test]
+    fn khoa_theo_mang_rong_hon() {
+        let ip = |text: &str| text.parse().unwrap();
+        // Hai /64 khác nhau trong cùng một /48: một khoá mạng.
+        assert_eq!(
+            network_key("sms-net", ip("2001:db8:1:2::1")),
+            network_key("sms-net", ip("2001:db8:1:ff::9"))
+        );
+        assert_eq!(network_key("sms-net", ip("2001:db8:1:2::1")), "sms-net:2001:db8:1::");
+        assert_ne!(
+            network_key("sms-net", ip("2001:db8:1::1")),
+            network_key("sms-net", ip("2001:db8:2::1"))
+        );
+        // IPv4: theo /24.
+        assert_eq!(
+            network_key("sms-net", ip("203.0.113.7")),
+            network_key("sms-net", ip("::ffff:203.0.113.200"))
+        );
+        assert_eq!(network_key("sms-net", ip("203.0.113.7")), "sms-net:203.0.113.0");
     }
 }

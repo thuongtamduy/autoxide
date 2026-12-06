@@ -9,9 +9,9 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Params, Path, Query, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::reference::Submitted;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -458,7 +458,7 @@ pub(crate) struct ReturnTransitionRequest {
     responses(
         (status = 200, description = "The return after the step.", body = Data<ReturnResponse>),
         (status = 401, description = "Not signed in; code `unauthenticated`.", body = Problem),
-        (status = 403, description = "Missing `orders.returns.manage` at the order's shop (code `permission_denied`), or an AI agent asked for `refund` with money due back (code `orders.agent_cannot_refund_return`).", body = Problem),
+        (status = 403, description = "Missing `orders.returns.manage` at the order's shop, or `orders.refund` there for `refund` (code `permission_denied`), or an AI agent asked for `refund` with money due back (code `orders.agent_cannot_refund_return`).", body = Problem),
         (status = 404, description = "No such return; code `orders.return_not_found`.", body = Problem),
         (status = 409, description = "The step is not allowed now (`orders.return_invalid_transition`), or the refund is more than what is left to refund (`orders.refund_exceeds_paid`): final. Any other code (for example `ledger.payment_state`) means the payment partner is still busy with the payment: not a refusal; the refund stays `pending` — send the same step again later (it is never refunded twice).", body = Problem),
         (status = 429, description = "The payment partner limits calls (`Retry-After`): the refund stays `pending`; send the same step again after that many seconds.", body = Problem),

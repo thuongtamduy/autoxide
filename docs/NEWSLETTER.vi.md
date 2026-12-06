@@ -257,7 +257,9 @@ kiểm cho trường hợp của bạn trước khi dựa vào.**
   giờ trừ khi người nhận đồng ý khác; có thông tin người gửi và cách từ chối nhận tiếp. Giá trị
   mặc định của module theo cách hiểu này: đánh dấu chiến dịch `advertising: true`, và đặt
   `AUTOXIDE_NEWSLETTER_ADVERTISING_LABEL` (mặc định `[QC]`; Điều 18 cho dạng `[QC]` hoặc `[AD]`),
-  `AUTOXIDE_NEWSLETTER_ADVERTISING_MAX_PER_DAY` (mặc định `3`) và
+  `AUTOXIDE_NEWSLETTER_ADVERTISING_MAX_PER_DAY` (mặc định `3`, chỉ thư của newsletter; khi có `compliance`, thư
+  quảng cáo của `newsletter` và `notifications` còn chung trần luật 3 thư mỗi ngày mỗi địa chỉ — thư vượt trần bị
+  bỏ qua với `advertising_limit`) và
   `AUTOXIDE_NEWSLETTER_POSTAL_ADDRESS`. Điều 19 đòi tên, số điện thoại, địa chỉ thư điện tử, địa chỉ
   địa lý và trang web của người gửi, đặt liền trước phần từ chối: ghi đủ cả vào biến địa chỉ. Điều 20 đòi
   cho từ chối qua trang web, bằng thư điện tử và qua điện thoại (link huỷ và trang lựa chọn lo phần trang web

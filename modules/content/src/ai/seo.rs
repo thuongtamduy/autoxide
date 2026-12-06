@@ -5,10 +5,10 @@
 use std::collections::BTreeSet;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{Effort, Part, Prompt};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Effort, Part, Prompt};
 use serde_json::{Value, json};
 use uuid::Uuid;
 

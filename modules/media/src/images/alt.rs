@@ -5,10 +5,10 @@
 //! hơn, và đủ để mô tả. Ảnh riêng tư chỉ rời máy chủ khi `AUTOXIDE_MEDIA_AI_SEND_PRIVATE=true`.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{Effort, Part, Prompt};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Effort, Part, Prompt};
 use serde_json::{Value, json};
 use uuid::Uuid;
 

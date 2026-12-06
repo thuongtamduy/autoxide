@@ -426,7 +426,7 @@ async fn dat_lai_mat_khau_dong_moi_cua_mo_bang_mat_khau_cu() {
         let setup = services.mfa.start_totp(&tenant, ada, "ada@example.com").await.unwrap();
         let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
         let code = crate::mfa::service::tests::code_at(&setup.secret, now);
-        let recovery = services.mfa.confirm_totp(&tenant, ada, &code).await.unwrap();
+        let recovery = services.mfa.confirm_totp(&tenant, ada, &code, None).await.unwrap();
         let crate::session::LoginOutcome::MfaRequired { mfa_token, .. } =
             services.sessions.login(&tenant, "ada@example.com", PASSWORD, None).await.unwrap()
         else {
@@ -549,7 +549,7 @@ async fn tao_api_key_xac_nhan_bang_passkey_hay_ma_va_quan_tri_thu_hoi() {
         let setup = services.mfa.start_totp(&tenant, ada, "ada@example.com").await.unwrap();
         let now = u64::try_from(Timestamp::now().as_unix_seconds()).unwrap();
         let code = crate::mfa::service::tests::code_at(&setup.secret, now);
-        services.mfa.confirm_totp(&tenant, ada, &code).await.unwrap();
+        services.mfa.confirm_totp(&tenant, ada, &code, None).await.unwrap();
         let wrong = agent_key("", Some(Reauth::Totp("000000".to_owned())));
         let error = services.api_keys.create(&tenant, &as_ada, wrong).await.err().unwrap();
         assert_eq!(error.fields()[0].field, "totp_code", "{error:?}");

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::identity::IdentityVerifier;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -231,9 +231,10 @@ async fn quy_tac_ra_phap_ly_vong_1_theo_ngay_hieu_luc() {
         let before = Timestamp::from_utc(2026, 6, 30, 16, 59, 0).unwrap();
         let after = Timestamp::from_utc(2026, 6, 30, 17, 0, 0).unwrap();
         // Danh sách kiểm Bộ Công Thương: bản 5 (thêm mục NĐ 248/2026 Điều 4, 8, 12, 15–16, 22 khoản 3 theo bản
-        // Công báo) thay bản 2–4 cùng ngày hiệu lực; khoá cùng ngày thì chọn phiên bản lớn nhất.
+        // Công báo) thay bản 2–4 cùng ngày hiệu lực; khoá cùng ngày thì chọn phiên bản lớn nhất. `cases.deadlines` bản 3
+        // (rà vòng 2) thêm luồng thông báo – phản đối quyền tác giả, giữ căn cứ của bản 2.
         for (key, version) in
-            [("moit.checklist.sales", 5), ("moit.checklist.platform", 5), ("cases.deadlines", 2)]
+            [("moit.checklist.sales", 5), ("moit.checklist.platform", 5), ("cases.deadlines", 3)]
         {
             let old = rules.effective(DEFAULT_TENANT, key, before).await.unwrap().unwrap();
             assert_eq!(old.version, 1, "{key}");
@@ -553,14 +554,15 @@ struct FakeAuth;
 struct FakeNames;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::resource::ResourceResolver for FakeNames {
+impl autoxide_kernel::unstable::resource::ResourceResolver for FakeNames {
     async fn resolve(
         &self,
         _tenant: &autoxide_kernel::tenancy::TenantContext,
         id: &str,
-    ) -> Result<Option<autoxide_kernel::resource::Resource>, autoxide_kernel::error::Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, autoxide_kernel::error::Error>
+    {
         Ok((id == Uuid::from_u128(2).to_string())
-            .then(|| autoxide_kernel::resource::Resource::new("Alice Nguyen")))
+            .then(|| autoxide_kernel::unstable::resource::Resource::new("Alice Nguyen")))
     }
 }
 
@@ -802,7 +804,7 @@ async fn sandbox_tu_hoan_tat_luot_dinh_danh_gia() {
 
         let gate = app.api::<dyn KycGate>().unwrap();
         let subject = Subject::User(Uuid::from_u128(9));
-        let party = autoxide_kernel::identity::PartyType::Individual;
+        let party = autoxide_kernel::unstable::identity::PartyType::Individual;
         let session = gate.start(sandbox, subject.clone(), party, None).await.unwrap();
         assert_eq!(session.kind, "pending");
         assert_eq!(gate.status(sandbox, subject.clone()).await.unwrap().status, "pending");

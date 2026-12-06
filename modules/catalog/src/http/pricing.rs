@@ -11,10 +11,10 @@ use autoxide_kernel::http::{
 };
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
-use autoxide_kernel::reference::Reference;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::reference::Reference;
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

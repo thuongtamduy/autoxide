@@ -22,10 +22,9 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::money::Currency;
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId, root_of};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::PriceQuery;
@@ -36,10 +35,11 @@ use crate::entity::store_override::StoreOverrideRow;
 use crate::entity::storefront_entry::StorefrontEntryRow;
 use crate::entity::variant::VariantRow;
 use crate::errors;
-use crate::events::{Change, DisplayPriceChanged};
+use crate::events::DisplayPriceChanged;
 use crate::permissions::{PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::pricing::ancestors;
 use crate::service::{CatalogService, now, writable};
+use autoxide_kernel::event::Change;
 
 /// Loại job dựng lại dòng storefront.
 pub(crate) const REFRESH: &str = "catalog.refresh_storefront";
@@ -331,10 +331,17 @@ impl CatalogService {
             if shown != before {
                 let currency = entry.currency.clone();
                 let price = |minor: Option<i64>| {
-                    minor.map(|minor| json!({"amount": minor.to_string(), "currency": currency}))
+                    minor.map(|minor| crate::events::DisplayPrice {
+                        amount: minor.to_string(),
+                        currency: currency.clone(),
+                    })
                 };
-                let body = |minor: Option<i64>| json!({"org_id": key.0, "product_id": key.1, "price": price(minor)});
-                let change = Change { before: Some(body(before)), after: Some(body(shown)) };
+                let body = |minor: Option<i64>| crate::events::DisplayPriceSnapshot {
+                    org_id: key.0,
+                    product_id: key.1,
+                    price: price(minor),
+                };
+                let change = Change::updated(body(before), body(shown));
                 self.outbox
                     .record(
                         &transaction,
@@ -620,10 +627,9 @@ impl JobHandler for ScheduledPrices {
             let tenant = self.0.databases.tenant(TenantId::from_uuid(tenant)).await?;
             for chunk in variants.chunks(crate::api::MAX_IDS) {
                 let transaction = tenant.db().begin_write().await?;
-                let event = crate::events::PriceEffective(crate::events::Change {
-                    before: None,
-                    after: Some(serde_json::json!({"variant_ids": chunk, "from": from, "to": to})),
-                });
+                let event = crate::events::PriceEffective(autoxide_kernel::event::Change::created(
+                    crate::events::PriceEffectiveSnapshot { variant_ids: chunk.to_vec(), from, to },
+                ));
                 self.0
                     .outbox
                     .record(

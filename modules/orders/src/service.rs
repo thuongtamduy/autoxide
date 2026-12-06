@@ -34,13 +34,14 @@ pub(crate) struct Parts {
     pub reasons: ReasonCodes,
     pub media: Option<Arc<dyn Media>>,
     pub sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
+    pub sms_codes: autoxide_kernel::unstable::throttle::SmsCodeBudget,
     pub support: Option<Arc<dyn SupportIntake>>,
     pub translations: Translations,
     pub settings: Arc<dyn autoxide_kernel::tenancy::TenantSettings>,
     pub invoices: Option<Arc<dyn autoxide_invoices::api::Invoices>>,
     pub notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
     pub posting: autoxide_kernel::access::PostingVerification,
-    pub text_model: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
+    pub text_model: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     pub custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
     pub moderation: Option<Arc<dyn autoxide_kernel::unstable::moderation::ModerationPolicy>>,
 }
@@ -59,6 +60,8 @@ pub(crate) struct OrdersService {
     pub media: Option<Arc<dyn Media>>,
     /// Gửi mã một lần cho người mua vãng lai (chưa cài bộ gửi SMS: không tra đơn được).
     pub sms: Option<Arc<dyn autoxide_kernel::unstable::sms::SmsSender>>,
+    /// Ngân sách mã SMS chung của kernel (theo mạng, trần cả khách), tiêu trước mỗi lần gửi mã.
+    pub sms_codes: autoxide_kernel::unstable::throttle::SmsCodeBudget,
     /// Mở phiếu hỗ trợ từ trang đơn (chưa cài `support`: 404).
     pub support: Option<Arc<dyn SupportIntake>>,
     pub translations: Translations,
@@ -71,7 +74,7 @@ pub(crate) struct OrdersService {
     /// Tài khoản đã xác thực để đăng nội dung chưa (NĐ 147/2024) — đánh giá.
     pub posting: autoxide_kernel::access::PostingVerification,
     /// Bản nháp tóm tắt đánh giá (chưa cài `ai`: không tóm tắt).
-    pub text_model: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
+    pub text_model: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     /// Ô người mua nhập lúc đặt hàng (trường tự định nghĩa).
     pub custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
     /// Quy tắc ẩn đánh giá theo luật (`compliance`, quy tắc `moderation.hide_reasons` có ngày hiệu lực, LG-12);
@@ -95,6 +98,7 @@ impl OrdersService {
             reasons: parts.reasons,
             media: parts.media,
             sms: parts.sms,
+            sms_codes: parts.sms_codes,
             support: parts.support,
             translations: parts.translations,
             settings: parts.settings,
@@ -115,18 +119,21 @@ pub(crate) fn now() -> Timestamp {
     Timestamp::now()
 }
 
-/// Như `autoxide_kernel::reference::submit_once`, trên handle `tenant.db()`: chạy `work` (mở transaction
+/// Như `autoxide_kernel::unstable::reference::submit_once`, trên handle `tenant.db()`: chạy `work` (mở transaction
 /// ghi của nó, tìm bản ghi theo `reference`, tạo nếu chưa có, commit) đúng một lần cho mỗi `reference`. Hai
 /// lệnh cùng `reference` chạy song song trên Postgres: bên sau vấp unique index — chạy lại `work` một lần để
 /// thấy bản ghi của bên kia. Lỗi tạm (deadlock, SQLite bận) chạy lại như `write_with_retry`.
 pub(crate) async fn submit_once<T, F, Work>(
     db: &autoxide_kernel::db::TenantDb<'_>,
     mut work: F,
-) -> Result<autoxide_kernel::reference::Submitted<T>, autoxide_kernel::error::Error>
+) -> Result<autoxide_kernel::unstable::reference::Submitted<T>, autoxide_kernel::error::Error>
 where
     F: FnMut() -> Work,
     Work: Future<
-        Output = Result<autoxide_kernel::reference::Submitted<T>, autoxide_kernel::error::Error>,
+        Output = Result<
+            autoxide_kernel::unstable::reference::Submitted<T>,
+            autoxide_kernel::error::Error,
+        >,
     >,
 {
     let mut raced = false;

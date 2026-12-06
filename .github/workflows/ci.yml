@@ -138,7 +138,7 @@ jobs:
             # OAuth cho MCP bằng client MCP chính thức.
             echo "mcp=$(touches '^modules/auth/|^crates/kernel/src/(http|mcp|security|data/|module)|^crates/app/|^scripts/mcp-oauth|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Chữ ký của phần ổn định trong kernel / testkit.
-            echo "signatures=$(pr_touches '^crates/(kernel|testkit|macros)/|^xtask/|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
+            echo "signatures=$(pr_touches '^crates/(kernel|testkit|macros)/|^crates/app/src/lib\.rs$|^xtask/|^Cargo\.(lock|toml)$|^\.github/workflows/ci\.yml$')"
             # Luật cảnh báo Prometheus.
             echo "alerts=$(touches '^deploy/prometheus/|^\.github/workflows/ci\.yml$')"
             # SDK Python: kiểu, test, dựng wheel — khi SDK, hợp đồng hay bộ sinh đổi.
@@ -157,7 +157,7 @@ jobs:
             version() { sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' | head -n 1; }
             before="$(git show "$BASE_SHA:Cargo.toml" | version)"
             after="$(version < Cargo.toml)"
-            public='^(crates/kernel/|crates/testkit/|crates/app/src/lib\.rs$|modules/[^/]+/src/(lib\.rs$|api\.rs$|api/))'
+            public='^(crates/kernel/|crates/testkit/|crates/app/src/lib\.rs$|xtask/stable-surface\.txt$)'
             [ "$before" != "$after" ] && release=true
             if [ "$release" = true ] || grep -Eq '^xtask/src/semver\.rs$' <<<"$changed"; then
               semver=release
@@ -357,29 +357,28 @@ jobs:
           MCP_OAUTH_POSTGRES_URL: postgres://postgres:postgres@127.0.0.1:5432/postgres
 
   # Hợp đồng Rust (bước 70 P4, docs/COMPATIBILITY.md): `cargo semver-checks` so phần công khai của
-  # autoxide-kernel, autoxide-testkit, `autoxide` (thư viện) và crate của module core / official.
+  # autoxide-kernel, autoxide-testkit và `autoxide` (thư viện); `api` Rust của crate module không còn là hợp đồng.
   # - PR PHÁT HÀNH (đổi `version` của Cargo.toml gốc): mọi crate hợp đồng so với tag phát hành trước; mục
   #   `### Breaking (Rust)` ghi vào tóm tắt của job để chép vào CHANGELOG.md trước khi merge. PR sửa chính bộ kiểm
   #   (`xtask/src/semver.rs`) cũng so mọi crate với tag trước, để chứng minh nó còn chạy xong trong giới hạn.
-  # - PR khác chạm phần công khai (crates/kernel, crates/testkit, crates/app/src/lib.rs, modules/*/src/lib.rs,
-  #   modules/*/src/api*): chỉ crate bị chạm, so với nhánh gốc của PR — báo sớm cho người sửa.
+  # - PR khác chạm phần công khai (crates/kernel, crates/testkit, crates/app/src/lib.rs): chỉ crate bị chạm, so với nhánh gốc của PR — báo sớm cho người sửa.
   # - Còn lại: bỏ qua, job vẫn báo xong. Job riêng, không nằm trên đường của gate.
   # Còn `0.x` thì chỉ cảnh báo; từ 1.0 `cargo xtask semver` tự thất bại khi có phá vỡ (công tắc theo
   # `version` của workspace, không bật tay) — xem docs/RELEASING.md, mục "Kiểm hợp đồng Rust".
-  # Crate chia ra 4 máy (`--shard k/4`), mỗi máy một target dir chung cho mọi crate của nó; job
+  # Ba crate hợp đồng chia ra 3 máy (`--shard k/3`), mỗi máy một target dir riêng; job
   # "Rust API compatibility (cargo-semver-checks)" gộp kết quả và là tên check ổn định.
   # Chế độ (release / pull-request / skip) do job `plan` tính.
   semver-shards:
-    name: semver ${{ matrix.shard }}/4
+    name: semver ${{ matrix.shard }}/3
     needs: plan
     if: ${{ needs.plan.outputs.semver != 'skip' }}
     runs-on: ubuntu-24.04
-    # Đo ở #506 (đủ 28 crate): các phần 12–22 phút, cả job ~23 phút; giới hạn chỉ để chặn job treo.
+    # Giới hạn chỉ để chặn job treo (ba crate: kernel, testkit, `autoxide`).
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3]
     env:
       CARGO_INCREMENTAL: "0"
       CARGO_TERM_COLOR: always
@@ -408,7 +407,7 @@ jobs:
           fi
           # Từ 1.0 lệnh thoát 1 khi có phá vỡ: vẫn tải kết quả lên rồi mới báo đỏ (job gộp đọc nó).
           status=0
-          cargo xtask semver --markdown "${args[@]}" --shard "$SHARD/4" > semver.md || status=$?
+          cargo xtask semver --markdown "${args[@]}" --shard "$SHARD/3" > semver.md || status=$?
           cat semver.md
           echo "$status" > status
           exit "$status"
@@ -422,8 +421,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Phần ổn định của kernel và testkit không lộ kiểu thử nghiệm (`unstable::`) hay kiểu của thư viện kernel bọc:
-  # dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
+  # Phần ổn định của kernel, testkit và `autoxide` (`xtask/stable-surface.txt`): không lộ kiểu thử nghiệm (`unstable::`)
+  # hay kiểu của thư viện kernel bọc, và không mục `pub` mới nằm ngoài danh sách: dựng rustdoc JSON với feature mặc định. Tách khỏi job lint vì cần một lần dựng tài
   # liệu; chỉ chạy khi thay đổi chạm kernel, testkit, xtask hay thư viện.
   stable-signatures:
     name: stable API signatures
@@ -491,13 +490,13 @@ jobs:
           [ "$MODE" = skip ] && exit 0
           # Shards passed but a report is missing: the list of breaking changes would be lost silently, so fail.
           if [ "$SHARDS" = success ]; then
-            for part in 1 2 3 4; do
+            for part in 1 2 3; do
               [ -f "parts/semver-$part/semver.md" ] || { echo "::error::missing report of semver shard $part"; exit 1; }
             done
           fi
           if [ "$MODE" = release ]; then title="since the last release"; else title="in this pull request"; fi
           # Mỗi phần in `### Breaking (Rust)` + các dòng `- …`: gộp thành một mục, theo thứ tự phần.
-          for part in 1 2 3 4; do grep -h '^- ' "parts/semver-$part/semver.md" || true; done > lines.md
+          for part in 1 2 3; do grep -h '^- ' "parts/semver-$part/semver.md" || true; done > lines.md
           {
             echo "## Breaking changes to the public Rust API $title"
             echo

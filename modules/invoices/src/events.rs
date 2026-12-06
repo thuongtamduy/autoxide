@@ -2,55 +2,122 @@
 //! thuế của người mua.
 
 use autoxide_kernel::event::{Event, EventInfo};
+use autoxide_kernel::http::Schema;
+use autoxide_kernel::money::Money;
 use serde::Serialize;
 use serde_json::Value;
+use uuid::Uuid;
 
-pub(crate) const DOCUMENT_ISSUED: EventInfo = EventInfo::new(
-    "invoices.document_issued",
-    "A document was issued (`document_id`, `org_id`, `kind`, `symbol`, `number`, `total`, \
-     `source_module`, `source_id`).",
-)
-.about_unit();
+pub(crate) const DOCUMENT_ISSUED: EventInfo =
+    EventInfo::of::<DocumentIssued>("A document was issued.").about_unit();
 
-pub(crate) const DOCUMENT_ACCEPTED: EventInfo = EventInfo::new(
-    "invoices.document_accepted",
-    "The tax authority accepted an e-invoice (`document_id`, `org_id`, `authority_code`).",
-)
-.about_unit();
+pub(crate) const DOCUMENT_ACCEPTED: EventInfo =
+    EventInfo::of::<DocumentAccepted>("The tax authority accepted an e-invoice.").about_unit();
 
-pub(crate) const DOCUMENT_REJECTED: EventInfo = EventInfo::new(
-    "invoices.document_rejected",
-    "An e-invoice was refused (`document_id`, `org_id`, `reason`); fix it and issue it again.",
-)
-.about_unit();
+pub(crate) const DOCUMENT_REJECTED: EventInfo =
+    EventInfo::of::<DocumentRejected>("An e-invoice was refused; fix it and issue it again.")
+        .about_unit();
 
-pub(crate) const DOCUMENT_CANCELLED: EventInfo = EventInfo::new(
-    "invoices.document_cancelled",
-    "An issued document was cancelled (`document_id`, `org_id`, `source_module`, `source_id`).",
-)
-.about_unit();
+pub(crate) const DOCUMENT_CANCELLED: EventInfo =
+    EventInfo::of::<DocumentCancelled>("An issued document was cancelled.").about_unit();
 
-pub(crate) const DOCUMENT_CORRECTED: EventInfo = EventInfo::new(
-    "invoices.document_corrected",
-    "An issued document was adjusted or replaced (`document_id`, `org_id`, `relation`, `by_document_id`).",
-)
-.about_unit();
+pub(crate) const DOCUMENT_CORRECTED: EventInfo =
+    EventInfo::of::<DocumentCorrected>("An issued document was adjusted or replaced.").about_unit();
 
-pub(crate) const EXPORT_READY: EventInfo = EventInfo::new(
-    "invoices.export_ready",
-    "An accounting export file is ready to download (`export_id`, `org_id`, `profile`, `format`, `rows`).",
-)
-.about_unit();
+pub(crate) const EXPORT_READY: EventInfo =
+    EventInfo::of::<ExportReady>("An accounting export file is ready to download.").about_unit();
 
+/// Implements `Event` for a payload type.
 macro_rules! event {
     ($kind:ident, $name:literal) => {
-        #[derive(Debug, Serialize)]
-        pub(crate) struct $kind(pub Value);
-
         impl Event for $kind {
             const NAME: &'static str = $name;
         }
     };
+}
+
+/// Payload of `invoices.document_issued`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct DocumentIssued {
+    /// The issued document.
+    pub document_id: Uuid,
+    /// The organization unit that issued it.
+    pub org_id: Uuid,
+    /// The kind of document (e.g. `vat_invoice`).
+    pub kind: String,
+    /// The number series symbol; `null` when the document has none.
+    pub symbol: Option<String>,
+    /// The document number; `null` when it has none yet.
+    pub number: Option<i64>,
+    /// The document total.
+    pub total: Money,
+    /// The module that asked for the document.
+    pub source_module: String,
+    /// The record in that module; `null` when there is none.
+    pub source_id: Option<String>,
+}
+
+/// Payload of `invoices.document_accepted`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct DocumentAccepted {
+    /// The accepted document.
+    pub document_id: Uuid,
+    /// The organization unit that owns it.
+    pub org_id: Uuid,
+    /// The code the tax authority gave; `null` when it gave none.
+    pub authority_code: Option<String>,
+}
+
+/// Payload of `invoices.document_rejected`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct DocumentRejected {
+    /// The refused document.
+    pub document_id: Uuid,
+    /// The organization unit that owns it.
+    pub org_id: Uuid,
+    /// Why it was refused.
+    pub reason: String,
+}
+
+/// Payload of `invoices.document_cancelled`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct DocumentCancelled {
+    /// The cancelled document.
+    pub document_id: Uuid,
+    /// The organization unit that owns it.
+    pub org_id: Uuid,
+    /// The module that asked for the document.
+    pub source_module: String,
+    /// The record in that module; `null` when there is none.
+    pub source_id: Option<String>,
+}
+
+/// Payload of `invoices.document_corrected`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct DocumentCorrected {
+    /// The original document that was adjusted or replaced.
+    pub document_id: Uuid,
+    /// The organization unit that owns it.
+    pub org_id: Uuid,
+    /// `adjustment` or `replacement`.
+    pub relation: String,
+    /// The document that adjusts or replaces the original.
+    pub by_document_id: Uuid,
+}
+
+/// Payload of `invoices.export_ready`.
+#[derive(Debug, Serialize, Schema)]
+pub(crate) struct ExportReady {
+    /// The export.
+    pub export_id: Uuid,
+    /// The organization unit that asked for it.
+    pub org_id: Uuid,
+    /// The accounting profile of the file.
+    pub profile: String,
+    /// The file format.
+    pub format: String,
+    /// How many rows the file holds.
+    pub rows: usize,
 }
 
 event!(DocumentIssued, "invoices.document_issued");
@@ -120,4 +187,88 @@ fn issued_facts(
             .dimension("kind", kind),
     );
     Ok(facts)
+}
+
+#[cfg(test)]
+mod tests {
+    use autoxide_kernel::money::Currency;
+    use serde_json::json;
+
+    use super::*;
+
+    fn value<T: Serialize>(payload: &T) -> Value {
+        serde_json::to_value(payload).unwrap()
+    }
+
+    #[test]
+    fn moi_event_co_schema_payload() {
+        for event in all() {
+            assert!(event.payload_schema().is_some(), "{} has no payload schema", event.name());
+        }
+    }
+
+    /// Payload có kiểu phải cho ra đúng JSON như khi còn dựng bằng `json!` (hợp đồng với module khác).
+    #[test]
+    fn payload_giu_nguyen_json() {
+        let (document, org, other) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let issued = DocumentIssued {
+            document_id: document,
+            org_id: org,
+            kind: "vat_invoice".to_owned(),
+            symbol: Some("C26TAA".to_owned()),
+            number: None,
+            total: Money::new(1999, Currency::VND),
+            source_module: "orders".to_owned(),
+            source_id: None,
+        };
+        assert_eq!(
+            value(&issued),
+            json!({"document_id": document, "org_id": org, "kind": "vat_invoice", "symbol": "C26TAA",
+                   "number": null, "total": {"amount": "1999", "currency": "VND"},
+                   "source_module": "orders", "source_id": null})
+        );
+        assert_eq!(
+            value(&DocumentAccepted { document_id: document, org_id: org, authority_code: None }),
+            json!({"document_id": document, "org_id": org, "authority_code": null})
+        );
+        assert_eq!(
+            value(&DocumentRejected {
+                document_id: document,
+                org_id: org,
+                reason: "bad".to_owned()
+            }),
+            json!({"document_id": document, "org_id": org, "reason": "bad"})
+        );
+        let cancelled = DocumentCancelled {
+            document_id: document,
+            org_id: org,
+            source_module: "orders".to_owned(),
+            source_id: Some("42".to_owned()),
+        };
+        assert_eq!(
+            value(&cancelled),
+            json!({"document_id": document, "org_id": org, "source_module": "orders", "source_id": "42"})
+        );
+        let corrected = DocumentCorrected {
+            document_id: document,
+            org_id: org,
+            relation: "replacement".to_owned(),
+            by_document_id: other,
+        };
+        assert_eq!(
+            value(&corrected),
+            json!({"document_id": document, "org_id": org, "relation": "replacement", "by_document_id": other})
+        );
+        let ready = ExportReady {
+            export_id: document,
+            org_id: org,
+            profile: "misa".to_owned(),
+            format: "csv".to_owned(),
+            rows: 7,
+        };
+        assert_eq!(
+            value(&ready),
+            json!({"export_id": document, "org_id": org, "profile": "misa", "format": "csv", "rows": 7})
+        );
+    }
 }

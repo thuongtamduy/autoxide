@@ -17,12 +17,12 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey, count_distinct, is_unique_violation};
-use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
 use autoxide_kernel::privacy::{DataCategory, Keep, PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{TenantContext, TenantId, require_platform};
+use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -980,6 +980,9 @@ impl Probe for RetentionProbe {
 /// `autoxide doctor`: khách buộc lưu dữ liệu ở một nước mà placement không đáp ứng.
 pub(crate) struct ResidencyProbe(pub Arc<ComplianceService>);
 
+/// Vùng pháp lý buộc doanh nghiệp trong nước lưu dữ liệu người dùng tại chỗ, và nước phải lưu.
+const RESIDENCY_BY_JURISDICTION: [(&str, &str); 1] = [("vn", "VN")];
+
 #[autoxide_kernel::async_trait]
 impl Probe for ResidencyProbe {
     async fn probe(&self) -> Finding {
@@ -1000,17 +1003,64 @@ impl Probe for ResidencyProbe {
                 )
             })
             .collect();
-        if wrong.is_empty() {
-            Finding::ok(format!(
-                "{} tenant(s) with a data residency requirement, all met.",
-                all.len()
-            ))
-        } else {
-            Finding::warning(wrong.join("; ")).with_hint(
-                "Record the placement's country (`autoxide placement country <name> VN`) or move the \
-                 tenant to a placement in that country (`autoxide tenant move`).",
-            )
+
+        // Khách theo luật Việt Nam (vùng pháp lý `vn`, mặc định) chưa đặt nơi lưu: doanh nghiệp trong nước cung cấp
+        // dịch vụ trên không gian mạng phải lưu dữ liệu người dùng tại Việt Nam (Luật An ninh mạng 116/2025/QH15
+        // Điều 25, NĐ 333/2026/NĐ-CP Điều 19) — chỉ cảnh báo: doanh nghiệp nước ngoài chỉ phải lưu khi có quyết định
+        // của Bộ Công an, core không biết người vận hành là ai.
+        let mut missing = Vec::new();
+        for found in all.iter().filter(|found| found.required.is_none()) {
+            let jurisdiction = match self.0.tenant(found.tenant).await {
+                Ok(tenant) => match self.0.jurisdiction(&tenant).await {
+                    Ok(jurisdiction) => jurisdiction,
+                    Err(error) => {
+                        return Finding::failed(format!(
+                            "cannot read the jurisdiction of tenant {}: {error}",
+                            found.tenant
+                        ));
+                    }
+                },
+                Err(error) => {
+                    return Finding::failed(format!(
+                        "cannot open tenant {}: {error}",
+                        found.tenant
+                    ));
+                }
+            };
+            if let Some((_, country)) =
+                RESIDENCY_BY_JURISDICTION.iter().find(|(name, _)| *name == jurisdiction)
+            {
+                missing.push(format!(
+                    "tenant {} (jurisdiction `{jurisdiction}`) has no data residency {country}",
+                    found.tenant
+                ));
+            }
         }
+        if !wrong.is_empty() {
+            let mut message = wrong.join("; ");
+            if !missing.is_empty() {
+                message = format!("{message}; {}", missing.join("; "));
+            }
+            return Finding::warning(message).with_hint(
+                "Record the placement's country (`autoxide placement country <name> VN`) or move the \
+                 tenant to a placement in that country (`autoxide tenant move`); a Vietnamese business must \
+                 keep its users' data in Vietnam (Law on Cybersecurity 116/2025/QH15, Decree 333/2026/ND-CP \
+                 Article 19).",
+            );
+        }
+        if missing.is_empty() {
+            return Finding::ok(format!(
+                "{} tenant(s); every data residency requirement is met.",
+                all.len()
+            ));
+        }
+        Finding::warning(missing.join("; ")).with_hint(
+            "A Vietnamese business that serves users in Vietnam must keep their personal data and the data they \
+             create in Vietnam (Law on Cybersecurity 116/2025/QH15 Article 25, Decree 333/2026/ND-CP Article 19). \
+             Record the placement's country (`autoxide placement country <name> VN`), then set the requirement \
+             (`PUT /api/v1/compliance/residency` with `data_residency: \"VN\"`). A foreign operator only has to \
+             once the Ministry of Public Security asks; set the tenant's jurisdiction if it is not Vietnam.",
+        )
     }
 }
 

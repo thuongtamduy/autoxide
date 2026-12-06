@@ -57,9 +57,10 @@ pub(crate) struct AuditEntryResponse {
     /// Record that changed, as `<kind>:<id>`, e.g. `auth.user:0190…`.
     #[schema(example = "auth.user:01936f0e-6c9f-7cc2-8a52-2b2f4d1c1e5a")]
     subject: Option<String>,
-    /// State before the change, when it applies.
+    /// State before the change, when it applies. `null` for an event whose payload carries personal data
+    /// (`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission.
     before: Option<Value>,
-    /// State after the change, when it applies.
+    /// State after the change, when it applies; `null` like `before`.
     after: Option<Value>,
     /// Other facts about the change.
     details: Option<Value>,
@@ -226,7 +227,7 @@ async fn list_entries(
         module: filter.module,
         actor_kind,
     };
-    let page = service.list(&tenant, filter, &PageRequest::try_from(page)?).await?;
+    let page = service.list(&tenant, &principal, filter, &PageRequest::try_from(page)?).await?;
     if !with_actor {
         return Ok(page.map(AuditEntryResponse::from));
     }
@@ -263,7 +264,7 @@ async fn get_entry(
     Path(id): Path<Uuid>,
 ) -> Result<Data<AuditEntryResponse>, Error> {
     principal.require(&AUDIT_READ)?;
-    Ok(Data { data: service.get(&tenant, id).await?.into() })
+    Ok(Data { data: service.get(&tenant, &principal, id).await?.into() })
 }
 
 #[cfg(test)]
@@ -382,13 +383,14 @@ mod tests {
     struct Names(Uuid);
 
     #[autoxide_kernel::async_trait]
-    impl autoxide_kernel::resource::ResourceResolver for Names {
+    impl autoxide_kernel::unstable::resource::ResourceResolver for Names {
         async fn resolve(
             &self,
             _: &TenantContext,
             id: &str,
-        ) -> Result<Option<autoxide_kernel::resource::Resource>, Error> {
-            Ok((id == self.0.to_string()).then(|| autoxide_kernel::resource::Resource::new("Ada")))
+        ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, Error> {
+            Ok((id == self.0.to_string())
+                .then(|| autoxide_kernel::unstable::resource::Resource::new("Ada")))
         }
     }
 
@@ -439,7 +441,7 @@ mod tests {
     #[tokio::test]
     async fn chuoi_rieng_moi_khach_va_doctor_kiem_tung_khach() {
         TestDatabase::run(async |test| {
-            use autoxide_kernel::doctor::{Probe as _, Status};
+            use autoxide_kernel::unstable::doctor::{Probe as _, Status};
             let app = TestApp::builder(test)
                 .tenant("a")
                 .tenant_dedicated("b")
@@ -512,16 +514,23 @@ mod tests {
 
     const SHOP_READ: autoxide_kernel::access::Permission =
         autoxide_kernel::access::Permission::new("shop.read", "See the shop.");
+    const SHOP_PERSONAL: autoxide_kernel::access::Permission =
+        autoxide_kernel::access::Permission::new("shop.read_personal", "See customer emails.");
 
     /// Module giả khai event `shop.item_added` có câu hoạt động.
     struct Shop;
 
     impl autoxide_kernel::module::Module for Shop {
         fn manifest(&self) -> Manifest {
-            Manifest::new("shop", "").permissions([SHOP_READ]).events([
+            Manifest::new("shop", "").permissions([SHOP_READ, SHOP_PERSONAL]).events([
                 autoxide_kernel::event::EventInfo::new("shop.item_added", "An item was added.")
                     .activity("{actor} added “{name}”", SHOP_READ),
                 autoxide_kernel::event::EventInfo::new("shop.item_viewed", "An item was viewed."),
+                autoxide_kernel::event::EventInfo::new(
+                    "shop.customer_joined",
+                    "A customer joined.",
+                )
+                .personal(SHOP_PERSONAL),
             ])
         }
     }
@@ -564,6 +573,45 @@ mod tests {
             let (_, none) = get(&app, "/api/v1/audit/activity?count=true", "nobody").await;
             assert_eq!(none["data"], json!([]), "không có permission đọc của event");
             assert_eq!(none["pagination"]["total"], 0);
+        })
+        .await
+        .unwrap();
+    }
+
+    /// Bước 54 P8: event có payload mang dữ liệu cá nhân (`EventInfo::personal`) — người đọc audit thiếu quyền đọc
+    /// không che của module thấy dòng (tên event, người làm, bản ghi) nhưng không thấy `before` / `after`.
+    #[tokio::test]
+    async fn audit_bo_payload_ca_nhan_khi_thieu_quyen() {
+        TestDatabase::run(async |test| {
+            let app = TestApp::builder(test)
+                .user("auditor", 0, &["audit.read"])
+                .user("full", 0, &["audit.read", "shop.read_personal"])
+                .module(Shop)
+                .module(crate::module())
+                .build()
+                .await
+                .unwrap();
+            let recorder = app_recorder(&app);
+            let joined = Delivered::new(
+                app.default_tenant(),
+                "shop",
+                "shop.customer_joined".to_owned(),
+                json!({"after": {"email": "ada@example.com"}}),
+            )
+            .actor(Actor::user(Uuid::now_v7()))
+            .subject(Some("shop.customer:1".to_owned()))
+            .occurred_at(Timestamp::now());
+            recorder.handle(&joined).await.unwrap();
+
+            let (status, masked) = get(&app, "/api/v1/audit", "auditor").await;
+            assert_eq!(status, StatusCode::OK, "{masked}");
+            assert_eq!(masked["data"][0]["action"], "shop.customer_joined");
+            assert_eq!(masked["data"][0]["after"], Value::Null, "{masked}");
+            assert!(!masked.to_string().contains("ada@example.com"), "{masked}");
+            let one = get(&app, &format!("/api/v1/audit/{}", joined.id), "auditor").await.1;
+            assert_eq!(one["data"]["after"], Value::Null, "{one}");
+            let (_, full) = get(&app, "/api/v1/audit", "full").await;
+            assert_eq!(full["data"][0]["after"]["email"], "ada@example.com", "{full}");
         })
         .await
         .unwrap();
@@ -716,7 +764,7 @@ mod tests {
             }
             let history = app
                 .modules()
-                .api::<dyn autoxide_kernel::resource::RecordHistory>()
+                .api::<dyn autoxide_kernel::unstable::resource::RecordHistory>()
                 .expect("audit công bố RecordHistory");
             let tenant = app.default_tenant();
             let lines = history

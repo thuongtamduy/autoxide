@@ -11,8 +11,8 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-pub use autoxide_kernel::template::Variable;
 use autoxide_kernel::tenancy::TenantId;
+pub use autoxide_kernel::unstable::template::Variable;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -362,6 +362,10 @@ pub enum SkipReason {
     ChannelDisabled,
     /// Advertising that could not go out within 24 hours of the allowed hours.
     QuietHoursExpired,
+    /// Advertising that could not go out within 24 hours because the recipient already got the most advertising
+    /// messages a day the rule `notifications.send_windows` allows (`max_marketing_per_day`, counted together
+    /// with `newsletter`).
+    MarketingLimit,
     /// The single invitation to this address was already sent.
     InvitationUsed,
     /// Too many notifications to this recipient in the last hour.
@@ -377,6 +381,7 @@ impl SkipReason {
             SkipReason::NoAddress => "no_address",
             SkipReason::ChannelDisabled => "channel_disabled",
             SkipReason::QuietHoursExpired => "quiet_hours_expired",
+            SkipReason::MarketingLimit => "marketing_limit",
             SkipReason::InvitationUsed => "invitation_used",
             SkipReason::Throttled => "throttled",
         }

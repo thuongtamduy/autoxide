@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::decimal::Rounding;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::{PageInput, Tool};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::decimal::Rounding;
 use serde::Deserialize;
 use uuid::Uuid;
 
@@ -22,7 +22,11 @@ use crate::service::LedgerService;
 
 fn amount_of(amount: &str, currency: &str) -> Result<Money, Error> {
     let currency = Currency::parse(currency)?;
-    Money::from_decimal(autoxide_kernel::decimal::parse(amount)?, currency, Rounding::HalfUp)
+    Money::from_decimal(
+        autoxide_kernel::unstable::decimal::parse(amount)?,
+        currency,
+        Rounding::HalfUp,
+    )
 }
 
 /// Which unit.

@@ -22,8 +22,8 @@ use std::fmt;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
+use autoxide_kernel::unstable::reference::Submitted;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;

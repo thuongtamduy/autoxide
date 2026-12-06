@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use autoxide_kernel::db::{Expr, Queries as _, TenantKey, TenantTx, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tokens::OneTimeTokens;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
 use super::entity::{self, UserRow};
@@ -19,8 +19,10 @@ use crate::session::SessionService;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::tenancy::TenantContext;
 
+mod create;
 mod credentials;
 mod lock_out;
+pub(crate) use create::PreparedUser;
 pub(crate) use lock_out::lock_row_in;
 
 /// Độ dài tối đa của tên hiển thị, theo ký tự.
@@ -47,6 +49,17 @@ pub(crate) struct NewUser {
     pub name: String,
     /// `None`: tài khoản chưa có mật khẩu (đặt sau, vd qua đường dẫn đặt lại mật khẩu).
     pub password: Option<String>,
+}
+
+/// Tên hiển thị cho tài khoản tạo không qua người dùng tự gõ (lời mời, đăng nhập OIDC): tên được đưa (`given`) nếu có
+/// và không phải một địa chỉ email; không thì phần trước `@` của `email`. Tên hiển thị ai trong khách cũng thấy (không
+/// che), nên không bao giờ được là email đầy đủ — email chỉ người có `auth.read_personal` thấy (bước 54 P8).
+pub(crate) fn display_name(given: Option<&str>, email: &str) -> String {
+    let given = given.map(str::trim).filter(|name| !name.is_empty() && !name.contains('@'));
+    match given {
+        Some(name) => name.to_owned(),
+        None => email.split('@').next().unwrap_or_default().to_owned(),
+    }
 }
 
 /// Thay đổi cho một người dùng; trường `None` giữ nguyên.
@@ -141,72 +154,6 @@ impl UserService {
         input: NewUser,
     ) -> Result<User, Error> {
         self.create_in(tenant, actor, input, false, Realm::Customer).await
-    }
-
-    async fn create_in(
-        &self,
-        tenant: &TenantContext,
-        actor: Actor,
-        input: NewUser,
-        admin: bool,
-        realm: Realm,
-    ) -> Result<User, Error> {
-        let email = autoxide_kernel::email::normalize(&input.email);
-        let name = input.name.trim().to_owned();
-        let mut problems = Vec::new();
-        problems.extend(check_email_field("email", &email));
-        problems.extend(check_name(&name));
-        if let Some(password) = &input.password {
-            problems.extend(self.password_problem(tenant, "password", password).await?);
-        }
-        if !problems.is_empty() {
-            return Err(Error::validation(problems));
-        }
-
-        // Hash TRƯỚC khi ghi: không giữ kết nối ghi trong lúc hash (luật dữ liệu).
-        let password_hash = match input.password {
-            Some(password) => Some(self.passwords.hash(password).await?),
-            None => None,
-        };
-        let now = now();
-        let transaction = tenant.db().begin_write().await?;
-        let row = UserRow {
-            id: Uuid::now_v7(),
-            tenant_id: TenantKey::new(tenant.id()),
-            email: email.clone(),
-            search_text: search_text(&email, &name),
-            name,
-            password_hash,
-            disabled_at: None,
-            email_verified_at: None,
-            created_at: now,
-            updated_at: now,
-            last_sign_in_at: None,
-            locale: None,
-            time_zone: None,
-            realm: entity::realm_str(realm).to_owned(),
-            phone_key: None,
-        };
-        transaction.insert(row.clone()).exec().await.map_err(|error| {
-            // Hai request tạo cùng email đồng thời: index unique quyết bên nào thắng.
-            if is_unique_violation(&error) { email_taken(&email) } else { error }
-        })?;
-        if admin {
-            crate::role::grant_admin(&transaction, tenant, row.id).await?;
-        }
-        let after = events::CreatedUser::Account(events::CreatedAccount {
-            email: row.email.clone(),
-            name: row.name.clone(),
-            admin,
-            sign_in: None,
-        });
-        let event = events::UserCreated { after };
-        self.outbox
-            .record(&transaction, tenant, actor, events::user_subject(row.id), &event)
-            .await?;
-        transaction.commit().await?;
-        tracing::info!(user_id = %row.id, admin, "user created");
-        Ok(row.into())
     }
 
     /// Đổi tên và/hoặc khoá, mở khoá người dùng `id`. Khoá thì đăng xuất người đó ở
@@ -381,7 +328,7 @@ impl UserService {
             transaction.rollback().await?;
             return Err(crate::role::last_admin());
         }
-        autoxide_kernel::tokens::OneTimeTokens::new("auth")
+        autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
             .forget(&transaction, tenant, &id.to_string())
             .await?;
         // Lần kích hoạt role (bước 54): không có foreign key; kết thúc, rút yêu cầu duyệt còn chờ.
@@ -422,7 +369,7 @@ impl UserService {
             .read()
             .find::<UserRow>()
             .filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()))
-            .filter(UserRow::EMAIL.eq(autoxide_kernel::email::normalize(email)))
+            .filter(UserRow::EMAIL.eq(autoxide_kernel::unstable::email::normalize(email)))
             .one()
             .await?;
         Ok(row.map(User::from))
@@ -485,8 +432,9 @@ impl UserService {
             read.find::<UserRow>().filter(UserRow::REALM.eq(entity::realm_str(realm).to_owned()));
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
             // Không có index nào giúp được tìm "chứa": quét bảng người dùng. Cột lưu sẵn dạng bỏ dấu, viết thường.
-            select = select
-                .filter(UserRow::SEARCH_TEXT.contains(&autoxide_kernel::search::fold(search)));
+            select = select.filter(
+                UserRow::SEARCH_TEXT.contains(&autoxide_kernel::unstable::search::fold(search)),
+            );
         }
         select = match status {
             Some(UserStatus::Active) => select.filter(UserRow::DISABLED_AT.is_null()),
@@ -643,7 +591,7 @@ impl UserService {
 /// (tự liên kết). Gọi ở mọi đường khoá hết cửa vào (`lock_out_in`, nhận lại tài khoản chưa xác minh)
 /// và khi khoá tài khoản — không thì mở khoá lại làm chúng sống lại.
 ///
-/// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::accounts::ACCESS_REVOKED`, lý do `reason`):
+/// Ghi thêm event `auth.access_revoked` (hợp đồng `autoxide_kernel::unstable::accounts::ACCESS_REVOKED`, lý do `reason`):
 /// module khác dừng thứ tài khoản dựng để làm thay nó (luật tự động của `automations`) mà không đọc bảng của
 /// `auth`.
 pub(crate) async fn revoke_durable_grants_in(
@@ -720,7 +668,7 @@ fn check_locale(raw: &str) -> Result<String, FieldError> {
 /// Email và tên viết thường, bỏ dấu, lưu ở `auth_user.search_text` để tìm (m0016, m0017):
 /// "dat" tìm ra "Đạt".
 pub(crate) fn search_text(email: &str, name: &str) -> String {
-    autoxide_kernel::search::fold(&format!("{email} {name}"))
+    autoxide_kernel::unstable::search::fold(&format!("{email} {name}"))
 }
 
 fn now() -> Timestamp {
@@ -739,7 +687,8 @@ pub(crate) fn email_taken(email: &str) -> Error {
 /// Lỗi của trường `field` nếu `email` (đã chuẩn hoá) không phải địa chỉ email hợp lệ — luật chung của kernel
 /// (`email::is_valid`), như mọi module.
 pub(crate) fn check_email_field(field: &str, email: &str) -> Option<FieldError> {
-    (!autoxide_kernel::email::is_valid(email)).then(|| autoxide_kernel::email::invalid(field))
+    (!autoxide_kernel::unstable::email::is_valid(email))
+        .then(|| autoxide_kernel::unstable::email::invalid(field))
 }
 
 fn check_name(name: &str) -> Option<FieldError> {

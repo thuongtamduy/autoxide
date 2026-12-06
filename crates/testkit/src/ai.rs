@@ -4,11 +4,11 @@
 
 use std::sync::Mutex;
 
-use autoxide_kernel::ai::{
-    Capabilities, EmbedKind, Embedder, Generation, Prompt, TextModel, Usage, schema,
-};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{
+    Capabilities, EmbedKind, Embedder, Generation, Prompt, TextModel, Usage, schema,
+};
 use serde_json::Value;
 
 /// Answer function of [`FakeTextModel`].
@@ -130,7 +130,7 @@ impl FakeEmbedder {
 
     pub fn vector(&self, text: &str) -> Vec<f32> {
         let mut vector = vec![0.0f32; self.dimensions];
-        let folded = autoxide_kernel::search::fold(text);
+        let folded = autoxide_kernel::unstable::search::fold(text);
         for word in folded.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()) {
             // FNV-1a: băm đơn giản, như nhau trên mọi máy.
             let hash = word.bytes().fold(0xcbf2_9ce4_8422_2325u64, |hash, byte| {
@@ -141,7 +141,7 @@ impl FakeEmbedder {
                 *slot += 1.0;
             }
         }
-        autoxide_kernel::ai::vector::normalize(&mut vector);
+        autoxide_kernel::unstable::ai::vector::normalize(&mut vector);
         vector
     }
 }
@@ -195,7 +195,7 @@ mod tests {
         let dalat = embedder.vector("Du lịch Đà Lạt mùa hoa");
         let similar = embedder.vector("da lat mua hoa dep");
         let other = embedder.vector("Rust ownership and lifetimes");
-        let dot = autoxide_kernel::ai::vector::dot;
+        let dot = autoxide_kernel::unstable::ai::vector::dot;
         assert!(dot(&dalat, &similar) > dot(&dalat, &other));
         assert_eq!(dalat, embedder.vector("Du lịch Đà Lạt mùa hoa"));
     }

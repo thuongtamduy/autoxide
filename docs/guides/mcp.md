@@ -53,6 +53,15 @@ Other MCP clients take a Streamable HTTP server with a header, e.g.:
 }
 ```
 
+No MCP client at hand? Check the endpoint with plain `curl` (JSON-RPC over HTTP). The `Accept` header naming both types is required, or the server answers `406 not_acceptable`:
+
+```bash
+MCP_URL="$API/mcp"
+H=(-H "Authorization: Bearer $AUTOXIDE_AGENT_KEY" -H "Accept: application/json, text/event-stream")
+curl -sS "$MCP_URL" "${H[@]}" --json '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+curl -sS "$MCP_URL" "${H[@]}" --json '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"content.list","arguments":{}}}'
+```
+
 An agent that works with one module only can connect to that module's own endpoint, `/mcp/<module>` (for example `https://api.example.com/mcp/content`): same authentication and permissions, but only that module's tools, resources and prompts, so the model does not have to read the descriptions of every tool on the server. `/llms.txt` links each module's endpoint.
 
 ## 3. What the agent can do
@@ -330,12 +339,14 @@ The tools of this version, by module (`docs/mcp-tools.json` has their full input
 | `notifications.send_notification` | `notifications.send` | writes |
 | `notifications.update_inbox_item` | — | writes |
 | `notifications.update_template_draft` | `notifications.templates.manage` | writes |
+| `orders.cancel_order` | `orders.refund` | destructive |
 | `orders.decide_return` | `orders.returns.manage` | destructive |
 | `orders.get_order` | `orders.read` | read-only |
 | `orders.list_orders` | `orders.read` | read-only |
 | `orders.list_returns` | `orders.read` | read-only |
 | `orders.lookup_warranty` | `orders.warranty.manage` | writes |
 | `orders.refund_order` | `orders.refund` | destructive |
+| `orders.refund_return` | `orders.refund` | destructive |
 | `orders.request_shipment` | `orders.manage` | writes |
 | `orders.transition_order` | `orders.manage` | destructive |
 | `orders.update_warranty_claim` | `orders.warranty.manage` | writes |

@@ -10,9 +10,9 @@
 use autoxide_kernel::db::{InTenant, Queries as _, TenantKey, TenantTx, Update};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Outbox};
+use autoxide_kernel::money::Money;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, hold_reference};
@@ -21,8 +21,8 @@ use crate::entity::order::Model as Order;
 use crate::entity::status_history::Model as StatusHistory;
 use crate::errors;
 use crate::events::{
-    Change, OrderCancelled, OrderCompleted, OrderConfirmed, OrderDelivered, OrderPlaced,
-    OrderStatusChanged,
+    OrderBefore, OrderCancelled, OrderChange, OrderCompleted, OrderConfirmed, OrderDelivered,
+    OrderLineSnapshot, OrderPlaced, OrderSnapshot, OrderStatusChanged,
 };
 
 use OrderStatus::{
@@ -192,7 +192,7 @@ pub(crate) async fn create(
     record_history(transaction, tenant, created.id, None, transition, now).await?;
     let after = payload(transaction, &created).await?;
     let subject = Some(format!("orders.order:{}", created.id));
-    let change = Change { before: None, after: Some(after) };
+    let change = OrderChange { before: None, after };
     outbox
         .record(
             transaction,
@@ -265,7 +265,7 @@ pub(crate) async fn record_history(
 }
 
 /// Thân event của đơn: định danh, trạng thái, tiền, dòng (biến thể, số lượng, kho).
-pub(crate) async fn payload(transaction: &TenantTx, order: &Order) -> Result<Value, Error> {
+pub(crate) async fn payload(transaction: &TenantTx, order: &Order) -> Result<OrderSnapshot, Error> {
     let lines = transaction
         .find::<Line>()
         .filter(Line::ORDER_ID.eq(order.id))
@@ -278,38 +278,46 @@ pub(crate) async fn payload(transaction: &TenantTx, order: &Order) -> Result<Val
     // … không gồm phần trả bằng điểm / thẻ quà tặng (bước 47).
     let tendered = crate::tenders::tendered_minor(transaction, order.id).await?;
     let goods_paid = (goods - tendered).max(0);
-    let lines: Vec<Value> = lines
+    let money = |minor: i64| Money::from_columns(minor, &order.currency);
+    let lines = lines
         .iter()
         .map(|line| {
-            json!({"line_id": line.id, "line_key": line.line_key, "variant_id": line.variant_id,
-                "product_id": line.product_id, "seller_org_id": line.seller_org_id,
-                "quantity": line.quantity, "warehouse_org_id": line.warehouse_org_id,
-                "net": {"amount": line.total_minor.to_string(), "currency": order.currency},
-                "tax": {"amount": line.tax_minor.to_string(), "currency": order.currency}})
+            Ok(OrderLineSnapshot {
+                line_id: line.id,
+                line_key: line.line_key.clone(),
+                variant_id: line.variant_id,
+                product_id: line.product_id,
+                seller_org_id: line.seller_org_id,
+                quantity: line.quantity,
+                warehouse_org_id: line.warehouse_org_id,
+                net: money(line.total_minor)?,
+                tax: money(line.tax_minor)?,
+            })
         })
-        .collect();
-    let money = |minor: i64| json!({"amount": minor.to_string(), "currency": order.currency});
-    Ok(json!({
-        "order_id": order.id,
-        "tenant_id": order.tenant_id.as_uuid(),
-        "org_id": order.org_id,
-        "channel": order.channel,
-        "number": order.number,
-        "status": order.status,
-        "payment_status": order.payment_status,
-        "payment_method": order.payment_method,
-        "funds_flow": order.funds_flow,
-        "buyer_user_id": order.buyer_user_id,
+        .collect::<Result<Vec<_>, Error>>()?;
+    Ok(OrderSnapshot {
+        order_id: order.id,
+        tenant_id: order.tenant_id.as_uuid(),
+        org_id: order.org_id,
+        channel: order.channel.clone(),
+        number: order.number.clone(),
+        status: order.status.clone(),
+        payment_status: order.payment_status.clone(),
+        payment_method: order.payment_method.clone(),
+        funds_flow: order.funds_flow.clone(),
+        buyer_user_id: order.buyer_user_id,
         // Khoá liên hệ của số người mua (HMAC theo khách, không phải số): `customers` nhận diện
         // khách quen không có tài khoản.
-        "buyer_key": order.buyer_key,
-        "placed_at": order.placed_at,
-        "hold_reference": hold_reference(order.id),
-        "total": money(order.total_minor),
-        "paid": money(order.paid_minor),
-        "goods_paid": money(goods_paid),
-        "lines": lines,
-    }))
+        buyer_key: order.buyer_key.clone(),
+        placed_at: order.placed_at,
+        hold_reference: hold_reference(order.id),
+        total: money(order.total_minor)?,
+        paid: money(order.paid_minor)?,
+        goods_paid: money(goods_paid)?,
+        lines,
+        cause: None,
+        delivered_lines: None,
+    })
 }
 
 /// Event của một lần chuyển: `orders.order_status_changed` luôn, cộng event riêng của trạng thái đích.
@@ -322,10 +330,11 @@ pub(crate) async fn emit(
     transition: &Transition,
 ) -> Result<(), Error> {
     let mut after = payload(transaction, order).await?;
-    after["cause"] =
-        json!(transition.reason.clone().unwrap_or_else(|| transition.cause.as_str().to_owned()));
-    let before = from.map(|from| json!({"order_id": order.id, "status": from.as_str()}));
-    let change = Change { before, after: Some(after) };
+    after.cause =
+        Some(transition.reason.clone().unwrap_or_else(|| transition.cause.as_str().to_owned()));
+    let before =
+        from.map(|from| OrderBefore { order_id: order.id, status: from.as_str().to_owned() });
+    let change = OrderChange { before, after };
     let subject = Some(format!("orders.order:{}", order.id));
     let actor = transition.actor;
     outbox
@@ -341,10 +350,8 @@ pub(crate) async fn emit(
         Delivered => {
             // Phần mỗi dòng chưa đi theo lần giao lẻ nào (kho xuất đúng phần này, kèm serial đã ghi).
             let mut change = change;
-            if let Some(after) = change.after.as_mut() {
-                after["delivered_lines"] =
-                    json!(crate::fulfillments::undelivered_lines(transaction, order.id).await?);
-            }
+            change.after.delivered_lines =
+                Some(crate::fulfillments::undelivered_lines(transaction, order.id).await?);
             outbox.record(transaction, tenant, actor, subject, &OrderDelivered(change)).await
         }
         Completed => {

@@ -128,7 +128,7 @@ pub(crate) struct RegisterRequest {
         (status = 201, description = "Registered.", body = Data<CustomerResponse>),
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing permission `customers.manage` (`permission_denied`), the unit is outside your scope (`org_out_of_scope`) or not active (`org_frozen`).", body = Problem),
-        (status = 409, description = "The phone number already has a profile; code `customers.phone_taken` with its `id`.", body = Problem),
+        (status = 409, description = "The phone number already has a profile: code `customers.phone_taken` with its `id` when you can read it, otherwise `customers.phone_taken_elsewhere` (the profile is in a unit you cannot read; nothing about it is shown).", body = Problem),
         (status = 422, description = "A value is invalid; see `errors`.", body = Problem),
     )
 )]

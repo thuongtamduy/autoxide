@@ -20,17 +20,18 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::{ClientInfo, Schema};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::{comment, report};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::COMMENTS_READ;
 use crate::retention::GUEST_REPORTER;
 use crate::service::{
     CommentsService, MODULE, Status, comment_not_found, now, shift_counts, summary,
 };
+use autoxide_kernel::event::Change;
 
 const HOUR: Duration = Duration::from_secs(3600);
 
@@ -105,8 +106,12 @@ impl CommentsService {
             (Some(principal), _) => format!("user:{}", principal.user_id()),
             (None, Some(ip)) => format!(
                 "{GUEST_REPORTER}{}",
-                autoxide_kernel::ip_hash::fingerprint(&self.secret, MODULE, reporter_block(ip))
-                    .await?
+                autoxide_kernel::unstable::ip_hash::fingerprint(
+                    &self.secret,
+                    MODULE,
+                    reporter_block(ip)
+                )
+                .await?
             ),
             (None, None) => format!("{GUEST_REPORTER}unknown"),
         };
@@ -172,7 +177,7 @@ impl CommentsService {
                 .await?;
             let before =
                 comment::Model { status: Status::Published.as_str().to_owned(), ..after.clone() };
-            let change = Change { before: Some(summary(&before)), after: Some(summary(&after)) };
+            let change = Change::updated(summary(&before), summary(&after));
             let actor = principal.map_or_else(Actor::public, Actor::from);
             self.outbox
                 .record(

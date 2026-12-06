@@ -4,12 +4,12 @@
 //!
 //! Every function is read-only; do NOT call in a write transaction (it reads the control database — SQLite blocks other writes).
 
-use autoxide_kernel::decimal::{Decimal, DecimalString};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::decimal::{Decimal, DecimalString};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -221,6 +221,9 @@ pub struct WithholdingRequest {
     /// `goods`, `services`, `production_transport`, `other` or `digital_content`.
     pub business_line: String,
     pub amount: Money,
+    /// The payee is a tax resident (see [`TaxProfile::tax_resident`]). `true` unless set with
+    /// [`WithholdingRequest::payee_resident`]; reductions for residents only skip a non-resident.
+    pub payee_resident: bool,
 }
 
 impl WithholdingRequest {
@@ -239,16 +242,53 @@ impl WithholdingRequest {
             payee_regime: payee_regime.into(),
             business_line: business_line.into(),
             amount,
+            payee_resident: true,
         }
     }
+
+    /// Whether the payee is a tax resident (default `true`).
+    pub fn payee_resident(mut self, resident: bool) -> Self {
+        self.payee_resident = resident;
+        self
+    }
+}
+
+/// A reduction of one withheld tax that holds only while the payee's revenue for the calendar year stays within a
+/// cap (Vietnam: PIT withheld from a resident household business is reduced by 30% for the 2026 and 2027 tax years
+/// while its revenue in the withholding scope is at most 10 billion VND — Resolution 43/2026/QH16, Decree
+/// 398/2026/ND-CP).
+///
+/// The reduction applies when the payee's revenue withheld by this payer in the calendar year of the payment,
+/// counting this payment, is at most `annual_revenue_cap`: then withhold the component of `tax_kind` minus
+/// `amount`. A payer that does not track that revenue withholds the components in full.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Schema)]
+#[non_exhaustive]
+#[schema(as = TaxWithholdingReduction)]
+pub struct WithholdingReduction {
+    /// The component it reduces, e.g. `pit`.
+    #[schema(example = "pit")]
+    pub tax_kind: String,
+    /// Share of the component taken off, in percent as a decimal string.
+    #[schema(example = "30")]
+    pub percent: String,
+    /// Amount taken off the component (rounded down: never more than `percent`).
+    pub amount: Money,
+    /// Highest revenue for the year, this payment included, that still gets the reduction.
+    pub annual_revenue_cap: Money,
+    pub legal_basis: String,
 }
 
 /// Taxes to withhold.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Schema)]
 #[non_exhaustive]
 pub struct WithholdingQuote {
+    /// Taxes to withhold in full, before any of `reductions`.
     pub components: Vec<TaxComponent>,
+    /// Sum of `components`, before any of `reductions`.
     pub total: Money,
+    /// Reductions that hold while the payee's yearly revenue stays within a cap; empty when none applies.
+    #[serde(default)]
+    pub reductions: Vec<WithholdingReduction>,
     #[schema(value_type = Object)]
     pub snapshot: serde_json::Value,
 }
@@ -272,9 +312,17 @@ pub struct TaxProfile {
     pub business_lines: Vec<String>,
     /// Estimated revenue a year, for thresholds (cash register invoices).
     pub annual_revenue: Option<Money>,
+    /// `true` (the default): the unit (or the person behind a household business) is a tax resident. Some
+    /// reductions are for residents only (Vietnam: the 30% PIT reduction of Resolution 43/2026/QH16).
+    #[serde(default = "resident_by_default")]
+    pub tax_resident: bool,
     pub legal_name: Option<String>,
     #[schema(value_type = Option<Object>)]
     pub address: Option<serde_json::Value>,
+}
+
+fn resident_by_default() -> bool {
+    true
 }
 
 /// What the seller must do about invoices.

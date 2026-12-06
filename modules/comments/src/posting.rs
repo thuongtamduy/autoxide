@@ -24,19 +24,19 @@ pub(crate) mod targets;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::{self, Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{Cond, Expr, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::antispam::{self, Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::throttle::Throttle;
 use uuid::Uuid;
 
 use crate::config::Mode;
 use crate::entity::{ban, comment, profile};
-use crate::events::{self, Change};
+use crate::events;
 use crate::notify::VERIFY;
 use crate::permissions::{COMMENTS_MODERATE, COMMENTS_POST};
 use crate::posting::targets::target_closed;
@@ -45,6 +45,7 @@ use crate::service::{
     shift_counts, shift_target_counts, summary,
 };
 use crate::text::{self, Format};
+use autoxide_kernel::event::Change;
 
 const HOUR: Duration = Duration::from_secs(3600);
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -202,7 +203,7 @@ impl CommentsService {
             None
         };
         let email = match input.email.as_deref().map(str::trim).filter(|raw| !raw.is_empty()) {
-            Some(raw) => autoxide_kernel::email::checked(raw, "email", &mut problems),
+            Some(raw) => autoxide_kernel::unstable::email::checked(raw, "email", &mut problems),
             None => {
                 if input.notify_replies {
                     problems.push(FieldError::new(
@@ -287,9 +288,9 @@ impl CommentsService {
 
         // Bị cấm (theo người dùng, email, dấu vết IP).
         let ip_fingerprint = match client.ip {
-            Some(ip) => {
-                Some(autoxide_kernel::ip_hash::fingerprint(&self.secret, MODULE, ip).await?)
-            }
+            Some(ip) => Some(
+                autoxide_kernel::unstable::ip_hash::fingerprint(&self.secret, MODULE, ip).await?,
+            ),
             None => None,
         };
         let user_id = principal.map(Principal::user_id);
@@ -372,7 +373,7 @@ impl CommentsService {
                 let row = comment::Model { root_id: root_id.unwrap_or(row.id), ..row };
                 let edit_token = if guest { Some(random_token(32)?) } else { None };
                 return Ok(Posted {
-                    comment: Comment { row, name: shown_name },
+                    comment: Comment { row, name: shown_name, masked: false },
                     shown: Status::Pending,
                     edit_token,
                 });
@@ -422,11 +423,11 @@ impl CommentsService {
             author_name: name.clone(),
             author_email: email,
             email_verified: false,
-            search_key: autoxide_kernel::search::fold(&format!(
+            search_key: autoxide_kernel::unstable::search::fold(&format!(
                 "{body} {}",
                 name.as_deref().unwrap_or_default()
             )),
-            match_key: autoxide_kernel::search::exact_key(&format!(
+            match_key: autoxide_kernel::unstable::search::exact_key(&format!(
                 "{body} {}",
                 name.as_deref().unwrap_or_default()
             )),
@@ -482,12 +483,12 @@ impl CommentsService {
         }
         let actor = principal.map_or_else(Actor::public, Actor::from);
         let subject = events::comment_subject(row.id);
-        let created = Change { before: None, after: Some(summary(&row)) };
+        let created = Change::created(summary(&row));
         self.outbox
             .record(&transaction, tenant, actor, subject.clone(), &events::CommentCreated(created))
             .await?;
         if status == Status::Published {
-            let published = Change { before: None, after: Some(summary(&row)) };
+            let published = Change::created(summary(&row));
             self.outbox
                 .record(&transaction, tenant, actor, subject, &events::CommentPublished(published))
                 .await?;
@@ -522,7 +523,11 @@ impl CommentsService {
                 }
                 let shown =
                     if status == Status::Published { Status::Published } else { Status::Pending };
-                Ok(Posted { comment: Comment { row, name: shown_name }, shown, edit_token })
+                Ok(Posted {
+                    comment: Comment { row, name: shown_name, masked: false },
+                    shown,
+                    edit_token,
+                })
             }
             Claim::Replay { result } => {
                 transaction.rollback().await?;

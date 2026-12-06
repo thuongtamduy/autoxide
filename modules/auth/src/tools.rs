@@ -304,7 +304,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                 async move {
                     let role =
                         state.roles.create(&tenant, Actor::from(&principal), input.into()).await?;
-                    Ok::<_, Error>(RoleResponse::saved(role, state.roles.catalog()))
+                    Ok::<_, Error>(RoleResponse::saved(role, &state.roles, autoxide_kernel::i18n::Language::En))
                 }
             },
         )
@@ -333,7 +333,7 @@ fn roles(state: &Arc<HttpState>) -> Vec<Tool> {
                     };
                     let role =
                         state.roles.update_as(&tenant, &principal, input.id, role, None).await?;
-                    Ok::<_, Error>(RoleResponse::saved(role, state.roles.catalog()))
+                    Ok::<_, Error>(RoleResponse::saved(role, &state.roles, autoxide_kernel::i18n::Language::En))
                 }
             },
         )
@@ -550,6 +550,8 @@ fn users(state: &Arc<HttpState>) -> Vec<Tool> {
                         disabled: input.disabled,
                         ..Default::default()
                     };
+                    // Phiên cần xác nhận lại: báo trước khi ghi.
+                    crate::http::users::masked_for(&principal, input.id)?;
                     let user = state
                         .users
                         .update(&tenant, Actor::from(&principal), input.id, changes, None)
@@ -626,7 +628,6 @@ mod tests {
                 max_hours: 8,
                 catalog: services.roles.catalog().clone(),
                 jobs: autoxide_kernel::job::JobQueue::new("auth"),
-                roles: services.roles.clone(),
             }),
             view_as: Arc::new(crate::view_as::ViewAsService {
                 roles: services.roles.clone(),
@@ -642,7 +643,6 @@ mod tests {
                     max_hours: 8,
                     catalog: services.roles.catalog().clone(),
                     jobs: autoxide_kernel::job::JobQueue::new("auth"),
-                    roles: services.roles.clone(),
                 }),
                 outbox: autoxide_kernel::event::Outbox::standalone("auth", crate::events::all()),
             }),

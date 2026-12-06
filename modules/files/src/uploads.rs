@@ -1,5 +1,5 @@
 //! Tải file lớn thẳng lên S3 (bước 40 P4): cấp link ký sẵn, xác nhận, dọn lượt bỏ dở.
-//! Khung chung (bảng `files_uploads`, đọc lại object) ở `autoxide_kernel::upload`; nơi lưu là ổ đĩa
+//! Khung chung (bảng `files_uploads`, đọc lại object) ở `autoxide_kernel::unstable::upload`; nơi lưu là ổ đĩa
 //! thì không có link — client tải qua `POST /api/v1/files` như cũ.
 //!
 //! - Bắt đầu: kiểm tên, loại, cỡ, SHA-256 (mọi lỗi báo một lần), giữ chỗ hạn mức dung lượng
@@ -19,9 +19,11 @@ use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::storage::{PresignedUpload, Storage as _, UploadConstraints};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
-use autoxide_kernel::upload::{DirectUpload, NewDirectUpload, UploadStatus, inspect, parse_sha256};
+use autoxide_kernel::unstable::storage::{PresignedUpload, Storage as _, UploadConstraints};
+use autoxide_kernel::unstable::upload::{
+    DirectUpload, NewDirectUpload, UploadStatus, inspect, parse_sha256,
+};
 use uuid::Uuid;
 
 use crate::config::normalize_type;
@@ -141,7 +143,7 @@ impl FileService {
             principal.user_id(),
             key,
             input.size,
-            autoxide_kernel::upload::hex(&digest),
+            autoxide_kernel::unstable::upload::hex(&digest),
             link.expires_at,
         )
         .name(name)

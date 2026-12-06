@@ -9,21 +9,21 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::voice::{
     BrowserSession, BrowserSessionRequest, CallStatus, SessionRole,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+
 use uuid::Uuid;
 
 use super::callbacks::recording_notice_required;
 use super::lines::{Line, voice_unavailable};
 use crate::entity::{call, callback, voice_event, voice_line};
-use crate::events::{self, Change};
+use crate::events::{self, Changed};
 use crate::messages::NewMessage;
 use crate::permissions::CALL;
 use crate::service::{AuthorKind, CLOSED, ConversationsService, Thread, Viewer, audience, now};
@@ -280,7 +280,7 @@ impl ConversationsService {
         after: &Call,
     ) -> Result<(), Error> {
         let subject = events::thread_subject(thread.id);
-        let event = events::CallUpdated(Change {
+        let event = events::CallUpdated(Changed {
             before: before.map(call_snapshot),
             after: Some(call_snapshot(after)),
             audience: audience(thread),
@@ -288,11 +288,7 @@ impl ConversationsService {
         self.parts.outbox.record(connection, tenant, actor, subject.clone(), &event).await?;
         let was_final = before.is_some_and(|row| is_final(&row.status));
         if is_final(&after.status) && !was_final {
-            let ended = events::CallEnded(Change {
-                before: None,
-                after: Some(call_snapshot(after)),
-                audience: Vec::new(),
-            });
+            let ended = events::CallEnded(Changed::created(call_snapshot(after), Vec::new()));
             self.parts.outbox.record(connection, tenant, actor, subject, &ended).await?;
         }
         Ok(())
@@ -437,11 +433,10 @@ impl ConversationsService {
             )
             .await?;
         if let Some(message) = inserted {
-            let event = events::MessageCreated(Change {
-                before: None,
-                after: Some(crate::service::message_snapshot(&message, thread.org_id)),
-                audience: audience(thread),
-            });
+            let event = events::MessageCreated(Changed::created(
+                crate::service::message_snapshot(&message, thread.org_id),
+                audience(thread),
+            ));
             let subject = events::thread_subject(thread.id);
             self.parts.outbox.record(connection, tenant, Actor::system(), subject, &event).await?;
         }
@@ -605,19 +600,19 @@ pub(crate) fn is_final(status: &str) -> bool {
 }
 
 /// Những gì event cần biết về một cuộc gọi — không số điện thoại, không khoá bản ghi.
-pub(crate) fn call_snapshot(row: &Call) -> Value {
-    json!({
-        "id": row.id,
-        "thread_id": row.thread_id,
-        "org_id": row.org_id,
-        "callback_id": row.callback_id,
-        "direction": row.direction,
-        "status": row.status,
-        "agent_user_id": row.agent_user_id,
-        "duration_seconds": row.duration_seconds,
-        "recording_enabled": row.recording_enabled,
-        "recorded": row.recording_ref.is_some() || row.provider_recording_id.is_some(),
-    })
+pub(crate) fn call_snapshot(row: &Call) -> events::CallSnapshot {
+    events::CallSnapshot {
+        id: row.id,
+        thread_id: row.thread_id,
+        org_id: row.org_id,
+        callback_id: row.callback_id,
+        direction: row.direction.clone(),
+        status: row.status.clone(),
+        agent_user_id: row.agent_user_id,
+        duration_seconds: row.duration_seconds,
+        recording_enabled: row.recording_enabled,
+        recorded: row.recording_ref.is_some() || row.provider_recording_id.is_some(),
+    }
 }
 
 pub(crate) fn call_not_found(id: Uuid) -> Error {

@@ -6,18 +6,18 @@ use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::identity::PartyType;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::identity::PartyType;
 use uuid::Uuid;
 
 use autoxide_kernel::access::{PostingVerifier, Principal};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 
 use crate::api::{
     AcceptanceGate, AccountVerification, Activity, ComplianceRules, Consent, ConsentEvidence,
-    ConsentKey, ConsentLedger, ConsentSubject, KycGate, KycSession, KycStatus, PostingGate,
-    PostingSurface, Rule, Subject, VerificationLevel,
+    ConsentKey, ConsentLedger, ConsentSubject, KycGate, KycSession, KycStatus, MarketingAllowance,
+    MarketingLimits, PostingGate, PostingSurface, Rule, Subject, VerificationLevel,
 };
 use crate::service::{ComplianceService, describe_rule};
 
@@ -240,5 +240,25 @@ impl crate::api::ComplaintIntake for Provider {
         complaint: crate::api::ComplaintFromTicket,
     ) -> Result<crate::api::CaseRef, Error> {
         self.0.complaint_from_ticket(tenant, complaint).await
+    }
+}
+
+#[autoxide_kernel::async_trait]
+impl MarketingLimits for Provider {
+    async fn reserve(
+        &self,
+        tenant: TenantId,
+        channel: &str,
+        address: &str,
+        reference: &str,
+        at: Timestamp,
+    ) -> Result<MarketingAllowance, Error> {
+        let tenant = self.0.tenant(tenant).await?;
+        self.0.reserve_marketing(&tenant, channel, address, reference, at).await
+    }
+
+    async fn release(&self, tenant: TenantId, reference: &str) -> Result<(), Error> {
+        let tenant = self.0.tenant(tenant).await?;
+        self.0.release_marketing(&tenant, reference).await
     }
 }

@@ -8,9 +8,9 @@ use autoxide_kernel::db::{Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::mail::Mail;
-use autoxide_kernel::template::{Output, TemplateSchema, Variable};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mail::Mail;
+use autoxide_kernel::unstable::template::{Output, TemplateSchema, Variable};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
@@ -48,6 +48,23 @@ pub(crate) fn not_published() -> Error {
         "notifications.template_not_published",
         "This template has no published version in use; the default text applies.",
     )
+}
+
+pub(crate) fn template_locked() -> Error {
+    Error::new(
+        ErrorKind::Validation,
+        "notifications.template_locked",
+        "This message always uses its default text and cannot be replaced with a custom template: the opt-out \
+         confirmation is fixed by law, and a security message carries a secret code or link.",
+    )
+}
+
+/// Loại tin khách không thay mẫu được: tin xác nhận từ chối quảng cáo (nội dung do pháp luật định, mẫu khách có thể
+/// chèn quảng cáo) và tin bảo mật (mã xác minh, cảnh báo đăng nhập — mẫu tự soạn đặt được `{{ code }}` / `{{ link }}`
+/// vào ảnh ngoài hay link tới máy chủ lạ, lộ mã khi thư được mở hay link được bấm).
+pub(crate) fn locked(kind: &NotificationKind) -> bool {
+    kind.template.key == crate::registry::OPT_OUT_CONFIRMED.template.key
+        || kind.category == Category::Security
 }
 
 pub(crate) fn test_send_unsupported() -> Error {
@@ -257,6 +274,10 @@ impl NotificationsService {
         channel: Channel,
         content: &Content,
     ) -> Result<(), Error> {
+        // Tin luôn dùng mẫu mặc định (xem `locked`): chặn ngay lúc lưu / xuất bản.
+        if locked(kind) {
+            return Err(template_locked());
+        }
         let mut problems = Vec::new();
         // Trường bắt buộc theo kênh: email và hộp thư cần tiêu đề + chữ; SMS / ZNS cần tin ngắn;
         // đẩy cần tiêu đề + tin ngắn.
@@ -579,6 +600,10 @@ impl NotificationsService {
     ) -> Result<TemplateVersion, Error> {
         principal.require(&TEMPLATES_MANAGE)?;
         let (kind, channel, locale) = self.template_target(target.0, target.1, target.2)?;
+        // Loại tin luôn dùng mẫu mặc định: không đưa bản cũ (lưu trước khi khoá) trở lại dùng.
+        if locked(&kind) {
+            return Err(template_locked());
+        }
         let transaction = tenant.db().begin_write().await?;
         let found = transaction
             .find::<TemplateVersion>()

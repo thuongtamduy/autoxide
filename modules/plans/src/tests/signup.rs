@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use autoxide_auth::api::Invitations;
-use autoxide_kernel::mail::Mailer;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::FakeMailer;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};

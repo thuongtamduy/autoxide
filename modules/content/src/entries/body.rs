@@ -809,7 +809,7 @@ mod tests {
 #[cfg(test)]
 mod link_properties {
     use super::*;
-    use autoxide_kernel::net::Url;
+    use autoxide_kernel::unstable::net::Url;
     use proptest::prelude::*;
 
     fn piece() -> impl Strategy<Value = &'static str> {

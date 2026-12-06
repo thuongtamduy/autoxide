@@ -2,8 +2,8 @@
 //! bản cài mới chưa có ai thì không ai đăng nhập quản lý được, lỗi hay gặp nhất của người tự cài;
 //! và đã đặt khoá ký access token (`AUTOXIDE_AUTH_TOKEN_SECRET`) chưa.
 
-use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::doctor::{Finding, Probe};
 
 use crate::role::count_active_admins_unlocked;
 
@@ -73,8 +73,8 @@ impl Probe for McpOAuth {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::doctor::Status;
     use autoxide_kernel::event::Actor;
+    use autoxide_kernel::unstable::doctor::Status;
     use autoxide_testkit::TestDatabase;
 
     use super::*;

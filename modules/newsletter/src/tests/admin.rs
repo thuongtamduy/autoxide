@@ -9,8 +9,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, USER_DELETED};
-use autoxide_kernel::resource::{Resource, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;
@@ -266,19 +266,15 @@ async fn don_dang_ky_chua_xac_nhan() {
         let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(h.database.clone());
         let all = || autoxide_testkit::all_tenants(&h.database);
         assert_eq!(
-            h.service
-                .cleanup(&registry, &h.database, all(), Timestamp::now())
-                .await
-                .unwrap()
-                .subscriptions,
+            h.service.cleanup(&registry, all(), Timestamp::now()).await.unwrap().subscriptions,
             0
         );
         let later = Timestamp::now() + Duration::from_hours(24 * 31);
-        let cleaned = h.service.cleanup(&registry, &h.database, all(), later).await.unwrap();
+        let cleaned = h.service.cleanup(&registry, all(), later).await.unwrap();
         assert_eq!((cleaned.subscriptions, cleaned.subscribers), (1, 1));
         assert_eq!(subscribers(&h.database).await, 1);
         assert_eq!(
-            h.service.cleanup(&registry, &h.database, all(), later).await.unwrap(),
+            h.service.cleanup(&registry, all(), later).await.unwrap(),
             crate::retention::Cleaned::default()
         );
     })

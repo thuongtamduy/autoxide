@@ -6,7 +6,7 @@
 const FIXES: &[(&str, &str)] = &[
     (
         "address-key",
-        "Build the key with `autoxide_kernel::throttle::address_key(kind, ip)` so IPv6 clients are limited by block; if the string is already built from a bucketed value, add `// address-key: <reason>` on that line or the one above.",
+        "Build the key with `autoxide_kernel::unstable::throttle::address_key(kind, ip)` so IPv6 clients are limited by block; if the string is already built from a bucketed value, add `// address-key: <reason>` on that line or the one above.",
     ),
     (
         "api-approval",
@@ -148,10 +148,6 @@ const FIXES: &[(&str, &str)] = &[
         "Expand now, contract later: add the new table or a nullable column (or one with a default), copy the data, and drop or rename the old shape in a migration of a LATER release. For a deliberate contract step (or a table created in the same migration), add `// migration-safety: <why>` on the line or just above it.",
     ),
     (
-        "module-api-tier",
-        "Keep `autoxide_kernel::unstable::…` types out of the `api` of a stable (core or official) module: wrap them in a type the module owns, or move the item out of `api`; a module that must expose them is experimental.",
-    ),
-    (
         "permission-first",
         "Call `principal.require(&PERMISSION)?` (or the same check the service runs first) before parsing the page request, so a caller without the permission gets 403, not 422; if the order is intended, add `// permission-first: <reason>` above the `fn`.",
     ),
@@ -184,6 +180,10 @@ const FIXES: &[(&str, &str)] = &[
         "Remove the entry from scripts/rust-free-paths.txt: the file is read by Rust (a crate directory, `include_str!`, or a test that reads it at run time), so a change to it must run the Rust tests.",
     ),
     (
+        "setting-tier",
+        "Keep one list of stable settings: a setting marked `.stable()` in code must be in the stable settings table of docs/COMPATIBILITY.md (and .vi.md), and the other way round; at most 60, each with a full English description. Then run `cargo xtask regen`.",
+    ),
+    (
         "single-copy",
         "Use the same version as the library that pins it (for `matchit`: the one axum uses); align it in [workspace.dependencies] so Cargo.lock keeps one copy.",
     ),
@@ -198,6 +198,14 @@ const FIXES: &[(&str, &str)] = &[
     (
         "stable-signatures-unstable",
         "Do not take or return an `unstable::` type in a stable public item: gate the item with `#[cfg(feature = \"unstable\")]`, move it under `unstable::`, or give the type a stable path by a recorded decision; an old entry in xtask/stable-signatures-baseline.txt may only go down.",
+    ),
+    (
+        "stable-surface",
+        "A new `pub` item is reachable from outside the crate but is not in xtask/stable-surface.txt: make it `pub(crate)`, move it under `unstable::` / `host::`, or add its path to the list on purpose (that makes it a stable contract, recorded in docs/DECISIONS.md). The old entries in xtask/stable-surface-baseline.txt may only go down (`cargo xtask stable-signatures --update-baseline`).",
+    ),
+    (
+        "stable-surface-list",
+        "Fix or remove the line in xtask/stable-surface.txt: it matches no public path (a typo). If a stable item was removed or renamed, that is a break: keep the old path working.",
     ),
     (
         "tenant-scope",

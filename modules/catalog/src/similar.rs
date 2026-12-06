@@ -18,11 +18,11 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use autoxide_kernel::ai::{EmbedKind, vector};
 use autoxide_kernel::db::{Executor, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{EmbedKind, vector};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 use uuid::Uuid;

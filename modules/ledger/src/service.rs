@@ -14,8 +14,8 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext};
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_organizations::api::OrgDirectory;
 use uuid::Uuid;
 
@@ -48,7 +48,7 @@ pub(crate) struct LedgerService {
     pub jobs: autoxide_kernel::job::JobQueue,
     pub config: crate::config::LedgerConfig,
     /// Định tuyến webhook về đúng khách theo định danh trong URL (bước 70 P7).
-    pub accounts: Option<autoxide_kernel::provider::ProviderAccounts>,
+    pub accounts: Option<autoxide_kernel::unstable::provider::ProviderAccounts>,
     /// Cấu hình theo khách (cổng thanh toán mặc định khi có nhiều cổng).
     pub settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
     /// Tên miền đã xác minh của khách (chế độ nhiều khách): địa chỉ quay về sau khi trả (P-5).
@@ -72,8 +72,10 @@ impl LedgerService {
         provider: &str,
         hook: &str,
     ) -> Result<autoxide_kernel::tenancy::TenantContext, Error> {
-        let accounts =
-            self.accounts.as_ref().ok_or_else(autoxide_kernel::provider::webhook_unknown)?;
+        let accounts = self
+            .accounts
+            .as_ref()
+            .ok_or_else(autoxide_kernel::unstable::provider::webhook_unknown)?;
         accounts.resolve_webhook(&format!("/api/v1/ledger/{kind}/{provider}"), hook).await
     }
 }

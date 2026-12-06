@@ -18,14 +18,14 @@ use std::sync::Arc;
 use autoxide_host::transfer::{CopiedTable, copy_modules};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::storage::Storage;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
 use crate::settings::{self, Settings};
 
 pub(crate) use super::backup_format::read_manifest;
-use autoxide_host::backup::{self, FILES_DIR, MANIFEST, private_dir, read_file};
+use autoxide_host::backup::{self, FILES_DIR, MANIFEST, new_private_dir, private_dir, read_file};
 
 use super::backup_checks::{open_checked, placements_to_restore};
 
@@ -268,7 +268,7 @@ pub(crate) async fn run_restore(settings: Settings, directory: PathBuf) -> Resul
     empty?;
 
     let scratch = std::env::temp_dir().join(format!("autoxide-restore-{}", uuid::Uuid::now_v7()));
-    private_dir(&scratch).map_err(|error| error.to_string())?;
+    new_private_dir(&scratch).map_err(|error| error.to_string())?;
     let result = async {
         let (source, dormant) =
             open_checked(&settings.modules, &migrator, &manifest, &directory, &scratch).await?;

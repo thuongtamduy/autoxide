@@ -20,15 +20,15 @@ use std::sync::Arc;
 use autoxide_invoices::api::{Document, NewDocument, NewDocumentLine, RenderFormat};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Delivered, EventHandler, Subscription};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_tax::api::BuyerKind;
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use uuid::Uuid;
 
 use crate::api::{OrderStatus, events as names};
@@ -38,7 +38,7 @@ use crate::entity::line_tax::Model as LineTax;
 use crate::entity::order::{self, Model as Order};
 use crate::entity::return_request::Model as ReturnRequest;
 use crate::errors;
-use crate::events::{Change, InvoiceLinked};
+use crate::events::{InvoiceLinked, InvoiceLinkedSnapshot};
 pub(crate) use crate::invoice_request::InvoiceRequest;
 use crate::invoice_request::buyer_of;
 use crate::policy::{INVOICE_KIND, INVOICE_TIMING};
@@ -612,11 +612,16 @@ impl OrdersService {
                     .exec()
                     .await?;
                 if changed > 0 {
-                    let event = InvoiceLinked(Change::after(json!({
-                        "order_id": order_id, "tenant_id": tenant.id(), "org_id": org_id,
-                        "channel": channel, "document_id": document_id,
-                        "invoice_number": number, "status": status, "reference": reference,
-                    })));
+                    let event = InvoiceLinked(Change::created(InvoiceLinkedSnapshot {
+                        order_id,
+                        tenant_id: tenant.id().as_uuid(),
+                        org_id,
+                        channel: channel.clone(),
+                        document_id,
+                        invoice_number: number,
+                        status: status.clone(),
+                        reference: reference.clone(),
+                    }));
                     outbox
                         .record(
                             &transaction,

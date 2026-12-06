@@ -13,13 +13,13 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
-use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantAdmin, TenantContext};
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::push::{MobilePushSender, WebPushSender};
 use autoxide_kernel::unstable::sms::SmsSender;
+use autoxide_kernel::unstable::throttle::Throttle;
 use autoxide_kernel::unstable::zns::ZnsSender;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -67,13 +67,15 @@ pub(crate) struct NotificationsService {
     pub settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
     pub consents: Option<Arc<dyn ConsentLedger>>,
     pub rules: Option<Arc<dyn ComplianceRules>>,
+    /// Bộ đếm tin quảng cáo 24 giờ dùng chung với `newsletter` (NĐ 91/2020 Điều 13 khoản 5).
+    pub marketing_limits: Option<Arc<dyn autoxide_compliance::api::MarketingLimits>>,
     pub mailer: Option<Arc<dyn Mailer>>,
     pub sms: Option<Arc<dyn SmsSender>>,
     pub zns: Option<Arc<dyn ZnsSender>>,
     pub web_push: Option<Arc<dyn WebPushSender>>,
     pub mobile_push: Option<Arc<dyn MobilePushSender>>,
     /// Bộ dựng mẫu của kernel (mẫu khách tự soạn).
-    pub templates: autoxide_kernel::template::TemplateEngine,
+    pub templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// Hồ sơ pháp lý của `compliance` (chân thư của mail HTML).
     pub legal: Option<Arc<dyn autoxide_compliance::api::LegalProfiles>>,
     /// Giới hạn gửi thử mẫu mỗi người mỗi giờ.
@@ -287,7 +289,7 @@ impl NotificationsService {
             }
             Recipient::Email(raw) => {
                 let email = raw.trim().to_lowercase();
-                if !autoxide_kernel::email::is_valid(&email) {
+                if !autoxide_kernel::unstable::email::is_valid(&email) {
                     return Err(Error::validation(vec![FieldError::new(
                         "recipient.email",
                         "invalid",

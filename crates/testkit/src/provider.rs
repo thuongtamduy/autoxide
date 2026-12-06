@@ -240,9 +240,9 @@ mod tests {
         let server = FakeProviderServer::start().await.unwrap();
         server.reply("POST", "/v1/orders", 200, json!({"id": "A1"}));
         server.reply("POST", "/v1/orders", 409, json!({"id": "A1", "again": true}));
-        let client = autoxide_kernel::provider::http_client(
+        let client = autoxide_kernel::unstable::provider::http_client(
             std::time::Duration::from_secs(5),
-            autoxide_kernel::provider::Target::Fixed,
+            autoxide_kernel::unstable::provider::Target::Fixed,
         )
         .unwrap();
         let call = |path: &str| {
@@ -250,7 +250,7 @@ mod tests {
                 .post(format!("{}{path}", server.url()))
                 .header("authorization", "Bearer k")
                 .body("{\"a\":1}");
-            autoxide_kernel::provider::send(request, "fake", "test")
+            autoxide_kernel::unstable::provider::send(request, "fake", "test")
         };
         let first = call("/v1/orders?x=1").await.unwrap();
         assert_eq!((first.status, first.json().unwrap()["id"].as_str()), (200, Some("A1")));
@@ -272,9 +272,9 @@ mod tests {
         let delay = std::time::Duration::from_millis(150);
         let reply = Reply::json(429, json!({"busy": true})).header("retry-after", "7").delay(delay);
         server.reply_with("POST", "/v1/messages", reply);
-        let client = autoxide_kernel::provider::http_client(
+        let client = autoxide_kernel::unstable::provider::http_client(
             std::time::Duration::from_secs(5),
-            autoxide_kernel::provider::Target::Fixed,
+            autoxide_kernel::unstable::provider::Target::Fixed,
         )
         .unwrap();
         let started = std::time::Instant::now();
@@ -294,9 +294,9 @@ mod tests {
                 Reply::json(201, json!({"got": request.query_param("q")})).header("x-fake", "1")
             })
         });
-        let client = autoxide_kernel::provider::http_client(
+        let client = autoxide_kernel::unstable::provider::http_client(
             std::time::Duration::from_secs(5),
-            autoxide_kernel::provider::Target::Fixed,
+            autoxide_kernel::unstable::provider::Target::Fixed,
         )
         .unwrap();
         let echo = client.get(format!("{}/echo?q=7", server.url())).send().await.unwrap();

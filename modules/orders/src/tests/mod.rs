@@ -11,6 +11,7 @@ mod carts;
 mod checkout;
 mod dormant;
 mod fakes;
+mod guest_sms_budget;
 mod guests;
 mod invoice_settled;
 mod invoices_pos;

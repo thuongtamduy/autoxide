@@ -71,7 +71,7 @@ pub(crate) struct CodeSentResponse {
     expires_at: Timestamp,
     /// Seconds to wait before asking for another code.
     resend_after: i64,
-    /// Where the code went, masked (`090•••567`).
+    /// Where the code went, masked (`+84•••567`).
     phone: String,
 }
 
@@ -104,7 +104,7 @@ impl From<CodeSent> for CodeSentResponse {
         (status = 200, description = "Code sent.", body = Data<CodeSentResponse>),
         (status = 404, description = "No order with this number and phone; code `orders.lookup_failed`.", body = Problem),
         (status = 422, description = "Invalid values (see `errors`).", body = Problem),
-        (status = 429, description = "Too many lookups (`orders.lookup_too_many`) or a code was sent too recently (`orders.lookup_resend_too_soon`); see `Retry-After`.", body = Problem),
+        (status = 429, description = "Too many lookups (`orders.lookup_too_many`), a code was sent too recently (`orders.lookup_resend_too_soon`), or too many codes were asked for from this network or this shop (`orders.too_many_codes`); see `Retry-After`.", body = Problem),
         (status = 503, description = "Sending SMS is not set up; code `sms_disabled`.", body = Problem),
     )
 )]
@@ -181,7 +181,7 @@ pub(crate) async fn confirm_lookup(
 pub(crate) struct MaskedContactResponse {
     /// Initials of family and middle names, then the given name (`N. V. An`).
     name: String,
-    /// First 3 and last 3 digits (`090•••567`).
+    /// First 3 and last 3 digits (`090•••567`; `+84•••567` for an international number).
     phone: String,
 }
 
@@ -317,18 +317,19 @@ pub(crate) async fn cancel_guest_order(
         (status = 401, description = "Missing, wrong or expired token; code `orders.lookup_token_invalid`.", body = Problem),
         (status = 404, description = "The token opens another order; code `orders.order_not_found`.", body = Problem),
         (status = 409, description = "The goods left the warehouse or the order is collected in store; code `orders.address_locked`.", body = Problem),
-        (status = 429, description = "A code was sent too recently; code `orders.lookup_resend_too_soon`, see `Retry-After`.", body = Problem),
+        (status = 429, description = "A code was sent too recently (`orders.lookup_resend_too_soon`), or too many codes were asked for from this network or this shop (`orders.too_many_codes`); see `Retry-After`.", body = Problem),
         (status = 503, description = "Sending SMS is not set up; code `sms_disabled`.", body = Problem),
     )
 )]
 pub(crate) async fn send_address_code(
     State(service): State<Arc<OrdersService>>,
     tenant: TenantContext,
+    client: ClientInfo,
     headers: Headers,
     Path(id): Path<Uuid>,
 ) -> Result<Data<CodeSentResponse>, Error> {
     let access = access(&service, &tenant, &headers).await?;
-    let sent = service.guest_address_code(&tenant, &access, id).await?;
+    let sent = service.guest_address_code(&tenant, &access, id, client.ip).await?;
     Ok(Data { data: sent.into() })
 }
 

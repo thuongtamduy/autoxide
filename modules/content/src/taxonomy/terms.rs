@@ -186,12 +186,12 @@ impl ContentService {
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
             // Tên nằm ở bảng bản dịch, không có cột tìm dạng bỏ dấu: so trong bộ nhớ bằng
             // `search::fold` (cùng cách tìm bài) — danh mục và thẻ của một khách không nhiều.
-            let wanted = autoxide_kernel::search::fold(search);
+            let wanted = autoxide_kernel::unstable::search::fold(search);
             let names: Vec<(Uuid, String)> =
                 read.find::<TermText>().select((TermText::TERM_ID, TermText::NAME)).all().await?;
             let mut ids: Vec<Uuid> = names
                 .into_iter()
-                .filter(|(_, name)| autoxide_kernel::search::fold(name).contains(&wanted))
+                .filter(|(_, name)| autoxide_kernel::unstable::search::fold(name).contains(&wanted))
                 .map(|(id, _)| id)
                 .collect();
             ids.sort_unstable();
@@ -821,7 +821,7 @@ impl ContentService {
         }
         match input.slug.as_deref().map(str::trim) {
             Some(slug) if !slug.is_empty() => {
-                if !autoxide_kernel::slug::is_valid(slug) {
+                if !autoxide_kernel::unstable::slug::is_valid(slug) {
                     problems.push(FieldError::new(
                         "slug",
                         "invalid",
@@ -831,7 +831,7 @@ impl ContentService {
                 text.slug = slug.to_owned();
             }
             _ if text.slug.is_empty() => {
-                text.slug = autoxide_kernel::slug::from_title(&text.name, id)
+                text.slug = autoxide_kernel::unstable::slug::from_title(&text.name, id)
             }
             _ => {}
         }

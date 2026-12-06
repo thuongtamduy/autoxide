@@ -6,6 +6,8 @@
 //! một dòng. Thêm module mới không phải sửa audit. Các dòng nối thành chuỗi băm;
 //! `autoxide doctor` báo dòng đầu tiên bị sửa.
 
+#[cfg(test)]
+mod activity_tests;
 mod anchor;
 pub mod api;
 mod chain;
@@ -25,8 +27,8 @@ use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::resource::RecordHistory;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantSeed};
+use autoxide_kernel::unstable::resource::RecordHistory;
 use autoxide_kernel::unstable::security::DataKeys;
 
 use crate::recorder::Recorder;
@@ -55,7 +57,11 @@ impl Module for AuditModule {
         .always_enabled()
         .migrations(migration::all)
         .upgrades(migration::upgrades)
-        .records([RecordInfo::of::<entity::AuditEntry>(), RecordInfo::of::<entity::ChainHead>()])
+        .records([
+            RecordInfo::of::<entity::AuditEntry>(),
+            RecordInfo::of::<entity::ChainedEntry>(),
+            RecordInfo::of::<entity::ChainHead>(),
+        ])
         // Tách / gộp khách (bước 38): ghi lại dòng vào chuỗi băm của khách nhận, nguồn giữ nguyên.
         .relocation(relocation::relocation(self.keys.clone()))
         // Ký checkpoint neo chuỗi ra ngoài mỗi 15 phút (bước 71 G16; không có nơi lưu thì job không làm gì).
@@ -115,7 +121,7 @@ impl Module for AuditModule {
                 databases: databases.clone(),
             }),
         ))?;
-        context.task(autoxide_kernel::task::Task::new(
+        context.task(autoxide_kernel::unstable::task::Task::new(
             "verify_anchors",
             "Check every tenant's audit chain against every checkpoint kept outside the database. \
              Changes nothing.",
@@ -130,7 +136,7 @@ impl Module for AuditModule {
             }),
         ))?;
         context.check(
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "chain",
                 "No audit log entry was changed, removed or inserted after it was written \
                  (hash chain).",

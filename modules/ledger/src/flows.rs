@@ -22,9 +22,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::{Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, nearest};
-use serde_json::json;
+use autoxide_kernel::unstable::reference::{Reference, Submitted};
 use uuid::Uuid;
 
 use crate::api::{
@@ -36,6 +35,7 @@ use crate::events;
 use crate::permissions::{HOLDS_RELEASE, READ, SETTINGS_MANAGE};
 use crate::posting::{draft_for, insufficient_balance, write_in};
 use crate::service::{LedgerService, describe_entry, money, now, valid_id, valid_name};
+use crate::withholding_years::{apply_year, lock_year};
 
 pub(crate) const RELEASE_HOLDS: &str = "ledger.release_holds";
 
@@ -206,8 +206,8 @@ struct Plan {
     seller: OrgId,
     day: Date,
     hold_days: i32,
-    /// Khấu trừ thay đã tính: (GTGT, TNCN).
-    withheld: Option<(Money, Money)>,
+    /// Khấu trừ thay đã tính (đủ mức; mức giảm TNCN chờ doanh thu năm trong transaction).
+    withheld: Option<crate::withholding_years::Withheld>,
     /// Thu COD thẳng về người bán: sàn không ghi gì.
     skip: bool,
 }
@@ -506,6 +506,10 @@ impl LedgerService {
             (FlowMode::SelfCollect, _) | (_, None) => input.seller,
             (_, Some(operator)) => OrgId::from_uuid(operator),
         };
+        let day = match input.effective_date {
+            Some(day) => day,
+            None => self.today(tenant, book_org).await,
+        };
         let mut skip = false;
         let mut withheld = None;
         match &input.event {
@@ -527,16 +531,13 @@ impl LedgerService {
                     // Nền tảng không có chức năng thanh toán thì không khấu trừ thay.
                     return Err(flow_mode_unsupported(mode, "-"));
                 }
-                withheld = self.withholding(tenant, input, *revenue, business_line).await?;
+                // Cùng ngày với bút toán: năm cộng doanh thu là năm của bút toán.
+                withheld = self.withholding(tenant, input, day, *revenue, business_line).await?;
                 skip = withheld.is_none();
             }
             FlowEvent::FeeCharged { .. } | FlowEvent::GatewayFeeCharged { .. } => {}
         }
         let book = self.ensure_book(tenant, book_org).await?;
-        let day = match input.effective_date {
-            Some(day) => day,
-            None => self.today(tenant, book_org).await,
-        };
         Ok(Plan {
             mode,
             book,
@@ -585,52 +586,6 @@ impl LedgerService {
                 Ok(())
             }
         }
-    }
-
-    /// Khấu trừ thay theo hồ sơ thuế của người bán (NĐ 117/2025/NĐ-CP — cần đối chiếu): chỉ hộ / cá
-    /// nhân kinh doanh (`household`); doanh nghiệp tự kê khai → `None`.
-    async fn withholding(
-        &self,
-        tenant: &TenantContext,
-        input: &Settlement,
-        revenue: Money,
-        business_line: &str,
-    ) -> Result<Option<(Money, Money)>, Error> {
-        use autoxide_tax::api::WithholdingRequest;
-        let Some(engine) = &self.tax else {
-            return Err(Error::internal("withholding needs the `tax` module"));
-        };
-        let Some(profile) = engine.profile(tenant, input.seller).await? else {
-            return Ok(None);
-        };
-        if profile.regime != "household" {
-            return Ok(None);
-        }
-        let on = match input.effective_date {
-            Some(day) => day,
-            None => self.today(tenant, input.seller).await,
-        };
-        let request = WithholdingRequest::new(
-            profile.jurisdiction,
-            on,
-            "marketplace",
-            profile.regime,
-            business_line,
-            revenue,
-        );
-        let quote = engine.withholding(tenant, request).await?;
-        let sum = |kind: &str| {
-            Money::sum(
-                revenue.currency(),
-                quote
-                    .components
-                    .iter()
-                    .filter(|part| part.tax_kind == kind)
-                    .map(|part| part.amount),
-            )
-        };
-        let (vat, pit) = (sum("vat")?, sum("pit")?);
-        Ok((vat.is_positive() || pit.is_positive()).then_some((vat, pit)))
     }
 
     // ---- Tạm giữ ----------------------------------------------------------------------------
@@ -771,11 +726,14 @@ impl LedgerService {
                 .await?
                 .pop()
                 .ok_or_else(hold_not_found)?;
-            let event = events::HoldReleased(json!({
-                "hold_id": saved.id, "org_id": saved.org_id, "seller_org_id": saved.seller_org_id,
-                "amount": money(saved.amount_minor, &saved.currency)?,
-                "source_module": saved.source_module, "source_id": saved.source_id,
-            }));
+            let event = events::HoldReleased {
+                hold_id: saved.id,
+                org_id: saved.org_id,
+                seller_org_id: saved.seller_org_id,
+                amount: money(saved.amount_minor, &saved.currency)?,
+                source_module: saved.source_module.clone(),
+                source_id: saved.source_id.clone(),
+            };
             outbox
                 .record(&transaction, tenant, actor, Some(format!("ledger.hold:{id}")), &event)
                 .await?;
@@ -841,6 +799,7 @@ async fn settle_in(
             book_org: plan.book_org,
             entry,
             hold: hold.as_ref().map(describe_hold).transpose()?,
+            withholding_year: None,
         })
     };
     // Gửi lại: bút toán đã có cùng `reference` → trả lại, không tính lại (trạng thái tạm giữ có thể
@@ -863,6 +822,9 @@ async fn settle_in(
     // Thay đổi khoản tạm giữ sau khi ghi bút toán: (dòng đã khoá, số giảm) hay tạo mới.
     let mut reduce: Option<(Uuid, i64)> = None;
     let mut create_hold: Option<Money> = None;
+    // Khấu trừ thay: tổng năm của người bán sau lần này, và câu mô tả bút toán nêu mức giảm (kiểm toán từng lần giảm).
+    let mut year_totals: Option<crate::api::WithholdingYear> = None;
+    let mut reduced_note: Option<String> = None;
     let (kind, description) = match &input.event {
         FlowEvent::Collected { amounts, via, operator_share } => {
             let cash = |amount: Money| {
@@ -920,9 +882,35 @@ async fn settle_in(
             ("platform_fee", "Marketplace fee charged to the seller")
         }
         FlowEvent::TaxWithheld { .. } => {
-            let Some((vat, pit)) = plan.withheld else {
+            let Some(withheld) = &plan.withheld else {
                 return Ok(Submitted::Created(settled(None, current_hold().await?)?));
             };
+            let vat = withheld.vat;
+            // Khoá doanh thu năm của người bán TRƯỚC khi cộng, rồi kiểm lại bút toán cùng `reference`: lệnh cùng
+            // `reference` chạy song song (Postgres) đã giữ khoá này tới lúc commit, nên tới đây đã thấy bút toán của
+            // nó (READ COMMITTED) → trả lại, không cộng doanh thu lần hai.
+            let year = lock_year(transaction, tenant, &plan.book, seller, withheld).await?;
+            if let Some(stored) = transaction
+                .find::<EntryRow>()
+                .filter(EntryRow::SOURCE_MODULE.eq(input.source_module.clone()))
+                .filter(EntryRow::REFERENCE.eq(reference.as_str().to_owned()))
+                .one()
+                .await?
+            {
+                let described = describe_entry(transaction, stored).await?;
+                return Ok(Submitted::Replayed(settled(Some(described), current_hold().await?)?));
+            }
+            let (pit, totals) = apply_year(transaction, year, withheld).await?;
+            if totals.reduced_now.is_positive() {
+                reduced_note = Some(format!(
+                    "Seller tax withheld on behalf of the tax authority; PIT {} reduced by {} ({}%, tax pack rule \
+                     withholding.reduction)",
+                    withheld.pit.minor(),
+                    totals.reduced_now.minor(),
+                    withheld.reduction_percent,
+                ));
+            }
+            year_totals = Some(totals);
             let total = vat.checked_add(pit)?;
             let debtor = debtor(transaction, plan, current_hold().await?, total).await?;
             push(&mut lines, NewLine::debit(debtor_account(&debtor, book, seller, total), total));
@@ -931,7 +919,10 @@ async fn settle_in(
             if let Debtor::Held(row) = debtor {
                 reduce = Some((row, total.minor()));
             }
-            ("tax_withheld", "Seller tax withheld on behalf of the tax authority")
+            (
+                crate::withholding_years::WITHHELD_KIND,
+                "Seller tax withheld on behalf of the tax authority",
+            )
         }
         FlowEvent::Refunded { amounts, via } => {
             let gross = amounts.gross;
@@ -987,13 +978,27 @@ async fn settle_in(
         input.source_module.clone(),
         kind,
         reference.as_str(),
-        description,
+        reduced_note.unwrap_or_else(|| description.to_owned()),
         lines,
     )
     .source_id(input.source_id.clone());
     entry.effective_date = Some(plan.day);
     let draft = draft_for(entry, plan.book.clone(), plan.day, None, None, None)?;
-    let written = write_in(transaction, tenant, actor, &draft, outbox).await?.into_inner();
+    let written = match write_in(transaction, tenant, actor, &draft, outbox).await? {
+        Submitted::Created(entry) => entry,
+        // Lệnh cùng `reference` chạy song song đã ghi trước (thấy được sau khi chờ khoá): trả lại bút toán đó, không
+        // trừ / tạo khoản tạm giữ lần hai.
+        Submitted::Replayed(entry) => {
+            if year_totals.is_some() {
+                // Doanh thu năm đã cộng trong transaction này: không commit (khoá năm + kiểm lại `reference` ở trên
+                // làm nhánh này không xảy ra; nếu xảy ra thì huỷ cả transaction thay vì cộng hai lần).
+                return Err(Error::internal(
+                    "a withholding entry with this reference appeared after the yearly revenue was locked",
+                ));
+            }
+            return Ok(Submitted::Replayed(settled(Some(entry), current_hold().await?)?));
+        }
+    };
     if let Some((hold_id, minor)) = reduce {
         // Trừ có sàn 0 (không đọc trước): không đủ thì 0 dòng đổi → lỗi, cả transaction huỷ.
         let changed = transaction
@@ -1031,7 +1036,9 @@ async fn settle_in(
             .exec()
             .await?;
     }
-    Ok(Submitted::Created(settled(Some(written), current_hold().await?)?))
+    let mut done = settled(Some(written), current_hold().await?)?;
+    done.withholding_year = year_totals;
+    Ok(Submitted::Created(done))
 }
 
 /// Bên bị trừ phí / khấu trừ / hoàn: khoản tạm giữ (đã khoá dòng) nếu còn giữ và đủ, số dư khả dụng

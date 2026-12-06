@@ -18,8 +18,8 @@ use autoxide_catalog::api::{Catalog, PriceQuery, ProductStatus, SaleMode, Varian
 use autoxide_inventory::api::Inventory;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::reference;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::reference;
 use autoxide_promotions::api::{
     Cart as PromotionCart, CartLine as PromotionLine, Evaluation, GiftSelection, Promotions,
 };

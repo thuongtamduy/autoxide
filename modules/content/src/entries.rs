@@ -500,7 +500,7 @@ async fn free_slug(
     base: &str,
 ) -> Result<String, Error> {
     for window in 0.. {
-        let wanted = autoxide_kernel::slug::candidates(base, window);
+        let wanted = autoxide_kernel::unstable::slug::candidates(base, window);
         let taken: BTreeSet<String> = handle
             .find::<Entry>()
             .filter(same_scope(candidate))

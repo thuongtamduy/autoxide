@@ -28,7 +28,7 @@ pub(crate) struct PublicView {
     pub terms: Vec<TermRef>,
     pub authors: Vec<AuthorRef>,
     /// Bản ghi nhúng (`<kind>:<id>` → đối tượng) còn công khai, theo ngôn ngữ của bài (bước 51 P6).
-    pub embeds: BTreeMap<String, autoxide_kernel::resource::Resource>,
+    pub embeds: BTreeMap<String, autoxide_kernel::unstable::resource::Resource>,
     /// Trường tự định nghĩa mức `public` (bước 51 P19).
     pub custom_fields: serde_json::Map<String, serde_json::Value>,
 }
@@ -123,8 +123,10 @@ impl ContentService {
                     .insert(id.clone());
             }
         }
-        let mut objects: HashMap<(String, String, String), autoxide_kernel::resource::Resource> =
-            HashMap::new();
+        let mut objects: HashMap<
+            (String, String, String),
+            autoxide_kernel::unstable::resource::Resource,
+        > = HashMap::new();
         for ((locale, kind), ids) in wanted_records {
             if !self.resources.knows(&kind) {
                 continue;

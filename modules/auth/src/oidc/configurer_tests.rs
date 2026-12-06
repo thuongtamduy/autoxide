@@ -235,20 +235,97 @@ async fn tu_dang_ky_voi_role_mac_dinh_kiem_lai_nguoi_cau_hinh() {
     .unwrap();
 }
 
+#[tokio::test]
+async fn role_mac_dinh_khong_dua_vao_quyen_tam_cua_nguoi_cau_hinh() {
+    // Người cấu hình chỉ có `auth.oidc.manage` qua lần kích hoạt role đủ điều kiện (quyền tạm): nhà cung cấp trao role
+    // mặc định mãi về sau, nên không dựa vào quyền tạm đó — tự đăng ký bị từ chối (như luật nhóm SCIM).
+    TestDatabase::run(async |test| {
+        let fake = fake_server().await;
+        let (app, services, admin) = app(test, true).await;
+        let tenant = services.tenant.clone();
+        let role = |name: &str, permissions: &[&str]| crate::role::RoleInput {
+            denies: Vec::new(),
+            requires_mfa: false,
+            name: name.to_owned(),
+            description: String::new(),
+            permissions: permissions.iter().map(|name| (*name).to_owned()).collect(),
+            grants: Vec::new(),
+        };
+        let sso = role("sso_admin", &["auth.oidc.manage", "auth.users.read"]);
+        let sso = services.roles.create(&tenant, Actor::system(), sso).await.unwrap().id;
+        let reader = role("reader", &["auth.users.read"]);
+        let reader = services.roles.create(&tenant, Actor::system(), reader).await.unwrap().id;
+        let rule = serde_json::json!({"max_minutes": 60, "requires_approval": false});
+        let response = app
+            .put(&format!("/api/v1/auth/roles/{sso}/activation"))
+            .token(&admin)
+            .json(rule)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
+        let temp = NewUser {
+            email: "temp@example.com".to_owned(),
+            name: "Temp".to_owned(),
+            password: Some(PASSWORD.to_owned()),
+        };
+        let temp = services.users.create(&tenant, Actor::system(), temp).await.unwrap();
+        let memberships = serde_json::json!({"memberships": [{
+            "org_id": tenant.id().as_uuid(),
+            "role_ids": [sso],
+            "eligible_role_ids": [sso],
+        }]});
+        let response = app
+            .put(&format!("/api/v1/auth/users/{}/memberships", temp.id))
+            .token(&admin)
+            .json(memberships)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status_code(), StatusCode::OK, "{}", response.json());
+        let temp_token = token(&app, "temp@example.com").await;
+        let activation = serde_json::json!({
+            "role_id": sso,
+            "org_id": tenant.id().as_uuid(),
+            "reason": "Set up the company sign-in",
+            "minutes": 30,
+        });
+        let response = app
+            .post("/api/v1/auth/me/role-activations")
+            .token(&temp_token)
+            .json(activation)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status_code(), StatusCode::CREATED, "{}", response.json());
+        assert_eq!(response.json()["data"]["status"], "active", "{}", response.json());
+        let mut body = oidc_body(&fake, "staff", true);
+        body["default_role_id"] = serde_json::json!(reader);
+        provider(&app, &temp_token, body).await;
+        let (status, body) =
+            sign_in(&app, &fake, "staff", claims(&fake, "staff", "s-1", "new1@example.com", true))
+                .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["code"], "auth.oidc_default_role_unavailable", "{body}");
+    })
+    .await
+    .unwrap();
+}
+
 /// Gói giả: không còn chỗ nhân sự nào (`auth.members`), mọi thứ khác không giới hạn.
 struct NoSeats;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::Entitlements for NoSeats {
+impl autoxide_kernel::unstable::entitlement::Entitlements for NoSeats {
     async fn snapshot(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
     ) -> Result<
-        std::sync::Arc<autoxide_kernel::entitlement::TenantEntitlements>,
+        std::sync::Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>,
         autoxide_kernel::error::Error,
     > {
         Ok(std::sync::Arc::new(
-            autoxide_kernel::entitlement::TenantEntitlements::unrestricted()
+            autoxide_kernel::unstable::entitlement::TenantEntitlements::unrestricted()
                 .set_limit("auth.members", Some(0))
                 .enable_feature("auth.oidc"),
         ))
@@ -257,12 +334,16 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn reserve(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        limit: &autoxide_kernel::entitlement::Limit,
+        limit: &autoxide_kernel::unstable::entitlement::Limit,
         _: i64,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         if limit.key() == "auth.members" {
-            return Err(autoxide_kernel::entitlement::limit_exceeded("auth.members", 0, 0));
+            return Err(autoxide_kernel::unstable::entitlement::limit_exceeded(
+                "auth.members",
+                0,
+                0,
+            ));
         }
         Ok(())
     }
@@ -270,7 +351,7 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn confirm(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         Ok(())
@@ -279,7 +360,7 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn release(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         Ok(())
@@ -288,7 +369,7 @@ impl autoxide_kernel::entitlement::Entitlements for NoSeats {
     async fn record_usage(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: i64,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
@@ -304,16 +385,17 @@ async fn tu_dang_ky_loi_giua_chung_khong_de_lai_tai_khoan() {
         use super::tests::{approve, callback, start};
         let fake = fake_server().await;
         let services = crate::testing::services(test).await;
-        let mailer: std::sync::Arc<dyn autoxide_kernel::mail::Mailer> = services.mails.clone();
-        let plan: std::sync::Arc<dyn autoxide_kernel::entitlement::Entitlements> =
+        let mailer: std::sync::Arc<dyn autoxide_kernel::unstable::mail::Mailer> =
+            services.mails.clone();
+        let plan: std::sync::Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> =
             std::sync::Arc::new(NoSeats);
         let app = autoxide_testkit::TestApp::builder(test)
             .tenant("alpha")
             .setting("AUTOXIDE_AUTH_TOKEN_SECRET", crate::testing::TOKEN_SECRET)
             .setting("AUTOXIDE_AUTH_OIDC", "true")
             .setting("AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS", "true")
-            .provide::<dyn autoxide_kernel::mail::Mailer>(mailer)
-            .provide::<dyn autoxide_kernel::entitlement::Entitlements>(plan)
+            .provide::<dyn autoxide_kernel::unstable::mail::Mailer>(mailer)
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(plan)
             .module(crate::module())
             .build()
             .await

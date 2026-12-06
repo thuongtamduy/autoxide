@@ -3,8 +3,8 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 
 use crate::api::{NewTicket, Requester, SupportIntake, TicketRef};
 use crate::service::SupportService;
@@ -17,7 +17,7 @@ impl SupportIntake for SupportService {
         let requester = match ticket.requester {
             Requester::User(id) => Who::User(id),
             Requester::VerifiedEmail(email) => {
-                Who::Email(autoxide_kernel::email::normalize(&email))
+                Who::Email(autoxide_kernel::unstable::email::normalize(&email))
             }
             Requester::VerifiedPhone(raw) => Who::Phone(
                 PhoneNumber::parse(&raw, "84").map(|phone| phone.as_str().to_owned()).ok_or_else(
@@ -56,12 +56,12 @@ impl SupportIntake for SupportService {
 pub(crate) struct TicketResolver;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::resource::ResourceResolver for TicketResolver {
+impl autoxide_kernel::unstable::resource::ResourceResolver for TicketResolver {
     async fn resolve(
         &self,
         tenant: &TenantContext,
         id: &str,
-    ) -> Result<Option<autoxide_kernel::resource::Resource>, Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, Error> {
         use crate::entity::ticket;
         use autoxide_kernel::db::Queries as _;
         let Ok(id) = id.parse::<uuid::Uuid>() else {
@@ -75,8 +75,11 @@ impl autoxide_kernel::resource::ResourceResolver for TicketResolver {
             .one()
             .await?;
         Ok(row.map(|row| {
-            autoxide_kernel::resource::Resource::new(format!("Support ticket {}", row.number))
-                .url(Some(format!("/support/tickets/{id}")))
+            autoxide_kernel::unstable::resource::Resource::new(format!(
+                "Support ticket {}",
+                row.number
+            ))
+            .url(Some(format!("/support/tickets/{id}")))
         }))
     }
 }

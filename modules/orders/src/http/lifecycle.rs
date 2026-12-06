@@ -47,7 +47,7 @@ pub(crate) struct TransitionRequest {
     responses(
         (status = 200, description = "The order after the move.", body = Data<OrderResponse>, headers(("ETag" = String, description = "Version of the order."))),
         (status = 401, description = "Not signed in; code `unauthenticated`.", body = Problem),
-        (status = 403, description = "Missing `orders.manage` at the order's shop (code `permission_denied`), or an AI agent tried to cancel an order that still holds money (code `orders.agent_cannot_refund`).", body = Problem),
+        (status = 403, description = "Missing `orders.manage` at the order's shop (code `permission_denied`), cancelling a paid order without `orders.refund` there (code `permission_denied` or `orders.cancel_needs_refund`), or an AI agent tried to cancel an order that still holds money (code `orders.agent_cannot_refund`).", body = Problem),
         (status = 404, description = "No such order; code `orders.order_not_found`.", body = Problem),
         (status = 409, description = "The move is not in the lifecycle table; code `orders.invalid_transition`.", body = Problem),
         (status = 412, description = "The order changed since you read it; code `precondition_failed`.", body = Problem),
@@ -68,7 +68,19 @@ pub(crate) async fn transition(
     let to = OrderStatus::parse(&input.to).ok_or_else(|| {
         Error::validation(vec![FieldError::new("to", "invalid", "is not an order status")])
     })?;
-    let row = service.staff_transition(&tenant, &principal, id, to, input.reason, expected).await?;
+    let row = service
+        .staff_transition(
+            &tenant,
+            &principal,
+            id,
+            crate::actions::StaffMove {
+                to,
+                reason: input.reason,
+                expected,
+                refunds: crate::actions::Refunds::Allowed,
+            },
+        )
+        .await?;
     let version = row.updated_at;
     let view = service.order_view(&tenant, row).await?;
     Ok(Tagged { version, data: OrderResponse::new(view)? })

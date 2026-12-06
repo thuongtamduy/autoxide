@@ -13,8 +13,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-use autoxide_kernel::mail::{DELIVERY_FAILED, Mail, Mailer};
 use autoxide_kernel::tenancy::{CONNECTION_GROUP, TenantContext, TenantSetting, TenantSettings};
+use autoxide_kernel::unstable::mail::{DELIVERY_FAILED, Mail, Mailer};
 use lettre::Message;
 use lettre::message::header::{HeaderName, HeaderValue};
 use lettre::message::{Mailbox, MultiPart, SinglePart};
@@ -95,8 +95,12 @@ fn private_allowed() -> bool {
 /// Kiểm lúc khách lưu: `smtp://` / `smtps://`, host không bị biết trước là
 /// nội bộ. Tên miền được kiểm lại lúc kết nối ([`Transport::tenant_smtp`]).
 fn check_smtp_url(raw: &str) -> Result<(), FieldError> {
-    autoxide_kernel::net::check_target_url(raw, &crate::transport::SCHEMES, private_allowed())
-        .map(|_| ())
+    autoxide_kernel::unstable::net::check_target_url(
+        raw,
+        &crate::transport::SCHEMES,
+        private_allowed(),
+    )
+    .map(|_| ())
 }
 
 /// Kết nối SMTP riêng của khách được dùng lại chừng này rồi phân giải lại (IP của máy chủ có thể đổi).

@@ -2,7 +2,7 @@
 //! định hành vi đang có.
 
 use super::*;
-use autoxide_kernel::doctor::{Finding, Status};
+use autoxide_kernel::unstable::doctor::{Finding, Status};
 
 async fn expiry(app: &TestApp) -> Finding {
     let checks = app.modules().checks();

@@ -47,7 +47,10 @@ chmod 600 .env
 - `AUTOXIDE_SECRET_KEY` signs short-lived tokens (forms, anti-spam), keys the hashes of
   visitors' IP addresses and encrypts the secrets the server keeps (two-step sign-in, webhook
   signing secrets). Kept outside the database, a copy of the database (a backup) reveals
-  neither those addresses nor those secrets.
+  neither those addresses nor those secrets. **It is required in production**: the server refuses
+  to start without it when `AUTOXIDE_HTTP_PUBLIC_URL` starts with `https://` (or with
+  `AUTOXIDE_TENANCY_MODE=multi`), and the error says how to make one (`openssl rand -base64 48`).
+  A development server (no public URL, or an `http://` one) still runs without it.
 - To change `AUTOXIDE_SECRET_KEY` later: put the new value in it and the old one in
   `AUTOXIDE_SECRET_KEY_PREVIOUS`, restart, run `autoxide secrets reseal`, then remove
   `AUTOXIDE_SECRET_KEY_PREVIOUS`. Setting it for the first time on a server that ran without it
@@ -173,8 +176,8 @@ the connection comes from one of these addresses, and takes the last address in 
 that is not one of them. Your CDN publishes its address ranges; keep the list up to date when
 they change.
 
-The startup log also warns when `AUTOXIDE_SECRET_KEY` is not set (see the table below): set it
-before going live.
+Without `AUTOXIDE_SECRET_KEY` the server does not start in production (an `https://` public URL);
+on a development server the startup log and `autoxide doctor` warn instead (see the table below).
 
 Add other settings the same way: every setting is listed, with its default, in
 [`.env.example`](../.env.example). Settings `compose.yml` does not pass on yet go under
@@ -561,28 +564,27 @@ into a new database.
 | `DATABASE_URL` | `sqlite://data/autoxide.sqlite` (default) or `postgres://user:password@host:5432/db` |
 | `AUTOXIDE_MODULES` | Which modules run: `official` (default), `core`, `all`, names to add, `-name` to leave out. Experimental modules must be named. See [MODULES.md](MODULES.md) |
 | `AUTOXIDE_AUTH_TOKEN_SECRET` | Signs access tokens; recommended in production (without it a random key is made at start and tokens stop working after a restart), the same on every server |
-| `AUTOXIDE_SECRET_KEY` | Signs short-lived tokens of every module and keys the hashes of visitors' IP addresses; optional: when unset, one is generated once and kept in the database. Set it (outside the database, the same on every server) in production: with the key in the database, anyone holding a database backup can open the secrets stored encrypted and work the IP blocks back out of the stored hashes |
+| `AUTOXIDE_SECRET_KEY` | Signs short-lived tokens of every module, keys the hashes of visitors' IP addresses and of limiter keys, and encrypts stored secrets. **Required in production** — when `AUTOXIDE_HTTP_PUBLIC_URL` starts with `https://`, and with `AUTOXIDE_TENANCY_MODE=multi` — the server refuses to start without it. Make one with `openssl rand -base64 48`, set the same value on every server, and keep a copy apart from the database and its backups. Only a development server (no public URL, or an `http://` one) may leave it unset: one is then generated once and kept in the database, so anyone holding a database backup can open the secrets stored encrypted and work the IP blocks back out of the stored hashes |
 | `AUTOXIDE_SECRET_KEY_PREVIOUS` | Old values of `AUTOXIDE_SECRET_KEY`, separated by commas, while rotating the key; remove them after `autoxide secrets reseal` |
 | `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS` | Old values of `AUTOXIDE_AUTH_TOKEN_SECRET`, separated by commas, while rotating it; only used to check tokens, remove after the access token lifetime |
-| `AUTOXIDE_HTTP_CLIENT_IP_HEADER` | Behind a reverse proxy: the header with the client address |
 | `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT` | How many of your proxies a request passes (default `1`) |
 | `AUTOXIDE_HTTP_TRUSTED_PROXIES` | Instead of a count: the addresses and ranges of your proxies, e.g. `10.0.0.0/8, 192.0.2.7` |
-| `AUTOXIDE_HTTP_MAX_CONNECTIONS` | Most open connections at once, WebSockets included (default `4096`, `0`: no limit); over it new connections wait. Keep it below the open file limit (`ulimit -n`, often 1024; systemd `LimitNOFILE`, `docker run --ulimit nofile=…`) with some room for database connections and files — the server warns at startup when it is not. Your reverse proxy should still limit connections per client |
 | `AUTOXIDE_HTTP_PUBLIC_URL` | The address the internet reaches the API at, e.g. `https://api.example.com`; needed for links back to the API in mail (newsletter unsubscribe) |
 | `AUTOXIDE_HTTP_CORS_ORIGINS` | Web pages on other origins allowed to call the API; tenants' verified domains are allowed for their own tenant without being listed, see [Custom domains of tenants](#custom-domains-of-tenants) |
-| `AUTOXIDE_HTTP_HSTS_SECONDS` | `Strict-Transport-Security` is **on by default in production**: when `AUTOXIDE_HTTP_PUBLIC_URL` starts with `https://`, every response carries `max-age=31536000` (one year) unless you set this. Set a number of seconds to change it, or `0` to turn HSTS off (for example while some clients still use plain HTTP to this host); `autoxide doctor` warns when the public URL is `https://` and HSTS is off. Without a public URL, or with an `http://` one (development), no HSTS is sent. Browsers ignore the header on plain HTTP, so terminate TLS in front of the API before you set an `https://` public URL. Every response already carries `nosniff`, `Referrer-Policy`, `X-Frame-Options` and a strict `Content-Security-Policy` (`AUTOXIDE_HTTP_SECURITY_HEADERS`, `AUTOXIDE_HTTP_REFERRER_POLICY`) |
 | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` | Send mail (password reset, email verification) |
 | `AUTOXIDE_FILES_S3_BUCKET` and `AWS_…` | Store files in S3 or an S3-compatible service; also add a bucket lifecycle rule that aborts incomplete multipart uploads after a day |
 | `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL` | Link mails to your own pages |
 | `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` | Turn on passkey sign-in for your domain |
-| `AUTOXIDE_HTTP_DRAIN_SECONDS` | Behind a load balancer: how long to keep serving while `/health/ready` says `503` on shutdown, see [below](#updating-without-dropping-requests) |
 | `AUTOXIDE_PROCESS_ROLE` | `api` / `worker` to run the API and background work in separate processes |
-| `AUTOXIDE_HTTP_COMPRESSION` | `true` (default): compress JSON and text with gzip or brotli; `false` when a reverse proxy or CDN in front already compresses |
-| `AUTOXIDE_HTTP_PUBLIC_CACHE_SECONDS` | How long a CDN may keep a public read (default `60`), see [A CDN in front of Autoxide](#a-cdn-in-front-of-autoxide) |
-| `AUTOXIDE_HTTP_RATE_LIMIT_TENANT_PER_MINUTE` | Several tenants: requests one tenant may make per minute, all its users and API keys together (default `0`, off), so a busy tenant cannot slow the others; over it, 429 `tenant_rate_limited` with `Retry-After`. A plan's limit `kernel.api_rate_per_minute` replaces it for that tenant (in a plan `0` blocks every request; here `0` means off). Only signed-in callers are counted, against the tenant they act in (their own, or one that delegated work to them): requests without a valid credential (public pages, inbound webhooks), platform staff operating in a tenant and support access only meet the per-address limit, so nobody can use up a tenant's budget from outside. A write batch counts once. With `AUTOXIDE_HTTP_RATE_LIMIT_STORE=database` a small burst means nearly one database write per request: prefer `memory` for low levels on a single server |
 | `AUTOXIDE_HTTP_METRICS` | Prometheus metrics at `/metrics`, which has no authentication. Add `AUTOXIDE_HTTP_METRICS_ADDRESS` (e.g. `127.0.0.1:9090`) to serve it on its own port, away from the API; without it, `/metrics` is on the API port: block it in your reverse proxy (Caddy: `respond /metrics 404`) and scrape it from the machine itself |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | Send traces to an OpenTelemetry collector (OTLP/HTTP, `http://` only: run the collector next to the server) |
-| `AUTOXIDE_OTEL_METRICS`, `AUTOXIDE_OTEL_LOGS` | `true`: also send metrics, logs to that collector (default `false`). Prometheus `/metrics` and logs on stderr stay as configured; exported logs carry the trace and span id. `OTEL_METRIC_EXPORT_INTERVAL` sets the metric export period in milliseconds (default `60000`) |
+
+Only the stable settings are listed here: their names, meaning and defaults are covered by the
+[compatibility policy](COMPATIBILITY.md#configuration). Every other setting is **advanced** (tuning,
+optional features, per-module options) and may change in a minor release. The **Advanced** part of
+[`.env.example`](../.env.example) lists each one with its default and description, and
+[`docs/config.json`](config.json) lists all of them with their tier for tools. The sections above and
+below name an advanced setting where a task needs it.
 
 Check the configuration without starting anything: `autoxide config`. It lists every
 setting with its value (secrets hidden) and reports every problem at once.
@@ -1093,6 +1095,31 @@ up to N times its limit. To share the limit per API key between servers, set
 in small lots (a quarter of `AUTOXIDE_HTTP_RATE_LIMIT_API_KEY_BURST`), so a key gets at most one
 lot per server more than its limit each minute. The limit per address stays per process.
 
+### Reads through a read-only role
+
+`DATABASE_READ_URL` (PostgreSQL only) sends reads to another connection: a read replica, or the primary itself.
+Autoxide already opens every read connection read-only (`default_transaction_read_only`), but that is a session
+setting: make the database itself refuse writes by connecting the read side as a role that cannot write. Run on
+the primary, as the owner of the database (`autoxide` here); a streaming replica copies the role:
+
+```sql
+CREATE ROLE autoxide_read WITH LOGIN PASSWORD 'choose-another-long-password';
+ALTER ROLE autoxide_read SET default_transaction_read_only = on;
+GRANT CONNECT ON DATABASE autoxide TO autoxide_read;
+GRANT USAGE ON SCHEMA public TO autoxide_read;
+GRANT SELECT ON ALL TABLES IN SCHEMA public TO autoxide_read;
+-- Tables that later migrations create (they run as `autoxide`):
+ALTER DEFAULT PRIVILEGES FOR ROLE autoxide IN SCHEMA public GRANT SELECT ON TABLES TO autoxide_read;
+-- No temporary tables either: every role gets TEMPORARY through PUBLIC by default.
+REVOKE TEMPORARY ON DATABASE autoxide FROM PUBLIC;
+GRANT TEMPORARY ON DATABASE autoxide TO autoxide;
+```
+
+Then set `DATABASE_READ_URL=postgres://autoxide_read:…@<replica or primary>:5432/autoxide` and keep
+`DATABASE_URL` on the owner role (migrations and writes need it). `autoxide doctor` checks both connections. If a
+read fails with `permission denied for table …`, a table was created by another role: rerun the `GRANT SELECT ON ALL
+TABLES` line.
+
 ## Kubernetes
 
 [`deploy/kubernetes/autoxide.yaml`](../deploy/kubernetes/autoxide.yaml) is a minimal, commented
@@ -1597,6 +1624,11 @@ changes the database in two steps ("expand, then contract"):
 (the main database, then every tenant database; the same as `migrate up` in single-tenant mode)
 before starting the new servers, then replace the old ones as in
 "Updating without dropping requests".
+
+Exception: the release that adds the yearly withholding totals of `ledger` (the 30% PIT reduction, see
+[`TAX.md`](TAX.md)). Old servers book `TaxWithheld` entries without adding them to the seller's yearly
+revenue, so a rolling update can under-count it and reduce a payment that should be withheld in full.
+Stop every server of the old version before starting the new one for this release.
 
 ### Upgrading with one command
 

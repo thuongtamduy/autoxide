@@ -6,9 +6,9 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::payment::{RefundIntent, RefundStatus};
+use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -329,7 +329,7 @@ impl LedgerService {
             let base = autoxide_kernel::money::Currency::parse(&book.base_currency)?;
             self.exchange_rate(tenant, amount.currency(), base, day)
                 .await?
-                .map(|found| autoxide_kernel::decimal::from_column(&found.rate))
+                .map(|found| autoxide_kernel::unstable::decimal::from_column(&found.rate))
                 .transpose()?
         };
         // Mượn (`&`) vào closure: `write_with_retry` có thể chạy closure nhiều lần, nên không được chuyển (move) giá trị.
@@ -387,11 +387,14 @@ impl LedgerService {
             }
             crate::reconcile::close_late_payment_if_refunded(&transaction, tenant, outbox, paid)
                 .await?;
-            let event = events::PaymentRefunded(json!({
-                "payment_id": row.payment_id, "org_id": paid.org_id, "refund_id": row.id,
-                "amount": money(row.amount_minor, &row.amount_currency)?,
-                "source_module": paid.source_module, "source_id": paid.source_id,
-            }));
+            let event = events::PaymentRefunded {
+                payment_id: row.payment_id,
+                org_id: paid.org_id,
+                refund_id: row.id,
+                amount: money(row.amount_minor, &row.amount_currency)?,
+                source_module: paid.source_module.clone(),
+                source_id: paid.source_id.clone(),
+            };
             outbox
                 .record(
                     &transaction,

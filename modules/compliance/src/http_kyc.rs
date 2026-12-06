@@ -10,11 +10,11 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ValidJson;
-use autoxide_kernel::identity::{PartyType, VerificationMethod};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::identity::{PartyType, VerificationMethod};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

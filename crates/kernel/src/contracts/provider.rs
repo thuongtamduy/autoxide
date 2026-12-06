@@ -414,6 +414,10 @@ pub fn http_client(timeout: Duration, target: Target) -> Result<reqwest::Client,
         // Proxy của hệ thống (`HTTPS_PROXY`) tự phân giải tên, vượt qua bộ lọc IP: tắt cho địa chỉ khách
         // chọn, như webhook và OIDC (rà soát bảo mật 2026-11).
         builder = builder.dns_resolver(crate::net::PublicOnly).no_proxy();
+        // Resolver không chạy khi host là IP viết thẳng (`http://127.0.0.1/`, `http://[::ffff:7f00:1]/`,
+        // `http://2130706433/`): kiểm thêm địa chỉ thật của kết nối, trước khi gửi byte nào của request —
+        // không chỉ dựa vào lần kiểm lúc lưu cấu hình.
+        builder = builder.connector_layer(crate::net::PublicPeer);
     }
     builder.build().map_err(|error| Error::internal(format!("provider HTTP client: {error}")))
 }

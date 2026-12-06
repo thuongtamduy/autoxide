@@ -98,6 +98,7 @@ impl TenantRelocations {
     ) -> Result<Vec<StrayUnit>, Error> {
         let context = self.active(tenant).await?;
         let database = context.database().clone();
+        let placement = context.placement();
         OrgTree::ensure_exists(&context.db().read(), tenant, to).await?;
         let found = self.stray_units(tenant).await?;
         let unknown: Vec<crate::error::FieldError> = tables
@@ -131,6 +132,11 @@ impl TenantRelocations {
             // khách) nên không gộp được vào một transaction; khe còn lại chỉ bằng thời gian một lệnh `UPDATE`, mà lượt dời
             // chờ công việc đang chạy xong (`settle`) trước khi chép.
             let context = self.active(tenant).await?;
+            // Cả vị trí dữ liệu: khách vừa dời sang database khác (xong hẳn giữa hai bảng) thì `database` đã mở ở đầu hàm
+            // là bản cũ, không được ghi vào đó.
+            if context.placement() != placement {
+                return Err(crate::tenancy::errors::tenant_moving());
+            }
             // Đích phải ghi được (không nằm trong nhánh đang khoá), kiểm trong cùng transaction với lệnh ghi.
             OrgTree::ensure_writable(&crate::db::Raw::of(&transaction), tenant, to).await?;
             let update = Query::update()

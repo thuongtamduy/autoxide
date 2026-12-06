@@ -32,17 +32,17 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::public_url::PublicUrl;
 
 use crate::config::NewsletterConfig;
 use crate::service::{NewsletterService, Parts};
@@ -147,7 +147,8 @@ impl Module for NewsletterModule {
         // Nghe event của module khác bằng tên — chỉ khi module đó có trong chương trình (đăng ký
         // nhận một event không ai khai là lỗi khởi động).
         let listens_published = context.events().contains(campaigns::new_posts::ENTRY_PUBLISHED);
-        let listens_failures = context.events().contains(autoxide_kernel::mail::DELIVERY_FAILED);
+        let listens_failures =
+            context.events().contains(autoxide_kernel::unstable::mail::DELIVERY_FAILED);
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `newsletter.link.*` (kernel kiểm host).
         let links = context
             .require::<autoxide_kernel::tenancy::SiteLinks>()
@@ -160,13 +161,16 @@ impl Module for NewsletterModule {
         let listens_consents = consents.is_some()
             && context.events().contains(autoxide_compliance::api::CONSENT_WITHDRAWN);
         let templates = context
-            .require::<autoxide_kernel::template::TemplateEngine>()
+            .require::<autoxide_kernel::unstable::template::TemplateEngine>()
             .map(|engine| (*engine).clone())
             .unwrap_or_default();
         let service = Arc::new(
             NewsletterService::new(parts, config)
                 .with_links(links)
                 .with_consents(consents)
+                .with_marketing_limits(
+                    context.require::<dyn autoxide_compliance::api::MarketingLimits>().ok(),
+                )
                 .with_templates(templates)
                 .with_tenant_config(settings, legal),
         );
@@ -199,7 +203,7 @@ impl Module for NewsletterModule {
         }
         if listens_failures {
             context.subscribe(Subscription::new(
-                autoxide_kernel::mail::DELIVERY_FAILED,
+                autoxide_kernel::unstable::mail::DELIVERY_FAILED,
                 Arc::new(audience::bounces::DeliveryFailures(service.clone())),
             ))?;
         }
@@ -243,7 +247,7 @@ impl Module for NewsletterModule {
                 Arc::new(retention::DormantCleanup {
                     config: config.clone(),
                     databases: context.tenancy(),
-                    guard: context.api::<autoxide_kernel::antispam::SpamGuard>(),
+                    guard: context.api::<autoxide_kernel::unstable::antispam::SpamGuard>(),
                 }),
             ))?;
         } else {
@@ -294,18 +298,18 @@ pub(crate) mod testing {
     use std::time::Duration;
 
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::antispam::{AntispamConfig, SpamGuard};
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
+    use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard};
 
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::i18n::Translations;
     use autoxide_kernel::job::JobQueue;
 
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-    use autoxide_kernel::public_url::PublicUrl;
-    use autoxide_kernel::resource::ResourceDirectory;
     use autoxide_kernel::secret::SecretKey;
+    use autoxide_kernel::unstable::public_url::PublicUrl;
+    use autoxide_kernel::unstable::resource::ResourceDirectory;
     use autoxide_testkit::TestDatabase;
     use uuid::Uuid;
 
@@ -345,7 +349,7 @@ pub(crate) mod testing {
         config: NewsletterConfig,
         antispam: AntispamConfig,
     ) -> Harness {
-        build(test, config, antispam, None, None).await
+        build(test, config, antispam, None, None, None).await
     }
 
     /// Như [`service`], với sổ đồng ý `ledger` (bản giả của test).
@@ -355,7 +359,17 @@ pub(crate) mod testing {
         ledger: Arc<dyn autoxide_compliance::api::ConsentLedger>,
     ) -> Harness {
         let antispam = AntispamConfig::default().min_fill(Duration::ZERO);
-        build(test, config, antispam, None, Some(ledger)).await
+        build(test, config, antispam, None, Some(ledger), None).await
+    }
+
+    /// Như [`service`], với bộ đếm thư quảng cáo 24 giờ dùng chung `limits` (bản giả của test).
+    pub async fn service_with_limits(
+        test: &TestDatabase,
+        config: NewsletterConfig,
+        limits: Arc<dyn autoxide_compliance::api::MarketingLimits>,
+    ) -> Harness {
+        let antispam = AntispamConfig::default().min_fill(Duration::ZERO);
+        build(test, config, antispam, None, None, Some(limits)).await
     }
 
     /// Như [`service`], tra khách qua sổ `registry` (vd sổ nhiều khách của một `TestApp`).
@@ -365,7 +379,7 @@ pub(crate) mod testing {
         registry: DatabaseRegistry,
     ) -> Harness {
         let antispam = AntispamConfig::default().min_fill(Duration::ZERO);
-        build(test, config, antispam, Some(registry), None).await
+        build(test, config, antispam, Some(registry), None, None).await
     }
 
     async fn build(
@@ -374,6 +388,7 @@ pub(crate) mod testing {
         antispam: AntispamConfig,
         registry: Option<DatabaseRegistry>,
         ledger: Option<Arc<dyn autoxide_compliance::api::ConsentLedger>>,
+        limits: Option<Arc<dyn autoxide_compliance::api::MarketingLimits>>,
     ) -> Harness {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
         let mut reader = ConfigReader::new(&source);
@@ -408,7 +423,11 @@ pub(crate) mod testing {
             resources: resources.clone(),
             databases: registry.unwrap_or_else(|| DatabaseRegistry::single(database.clone())),
         };
-        let service = Arc::new(NewsletterService::new(parts, config).with_consents(ledger));
+        let service = Arc::new(
+            NewsletterService::new(parts, config)
+                .with_consents(ledger)
+                .with_marketing_limits(limits),
+        );
         let tenant = TenantContext::default_on(database.clone());
         Harness { service, mailer, database, tenant, resources }
     }

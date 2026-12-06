@@ -61,7 +61,7 @@ events! {
     CASE_OPENED, CaseOpened, about_tenant, "compliance.case_opened", "A report of an infringement or a consumer complaint was received (`case_id`, `kind`, `status`, `target`, `reporter_kind`, `restricted`, `respondent_org_id`, `respondent_user_ids`).";
     CASE_UPDATED, CaseUpdated, about_tenant, "compliance.case_updated", "A case changed: note, answer of the reported party, restriction, closing (`case_id`, `kind`, `status`, `previous_status`, `target`, `restricted`).";
     CASE_DECIDED, CaseDecided, about_tenant, "compliance.case_decided", "A case was decided (`case_id`, `kind`, `status`, `decision`, `target`, `restricted`).";
-    CASE_OVERDUE, CaseOverdue, about_tenant, "compliance.case_overdue", "An open case passed its deadline to acknowledge (`step` = `ack`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).";
+    CASE_OVERDUE, CaseOverdue, about_tenant, "compliance.case_overdue", "An open case passed its deadline to acknowledge (`step` = `ack`), to temporarily remove the target at a rights holder's request (`restrict`) or to decide (`decide`) (`case_id`, `kind`, `status`, `due_at`).";
     TARGET_RESTRICTED, TargetRestricted, about_tenant, "compliance.target_restricted", "The target of a case must be hidden by the module that owns it (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).";
     TARGET_RESTORED, TargetRestored, about_tenant, "compliance.target_restored", "The target of a case may be shown again (`case_id`, `target`, `case_kind`; contract `autoxide_kernel::unstable::moderation`).";
     DISCLOSURE_RECORDED, DisclosureRecorded, about_tenant, "compliance.disclosure_recorded", "Information about a seller or user was given to a competent authority (`disclosure_id`, `case_id`, `subject`, `fields` — names only, no values).";
@@ -109,6 +109,9 @@ pub(crate) struct ConsentSnapshot {
     pub scope: String,
     /// Where the consent was given or withdrawn.
     pub channel: String,
+    /// Whether the consent was in force just before this change (a withdrawal of a consent that was never granted
+    /// or already withdrawn has `false`).
+    pub was_granted: bool,
 }
 
 /// A website on the Ministry of Industry and Trade checklist, as events tell it.
@@ -455,7 +458,8 @@ pub(crate) struct CaseOverdue {
     pub kind: String,
     /// The case's status.
     pub status: String,
-    /// `ack`: not acknowledged in time; `decide`: not decided in time.
+    /// `ack`: not acknowledged in time; `restrict`: the target not temporarily removed in time at a rights holder's
+    /// request; `decide`: not decided in time.
     pub step: String,
     /// The deadline that passed.
     pub due_at: Timestamp,

@@ -8,9 +8,9 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::Page;
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_ledger::api::{
     AccountKey, Entry, ExchangeRate, FlowSettings, Hold, JournalLine, JournalQuery, Ledger,
     NewEntry, NewPayment, NewPayout, NewRefund, NewReversal, NewTransferPayment, OpenAccount,
@@ -51,6 +51,9 @@ impl Ledger for Rates {
         unused()
     }
     async fn ensure_account(&self, _: &TenantContext, _: AccountKey) -> Result<Uuid, Error> {
+        unused()
+    }
+    async fn check_return_url(&self, _: &TenantContext, _: &str) -> Result<(), Error> {
         unused()
     }
     async fn open_account(&self, _: &TenantContext, _: OpenAccount) -> Result<Uuid, Error> {

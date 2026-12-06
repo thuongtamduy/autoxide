@@ -5,8 +5,8 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::search;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::search;
 use uuid::Uuid;
 
 use crate::entity::synonym::SynonymRow;

@@ -10,13 +10,13 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Bounds, Handle, InTenant, Queries as _, TenantKey, TenantTx};
-use autoxide_kernel::entitlement::Feature;
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::entitlement::Feature;
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use uuid::Uuid;
 
 use crate::entity::{gift_card, store_credit, stored_value_entry};

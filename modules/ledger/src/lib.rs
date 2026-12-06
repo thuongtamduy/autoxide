@@ -35,6 +35,7 @@ mod simulate;
 mod tools;
 mod tools_flows;
 mod vietqr;
+mod withholding_years;
 
 #[cfg(test)]
 mod flows_tests;
@@ -133,6 +134,7 @@ impl Module for LedgerModule {
                 .follow("ledger_payments", "book_id", "ledger_books")
                 .follow("ledger_refunds", "payment_id", "ledger_payments")
                 .follow("ledger_holds", "book_id", "ledger_books")
+                .follow("ledger_withholding_years", "book_id", "ledger_books")
                 .follow("ledger_payouts", "book_id", "ledger_books")
                 .follow("ledger_bank_transactions", "bank_account_id", "ledger_bank_accounts")
                 .copy_on_split(&["ledger_fx_rates"])
@@ -166,7 +168,12 @@ impl Module for LedgerModule {
             RecordInfo::of::<entity::BankAccount>(),
             RecordInfo::of::<entity::BankTransaction>(),
             RecordInfo::of::<entity::FxRate>(),
+            RecordInfo::of::<entity::WithholdingYear>(),
         ])
+        // Dữ liệu cá nhân trong sổ (bước 37): tài khoản ngân hàng và nội dung chuyển khoản là dữ liệu nhạy cảm (NĐ
+        // 356/2025/NĐ-CP Điều 4: thông tin tài khoản ngân hàng), nhưng là chứng từ kế toán phải giữ ≥ 10 năm → loại
+        // `accounting`, mô tả nêu rõ nhạy cảm.
+        .retention(retention())
         // Sổ kế toán phải lưu ít nhất 10 năm, kể cả khi xoá hẳn khách (Luật Kế toán 88/2015, Điều 41).
         .retained_tables([
             "ledger_books",
@@ -191,6 +198,8 @@ impl Module for LedgerModule {
             "ledger_bank_transactions",
             // Tỉ giá đã dùng cho chứng từ, bút toán ngoại tệ (Luật Kế toán 88/2015, Điều 11).
             "ledger_fx_rates",
+            // Doanh thu năm đã khấu trừ thay và số thuế đã giảm: căn cứ của tờ khai thuế (Mẫu 02, NĐ 398/2026).
+            "ledger_withholding_years",
         ])
         .body_limits([
             BodyLimit::post("/webhooks/{provider}", webhook),
@@ -261,7 +270,7 @@ impl Module for LedgerModule {
             jobs: context.kernel()?,
             config: self.config,
             accounts: context
-                .require::<autoxide_kernel::provider::ProviderAccounts>()
+                .require::<autoxide_kernel::unstable::provider::ProviderAccounts>()
                 .ok()
                 .map(|accounts| (*accounts).clone()),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
@@ -317,7 +326,7 @@ impl Module for LedgerModule {
             Arc::new(bank::PollBankFeedJob(service.clone())),
         ))?;
         context.check(
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "chain",
                 "No ledger entry was changed or removed after it was sealed, and new entries \
                  get sealed (hash chain).",
@@ -329,7 +338,7 @@ impl Module for LedgerModule {
             .with_timeout(chain::VERIFY_TIMEOUT),
         )?;
         context.check(
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "balances",
                 "Every ledger account balance matches the sum of its entry lines.",
                 Arc::new(chain::BalancesProbe {
@@ -341,4 +350,45 @@ impl Module for LedgerModule {
         )?;
         context.provide::<dyn api::Ledger>(Arc::new(provider::Provider(service)))
     }
+}
+
+/// Loại dữ liệu cá nhân và thời hạn lưu của sổ. Không có phần [`PersonalData`](autoxide_kernel::privacy::PersonalData):
+/// sổ không giữ dữ liệu theo tài khoản người dùng (tài khoản ngân hàng thuộc nút tổ chức, nội dung chuyển khoản do ngân
+/// hàng gửi) nên không có gì để xuất theo một người dùng.
+fn retention() -> Vec<autoxide_kernel::privacy::RetentionPolicy> {
+    use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
+    vec![
+        RetentionPolicy::new(
+            "ledger.bank_accounts",
+            "Bank accounts of organization units that receive money directly (bank, account number, account \
+             holder name — a person's name for a household business): sensitive bank account data, kept as \
+             accounting records (Accounting Law 88/2015/QH13, Article 41: at least 10 years).",
+            // Loại `accounting`: chứng từ luật buộc giữ ≥ 10 năm (quy tắc `privacy.retention_limits` chỉ cho loại
+            // này giữ vĩnh viễn); mô tả vẫn nêu là dữ liệu nhạy cảm.
+            DataCategory::Accounting,
+            Keep::Forever,
+        ),
+        RetentionPolicy::new(
+            "ledger.bank_transactions",
+            "Bank transfers reported by a bank feed, with the transfer memo (it may name the payer): sensitive \
+             bank account data, kept as accounting records (Accounting Law 88/2015/QH13, Article 41: at least 10 \
+             years).",
+            DataCategory::Accounting,
+            Keep::Forever,
+        ),
+        RetentionPolicy::new(
+            "ledger.withholding_years",
+            "Revenue withheld from each household seller per year on a marketplace book and the PIT reductions \
+             granted on it (for the withholding declaration). Kept as tax records.",
+            DataCategory::Accounting,
+            Keep::Forever,
+        ),
+        RetentionPolicy::new(
+            "ledger.entries",
+            "Append-only journal entries, holds and payouts of organization units, with their descriptions. \
+             Kept as accounting records (Accounting Law 88/2015/QH13, Article 41: at least 10 years).",
+            DataCategory::Accounting,
+            Keep::Forever,
+        ),
+    ]
 }

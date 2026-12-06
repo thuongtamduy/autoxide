@@ -18,10 +18,10 @@ use std::collections::HashMap;
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::{Col, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
-use autoxide_kernel::numbering;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::numbering;
 use autoxide_promotions::api::Evaluation;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -34,9 +34,11 @@ use crate::entity::order::{self, Model as Order};
 use crate::entity::return_request::{self, Model as ReturnRequest};
 use crate::errors;
 use crate::events::{
-    Change, ReturnPickupRequested, ReturnReceived, ReturnRequested, ReturnStatusChanged,
+    RestockedLine, ReturnBefore, ReturnLineSnapshot, ReturnPickupRequested, ReturnPickupSnapshot,
+    ReturnReceived, ReturnReceivedSnapshot, ReturnRequested, ReturnRequestedSnapshot,
+    ReturnSnapshot, ReturnStatusChange, ReturnStatusChanged,
 };
-use crate::permissions::{READ, RETURNS_MANAGE};
+use crate::permissions::{READ, REFUND, RETURNS_MANAGE};
 use crate::reasons::RETURN_REJECTED;
 use crate::refunds::RefundRequest;
 use crate::return_refund::{self, Breakdown, Earlier};
@@ -342,14 +344,31 @@ impl OrdersService {
                 })
                 .exec()
                 .await?;
-            let event = ReturnRequested(Change::after(json!({
-                "return_id": id, "order_id": order_id, "tenant_id": current.tenant_id.as_uuid(),
-                "org_id": current.org_id, "channel": current.channel,
-                "number": saved.number, "order_number": current.number,
-                "reason_code": saved.reason_code, "resolution": saved.resolution,
-                "return_method": saved.return_method, "photo_count": input.media_ids.len(),
-                "window_days": policy_days, "lines": return_lines,
-            })));
+            let event = ReturnRequested(Change::created(ReturnRequestedSnapshot {
+                return_id: id,
+                order_id,
+                tenant_id: current.tenant_id.as_uuid(),
+                org_id: current.org_id,
+                channel: current.channel.clone(),
+                number: saved.number.clone(),
+                order_number: current.number.clone(),
+                reason_code: saved.reason_code.clone(),
+                resolution: saved.resolution.clone(),
+                return_method: saved.return_method.clone(),
+                photo_count: input.media_ids.len() as u64,
+                window_days: policy_days,
+                lines: return_lines
+                    .iter()
+                    .map(|line| ReturnLineSnapshot {
+                        line_id: line.line_id,
+                        variant_id: line.variant_id,
+                        quantity: line.quantity,
+                        gift: line.gift,
+                        received: line.received,
+                        condition: line.condition.clone(),
+                    })
+                    .collect(),
+            }));
             outbox
                 .record(&transaction, tenant, Actor::user(buyer), subject(order_id), &event)
                 .await?;
@@ -434,6 +453,13 @@ impl OrdersService {
         action: ReturnAction,
     ) -> Result<ReturnRequest, Error> {
         let row = self.staff_return(tenant, principal, id, &RETURNS_MANAGE).await?;
+        // Bước `refund` trả tiền: cần cả `orders.refund` ở nút của đơn (rủi ro tiền, step-up); các bước nhận / từ chối
+        // hằng ngày chỉ cần `orders.returns.manage`.
+        if matches!(action, ReturnAction::Refund) {
+            principal.require(&REFUND)?;
+            let target = OrgTarget::new(OrgId::from_uuid(row.org_id), None);
+            principal.require_at(&tenant.db().read(), &REFUND, target).await?;
+        }
         if row.status == action.target() {
             // Gửi lại cùng bước (agent retry): kết quả hiện có.
             return Ok(row);
@@ -492,127 +518,145 @@ impl OrdersService {
         let decided_by = Some(principal.user_id());
         let (db, outbox, action) = (tenant.db(), &self.outbox, &action);
         db.write_with_retry(move || async move {
-                let transaction = db.begin_write().await?;
-                let current = crate::lifecycle::lock(&transaction, row.order_id).await?;
-                let stored = transaction
-                    .find::<ReturnRequest>()
-                    .filter(ReturnRequest::ID.eq(id))
-                    .one()
-                    .await?
-                    .ok_or_else(errors::return_not_found)?;
-                let to = action.target();
-                if stored.status == to {
-                    return Ok(stored);
+            let transaction = db.begin_write().await?;
+            let current = crate::lifecycle::lock(&transaction, row.order_id).await?;
+            let stored = transaction
+                .find::<ReturnRequest>()
+                .filter(ReturnRequest::ID.eq(id))
+                .one()
+                .await?
+                .ok_or_else(errors::return_not_found)?;
+            let to = action.target();
+            if stored.status == to {
+                return Ok(stored);
+            }
+            if !action.allowed_from().contains(&stored.status.as_str()) {
+                return Err(errors::return_invalid_transition(&stored.status, to));
+            }
+            let now = crate::service::now();
+            let before = stored.status.clone();
+            // Chỉ ghi các cột của bước này (như ActiveModel cũ chỉ `Set` chúng).
+            let mut updated = transaction
+                .update::<ReturnRequest>()
+                .set(ReturnRequest::STATUS, to.to_owned())
+                .set(ReturnRequest::UPDATED_AT, now);
+            match action {
+                ReturnAction::Approve => {
+                    updated = updated
+                        .set(ReturnRequest::DECIDED_BY, decided_by)
+                        .set(ReturnRequest::DECIDED_AT, Some(now));
+                    if stored.return_method == "pickup" {
+                        // Hãng tới lấy hàng: `shipping` nghe event, tạo vận đơn chiều về.
+                        let lines = order_lines(&transaction, current.id).await?;
+                        let wanted: Vec<Uuid> =
+                            lines_of(&stored)?.iter().map(|line| line.line_id).collect();
+                        let warehouse = returns_buyer::default_warehouse(&current, &lines, &wanted);
+                        let shipment = returns_buyer::pickup_request(
+                            &current,
+                            &stored,
+                            &lines,
+                            OrgId::from_uuid(warehouse),
+                        )?;
+                        updated = updated.set(ReturnRequest::WAREHOUSE_ORG_ID, Some(warehouse));
+                        let event = ReturnPickupRequested(Change::created(ReturnPickupSnapshot {
+                            return_id: id,
+                            order_id: current.id,
+                            tenant_id: current.tenant_id.as_uuid(),
+                            org_id: current.org_id,
+                            channel: current.channel.clone(),
+                            shipment: serde_json::to_value(&shipment).map_err(Error::internal)?,
+                        }));
+                        outbox
+                            .record(&transaction, tenant, actor, subject(current.id), &event)
+                            .await?;
+                    }
                 }
-                if !action.allowed_from().contains(&stored.status.as_str()) {
-                    return Err(errors::return_invalid_transition(&stored.status, to));
+                ReturnAction::Reject { reason } => {
+                    updated = updated
+                        .set(ReturnRequest::DECIDED_BY, decided_by)
+                        .set(ReturnRequest::DECIDED_AT, Some(now))
+                        .set(ReturnRequest::REJECT_REASON, Some(reason.clone()));
                 }
-                let now = crate::service::now();
-                let before = stored.status.clone();
-                // Chỉ ghi các cột của bước này (như ActiveModel cũ chỉ `Set` chúng).
-                let mut updated = transaction
-                    .update::<ReturnRequest>()
-                    .set(ReturnRequest::STATUS, to.to_owned())
-                    .set(ReturnRequest::UPDATED_AT, now);
-                match action {
-                    ReturnAction::Approve => {
+                ReturnAction::Receive { lines, warehouse_org_id } => {
+                    let received = self
+                        .receive(&transaction, &current, &stored, lines, *warehouse_org_id)
+                        .await?;
+                    updated = updated
+                        .set(
+                            ReturnRequest::LINES,
+                            serde_json::to_string(&received.lines).map_err(Error::internal)?,
+                        )
+                        .set(ReturnRequest::REFUND_MINOR, Some(received.breakdown.total))
+                        .set(
+                            ReturnRequest::BREAKDOWN,
+                            Some(
+                                serde_json::to_string(&received.breakdown)
+                                    .map_err(Error::internal)?,
+                            ),
+                        )
+                        .set(ReturnRequest::WAREHOUSE_ORG_ID, Some(received.warehouse_org_id))
+                        .set(ReturnRequest::RECEIVED_AT, Some(now));
+                    if stored.decided_at.is_none() {
                         updated = updated
                             .set(ReturnRequest::DECIDED_BY, decided_by)
                             .set(ReturnRequest::DECIDED_AT, Some(now));
-                        if stored.return_method == "pickup" {
-                            // Hãng tới lấy hàng: `shipping` nghe event, tạo vận đơn chiều về.
-                            let lines = order_lines(&transaction, current.id).await?;
-                            let wanted: Vec<Uuid> =
-                                lines_of(&stored)?.iter().map(|line| line.line_id).collect();
-                            let warehouse =
-                                returns_buyer::default_warehouse(&current, &lines, &wanted);
-                            let shipment = returns_buyer::pickup_request(
-                                &current,
-                                &stored,
-                                &lines,
-                                OrgId::from_uuid(warehouse),
-                            )?;
-                            updated = updated.set(ReturnRequest::WAREHOUSE_ORG_ID, Some(warehouse));
-                            let event = ReturnPickupRequested(Change::after(json!({
-                                "return_id": id, "order_id": current.id,
-                                "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
-                                "channel": current.channel, "shipment": shipment,
-                            })));
-                            outbox
-                                .record(&transaction, tenant, actor, subject(current.id), &event)
-                                .await?;
-                        }
                     }
-                    ReturnAction::Reject { reason } => {
-                        updated = updated
-                            .set(ReturnRequest::DECIDED_BY, decided_by)
-                            .set(ReturnRequest::DECIDED_AT, Some(now))
-                            .set(ReturnRequest::REJECT_REASON, Some(reason.clone()));
-                    }
-                    ReturnAction::Receive { lines, warehouse_org_id } => {
-                        let received = self
-                            .receive(&transaction, &current, &stored, lines, *warehouse_org_id)
+                    if received.restocked.iter().any(|line| line.quantity > 0) {
+                        let event = ReturnReceived(Change::created(ReturnReceivedSnapshot {
+                            return_id: id,
+                            order_id: current.id,
+                            tenant_id: current.tenant_id.as_uuid(),
+                            org_id: current.org_id,
+                            channel: current.channel.clone(),
+                            warehouse_org_id: received.warehouse_org_id,
+                            lines: received.restocked,
+                        }));
+                        outbox
+                            .record(&transaction, tenant, actor, subject(current.id), &event)
                             .await?;
-                        updated = updated
-                            .set(
-                                ReturnRequest::LINES,
-                                serde_json::to_string(&received.lines).map_err(Error::internal)?,
-                            )
-                            .set(ReturnRequest::REFUND_MINOR, Some(received.breakdown.total))
-                            .set(
-                                ReturnRequest::BREAKDOWN,
-                                Some(serde_json::to_string(&received.breakdown).map_err(Error::internal)?),
-                            )
-                            .set(ReturnRequest::WAREHOUSE_ORG_ID, Some(received.warehouse_org_id))
-                            .set(ReturnRequest::RECEIVED_AT, Some(now));
-                        if stored.decided_at.is_none() {
-                            updated = updated
-                                .set(ReturnRequest::DECIDED_BY, decided_by)
-                                .set(ReturnRequest::DECIDED_AT, Some(now));
-                        }
-                        if received.restocked.iter().any(|line| line["quantity"].as_i64() > Some(0)) {
-                            let event = ReturnReceived(Change::after(json!({
-                                "return_id": id, "order_id": current.id,
-                                "tenant_id": current.tenant_id.as_uuid(), "org_id": current.org_id,
-                                "channel": current.channel,
-                                "warehouse_org_id": received.warehouse_org_id,
-                                "lines": received.restocked,
-                            })));
-                            outbox.record(&transaction, tenant, actor, subject(current.id), &event).await?;
-                        }
                     }
-                    ReturnAction::Refund | ReturnAction::Close => {}
                 }
-                let saved = updated
-                    .filter(ReturnRequest::ID.eq(stored.id))
-                    .returning()
-                    .await?
-                    .into_iter()
-                    .next()
-                    .ok_or_else(errors::return_not_found)?;
-                if matches!(to, REJECTED | REFUNDED | CLOSED) {
-                    transaction
-                        .delete::<CompletionHold>()
-                        .filter(CompletionHold::ORDER_ID.eq(current.id))
-                        .filter(CompletionHold::REFERENCE.eq(hold_reference(id)))
-                        .exec()
-                        .await?;
-                }
-                let event = ReturnStatusChanged(Change {
-                    before: Some(json!({ "status": before })),
-                    after: Some(json!({
-                        "return_id": id, "order_id": current.id, "tenant_id": current.tenant_id.as_uuid(),
-                        "org_id": current.org_id, "channel": current.channel,
-                        "number": saved.number, "status": to,
-                        "reject_reason": saved.reject_reason,
-                        "refund": saved.refund_minor.map(|minor| autoxide_kernel::money::Money::from_columns(minor, &saved.currency)).transpose()?,
-                    })),
-                });
-                outbox.record(&transaction, tenant, actor, subject(current.id), &event).await?;
-                transaction.commit().await?;
-                Ok(saved)
-            })
-            .await
+                ReturnAction::Refund | ReturnAction::Close => {}
+            }
+            let saved = updated
+                .filter(ReturnRequest::ID.eq(stored.id))
+                .returning()
+                .await?
+                .into_iter()
+                .next()
+                .ok_or_else(errors::return_not_found)?;
+            if matches!(to, REJECTED | REFUNDED | CLOSED) {
+                transaction
+                    .delete::<CompletionHold>()
+                    .filter(CompletionHold::ORDER_ID.eq(current.id))
+                    .filter(CompletionHold::REFERENCE.eq(hold_reference(id)))
+                    .exec()
+                    .await?;
+            }
+            let event = ReturnStatusChanged(ReturnStatusChange {
+                before: ReturnBefore { status: before.to_owned() },
+                after: ReturnSnapshot {
+                    return_id: id,
+                    order_id: current.id,
+                    tenant_id: current.tenant_id.as_uuid(),
+                    org_id: current.org_id,
+                    channel: current.channel.clone(),
+                    number: saved.number.clone(),
+                    status: to.to_owned(),
+                    reject_reason: saved.reject_reason.clone(),
+                    refund: saved
+                        .refund_minor
+                        .map(|minor| {
+                            autoxide_kernel::money::Money::from_columns(minor, &saved.currency)
+                        })
+                        .transpose()?,
+                },
+            });
+            outbox.record(&transaction, tenant, actor, subject(current.id), &event).await?;
+            transaction.commit().await?;
+            Ok(saved)
+        })
+        .await
     }
 
     /// Nhận hàng về (trong transaction có khoá dòng đơn): cộng `returned_quantity` của dòng, tính
@@ -711,10 +755,12 @@ impl OrdersService {
                     "more units than were bought would be returned",
                 )]));
             }
-            restocked.push(json!({
-                "variant_id": line.variant_id, "quantity": quantity,
-                "sellable": condition == "restock", "serials": [],
-            }));
+            restocked.push(RestockedLine {
+                variant_id: line.variant_id,
+                quantity,
+                sellable: condition == "restock",
+                serials: Vec::new(),
+            });
         }
         let warehouse_org_id = warehouse
             .or(stored.warehouse_org_id)
@@ -732,7 +778,7 @@ impl OrdersService {
 struct ReceivedReturn {
     lines: Vec<ReturnLine>,
     breakdown: Breakdown,
-    restocked: Vec<serde_json::Value>,
+    restocked: Vec<RestockedLine>,
     warehouse_org_id: Uuid,
 }
 

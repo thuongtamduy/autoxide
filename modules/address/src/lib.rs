@@ -56,7 +56,7 @@ impl Module for AddressModule {
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         context.task(import::task(service.clone()))?;
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "administrative_units",
             "An official list of administrative units (Vietnam) is imported, for checking addresses.",
             Arc::new(Dataset(service.clone())),
@@ -69,9 +69,9 @@ impl Module for AddressModule {
 struct Dataset(Arc<AddressService>);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::doctor::Probe for Dataset {
-    async fn probe(&self) -> autoxide_kernel::doctor::Finding {
-        use autoxide_kernel::doctor::Finding;
+impl autoxide_kernel::unstable::doctor::Probe for Dataset {
+    async fn probe(&self) -> autoxide_kernel::unstable::doctor::Finding {
+        use autoxide_kernel::unstable::doctor::Finding;
         let bundled = import::bundled();
         match self.0.latest("VN").await {
             Ok(Some(dataset))

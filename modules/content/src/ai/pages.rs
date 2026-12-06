@@ -6,13 +6,13 @@
 //! (revision mới, `ai_assisted`) — không bao giờ tự đăng; revision trước đó được giữ để hoàn tác.
 
 use autoxide_kernel::access::{Principal, PrincipalSnapshot};
-use autoxide_kernel::ai::{Effort, Part, Prompt};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Effort, Part, Prompt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;

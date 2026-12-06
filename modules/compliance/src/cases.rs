@@ -15,22 +15,22 @@
 //! 19/2023/QH15 và NĐ 55/2024/NĐ-CP (khiếu nại).
 
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::time::{Date, Timestamp, Weekday};
+use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{OrgTarget, Principal};
-use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::{AllTenants, Col, Cond, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::mail::MailTemplate;
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -39,10 +39,18 @@ use crate::events;
 use crate::permissions::{CASES_HANDLE, CASES_READ, CASES_RESPOND};
 use crate::service::{ComplianceService, now, require_session};
 
+pub(crate) use deadlines::{Deadlines, Takedown, add_working_days, deadlines};
+pub(crate) use input::{
+    CaseDetail, CaseFilter, NewCase, Opened, PublicCase, Reporter, check_case, parse_target,
+};
+
+mod deadlines;
 mod decide;
+mod input;
 mod mail;
 mod reminders;
 mod respond;
+mod takedown;
 
 /// Lịch nhắc vụ việc quá hạn (hằng giờ).
 pub(crate) const CASE_DEADLINES: &str = "compliance.case_deadlines";
@@ -127,240 +135,6 @@ pub(crate) fn reference(id: Uuid) -> String {
     format!("C-{}", text[text.len() - 8..].to_uppercase())
 }
 
-// ---- Hạn xử lý -----------------------------------------------------------------------------------
-
-/// Hạn của một loại vụ việc theo quy tắc `cases.deadlines`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Deadlines {
-    pub ack_hours: i64,
-    pub respond_days: i64,
-    pub decide_days: i64,
-    /// Với yêu cầu của cơ quan có thẩm quyền: phải quyết (gỡ) trong chừng này giờ.
-    pub authority_hours: i64,
-    pub holidays: BTreeSet<Date>,
-    /// Múi giờ tính ngày làm việc (phút so với UTC; Việt Nam +420).
-    pub utc_offset_minutes: i64,
-}
-
-pub(crate) fn deadlines(body: Option<&Value>, kind: &str) -> Deadlines {
-    let number = |value: Option<&Value>, default: i64| {
-        value.and_then(Value::as_i64).filter(|number| *number > 0).unwrap_or(default)
-    };
-    let per_kind = body.and_then(|body| body.get("kinds")?.get(kind));
-    Deadlines {
-        ack_hours: number(body.and_then(|body| body.get("ack_hours")), 24),
-        respond_days: number(per_kind.and_then(|item| item.get("respond_working_days")), 5),
-        decide_days: number(per_kind.and_then(|item| item.get("decide_working_days")), 10),
-        authority_hours: number(body.and_then(|body| body.get("authority_decide_hours")), 24),
-        holidays: body
-            .and_then(|body| body.get("holidays"))
-            .and_then(Value::as_array)
-            .map(|items| {
-                items.iter().filter_map(|item| item.as_str()?.parse::<Date>().ok()).collect()
-            })
-            .unwrap_or_default(),
-        utc_offset_minutes: body
-            .and_then(|body| body.get("utc_offset_minutes"))
-            .and_then(Value::as_i64)
-            .filter(|minutes| minutes.abs() <= 14 * 60)
-            .unwrap_or(420),
-    }
-}
-
-/// `start` cộng `days` ngày làm việc (giờ trong ngày giữ nguyên theo giờ địa phương): bỏ thứ Bảy,
-/// Chủ nhật và ngày lễ trong `holidays`.
-pub(crate) fn add_working_days(
-    start: Timestamp,
-    days: i64,
-    holidays: &BTreeSet<Date>,
-    utc_offset_minutes: i64,
-) -> Timestamp {
-    let offset = Duration::from_mins(utc_offset_minutes);
-    // Giờ địa phương = giờ UTC dời `offset`; đọc ngày và giờ như thể đó là giờ UTC.
-    let local = start + offset;
-    let clock = local.since(local.date_utc().start_of_day_utc());
-    let mut date = local.date_utc();
-    let mut counted = 0;
-    // Tối đa vài năm: dữ liệu ngày lễ hỏng không làm treo vòng lặp.
-    for _ in 0..3660 {
-        if counted >= days {
-            break;
-        }
-        let Some(next) = date.succ() else { break };
-        date = next;
-        if !matches!(date.day_of_week(), Weekday::Saturday | Weekday::Sunday)
-            && !holidays.contains(&date)
-        {
-            counted += 1;
-        }
-    }
-    date.start_of_day_utc() + clock - offset
-}
-
-// ---- Đầu vào -------------------------------------------------------------------------------------
-
-/// Người báo.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Reporter {
-    pub kind: String,
-    pub user_id: Option<Uuid>,
-    pub name: Option<String>,
-    pub email: Option<String>,
-    pub phone: Option<String>,
-}
-
-/// Một vụ việc mới.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct NewCase {
-    pub kind: String,
-    pub target: Option<String>,
-    pub respondent_org_id: Option<Uuid>,
-    pub reporter: Reporter,
-    pub claim: String,
-    pub rights: Vec<Value>,
-}
-
-/// Bài gửi qua kênh công khai (kèm các lớp chống spam).
-#[derive(Debug, Clone, Default)]
-pub(crate) struct PublicCase {
-    pub case: NewCase,
-    pub form_token: Option<String>,
-    pub trap: Option<String>,
-    pub challenge: Option<String>,
-}
-
-/// Kết quả tiếp nhận: vụ việc và mã tra cứu (chỉ trả lần này).
-#[derive(Debug, Clone)]
-pub(crate) struct Opened {
-    pub case: case::Model,
-    pub token: String,
-}
-
-/// Vụ việc kèm lưu vết và bên bị phản ánh.
-#[derive(Debug, Clone)]
-pub(crate) struct CaseDetail {
-    pub case: case::Model,
-    pub entries: Vec<case_entry::Model>,
-    pub respondents: Vec<Uuid>,
-}
-
-/// Bộ lọc danh sách.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct CaseFilter {
-    pub status: Option<String>,
-    pub kind: Option<String>,
-    pub target: Option<String>,
-    pub overdue: bool,
-    /// `true`: chỉ vụ lớp chống spam giữ lại; `false` (mặc định): bỏ chúng.
-    pub held: bool,
-}
-
-pub(crate) fn check_case(input: &NewCase, problems: &mut Vec<FieldError>) {
-    if !KINDS.contains(&input.kind.as_str()) {
-        problems.push(FieldError::new(
-            "kind",
-            "invalid",
-            "must be `ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`",
-        ));
-    }
-    if !REPORTER_KINDS.contains(&input.reporter.kind.as_str()) {
-        problems.push(FieldError::new(
-            "reporter_kind",
-            "invalid",
-            "must be `guest`, `user`, `rights_holder` or `authority`",
-        ));
-    }
-    let claim = input.claim.trim().chars().count();
-    if !(10..=CLAIM_MAX).contains(&claim) {
-        problems.push(
-            FieldError::new("claim", "length", "must be {min} to {max} characters")
-                .with_param("min", 10)
-                .with_param("max", CLAIM_MAX),
-        );
-    }
-    if input.reporter.name.as_deref().is_some_and(|name| name.trim().chars().count() > 200) {
-        problems.push(FieldError::new("name", "length", "must be at most 200 characters"));
-    }
-    if input.reporter.email.as_deref().is_some_and(|email| !autoxide_kernel::email::is_valid(email))
-    {
-        problems.push(FieldError::new("email", "email", "must be an email address"));
-    }
-    if input.reporter.phone.as_deref().is_some_and(|phone| phone.trim().chars().count() > 32) {
-        problems.push(FieldError::new("phone", "length", "must be at most 32 characters"));
-    }
-    // Người lạ phải để lại cách liên lạc: không thì không báo kết quả được.
-    if matches!(input.reporter.kind.as_str(), "guest" | "rights_holder" | "authority")
-        && input.reporter.user_id.is_none()
-    {
-        if input.reporter.name.as_deref().is_none_or(|name| name.trim().is_empty()) {
-            problems.push(FieldError::new("name", "required", "is required"));
-        }
-        if input.reporter.email.is_none() && input.reporter.phone.is_none() {
-            problems.push(FieldError::new(
-                "email",
-                "required",
-                "give an email address or a phone number to be told the outcome",
-            ));
-        }
-    }
-    if input.rights.len() > RIGHTS_MAX
-        || input.rights.iter().any(|item| !item.is_object())
-        || json!(input.rights).to_string().len() > 20_000
-    {
-        problems.push(
-            FieldError::new(
-                "rights",
-                "invalid",
-                "must be at most {max} objects (certificates, links), 20000 bytes in all",
-            )
-            .with_param("max", RIGHTS_MAX),
-        );
-    }
-    if input.kind == "consumer_complaint" && input.reporter.kind == "authority" {
-        problems.push(FieldError::new(
-            "kind",
-            "invalid",
-            "a consumer complaint comes from a consumer, not an authority",
-        ));
-    }
-    match input.target.as_deref() {
-        None => {
-            if input.kind != "consumer_complaint" && input.kind != "other" {
-                problems.push(FieldError::new(
-                    "target",
-                    "required",
-                    "is required: the reported object, as `<module>.<type>:<id>`",
-                ));
-            }
-        }
-        Some(target) => {
-            if parse_target(target).is_none() {
-                problems.push(FieldError::new(
-                    "target",
-                    "invalid",
-                    "must be `<module>.<type>:<id>`, at most 200 characters",
-                ));
-            }
-        }
-    }
-}
-
-/// (`<module>.<loại>`, `id`) của một đích.
-pub(crate) fn parse_target(target: &str) -> Option<(&str, &str)> {
-    if target.len() > 200 {
-        return None;
-    }
-    let (kind, id) = target.split_once(':')?;
-    let (module, name) = kind.split_once('.')?;
-    let word = |text: &str| {
-        !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_lowercase() || byte == b'_')
-    };
-    let id_ok = !id.is_empty()
-        && id.len() <= 100
-        && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte));
-    (word(module) && word(name) && id_ok).then_some((kind, id))
-}
-
 fn entry(
     tenant: &TenantContext,
     case_id: Uuid,
@@ -426,7 +200,7 @@ impl ComplianceService {
         channel: &str,
         input: NewCase,
         spam: Option<String>,
-        claim: Option<&autoxide_kernel::antispam::Checked>,
+        claim: Option<&autoxide_kernel::unstable::antispam::Checked>,
     ) -> Result<Option<Opened>, Error> {
         // Đích phải có thật (sổ đối tượng, ngoài transaction); bên bị phản ánh là chủ đối tượng.
         let mut owners = Vec::new();
@@ -461,6 +235,24 @@ impl ComplianceService {
         let restrict = spam.is_none()
             && !target.is_empty()
             && (authority || (auto && AUTO_RESTRICT_KINDS.contains(&input.kind.as_str())));
+        // Chủ thể quyền yêu cầu gỡ nội dung số (NĐ 17/2023 Điều 114): hạn tạm gỡ; đã tạm gỡ thì hạn phản đối.
+        // Vụ bị lớp chống spam giữ cũng có hạn: nhả ra muộn vẫn phải tạm gỡ trong hạn tính từ lúc nhận.
+        let takedown = rules
+            .takedown
+            .clone()
+            .filter(|flow| takedown::applies(flow, &input.reporter.kind, &target, &input.rights));
+        let restrict_due_at = takedown
+            .as_ref()
+            .filter(|_| !restrict)
+            .map(|flow| at + Duration::from_hours(flow.restrict_hours));
+        let objection_due_at = takedown.as_ref().filter(|_| restrict).map(|flow| {
+            add_working_days(
+                at,
+                flow.objection_working_days,
+                &rules.holidays,
+                rules.utc_offset_minutes,
+            )
+        });
         let token = autoxide_kernel::secret::random_token(24)?;
         let has_respondent = !owners.is_empty() || input.respondent_org_id.is_some();
         let status = if spam.is_some() {
@@ -483,7 +275,7 @@ impl ComplianceService {
             reporter_user_id: input.reporter.user_id,
             reporter_name: trim(input.reporter.name),
             reporter_email: trim(input.reporter.email)
-                .map(|email| autoxide_kernel::email::normalize(&email)),
+                .map(|email| autoxide_kernel::unstable::email::normalize(&email)),
             reporter_phone: trim(input.reporter.phone),
             channel: channel.to_owned(),
             claim: input.claim.trim().to_owned(),
@@ -501,6 +293,9 @@ impl ComplianceService {
             tracking_hash: autoxide_kernel::secret::sha256(&token),
             spam_reason: spam,
             overdue_notified: String::new(),
+            restrict_due_at,
+            objection_due_at,
+            objected_at: None,
             created_by: actor.user_id,
             created_at: at,
             updated_at: at,
@@ -563,6 +358,9 @@ impl ComplianceService {
             self.outbox.record(&transaction, tenant, actor, subject, &notice).await?;
         }
         transaction.commit().await?;
+        if saved.objection_due_at.is_some() {
+            self.mail_takedown(tenant, &saved).await;
+        }
         Ok(Some(Opened { case: saved, token }))
     }
 
@@ -881,7 +679,11 @@ impl JobHandler for DeadlinesJob {
         let sweep = job.all_tenants("expired form nonces").begin_write().await?;
         self.0.guard.purge_nonces(&sweep, "compliance").await?;
         sweep.commit().await?;
-        self.0.remind_cases(&job.all_tenants("cases past a deadline")).await.map(|_| ())
+        self.0.remind_cases(&job.all_tenants("cases past a deadline")).await?;
+        self.0
+            .run_takedowns(&job.all_tenants("copyright takedowns past a deadline"))
+            .await
+            .map(|_| ())
     }
 }
 
@@ -903,42 +705,6 @@ async fn lock_target(transaction: &TenantTx, target: &str) -> Result<(), Error> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn han_xu_ly_tinh_ngay_lam_viec() {
-        // Thứ Sáu 01/5/2026 17:00 giờ Việt Nam (lễ), 5 ngày làm việc: bỏ T7, CN, và lễ 01/5 → thứ Sáu 08/5.
-        let start: Timestamp = "2026-04-30T10:00:00Z".parse().unwrap();
-        let holidays: BTreeSet<Date> =
-            ["2026-05-01"].iter().map(|day| day.parse().unwrap()).collect();
-        let due = add_working_days(start, 5, &holidays, 420);
-        assert_eq!(due, "2026-05-08T10:00:00Z".parse::<Timestamp>().unwrap());
-        // Không có ngày lễ: thứ Năm 30/4 + 1 ngày làm việc = thứ Sáu 01/5.
-        let next = add_working_days(start, 1, &BTreeSet::new(), 420);
-        assert_eq!(next, "2026-05-01T10:00:00Z".parse::<Timestamp>().unwrap());
-        // Giờ địa phương sang ngày khác giờ UTC: 23:00 UTC thứ Sáu = 06:00 thứ Bảy ở Việt Nam →
-        // 1 ngày làm việc là thứ Hai.
-        let late: Timestamp = "2026-05-08T23:00:00Z".parse().unwrap();
-        assert_eq!(
-            add_working_days(late, 1, &BTreeSet::new(), 420),
-            "2026-05-10T23:00:00Z".parse::<Timestamp>().unwrap()
-        );
-    }
-
-    #[test]
-    fn han_doc_tu_quy_tac_theo_loai() {
-        let body = json!({
-            "ack_hours": 12, "authority_decide_hours": 24, "holidays": ["2026-09-02", "nope"],
-            "kinds": {"consumer_complaint": {"respond_working_days": 3, "decide_working_days": 7}},
-        });
-        let rules = deadlines(Some(&body), "consumer_complaint");
-        assert_eq!((rules.ack_hours, rules.respond_days, rules.decide_days), (12, 3, 7));
-        assert_eq!(rules.holidays.len(), 1);
-        let fallback = deadlines(None, "other");
-        assert_eq!(
-            (fallback.ack_hours, fallback.decide_days, fallback.utc_offset_minutes),
-            (24, 10, 420)
-        );
-    }
 
     #[test]
     fn dich_dung_dang() {

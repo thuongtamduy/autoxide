@@ -72,15 +72,15 @@ pub(crate) struct TypeInput {
 }
 
 /// Tính năng của gói: tạo loại nội dung tự định nghĩa.
-pub(crate) const CUSTOM_TYPES: autoxide_kernel::entitlement::Feature =
-    autoxide_kernel::entitlement::Feature::new(
+pub(crate) const CUSTOM_TYPES: autoxide_kernel::unstable::entitlement::Feature =
+    autoxide_kernel::unstable::entitlement::Feature::new(
         "content.custom_types",
         "Custom content types (team, projects, branches…) with their own fields and pages.",
     );
 
 /// Hạn mức của gói: số loại nội dung tự định nghĩa mỗi khách (trong trần máy chủ [`TYPES_MAX`]).
-pub(crate) const CUSTOM_TYPES_LIMIT: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::count(
+pub(crate) const CUSTOM_TYPES_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
+    autoxide_kernel::unstable::entitlement::Limit::count(
         "content.custom_types",
         "Custom content types a tenant can keep.",
     );
@@ -93,7 +93,7 @@ fn type_reference(id: Uuid) -> String {
 pub(crate) struct TypeCounter;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for TypeCounter {
+impl autoxide_kernel::unstable::entitlement::UsageCounter for TypeCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         tenant.db().read().find::<ContentType>().count().await
     }
@@ -464,7 +464,8 @@ fn apply(row: &mut ContentType, input: TypeInput, creating: bool) -> Vec<FieldEr
     }
     if let Some(prefix) = input.path_prefix {
         let prefix = prefix.trim().trim_matches('/').to_owned();
-        if autoxide_kernel::slug::is_valid(&prefix) && !RESERVED_PREFIXES.contains(&prefix.as_str())
+        if autoxide_kernel::unstable::slug::is_valid(&prefix)
+            && !RESERVED_PREFIXES.contains(&prefix.as_str())
         {
             row.path_prefix = Some(prefix);
         } else {

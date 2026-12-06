@@ -18,7 +18,9 @@ fn value<T: serde::Serialize>(payload: &T) -> Value {
 #[test]
 fn ten_event_xoa_nguoi_dung_khop_kernel() {
     assert_eq!(USER_DELETED.name(), autoxide_kernel::privacy::USER_DELETED);
-    assert_eq!(ACCESS_REVOKED.name(), autoxide_kernel::accounts::ACCESS_REVOKED);
+    assert_eq!(ACCESS_REVOKED.name(), autoxide_kernel::unstable::accounts::ACCESS_REVOKED);
+    assert_eq!(API_KEY_REVOKED.name(), autoxide_kernel::unstable::accounts::API_KEY_REVOKED);
+    assert_eq!(OAUTH_REVOKED.name(), autoxide_kernel::unstable::accounts::OAUTH_REVOKED);
 }
 
 /// Mọi event khai kiểu payload, và schema của kiểu đó dựng được.
@@ -340,4 +342,23 @@ fn api_key_tao_giu_nguyen_json() {
             "records": [{"kind": "notes.note", "id": record, "relation": "viewer"}],
         }})
     );
+}
+
+/// Mọi event của `auth` mà payload có trường `email` khai `personal(auth.read_personal)`: webhook chỉ chuyển payload đó
+/// ra ngoài cho người tự đọc được email không che (bước 54 P8). Event mới mang email mà quên khai thì bài này đỏ.
+#[test]
+fn event_mang_email_khai_personal() {
+    let mut carrying = 0;
+    for info in super::all() {
+        let schema = info.payload_schema().unwrap().to_string();
+        let carries_email = schema.contains("\"email\":{") || schema.contains("\"email\": {");
+        let personal = info.personal_permission().map(|permission| permission.name());
+        if carries_email {
+            carrying += 1;
+            assert_eq!(personal, Some("auth.read_personal"), "{} carries an email", info.name());
+        }
+    }
+    assert!(carrying >= 8, "the schema check must see the email fields ({carrying})");
+    assert!(super::USER_CREATED.personal_permission().is_some());
+    assert!(super::SIGNED_IN.personal_permission().is_none());
 }

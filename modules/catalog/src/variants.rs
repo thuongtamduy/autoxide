@@ -8,7 +8,6 @@ use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantKey, Tenan
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::tenancy::TenantContext;
-use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{BundleComponent, ProductKind, SaleMode};
@@ -24,13 +23,14 @@ use crate::entity::translation::TranslationRow;
 use crate::entity::variant::VariantRow;
 use crate::entity::variant_attribute::VariantAttributeRow;
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{PRODUCTS_READ, PRODUCTS_WRITE};
 use crate::products::{ProductDetail, parse_kind};
 use crate::service::{
     BUNDLES_FEATURE, CatalogService, VARIANTS_FEATURE, check_length, fail_if_any, now, readable,
     texts_json, texts_of, unique_message,
 };
+use autoxide_kernel::event::Change;
 
 /// Số tuỳ chọn tối đa của một sản phẩm và số giá trị tối đa của một tuỳ chọn.
 const MAX_OPTIONS: usize = 3;
@@ -352,20 +352,20 @@ pub(crate) async fn insert_variant(
 
 /// Những gì audit (và module nghe event) cần biết về một biến thể.
 /// `org_id`: đơn vị của sản phẩm chứa biến thể (bảng biến thể không giữ cột này).
-pub(crate) fn snapshot(row: &VariantRow, org_id: Uuid) -> Value {
-    json!({
-        "id": row.id,
-        "org_id": org_id,
-        "product_id": row.product_id,
-        "sku": row.sku,
-        "barcode": row.barcode,
-        "active": row.active,
-        "sale_mode": row.sale_mode,
-        "preorder_available_on": row.preorder_available_on,
-        "preorder_limit": row.preorder_limit,
-        "weight_grams": row.weight_grams,
-        "updated_at": row.updated_at,
-    })
+pub(crate) fn snapshot(row: &VariantRow, org_id: Uuid) -> events::VariantSnapshot {
+    events::VariantSnapshot {
+        id: row.id,
+        org_id,
+        product_id: row.product_id,
+        sku: row.sku.clone(),
+        barcode: row.barcode.clone(),
+        active: row.active,
+        sale_mode: row.sale_mode.clone(),
+        preorder_available_on: row.preorder_available_on,
+        preorder_limit: row.preorder_limit,
+        weight_grams: row.weight_grams,
+        updated_at: row.updated_at,
+    }
 }
 
 /// Tuỳ chọn của sản phẩm, theo thứ tự.
@@ -688,10 +688,7 @@ impl CatalogService {
             .await?;
         let position = i32::try_from(count).unwrap_or(i32::MAX);
         let row = insert_variant(&transaction, tenant, product_id, &checked, position).await?;
-        let event = events::VariantCreated(Change {
-            before: None,
-            after: Some(snapshot(&row, product.org_id)),
-        });
+        let event = events::VariantCreated(Change::created(snapshot(&row, product.org_id)));
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(product_id), &event)
             .await?;
@@ -775,6 +772,9 @@ impl CatalogService {
             after.position = position;
         }
         after.updated_at = now();
+        if crate::preorder_stop::stops(&before, &after) {
+            crate::preorder_stop::check(&transaction, principal, product.org_id).await?;
+        }
         // Dòng sản phẩm đã khoá: mọi lệnh sửa biến thể của nó nối đuôi, ghi cả dòng không mất thay đổi của ai.
         let mut update = set_fields!(transaction.update::<VariantRow>(), after, VariantRow {
             sku => SKU,
@@ -806,18 +806,18 @@ impl CatalogService {
             return Err(autoxide_kernel::version::changed());
         }
         let subject = events::product_subject(product.id);
-        let event = events::VariantUpdated(Change {
-            before: Some(snapshot(&before, product.org_id)),
-            after: Some(snapshot(&after, product.org_id)),
-        });
+        let event = events::VariantUpdated(Change::updated(
+            snapshot(&before, product.org_id),
+            snapshot(&after, product.org_id),
+        ));
         self.outbox.record(&transaction, tenant, actor, subject.clone(), &event).await?;
         if before.preorder_available_on != after.preorder_available_on
             && before.sale_mode == "preorder"
         {
-            let event = events::PreorderDateChanged(Change {
-                before: Some(snapshot(&before, product.org_id)),
-                after: Some(snapshot(&after, product.org_id)),
-            });
+            let event = events::PreorderDateChanged(Change::updated(
+                snapshot(&before, product.org_id),
+                snapshot(&after, product.org_id),
+            ));
             self.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         }
         self.queue_products(&transaction, tenant, vec![product.id]).await?;
@@ -843,6 +843,9 @@ impl CatalogService {
         if count <= 1 {
             return Err(errors::variant_required());
         }
+        if crate::preorder_stop::deleting_stops(&row) {
+            crate::preorder_stop::check(&transaction, principal, product.org_id).await?;
+        }
         transaction
             .delete::<BundleComponentRow>()
             .filter(BundleComponentRow::BUNDLE_VARIANT_ID.eq(id))
@@ -860,10 +863,7 @@ impl CatalogService {
             .filter(ProductMediaRow::VARIANT_ID.eq(Some(id)))
             .exec()
             .await?;
-        let event = events::VariantDeleted(Change {
-            before: Some(snapshot(&row, product.org_id)),
-            after: None,
-        });
+        let event = events::VariantDeleted(Change::deleted(snapshot(&row, product.org_id)));
         self.outbox
             .record(&transaction, tenant, actor, events::product_subject(product.id), &event)
             .await?;

@@ -19,9 +19,9 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -31,12 +31,13 @@ use crate::entity::price_list::PriceListRow;
 use crate::entity::rounding_rule::RoundingRuleRow;
 use crate::entity::variant::VariantRow;
 use crate::errors;
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{PRICES_READ, PRICES_WRITE};
 use crate::service::{
     CatalogService, PRICE_LISTS_FEATURE, check_length, default_org, fail_if_any, micros, now,
     readable, writable,
 };
+use autoxide_kernel::event::Change;
 
 /// Số dòng giá tối đa mỗi lần thêm.
 pub(crate) const MAX_PRICES: usize = 500;
@@ -121,18 +122,18 @@ pub(crate) fn snapshot_of(list: &PriceListRow, row: &PriceRow) -> Option<PriceSn
     })
 }
 
-fn list_snapshot(list: &PriceListRow) -> Value {
-    json!({
-        "id": list.id,
-        "org_id": list.org_id,
-        "name": list.name,
-        "currency": list.currency,
-        "tax_inclusive": list.tax_inclusive,
-        "audience": list.audience,
-        "customer_group": list.customer_group,
-        "priority": list.priority,
-        "active": list.active,
-    })
+fn list_snapshot(list: &PriceListRow) -> events::PriceListSnapshot {
+    events::PriceListSnapshot {
+        id: list.id,
+        org_id: list.org_id,
+        name: list.name.clone(),
+        currency: list.currency.clone(),
+        tax_inclusive: list.tax_inclusive,
+        audience: list.audience.clone(),
+        customer_group: list.customer_group.clone(),
+        priority: list.priority,
+        active: list.active,
+    }
 }
 
 fn check_group(problems: &mut Vec<FieldError>, group: Option<&str>) {
@@ -415,8 +416,7 @@ impl CatalogService {
             updated_at: now,
         };
         transaction.insert(row.clone()).exec().await?;
-        let event =
-            events::PriceListChanged(Change { before: None, after: Some(list_snapshot(&row)) });
+        let event = events::PriceListChanged(Change::created(list_snapshot(&row)));
         self.outbox
             .record(&transaction, tenant, actor, events::price_list_subject(row.id), &event)
             .await?;
@@ -556,10 +556,10 @@ impl CatalogService {
         if update.exec().await? == 0 {
             return Err(autoxide_kernel::version::changed());
         }
-        let event = events::PriceListChanged(Change {
-            before: Some(list_snapshot(&before)),
-            after: Some(list_snapshot(&after)),
-        });
+        let event = events::PriceListChanged(Change::updated(
+            list_snapshot(&before),
+            list_snapshot(&after),
+        ));
         self.outbox
             .record(&transaction, tenant, actor, events::price_list_subject(id), &event)
             .await?;
@@ -712,20 +712,22 @@ impl CatalogService {
                     created_at: now,
                 };
                 transaction.insert(row.clone()).exec().await?;
-                changes.push(json!({
-                    "variant_id": row.variant_id,
-                    "price_id": row.id,
-                    "amount": row.amount_minor.to_string(),
-                    "currency": row.amount_currency,
-                    "valid_from": row.valid_from,
-                    "valid_to": row.valid_to,
-                }));
+                changes.push(events::WrittenPrice {
+                    variant_id: row.variant_id,
+                    price_id: row.id,
+                    amount: row.amount_minor.to_string(),
+                    currency: row.amount_currency.clone(),
+                    valid_from: row.valid_from,
+                    valid_to: row.valid_to,
+                });
                 rows.push(row);
             }
-            let event = events::PriceChanged(Change {
-                before: None,
-                after: Some(json!({"price_list_id": id, "org_id": list.org_id, "prices": changes})),
-            });
+            let event = events::PriceChanged(Change::created(events::PriceChangedSnapshot {
+                price_list_id: id,
+                org_id: list.org_id,
+                change_id: None,
+                prices: changes,
+            }));
             self.outbox
                 .record(&transaction, tenant, actor, events::price_list_subject(id), &event)
                 .await?;

@@ -42,7 +42,7 @@ use autoxide_kernel::event::Subscription;
 use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::storage::Storage;
 
 use crate::config::MediaConfig;
 use crate::images::variants::{Generator, MAKE_VARIANTS};
@@ -134,7 +134,7 @@ impl Module for MediaModule {
             .clone()
             .ok_or_else(|| Error::internal("module `media` started before it was configured"))?;
         let storage = context.require::<dyn Storage>()?;
-        let ai = context.require::<dyn autoxide_kernel::ai::TextModel>()?;
+        let ai = context.require::<dyn autoxide_kernel::unstable::ai::TextModel>()?;
         let section = client_config::section(&config)?;
         let service = Arc::new(
             MediaService::new(storage, context.kernel()?, context.kernel()?, ai, config)
@@ -248,7 +248,7 @@ impl MediaModule {
 fn bench_tasks(
     service: Arc<MediaService>,
     databases: autoxide_kernel::tenancy::DatabaseRegistry,
-) -> Vec<autoxide_kernel::task::Task> {
+) -> Vec<autoxide_kernel::unstable::task::Task> {
     vec![bench_seed::task(service, databases)]
 }
 
@@ -256,7 +256,7 @@ fn bench_tasks(
 fn bench_tasks(
     _: Arc<MediaService>,
     _: autoxide_kernel::tenancy::DatabaseRegistry,
-) -> Vec<autoxide_kernel::task::Task> {
+) -> Vec<autoxide_kernel::unstable::task::Task> {
     Vec::new()
 }
 
@@ -284,7 +284,7 @@ pub(crate) mod testing {
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-    use autoxide_kernel::storage::ByteStream;
+    use autoxide_kernel::unstable::storage::ByteStream;
     use autoxide_testkit::{MemoryStorage, TestDatabase};
     use bytes::Bytes;
     use futures_util::StreamExt as _;
@@ -313,7 +313,7 @@ pub(crate) mod testing {
     pub async fn service_with_ai(
         test: &TestDatabase,
         limits: Limits,
-        ai: Arc<dyn autoxide_kernel::ai::TextModel>,
+        ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
         send_private: bool,
     ) -> (Arc<MediaService>, Arc<MemoryStorage>, Database) {
         build(test, limits, ai, send_private, false).await
@@ -331,7 +331,7 @@ pub(crate) mod testing {
     async fn build(
         test: &TestDatabase,
         limits: Limits,
-        ai: Arc<dyn autoxide_kernel::ai::TextModel>,
+        ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
         send_private: bool,
         avif: bool,
     ) -> (Arc<MediaService>, Arc<MemoryStorage>, Database) {

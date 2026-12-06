@@ -2,7 +2,7 @@
 //! `shipping_webhook_inbox` (chỉ trả 2xx sau khi đã ghi) → job `shipping.process_webhook` áp từng
 //! cập nhật (chống trùng theo `event_key`, trạng thái theo bảng chuyển). Chữ ký sai → 401, không
 //! lưu thân. Hai đường vào: `/webhooks/{carrier_code}/{hook}/{token}` tìm khách từ `{hook}` (định danh
-//! của nền `autoxide_kernel::provider`, hãng không cần gửi header hay gọi đúng tên miền của khách)
+//! của nền `autoxide_kernel::unstable::provider`, hãng không cần gửi header hay gọi đúng tên miền của khách)
 //! rồi tìm tài khoản từ `{token}`; đường cũ `/webhooks/{carrier_code}/{token}` lấy khách của request
 //! (header / tên miền). Token của khách A gửi vào khách B không khớp tài khoản nào → 404.
 

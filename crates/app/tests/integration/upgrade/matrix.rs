@@ -130,10 +130,12 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
 
         // Bản cũ vẫn đọc và ghi được trên database đã nâng (migration mở rộng không phá bản đang chạy).
         let mut problems = Vec::new();
+        let mut paused = Vec::new();
         for (path, old) in paths.iter().zip(&before) {
             let answer = old_api.get(path, &access).await;
             if answer.status == 200 {
-                contained(old, &answer.body, path, &mut problems);
+                let (old, new) = except_review_pause(old, &answer.body, path, &mut paused);
+                contained(&old, &new, path, &mut problems);
             } else {
                 problems.push(format!(
                     "{path}: the old release answered {}: {}",
@@ -169,6 +171,9 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
         );
         let new_api = Api::new(new_port);
         new_api.wait_ready(|| "the current `serve` did not answer /health/ready".to_owned()).await;
+        // Bản mới có thể không nhận access token của bản cũ: đăng nhập lại ở bản mới; bản cũ vẫn dùng token của nó.
+        let old_access = access;
+        let access = super::access_after_upgrade(&new_api, &old_access).await;
         let mut problems = Vec::new();
         for (path, old) in paths.iter().zip(&before) {
             let answer = new_api.get(path, &access).await;
@@ -182,6 +187,10 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             }
         }
         assert!(problems.is_empty(), "new release beside the old one:\n{}", problems.join("\n"));
+        // Chỗ bản cũ thấy webhook bị tắt: bản mới phải xác nhận đó là tạm dừng chờ rà sau nâng cấp.
+        for path in &paused {
+            assert_paused_for_review(&new_api, &access, path).await;
+        }
         let listed = new_api.get("/api/v1/auth/roles", &access).await;
         assert_eq!(listed.status, 200, "{}", listed.body);
         assert!(role_names(&listed).iter().any(|name| name == "from-old"), "{}", listed.body);
@@ -194,7 +203,7 @@ async fn ban_cu_va_ban_moi_chay_song_song_sau_khi_nang() {
             .await;
         assert_eq!(from_new.status, 201, "{}", from_new.body);
         let id = from_new.body["data"]["id"].as_str().unwrap();
-        let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &access).await;
+        let seen = old_api.get(&format!("/api/v1/auth/roles/{id}"), &old_access).await;
         assert_eq!(seen.status, 200, "the old release reads what the new one wrote: {}", seen.body);
         drop(server);
         drop(container);

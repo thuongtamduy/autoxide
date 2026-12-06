@@ -5,7 +5,7 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::ai::{Part, TextModel};
+use autoxide_kernel::unstable::ai::{Part, TextModel};
 use autoxide_media::api::testing::{FakeMedia, image};
 use autoxide_media::api::{AiImage, Media};
 use autoxide_testkit::ai::FakeTextModel;

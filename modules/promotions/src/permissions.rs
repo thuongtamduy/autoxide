@@ -2,7 +2,7 @@
 //! `principal.require(&…)` rồi kiểm phạm vi theo nút của chương trình (`require_at` /
 //! `require_write_at`, bước 34); tool MCP khai `.requires(…)`.
 
-use autoxide_kernel::access::Permission;
+use autoxide_kernel::access::{Permission, Risk};
 
 pub(crate) const READ: Permission = Permission::new(
     "promotions.read",
@@ -44,7 +44,8 @@ pub(crate) const VOUCHERS_GRANT: Permission = Permission::new(
     "promotions.vouchers.grant",
     "Put a voucher of a promotion in your scope into a user's wallet (with a reason).",
 )
-.scoped();
+.scoped()
+.with_risk(Risk::Money);
 
 pub(crate) const FUNDING_MANAGE: Permission = Permission::new(
     "promotions.funding.manage",

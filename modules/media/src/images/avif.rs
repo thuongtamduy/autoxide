@@ -14,8 +14,8 @@
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::storage::Storage as _;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::storage::Storage as _;
 use bytes::Bytes;
 use image::DynamicImage;
 use image::imageops::FilterType;

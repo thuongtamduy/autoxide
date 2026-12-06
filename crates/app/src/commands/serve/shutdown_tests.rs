@@ -1,0 +1,166 @@
+//! Tắt máy chủ đầu-cuối qua `run_server`: lệnh có `Idempotency-Key` mà client đã ngắt vẫn chạy tiếp trong task tách
+//! ra; máy chủ chờ nó chạy xong (đọc được database) và lưu kết quả rồi mới đóng database.
+
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use autoxide_kernel::access::{Authenticator, Principal};
+use autoxide_kernel::config::ConfigSource;
+use autoxide_kernel::database::Database;
+use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::error::Error;
+use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::response::Data;
+use autoxide_kernel::tenancy::{TenantContext, TenantHint};
+use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
+use autoxide_testkit::{MemoryIdempotencyStore, TestDatabase};
+use tokio::io::AsyncWriteExt as _;
+use tokio::sync::Notify;
+
+use super::{prepare, run_server};
+use crate::settings;
+
+// Handler báo đã bắt đầu, rồi chờ test cho chạy tiếp.
+static STARTED: Notify = Notify::const_new();
+static RELEASE: Notify = Notify::const_new();
+
+/// Wait until the test lets the command go on, then count the request log rows of the tenant.
+#[autoxide_kernel::http::endpoint(
+    post,
+    path = "/",
+    signed_in,
+    responses((status = 200, description = "Number of rows.", body = Data<i64>))
+)]
+async fn slow(tenant: TenantContext, _principal: Principal) -> Result<Data<i64>, Error> {
+    STARTED.notify_one();
+    RELEASE.notified().await;
+    // Database còn mở: câu đọc chạy được (đóng rồi thì lỗi, kết quả lưu là 500).
+    let rows = tenant
+        .db()
+        .read()
+        .sql("SELECT COUNT(*) FROM kernel_request_log WHERE tenant_id = :tenant")
+        .all::<(i64,)>()
+        .await?;
+    Ok(Data { data: rows.first().map_or(0, |row| row.0) })
+}
+
+/// Nơi lưu idempotency trong bộ nhớ, ghi lại mã trạng thái của mỗi kết quả lưu.
+#[derive(Default)]
+struct Recorder {
+    inner: MemoryIdempotencyStore,
+    completed: Mutex<Vec<u16>>,
+}
+
+#[async_trait::async_trait]
+impl IdempotencyStore for Recorder {
+    async fn begin(
+        &self,
+        tenant: &TenantContext,
+        scope: &str,
+        key: &str,
+        fingerprint: &str,
+        locked_until: Timestamp,
+    ) -> Result<Begin, Error> {
+        self.inner.begin(tenant, scope, key, fingerprint, locked_until).await
+    }
+
+    async fn complete(
+        &self,
+        tenant: &TenantContext,
+        id: uuid::Uuid,
+        response: StoredResponse,
+    ) -> Result<bool, Error> {
+        self.completed.lock().unwrap().push(response.status);
+        self.inner.complete(tenant, id, response).await
+    }
+
+    async fn abandon(&self, tenant: &TenantContext, id: uuid::Uuid) -> Result<bool, Error> {
+        self.inner.abandon(tenant, id).await
+    }
+}
+
+/// Mọi token là cùng một người dùng không có quyền gì (route chỉ cần đăng nhập).
+struct AnyToken;
+
+#[async_trait::async_trait]
+impl Authenticator for AnyToken {
+    async fn authenticate(
+        &self,
+        authorization: Option<&str>,
+        _: &TenantHint,
+    ) -> Result<Principal, Error> {
+        match authorization {
+            Some(value) if value.starts_with("Bearer ") => {
+                Ok(Principal::new(uuid::Uuid::from_u128(1), Vec::<String>::new()))
+            }
+            _ => Err(Error::unauthenticated("auth.invalid_token", "The token is not valid.")),
+        }
+    }
+}
+
+struct Slow(Arc<Recorder>);
+
+impl Module for Slow {
+    fn manifest(&self) -> Manifest {
+        Manifest::new("slow", "")
+    }
+
+    fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
+        context.provide::<dyn IdempotencyStore>(self.0.clone())?;
+        context.provide::<dyn Authenticator>(Arc::new(AnyToken))?;
+        context.routes(autoxide_kernel::routes![slow])
+    }
+}
+
+#[tokio::test]
+async fn tat_may_cho_lenh_tach_ra_luu_xong_roi_moi_dong_database() {
+    TestDatabase::run(async |database| {
+        let recorder = Arc::new(Recorder::default());
+        let source = ConfigSource::from_pairs([
+            ("DATABASE_URL", database.url()),
+            ("AUTOXIDE_HTTP_ADDRESS", "127.0.0.1:0"),
+        ]);
+        let settings =
+            settings::read_with(&source, vec![Box::new(Slow(recorder.clone()))]).unwrap();
+        autoxide_testkit::prepare_from_template(
+            &settings.config.database,
+            &settings.modules.migrator().unwrap(),
+        )
+        .await;
+        let db = Database::connect(&settings.config.database).await.unwrap();
+        settings.modules.migrator().unwrap().up(&db).await.unwrap();
+        db.close().await.unwrap();
+
+        let (runtime, listeners) = prepare(settings).await.unwrap();
+        let address = listeners.api.local_addr().unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let mut server = tokio::spawn(run_server(runtime, listeners, async {
+            let _ = stopped.await;
+        }));
+
+        // Gửi lệnh ghi có `Idempotency-Key`, chờ handler bắt đầu, rồi ngắt kết nối giữa chừng.
+        let mut client = tokio::net::TcpStream::connect(address).await.unwrap();
+        let request = "POST /api/v1/slow HTTP/1.1\r\nHost: test\r\nAuthorization: Bearer t\r\n\
+                       Idempotency-Key: k-1\r\nContent-Length: 0\r\n\r\n";
+        client.write_all(request.as_bytes()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), STARTED.notified()).await.unwrap();
+        drop(client);
+
+        // Bắt đầu tắt: máy chủ ngừng nhận kết nối nhưng còn chờ lệnh đang chạy, chưa đóng database.
+        stop.send(()).unwrap();
+        assert!(
+            tokio::time::timeout(Duration::from_millis(300), &mut server).await.is_err(),
+            "máy chủ không được dừng khi lệnh tách ra còn chạy"
+        );
+        assert!(recorder.completed.lock().unwrap().is_empty());
+
+        RELEASE.notify_one();
+        let outcome = tokio::time::timeout(Duration::from_secs(10), server).await.unwrap();
+        assert_eq!(outcome.unwrap(), Ok(()));
+        // Lệnh chạy xong trên database còn mở và kết quả được lưu trước khi đóng.
+        assert_eq!(*recorder.completed.lock().unwrap(), vec![200]);
+    })
+    .await
+    .unwrap();
+}

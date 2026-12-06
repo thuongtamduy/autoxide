@@ -17,12 +17,13 @@ use uuid::Uuid;
 
 use crate::audience::lists::List;
 use crate::entity::{DeliveryRow, SubscriberRow, SubscriptionRow, SuppressionRow};
-use crate::events::{self, Change};
+use crate::events;
 use crate::permissions::{
     NEWSLETTER_EXPORT, NEWSLETTER_MANAGE, NEWSLETTER_READ, NEWSLETTER_READ_PERSONAL,
 };
 use crate::service::{NewsletterService, from_json, now, subscriber_not_found, to_json};
 use crate::text::{self, Locale};
+use autoxide_kernel::event::Change;
 
 const NAME_MAX: usize = 200;
 const ATTRIBUTES_MAX: usize = 16_384;
@@ -95,6 +96,8 @@ pub(crate) struct Subscriber {
     pub subscriptions: Vec<Membership>,
     /// Lý do trong danh sách chặn (`hard_bounce`…), nếu địa chỉ bị chặn.
     pub suppressed: Option<String>,
+    /// Đã che cho người xem này (thiếu `newsletter.read_personal`): REST trả ETag biến thể riêng.
+    pub masked: bool,
 }
 
 impl Subscriber {
@@ -108,18 +111,25 @@ impl Subscriber {
 }
 
 /// Tóm tắt người đăng ký cho event: không có email, tên hay thuộc tính.
-pub(crate) fn summary(row: &SubscriberRow) -> Value {
-    json!({"id": row.id, "status": row.status, "locale": row.locale})
+pub(crate) fn summary(row: &SubscriberRow) -> events::SubscriberSnapshot {
+    events::SubscriberSnapshot {
+        id: row.id,
+        status: row.status.clone(),
+        locale: row.locale.clone(),
+    }
 }
 
 /// Tóm tắt một đăng ký cho event.
-pub(crate) fn subscription_summary(row: &SubscriptionRow, list_key: &str) -> Value {
-    json!({
-        "subscriber_id": row.subscriber_id,
-        "list_id": row.list_id,
-        "list_key": list_key,
-        "status": row.status,
-    })
+pub(crate) fn subscription_summary(
+    row: &SubscriptionRow,
+    list_key: &str,
+) -> events::SubscriptionSnapshot {
+    events::SubscriptionSnapshot {
+        subscriber_id: row.subscriber_id,
+        list_id: row.list_id,
+        list_key: list_key.to_owned(),
+        status: row.status.clone(),
+    }
 }
 
 /// Bộ lọc tìm người đăng ký.
@@ -224,8 +234,9 @@ impl NewsletterService {
             filter.email.as_deref().map(str::trim).filter(|email| !email.is_empty())
         {
             // Địa chỉ lưu chữ thường; `fold` chuẩn hoá chữ tìm như trước đây.
-            select =
-                select.filter(SubscriberRow::EMAIL.contains(&autoxide_kernel::search::fold(email)));
+            select = select.filter(
+                SubscriberRow::EMAIL.contains(&autoxide_kernel::unstable::search::fold(email)),
+            );
         }
         if let Some(blocked) = filter.blocked {
             let status = SubscriberRow::STATUS;
@@ -266,7 +277,10 @@ impl NewsletterService {
         let Page { data, pagination } = found;
         let data = self.describe(&read, data).await?;
         Ok(Page {
-            data: data.into_iter().map(|found| shown(principal, found)).collect(),
+            data: data
+                .into_iter()
+                .map(|found| shown(principal, found))
+                .collect::<Result<_, _>>()?,
             pagination,
         })
     }
@@ -279,7 +293,7 @@ impl NewsletterService {
         id: Uuid,
     ) -> Result<Subscriber, Error> {
         principal.require(&NEWSLETTER_READ)?;
-        Ok(shown(principal, self.find_subscriber(tenant, id).await?))
+        shown(principal, self.find_subscriber(tenant, id).await?)
     }
 
     pub(crate) async fn find_subscriber(
@@ -346,6 +360,7 @@ impl NewsletterService {
                     suppressed: suppressed.get(&row.email).cloned(),
                     subscriptions,
                     row,
+                    masked: false,
                 })
             })
             .collect()
@@ -372,8 +387,11 @@ impl NewsletterService {
         let mut seen = HashSet::new();
         for (index, person) in input.people.into_iter().enumerate() {
             let field = |name: &str| format!("subscribers[{index}].{name}");
-            let email =
-                autoxide_kernel::email::checked(&person.email, &field("email"), &mut problems);
+            let email = autoxide_kernel::unstable::email::checked(
+                &person.email,
+                &field("email"),
+                &mut problems,
+            );
             let name = text::line(person.name.as_deref(), &field("name"), NAME_MAX, &mut problems);
             if let Some(attributes) = &person.attributes {
                 check_attributes(attributes, &field("attributes"), &mut problems)?;
@@ -479,16 +497,16 @@ impl NewsletterService {
                     }
                 }
             }
-            let event = events::SubscribersImported(Change {
-                before: None,
-                after: Some(json!({
-                    "list_ids": list_ids,
-                    "created": part.created,
-                    "subscribed": part.subscribed,
-                    "unchanged": part.unchanged,
-                    "kept_unsubscribed": part.kept_unsubscribed,
-                })),
-            });
+            let event = events::SubscribersImported(Change::new(
+                None,
+                Some(events::ImportSnapshot {
+                    list_ids: list_ids.clone(),
+                    created: part.created,
+                    subscribed: part.subscribed,
+                    unchanged: part.unchanged,
+                    kept_unsubscribed: part.kept_unsubscribed,
+                }),
+            ));
             self.outbox.record(&transaction, tenant, Actor::from(principal), None, &event).await?;
             transaction.commit().await?;
             report.created += part.created;
@@ -514,6 +532,8 @@ impl NewsletterService {
         expected: Option<Timestamp>,
     ) -> Result<Subscriber, Error> {
         principal.require(&NEWSLETTER_MANAGE)?;
+        // Có quyền mà phiên cần xác nhận lại: báo TRƯỚC khi ghi (sau commit mới báo thì client gọi lại sẽ ghi hai lần).
+        principal.sees_personal(&NEWSLETTER_READ_PERSONAL)?;
         let before = self.find_subscriber(tenant, id).await?;
         if expected.is_some_and(|expected| expected != before.row.updated_at) {
             return Err(autoxide_kernel::version::changed());
@@ -574,16 +594,16 @@ impl NewsletterService {
         for list in lists.values() {
             self.unsubscribe_in(&transaction, tenant, actor, id, list, now).await?;
         }
-        let event = events::SubscriberUpdated(Change {
-            before: Some(summary(&before.row)),
-            after: Some(summary(&after)),
-        });
+        let event = events::SubscriberUpdated(Change::new(
+            Some(summary(&before.row)),
+            Some(summary(&after)),
+        ));
         self.outbox
             .record(&transaction, tenant, actor, events::subscriber_subject(id), &event)
             .await?;
         transaction.commit().await?;
         self.sync_consents_quietly(tenant, id).await;
-        Ok(shown(principal, self.find_subscriber(tenant, id).await?))
+        shown(principal, self.find_subscriber(tenant, id).await?)
     }
 
     /// Huỷ đăng ký `subscriber_id` ở `list` (chưa huỷ thì thôi), kèm event. Trả `true` nếu có đổi.
@@ -611,15 +631,15 @@ impl NewsletterService {
         if updated == 0 {
             return Ok(false);
         }
-        let event = events::SubscriptionUnsubscribed(Change {
-            before: None,
-            after: Some(json!({
-                "subscriber_id": subscriber_id,
-                "list_id": list.row.id,
-                "list_key": list.row.key,
-                "status": SubscriptionStatus::Unsubscribed.as_str(),
-            })),
-        });
+        let event = events::SubscriptionUnsubscribed(Change::new(
+            None,
+            Some(events::SubscriptionSnapshot {
+                subscriber_id,
+                list_id: list.row.id,
+                list_key: list.row.key.clone(),
+                status: SubscriptionStatus::Unsubscribed.as_str().to_owned(),
+            }),
+        ));
         self.outbox
             .record(transaction, tenant, actor, events::subscriber_subject(subscriber_id), &event)
             .await?;
@@ -731,14 +751,10 @@ impl NewsletterService {
             .await?;
         self.tokens.forget(transaction, tenant, &row.id.to_string()).await?;
         transaction.delete::<SubscriberRow>().filter(SubscriberRow::ID.eq(row.id)).exec().await?;
-        let event = events::SubscriberErased(Change {
-            before: Some(json!({
-                "id": row.id,
-                "subscriptions": subscriptions,
-                "deliveries": deliveries,
-            })),
-            after: None,
-        });
+        let event = events::SubscriberErased(Change::new(
+            Some(events::ErasedSnapshot { id: row.id, subscriptions, deliveries }),
+            None,
+        ));
         self.outbox
             .record(transaction, tenant, actor, events::subscriber_subject(row.id), &event)
             .await?;
@@ -890,15 +906,30 @@ fn check_attributes(
 /// Email của yêu cầu xuất / xoá, đã chuẩn hoá; sai dạng thì 422.
 fn required_email(email: &str) -> Result<String, Error> {
     let mut problems = Vec::new();
-    autoxide_kernel::email::checked(email, "email", &mut problems)
+    autoxide_kernel::unstable::email::checked(email, "email", &mut problems)
         .ok_or_else(|| Error::validation(problems))
 }
 
-/// Người đăng ký cho người xem `principal` (bước 54 P8): thiếu `newsletter.read_personal` thì email bị che — ở service,
-/// nên REST và tool MCP như nhau.
-pub(crate) fn shown(principal: &Principal, mut found: Subscriber) -> Subscriber {
-    if principal.require(&NEWSLETTER_READ_PERSONAL).is_err() {
+/// Người đăng ký cho người xem `principal` (bước 54 P8): thiếu `newsletter.read_personal` thì email, tên và giá trị của
+/// `attributes` (quản trị và file nhập ghi gì cũng được: số điện thoại, địa chỉ…) bị che — ở service, nên REST và tool
+/// MCP như nhau. Có quyền mà phiên cần xác nhận lại: lỗi `step_up_required`, không che lặng lẽ.
+pub(crate) fn shown(principal: &Principal, mut found: Subscriber) -> Result<Subscriber, Error> {
+    if !principal.sees_personal(&NEWSLETTER_READ_PERSONAL)? {
         found.row.email = autoxide_kernel::privacy::mask_email(&found.row.email);
+        found.masked = true;
+        found.row.name = found.row.name.as_deref().map(autoxide_kernel::privacy::mask_text);
+        for value in found.attributes.values_mut() {
+            *value = Value::String(autoxide_kernel::privacy::MASK.to_owned());
+        }
+        // Vân tay mạng trong bằng chứng đồng ý của từng danh sách, như ở `forms`.
+        for subscription in &mut found.subscriptions {
+            if let Some(Value::Object(consent)) = subscription.consent.as_mut()
+                && let Some(fingerprint) = consent.get_mut("ip_fingerprint")
+                && !fingerprint.is_null()
+            {
+                *fingerprint = Value::String(autoxide_kernel::privacy::MASK.to_owned());
+            }
+        }
     }
-    found
+    Ok(found)
 }

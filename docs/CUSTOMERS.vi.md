@@ -83,7 +83,9 @@ của mình không bị che ở `GET /api/v1/customers/me`.
 - **Yêu thích** (`/me/wishlist`): sản phẩm hay một biến thể, tối đa `AUTOXIDE_CUSTOMERS_WISHLIST_MAX`. Ngay
   sau khi đăng nhập, gửi danh sách lưu ở trình duyệt tới `POST /me/wishlist/merge`; dòng trùng được bỏ qua.
 - **Vừa xem** (`/me/recently-viewed`): chỉ người đã đăng nhập (vãng lai lưu ở trình duyệt), mới nhất trước,
-  dòng cũ được xoá mỗi ngày.
+  dòng cũ được xoá mỗi ngày. Chỉ lưu khi người mua đã đồng ý mục đích `customers.recently_viewed` trong sổ đồng ý:
+  lịch sử xem gắn tài khoản là dữ liệu cá nhân nhạy cảm (NĐ 356/2025/NĐ-CP Điều 4). Không có đồng ý thì `POST` không
+  lưu gì (vẫn `204`); rút đồng ý thì danh sách bị xoá.
 - **Báo yêu thích** (`GET`/`PUT /me/wishlist/alerts`): tắt cho tới khi người mua tự bật, kèm đồng ý
   của họ (`consent_text`, `consent_version`, ghi trong sổ đồng ý với mục đích
   `customers.wishlist_alerts`). Hai loại: có hàng lại (cần `inventory`; bỏ qua sản phẩm người mua đã

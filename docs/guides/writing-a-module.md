@@ -8,7 +8,7 @@ This guide goes from an empty directory to a module that runs, has tests on SQLi
 
 ## What you need
 
-- Rust, in the version of the Autoxide release you build on (its `rust-toolchain.toml`) or newer; `rustup` installs it.
+- Rust 1.99 or newer, in the version of the Autoxide release you build on (its `rust-toolchain.toml`) or newer; `rustup update stable` is enough. Installing the `cargo autoxide` command from a tag needs a release that contains it (`v0.21.0` does not): see [Getting started](../GETTING-STARTED.md#3-your-own-module-cargo-autoxide-new).
 - Nothing else for SQLite. For the PostgreSQL tests, a PostgreSQL 16 or newer server and a user that may `CREATE DATABASE` (for example `docker run --rm -e POSTGRES_PASSWORD=postgres -p 5432:5432 postgres:16-alpine`).
 
 ## 1. The workspace

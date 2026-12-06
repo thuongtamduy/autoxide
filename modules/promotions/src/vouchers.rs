@@ -16,18 +16,19 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::reference::Submitted;
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::api::{GrantVoucher, Voucher, VoucherSource, VoucherStatus};
 use crate::entity::{code, customer_usage, promotion, reminder, voucher};
 use crate::evaluate::code_key;
-use crate::events::{self, Change};
+use crate::events;
 use crate::model::{Purpose, Status, Trigger};
 use crate::service::{PromotionsService, now, read_fresh};
+use autoxide_kernel::event::Change;
 
 pub(crate) fn voucher_not_found() -> Error {
     Error::not_found("promotions.voucher_not_found", "There is no such voucher.")
@@ -276,10 +277,15 @@ impl PromotionsService {
                 tenant,
                 actor,
                 Some(format!("promotions.voucher:{id}")),
-                &events::VoucherIssued(Change::after(json!({
-                    "id": id, "promotion_id": promotion_id, "org_id": program.org_id, "user_id": user_id,
-                    "source": source_str(source), "source_ref": source_ref, "reason": reason,
-                }))),
+                &events::VoucherIssued(Change::created(events::VoucherIssuedSnapshot {
+                    id,
+                    promotion_id,
+                    org_id: program.org_id,
+                    user_id,
+                    source: source_str(source).to_owned(),
+                    source_ref: source_ref.to_owned(),
+                    reason: reason.map(str::to_owned),
+                })),
             )
             .await?;
         transaction.commit().await?;
@@ -544,7 +550,7 @@ impl PromotionsService {
         reason: &str,
         user_id: Uuid,
         reference: Option<String>,
-    ) -> Result<autoxide_kernel::reference::Submitted<Voucher>, Error> {
+    ) -> Result<autoxide_kernel::unstable::reference::Submitted<Voucher>, Error> {
         if !(3..=500).contains(&reason.trim().chars().count()) {
             return Err(Error::validation(vec![autoxide_kernel::error::FieldError::new(
                 "reason",

@@ -3,7 +3,7 @@
 use std::process::ExitCode;
 
 use autoxide_kernel::module::Modules;
-use autoxide_kernel::task::Task;
+use autoxide_kernel::unstable::task::Task;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};
@@ -100,7 +100,7 @@ pub(crate) mod tests {
 
     use autoxide_kernel::error::Error;
     use autoxide_kernel::module::Module;
-    use autoxide_kernel::task::{TaskArgs, TaskArgument, TaskRun};
+    use autoxide_kernel::unstable::task::{TaskArgs, TaskArgument, TaskRun};
 
     use super::*;
     use autoxide_kernel::module::Manifest;

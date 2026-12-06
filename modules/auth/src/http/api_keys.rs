@@ -102,13 +102,15 @@ async fn list_all_api_keys(
     owners.sort_unstable();
     owners.dedup();
     let users = state.users.by_ids(&tenant, &owners).await?;
+    let personal = super::users::sees_personal(&principal)?;
     Ok(page.map(|key| {
         let owner = users.get(&key.user_id);
         ManagedApiKeyResponse {
             user_id: key.user_id,
             user_name: owner.map(|user| user.name.clone()),
-            user_email: owner
-                .map(|user| super::users::email_for(&principal, user.id, user.email.clone())),
+            user_email: owner.map(|user| {
+                super::users::email_for(&principal, personal, user.id, user.email.clone())
+            }),
             key: key.into(),
         }
     }))

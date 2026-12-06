@@ -272,6 +272,8 @@ pub(crate) struct Setup {
     pub(crate) placements: super::Placements,
     /// Tables kept when a tenant is deleted for good (`Manifest::retained_tables`).
     pub(crate) retained: Vec<&'static str>,
+    /// Columns left out of tenant data exports (`Manifest::secret_columns`).
+    pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
     /// Split / merge policy of every module (`Manifest::relocation`, step 38).
     pub(crate) policies: super::relocate::Policies,
     /// Modules present in the binary but turned off (`AUTOXIDE_MODULES`) with their own migrations (dormant
@@ -374,6 +376,11 @@ impl MoveSetup {
     /// Tables that every module declares kept when a tenant is deleted for good.
     pub(crate) fn retained(&self) -> Result<Vec<&'static str>, Error> {
         Ok(self.get()?.retained.clone())
+    }
+
+    /// Columns every module declares secret (left out of tenant data exports).
+    pub(crate) fn secret_columns(&self) -> Result<Vec<(&'static str, &'static str)>, Error> {
+        Ok(self.get()?.secret_columns.clone())
     }
 
     /// The modules' hooks run before a tenant is erased for good.

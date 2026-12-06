@@ -61,8 +61,17 @@ pub(super) async fn step(shop: &Shop, id: &str, body: Value) -> (StatusCode, Val
 
 #[tokio::test]
 async fn partial_return_refunds_proportionally_restocks_and_reverses_revenue() {
+    use autoxide_kernel::access::Scope;
     TestDatabase::run(async |test| {
-        let shop = shop(test).await;
+        let shop = super::shop_with(test, |builder, tree| {
+            builder.member(
+                "returns_clerk",
+                41,
+                tree.a,
+                &[("orders.returns.manage", Scope::Unit), ("orders.read", Scope::Unit)],
+            )
+        })
+        .await;
         let (id, shirt) = delivered_order(&shop).await;
         let buyer = Call::as_user(&shop, "buyer1");
         let uri = format!("/me/orders/{id}/returns");
@@ -158,6 +167,15 @@ async fn partial_return_refunds_proportionally_restocks_and_reverses_revenue() {
             .unwrap();
         assert_eq!(returned.returned_quantity, 1);
 
+        // Bước `refund` trả tiền: `orders.returns.manage` không đủ, cần thêm `orders.refund`.
+        let (status, refused) = Call::as_user(&shop, "returns_clerk")
+            .send(
+                "POST",
+                &format!("/returns/{return_id}/transitions"),
+                Some(json!({"action": "refund"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
         let (status, refunded) = step(&shop, &return_id, json!({"action": "refund"})).await;
         assert_eq!(status, StatusCode::OK, "{refunded}");
         assert_eq!(refunded["data"]["status"], "refunded");

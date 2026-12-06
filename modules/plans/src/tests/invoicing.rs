@@ -10,8 +10,8 @@ use autoxide_invoices::api::{
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

@@ -18,15 +18,15 @@ mod privacy;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::{Claim, Limits, Submission as Check, Verdict};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::antispam::{Claim, Limits, Submission as Check, Verdict};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::tenancy::{link_token, resolve_link_token};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use autoxide_notifications::api::{Notification, Recipient};
 use serde_json::json;
 use uuid::Uuid;
@@ -105,10 +105,10 @@ fn contact(
     match (email, phone, principal) {
         (None, None, Some(principal)) => Contact::User(principal.user_id()),
         (Some(email), None, _) => {
-            if !autoxide_kernel::email::is_valid(email) {
+            if !autoxide_kernel::unstable::email::is_valid(email) {
                 problems.push(FieldError::new("email", "invalid", "is not an email address"));
             }
-            Contact::Email(autoxide_kernel::email::normalize(email))
+            Contact::Email(autoxide_kernel::unstable::email::normalize(email))
         }
         (None, Some(raw), _) => match PhoneNumber::parse(raw, DEFAULT_COUNTRY) {
             Some(phone) => Contact::Phone(phone.as_str().to_owned()),

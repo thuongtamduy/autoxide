@@ -16,19 +16,20 @@ use autoxide_kernel::db::{
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Duration, TimeUnit, Timestamp};
-use serde_json::{Value, json};
+use autoxide_kernel::unstable::phone::PhoneNumber;
+
 use uuid::Uuid;
 
 use crate::availability::{Plan, Shape, Span, cells};
 use crate::entity::{booking, resource, session, slot};
-use crate::events::{self, Change};
+use crate::events;
 use crate::openings::shape_of;
 use crate::permissions::BOOKINGS_MANAGE;
 use crate::service::{BookingsService, at, check_text, finish, now};
 use crate::setup::{ServiceView, service_not_found};
+use autoxide_kernel::event::Change;
 
 pub(crate) const HELD: &str = "held";
 pub(crate) const PENDING: &str = "pending";
@@ -138,13 +139,21 @@ pub(crate) fn taken(error: Error) -> Error {
 }
 
 /// Những gì audit cần biết về một lịch (không gồm số điện thoại, email).
-pub(crate) fn snapshot(row: &Booking) -> Value {
-    json!({
-        "org_id": row.org_id, "status": row.status, "service_id": row.service_id, "resource_id": row.resource_id,
-        "starts_at": row.starts_at, "ends_at": row.ends_at, "seats": row.seats,
-        "customer_user_id": row.customer_user_id, "deposit_minor": row.deposit_minor,
-        "currency": row.currency, "deposit_status": row.deposit_status, "refund_minor": row.refund_minor,
-    })
+pub(crate) fn snapshot(row: &Booking) -> events::BookingSnapshot {
+    events::BookingSnapshot {
+        org_id: row.org_id,
+        status: row.status.clone(),
+        service_id: row.service_id,
+        resource_id: row.resource_id,
+        starts_at: row.starts_at,
+        ends_at: row.ends_at,
+        seats: row.seats,
+        customer_user_id: row.customer_user_id,
+        deposit_minor: row.deposit_minor,
+        currency: row.currency.clone(),
+        deposit_status: row.deposit_status.clone(),
+        refund_minor: row.refund_minor,
+    }
 }
 
 /// Kiểm đầu vào của khách, gom mọi lỗi; chuẩn hoá số điện thoại về E.164.
@@ -507,7 +516,7 @@ impl BookingsService {
             updated_at: at_now,
         };
         transaction.insert(row.clone()).exec().await?;
-        let event = events::BookingCreated(Change { before: None, after: Some(snapshot(&row)) });
+        let event = events::BookingCreated(Change::created(snapshot(&row)));
         self.outbox
             .record(&transaction, tenant, actor, events::booking_subject(id), &event)
             .await?;
@@ -598,10 +607,7 @@ impl BookingsService {
         release(&transaction, &before).await?;
         let mut after = before.clone();
         after.status = EXPIRED.to_owned();
-        let event = events::BookingExpired(Change {
-            before: Some(snapshot(&before)),
-            after: Some(snapshot(&after)),
-        });
+        let event = events::BookingExpired(Change::updated(snapshot(&before), snapshot(&after)));
         self.outbox
             .record(&transaction, tenant, Actor::system(), events::booking_subject(id), &event)
             .await?;

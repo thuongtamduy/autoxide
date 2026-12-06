@@ -36,8 +36,8 @@ pub(crate) use self::clients::{
     ClientDirectory, RegisteredClient, Registration, RegistrationResponse,
 };
 pub(crate) use self::consent::{AuthorizeQuery, Decision, DecisionResult, RequestView};
-pub(crate) use self::grants::GrantView;
 pub(crate) use self::grants::revoke_user_grants_in;
+pub(crate) use self::grants::{GrantView, grant_active};
 pub(crate) use self::tokens::{ACCESS_PREFIX, RevokeForm, TokenForm, TokenResponse};
 use crate::guardrail::GuardrailService;
 use crate::role::RoleService;
@@ -120,12 +120,12 @@ impl OAuthService {
     ) -> Result<RegisteredClient, OAuthError> {
         let platform = self.platform().await?;
         if let Some(ip) = ip {
-            let throttle = autoxide_kernel::throttle::Throttle::new(
+            let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
                 "auth",
                 REGISTRATIONS_PER_HOUR,
                 std::time::Duration::from_secs(3600),
             )?;
-            let key = autoxide_kernel::throttle::address_key("oauth_register", ip);
+            let key = autoxide_kernel::unstable::throttle::address_key("oauth_register", ip);
             if !throttle.hit(&platform, &key).await?.is_allowed() {
                 return Err(OAuthError::new(
                     429,

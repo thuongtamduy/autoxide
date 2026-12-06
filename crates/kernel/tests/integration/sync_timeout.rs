@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::unstable::sync::SyncResource;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{MemoryIdempotencyStore, TestApp, TestDatabase};
@@ -180,7 +180,8 @@ async fn het_gio_giua_lo_gui_lai_khong_ghi_hai_lan() {
         assert_eq!(first[0]["status"], 503, "{first:?}");
         assert_eq!(first[0]["body"]["code"], "request_timeout", "{first:?}");
         assert_eq!(first[1]["status"], 503, "{first:?}");
-        assert_eq!(first[1]["body"]["code"], "request_timeout", "{first:?}");
+        // Lệnh chưa chạy mang mã riêng, khác lệnh bị cắt giữa chừng: client biết lệnh nào chắc chắn chưa làm.
+        assert_eq!(first[1]["body"]["code"], "request_not_started", "{first:?}");
         assert_eq!(SLOW_RUNS.load(Ordering::SeqCst) - slow_before, 1);
         assert_eq!(FAST_RUNS.load(Ordering::SeqCst) - fast_before, 0);
 

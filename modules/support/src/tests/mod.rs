@@ -116,7 +116,7 @@ pub(crate) async fn deliver(app: &TestApp) {
 pub(crate) fn service_of(app: &TestApp) -> Arc<crate::service::SupportService> {
     let parts = crate::service::Parts {
         outbox: autoxide_kernel::event::Outbox::standalone("support", crate::events::all()),
-        guard: app.api::<autoxide_kernel::antispam::SpamGuard>().unwrap(),
+        guard: app.api::<autoxide_kernel::unstable::antispam::SpamGuard>().unwrap(),
         secret: (*app.api::<autoxide_kernel::secret::SecretKey>().unwrap()).clone(),
         notifier: None,
         media: None,

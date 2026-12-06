@@ -70,7 +70,7 @@ async fn lenh_hai_nguoi_theo_nguong_va_cap_quyen_xung_dot() {
                 format!("Refund {minor} VND"),
             )
             .amount(minor, Currency::VND)
-            .approval(approval)
+            .approvals(approval)
         };
         let check = |minor: i64, approval: Option<Uuid>| {
             let (tenant, catalog, clerk) = (tenant.clone(), catalog.clone(), clerk.clone());
@@ -146,8 +146,9 @@ async fn lenh_hai_nguoi_theo_nguong_va_cap_quyen_xung_dot() {
         let SecondPerson::Pending(id) = check(1_000_000, None).await.unwrap() else {
             panic!("trên ngưỡng phải chờ duyệt")
         };
-        // Chưa duyệt: không dùng được.
-        assert_eq!(check(1_000_000, Some(id)).await.unwrap_err().code(), "kernel.approval_invalid");
+        // Chưa duyệt: vẫn chờ đúng yêu cầu đó (gửi lại không tạo yêu cầu thứ hai), không chạy.
+        assert_eq!(check(1_000_000, Some(id)).await.unwrap(), SecondPerson::Pending(id));
+        assert_eq!(check(1_000_000, None).await.unwrap(), SecondPerson::Pending(id));
         // Người xin không tự duyệt.
         let own = app
             .post(&format!("/api/v1/kernel/approvals/{id}/approve"))

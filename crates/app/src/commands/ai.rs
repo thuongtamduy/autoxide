@@ -5,9 +5,9 @@
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use autoxide_kernel::ai::{Effort, EmbedKind, Embedder, Part, Prompt, TextModel};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Effort, EmbedKind, Embedder, Part, Prompt, TextModel};
 use serde_json::json;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};

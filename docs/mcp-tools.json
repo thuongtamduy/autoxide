@@ -1531,10 +1531,10 @@
                 ]
               },
               "after": {
-                "description": "State after the change, when it applies."
+                "description": "State after the change, when it applies; `null` like `before`."
               },
               "before": {
-                "description": "State before the change, when it applies."
+                "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
                 "description": "Other facts about the change."
@@ -1709,10 +1709,10 @@
                 ]
               },
               "after": {
-                "description": "State after the change, when it applies."
+                "description": "State after the change, when it applies; `null` like `before`."
               },
               "before": {
-                "description": "State before the change, when it applies."
+                "description": "State before the change, when it applies. `null` for an event whose payload carries personal data\n(`personal_permission` in `GET /api/v1/kernel/modules`) when you lack that permission."
               },
               "details": {
                 "description": "Other facts about the change."
@@ -2799,6 +2799,7 @@
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
               "properties": {
                 "permission": {
+                  "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                   "example": "notes.read",
                   "type": "string"
                 },
@@ -2857,7 +2858,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -2877,6 +2878,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -3140,7 +3142,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -3160,6 +3162,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -3341,7 +3344,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -3394,6 +3397,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -4712,7 +4716,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -4765,6 +4769,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -5141,6 +5146,7 @@
               "description": "A permission a role grants, with how far it reaches in the organization tree.",
               "properties": {
                 "permission": {
+                  "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                   "example": "notes.read",
                   "type": "string"
                 },
@@ -5201,7 +5207,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -5221,6 +5227,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -5938,7 +5945,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -5958,6 +5965,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -6179,7 +6187,7 @@
                 "type": "string"
               },
               "reason": {
-                "description": "Why one person should not hold both.",
+                "description": "Why one person should not hold both, in the language of `Accept-Language`.",
                 "type": "string"
               },
               "second": {
@@ -6199,6 +6207,7 @@
             "description": "A permission a role grants, with how far it reaches in the organization tree.",
             "properties": {
               "permission": {
+                "description": "Name of the permission the role grants (see `GET /api/v1/auth/permissions`).",
                 "example": "notes.read",
                 "type": "string"
               },
@@ -14267,11 +14276,12 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except\non your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "`en` or `vi`.",
@@ -14482,11 +14492,12 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except\non your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "`en` or `vi`.",
@@ -14748,11 +14759,12 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except\non your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "`en` or `vi`.",
@@ -15055,11 +15067,12 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except\non your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "`en` or `vi`.",
@@ -15517,11 +15530,12 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the author's network block (never the address itself); use it to ban;\ncleared after `AUTOXIDE_COMMENTS_IP_RETENTION_DAYS`. Masked (`•••`) without `comments.read_personal`, except\non your own comments.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "`en` or `vi`.",
@@ -15840,7 +15854,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string"
               }
             },
@@ -16226,7 +16240,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string"
               }
             },
@@ -16323,6 +16337,22 @@
                 "description": "`ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`.",
                 "type": "string"
               },
+              "objected_at": {
+                "description": "When the reported party objected (the target was shown again).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "objection_due_at": {
+                "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "overdue": {
                 "description": "`true` while open and past `decide_by`.",
                 "type": "boolean"
@@ -16380,6 +16410,14 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "restrict_due_at": {
+                "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "restricted": {
                 "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -17465,6 +17503,22 @@
                 "description": "`ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`.",
                 "type": "string"
               },
+              "objected_at": {
+                "description": "When the reported party objected (the target was shown again).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "objection_due_at": {
+                "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "overdue": {
                 "description": "`true` while open and past `decide_by`.",
                 "type": "boolean"
@@ -17522,6 +17576,14 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "restrict_due_at": {
+                "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "restricted": {
                 "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -17610,7 +17672,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string"
               }
             },
@@ -18938,7 +19000,7 @@
                 "type": "string"
               },
               "kind": {
-                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` (of the reported\nparty), `decision` or `disclosure`.",
+                "description": "`note` (internal), `evidence`, `status`, `restriction`, `response` or `objection` (of the\nreported party), `decision` or `disclosure`.",
                 "type": "string"
               }
             },
@@ -19035,6 +19097,22 @@
                 "description": "`ip_infringement`, `counterfeit`, `prohibited_goods`, `consumer_complaint` or `other`.",
                 "type": "string"
               },
+              "objected_at": {
+                "description": "When the reported party objected (the target was shown again).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "objection_due_at": {
+                "description": "The reported party may object until this time; with no objection the case is decided `upheld`\n(removed for good) by itself afterwards.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "overdue": {
                 "description": "`true` while open and past `decide_by`.",
                 "type": "boolean"
@@ -19092,6 +19170,14 @@
                   "type": "string"
                 },
                 "type": "array"
+              },
+              "restrict_due_at": {
+                "description": "A rights holder's copyright request: temporarily remove the target before this time (Decree\n17/2023/ND-CP Article 114); `null` once removed or when the case does not follow this procedure.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "restricted": {
                 "description": "The target is hidden while the case is handled (or after an upheld decision).",
@@ -30093,7 +30179,7 @@
                 "type": "string"
               },
               "phone_masked": {
-                "description": "Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.",
+                "description": "Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.",
                 "type": [
                   "string",
                   "null"
@@ -30648,7 +30734,7 @@
                 "type": "string"
               },
               "phone_masked": {
-                "description": "Masked phone, e.g. `09•• ••• 412`; `GET /customers/{id}/contact` shows it in full.",
+                "description": "Masked phone, e.g. `+84•••412`; `GET /customers/{id}/contact` shows it in full.",
                 "type": [
                   "string",
                   "null"
@@ -32692,7 +32778,7 @@
                 "type": "array"
               },
               "consent": {
-                "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when.",
+                "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when. Its\n`ip_fingerprint` is masked (`•••`) without `forms.read_personal`.",
                 "type": [
                   "object",
                   "null"
@@ -32731,11 +32817,12 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "Language the sender saw: `en` or `vi`.",
@@ -32745,18 +32832,20 @@
                 ]
               },
               "page_url": {
-                "description": "Page the form was sent from.",
+                "description": "Page the form was sent from. Without `forms.read_personal` only its scheme and host\n(`https://shop.example`): the path, query and fragment may carry personal data.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "referrer": {
-                "description": "Page that led the sender to the form, when the website sends it.",
+                "description": "Page that led the sender to the form, when the website sends it. Shortened like `page_url`\nwithout `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "spam_reason": {
                 "description": "Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by\ncommas); `null` unless `spam`.",
@@ -33483,7 +33572,7 @@
                 "type": "array"
               },
               "consent": {
-                "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when.",
+                "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when. Its\n`ip_fingerprint` is masked (`•••`) without `forms.read_personal`.",
                 "type": [
                   "object",
                   "null"
@@ -33522,11 +33611,12 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "Language the sender saw: `en` or `vi`.",
@@ -33536,18 +33626,20 @@
                 ]
               },
               "page_url": {
-                "description": "Page the form was sent from.",
+                "description": "Page the form was sent from. Without `forms.read_personal` only its scheme and host\n(`https://shop.example`): the path, query and fragment may carry personal data.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "referrer": {
-                "description": "Page that led the sender to the form, when the website sends it.",
+                "description": "Page that led the sender to the form, when the website sends it. Shortened like `page_url`\nwithout `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "spam_reason": {
                 "description": "Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by\ncommas); `null` unless `spam`.",
@@ -33776,7 +33868,7 @@
                 "type": "array"
               },
               "consent": {
-                "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when.",
+                "description": "Proof of consent when the form has a `consent` field: `{text, version, at, source,\nfield, ip_fingerprint}` — the exact text shown, the form version, when. Its\n`ip_fingerprint` is masked (`•••`) without `forms.read_personal`.",
                 "type": [
                   "object",
                   "null"
@@ -33815,11 +33907,12 @@
                 "type": "string"
               },
               "ip_fingerprint": {
-                "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`.",
+                "description": "Keyed hash of the sender's network block (never the address itself); cleared after\n`AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "locale": {
                 "description": "Language the sender saw: `en` or `vi`.",
@@ -33829,18 +33922,20 @@
                 ]
               },
               "page_url": {
-                "description": "Page the form was sent from.",
+                "description": "Page the form was sent from. Without `forms.read_personal` only its scheme and host\n(`https://shop.example`): the path, query and fragment may carry personal data.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "referrer": {
-                "description": "Page that led the sender to the form, when the website sends it.",
+                "description": "Page that led the sender to the form, when the website sends it. Shortened like `page_url`\nwithout `forms.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "spam_reason": {
                 "description": "Why the anti-spam checks held it (`too_fast`, `duplicate`, `classifier`…, joined by\ncommas); `null` unless `spam`.",
@@ -39561,6 +39656,14 @@
                 "example": "notes.note_created",
                 "type": "string"
               },
+              "personal_permission": {
+                "description": "The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,\nand the event is never streamed. Absent when the payload holds none.",
+                "example": "auth.read_personal",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "stream_audience": {
                 "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the customer and the assigned agent of a conversation).",
                 "type": "boolean"
@@ -41508,6 +41611,14 @@
               "name": {
                 "example": "notes.note_created",
                 "type": "string"
+              },
+              "personal_permission": {
+                "description": "The payload carries personal data: subscribing a webhook endpoint to the event also needs this permission,\nand the event is never streamed. Absent when the payload holds none.",
+                "example": "auth.read_personal",
+                "type": [
+                  "string",
+                  "null"
+                ]
               },
               "stream_audience": {
                 "description": "The event also reaches, without `stream_permission`, the users it names as its audience\n(e.g. the customer and the assigned agent of a conversation).",
@@ -52098,7 +52209,7 @@
             "description": "A subscriber (one per email address).",
             "properties": {
               "attributes": {
-                "description": "Set by admins (and imports).",
+                "description": "Set by admins (and imports). Every value is masked (`•••`) without `newsletter.read_personal`.",
                 "type": "object"
               },
               "blocked_reason": {
@@ -52126,10 +52237,12 @@
                 "description": "Language of the confirmation mail."
               },
               "name": {
+                "description": "Masked (`•••`) without `newsletter.read_personal`.",
                 "type": [
                   "string",
                   "null"
-                ]
+                ],
+                "x-data-class": "personal"
               },
               "soft_bounces": {
                 "description": "Soft bounces since the address was last taken off the suppression list.",
@@ -52189,7 +52302,7 @@
                 ]
               },
               "consent": {
-                "description": "Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded.",
+                "description": "Proof of consent: `{text, version, at, source, ip_fingerprint}` as recorded; `ip_fingerprint` is masked (`•••`)\nwithout `newsletter.read_personal`.",
                 "type": [
                   "object",
                   "null"
@@ -54395,6 +54508,7 @@
               "no_address",
               "channel_disabled",
               "quiet_hours_expired",
+              "marketing_limit",
               "invitation_used",
               "throttled"
             ],
@@ -54709,6 +54823,436 @@
     {
       "annotations": {
         "destructive": true,
+        "idempotent": false,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Cancel an order; a paid order is refunded through the payment partner (needs `orders.refund` and `orders.manage` at the order's shop). An AI agent cannot cancel an order that still holds money (`orders.agent_cannot_refund`): refund it first with `orders.refund_order`.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "An order to cancel.",
+        "properties": {
+          "id": {
+            "description": "Id of the order.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why (kept in the history; shown to the buyer).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "orders.cancel_order",
+      "output_schema": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          },
+          "OrdersOrderAdvance": {
+            "description": "The advance payment plan of an order.",
+            "properties": {
+              "advance": {
+                "$ref": "#/$defs/Money"
+              },
+              "balance": {
+                "$ref": "#/$defs/Money"
+              },
+              "balance_due_at": {
+                "description": "Pay the balance before this (once asked).",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`awaiting_advance`, `advance_paid`, `balance_requested`, `balance_paid`, `balance_overdue`\nor `cancelled`.",
+                "type": "string"
+              },
+              "upfront": {
+                "$ref": "#/$defs/Money"
+              }
+            },
+            "required": [
+              "advance",
+              "upfront",
+              "balance",
+              "status"
+            ],
+            "type": "object"
+          },
+          "OrdersOrderLine": {
+            "description": "A line of an order (as ordered).",
+            "properties": {
+              "discount": {
+                "$ref": "#/$defs/Money"
+              },
+              "gift_of": {
+                "description": "The promotion that added this free gift.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "product_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "quantity": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "returned_quantity": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "sku": {
+                "type": "string"
+              },
+              "tax": {
+                "$ref": "#/$defs/Money"
+              },
+              "total": {
+                "$ref": "#/$defs/Money",
+                "description": "What the buyer pays for the line."
+              },
+              "unit_price": {
+                "$ref": "#/$defs/Money"
+              },
+              "variant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "variant_id",
+              "product_id",
+              "sku",
+              "name",
+              "quantity",
+              "unit_price",
+              "discount",
+              "tax",
+              "total",
+              "returned_quantity"
+            ],
+            "type": "object"
+          },
+          "OrdersOrderTotals": {
+            "description": "Money totals of an order.",
+            "properties": {
+              "discount": {
+                "$ref": "#/$defs/Money"
+              },
+              "paid": {
+                "$ref": "#/$defs/Money"
+              },
+              "refunded": {
+                "$ref": "#/$defs/Money"
+              },
+              "shipping_discount": {
+                "$ref": "#/$defs/Money"
+              },
+              "shipping_fee": {
+                "$ref": "#/$defs/Money"
+              },
+              "subtotal": {
+                "$ref": "#/$defs/Money"
+              },
+              "tax": {
+                "$ref": "#/$defs/Money"
+              },
+              "total": {
+                "$ref": "#/$defs/Money"
+              }
+            },
+            "required": [
+              "subtotal",
+              "discount",
+              "shipping_fee",
+              "shipping_discount",
+              "tax",
+              "total",
+              "paid",
+              "refunded"
+            ],
+            "type": "object"
+          },
+          "OrdersPickup": {
+            "description": "An order waiting in store.",
+            "properties": {
+              "code": {
+                "description": "The 6-digit code to show at the counter; only in your own order.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "handed_over_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "hold_until": {
+                "description": "Held until then.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "ready_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "status": {
+                "description": "`ready`, `picked_up` or `expired`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "ready_at",
+              "hold_until"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "An order.",
+            "properties": {
+              "advance": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/OrdersOrderAdvance",
+                    "description": "Pre-ordered items paid in part; omitted in lists and for orders paid in full."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "buyer_can_cancel": {
+                "description": "Whether the buyer may cancel now; omitted in lists.",
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "buyer_cancel_until": {
+                "description": "Last status in which the buyer may still cancel (`pending_payment`, `confirmed` or\n`preparing`); omitted in lists.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "buyer_user_id": {
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cancel_reason": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cancelled_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "channel": {
+                "type": "string"
+              },
+              "confirmed_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "currency": {
+                "type": "string"
+              },
+              "custom_fields": {
+                "additionalProperties": {},
+                "description": "Values of the shop's own fields (`custom_fields` given at checkout and staff-only fields).",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "fulfillment_status": {
+                "description": "`unfulfilled`, `partial`, `fulfilled`, `returned_partial`, `returned`.",
+                "type": "string"
+              },
+              "funds_flow": {
+                "description": "`self_collect`, `partner_collect`, `split_at_gateway`, `channel_collect`.",
+                "type": "string"
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "lines": {
+                "description": "Lines; empty in lists.",
+                "items": {
+                  "$ref": "#/$defs/OrdersOrderLine"
+                },
+                "type": "array"
+              },
+              "number": {
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The shop (or seller) of the order.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "payment_due_at": {
+                "description": "Pay before this, or the order is cancelled.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payment_method": {
+                "type": "string"
+              },
+              "payment_status": {
+                "description": "`unpaid`, `cod_pending`, `paid`, `partially_refunded`, `refunded`…",
+                "type": "string"
+              },
+              "pickup": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/OrdersPickup"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "pickup_org_id": {
+                "description": "Collecting in store: the shop, and the pickup once the order is ready.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "placed_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "return_until": {
+                "description": "Until when a return can be requested (delivered orders); omitted in lists.",
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "status": {
+                "description": "`pending_payment`, `confirmed`, `preparing`, `shipping`, `delivered`, `delivery_failed`,\n`completed` or `cancelled`.",
+                "type": "string"
+              },
+              "totals": {
+                "$ref": "#/$defs/OrdersOrderTotals"
+              },
+              "version": {
+                "description": "Changes on every update (for `If-Match`).",
+                "format": "int32",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "number",
+              "org_id",
+              "channel",
+              "status",
+              "payment_status",
+              "fulfillment_status",
+              "payment_method",
+              "funds_flow",
+              "currency",
+              "totals",
+              "lines",
+              "placed_at",
+              "version"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "orders.refund"
+      ],
+      "stability": "experimental",
+      "title": "Cancel order"
+    },
+    {
+      "annotations": {
+        "destructive": true,
         "idempotent": true,
         "open_world": true,
         "read_only": false,
@@ -54717,7 +55261,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Move a return forward: `approve` or `reject` (with a reason code of `orders.return_rejected`) the request, `receive` the items, `refund` the computed amount, or `close` it. Returns the return with its photos (`media_ids`). An AI agent cannot `refund` when money is due back (`orders.agent_cannot_refund_return`): a person does that step.",
+      "description": "Move a return forward: `approve` or `reject` (with a reason code of `orders.return_rejected`) the request, `receive` the items, or `close` it. Returns the return with its photos (`media_ids`). Refunding it is `orders.refund_return` (`orders.return_refund_other_tool` otherwise).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A step of a return.",
@@ -56669,6 +57213,287 @@
     },
     {
       "annotations": {
+        "destructive": true,
+        "idempotent": true,
+        "open_world": true,
+        "read_only": false,
+        "requires_approval_for_agent": false,
+        "returns_secret": false
+      },
+      "background": null,
+      "deprecation": null,
+      "description": "Refund the computed amount of a received return (needs `orders.refund` and `orders.returns.manage` at the order's shop). An AI agent cannot do it when money is due back (`orders.agent_cannot_refund_return`): a person does that step.",
+      "input_schema": {
+        "additionalProperties": false,
+        "description": "A received return to refund.",
+        "properties": {
+          "id": {
+            "description": "Id of the return.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "name": "orders.refund_return",
+      "output_schema": {
+        "$defs": {
+          "Currency": {
+            "description": "ISO 4217 currency code in upper case, e.g. `USD`, `EUR`, `VND`. Only codes in circulation that have minor units are accepted.",
+            "examples": [
+              "USD"
+            ],
+            "pattern": "^[A-Z]{3}$",
+            "type": "string"
+          },
+          "Money": {
+            "description": "A sum of money: an integer number of the currency's minor units (cents for `USD`, dong for\n`VND`) plus the currency.",
+            "properties": {
+              "amount": {
+                "description": "Amount in minor units of `currency`, as a base-10 integer string (JSON numbers above\n2^53 lose precision in JavaScript). `\"1999\"` with `USD` is 19.99 US dollars; negative\namounts start with `-`.",
+                "example": "1999",
+                "pattern": "^-?[0-9]{1,19}$",
+                "type": "string"
+              },
+              "currency": {
+                "$ref": "#/$defs/Currency"
+              }
+            },
+            "required": [
+              "amount",
+              "currency"
+            ],
+            "type": "object"
+          },
+          "OrdersReturnLine": {
+            "description": "One line of a return.",
+            "properties": {
+              "condition": {
+                "description": "`restock` or `damaged`, once received.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "gift": {
+                "description": "A free gift sent back because the promotion's condition is no longer met.",
+                "type": "boolean"
+              },
+              "line_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "quantity": {
+                "format": "int64",
+                "type": "integer"
+              },
+              "received": {
+                "description": "Units received back, once received.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "variant_id": {
+                "format": "uuid",
+                "type": "string"
+              }
+            },
+            "required": [
+              "line_id",
+              "variant_id",
+              "quantity",
+              "gift"
+            ],
+            "type": "object"
+          },
+          "OrdersReturnRefundBreakdown": {
+            "description": "How the refund of a return was computed.",
+            "properties": {
+              "clawback": {
+                "$ref": "#/$defs/Money",
+                "description": "Order discount taken back because the rest of the order is below the promotion minimum\n(negative: given back from an earlier return)."
+              },
+              "gift_deduction": {
+                "$ref": "#/$defs/Money",
+                "description": "Value of free gifts kept although their condition is no longer met."
+              },
+              "goods": {
+                "$ref": "#/$defs/Money",
+                "description": "What was paid for the returned units (after discounts)."
+              },
+              "shipping": {
+                "$ref": "#/$defs/Money",
+                "description": "Share of the shipping fee (only when the seller is at fault)."
+              },
+              "total": {
+                "$ref": "#/$defs/Money"
+              }
+            },
+            "required": [
+              "goods",
+              "shipping",
+              "clawback",
+              "gift_deduction",
+              "total"
+            ],
+            "type": "object"
+          }
+        },
+        "properties": {
+          "data": {
+            "description": "A return.",
+            "properties": {
+              "deadline_at": {
+                "description": "End of the return window of the order.",
+                "format": "date-time",
+                "type": "string"
+              },
+              "decided_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "lines": {
+                "items": {
+                  "$ref": "#/$defs/OrdersReturnLine"
+                },
+                "type": "array"
+              },
+              "media_ids": {
+                "description": "Photos sent with the request.",
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "note": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "number": {
+                "type": "string"
+              },
+              "order_id": {
+                "format": "uuid",
+                "type": "string"
+              },
+              "org_id": {
+                "description": "The shop of the order.",
+                "format": "uuid",
+                "type": "string"
+              },
+              "reason_code": {
+                "type": "string"
+              },
+              "received_at": {
+                "format": "date-time",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "refund": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/Money",
+                    "description": "Amount to refund, computed when the items are received."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "refund_breakdown": {
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/OrdersReturnRefundBreakdown"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "reject_reason": {
+                "description": "Code of the `orders.return_rejected` list when rejected.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "requested_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "resolution": {
+                "description": "`refund` or `exchange`.",
+                "type": "string"
+              },
+              "return_method": {
+                "description": "`pickup`, `drop_off` or `in_store`.",
+                "type": "string"
+              },
+              "status": {
+                "description": "`requested`, `approved`, `rejected`, `received`, `refunded` or `closed`.",
+                "type": "string"
+              },
+              "updated_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "warehouse_org_id": {
+                "description": "Warehouse that received the items.",
+                "format": "uuid",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "order_id",
+              "org_id",
+              "number",
+              "status",
+              "reason_code",
+              "resolution",
+              "return_method",
+              "media_ids",
+              "lines",
+              "requested_at",
+              "deadline_at",
+              "updated_at"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "type": "object"
+      },
+      "permissions": [
+        "orders.refund"
+      ],
+      "stability": "experimental",
+      "title": "Refund return"
+    },
+    {
+      "annotations": {
         "destructive": false,
         "idempotent": true,
         "open_world": true,
@@ -56785,7 +57610,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "Move an order through its lifecycle: accept it (`preparing`), mark it shipping, delivered or failed, or cancel it (a paid order is refunded through the payment partner). An AI agent cannot cancel an order that still holds money (`orders.agent_cannot_refund`): refund it first with `orders.refund_order`.",
+      "description": "Move an order through its lifecycle: accept it (`preparing`), mark it shipping, delivered or failed, or cancel an unpaid one. Cancelling a paid order refunds it: use `orders.cancel_order` (`orders.cancel_paid_other_tool` otherwise).",
       "input_schema": {
         "additionalProperties": false,
         "description": "A status change of an order.",
@@ -73330,7 +74155,7 @@
       },
       "background": null,
       "deprecation": null,
-      "description": "List webhook deliveries of every endpoint, newest first; filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
+      "description": "List webhook deliveries of every endpoint you manage, newest first; filter by `status` (`pending`, `succeeded`, `failed`, `sandboxed`) or `endpoint_id`.",
       "input_schema": {
         "additionalProperties": false,
         "description": "Which deliveries to list.",

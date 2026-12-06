@@ -8,7 +8,7 @@
 //! các bước trước, theo thứ tự).
 
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::template::{Output, TemplateEngine, TemplateSchema, Variable};
+use autoxide_kernel::unstable::template::{Output, TemplateEngine, TemplateSchema, Variable};
 use serde_json::Value;
 
 use super::condition::{lookup, valid_path};

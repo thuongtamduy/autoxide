@@ -37,8 +37,8 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::{SecretKey, random_token};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
-use autoxide_kernel::tokens::OneTimeTokens;
 use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
@@ -110,7 +110,7 @@ pub(crate) struct OidcService {
     pub secrets: SecretKey,
     pub databases: DatabaseRegistry,
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
-    pub entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// `AUTOXIDE_AUTH_SELF_REGISTRATION`.
     pub self_registration: bool,
 }
@@ -465,7 +465,7 @@ impl OidcService {
         };
         Ok(External {
             subject: claims.subject,
-            email: claims.email.map(|email| autoxide_kernel::email::normalize(&email)),
+            email: claims.email.map(|email| autoxide_kernel::unstable::email::normalize(&email)),
             email_verified,
             name: claims.name,
         })
@@ -512,7 +512,7 @@ impl OidcService {
             .map(str::to_owned);
         Ok(External {
             subject: id.to_string(),
-            email: email.map(autoxide_kernel::email::normalize),
+            email: email.map(autoxide_kernel::unstable::email::normalize),
             email_verified: primary.is_some_and(|entry| field(entry, "verified")),
             name,
         })
@@ -606,7 +606,7 @@ impl OidcService {
             return Ok(true);
         }
         let Some(configured_by) = provider.configured_by else { return Ok(false) };
-        let Some((by, actor)) = self.roles.user_principal(tenant, configured_by).await? else {
+        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
             return Ok(false);
         };
         // Người cấu hình phải còn hoạt động, là nhân sự và CÒN `auth.oidc.manage` lúc dùng: mất quyền
@@ -622,6 +622,20 @@ impl OidcService {
         } else {
             target.permissions().iter().all(|permission| actor.allows(permission))
         })
+    }
+
+    /// Người cấu hình `user_id` và quyền LÂU DÀI của họ (bỏ role đủ điều kiện, kể cả đang kích hoạt): nhà cung cấp
+    /// đăng nhập gộp tài khoản và trao role mặc định mãi về sau, nên không dựa trên quyền tạm của người cấu hình
+    /// (như luật nhóm SCIM).
+    async fn configurer(
+        &self,
+        tenant: &TenantContext,
+        user_id: Uuid,
+    ) -> Result<Option<(crate::api::User, autoxide_kernel::access::Principal)>, Error> {
+        let Some((user, _)) = self.roles.user_principal(tenant, user_id).await? else {
+            return Ok(None);
+        };
+        Ok(self.roles.lasting_principal(tenant, user_id).await?.map(|principal| (user, principal)))
     }
 
     /// Người cấu hình nhà cung cấp `provider` hiện tại còn trao được role mặc định của nó không; không
@@ -642,7 +656,7 @@ impl OidcService {
         else {
             return Err(refused());
         };
-        let Some((by, actor)) = self.roles.user_principal(tenant, configured_by).await? else {
+        let Some((by, actor)) = self.configurer(tenant, configured_by).await? else {
             return Err(refused());
         };
         if !by.is_active()
@@ -745,15 +759,9 @@ impl OidcService {
         if realm == Realm::Staff && provider.default_role_id.is_some() {
             self.require_configurer_grants_default(tenant, provider).await?;
         }
-        let fallback = email.split('@').next().unwrap_or_default().to_owned();
-        let name: String = external
-            .name
-            .clone()
-            .filter(|name| !name.trim().is_empty())
-            .unwrap_or(fallback)
-            .chars()
-            .take(100)
-            .collect();
+        // Nhà cung cấp hay để `name` = email: tên hiển thị không che, nên không bao giờ là email đầy đủ.
+        let name: String =
+            crate::user::display_name(external.name.as_deref(), &email).chars().take(100).collect();
         let input = NewUser { email: email.clone(), name, password: None };
         let user = match realm {
             Realm::Customer => self.users.create_customer(tenant, Actor::system(), input).await?,

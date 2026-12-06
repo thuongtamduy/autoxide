@@ -203,7 +203,7 @@ sàng sau tải.
 Bước 18 tìm theo ý nghĩa bằng cách so câu tìm với **mọi** vector của một ngôn ngữ
 trong bộ nhớ (tích vô hướng trên vector đã chuẩn hoá, giữ 50 kết quả tốt nhất), không dùng
 index ANN hay `pgvector` — để chạy như nhau trên SQLite và Postgres. Đo phần tính toán đó
-bằng đúng phép tính của `autoxide_kernel::ai::vector` (`dot`, `normalize`), build tối ưu
+bằng đúng phép tính của `autoxide_kernel::unstable::ai::vector` (`dot`, `normalize`), build tối ưu
 (`-C opt-level=3`, không `target-cpu=native`), **một nhân** Intel Xeon 2,1 GHz của máy 4
 nhân dùng chung; mỗi cỡ 7 lần, lấy trung vị. Không gồm lần gọi embedding cho câu tìm (một
 request tới nhà cung cấp, có bộ nhớ đệm) và lần đọc một dòng `version`.

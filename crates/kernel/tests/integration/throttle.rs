@@ -16,7 +16,7 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
-use autoxide_kernel::throttle::{Outcome, Throttle, tenant_table, throttle_migration};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle, tenant_table, throttle_migration};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 

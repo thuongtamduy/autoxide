@@ -11,14 +11,14 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_promotions::api::{GrantVoucher, VoucherSource};
-use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::{order_fact, referral, referral_code, referral_rule};
-use crate::events::{Change, ReferralRewarded};
+use crate::events::{ReferralRewarded, ReferralSnapshot};
 use crate::loyalty::points::NewLot;
 use crate::profiles::subject;
 use crate::service::{CustomersService, now};
+use autoxide_kernel::event::Change;
 
 const PENDING: &str = "pending";
 const REWARDED: &str = "rewarded";
@@ -334,11 +334,13 @@ impl CustomersService {
                 tenant,
                 Actor::system(),
                 Some(subject(row.referrer_profile_id)),
-                &ReferralRewarded(Change::after(json!({
-                    "referral_id": row.id, "org_id": org_id,
-                    "referrer_profile_id": row.referrer_profile_id,
-                    "referee_profile_id": row.referee_profile_id, "order_id": fact.order_id,
-                }))),
+                &ReferralRewarded(Change::created(ReferralSnapshot {
+                    referral_id: row.id,
+                    org_id,
+                    referrer_profile_id: row.referrer_profile_id,
+                    referee_profile_id: row.referee_profile_id,
+                    order_id: fact.order_id,
+                })),
             )
             .await?;
         Ok(Some((row, rule)))

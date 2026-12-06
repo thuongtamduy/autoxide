@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantId};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use uuid::Uuid;
 
@@ -74,7 +74,7 @@ fn rows(tenant_id: TenantId, count: u64, hash: &str, now: Timestamp) -> Vec<User
             UserRow {
                 id: Uuid::now_v7(),
                 tenant_id: TenantKey::new(tenant_id),
-                search_text: autoxide_kernel::search::fold(&format!("{email} {name}")),
+                search_text: autoxide_kernel::unstable::search::fold(&format!("{email} {name}")),
                 email,
                 name,
                 password_hash: Some(hash.to_owned()),

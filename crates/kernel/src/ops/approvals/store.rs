@@ -75,13 +75,34 @@ pub(super) fn view(row: &sea_orm::QueryResult) -> Result<ApprovalView, Error> {
 }
 
 pub(super) async fn find_view(tenant: &TenantContext, id: Uuid) -> Result<ApprovalView, Error> {
+    find_view_on(tenant, id, false).await
+}
+
+/// Like [`find_view`], read through the write connection: right after recording a request (a read replica may
+/// lag behind).
+pub(super) async fn find_view_latest(
+    tenant: &TenantContext,
+    id: Uuid,
+) -> Result<ApprovalView, Error> {
+    find_view_on(tenant, id, true).await
+}
+
+async fn find_view_on(
+    tenant: &TenantContext,
+    id: Uuid,
+    latest: bool,
+) -> Result<ApprovalView, Error> {
     let select = SqlQuery::select()
         .columns(COLUMNS)
         .from(Alias::new(TABLE))
         .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
         .and_where(Expr::col(Alias::new("id")).eq(id))
         .to_owned();
-    let row = tenant.database().read().query_one(&select).await?;
+    let row = if latest {
+        tenant.database().write().query_one(&select).await?
+    } else {
+        tenant.database().read().query_one(&select).await?
+    };
     row.as_ref().map(view).transpose()?.ok_or_else(|| not_found(id))
 }
 

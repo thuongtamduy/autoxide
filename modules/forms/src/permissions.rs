@@ -40,12 +40,14 @@ pub(crate) const FORMS_SUBMIT: Permission = Permission::new(
 );
 
 // Câu trả lời và email người gửi (bước 54 P8): câu trả lời tự do có thể chứa dữ liệu nhạy cảm (giấy tờ, sức khoẻ),
-// nên xếp `sensitive` — thiếu quyền này thì trả về đã che; có thì mỗi lần đọc ghi audit.
+// nên xếp `sensitive` — thiếu quyền này (ở đơn vị của form) thì trả về đã che; có thì mỗi lần đọc ghi audit.
 pub(crate) const FORMS_READ_PERSONAL: Permission = Permission::new(
     "forms.read_personal",
-    "See submission answers and sender emails unmasked (every such read is recorded in the audit log).",
+    "See submission answers and sender emails unmasked, for forms of the units it is granted at (every such read is \
+     recorded in the audit log).",
 )
-.with_risk(Risk::SensitiveData);
+.with_risk(Risk::SensitiveData)
+.scoped();
 
 pub(crate) fn all() -> Vec<Permission> {
     vec![FORMS_READ, FORMS_MANAGE, FORMS_REVIEW, FORMS_EXPORT, FORMS_SUBMIT, FORMS_READ_PERSONAL]

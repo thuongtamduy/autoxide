@@ -57,6 +57,7 @@ mod headers;
 mod health;
 mod home;
 mod idempotency;
+mod inner_call;
 mod input;
 mod json_schema;
 mod language;
@@ -129,7 +130,7 @@ const DOCS_HTML: &str = concat!(
 
 use crate::config::{CorsOrigins, HttpConfig};
 use crate::error::{Error, ErrorKind};
-pub(crate) use timeout::CallDeadline;
+pub(crate) use timeout::{CallDeadline, not_started};
 use timeout::{enforce_timeout, timed_out};
 
 pub use autoxide_macros::{Params, Schema, Validate, endpoint};
@@ -151,6 +152,7 @@ pub use extras::Extras;
 pub use graphql::GRAPHQL_PATH;
 pub use headers::Headers;
 pub use health::{Draining, Health, health_routes};
+pub(crate) use inner_call::kept_extensions;
 pub use input::{Body, Path, Query, State, Validate};
 pub use json_schema::JsonSchema;
 pub use llms::LLMS_PATH;
@@ -297,6 +299,8 @@ pub fn build(
         translations: Arc::new(extras.translations.clone()),
         schema: std::sync::OnceLock::new(),
         router: std::sync::OnceLock::new(),
+        introspection: crate::graphql::IntrospectionCache::default(),
+        limiter: std::sync::OnceLock::new(),
     });
     root = root.merge(graphql::routes(graphql_state.clone()));
     let mut graphql_routes = Vec::new();
@@ -498,7 +502,7 @@ pub fn build(
 
     // `None` khi rate limiting bị tắt; lớp vẫn có mặt và cho mọi request đi qua.
     let body_limits = Arc::new(body_limit::BodyLimits::new(config.body_limit, &extras.body_limits));
-    let detached = DetachedTasks::default();
+    let detached = DetachedTasks::limited(config.max_connections);
     let idempotency = extras.idempotency.map(|store| {
         Arc::new(idempotency::Settings {
             store,
@@ -510,13 +514,15 @@ pub fn build(
             resources: protected.clone(),
         })
     });
+    let limiter = rate_limit::RateLimiter::new(config.rate_limit).map(Arc::new);
     let _ = sync_state.router.set(sync::sync_router(
         sync_routes,
         body_limits.clone(),
         translations.clone(),
         idempotency.clone(),
+        limiter.clone(),
     ));
-    let limiter = rate_limit::RateLimiter::new(config.rate_limit).map(Arc::new);
+    let _ = graphql_state.limiter.set(limiter.clone());
     let _ = graphql_state.router.set(graphql::sub_router(
         graphql_routes,
         body_limits.clone(),

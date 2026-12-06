@@ -46,7 +46,7 @@ async fn khoa_ten_cu_duoc_bo_dau_va_tra_lai_khi_lui() {
             .bind("id", Uuid::now_v7())
             .bind("root", Uuid::nil())
             .bind("name", name.to_owned())
-            .bind("key", autoxide_kernel::search::normalize(name))
+            .bind("key", autoxide_kernel::unstable::search::normalize(name))
             .bind("at", Timestamp::now())
             .execute()
             .await
@@ -58,7 +58,7 @@ async fn khoa_ten_cu_duoc_bo_dau_va_tra_lai_khi_lui() {
             )
             .bind("id", Uuid::now_v7())
             .bind("name", name.to_owned())
-            .bind("key", autoxide_kernel::search::normalize(name))
+            .bind("key", autoxide_kernel::unstable::search::normalize(name))
             .bind("at", Timestamp::now())
             .execute()
             .await
@@ -67,8 +67,8 @@ async fn khoa_ten_cu_duoc_bo_dau_va_tra_lai_khi_lui() {
 
         let migrator = migrator(STEP, true);
         migrator.up(&database).await.unwrap();
-        let folded = autoxide_kernel::search::fold(name);
-        assert_ne!(folded, autoxide_kernel::search::normalize(name));
+        let folded = autoxide_kernel::unstable::search::fold(name);
+        assert_ne!(folded, autoxide_kernel::unstable::search::normalize(name));
         assert_eq!(
             read(&database, "SELECT name, name_key FROM media_item").await,
             [(name.to_owned(), folded.clone())]
@@ -81,7 +81,7 @@ async fn khoa_ten_cu_duoc_bo_dau_va_tra_lai_khi_lui() {
         migrator.down(&database, "media", 1).await.unwrap();
         assert_eq!(
             read(&database, "SELECT name, name_key FROM media_item").await,
-            [(name.to_owned(), autoxide_kernel::search::normalize(name))]
+            [(name.to_owned(), autoxide_kernel::unstable::search::normalize(name))]
         );
     })
     .await

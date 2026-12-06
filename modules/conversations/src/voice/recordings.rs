@@ -10,15 +10,14 @@ use autoxide_kernel::db::{Cond, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
-use autoxide_kernel::storage::{Storage, StoredFile, TenantStorage};
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, TenantId};
+use autoxide_kernel::unstable::storage::{Storage, StoredFile, TenantStorage};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use uuid::Uuid;
 
 use super::calls::{Call, call_not_found};
 use crate::entity::{call, callback, thread};
-use crate::events::{self, Change};
+use crate::events::{self, Changed};
 use crate::permissions::{RECORDINGS_READ, VOICE_MANAGE};
 use crate::service::{ConversationsService, now};
 
@@ -243,13 +242,10 @@ impl ConversationsService {
         let file =
             self.store(tenant)?.get(&key).await?.ok_or_else(|| recording_not_found(call_id))?;
         let transaction = tenant.db().begin_write().await?;
-        let event = events::RecordingOpened(Change {
-            before: None,
-            after: Some(
-                json!({"call_id": call_id, "org_id": row.org_id, "thread_id": row.thread_id}),
-            ),
-            audience: Vec::new(),
-        });
+        let event = events::RecordingOpened(Changed::created(
+            events::RecordingSnapshot { call_id, org_id: row.org_id, thread_id: row.thread_id },
+            Vec::new(),
+        ));
         let subject = events::thread_subject(row.thread_id);
         self.parts
             .outbox
@@ -325,13 +321,15 @@ impl ConversationsService {
         }
         let transaction = tenant.db().begin_write().await?;
         clear_recording(&transaction, row.id).await?;
-        let event = events::RecordingDeleted(Change {
-            before: None,
-            after: Some(
-                json!({"call_id": row.id, "org_id": row.org_id, "thread_id": row.thread_id, "reason": reason}),
-            ),
-            audience: Vec::new(),
-        });
+        let event = events::RecordingDeleted(Changed::created(
+            events::RecordingDeletedSnapshot {
+                call_id: row.id,
+                org_id: row.org_id,
+                thread_id: row.thread_id,
+                reason: reason.to_owned(),
+            },
+            Vec::new(),
+        ));
         let subject = events::thread_subject(row.thread_id);
         self.parts.outbox.record(&transaction, tenant, actor, subject, &event).await?;
         transaction.commit().await?;

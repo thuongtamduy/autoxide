@@ -51,7 +51,7 @@ pub(crate) struct NoteChanges {
 pub(crate) struct NoteService {
     outbox: Outbox,
     /// Quyền dùng theo gói (bước 35): hạn mức số ghi chú.
-    entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Luồng thay đổi cho app ngoại tuyến (bước 69 P2): mỗi lệnh ghi thêm một dòng trong CÙNG
     /// transaction, như event.
     sync: SyncLog,
@@ -63,8 +63,8 @@ pub(crate) const NOTES_SYNC: SyncResource =
 
 /// Hạn mức số ghi chú của một khách (bước 35). Mẫu cho module khác: khai trong `Manifest::limits`,
 /// giữ chỗ trước transaction, xác nhận khi xong, trả lại khi lỗi hay khi xoá.
-pub(crate) const NOTES_LIMIT: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::count("notes.notes", "Notes a tenant can keep.");
+pub(crate) const NOTES_LIMIT: autoxide_kernel::unstable::entitlement::Limit =
+    autoxide_kernel::unstable::entitlement::Limit::count("notes.notes", "Notes a tenant can keep.");
 
 fn note_reference(id: Uuid) -> String {
     format!("notes.note:{id}")
@@ -73,7 +73,7 @@ fn note_reference(id: Uuid) -> String {
 impl NoteService {
     pub(crate) fn new(
         outbox: Outbox,
-        entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+        entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
         sync: SyncLog,
     ) -> Self {
         NoteService { outbox, entitlements, sync }
@@ -380,7 +380,9 @@ async fn forget_user(sync: &SyncLog, event: &Delivered) -> Result<(), Error> {
 #[autoxide_kernel::async_trait]
 impl ShareTarget for NoteService {
     async fn target(&self, tenant: &TenantContext, id: Uuid) -> Result<Option<OrgTarget>, Error> {
-        let note = tenant.db().read().find::<Note>().filter(Note::ID.eq(id)).one().await?;
+        // `read_latest()`: chia sẻ thường làm ngay sau khi tạo ghi chú; bản sao đọc (`DATABASE_READ_URL`) có thể chưa
+        // thấy nó và trả 404 như không có.
+        let note = tenant.db().read_latest().find::<Note>().filter(Note::ID.eq(id)).one().await?;
         Ok(note.map(|note| target(tenant, &note)))
     }
 }
@@ -517,7 +519,7 @@ fn now() -> Timestamp {
 pub(crate) struct NoteCounter;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::entitlement::UsageCounter for NoteCounter {
+impl autoxide_kernel::unstable::entitlement::UsageCounter for NoteCounter {
     async fn count(&self, tenant: &TenantContext) -> Result<i64, Error> {
         tenant.db().read().find::<Note>().count().await
     }

@@ -1,6 +1,7 @@
 //! Gửi event tới các endpoint.
 //!
-//! 1. [`Fanout`] nhận mọi event (đăng ký `*`). Với mỗi endpoint đang bật muốn event đó:
+//! 1. [`Fanout`] nhận mọi event (đăng ký `*`). Với mỗi endpoint đang bật muốn event đó — endpoint của một nhánh
+//!    thì thêm điều kiện của `scope` (event trong nhánh, chủ còn quyền; không thì endpoint tạm dừng):
 //!    ghi một dòng `webhooks_delivery` và đưa một job vào hàng đợi, cùng transaction.
 //!    Event được giao lại thì index unique (endpoint, event) chặn bản trùng.
 //! 2. [`Sender`] chạy job: POST thân đã dựng tới endpoint, ký theo Standard Webhooks.
@@ -13,7 +14,7 @@ use std::time::Duration;
 
 use autoxide_kernel::db::{Bounds, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Delivered, EventHandler};
+use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Outbox};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
 use autoxide_kernel::unstable::tenancy::sandbox::{
@@ -23,7 +24,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entity::{DeliveryRow, EndpointRow};
-use crate::service::{Endpoint, now};
+use crate::scope::{self, Owners, Verdict};
+use crate::service::{Endpoint, now, snapshot};
 use crate::signature;
 
 /// Số lần thử gửi tối đa: backoff 2, 4, 8… giây tới một giờ, tổng gần hai giờ.
@@ -52,6 +54,10 @@ impl Job for Send {
 /// (bước 33): event của khách này không bao giờ tới địa chỉ của khách khác.
 pub(crate) struct Fanout {
     pub jobs: JobQueue,
+    /// Kiểm lại chủ của endpoint nhánh.
+    pub owners: Owners,
+    /// Event `webhooks.endpoint_paused`.
+    pub outbox: Outbox,
 }
 
 #[autoxide_kernel::async_trait]
@@ -68,24 +74,101 @@ impl EventHandler for Fanout {
             .all()
             .await?;
         let mut targets = Vec::new();
+        // Lỗi khi xét một endpoint (dòng hỏng, bộ xác thực / database lỗi tạm, endpoint vừa đổi lúc tạm dừng) không
+        // chặn các endpoint khác: tạo lần gửi cho các endpoint đã xét xong, rồi báo lỗi để kernel giao lại event cho
+        // bộ nhận này — lần sau xét lại endpoint lỗi; endpoint đã có lần gửi không bị tạo trùng (unique theo
+        // event + endpoint). Không bao giờ gửi khi chưa chắc.
+        let mut failed: Option<Error> = None;
         for row in rows {
-            let endpoint = Endpoint::from_row(row)?;
-            if endpoint.wants(&event.name) {
-                targets.push(endpoint);
+            let id = row.id;
+            match self.decide(tenant, row, event).await {
+                Ok(Some(endpoint)) => targets.push(endpoint),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::warn!(endpoint = %id, error = %error, "checking a webhook endpoint failed; the event is delivered again");
+                    failed.get_or_insert(error);
+                }
             }
         }
-        if targets.is_empty() {
-            return Ok(());
+        if !targets.is_empty() {
+            let body = body(event)?;
+            for target in targets {
+                self.create(&target, event, &body).await?;
+            }
         }
-        let body = body(event)?;
-        for target in targets {
-            self.create(&target, event, &body).await?;
+        if let Some(error) = failed {
+            return Err(error);
         }
         Ok(())
     }
 }
 
 impl Fanout {
+    /// Endpoint của dòng `row` có nhận `event` không (`Some`: gửi); tạm dừng endpoint khi người / credential đứng sau
+    /// nó không còn được.
+    async fn decide(
+        &self,
+        tenant: &TenantContext,
+        row: EndpointRow,
+        event: &Delivered,
+    ) -> Result<Option<Endpoint>, Error> {
+        let endpoint = Endpoint::from_row(row)?;
+        if !endpoint.wants(&event.name) {
+            return Ok(None);
+        }
+        let verdict = if scope::is_branch(tenant, endpoint.org_id) {
+            self.owners.verdict(tenant, &endpoint, event).await?
+        } else {
+            self.owners.tenant_verdict(tenant, &endpoint, event).await?
+        };
+        match verdict {
+            Verdict::Deliver => Ok(Some(endpoint)),
+            Verdict::Skip => Ok(None),
+            Verdict::Pause(reason) => {
+                self.pause(tenant, &endpoint, reason).await?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// Máy chủ tắt endpoint vì người / credential đứng sau nó không còn được (`reason`), cùng transaction với event
+    /// `webhooks.endpoint_paused`. Chỉ khi endpoint chưa đổi từ lúc đọc: người vừa sửa / bật lại (thành chủ mới) thì
+    /// báo lỗi để event được giao lại và xét lại với chủ mới.
+    async fn pause(
+        &self,
+        tenant: &TenantContext,
+        endpoint: &Endpoint,
+        reason: &'static str,
+    ) -> Result<(), Error> {
+        let now = now();
+        let transaction = tenant.db().begin_write().await?;
+        let paused = transaction
+            .update::<EndpointRow>()
+            .set(EndpointRow::DISABLED_AT, Some(now))
+            .set(EndpointRow::PAUSED_REASON, Some(reason.to_owned()))
+            .set(EndpointRow::UPDATED_AT, now)
+            .filter(EndpointRow::ID.eq(endpoint.id))
+            .filter(EndpointRow::DISABLED_AT.is_null())
+            .filter(EndpointRow::UPDATED_AT.eq(endpoint.updated_at))
+            .returning()
+            .await?;
+        let Some(after) = paused.into_iter().next() else {
+            transaction.rollback().await?;
+            return Err(Error::internal(
+                "a webhook endpoint changed while it was being paused; the event is delivered again",
+            ));
+        };
+        let after = Endpoint::from_row(after)?;
+        let event =
+            crate::events::EndpointPaused(Change::updated(snapshot(endpoint), snapshot(&after)));
+        let subject = crate::events::endpoint_subject(endpoint.id);
+        self.outbox.record(&transaction, tenant, Actor::system(), subject, &event).await?;
+        transaction.commit().await?;
+        tracing::warn!(endpoint_id = %endpoint.id, reason, "webhook endpoint paused: its owner can no longer receive its events");
+        metrics::counter!("webhooks_paused_total").increment(1);
+        Ok(())
+    }
+
     async fn create(&self, target: &Endpoint, event: &Delivered, body: &str) -> Result<(), Error> {
         let tenant = &event.tenant;
         let transaction = tenant.db().begin_write().await?;
@@ -422,6 +505,6 @@ impl JobHandler for Cleanup {
 }
 
 /// Dùng trong `Arc<dyn …>`.
-pub(crate) fn fanout() -> Arc<Fanout> {
-    Arc::new(Fanout { jobs: JobQueue::new("webhooks") })
+pub(crate) fn fanout(owners: Owners, outbox: Outbox) -> Arc<Fanout> {
+    Arc::new(Fanout { jobs: JobQueue::new("webhooks"), owners, outbox })
 }

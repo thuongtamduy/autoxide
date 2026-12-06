@@ -6,9 +6,9 @@
 //! vận đơn GHN tự đặt → GHN báo đã giao → hoá đơn điện tử qua SePay eInvoice. Mọi nhà cung cấp là
 //! `FakeProviderServer` trả lời đúng tài liệu. Từng lệnh khớp hướng dẫn `docs/guides/shop.md`.
 
-use autoxide_kernel::provider::{hex, hmac_sha256};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgTree, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
 use autoxide_testkit::{FakeProviderServer, TestDatabase};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -106,6 +106,8 @@ async fn open(test: &TestDatabase, providers: &Providers) -> Shop {
         ("AUTOXIDE_FILES_DIR", dir.display().to_string()),
         ("AUTOXIDE_MODULES", modules()),
         ("AUTOXIDE_HTTP_PUBLIC_URL", PUBLIC.to_owned()),
+        // URL `https`: production, khoá gốc bắt buộc.
+        ("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123".to_owned()),
         // Chỉ test mới đổi địa chỉ của nhà cung cấp (mặc định là địa chỉ thật của họ).
         ("AUTOXIDE_MOMO_API_URL", providers.momo.url().to_owned()),
         ("AUTOXIDE_GHN_API_URL", providers.ghn.url().to_owned()),

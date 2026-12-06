@@ -1,0 +1,1 @@
+- Notification messages of category `security` (verification codes, sign-in notices) always use their default text: a tenant-authored template could put `{{ code }}` or `{{ link }}` in an outside image or a link to another server. Saving one returns `notifications.template_locked`; templates saved earlier are ignored when sending.

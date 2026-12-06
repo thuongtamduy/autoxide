@@ -36,7 +36,7 @@ impl JobHandler for Cleanup {
         let sweep = job.all_tenants("expired sign-in data of every tenant");
         let mut removed = 0;
         // Số đếm của cửa sổ đã qua lâu và không còn khoá (bảng `auth_throttle` của kernel).
-        let throttle = autoxide_kernel::throttle::Throttle::new(
+        let throttle = autoxide_kernel::unstable::throttle::Throttle::new(
             "auth",
             1,
             std::time::Duration::from_secs(60),
@@ -52,8 +52,9 @@ impl JobHandler for Cleanup {
         // Token đặt lại mật khẩu và xác minh email đã hết hạn hay đã dùng (bảng `auth_tokens`
         // của kernel).
         let transaction = sweep.begin_write().await?;
-        removed +=
-            autoxide_kernel::tokens::OneTimeTokens::new("auth").purge(&transaction, now).await?;
+        removed += autoxide_kernel::unstable::tokens::OneTimeTokens::new("auth")
+            .purge(&transaction, now)
+            .await?;
         transaction.commit().await?;
         // Lời mời hết hạn quá lâu; event audit của nó giữ.
         let stale = now - Duration::from_days(crate::invitation::KEEP_DAYS);
@@ -138,6 +139,63 @@ mod tests {
 
     async fn age(database: &Database, sql: &str) {
         crate::testing::write_sql(database, sql).await;
+    }
+
+    #[tokio::test]
+    async fn don_client_oauth_dang_ky_dong_khong_dung_giu_client_con_dung() {
+        TestDatabase::run(async |test| {
+            let services = crate::testing::services(test).await;
+            let tenant = services.tenant.clone();
+            let database = services.database.clone();
+            let now = Timestamp::now();
+            let days = |count: i64| now - Duration::from_days(count);
+            // (tên, tạo lúc, dùng lần cuối, còn sau khi dọn)
+            let cases = [
+                ("fresh", now, None, true),
+                ("never-used", days(31), None, false),
+                ("in-use", days(100), Some(days(10)), true),
+                ("abandoned", days(100), Some(days(91)), false),
+            ];
+            let transaction = tenant.db().begin_write().await.unwrap();
+            for (name, created_at, last_used_at, _) in cases {
+                transaction
+                    .insert(ClientRow {
+                        tenant_id: autoxide_kernel::db::TenantKey::new(tenant.id()),
+                        id: Uuid::now_v7(),
+                        client_id: format!("client-{name}"),
+                        client_name: name.to_owned(),
+                        redirect_uris: "[]".to_owned(),
+                        created_at,
+                        last_used_at,
+                    })
+                    .exec()
+                    .await
+                    .unwrap();
+            }
+            transaction.commit().await.unwrap();
+
+            let context =
+                JobContext::for_database(database.clone(), KIND, serde_json::Value::Null, 1);
+            Cleanup.run(&context).await.unwrap();
+
+            let mut left: Vec<String> = tenant
+                .db()
+                .read()
+                .find::<ClientRow>()
+                .all()
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|row| row.client_name)
+                .collect();
+            left.sort();
+            let mut kept: Vec<String> =
+                cases.iter().filter(|case| case.3).map(|case| case.0.to_owned()).collect();
+            kept.sort();
+            assert_eq!(left, kept);
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

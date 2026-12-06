@@ -15,7 +15,7 @@ use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_media::api::Media;
 use autoxide_notifications::api::Notifier;
-use serde_json::{Value, json};
+
 use uuid::Uuid;
 
 use crate::config::ConversationsConfig;
@@ -46,17 +46,17 @@ pub(crate) struct Parts {
     /// Trả lời tự động của `support`; `None` khi không cài `support`.
     pub responder: Option<Arc<dyn autoxide_support::api::AutoResponder>>,
     /// Mô hình soạn bản nháp (module `ai`); `None` khi không cài.
-    pub ai: Option<Arc<dyn autoxide_kernel::ai::TextModel>>,
+    pub ai: Option<Arc<dyn autoxide_kernel::unstable::ai::TextModel>>,
     /// Quyền hiện tại của người khác (`principal_of`): kiểm người được giao làm được cuộc trò chuyện.
     pub authenticator: Option<Arc<dyn autoxide_kernel::access::Authenticator>>,
     /// Sổ đối tượng: kiểm bản ghi được hỏi; `None` trong test dựng tay.
-    pub resources: Option<autoxide_kernel::resource::ResourceDirectory>,
+    pub resources: Option<autoxide_kernel::unstable::resource::ResourceDirectory>,
     /// Nhà cung cấp thoại các bộ nối đã góp; rỗng thì không gọi điện được.
     pub voice: Vec<Arc<dyn autoxide_kernel::unstable::voice::VoiceProvider>>,
     /// Số điện thoại đã xác thực của tài khoản (gọi lại); `None` khi không cài `compliance`.
     pub accounts: Option<Arc<dyn autoxide_compliance::api::AccountVerification>>,
     /// Nơi lưu bản ghi âm (`files`); `None` thì không lưu được bản ghi.
-    pub storage: Option<Arc<dyn autoxide_kernel::storage::Storage>>,
+    pub storage: Option<Arc<dyn autoxide_kernel::unstable::storage::Storage>>,
     /// Khoá gốc: mã hoá số điện thoại của yêu cầu gọi lại theo khách.
     pub secret: Option<autoxide_kernel::secret::SecretKey>,
     /// Bản dịch (câu thông báo ghi âm, tóm tắt cuộc gọi).
@@ -164,34 +164,34 @@ pub(crate) fn finish(problems: Vec<FieldError>) -> Result<(), Error> {
 }
 
 /// Những gì audit cần biết về một cuộc trò chuyện — không nội dung.
-pub(crate) fn snapshot(thread: &Thread) -> Value {
-    json!({
-        "id": thread.id,
-        "org_id": thread.org_id,
-        "customer_user_id": thread.customer_user_id,
-        "subject": thread.subject,
-        "status": thread.status,
-        "assignee_user_id": thread.assignee_user_id,
-        "unread_customer": thread.unread_customer,
-        "unread_staff": thread.unread_staff,
-        "needs_agent": thread.needs_agent,
-        "auto_reply_paused": thread.auto_reply_paused,
-        "ticket_id": thread.ticket_id,
-    })
+pub(crate) fn snapshot(thread: &Thread) -> crate::events::ThreadSnapshot {
+    crate::events::ThreadSnapshot {
+        id: thread.id,
+        org_id: thread.org_id,
+        customer_user_id: thread.customer_user_id,
+        subject: thread.subject.clone(),
+        status: thread.status.clone(),
+        assignee_user_id: thread.assignee_user_id,
+        unread_customer: thread.unread_customer,
+        unread_staff: thread.unread_staff,
+        needs_agent: thread.needs_agent,
+        auto_reply_paused: thread.auto_reply_paused,
+        ticket_id: thread.ticket_id,
+    }
 }
 
 /// Event về tin nhắn: không mang nội dung.
 /// `org_id`: đơn vị của cuộc trò chuyện chứa tin (bảng tin không giữ cột này).
-pub(crate) fn message_snapshot(message: &Message, org_id: Uuid) -> Value {
-    json!({
-        "id": message.id,
-        "org_id": org_id,
-        "thread_id": message.thread_id,
-        "author_kind": message.author_kind,
-        "author_user_id": message.author_user_id,
-        "auto_reply": message.auto_reply,
-        "call_id": message.call_id,
-    })
+pub(crate) fn message_snapshot(message: &Message, org_id: Uuid) -> crate::events::MessageSnapshot {
+    crate::events::MessageSnapshot {
+        id: message.id,
+        org_id,
+        thread_id: message.thread_id,
+        author_kind: message.author_kind.clone(),
+        author_user_id: message.author_user_id,
+        auto_reply: message.auto_reply,
+        call_id: message.call_id,
+    }
 }
 
 /// Mảng ID ảnh lưu dạng JSON.

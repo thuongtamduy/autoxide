@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::identity::IdentityVerifier;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsReceipt, SmsSender};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{FakeIdentityVerifier, FakeSmsSender, TestApp, TestDatabase};

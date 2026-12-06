@@ -3,11 +3,11 @@
 //! sử phiếu (đã bỏ email, số điện thoại) ở `input`; kết quả theo JSON Schema.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{Part, Prompt};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Part, Prompt};
 use serde_json::json;
 use uuid::Uuid;
 

@@ -17,23 +17,23 @@ impl UserService {
         actor: Actor,
         id: Uuid,
     ) -> Result<(), Error> {
-        self.lock_out_since_in(tenant, transaction, actor, id, None).await
+        self.lock_out_keeping_in(tenant, transaction, actor, id, false).await
     }
 
-    /// Như [`lock_out_in`](Self::lock_out_in); có `since` (báo "không phải tôi", `since` = lúc đổi email) thì
-    /// KHÔNG gỡ TOTP, và — khi passkey là yếu tố thứ hai duy nhất của role đòi MFA (`role::passkey_required_on`)
-    /// — giữ passkey thêm trước `since`. Vì người giữ hộp thư CŨ (có thể chính là lý do chủ đổi email) cũng báo
-    /// được: gỡ yếu tố thứ hai thì người đó đặt lại mật khẩu qua mail rồi vào thẳng, không cần mã. TOTP chỉ là
-    /// yếu tố thứ hai: không có mật khẩu, passkey hay phiên thì không ai vào được bằng nó; nếu nó là của kẻ
-    /// chiếm, chủ nhờ quản trị viên tắt MFA. Passkey giữ lại (có trước lần đổi) mà là của kẻ chiếm thì chủ đăng
-    /// nhập bằng passkey của mình rồi gỡ nó.
-    pub(crate) async fn lock_out_since_in(
+    /// Như [`lock_out_in`](Self::lock_out_in); `keep_second_factor` (báo "không phải tôi" sau đổi email) thì KHÔNG
+    /// gỡ TOTP, và KHÔNG gỡ passkey khi passkey là yếu tố thứ hai duy nhất của role đòi MFA
+    /// (`role::passkey_required_on`) — dù thêm trước hay sau lần đổi. Vì người giữ hộp thư CŨ (có thể chính là lý do
+    /// chủ đổi email) cũng báo được: gỡ yếu tố thứ hai thì người đó đặt lại mật khẩu qua mail rồi vào thẳng, không
+    /// cần mã. TOTP chỉ là yếu tố thứ hai: không có mật khẩu, passkey hay phiên thì không ai vào được bằng nó; nếu nó
+    /// là của kẻ chiếm, chủ nhờ quản trị viên tắt MFA. Passkey giữ lại mà là của kẻ chiếm thì chủ đăng nhập bằng
+    /// passkey của mình rồi gỡ nó.
+    pub(crate) async fn lock_out_keeping_in(
         &self,
         tenant: &TenantContext,
         transaction: &TenantTx,
         actor: Actor,
         id: Uuid,
-        since: Option<Timestamp>,
+        keep_second_factor: bool,
     ) -> Result<(), Error> {
         transaction
             .update::<UserRow>()
@@ -46,28 +46,12 @@ impl UserService {
         SessionService::drop_mfa_challenges(transaction, id).await?;
         crate::passkey::drop_ceremonies_in(transaction, id).await?;
         let outbox = &self.outbox;
-        match since {
-            // TOTP (kể cả bật sau `since`) còn thì nó canh cửa: gỡ mọi passkey như thường.
-            Some(since) if crate::role::passkey_required_on(transaction, id).await? => {
-                crate::passkey::remove_added_since_in(
-                    transaction,
-                    tenant,
-                    outbox,
-                    actor,
-                    id,
-                    since,
-                )
-                .await?;
-            }
-            Some(_) => {
-                crate::passkey::remove_all_in(transaction, tenant, outbox, actor, id, false)
-                    .await?;
-            }
-            None => {
-                crate::passkey::remove_all_in(transaction, tenant, outbox, actor, id, false)
-                    .await?;
-                crate::mfa::remove_in(transaction, tenant, outbox, actor, id, false).await?;
-            }
+        if !keep_second_factor {
+            crate::mfa::remove_in(transaction, tenant, outbox, actor, id, false).await?;
+        }
+        // TOTP còn (giữ lại) thì nó canh cửa: passkey gỡ như thường.
+        if !(keep_second_factor && crate::role::passkey_required_on(transaction, id).await?) {
+            crate::passkey::remove_all_in(transaction, tenant, outbox, actor, id, false).await?;
         }
         crate::api_key::revoke_all_in(transaction, tenant, outbox, actor, id).await?;
         let subject = id.to_string();

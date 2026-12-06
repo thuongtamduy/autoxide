@@ -27,15 +27,15 @@ use autoxide_kernel::time::{Date, Duration};
 use autoxide_ledger::api::Side;
 use uuid::Uuid;
 
-use crate::api::{CodStatement, CodStatementLine, ShipmentStatus, events as names};
+use crate::api::{CodStatement, CodStatementLine, ShipmentStatus};
 use crate::carriers::within;
 use crate::entity::{CodDiscrepancyRow, CodStatementLineRow, CodStatementRow, ShipmentRow};
 use crate::errors;
-use crate::events::RecordNamed;
 use crate::jobs::SettleCod;
 use crate::ledger::Account;
 use crate::service::{ShippingService, now};
 use crate::shipments::status_of;
+use autoxide_kernel::event::Change;
 
 /// Danh sách lý do giải quyết chênh lệch.
 pub(crate) const RESOLUTION_LIST: &str = "shipping.cod_resolution";
@@ -47,7 +47,7 @@ pub(crate) fn parse_csv(
     text: &str,
     currency: autoxide_kernel::money::Currency,
 ) -> Result<Vec<CodStatementLine>, Error> {
-    let rows = autoxide_kernel::csv::read(text, MAX_LINES + 1).map_err(|error| {
+    let rows = autoxide_kernel::unstable::csv::read(text, MAX_LINES + 1).map_err(|error| {
         Error::validation(vec![
             FieldError::new("csv", "csv", "is not valid CSV: {problem}")
                 .with_param("problem", error),
@@ -302,21 +302,23 @@ impl ShippingService {
         after.cod_status = "settled".to_owned();
         after.updated_at = now();
         crate::shipments::save_shipment(transaction, &after, None).await?;
-        let mut payload =
-            serde_json::to_value(crate::shipments::event_of(&after)).map_err(Error::internal)?;
         // tiền COD về người bán (hay đối tác thu hộ của người bán), không về nhà vận hành sàn.
-        payload["seller_org_id"] = serde_json::json!(after.org_id);
-        payload["paid_to"] = serde_json::json!({"kind": "carrier_account_payee", "carrier_account_id": after.carrier_account_id});
-        payload["statement_line_id"] = serde_json::json!(line_id);
-        let change = crate::events::Change { before: None, after: Some(payload) };
+        let event = crate::events::CodSettled(Change::created(crate::events::CodSettledSnapshot {
+            shipment: crate::shipments::event_of(&after),
+            seller_org_id: after.org_id,
+            paid_to: crate::events::CodPaidTo {
+                kind: "carrier_account_payee".to_owned(),
+                carrier_account_id: after.carrier_account_id,
+            },
+            statement_line_id: line_id,
+        }));
         self.outbox
-            .record_named(
+            .record(
                 transaction,
                 tenant,
                 Actor::system(),
-                names::COD_SETTLED,
                 crate::events::shipment_subject(after.id),
-                &change,
+                &event,
             )
             .await?;
         self.jobs
@@ -426,27 +428,24 @@ impl ShippingService {
                 .exec()
                 .await?;
         }
-        let change = crate::events::Change {
-            before: None,
-            after: Some(serde_json::json!({
-                "discrepancy_id": row.id,
-                "kind": row.kind,
-                "shipment_id": row.shipment_id,
+        let event =
+            crate::events::CodMismatch(Change::created(crate::events::CodMismatchSnapshot {
+                discrepancy_id: row.id,
+                kind: row.kind.clone(),
+                shipment_id: row.shipment_id,
                 // Đơn vị của vận đơn; báo cáo không khớp vận đơn nào → `null` (cả khách).
-                "org_id": shipment.map(|row| row.org_id),
-                "order_id": shipment.map(|row| row.order_id),
-                "expected": Money::from_columns(expected, currency).ok(),
-                "reported": Money::from_columns(reported, currency).ok(),
-            })),
-        };
+                org_id: shipment.map(|row| row.org_id),
+                order_id: shipment.map(|row| row.order_id),
+                expected: Money::from_columns(expected, currency).ok(),
+                reported: Money::from_columns(reported, currency).ok(),
+            }));
         self.outbox
-            .record_named(
+            .record(
                 transaction,
                 tenant,
                 Actor::system(),
-                names::COD_MISMATCH,
                 crate::events::discrepancy_subject(id),
-                &change,
+                &event,
             )
             .await?;
         Ok(true)
@@ -589,13 +588,12 @@ impl ShippingService {
                 .map(|shipment| shipment.org_id),
             None => None,
         };
-        let change = crate::events::Change {
-            before: None,
-            after: Some(serde_json::json!({
-                "discrepancy_id": id, "org_id": org_id, "resolution_code": code,
-                "shipment_id": row.shipment_id,
-            })),
-        };
+        let change = Change::created(crate::events::CodResolvedSnapshot {
+            discrepancy_id: id,
+            org_id,
+            resolution_code: code.to_owned(),
+            shipment_id: row.shipment_id,
+        });
         self.outbox
             .record(
                 &transaction,

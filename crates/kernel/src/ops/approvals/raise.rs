@@ -17,7 +17,8 @@ pub struct NewApproval {
     pub summary: String,
     /// Who asks; they cannot decide it.
     pub requested_by: Uuid,
-    /// Any of these permissions decides it (at least one).
+    /// Any of these permissions decides it (at least one); with [`NewApproval::reach`], the person must hold every
+    /// one of them the reach holds, as widely.
     pub permissions: Vec<String>,
     /// How long it waits for a decision.
     pub lifetime: crate::time::Duration,
@@ -57,8 +58,9 @@ impl NewApproval {
         self
     }
 
-    /// The person who decides must hold one of the permissions at least as widely as `reach` (e.g. the unit of the
-    /// record the command acts on), not merely somewhere: a branch manager does not approve for another branch.
+    /// The person who decides must hold every permission `reach` holds among `permissions`, at least as widely as
+    /// `reach` (e.g. the unit of the record the command acts on), not merely somewhere: a branch manager does not
+    /// approve for another branch.
     #[must_use]
     pub fn reach(mut self, reach: &Principal) -> Self {
         self.requester = serde_json::to_string(&reach.snapshot()).ok();
@@ -151,4 +153,29 @@ pub async fn withdraw<E: crate::db::Executor + ?Sized>(
         .to_owned();
     connection.execute(&update).await?;
     Ok(())
+}
+
+/// The person who decided the module's request `id`, with the permissions they held WHEN they decided (the tenant's
+/// guardrail and their membership conditions applied, as in that request): a module checks the decision against these,
+/// not against what the person holds later or outside a request. `None`: not decided, not the module's kind of request
+/// (`kind`), or decided before this was kept.
+pub async fn decider<E: crate::db::Executor + ?Sized>(
+    connection: &E,
+    tenant: &TenantContext,
+    kind: &str,
+    id: Uuid,
+) -> Result<Option<Principal>, Error> {
+    let connection = &crate::db::Via::of(connection);
+    let select = SqlQuery::select()
+        .column(Alias::new("decider"))
+        .from(Alias::new(TABLE))
+        .and_where(Expr::col(Alias::new("tenant_id")).eq(tenant.id().as_uuid()))
+        .and_where(Expr::col(Alias::new("id")).eq(id))
+        .and_where(Expr::col(Alias::new("kind")).eq(kind))
+        .to_owned();
+    let Some(row) = connection.query_one(&select).await? else { return Ok(None) };
+    let Some(text) = row.try_get::<Option<String>>("", "decider")? else { return Ok(None) };
+    let snapshot: crate::access::PrincipalSnapshot =
+        serde_json::from_str(&text).map_err(Error::internal)?;
+    Ok(Some(snapshot.restore()))
 }

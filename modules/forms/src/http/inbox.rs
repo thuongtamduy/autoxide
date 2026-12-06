@@ -11,7 +11,7 @@ use autoxide_kernel::http::{
 use autoxide_kernel::pagination::{Page, PageQuery};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::version::{IfMatch, Tagged};
+use autoxide_kernel::version::{IfMatch, Masked, Tagged};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::{Map, Value};
@@ -102,17 +102,23 @@ pub(crate) struct SubmissionResponse {
     pub email: Option<String>,
     /// Language the sender saw: `en` or `vi`.
     pub locale: Option<String>,
-    /// Page the form was sent from.
+    /// Page the form was sent from. Without `forms.read_personal` only its scheme and host
+    /// (`https://shop.example`): the path, query and fragment may carry personal data.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub page_url: Option<String>,
-    /// Page that led the sender to the form, when the website sends it.
+    /// Page that led the sender to the form, when the website sends it. Shortened like `page_url`
+    /// without `forms.read_personal`.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub referrer: Option<String>,
     pub user_agent: Option<String>,
     /// Keyed hash of the sender's network block (never the address itself); cleared after
-    /// `AUTOXIDE_FORMS_IP_RETENTION_DAYS`.
+    /// `AUTOXIDE_FORMS_IP_RETENTION_DAYS`. Masked (`•••`) without `forms.read_personal`.
+    #[schema(extensions(("x-data-class" = json!("personal"))))]
     pub ip_fingerprint: Option<String>,
     /// Proof of consent when the form has a `consent` field: `{text, version, at, source,
-    /// field, ip_fingerprint}` — the exact text shown, the form version, when.
-    #[schema(value_type = Option<Object>)]
+    /// field, ip_fingerprint}` — the exact text shown, the form version, when. Its
+    /// `ip_fingerprint` is masked (`•••`) without `forms.read_personal`.
+    #[schema(value_type = Option<Object>, extensions(("x-data-class" = json!("personal"))))]
     pub consent: Option<Value>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
@@ -235,9 +241,10 @@ pub(crate) async fn get_submission(
     tenant: TenantContext,
     principal: Principal,
     Path(id): Path<Uuid>,
-) -> Result<Tagged<SubmissionResponse>, Error> {
+) -> Result<Masked<Tagged<SubmissionResponse>>, Error> {
     let found = service.get_submission(&tenant, &principal, id).await?;
-    Ok(Tagged { version: found.row.updated_at, data: found.into() })
+    let masked = found.masked;
+    Ok(Masked::new(masked, Tagged { version: found.row.updated_at, data: found.into() }))
 }
 
 /// A new status for a submission.
@@ -276,11 +283,12 @@ pub(crate) async fn update_submission(
     Path(id): Path<Uuid>,
     if_match: IfMatch,
     ValidJson(input): ValidJson<UpdateSubmissionRequest>,
-) -> Result<Tagged<SubmissionResponse>, Error> {
+) -> Result<Masked<Tagged<SubmissionResponse>>, Error> {
     let expected = if_match.required()?;
     let found =
         service.set_submission_status(&tenant, &principal, id, input.status, expected).await?;
-    Ok(Tagged { version: found.row.updated_at, data: found.into() })
+    let masked = found.masked;
+    Ok(Masked::new(masked, Tagged { version: found.row.updated_at, data: found.into() }))
 }
 
 /// Delete a submission.
@@ -368,7 +376,7 @@ pub(crate) async fn get_email_data(
     // Kiểm quyền trước khi đọc `email`: người không có quyền nhận 403, không phải 422.
     principal.require(&crate::permissions::FORMS_EXPORT)?;
     let found = service.submissions_of_email(&tenant, &principal, query.email()?).await?;
-    let email = autoxide_kernel::email::normalize(query.email()?);
+    let email = autoxide_kernel::unstable::email::normalize(query.email()?);
     let submissions = found.into_iter().map(SubmissionResponse::from).collect();
     Ok(Data { data: EmailDataResponse { email, submissions } })
 }

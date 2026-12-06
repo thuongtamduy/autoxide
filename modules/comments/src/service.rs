@@ -14,19 +14,19 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use autoxide_kernel::access::PostingVerification;
-use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::db::{AcceptedBy, Expr, Queries, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::i18n::Translations;
-use autoxide_kernel::mail::Mailer;
-use autoxide_kernel::resource::ResourceDirectory;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantSettings, parsed_setting};
-use autoxide_kernel::tokens::OneTimeTokens;
+use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::resource::ResourceDirectory;
+use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+
 use uuid::Uuid;
 
 use crate::config::{self, CommentsConfig, Rules};
@@ -186,17 +186,17 @@ pub(crate) fn comment_not_found(id: Uuid) -> Error {
 }
 
 /// Tóm tắt bình luận cho event: không chữ, không tên, không email.
-pub(crate) fn summary(row: &comment::Model) -> Value {
-    json!({
-        "id": row.id,
-        "target_type": row.target_type,
-        "target_id": row.target_id,
-        "root_id": row.root_id,
-        "parent_id": row.parent_id,
-        "reply_to_id": row.reply_to_id,
-        "author_kind": row.author_kind,
-        "status": row.status,
-    })
+pub(crate) fn summary(row: &comment::Model) -> crate::events::CommentSummary {
+    crate::events::CommentSummary {
+        id: row.id,
+        target_type: row.target_type.clone(),
+        target_id: row.target_id.clone(),
+        root_id: row.root_id,
+        parent_id: row.parent_id,
+        reply_to_id: row.reply_to_id,
+        author_kind: row.author_kind.clone(),
+        status: row.status.clone(),
+    }
 }
 
 /// Dòng `comments_targets` của đích, tạo nếu chưa có (`ON CONFLICT DO NOTHING`: hai request
@@ -346,6 +346,8 @@ pub(crate) struct Comment {
     pub row: comment::Model,
     /// Tên của khách, hay tên hồ sơ của người dùng; `None` khi đã xoá.
     pub name: Option<String>,
+    /// Email người viết đã che cho người xem này (thiếu `comments.read_personal`): REST trả ETag biến thể riêng.
+    pub masked: bool,
 }
 
 impl Comment {
@@ -371,7 +373,7 @@ impl CommentsService {
                     None => row.author_name.clone(),
                 };
                 let name = if Status::of(&row) == Status::Deleted { None } else { name };
-                Comment { row, name }
+                Comment { row, name, masked: false }
             })
             .collect())
     }

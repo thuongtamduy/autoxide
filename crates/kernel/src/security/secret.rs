@@ -46,11 +46,16 @@ const SIGNING_KEY: &str = "signing_key";
 
 pub(crate) const SECRET_KEY: Setting = Setting::new(
     "AUTOXIDE_SECRET_KEY",
-    "Key that signs short-lived tokens of every module (form tokens, anti-spam challenges): at \
-     least 32 characters, random. Generate one with `openssl rand -base64 48`. When unset, one \
-     is generated once and kept in the database, so every server sharing the database uses it. \
-     Changing it invalidates tokens already handed out (they live minutes, not days).",
+    "Root key of the server: signs short-lived tokens of every module (form tokens, anti-spam \
+     challenges), keys stored hashes and encrypts stored secrets. At least 32 characters, random: \
+     generate one with `openssl rand -base64 48`, set the same value on every server and keep a \
+     copy apart from the database backups. Required in production (AUTOXIDE_HTTP_PUBLIC_URL \
+     starting with `https://`, or AUTOXIDE_TENANCY_MODE=multi): the server does not start \
+     without it. On a development server it may stay unset: one is then generated once and kept \
+     in the database. Changing it invalidates tokens already handed out (they live minutes, not \
+     days).",
 )
+.stable()
 .secret()
 .with_example("change-me-to-a-long-random-value-from-openssl-rand");
 
@@ -59,7 +64,7 @@ pub(crate) const SECRET_KEY_PREVIOUS: Setting = Setting::new(
     "Old values of AUTOXIDE_SECRET_KEY, separated by commas, while rotating the key: secrets stored \
      encrypted with an old key stay readable until `autoxide secrets reseal` encrypts them again \
      with the current one. Remove them after that.",
-)
+).stable()
 .secret();
 
 /// Reads `AUTOXIDE_SECRET_KEY_PREVIOUS` (optional): a comma-separated list.
@@ -206,6 +211,7 @@ impl SecretKey {
     /// same number in the same tenant always gives the same key (grouping orders, delivery statistics); two
     /// tenants give different keys, so data cannot be compared across tenants. Modules store this key instead
     /// of the number for lookups, and never show it to users.
+    #[cfg(feature = "unstable")]
     pub async fn phone_key(
         &self,
         tenant: crate::tenancy::TenantId,

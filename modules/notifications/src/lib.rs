@@ -50,7 +50,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{Job as _, JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::throttle::Throttle;
 
 use crate::config::NotificationsConfig;
 use crate::registry::Kinds;
@@ -137,7 +137,10 @@ impl Module for NotificationsModule {
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
             consents: context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok(),
             rules: context.require::<dyn autoxide_compliance::api::ComplianceRules>().ok(),
-            mailer: context.require::<dyn autoxide_kernel::mail::Mailer>().ok(),
+            marketing_limits: context
+                .require::<dyn autoxide_compliance::api::MarketingLimits>()
+                .ok(),
+            mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             zns: context.require::<dyn autoxide_kernel::unstable::zns::ZnsSender>().ok(),
             web_push: context.require::<dyn autoxide_kernel::unstable::push::WebPushSender>().ok(),
@@ -145,7 +148,7 @@ impl Module for NotificationsModule {
                 .require::<dyn autoxide_kernel::unstable::push::MobilePushSender>()
                 .ok(),
             templates: context
-                .require::<autoxide_kernel::template::TemplateEngine>()
+                .require::<autoxide_kernel::unstable::template::TemplateEngine>()
                 .map(|engine| (*engine).clone())
                 .unwrap_or_default(),
             legal: context.require::<dyn autoxide_compliance::api::LegalProfiles>().ok(),

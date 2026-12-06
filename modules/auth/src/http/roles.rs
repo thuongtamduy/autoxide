@@ -57,6 +57,7 @@ pub(crate) struct PermissionResponse {
 #[derive(Debug, Clone, Serialize, Deserialize, Schema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RoleGrant {
+    /// Name of the permission the role grants (see `GET /api/v1/auth/permissions`).
     #[schema(example = "notes.read")]
     pub permission: String,
     // Mô tả lấy từ chính `Scope` (doc ở đây sẽ biến trường thành `allOf` sai kiểu). Permission
@@ -132,23 +133,31 @@ pub(crate) struct ConflictResponse {
     first: String,
     #[schema(example = "payments.approve")]
     second: String,
-    /// Why one person should not hold both.
+    /// Why one person should not hold both, in the language of `Accept-Language`.
     reason: String,
 }
 
 impl RoleResponse {
-    /// The answer to saving a role: with the conflicting pairs among its permissions (all declared pairs for a
-    /// role with every permission).
-    pub(crate) fn saved(role: Role, catalog: &autoxide_kernel::access::PermissionCatalog) -> Self {
+    /// The answer to saving a role: with the conflicting pairs among the permissions it grants (all declared pairs
+    /// for a role with every permission), never counting a permission the role denies; reasons in `language`.
+    pub(crate) fn saved(
+        role: Role,
+        roles: &crate::role::RoleService,
+        language: autoxide_kernel::i18n::Language,
+    ) -> Self {
         let all = role.all_permissions;
-        let held: std::collections::BTreeSet<String> = role.permissions.iter().cloned().collect();
-        let conflicts = catalog
-            .conflicts_among(|name| all || held.contains(name))
+        let held: std::collections::BTreeSet<&str> =
+            role.permissions.iter().map(String::as_str).collect();
+        let denied: std::collections::BTreeSet<&str> =
+            role.denies.iter().map(String::as_str).collect();
+        let conflicts = roles
+            .catalog()
+            .conflicts_among(|name| (all || held.contains(name)) && !denied.contains(name))
             .into_iter()
             .map(|conflict| ConflictResponse {
                 first: conflict.first().to_owned(),
                 second: conflict.second().to_owned(),
-                reason: conflict.reason().to_owned(),
+                reason: roles.describe(conflict.reason(), language),
             })
             .collect();
         let mut response = RoleResponse::from(role);
@@ -365,11 +374,12 @@ async fn create_role(
     State(state): State<Arc<HttpState>>,
     tenant: TenantContext,
     principal: Principal,
+    language: autoxide_kernel::i18n::Language,
     ValidJson(input): ValidJson<RoleRequest>,
 ) -> Result<Created<RoleResponse>, Error> {
     principal.require(&ROLES_MANAGE)?;
     let role = state.roles.create(&tenant, Actor::from(&principal), input.into()).await?;
-    let saved = RoleResponse::saved(role.clone(), state.roles.catalog());
+    let saved = RoleResponse::saved(role.clone(), &state.roles, language);
     Ok(Created::new(format!("/auth/roles/{}", role.id), saved))
 }
 
@@ -430,13 +440,14 @@ async fn replace_role(
     principal: Principal,
     Path(id): Path<Uuid>,
     if_match: IfMatch,
+    language: autoxide_kernel::i18n::Language,
     ValidJson(input): ValidJson<RoleRequest>,
 ) -> Result<Tagged<RoleResponse>, Error> {
     principal.require(&ROLES_MANAGE)?;
     let expected = if_match.expected()?;
     let role = state.roles.update_as(&tenant, &principal, id, input.into(), expected).await?;
     let version = role.updated_at;
-    Ok(Tagged { version, data: RoleResponse::saved(role, state.roles.catalog()) })
+    Ok(Tagged { version, data: RoleResponse::saved(role, &state.roles, language) })
 }
 
 /// Delete a role.

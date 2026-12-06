@@ -31,6 +31,16 @@ const NOTE_MOVED: EventInfo =
 #[derive(Serialize)]
 struct NoteMoved(serde_json::Value);
 
+/// Event không khai `about_unit`; payload của nó có thể có trường tên `org_id` mang nghĩa khác.
+const NOTE_SHARED: EventInfo = EventInfo::new("notes.note_shared", "A note was shared.");
+
+#[derive(Serialize)]
+struct NoteShared(serde_json::Value);
+
+impl Event for NoteShared {
+    const NAME: &'static str = "notes.note_shared";
+}
+
 impl Event for NoteMoved {
     const NAME: &'static str = "notes.note_moved";
 }
@@ -76,7 +86,7 @@ impl Module for Notes {
                     autoxide_kernel::event::outbox_access_migration("k0001_event_access", "notes"),
                 ]
             })
-            .events([NOTE_CREATED, NOTE_MOVED])
+            .events([NOTE_CREATED, NOTE_MOVED, NOTE_SHARED])
     }
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
@@ -316,12 +326,16 @@ async fn ben_nhan_loi_thi_giao_lai_roi_danh_dau_hong() {
     .unwrap();
 }
 
-/// Event xoá tài khoản và cắt cửa vào tài khoản không bao giờ bị bỏ: quá
+/// Event xoá tài khoản, cắt cửa vào tài khoản và thu hồi API key / grant OAuth không bao giờ bị bỏ: quá
 /// số lần thử vẫn được giao lại, theo từng bên nhận.
 #[tokio::test]
 async fn event_xoa_tai_khoan_thu_lai_mai() {
-    for name in [autoxide_kernel::privacy::USER_DELETED, autoxide_kernel::accounts::ACCESS_REVOKED]
-    {
+    for name in [
+        autoxide_kernel::privacy::USER_DELETED,
+        autoxide_kernel::unstable::accounts::ACCESS_REVOKED,
+        autoxide_kernel::unstable::accounts::API_KEY_REVOKED,
+        autoxide_kernel::unstable::accounts::OAUTH_REVOKED,
+    ] {
         TestDatabase::run(async |test| {
             let recorder = Arc::new(Recorder { fail: true, ..Recorder::default() });
             let listener = Listener { event: Subscription::ALL, recorder: recorder.clone() };
@@ -695,6 +709,40 @@ async fn outbox_standalone_kiem_org_id_nhu_chuong_trinh_that() {
             .record(&write_tx, &tenant, Actor::system(), None, &NoteCreated { title: "x".into() })
             .await
             .unwrap();
+    })
+    .await
+    .unwrap();
+}
+
+/// Chỉ event khai `about_unit` có nút (`Delivered::org_id`) khi kernel giao: event khác có trường `org_id` trong payload
+/// vẫn không thuộc nút nào, nên bên nhận giới hạn theo nhánh (webhook nhánh, luật tự động của nút con) không nhận nhầm.
+#[tokio::test]
+async fn chi_event_theo_don_vi_moi_co_nut() {
+    TestDatabase::run(async |test| {
+        let recorder = Arc::new(Recorder::default());
+        let listener = Listener { event: Subscription::ALL, recorder: recorder.clone() };
+        let setup = setup(test, listener).await;
+        let tenant = autoxide_kernel::tenancy::TenantContext::default_on(setup.database.clone());
+        let org = Uuid::now_v7();
+        let write_tx = tenant.db().begin_write().await.unwrap();
+        let payload = serde_json::json!({"org_id": org});
+        setup
+            .outbox
+            .record(&write_tx, &tenant, Actor::system(), None, &NoteMoved(payload.clone()))
+            .await
+            .unwrap();
+        setup
+            .outbox
+            .record(&write_tx, &tenant, Actor::system(), None, &NoteShared(payload))
+            .await
+            .unwrap();
+        write_tx.commit().await.unwrap();
+        let dispatcher = setup.modules.dispatcher().unwrap();
+        while dispatcher.run_once().await.unwrap() > 0 {}
+        let seen = recorder.seen.lock().unwrap();
+        let of = |name: &str| seen.iter().find(|event| event.name == name).unwrap().org_id();
+        assert_eq!(of("notes.note_moved").map(|org| org.as_uuid()), Some(org));
+        assert_eq!(of("notes.note_shared"), None, "event không khai `about_unit` không có nút");
     })
     .await
     .unwrap();

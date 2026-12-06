@@ -1,4 +1,4 @@
-//! The shared template engine `autoxide_kernel::template` (step 37 item 2): ONE template
+//! The shared template engine `autoxide_kernel::unstable::template` (step 37 item 2): ONE template
 //! language for the whole project (Jinja syntax via `minijinja`), for templates written by tenants themselves
 //! — document print templates (step 36), mail and notification templates (step 37, later).
 //!

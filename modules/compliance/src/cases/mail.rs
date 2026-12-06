@@ -37,7 +37,7 @@ impl ComplianceService {
         contact
             .get("email")
             .and_then(Value::as_str)
-            .filter(|email| autoxide_kernel::email::is_valid(email))
+            .filter(|email| autoxide_kernel::unstable::email::is_valid(email))
             .map(str::to_owned)
     }
 

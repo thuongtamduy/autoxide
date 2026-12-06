@@ -185,7 +185,8 @@ impl NotificationsService {
         // Địa chỉ do trình duyệt (tức người dùng) gửi; bộ gửi sẽ gọi tới nó: chỉ nhận máy chủ công khai
         // (PT-10) — không `localhost`, IP nội bộ, link-local (metadata của cloud).
         let valid = endpoint.to_ascii_lowercase().starts_with("https://")
-            && autoxide_kernel::net::check_target_url(&endpoint, &["https"], false).is_ok()
+            && autoxide_kernel::unstable::net::check_target_url(&endpoint, &["https"], false)
+                .is_ok()
             && endpoint.len() <= 2000
             && !endpoint.chars().any(char::is_control)
             && base64url(&input.p256dh, 80, 100)

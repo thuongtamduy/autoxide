@@ -20,6 +20,18 @@ Rust crates and the TypeScript SDK.
 A "break" is any change after which a client, an installation or a module that followed the
 documentation stops working without being changed.
 
+## At a glance
+
+The promise is deliberately narrow: what programs and installations talk to from the outside, plus a
+small Rust API for writing modules. Everything else may change in a minor release.
+
+| Tier | What | Promise |
+| ---- | ---- | ------- |
+| **Stable** | Of the core and the official modules: the REST API `/api/v1` and `docs/openapi.json` (with its extensions and the SDKs generated from it), error codes, MCP tools, events and webhooks, the command line (`docs/cli.json`), backup and export files, migrations that never break a running installation, the [stable settings](#configuration), and the [stable Rust API for modules](#rust-api-for-modules) | Semantic Versioning from 1.0: breaks only in a major release |
+| **Experimental** | Experimental modules (the business modules such as catalog, orders, tax or bookings, and the five provider connectors; see [`docs/MODULES.md`](MODULES.md)), operations, tools and events marked experimental, GraphQL | May change in a minor release; every change is in the changelog |
+| **Unstable** | The rest of the kernel and test kit (`autoxide_kernel::unstable::…`), the Rust `api` of every module, advanced settings | May change in a minor release; changes that users can see are in the changelog |
+| **Internal** | The `autoxide-host` crate, database tables, log lines, text for people | No promise |
+
 ## What is a stable contract
 
 Everything in this section belongs to the **core** and **official** modules
@@ -60,7 +72,32 @@ The `code` field of an error (`notes.title_taken`, `validation_failed`…) is a 
 
 ### Configuration
 
-Environment variables (`.env.example` lists all of them), their meaning and their default values.
+The **stable settings** below: their names, meaning and default values. They are what an installation
+needs (database, secrets, HTTP behind a proxy, mail, files, backups, logs and traces, tenancy, sign-in,
+AI), and they are the ones the [deployment guide](DEPLOY.md) describes.
+
+| Group | Stable settings |
+| ----- | --------------- |
+| Database | `DATABASE_URL`, `DATABASE_READ_URL`, `AUTOXIDE_DATABASE_READ_CONNECTIONS`, `AUTOXIDE_DATABASE_WRITE_CONNECTIONS` |
+| Secrets | `AUTOXIDE_SECRET_KEY`, `AUTOXIDE_SECRET_KEY_PREVIOUS`, `AUTOXIDE_AUTH_TOKEN_SECRET`, `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS`, `AUTOXIDE_KEY_STORE` |
+| Process | `AUTOXIDE_MODULES`, `AUTOXIDE_PROCESS_ROLE`, `AUTOXIDE_MIGRATE_ON_START`, `AUTOXIDE_STARTUP_TASKS`, `AUTOXIDE_JOBS_CONCURRENCY`, `AUTOXIDE_UPDATE_CHECK` |
+| First administrator | `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL`, `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD`, `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE` |
+| HTTP | `AUTOXIDE_HTTP_ADDRESS`, `AUTOXIDE_HTTP_PUBLIC_URL`, `AUTOXIDE_HTTP_CORS_ORIGINS`, `AUTOXIDE_HTTP_TRUSTED_PROXIES`, `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT`, `AUTOXIDE_HTTP_API_DOCS`, `AUTOXIDE_HTTP_BODY_LIMIT_BYTES`, `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, `AUTOXIDE_HTTP_SHUTDOWN_SECONDS`, `AUTOXIDE_HTTP_METRICS`, `AUTOXIDE_HTTP_METRICS_ADDRESS`, `AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`, `AUTOXIDE_HTTP_RATE_LIMIT_BURST`, `AUTOXIDE_HTTP_RATE_LIMIT_STORE` |
+| Logs and traces | `AUTOXIDE_LOG_LEVEL`, `AUTOXIDE_LOG_FORMAT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` |
+| Mail | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` |
+| Files | `AUTOXIDE_FILES_DIR`, `AUTOXIDE_FILES_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_ENDPOINT_URL` |
+| Backups | `AUTOXIDE_BACKUP_INTERVAL_HOURS`, `AUTOXIDE_BACKUP_KEEP`, `AUTOXIDE_BACKUP_INCLUDE_FILES` |
+| Tenancy | `AUTOXIDE_TENANCY_MODE`, `AUTOXIDE_TENANCY_SQLITE_DIR` |
+| Sign-in | `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`, `AUTOXIDE_AUTH_SELF_REGISTRATION`, `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL`, `AUTOXIDE_AUTH_INVITATION_URL`, `AUTOXIDE_AUTH_TOTP_ISSUER`, `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` |
+| AI | `AUTOXIDE_AI_PROVIDER`, `AUTOXIDE_AI_API_KEY` |
+
+Every other variable in `.env.example` is an **advanced** setting: tuning limits and timeouts, optional
+features, the settings of each module. Advanced settings may be renamed, removed or get another default
+in a minor release; every such change is in the changelog, and a rename keeps the old name working with
+a warning when that is cheap. Moving a setting to the stable list is a recorded decision and is in the
+changelog.
+
+For the stable settings:
 
 - A setting is never removed or renamed in a minor release. When a name has to change, the new name
   is added and the **old name keeps working**, with a warning in the startup log that names the new
@@ -190,11 +227,37 @@ scheduled backup job) and the data export of a tenant (`exports/<id>.jsonl`, dow
 ### Rust API for modules
 
 For people who write modules in their own repository ([guide](guides/writing-a-module.md)), the
-contract is the public Rust API of:
+contract is a **small** part of the public Rust API: what a module needs to declare itself, serve
+endpoints, store data and react to events. It is the API that `examples/external-module` uses, and no
+more:
 
-- `autoxide-kernel` and `autoxide-testkit`;
-- `autoxide::Autoxide`, the only public item of the `autoxide` crate;
-- `pub mod api` and `pub fn module(…)` of every core and official module crate.
+| Path | Stable items |
+| ---- | ------------ |
+| `autoxide_kernel::module` | `Module`, `Manifest`, `StartContext`, `DormantContext`, `Later`, `Stability` |
+| `autoxide_kernel::error` | `Error` and its constructors |
+| `autoxide_kernel::access` | `Principal`, `Permission` and the scope types used to check a permission |
+| `autoxide_kernel::db` | `Record` (derive), `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants`, `Executor` |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations` |
+| `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
+| `autoxide_kernel::response` | `Data`, `Created` |
+| `autoxide_kernel::http` | `#[endpoint]`, `routes!`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors and response types |
+| `autoxide_kernel::event` | `Outbox`, `EventInfo`, `Subscription`, `outbox_migration` |
+| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions` |
+| `autoxide_kernel::mcp` | declaring tools, prompts and resources |
+| `autoxide_kernel::config` | `Setting`, `ConfigReader` |
+| `autoxide_kernel::i18n` | declaring translations |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `TenantSeed`, `TenantSetting` |
+| `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`; ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
+| `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts |
+| `autoxide` | `Autoxide` |
+
+Everything else public in `autoxide-kernel` and `autoxide-testkit` is **unstable**, and the Rust `api`
+of every module crate (core and official included) is not a contract: use a module through its REST API,
+MCP tools and events. Before 1.0 the unstable items move under `autoxide_kernel::unstable::…` (see
+[Contract tiers](#contract-tiers-of-the-rust-api)); until then the table above is the promise, whatever
+path an item has today. The list is kept in [`xtask/stable-surface.txt`](../xtask/stable-surface.txt) and enforced by
+`cargo xtask stable-signatures`: a new `pub` item outside it fails the gate, and signatures are checked only for listed
+items; `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide`.
 
 Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/semver.html):
 
@@ -205,8 +268,9 @@ Rules, as in [Cargo's SemVer guide](https://doc.rust-lang.org/cargo/reference/se
 - New features for modules arrive as new builder functions of `Manifest` or new registration functions
   of `StartContext` (see [Declaring a module](MODULE_GUIDE.md#declaring-a-module)), so existing modules
   compile unchanged.
-- `cargo-semver-checks` compares these crates with the previous release on every pull request that
-  touches them and on every release pull request; from 1.0 a break fails the check.
+- `cargo-semver-checks` compares `autoxide-kernel`, `autoxide-testkit` and `autoxide` with the previous release
+  on every pull request that touches them and on every release pull request; from 1.0 a break in the listed
+  paths fails the check (an item outside the list is outside the promise).
 - A new major version of a third-party library does **not** force a major release of Autoxide, and
   does not force modules to change their code. Modules reach the database, HTTP, OpenAPI, input
   checks, migrations and time through the kernel's own layers (`autoxide_kernel::db`, `http`,
@@ -231,20 +295,27 @@ The public Rust API has three tiers. Only the first is covered by the rules abov
 
 | Tier | Where | Promise |
 | ---- | ----- | ------- |
-| **Stable** | `autoxide_kernel::<module>`, `autoxide_testkit`, `autoxide::Autoxide`, `api` of core and official modules | Semantic Versioning from 1.0: breaks only in a major release, `#[deprecated]` for at least one minor release first |
-| **Experimental** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default) | May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on |
+| **Stable** | The items listed in [Rust API for modules](#rust-api-for-modules) | Semantic Versioning from 1.0: breaks only in a major release, `#[deprecated]` for at least one minor release first |
+| **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and the test kit | May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on |
 | **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, transfer, migration, tenancy}`: backup and restore, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades). The last four are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
-The experimental tier holds the contracts of provider connectors (`einvoice`, `zns`, `voice`, `sms`, `push`,
+The unstable tier holds the contracts of provider connectors (`einvoice`, `zns`, `voice`, `sms`, `push`,
 `payment`), features whose shape is still settling (`blocks`, `analytics`, `report`, `automation`,
 `custom_fields`, `sync`, the operations helpers such as `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…)
-and the advanced multi-tenant parts (`tenancy::{sandbox, distribution, moves, domains, site, link_token}`). The
+the advanced multi-tenant parts (`tenancy::{sandbox, distribution, moves, domains, site, link_token}`)
+and the shared services whose shape is not settled: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`,
+`resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
+`numbering`, `reference`, `task`, `doctor` and the value helpers `template`, `decimal`, `csv`, `email`, `slug`,
+`phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`; the testkit fakes
+of `ai` are `autoxide_testkit::ai` behind the testkit feature `unstable`). The
 full list is in [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có)
-(§2.1); moving an item to the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declaring-a-module)
+(§2.1); before 1.0 every other item outside the stable list moves there too (the inventory is in
+[`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md), in Vietnamese). Moving an item to
+the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declaring-a-module)
 the experimental concepts are declared through `Manifest::unstable`.
 
-Using the experimental tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
-`FakeSmsSender` or `FakePaymentGateway`, for the testkit too), then write the `unstable::` path:
+Using the unstable tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
+`FakeSmsSender`, `FakePaymentGateway` or `FakeTextModel`, for the testkit too), then write the `unstable::` path:
 
 ```toml
 [dependencies]
@@ -261,15 +332,14 @@ use autoxide_kernel::unstable::tenancy::Site;
 
 Without the feature these paths do not exist, and the stable items that take or return experimental types
 (`Manifest::unstable`, the `StartContext` getters of experimental registries…) are not compiled either. Since
-0.22, `cargo semver-checks` runs with the default features, so the experimental tier is outside its report; `cargo
+0.22, `cargo semver-checks` runs with the default features, so the unstable tier is outside its report; `cargo
 xtask stable-signatures` checks that no stable item exposes an experimental type or a type of a library the kernel
-wraps (`xtask/wrapped-libraries.txt`), and `cargo xtask check` that the `api` of a core or official module never
-names `unstable::` (rule `module-api-tier`). The helpers of the benchmark data commands moved from
+wraps (`xtask/wrapped-libraries.txt`) in the listed paths. The helpers of the benchmark data commands moved from
 `autoxide_kernel::bench_seed` to `autoxide_testkit::bench_seed`. The old paths are listed in the changelog under
 **Breaking (Rust)**.
 
 The tier of a **module** (`official` / `experimental`, [`docs/MODULES.md`](MODULES.md)) is separate from the tier of
-the kernel API: an official module may use experimental kernel items inside, but its `api` never exposes them.
+the kernel API; the Rust `api` of a module crate is not part of the promise at all.
 
 Public enums and structs of the stable tier that are expected to grow are `#[non_exhaustive]` (build structs with
 their constructor, add a `_ =>` arm when matching enums); adding a variant or a field to them is not a break. Today
@@ -296,8 +366,12 @@ These may change in any release, including patch releases where it fixes a bug:
 - Anything marked **experimental** elsewhere: OpenAPI operations with `"x-stability":
   "experimental"`, MCP tools with `"stability": "experimental"`, and features whose documentation
   says "experimental".
-- The experimental and internal tiers of the Rust API (see [Contract tiers of the Rust
+- The unstable and internal tiers of the Rust API (see [Contract tiers of the Rust
   API](#contract-tiers-of-the-rust-api)).
+- **Advanced settings**: every variable of `.env.example` that is not in the [stable list](#configuration).
+- **GraphQL** (`/api/v1/graphql`): it projects the REST operations, but its field names and limits may
+  change in a minor release. Programs that need the promise use REST.
+- The Rust `api` of every module crate, core and official modules included.
 - Rust items that are not public: `pub(crate)` and private items, `#[doc(hidden)]` items, and
   everything in a module crate outside `api` and `module(…)`. The sample module `notes` and the
   `xtask` crate are not part of the contract at all.
@@ -318,7 +392,7 @@ and a problem that only shows there may not be fixed. `autoxide doctor` reports 
 
 | Database   | Supported                                            | Tested by the CI                                   |
 | ---------- | ---------------------------------------------------- | -------------------------------------------------- |
-| PostgreSQL | 16, 17, 18, 19 — the majors the PostgreSQL project still maintains, from 16 up; **19 recommended** | 16 on every pull request; 16, 18 and 19 on `main` and before every release |
+| PostgreSQL | 16, 17, 18, 19 — the majors the PostgreSQL project still maintains, from 16 up; **19 recommended** | 16 on every pull request; 16, 18 and 19 on every push to `main` (so before every release) and every night |
 | SQLite     | 3.45 or newer                                        | the SQLite bundled in the binary (3.54)           |
 
 - **PostgreSQL policy.** A new PostgreSQL major is added in a minor release once the full gate passes on it, and the

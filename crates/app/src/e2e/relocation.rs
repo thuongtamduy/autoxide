@@ -7,7 +7,6 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::doctor::Status;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::money::{Currency, Money};
@@ -15,6 +14,7 @@ use autoxide_kernel::tenancy::{
     OrgId, RelocationInput, RelocationKind, TenantContext, TenantId, TenantRelocations,
 };
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::doctor::Status;
 use autoxide_ledger::api::{AccountKey, Ledger, LineAccount, NewEntry, NewLine};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};

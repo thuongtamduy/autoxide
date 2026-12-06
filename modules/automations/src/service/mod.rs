@@ -18,9 +18,9 @@ use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{EventCatalog, Outbox};
 use autoxide_kernel::job::JobQueue;
-use autoxide_kernel::template::TemplateEngine;
 use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::automation::AutomationDirectory;
+use autoxide_kernel::unstable::template::TemplateEngine;
 use uuid::Uuid;
 
 use crate::config::AutomationsConfig;
@@ -42,7 +42,7 @@ pub(crate) struct Automations {
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
     /// Nơi lưu idempotency key chung với REST (module `idempotency`): bước gọi tool không chạy hai
     /// lần.
-    pub idempotency: Option<Arc<dyn autoxide_kernel::idempotency::IdempotencyStore>>,
+    pub idempotency: Option<Arc<dyn autoxide_kernel::unstable::idempotency::IdempotencyStore>>,
     /// Gửi thông báo (bước `notify`, luật tự tạm dừng).
     pub notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
     /// Số liệu dùng được làm kích hoạt `metric`.
@@ -63,10 +63,28 @@ impl Automations {
         rule: &crate::entity::rule::Model,
     ) -> Result<Option<autoxide_kernel::access::Principal>, Error> {
         let Some(authenticator) = &self.authenticator else { return Ok(None) };
-        let Some(owner) = authenticator.principal_of(tenant, rule.run_as).await? else {
+        if self.credential_revoked_for(tenant, rule).await? {
+            return Ok(None);
+        }
+        let Some(owner) = authenticator.acting_principal_of(tenant, rule.run_as).await? else {
             return Ok(None);
         };
         bounded(tenant, owner, rule, &self.permissions).await.map(Some)
+    }
+
+    /// API key / grant OAuth đã lưu, sửa hay bật luật (`run_as_api_key`) đã bị thu hồi (hết hạn thì không tính).
+    /// Kiểm mỗi lần dựng quyền của luật, không chỉ trông vào event thu hồi (có thể chưa tới, hay vào dead letter).
+    pub(crate) async fn credential_revoked_for(
+        &self,
+        tenant: &autoxide_kernel::tenancy::TenantContext,
+        rule: &crate::entity::rule::Model,
+    ) -> Result<bool, Error> {
+        match (&self.authenticator, rule.run_as_api_key) {
+            (Some(authenticator), Some(credential)) => {
+                Ok(!authenticator.credential_active(tenant, credential).await?)
+            }
+            _ => Ok(false),
+        }
     }
 }
 

@@ -6,11 +6,11 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::identity::{
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::identity::{
     IdentityVerifier, OutcomeStatus, VerificationMethod, VerificationOutcome, VerificationRequest,
     VerificationSession, callback_invalid,
 };
-use autoxide_kernel::tenancy::TenantId;
 #[cfg(feature = "unstable")]
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsReceipt, SmsSender};
 use serde_json::{Value, json};

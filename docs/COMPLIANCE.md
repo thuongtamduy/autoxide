@@ -225,6 +225,13 @@ settings). `GET /retention` lists them, each compared with the legal rule `priva
 forever). The limits shipped are cautious defaults, not numbers from the law. `autoxide doctor` warns
 (`compliance.retention`) when an item is not `ok`; lower the setting named in `setting`.
 
+Each item also has a category (`basic`, `sensitive`, `security`, `accounting`). Decree 356/2025/ND-CP
+Article 4 counts as **sensitive** a history of online activity linked to a person, location from location
+services and bank account or card data, so `analytics.events` is `sensitive`: when a user gave the separate
+consent `analytics.personal`, the events carry their account. Processing sensitive data takes away the
+exemptions of small businesses (Decree Article 41): if you rely on them, do not ask for that consent
+(secondary sources read by AI on 2026-12-04 — check the original).
+
 ### Processing register
 
 `GET /processing-register` returns purposes, legal bases, kinds of data, recipients, retention and where the
@@ -287,8 +294,10 @@ A tenant can be required to keep its data in one country. In Vietnam (Cybersecur
 that offers services on cyberspace in Vietnam and collects its users' personal data or data they create must
 store it in Vietnam without waiting for a request (Decree Article 19 clause 2); a foreign enterprise only after a
 decision of the Minister of Public Security. The Decree also mentions keeping system logs and IP logs at least 12
-months (Articles 20, 22) — check whether this applies to you before you shorten log retention. A Vietnamese
-operator should set `VN` for its tenants:
+months (Articles 20, 22) — check whether this applies to you before you shorten log retention; Autoxide keeps
+its defaults (hashed IP addresses of comments and forms 90 days) and does not decide this for you. `autoxide
+doctor` (`compliance.data_residency`) warns about every tenant under Vietnamese law (jurisdiction `vn`, the
+default) with no `VN` requirement. A Vietnamese operator should set `VN` for its tenants:
 
 ```bash
 autoxide placement country main VN          # record where a placement's servers are
@@ -398,6 +407,20 @@ modules: it sends `compliance.target_restricted` / `compliance.target_restored` 
 `content.restricted` and leaves the page out of lists, sitemap, feed and search; `comments` hides the
 comment and restores its former status. The target is shown again only when no other case still hides it.
 
+**Copyright takedown at a rights holder's request** (Decree 17/2023/ND-CP Article 114, amended by Decree
+134/2026/ND-CP; the hours are the `notice_and_takedown` part of the rule `cases.deadlines`). For an
+`ip_infringement` case of a `rights_holder` with a target and a right of kind `copyright` or `related_right`
+(trademarks and patents follow the usual path), `restrict_due_at` is 72 hours after receipt: check
+the evidence and temporarily remove the target (`/restrict`) before then — past it, the hourly schedule
+reminds once (`step` `restrict`). Removing it opens `objection_due_at` (10 working days) and mails the owners of the target and the reporter;
+until then staff cannot decide `upheld` (`compliance.objection_pending`), and after an objection they cannot
+hide the target again (`compliance.objection_made` — the dispute goes to an authority or a court). The reported party
+may object with `POST /cases/{id}/objections` (reasons, evidence, and a statement that they take legal
+responsibility): the target is shown again at once (the law allows 72 hours) and the objection is mailed to
+the reporter, who may take the dispute to an authority or a court. With no objection by `objection_due_at`
+the hourly schedule decides `upheld` — removed for good. Live streams (clause 2: evidence given at least 24
+hours before) are removed by hand. A request of an authority (Article 113) follows the 24-hour path above.
+
 **The reported party** is the owner of the target (from the kernel's resource directory, e.g. the author
 of the page) and anyone with `compliance.cases.respond` on the reported unit (`respondent_org_id`, a
 seller on a marketplace). They see their cases without the reporter's contact details and answer before
@@ -418,10 +441,13 @@ MCP tools: `compliance.list_cases`, `compliance.get_case` (read), `compliance.ad
 ### Consumer protection
 
 - **Hiding reviews.** Content of consumers may be hidden only for the reasons of the legal rule
-  `moderation.hide_reasons` (`spam`, `illegal_content`, `personal_data`, `unrelated`, `offensive` — to
-  check). Modules that moderate reviews ask the trait `ModerationPolicy` (`autoxide_kernel::unstable::moderation`)
+  `moderation.hide_reasons` (version 2: `spam`, `illegal_content`, `personal_data`, `offensive`). The law
+  allows hiding a consumer review only when it breaks the law or social ethics (Consumer Protection Law
+  19/2023/QH15 Article 10 clause 3 point c), so version 2 drops `unrelated`: a review about delivery, the
+  seller or the purchase is still a review of the goods or service. Sort an off-topic review lower instead of
+  hiding it. Modules that moderate reviews ask the trait `ModerationPolicy` (`autoxide_kernel::unstable::moderation`)
   before hiding — `orders` maps its own reasons (`unlawful_content` → `illegal_content`, `abusive_language` →
-  `offensive`, `spam_or_advertising` → `spam`, `not_about_product` → `unrelated`), so a reason a tenant adds
+  `offensive`, `spam_or_advertising` → `spam`), so a reason a tenant adds
   to its list cannot hide a review while `compliance` is installed
   (`compliance.hide_reason_not_allowed`, 422) and record the reason in their own event; the list is
   public at `GET /public/moderation-reasons`. A negative but lawful review stays visible.

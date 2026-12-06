@@ -17,18 +17,21 @@ pub const ADDRESS: Setting = Setting::new(
     "Address and port the HTTP server listens on. Use `0.0.0.0:8080` to accept connections \
      from other machines (for example inside Docker).",
 )
+.stable()
 .with_default("127.0.0.1:8080");
 
 pub const REQUEST_TIMEOUT_SECONDS: Setting = Setting::new(
     "AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS",
     "Maximum time to handle one request. A request that takes longer is answered with 503.",
 )
+.stable()
 .with_default("30");
 
 pub const BODY_LIMIT_BYTES: Setting = Setting::new(
     "AUTOXIDE_HTTP_BODY_LIMIT_BYTES",
     "Maximum size of a request body, in bytes. Larger requests are answered with 413.",
 )
+.stable()
 .with_default("1048576");
 
 pub const CORS_ORIGINS: Setting = Setting::new(
@@ -38,6 +41,7 @@ pub const CORS_ORIGINS: Setting = Setting::new(
      `https://<domain>` of a tenant's verified domain is also allowed, without listing it here, \
      but only for requests to that tenant; origins listed here may call for any tenant.",
 )
+.stable()
 .with_example("https://app.example.com,https://admin.example.com");
 
 pub const SHUTDOWN_SECONDS: Setting = Setting::new(
@@ -46,6 +50,7 @@ pub const SHUTDOWN_SECONDS: Setting = Setting::new(
      including write commands with an `Idempotency-Key` whose client disconnected (they run to the \
      end and save their result before the database closes).",
 )
+.stable()
 .with_default("30");
 
 pub const DRAIN_SECONDS: Setting = Setting::new(
@@ -65,8 +70,10 @@ pub const MAX_CONNECTIONS: Setting = Setting::new(
      stops accepting until one closes: new connections wait in the operating system's queue instead \
      of being refused, so a flood of idle connections cannot use up the process's file descriptors. \
      Keep it below the open file limit (`ulimit -n`) with room for database connections and files; \
-     the server warns at startup when it is not. `0`: no limit (a reverse proxy in front limits \
-     connections per client better; this is the last line).",
+     the server warns at startup when it is not. It also caps the write commands with an \
+     `Idempotency-Key` running at once (they keep running after the client disconnects): over it a \
+     command answers 503 `request_not_started` and can be sent again with the same key. `0`: no limit \
+     (a reverse proxy in front limits connections per client better; this is the last line).",
 )
 .with_default("4096");
 
@@ -76,6 +83,7 @@ pub const API_DOCS: Setting = Setting::new(
      viewer script from a public CDN. The OpenAPI document itself is always served at \
      `/api/v1/openapi.json`.",
 )
+.stable()
 .with_default("false");
 
 pub const COMPRESSION: Setting = Setting::new(
@@ -101,6 +109,7 @@ pub const METRICS: Setting = Setting::new(
      authentication: set AUTOXIDE_HTTP_METRICS_ADDRESS to serve it on its own port that only \
      your metrics collector reaches, or keep the API port off the internet.",
 )
+.stable()
 .with_default("false");
 
 pub const METRICS_ADDRESS: Setting = Setting::new(
@@ -110,6 +119,7 @@ pub const METRICS_ADDRESS: Setting = Setting::new(
      (for example `0.0.0.0:9090` inside Docker or Kubernetes, without publishing it to the \
      internet). When unset, `/metrics` is served on AUTOXIDE_HTTP_ADDRESS.",
 )
+.stable()
 .with_example("127.0.0.1:9090");
 
 pub const RATE_LIMIT_PER_MINUTE: Setting = Setting::new(
@@ -118,12 +128,14 @@ pub const RATE_LIMIT_PER_MINUTE: Setting = Setting::new(
      and a `Retry-After` header. `0` turns rate limiting off. Health checks are not counted. \
      Counted per server process.",
 )
+.stable()
 .with_default("600");
 
 pub const RATE_LIMIT_BURST: Setting = Setting::new(
     "AUTOXIDE_HTTP_RATE_LIMIT_BURST",
     "Requests one client address may make at once before the per-minute rate applies.",
 )
+.stable()
 .with_default("60");
 
 pub const API_KEY_RATE_LIMIT_PER_MINUTE: Setting = Setting::new(
@@ -173,7 +185,7 @@ pub const RATE_LIMIT_STORE: Setting = Setting::new(
      of at most max(per minute, burst) requests and takes them in lots of max(1, burst / 4), so \
      with N servers a key may get up to N lots more per minute. The limit per client address is \
      always counted in memory.",
-)
+).stable()
 .with_default("memory");
 
 pub const CLIENT_IP_HEADER: Setting = Setting::new(
@@ -193,6 +205,7 @@ pub const TRUSTED_PROXY_COUNT: Setting = Setting::new(
      server (such as Next.js) that calls the API and forwards the header. A wrong count makes \
      every visitor look like one client, or lets clients choose their address.",
 )
+.stable()
 .with_default("1");
 
 pub const TRUSTED_PROXIES: Setting = Setting::new(
@@ -204,6 +217,7 @@ pub const TRUSTED_PROXIES: Setting = Setting::new(
      address in the header that is not one of them. Safer than a count when clients could \
      reach one of your proxies directly, or take different paths to the API.",
 )
+.stable()
 .with_example("10.0.0.0/8, 192.0.2.7");
 
 pub const SECURITY_HEADERS: Setting = Setting::new(
@@ -486,7 +500,7 @@ impl HttpConfig {
             .map(|seconds| {
                 seconds.unwrap_or_else(|| {
                     let public = reader.configured(&crate::public_url::PUBLIC_URL);
-                    if public.is_some_and(|url| url.trim().starts_with("https://")) {
+                    if public.is_some_and(crate::public_url::is_https) {
                         HSTS_DEFAULT_SECONDS
                     } else {
                         0

@@ -5,10 +5,10 @@
 use std::sync::Arc;
 
 use autoxide_kernel::http::Headers;
-use autoxide_kernel::identity::{
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::identity::{
     IdentityVerifier, OutcomeStatus, PartyType, VerificationMethod, VerificationRequest,
 };
-use autoxide_kernel::tenancy::TenantId;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase};
 

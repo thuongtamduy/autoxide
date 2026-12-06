@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::mail::Mailer;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, TestResponse, tool};
 use serde_json::{Value, json};
@@ -39,6 +39,7 @@ async fn app(test: &TestDatabase) -> App {
         // Không chờ 3 giây giữa lấy token và gửi.
         .setting("AUTOXIDE_ANTISPAM_MIN_FILL_SECONDS", "0")
         .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
+        .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
         .setting("AUTOXIDE_NEWSLETTER_CONFIRM_URL", "https://www.example.com/confirm?token={token}")
         .setting(
             "AUTOXIDE_NEWSLETTER_PREFERENCES_URL",
@@ -403,6 +404,7 @@ async fn hai_khach_cung_key_danh_sach_khong_ro_ri() {
         ];
         let http = TestApp::builder(test)
             .setting("AUTOXIDE_HTTP_PUBLIC_URL", "https://api.example.com")
+            .setting("AUTOXIDE_SECRET_KEY", "a-configured-secret-that-is-long-enough-0123")
             .setting(
                 "AUTOXIDE_NEWSLETTER_CONFIRM_URL",
                 "https://www.example.com/confirm?token={token}",
@@ -812,3 +814,5 @@ async fn agent_khong_xoa_hang_loat_va_hen_gio_phai_cho_duyet() {
     .await
     .unwrap();
 }
+
+mod privacy;

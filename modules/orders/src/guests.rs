@@ -17,16 +17,16 @@ use std::net::IpAddr;
 use autoxide_address::api::AddressInput;
 use autoxide_kernel::db::{Bounds, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::Actor;
+use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantSetting};
-use autoxide_kernel::throttle::Throttle;
+use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::reference::{Submitted, fingerprint};
 use autoxide_kernel::unstable::sms::{
     SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, tenant_sms_text,
 };
+use autoxide_kernel::unstable::throttle::{SmsCodeUse, Throttle};
 use autoxide_shipping::api::{QuoteItem, QuoteRequest};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -41,7 +41,9 @@ use crate::entity::lookup_code::Model as LookupCode;
 use crate::entity::lookup_token::Model as LookupToken;
 use crate::entity::order::{self, Model as Order};
 use crate::errors;
-use crate::events::{Change, DeliveryAddressChanged, OrdersClaimed};
+use crate::events::{
+    AddressChangedSnapshot, ClaimedSnapshot, DeliveryAddressChanged, OrdersClaimed,
+};
 use crate::lifecycle;
 use crate::service::{OrdersService, now};
 
@@ -173,21 +175,8 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// Số điện thoại che cho response xem đơn bằng token: giữ 3 số đầu, 3 số cuối (`090•••567`).
-pub(crate) fn mask_phone(raw: &str) -> String {
-    let digits: Vec<char> = raw.chars().filter(char::is_ascii_digit).collect();
-    // Số dạng `+84…`: hiện như người mua quen nhìn (`0…`).
-    let local: Vec<char> = match (raw.trim_start().starts_with('+'), digits.as_slice()) {
-        (true, ['8', '4', rest @ ..]) => std::iter::once('0').chain(rest.iter().copied()).collect(),
-        _ => digits,
-    };
-    if local.len() <= 6 {
-        return "•••".to_owned();
-    }
-    let head: String = local[..3].iter().collect();
-    let tail: String = local[local.len() - 3..].iter().collect();
-    format!("{head}•••{tail}")
-}
+/// Số điện thoại che cho response xem đơn bằng token: hàm che chung của kernel (`090•••567`, `+84•••567`).
+pub(crate) use autoxide_kernel::privacy::mask_phone;
 
 /// Tên che: họ và tên đệm chỉ còn chữ cái đầu, giữ tên (`Nguyễn Văn An` → `N. V. An`).
 pub(crate) fn mask_name(raw: &str) -> String {
@@ -281,24 +270,26 @@ impl OrdersService {
         let hour = std::time::Duration::from_secs(3600);
         if let Some(ip) = client {
             let by_ip = Throttle::new("orders", self.config.lookup_ip_per_hour, hour)?;
-            if let autoxide_kernel::throttle::Outcome::Limited { retry_after } =
-                by_ip.hit(tenant, &autoxide_kernel::throttle::address_key("lookup-ip", ip)).await?
+            if let autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } = by_ip
+                .hit(tenant, &autoxide_kernel::unstable::throttle::address_key("lookup-ip", ip))
+                .await?
             {
                 return Err(errors::lookup_too_many(retry_after));
             }
         }
         let by_pair = Throttle::new("orders", self.config.lookup_per_hour, hour)?;
         let pair = format!("lookup:{}|{}", number.trim(), phone.as_str());
-        if let autoxide_kernel::throttle::Outcome::Limited { retry_after } =
+        if let autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } =
             by_pair.hit(tenant, &pair).await?
         {
             return Err(errors::lookup_too_many(retry_after));
         }
         let row = self.order_for_lookup(tenant, number, &phone).await?;
-        self.send_code(tenant, &row, PURPOSE_LOOKUP, None, &phone).await
+        self.send_code(tenant, &row, PURPOSE_LOOKUP, None, &phone, client).await
     }
 
-    /// Gửi một mã mục đích `purpose` cho đơn `row` tới `phone`; mã trước còn mới quá thì 429.
+    /// Gửi một mã mục đích `purpose` cho đơn `row` tới `phone`; mã trước còn mới quá thì 429. Yêu
+    /// cầu từ `client` (`None`: không rõ địa chỉ) tiêu ngân sách mã SMS chung của kernel.
     async fn send_code(
         &self,
         tenant: &TenantContext,
@@ -306,6 +297,7 @@ impl OrdersService {
         purpose: &str,
         token_id: Option<Uuid>,
         phone: &PhoneNumber,
+        client: Option<IpAddr>,
     ) -> Result<CodeSent, Error> {
         let sender = self.sms.clone().ok_or_else(errors::sms_unavailable)?;
         let at = now();
@@ -325,6 +317,13 @@ impl OrdersService {
             if wait > 0 {
                 return Err(errors::lookup_resend_too_soon(u64::try_from(wait).unwrap_or(1)));
             }
+        }
+        // Ngân sách mã SMS chung của kernel (mạng /48 · /24, trần cả khách), tiêu sau hạn mức riêng
+        // của module ở trên: xoay địa chỉ trong một mạng hay dội nhiều đơn vẫn không vượt trần.
+        if let autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } =
+            self.sms_codes.spend(tenant, client, SmsCodeUse::Guest).await?
+        {
+            return Err(errors::too_many_codes(retry_after));
         }
         let code = random_code()?;
         let id = Uuid::now_v7();
@@ -609,13 +608,14 @@ impl OrdersService {
         tenant: &TenantContext,
         access: &GuestAccess,
         id: Uuid,
+        client: Option<IpAddr>,
     ) -> Result<CodeSent, Error> {
         let row = self.guest_order(tenant, access, id).await?;
         self.ensure_address_editable(tenant, &row).await?;
         let contact: Contact = serde_json::from_str(&row.contact).map_err(Error::internal)?;
         let phone = PhoneNumber::parse(&contact.phone, DEFAULT_COUNTRY)
             .ok_or_else(errors::lookup_token_invalid)?;
-        self.send_code(tenant, &row, PURPOSE_ADDRESS, Some(access.token_id), &phone).await
+        self.send_code(tenant, &row, PURPOSE_ADDRESS, Some(access.token_id), &phone, client).await
     }
 
     /// Đơn còn đổi được địa chỉ giao: có hàng phải giao, trước `shipping`, chưa yêu cầu vận đơn.
@@ -740,10 +740,14 @@ impl OrdersService {
                     &print,
                 )
                 .await?;
-                let event = DeliveryAddressChanged(Change::after(json!({
-                    "order_id": id, "tenant_id": saved.tenant_id.as_uuid(), "org_id": saved.org_id,
-                    "channel": saved.channel, "number": saved.number, "by": "buyer",
-                })));
+                let event = DeliveryAddressChanged(Change::created(AddressChangedSnapshot {
+                    order_id: id,
+                    tenant_id: saved.tenant_id.as_uuid(),
+                    org_id: saved.org_id,
+                    channel: saved.channel.clone(),
+                    number: saved.number.clone(),
+                    by: "buyer".to_owned(),
+                }));
                 outbox.record(&transaction, tenant, Actor::public(), subject(id), &event).await?;
                 transaction.commit().await?;
                 Ok(saved)
@@ -951,9 +955,11 @@ impl OrdersService {
                     .exec()
                     .await?;
                 if claimed > 0 {
-                    let event = OrdersClaimed(Change::after(json!({
-                        "tenant_id": tenant.id(), "buyer_user_id": buyer, "order_ids": ids,
-                    })));
+                    let event = OrdersClaimed(Change::created(ClaimedSnapshot {
+                        tenant_id: tenant.id().as_uuid(),
+                        buyer_user_id: buyer,
+                        order_ids: ids.clone(),
+                    }));
                     outbox.record(&transaction, tenant, Actor::user(buyer), None, &event).await?;
                 }
                 transaction.commit().await?;
@@ -1015,7 +1021,7 @@ mod tests {
     #[test]
     fn che_so_dien_thoai_ten_va_dia_chi() {
         assert_eq!(mask_phone("0901234567"), "090•••567");
-        assert_eq!(mask_phone("+84901234567"), "090•••567");
+        assert_eq!(mask_phone("+84901234567"), "+84•••567");
         assert_eq!(mask_phone("12"), "•••");
         assert_eq!(mask_name("Nguyễn Văn An"), "N. V. An");
         assert_eq!(mask_name("An"), "An");

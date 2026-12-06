@@ -7,7 +7,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Path, Schema, State, ValidJson, Validate, endpoint};
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::upload::UploadLink;
+use autoxide_kernel::unstable::upload::UploadLink;
 use serde::Deserialize;
 use uuid::Uuid;
 

@@ -20,8 +20,8 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::task::{TaskArgs, TaskArgument};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::task::{TaskArgs, TaskArgument};
 
 /// Required value of the `confirm` parameter.
 pub const CONFIRM: &str = "yes-this-is-a-benchmark-database";
@@ -93,10 +93,10 @@ impl SeedArgs {
 
 /// Error when a command refuses to run (missing flag, database already has data): the kernel's `task_refused`.
 //
-// Mã lỗi và bản dịch nằm ở kernel (`autoxide_kernel::task::refused`): bản dịch của testkit không được nạp lúc chạy
+// Mã lỗi và bản dịch nằm ở kernel (`autoxide_kernel::unstable::task::refused`): bản dịch của testkit không được nạp lúc chạy
 // (testkit không phải module), còn bản dịch của kernel luôn được nạp.
 pub fn refused(reason: &str) -> Error {
-    autoxide_kernel::task::refused(reason)
+    autoxide_kernel::unstable::task::refused(reason)
 }
 
 /// IDs written under key `key` of file `path`; when the file or key does not exist the error says which command
@@ -282,7 +282,7 @@ mod tests {
     #[test]
     fn thieu_co_xac_nhan_thi_tu_choi() {
         let task = arguments().into_iter().fold(
-            autoxide_kernel::task::Task::new("x", "x", std::sync::Arc::new(Noop)),
+            autoxide_kernel::unstable::task::Task::new("x", "x", std::sync::Arc::new(Noop)),
             |task, argument| task.argument(argument),
         );
         let args = task.parse(&["confirm=yes".to_owned()]).unwrap();
@@ -317,7 +317,7 @@ mod tests {
     struct Noop;
 
     #[async_trait::async_trait]
-    impl autoxide_kernel::task::TaskRun for Noop {
+    impl autoxide_kernel::unstable::task::TaskRun for Noop {
         async fn run(&self, _: &TaskArgs) -> Result<String, Error> {
             Ok(String::new())
         }

@@ -2,12 +2,12 @@
 //! như nhau trên SQLite và Postgres. Đếm và giới hạn theo từng khách (bước 33): khách này dùng hết
 //! hạn mức không chặn khách khác.
 
-use autoxide_kernel::ai::Usage;
 use autoxide_kernel::db::{AllTenants, Expr, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::ai::Usage;
 use uuid::Uuid;
 
 use crate::errors;
@@ -40,8 +40,8 @@ use entity::AiUsage as Row;
 
 /// Hạn mức token mỗi ngày theo gói (mục 7 của đợt cấu hình theo khách). Gói không nêu thì
 /// `AUTOXIDE_AI_DAILY_TOKEN_LIMIT`; gói nêu "không giới hạn" thì không giới hạn.
-pub(crate) const DAILY_TOKENS: autoxide_kernel::entitlement::Limit =
-    autoxide_kernel::entitlement::Limit::amount(
+pub(crate) const DAILY_TOKENS: autoxide_kernel::unstable::entitlement::Limit =
+    autoxide_kernel::unstable::entitlement::Limit::amount(
         "ai.daily_tokens",
         "Tokens (input plus output, text and embeddings together) the tenant may use per UTC day; \
          past it, AI features answer 429 `ai.quota_exceeded` until the next day. A plan that does \
@@ -56,7 +56,7 @@ pub(crate) struct UsageBook {
     /// Hạn mức mặc định mỗi khách mỗi ngày (`AUTOXIDE_AI_DAILY_TOKEN_LIMIT`); `0`: không giới hạn.
     limit: u64,
     /// Gói của khách (`plans`): hạn mức `ai.daily_tokens` thay mặc định. `None` trong test dựng tay.
-    entitlements: Option<autoxide_kernel::entitlement::EntitlementsHandle>,
+    entitlements: Option<autoxide_kernel::unstable::entitlement::EntitlementsHandle>,
 }
 
 pub(crate) fn today() -> String {
@@ -71,7 +71,7 @@ impl UsageBook {
     /// Đọc hạn mức theo gói của khách qua `entitlements`.
     pub(crate) fn with_entitlements(
         mut self,
-        entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+        entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     ) -> Self {
         self.entitlements = Some(entitlements);
         self
