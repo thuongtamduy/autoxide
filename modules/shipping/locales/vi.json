@@ -57,6 +57,8 @@
   "shipping.invalid_transition": "Không chuyển được vận đơn từ `{from}` sang `{to}`.",
   "shipping.no_carrier": "Phương thức giao của vận đơn này không có tài khoản hãng vận chuyển.",
   "shipping.not_booked": "Vận đơn chưa được đặt với hãng vận chuyển.",
+  "shipping.use_cancel": "Huỷ vận đơn bằng `POST /api/v1/shipping/shipments/{id}/cancel`: lệnh này huỷ cả bên hãng vận chuyển.",
+  "shipping.carrier_managed_status": "Vận đơn này đi qua hãng vận chuyển và chưa được đặt: hãy đặt hãng (`POST /api/v1/shipping/shipments/{id}/book`) thay vì đặt tay trạng thái `{to}`.",
   "shipping.request_conflict": "Khoá yêu cầu `{key}` đã được dùng cho đơn này với nội dung khác.",
   "shipping.request_duplicate": "Yêu cầu giao này vừa được một lệnh khác nhận cùng lúc.",
   "shipping.shipment_not_found": "Không tìm thấy vận đơn `{id}` trong phạm vi của bạn.",

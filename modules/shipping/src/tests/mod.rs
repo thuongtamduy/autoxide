@@ -3,6 +3,8 @@
 
 mod addresses;
 mod cod;
+mod cod_edges;
+mod carrier_edges;
 mod dates;
 mod facts;
 mod migrations;

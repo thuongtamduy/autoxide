@@ -149,7 +149,7 @@ impl ShippingService {
     }
 
     /// Ghi mã vận đơn hãng cấp: `booking → ready_to_ship`.
-    async fn record_booking(
+    pub(crate) async fn record_booking(
         &self,
         tenant: &TenantContext,
         actor: Actor,
@@ -160,6 +160,13 @@ impl ShippingService {
         let transaction = tenant.db().begin_write().await?;
         let before = lock_shipment(&transaction, id).await?;
         if status_of(&before) != ShipmentStatus::Booking {
+            drop(transaction);
+            // Vận đơn đã thôi chờ đặt trong lúc lời gọi hãng còn chạy (bị huỷ; bị coi là thất lạc rồi về `pending`):
+            // đơn hãng vừa tạo không thuộc vận đơn nào nữa — huỷ nó bên hãng, không thì hãng vẫn tới lấy hàng và
+            // tính phí. Mã đã ghi rồi (một lượt khác ghi trước) thì không phải đơn mồ côi.
+            if before.tracking_number.as_deref() != Some(created.tracking_number.as_str()) {
+                self.cancel_orphan(tenant, &before, &created.tracking_number).await;
+            }
             return Ok(());
         }
         let mut after = before.clone();
@@ -199,6 +206,25 @@ impl ShippingService {
         transaction.commit().await?;
         tracing::info!(shipment_id = %id, carrier = carrier_code, "shipment booked with the carrier");
         Ok(())
+    }
+
+    /// Huỷ bên hãng đơn `tracking` không còn vận đơn nào giữ. Ngoài transaction. Lỗi chỉ được ghi log (mức error, kèm
+    /// mã vận đơn của hãng để người vận hành huỷ tay): vận đơn của ta đã ở trạng thái đúng.
+    async fn cancel_orphan(&self, tenant: &TenantContext, row: &ShipmentRow, tracking: &str) {
+        let Some(account_id) = row.carrier_account_id else { return };
+        let outcome = async {
+            let (_, account, carrier) = self.account(tenant, account_id).await?;
+            within(self.config.carrier_timeout_seconds, carrier.cancel(&account, tracking)).await
+        }
+        .await;
+        match outcome {
+            Ok(()) => {
+                tracing::warn!(shipment_id = %row.id, tracking, "carrier order created after the shipment stopped waiting for it; cancelled at the carrier");
+            }
+            Err(error) => {
+                tracing::error!(shipment_id = %row.id, tracking, error_code = error.code(), "carrier order created after the shipment stopped waiting for it could not be cancelled; cancel it at the carrier");
+            }
+        }
     }
 
     /// Hãng từ chối hẳn: `booking → pending`, ghi mã lỗi, event `shipping.booking_failed`.
@@ -297,9 +323,24 @@ impl ShippingService {
         if status::picked_up(current) || !status::allowed(current, ShipmentStatus::Cancelled) {
             return Err(crate::api::errors::cancel_too_late());
         }
-        if let (Some(tracking), Some(account_id)) = (&row.tracking_number, row.carrier_account_id) {
-            let (_, account, carrier) = self.account(tenant, account_id).await?;
-            within(self.config.carrier_timeout_seconds, carrier.cancel(&account, tracking)).await?;
+        if let Some(account_id) = row.carrier_account_id {
+            let timeout = self.config.carrier_timeout_seconds;
+            // Đang đặt (`booking`) thì chưa có mã vận đơn nhưng hãng có thể đã tạo đơn (câu trả lời bị mất): hỏi hãng
+            // theo mã tham chiếu, có thì huỷ luôn bên hãng. Đơn hãng tạo SAU lúc này do `record_booking` huỷ.
+            let tracking = match &row.tracking_number {
+                Some(tracking) => Some(tracking.clone()),
+                None if current == ShipmentStatus::Booking => {
+                    let (_, account, carrier) = self.account(tenant, account_id).await?;
+                    within(timeout, carrier.find_by_reference(&account, &id.to_string()))
+                        .await?
+                        .map(|found| found.tracking_number)
+                }
+                None => None,
+            };
+            if let Some(tracking) = tracking {
+                let (_, account, carrier) = self.account(tenant, account_id).await?;
+                within(timeout, carrier.cancel(&account, &tracking)).await?;
+            }
         }
         let update = StatusUpdate {
             event_key: "cancelled".to_owned(),

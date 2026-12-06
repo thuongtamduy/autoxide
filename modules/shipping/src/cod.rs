@@ -184,6 +184,9 @@ impl ShippingService {
         for (position, line) in statement.lines.iter().enumerate() {
             let found = transaction
                 .find::<ShipmentRow>()
+                // Chỉ vận đơn đặt qua đúng tài khoản hãng của bảng kê (như webhook, rà soát bảo mật 2026-11): bảng
+                // kê của người bán này không chốt vận đơn của người bán khác dùng cùng hãng.
+                .filter(ShipmentRow::CARRIER_ACCOUNT_ID.eq(Some(account_id)))
                 .filter(ShipmentRow::CARRIER_CODE.eq(Some(account.carrier_code.clone())))
                 .filter(ShipmentRow::TRACKING_NUMBER.eq(Some(line.tracking_number.clone())))
                 .one()
@@ -355,6 +358,9 @@ impl ShippingService {
         let cod = Money::new(line.cod_minor, currency);
         let fee = Money::new(line.fee_minor, currency);
         let net = cod.checked_sub(fee)?;
+        // Nợ = Có ở mọi trường hợp: hãng trả `cod - fee`. Phí lớn hơn tiền thu hộ (đơn COD nhỏ, đơn không COD
+        // mà hãng vẫn kê phí) thì phần vượt là người bán nợ lại hãng — bên Có của tiền đang chuyển về. Sổ cái
+        // từ chối dòng 0 nên dòng bằng 0 bị bỏ.
         let mut lines = Vec::new();
         if net.is_positive() {
             lines.push((Side::Debit, Account::InTransit(account), net));
@@ -362,7 +368,16 @@ impl ShippingService {
         if fee.is_positive() {
             lines.push((Side::Debit, Account::CarrierFee, fee));
         }
-        lines.push((Side::Credit, Account::CarrierCod(account), cod));
+        if cod.is_positive() {
+            lines.push((Side::Credit, Account::CarrierCod(account), cod));
+        }
+        let owed = net.checked_neg()?;
+        if owed.is_positive() {
+            lines.push((Side::Credit, Account::InTransit(account), owed));
+        }
+        if lines.is_empty() {
+            return Ok(());
+        }
         crate::ledger::post(
             ledger.as_ref(),
             tenant,
@@ -417,14 +432,15 @@ impl ShippingService {
             created_at: now(),
         };
         transaction.insert(row.clone()).exec().await?;
-        if let Some(shipment) = shipment
-            && shipment.cod_status != "mismatch"
-            && shipment.cod_status != "settled"
-        {
+        // Chỉ đánh `mismatch` khi tiền đã thu (`collected`) hay vận đơn không COD (`none`), xét trên dòng hiện tại
+        // của database (bản `shipment` có thể đã cũ): vận đơn chưa giao (`pending`) giữ `pending` để lúc giao xong
+        // vẫn ghi "đã thu" và phải thu hãng; vận đơn vừa được bảng kê chốt (`settled`) không bị ghi đè.
+        if let Some(shipment) = shipment {
             transaction
                 .update::<ShipmentRow>()
                 .set(ShipmentRow::COD_STATUS, "mismatch".to_owned())
                 .filter(ShipmentRow::ID.eq(shipment.id))
+                .filter(ShipmentRow::COD_STATUS.is_in(["collected".to_owned(), "none".to_owned()]))
                 .exec()
                 .await?;
         }
@@ -465,24 +481,38 @@ impl ShippingService {
             .await?;
         let mut opened = 0;
         for row in rows {
-            let transaction = tenant.db().begin_write().await?;
-            let created = self
-                .open_discrepancy(
-                    &transaction,
-                    tenant,
-                    format!("overdue:{}", row.id),
-                    None,
-                    Some(&row),
-                    "overdue",
-                    row.cod_minor.unwrap_or(0),
-                    0,
-                    &row.currency,
-                )
-                .await?;
-            transaction.commit().await?;
-            opened += u64::from(created);
+            opened += u64::from(self.open_overdue(tenant, &row).await?);
         }
         Ok(opened)
+    }
+
+    /// Mở chênh lệch `overdue` cho vận đơn `row` (bản đọc của lịch). `false` khi đã mở rồi.
+    pub(crate) async fn open_overdue(
+        &self,
+        tenant: &TenantContext,
+        row: &ShipmentRow,
+    ) -> Result<bool, Error> {
+        let transaction = tenant.db().begin_write().await?;
+        // Lịch đọc danh sách ngoài transaction: khoá vận đơn rồi xét lại, bảng kê có thể vừa chốt nó.
+        let row = &crate::shipments::lock_shipment(&transaction, row.id).await?;
+        if row.cod_status != "collected" {
+            return Ok(false);
+        }
+        let created = self
+            .open_discrepancy(
+                &transaction,
+                tenant,
+                format!("overdue:{}", row.id),
+                None,
+                Some(row),
+                "overdue",
+                row.cod_minor.unwrap_or(0),
+                0,
+                &row.currency,
+            )
+            .await?;
+        transaction.commit().await?;
+        Ok(created)
     }
 
     pub(crate) async fn list_discrepancies(

@@ -1,0 +1,124 @@
+//! Ca biên của đối soát COD (rà soát logic 12/2026): phí hãng lớn hơn tiền thu hộ, bảng kê tới trước khi
+//! giao xong, bảng kê nhập dưới tài khoản hãng khác, lịch quá hạn chạy cùng lúc bảng kê chốt. Cả SQLite và
+//! Postgres.
+
+use autoxide_kernel::money::Currency;
+use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_ledger::api::{AccountKey, Counterparty};
+
+use super::cod::{
+    balance, booked_with, carrier_balance, cod_shop, deliver, import, service_with_ledger,
+};
+use super::*;
+use crate::entity::ShipmentRow;
+
+/// Phí hãng lớn hơn tiền thu hộ (đơn COD nhỏ, hay đơn không COD mà hãng kê phí): bút toán đối soát vẫn cân
+/// — phần phí vượt thành khoản người bán nợ lại hãng (bên Có của tiền đang chuyển về), không bị sổ cái từ chối.
+#[tokio::test]
+async fn phi_lon_hon_tien_thu_ho_van_ghi_so() {
+    TestDatabase::run(async |test| {
+        let (app, store, account, method) = cod_shop(test, &[]).await;
+        let (id, tracking) = booked_with(&app, store, &method, "a", 10_000).await;
+        deliver(&app, &id).await;
+        assert_eq!(carrier_balance(&app, store, &account).await, 10_000);
+        let csv = format!("tracking_number,cod_amount,fee\n{tracking},10000,15000\n");
+        let (status, statement) = import(&app, &account, "BK-FEE", &csv).await;
+        assert_eq!(status, StatusCode::CREATED, "{statement}");
+        assert_eq!(statement["data"]["status"], "reconciled");
+        drain(&app).await;
+        let fee = AccountKey::new(store, "shipping.carrier_fee", Currency::VND);
+        assert_eq!(balance(&app, fee).await, 15_000, "the settlement was posted");
+        assert_eq!(carrier_balance(&app, store, &account).await, 0);
+        let in_transit = AccountKey::new(store, "shipping.settlement_in_transit", Currency::VND)
+            .with_counterparty(Counterparty::new("shipping.carrier_account", account.clone()));
+        assert_eq!(balance(&app, in_transit).await, -5_000, "the seller owes the carrier 5 000");
+    })
+    .await
+    .unwrap();
+}
+
+/// Bảng kê nêu vận đơn chưa giao (webhook "đã giao" tới sau): chênh lệch `not_delivered` được mở, nhưng
+/// giao xong sau đó vẫn ghi "đã thu tiền" và phải thu hãng — không thì bảng kê kế tiếp ghi Có một khoản chưa
+/// từng ghi Nợ.
+#[tokio::test]
+async fn bang_ke_toi_truoc_khi_giao_khong_chan_thu_tien() {
+    TestDatabase::run(async |test| {
+        let (app, store, account, method) = cod_shop(test, &[]).await;
+        let (id, tracking) = booked_with(&app, store, &method, "a", 520_000).await;
+        let csv = format!("tracking_number,cod_amount,fee\n{tracking},520000,20000\n");
+        let (status, statement) = import(&app, &account, "BK-EARLY", &csv).await;
+        assert_eq!(status, StatusCode::CREATED, "{statement}");
+        assert_eq!(statement["data"]["status"], "has_mismatch");
+        deliver(&app, &id).await;
+        let (_, detail) = call(&app, "GET", &format!("/shipments/{id}"), "boss", None).await;
+        assert_eq!(detail["data"]["cod_status"], "collected", "{detail}");
+        assert_eq!(carrier_balance(&app, store, &account).await, 520_000);
+        let (status, _) = import(&app, &account, "BK-LATER", &csv).await;
+        assert_eq!(status, StatusCode::CREATED);
+        drain(&app).await;
+        assert_eq!(carrier_balance(&app, store, &account).await, 0);
+    })
+    .await
+    .unwrap();
+}
+
+/// Bảng kê nhập dưới tài khoản hãng B không chốt vận đơn đặt qua tài khoản A cùng hãng (cùng lý do với
+/// webhook: một người bán không chạm vận đơn của người bán khác).
+#[tokio::test]
+async fn bang_ke_cua_tai_khoan_khac_khong_chot_van_don() {
+    TestDatabase::run(async |test| {
+        let (app, store, account, method) = cod_shop(test, &[]).await;
+        let body = json!({"org_id": store.as_uuid(), "carrier_code": "fake", "name": "Fake B",
+                          "credentials": {"token": "t2", "webhook_secret": "s2"}});
+        let (status, other) = call(&app, "POST", "/carrier-accounts", "boss", Some(body)).await;
+        assert_eq!(status, StatusCode::CREATED, "{other}");
+        let other = other["data"]["id"].as_str().unwrap().to_owned();
+        let (id, tracking) = booked_with(&app, store, &method, "a", 520_000).await;
+        deliver(&app, &id).await;
+        let csv = format!("tracking_number,cod_amount,fee\n{tracking},520000,20000\n");
+        let (status, statement) = import(&app, &other, "BK-OTHER", &csv).await;
+        assert_eq!(status, StatusCode::CREATED, "{statement}");
+        assert_eq!(statement["data"]["status"], "has_mismatch");
+        let (_, detail) = call(&app, "GET", &format!("/shipments/{id}"), "boss", None).await;
+        assert_eq!(detail["data"]["cod_status"], "collected", "{detail}");
+        drain(&app).await;
+        assert_eq!(carrier_balance(&app, store, &account).await, 520_000);
+    })
+    .await
+    .unwrap();
+}
+
+/// Lịch quá hạn đọc danh sách trước, mở chênh lệch sau: vận đơn được bảng kê chốt ở giữa không bị đánh
+/// `mismatch` / `overdue` từ bản đọc cũ.
+#[tokio::test]
+async fn qua_han_khong_ghi_de_van_don_vua_chot() {
+    TestDatabase::run(async |test| {
+        let (app, store, account, method) = cod_shop(test, &[]).await;
+        let (id, tracking) = booked_with(&app, store, &method, "a", 520_000).await;
+        deliver(&app, &id).await;
+        let shipment = Uuid::parse_str(&id).unwrap();
+        let tenant = app.default_tenant();
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<ShipmentRow>()
+            .set(ShipmentRow::DELIVERED_AT, Some(Timestamp::now() - Duration::from_hours(24 * 20)))
+            .filter(ShipmentRow::ID.eq(shipment))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        // Bản đọc của lịch: còn `collected`.
+        let stale = crate::shipments::find_shipment(&tenant.db().read(), shipment).await.unwrap();
+        let csv = format!("tracking_number,cod_amount,fee\n{tracking},520000,20000\n");
+        let (status, _) = import(&app, &account, "BK-RACE", &csv).await;
+        assert_eq!(status, StatusCode::CREATED);
+        let service = service_with_ledger(&app);
+        assert!(!service.open_overdue(&tenant, &stale).await.unwrap(), "already settled");
+        let (_, detail) = call(&app, "GET", &format!("/shipments/{id}"), "boss", None).await;
+        assert_eq!(detail["data"]["cod_status"], "settled");
+        let (_, list) = call(&app, "GET", "/cod/discrepancies", "boss", None).await;
+        assert_eq!(list["data"].as_array().unwrap().len(), 0, "{list}");
+    })
+    .await
+    .unwrap();
+}

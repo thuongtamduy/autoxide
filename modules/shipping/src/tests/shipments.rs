@@ -18,7 +18,7 @@ fn vnd(amount: i64) -> Value {
 
 /// App có hãng giả (đăng ký qua sổ hãng sau khi dựng app) và một tài khoản hãng + phương thức
 /// `carrier` ở chuỗi. Trả (app, cây, hãng giả, ID phương thức, token webhook).
-async fn carrier_shop(
+pub(super) async fn carrier_shop(
     test: &TestDatabase,
     auto_book: bool,
 ) -> (TestApp, Tree, Arc<FakeCarrier>, String, String) {
@@ -46,7 +46,7 @@ async fn carrier_shop(
     (app, tree, fake, method, token)
 }
 
-fn request(tree: &Tree, method: &str, order: Uuid, key: &str) -> Value {
+pub(super) fn request(tree: &Tree, method: &str, order: Uuid, key: &str) -> Value {
     json!({
         "order_id": order, "order_number": "DH0001", "request_key": key,
         "org_id": tree.a.as_uuid(), "method_id": method,
@@ -60,23 +60,23 @@ fn request(tree: &Tree, method: &str, order: Uuid, key: &str) -> Value {
     })
 }
 
-async fn create(app: &TestApp, body: Value) -> Value {
+pub(super) async fn create(app: &TestApp, body: Value) -> Value {
     let (status, created) = call(app, "POST", "/shipments", "boss", Some(body)).await;
     assert_eq!(status, StatusCode::CREATED, "{created}");
     created["data"].clone()
 }
 
-async fn book(app: &TestApp, id: &str) -> Value {
+pub(super) async fn book(app: &TestApp, id: &str) -> Value {
     let (status, booked) = call(app, "POST", &format!("/shipments/{id}/book"), "boss", None).await;
     assert_eq!(status, StatusCode::OK, "{booked}");
     booked["data"].clone()
 }
 
-async fn status(app: &TestApp, id: &str, to: &str) -> (StatusCode, Value) {
+pub(super) async fn status(app: &TestApp, id: &str, to: &str) -> (StatusCode, Value) {
     call(app, "POST", &format!("/shipments/{id}/status"), "boss", Some(json!({"status": to}))).await
 }
 
-async fn webhook(app: &TestApp, token: &str, secret: &str, lines: Value) -> StatusCode {
+pub(super) async fn webhook(app: &TestApp, token: &str, secret: &str, lines: Value) -> StatusCode {
     let body = lines.to_string();
     app.post(&format!("/api/v1/shipping/webhooks/fake/{token}"))
         .header(SIGNATURE_HEADER, &sign(secret, body.as_bytes()))
