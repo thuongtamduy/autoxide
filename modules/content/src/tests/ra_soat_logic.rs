@@ -82,6 +82,12 @@ async fn trang_cha_phai_cung_website() {
         // Trang cha của cả khách (nút gốc), người gọi đọc được: được.
         let whole = content.create(&tenant, &ada, page("Whole", None)).await.unwrap();
         content.create(&tenant, &writer_b, page("Under whole", Some(whole.id))).await.unwrap();
+        // Người chỉ đọc được B: trang nháp của cả khách như không có, trang đã đăng (hiện trên website của B)
+        // thì được.
+        let hidden = content.create(&tenant, &only_b, page("Under draft", Some(whole.id))).await;
+        assert_eq!(hidden.unwrap_err().kind(), ErrorKind::Validation);
+        content.publish(&tenant, &ada, whole.id, None, None, false).await.unwrap();
+        content.create(&tenant, &only_b, page("Under public", Some(whole.id))).await.unwrap();
     })
     .await
     .unwrap();

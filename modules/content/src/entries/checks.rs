@@ -136,7 +136,12 @@ impl ContentService {
             && row.org_id != entry.org_id
         {
             let org = entry.org_id.map_or(root_of(tenant.id()), OrgId::from_uuid);
-            let lineage = Site::of(tenant, org).await?.lineage_ids();
+            // Nút của mục không còn trong cây: không website nào chứa cả hai.
+            let lineage = match Site::of(tenant, org).await {
+                Ok(site) => site.lineage_ids(),
+                Err(error) if error.code() == "site_not_found" => Vec::new(),
+                Err(error) => return Err(error),
+            };
             if !lineage.contains(&parent_org) {
                 problems.push(FieldError::new(
                     "parent_id",

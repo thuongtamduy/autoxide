@@ -315,7 +315,8 @@ impl AnalyticsService {
         // Ngày đã (hay sắp) bị dọn sự kiện thô: số gộp của nó đã chốt. Ghi vào thì lần gộp kế tiếp
         // tính lại ngày đó từ đúng sự kiện này và xoá mất số cũ. Lấy ngày trước ngày cắt: ngày cắt
         // có thể đã bị dọn một phần.
-        let retention = i64::from(self.config.raw_retention_days);
+        // Chừa thêm một ngày: lần dọn chạy sau nửa đêm có thể đã cắt một phần ngày kế ngày cắt.
+        let retention = i64::from(self.config.raw_retention_days).saturating_sub(1);
         let raw_cutoff = day_of(now - autoxide_kernel::time::Duration::from_hours(24 * retention));
         if day <= raw_cutoff {
             tracing::debug!(event_id = %delivered.id, day, "analytics server hit too old, dropped");

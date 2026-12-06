@@ -287,10 +287,22 @@ impl ContentService {
                 .collect();
             let mut pinned = pinned;
             // Bản dịch nhớ revision gốc nó dịch từ (cờ `translation_outdated` so với nó), yêu cầu dịch
-            // đang chờ đọc lại revision gốc: không xoá các revision đó.
+            // còn chờ hay đang chạy đọc lại revision gốc: không xoá các revision đó.
+            // Bản dịch cùng nhóm bản dịch với mục (lọc theo nhóm: có index, không quét bảng).
+            let group = transaction
+                .find::<Entry>()
+                .filter(Entry::ID.eq(entry_id))
+                .select((Entry::TRANSLATION_GROUP_ID,))
+                .all()
+                .await?
+                .into_iter()
+                .next()
+                .map(|(group,)| group);
             pinned.extend(
                 transaction
                     .find::<Entry>()
+                    // Mục vừa bị xoá: không nhóm nào (UUID rỗng không khớp dòng nào).
+                    .filter(Entry::TRANSLATION_GROUP_ID.eq(group.unwrap_or_default()))
                     .filter(
                         Entry::TRANSLATED_FROM_REVISION_ID.is_in(doomed.iter().copied().map(Some)),
                     )
@@ -303,6 +315,11 @@ impl ContentService {
             pinned.extend(
                 transaction
                     .find::<TranslationRequestRow>()
+                    .filter(TranslationRequestRow::SOURCE_ENTRY_ID.eq(entry_id))
+                    .filter(TranslationRequestRow::STATUS.is_in([
+                        crate::ai::translate::status::QUEUED.to_owned(),
+                        crate::ai::translate::status::RUNNING.to_owned(),
+                    ]))
                     .filter(TranslationRequestRow::SOURCE_REVISION_ID.is_in(doomed.iter().copied()))
                     .select((TranslationRequestRow::SOURCE_REVISION_ID,))
                     .all()
