@@ -390,16 +390,15 @@ impl InvoicesService {
                 return Ok(Submitted::Replayed(existing));
             }
             // Điều chỉnh / thay thế: chứng từ gốc phải còn sửa được (đọc trong transaction, sau replay).
-            if let Some((original, _, _)) = related {
+            if let Some((original, related_relation, _)) = related {
                 let found = transaction
                     .find::<document::Model>()
                     .filter(document::Model::ID.eq(*original))
                     .one()
                     .await?
                     .ok_or_else(document_not_found)?;
-                if !crate::issue::CORRECTABLE.contains(&found.status.as_str()) {
-                    return Err(crate::issue::not_correctable(&found.status));
-                }
+                crate::corrections::check_correctable(&transaction, &found, related_relation)
+                    .await?;
             }
             let at = now();
             let id = Uuid::now_v7();
