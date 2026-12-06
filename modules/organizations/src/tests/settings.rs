@@ -321,8 +321,9 @@ impl autoxide_kernel::module::Module for Controls {
 /// phiên mới và người gọi không gắn `StepUp` (API key) thì được; cài đặt thường không bị hỏi (bước 54 P5).
 #[tokio::test]
 async fn cai_dat_noi_kiem_soat_doi_xac_nhan_lai() {
-    use autoxide_kernel::access::{AccessPath, Principal, StepUp};
+    use autoxide_kernel::access::{AccessPath, Principal};
     use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::access::StepUp;
 
     TestDatabase::run(async |test| {
         let window = Duration::from_mins(15);

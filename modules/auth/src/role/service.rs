@@ -4,12 +4,13 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::{BTreeSet, HashMap};
 
-use autoxide_kernel::access::{Grant, PermissionCatalog, Principal, Scope};
+use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::db::{
     Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, count_distinct, is_unique_violation,
 };
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
+use autoxide_kernel::unstable::access::PermissionCatalog;
 use uuid::Uuid;
 
 use super::entity::{RolePermissionRow, RoleRow, UserRoleRow};
@@ -542,8 +543,9 @@ impl RoleService {
         // foreign key, xoá cùng transaction (membership xoá theo foreign key của `auth_user_role`).
         scim_grants::forget_role(&transaction, tenant, id).await?;
         // Chia sẻ bản ghi cho role này (bước 54) đi cùng role.
-        let role = autoxide_kernel::access::ShareSubject::Role(id);
-        autoxide_kernel::access::Shares::forget_subject(&transaction, tenant, role).await?;
+        let role = autoxide_kernel::unstable::access::ShareSubject::Role(id);
+        autoxide_kernel::unstable::access::Shares::forget_subject(&transaction, tenant, role)
+            .await?;
         // Lần kích hoạt role này (đang chờ / đang chạy) kết thúc cùng role.
         self.end_unbacked(&transaction, tenant, actor, Some(id), None, true).await?;
         let event = events::RoleDeleted(Change::deleted(before));

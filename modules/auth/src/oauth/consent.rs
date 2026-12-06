@@ -7,7 +7,7 @@
 
 use std::collections::BTreeSet;
 
-use autoxide_kernel::access::{Principal, Risk, scope_allows};
+use autoxide_kernel::access::{Principal, Risk};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
@@ -15,6 +15,7 @@ use autoxide_kernel::http::{Params, Schema, Validate};
 use autoxide_kernel::secret::random_token;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::access::scope_allows;
 use autoxide_kernel::unstable::throttle::{Throttle, address_key};
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use reqwest::Url;

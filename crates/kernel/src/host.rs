@@ -10,6 +10,13 @@
 // Như `unstable.rs`: mô-đun gốc ở nhóm riêng (`data/`), ở đây chỉ mở đường. Trong kernel vẫn viết `crate::backup::…`.
 pub use crate::data::{backup, transfer};
 
+/// Serving the HTTP application: listening, the health endpoints, graceful shutdown. The binary builds the app with
+/// `autoxide_kernel::unstable::http::build` and serves it with these.
+pub mod http {
+    pub use crate::http::health::{Draining, health_routes};
+    pub use crate::http::server::{Shutdown, serve, serve_with_limit, shutdown_signal};
+}
+
 /// Running migrations from the command line: the migration lock, rolling a database back to an earlier release, the
 /// "migrations pending" error of the CLI commands.
 pub mod migration {

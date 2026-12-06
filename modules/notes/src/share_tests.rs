@@ -3,8 +3,9 @@
 //! chia cho role, cho nút; API key "chỉ bản ghi đã chọn" chỉ thấy ghi chú chia cho key. Danh sách (`scope_on`)
 //! và đọc từng ghi chú (`require_on`) luôn khớp. Chạy trên SQLite và Postgres.
 
-use autoxide_kernel::access::{Principal, Scope, Shares};
+use autoxide_kernel::access::{Principal, Scope};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::access::Shares;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -86,7 +87,7 @@ async fn app(test: &TestDatabase) -> (TestApp, Tree) {
         .principal(
             "stale",
             member(10, tree.a, &full).with_step_up(
-                autoxide_kernel::access::StepUp::new(
+                autoxide_kernel::unstable::access::StepUp::new(
                     None,
                     autoxide_kernel::time::Duration::from_mins(15),
                 )
@@ -439,7 +440,7 @@ async fn key_chi_ban_ghi_dong_o_moi_duong_khac() {
 
         // Luật tự động hoá lưu bằng key: quyền lúc chạy dựng lại từ chủ key, giới hạn bởi bản chụp — rào vẫn còn.
         let tenant = app.default_tenant();
-        let catalog = autoxide_kernel::access::PermissionCatalog::new(vec![(
+        let catalog = autoxide_kernel::unstable::access::PermissionCatalog::new(vec![(
             "notes",
             crate::permissions::all(),
         )])

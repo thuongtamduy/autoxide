@@ -84,7 +84,7 @@ fn extension(app: &TestApp, path: &str, method: &str, name: &str) -> Option<serd
 async fn ba_cach_khai_qua_lint_va_phan_mo_rong_khong_mat() {
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test).module(Probe).build().await.unwrap();
-        assert_eq!(autoxide_kernel::http::lint(app.openapi()), Vec::<String>::new());
+        assert_eq!(autoxide_kernel::unstable::http::lint(app.openapi()), Vec::<String>::new());
 
         let public = extension(&app, "/api/v1/probe/ping", "get", "x-public");
         assert_eq!(public, Some(serde_json::json!(true)));

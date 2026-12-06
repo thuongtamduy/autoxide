@@ -16,11 +16,12 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use autoxide_kernel::access::{Authenticator, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Modules;
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::{Client, Method, StatusCode};
 use uuid::Uuid;
@@ -57,12 +58,13 @@ async fn app(test: &TestDatabase) -> (Client, Modules, Database) {
     let mut modules = Modules::new(vec![Box::new(autoxide_notes::module())]).unwrap();
     modules.migrator().unwrap().up(&database).await.unwrap();
     modules.start(&database).unwrap();
-    let extras = autoxide_kernel::http::Extras::default()
+    let extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(Writer)))
         .translations(modules.translations().clone());
     let routes = modules.routes();
     let router =
-        autoxide_kernel::http::build(&config.http, Default::default(), routes, extras).router;
+        autoxide_kernel::unstable::http::build(&config.http, Default::default(), routes, extras)
+            .router;
     (Client::new(router), modules, database)
 }
 

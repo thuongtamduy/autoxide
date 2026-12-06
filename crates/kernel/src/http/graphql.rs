@@ -25,6 +25,7 @@ use crate::error::{Error, ErrorKind};
 use crate::graphql::{Caller, GraphqlConfig, classify_errors, root_fields};
 use crate::response::Problem;
 
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 impl super::Api {
     /// The GraphQL schema projected from the OpenAPI document, in SDL (kept in `docs/schema.graphql`). An error
     /// lists what could not be projected (a relation naming an unknown type or operation).
@@ -95,7 +96,7 @@ pub(super) fn sub_router(
         .layer(middleware::from_fn(move |request: Request, next: Next| {
             super::body_limit::limit(body_limits.clone(), request, next)
         }))
-        .layer(middleware::from_fn(super::refuse_nul_in_url))
+        .layer(middleware::from_fn(super::app::refuse_nul_in_url))
         .layer(middleware::from_fn(super::timeout::call_deadline))
         .layer(tower_http::catch_panic::CatchPanicLayer::custom(super::problem::PanicToProblem))
         .layer(middleware::map_response(super::problem::normalize))

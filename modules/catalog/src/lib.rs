@@ -61,9 +61,9 @@ use std::sync::Arc;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::http::BodyLimit;
 
 use crate::config::CatalogConfig;
 use crate::service::CatalogService;

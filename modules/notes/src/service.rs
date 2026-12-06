@@ -13,7 +13,7 @@
 //! `require_at`, ghi bằng `require_write_at` TRONG transaction ghi (nút đang khoá thì từ chối).
 //! Ghi chú ngoài phạm vi báo như không có (404).
 
-use autoxide_kernel::access::{OrgTarget, Principal, Scope, ShareTarget, Shares};
+use autoxide_kernel::access::{OrgTarget, Principal, Scope};
 use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox};
@@ -21,6 +21,7 @@ use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::privacy::{PersonalData, deleted_user};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::{ShareTarget, Shares};
 use autoxide_kernel::unstable::sync::{ChangesQuery, SyncChange, SyncLog, SyncResource};
 use serde_json::{Value, json};
 use uuid::Uuid;

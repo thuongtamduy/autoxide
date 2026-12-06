@@ -35,7 +35,7 @@ pub(crate) use settings::{GraphqlConfig, read_settings};
 
 /// What the GraphQL endpoint is built from: the configuration the `kernel` module read and the relations modules
 /// declared. Opaque: the binary passes [`Modules::graphql`](crate::module::Modules::graphql) to
-/// [`Extras::graphql`](crate::http::Extras::graphql).
+/// `unstable::http::Extras::graphql`.
 #[derive(Clone, Default)]
 pub struct GraphqlSetup {
     pub(crate) config: GraphqlConfig,

@@ -83,7 +83,7 @@ pub(crate) struct ServedFile {
 
 /// Đường dẫn công khai (dưới API) để người mua dùng token.
 pub(crate) fn token_path(token: &str) -> String {
-    format!("{}/catalog/public/downloads/{token}", autoxide_kernel::http::API_PREFIX)
+    format!("{}/catalog/public/downloads/{token}", autoxide_kernel::unstable::http::API_PREFIX)
 }
 
 /// Hàng số phải có ít nhất một file trước khi mở bán (`catalog.digital_asset_missing`).

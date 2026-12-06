@@ -120,7 +120,9 @@ impl Module for AutomationsModule {
             templates: (*context
                 .require::<autoxide_kernel::unstable::template::TemplateEngine>()?)
             .clone(),
-            authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
+            authenticator: context
+                .require::<dyn autoxide_kernel::unstable::access::Authenticator>()
+                .ok(),
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             idempotency: context
                 .require::<dyn autoxide_kernel::unstable::idempotency::IdempotencyStore>()

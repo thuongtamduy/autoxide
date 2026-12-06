@@ -7,15 +7,16 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Authenticator, Permission, Principal};
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{self, MCP_PATH};
 use autoxide_kernel::mcp::{McpResource, NoInput, Prompt, PromptArgument, PromptMessage, Tool};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::http::MCP_PATH;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::mcp::{
     GetPromptRequestParams, McpClient, ReadResourceRequestParams, ResourceContents,
@@ -144,16 +145,21 @@ async fn router(test: &TestDatabase, settings: &[(&str, &str)]) -> axum::Router 
     let database = Database::connect(&database).await.unwrap();
     let mut modules = Modules::new(vec![Box::new(Notes)]).unwrap();
     modules.start(&database).unwrap();
-    let extras = http::Extras::default()
+    let extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .resources(modules.mcp_resources().unwrap())
         .prompts(modules.prompts().unwrap())
         .modules(modules.descriptions())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras)
-        .router
-        .into_axum()
+    autoxide_kernel::unstable::http::build(
+        &config,
+        autoxide_kernel::http::Routes::new(),
+        Vec::new(),
+        extras,
+    )
+    .router
+    .into_axum()
 }
 
 /// Router của app và đường dẫn MCP. Client của testkit gửi request thẳng vào router, không cần mở
@@ -170,7 +176,7 @@ async fn serve(test: &TestDatabase) -> Endpoint {
 
 async fn client(endpoint: &Endpoint, token: &str) -> McpClient {
     McpClient::new(
-        autoxide_kernel::http::AppRouter::from_axum(endpoint.router.clone()),
+        autoxide_kernel::unstable::http::AppRouter::from_axum(endpoint.router.clone()),
         &endpoint.path,
         Some(token),
     )
@@ -437,7 +443,8 @@ async fn khai_bao_prompt_tro_toi_tool_khong_co_bi_tu_choi_luc_khoi_dong() {
 async fn llms_txt_co_moi_module_va_link() {
     TestDatabase::run(async |test| {
         let app = router(test, &[("AUTOXIDE_HTTP_API_DOCS", "true")]).await;
-        let request = Request::get(http::LLMS_PATH).body(Body::empty()).unwrap();
+        let request =
+            Request::get(autoxide_kernel::unstable::http::LLMS_PATH).body(Body::empty()).unwrap();
         let response = app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["content-type"], "text/plain; charset=utf-8");

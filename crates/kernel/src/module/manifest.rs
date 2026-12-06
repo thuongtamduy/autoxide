@@ -333,6 +333,7 @@ impl Manifest {
 
     /// Pairs of permissions one person should not hold together (separation of duties, step 54 P7). Every permission
     /// named must exist (of any module). Saving a role that holds both is allowed but warned about.
+    #[autoxide_macros::unstable_pub]
     pub fn conflicts(
         mut self,
         conflicts: impl IntoIterator<Item = crate::access::PermissionConflict>,
@@ -343,6 +344,7 @@ impl Manifest {
 
     /// Commands that need a second person (maker-checker, step 54 P7), named `<module>.<name>`; the module calls
     /// `autoxide_kernel::unstable::approvals::second_person` where the command runs.
+    #[autoxide_macros::unstable_pub]
     pub fn dual_control(
         mut self,
         commands: impl IntoIterator<Item = crate::access::DualControl>,
@@ -388,6 +390,7 @@ impl Manifest {
 
     /// Routes that need a request body larger than the shared limit (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`), such as
     /// file uploads. Read after `configure`, so the limit may come from the module's configuration.
+    #[autoxide_macros::unstable_pub]
     pub fn body_limits(mut self, limits: impl IntoIterator<Item = crate::http::BodyLimit>) -> Self {
         self.body_limits.extend(limits);
         self

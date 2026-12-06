@@ -10,8 +10,9 @@ use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::identity::PartyType;
 use uuid::Uuid;
 
-use autoxide_kernel::access::{PostingVerifier, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::PostingVerifier;
 use autoxide_kernel::unstable::phone::PhoneNumber;
 
 use crate::api::{

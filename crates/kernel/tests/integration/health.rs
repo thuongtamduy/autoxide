@@ -7,7 +7,7 @@
 
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::http::{self, Api};
+use autoxide_kernel::unstable::http::Api;
 use autoxide_testkit::TestDatabase;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
@@ -19,11 +19,14 @@ async fn start(database: &TestDatabase) -> (Api, Database) {
     let config = Config::read(&mut reader);
     let config = reader.finish(config).unwrap().0;
     let db = Database::connect(&config.database).await.unwrap();
-    let api = http::build(
+    let api = autoxide_kernel::unstable::http::build(
         &config.http,
-        http::health_routes(db.clone(), http::Draining::default()),
+        autoxide_kernel::host::http::health_routes(
+            db.clone(),
+            autoxide_kernel::host::http::Draining::default(),
+        ),
         Vec::new(),
-        http::Extras::default(),
+        autoxide_kernel::unstable::http::Extras::default(),
     );
     (api, db)
 }
@@ -96,7 +99,7 @@ async fn health_check_co_trong_tai_lieu_openapi() {
         assert_eq!(live["operationId"], "health_live");
         assert_eq!(live["summary"], "Liveness probe: is the process running?");
         assert!(document["paths"]["/health/ready"]["get"]["responses"]["503"].is_object());
-        assert_eq!(http::lint(&api.openapi), Vec::<String>::new());
+        assert_eq!(autoxide_kernel::unstable::http::lint(&api.openapi), Vec::<String>::new());
     })
     .await
     .unwrap();
@@ -110,12 +113,12 @@ async fn dang_tat_thi_chua_san_sang_nhung_van_song() {
         let config = Config::read(&mut reader);
         let config = reader.finish(config).unwrap().0;
         let db = Database::connect(&config.database).await.unwrap();
-        let draining = http::Draining::default();
-        let api = http::build(
+        let draining = autoxide_kernel::host::http::Draining::default();
+        let api = autoxide_kernel::unstable::http::build(
             &config.http,
-            http::health_routes(db.clone(), draining.clone()),
+            autoxide_kernel::host::http::health_routes(db.clone(), draining.clone()),
             Vec::new(),
-            http::Extras::default(),
+            autoxide_kernel::unstable::http::Extras::default(),
         );
         assert_eq!(get(&api, "/health/ready").await.0, StatusCode::OK);
 
@@ -156,7 +159,7 @@ async fn trang_chu_tra_ten_phien_ban_va_duong_dan() {
         );
         let document = serde_json::to_value(&api.openapi).unwrap();
         assert_eq!(document["paths"]["/"]["get"]["operationId"], "home");
-        assert_eq!(http::lint(&api.openapi), Vec::<String>::new());
+        assert_eq!(autoxide_kernel::unstable::http::lint(&api.openapi), Vec::<String>::new());
     })
     .await
     .unwrap();
@@ -173,11 +176,14 @@ async fn trang_chu_co_link_trang_xem_api_khi_bat() {
         let config = Config::read(&mut reader);
         let config = reader.finish(config).unwrap().0;
         let db = Database::connect(&config.database).await.unwrap();
-        let api = http::build(
+        let api = autoxide_kernel::unstable::http::build(
             &config.http,
-            http::health_routes(db.clone(), http::Draining::default()),
+            autoxide_kernel::host::http::health_routes(
+                db.clone(),
+                autoxide_kernel::host::http::Draining::default(),
+            ),
             Vec::new(),
-            http::Extras::default(),
+            autoxide_kernel::unstable::http::Extras::default(),
         );
 
         let (status, _, body) = get(&api, "/").await;

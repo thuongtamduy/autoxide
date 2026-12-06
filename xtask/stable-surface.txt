@@ -29,6 +29,11 @@ autoxide_kernel::access::Realm
 autoxide_kernel::access::Scope
 autoxide_kernel::access::OrgTarget
 autoxide_kernel::access::ActorKind
+autoxide_kernel::access::Risk
+autoxide_kernel::access::Grant
+autoxide_kernel::access::AccessPath
+autoxide_kernel::access::PrincipalSnapshot
+autoxide_kernel::access::Decision
 
 # ---- truy vấn ----
 autoxide_kernel::db::Record
@@ -79,17 +84,22 @@ autoxide_kernel::routes
 autoxide_kernel::async_trait
 autoxide_kernel::http::endpoint
 autoxide_kernel::http::Routes
+autoxide_kernel::http::Endpoint
+autoxide_kernel::http::Deprecation
+autoxide_kernel::http::OpenApiDocument
 autoxide_kernel::http::Schema
 autoxide_kernel::http::Params
 autoxide_kernel::http::Validate
 autoxide_kernel::http::ValidJson
 autoxide_kernel::http::Path
 autoxide_kernel::http::Query
+autoxide_kernel::http::State
 autoxide_kernel::http::Body
 autoxide_kernel::http::Headers
 autoxide_kernel::http::ClientInfo
 autoxide_kernel::http::NoContent
 autoxide_kernel::http::Download
+autoxide_kernel::http::Disposition
 autoxide_kernel::http::Redirect
 autoxide_kernel::http::Queued
 
@@ -119,6 +129,9 @@ autoxide_kernel::mcp::PromptArgument
 autoxide_kernel::mcp::PromptArguments
 autoxide_kernel::mcp::PromptMessage
 autoxide_kernel::mcp::McpResource
+autoxide_kernel::mcp::NoInput
+autoxide_kernel::mcp::PageInput
+autoxide_kernel::mcp::Deleted
 
 # ---- cấu hình, bản dịch ----
 autoxide_kernel::config::Setting

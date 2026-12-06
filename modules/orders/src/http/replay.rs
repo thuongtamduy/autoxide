@@ -3,7 +3,7 @@
 //! `Idempotent-Replayed: true` như kernel làm (`docs/guides/retries.md`) — bằng `http::Replayed` của kernel. Khác
 //! kernel: thân là trạng thái hiện tại (đọc lại), không phải bản lưu của lần đầu — OpenAPI nói đúng như vậy.
 
-use autoxide_kernel::http::Replayed;
+use autoxide_kernel::unstable::http::Replayed;
 use autoxide_kernel::unstable::reference::Submitted;
 
 /// Thân `body`; lần gửi lại (`replayed`) mang header `Idempotent-Replayed: true`.

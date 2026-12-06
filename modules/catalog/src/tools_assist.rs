@@ -6,8 +6,9 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
-use autoxide_kernel::mcp::{Background, Tool};
+use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::mcp::Background;
 use serde::Deserialize;
 use uuid::Uuid;
 

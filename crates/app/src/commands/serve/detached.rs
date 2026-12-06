@@ -1,9 +1,10 @@
 //! Tắt máy chủ: chờ việc request để lại chạy tiếp.
 
-use autoxide_kernel::http;
-
 // Chờ các task request để lại tới `deadline`; quá hạn thì ghi log số task bị bỏ dở. `true`: mọi task đã xong.
-pub(super) async fn wait(detached: &http::DetachedTasks, deadline: tokio::time::Instant) -> bool {
+pub(super) async fn wait(
+    detached: &autoxide_kernel::unstable::http::DetachedTasks,
+    deadline: tokio::time::Instant,
+) -> bool {
     if detached.running() == 0 {
         return true;
     }

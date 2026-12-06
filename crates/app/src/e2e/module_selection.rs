@@ -192,7 +192,7 @@ async fn moi_module_khoi_dong_duoc_voi_dung_phu_thuoc_da_khai() {
             let runtime = runtime::start(settings, Migrations::Ignore)
                 .await
                 .unwrap_or_else(|error| panic!("AUTOXIDE_MODULES={name}: {error}"));
-            let problems = autoxide_kernel::http::lint(&runtime.api.openapi);
+            let problems = autoxide_kernel::unstable::http::lint(&runtime.api.openapi);
             assert!(problems.is_empty(), "AUTOXIDE_MODULES={name}: {problems:?}");
             assert!(runtime.api.schema_conflicts.is_empty(), "AUTOXIDE_MODULES={name}");
             runtime.database.close().await.unwrap();

@@ -21,7 +21,7 @@ use crate::error::{Error, ErrorKind};
 /// A request body limit specific to one module route.
 ///
 /// ```
-/// use autoxide_kernel::http::BodyLimit;
+/// use autoxide_kernel::unstable::http::BodyLimit;
 ///
 /// // `POST /api/v1/files` accepts up to 25 MiB.
 /// let limit = BodyLimit::post("/", 25 * 1024 * 1024);

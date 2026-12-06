@@ -2,8 +2,8 @@
 //!
 //! - Each module declares its permissions through `Manifest::permissions`. Names are written
 //!   `<module>.<action>` (e.g. `notes.write`, `auth.roles.manage`); the core validates names at
-//!   startup and collects them into one catalog ([`PermissionCatalog`]).
-//! - One module (usually `auth`) publishes the trait [`Authenticator`]: it reads the
+//!   startup and collects them into one catalog (`PermissionCatalog`, experimental).
+//! - One module (usually `auth`) publishes the trait `Authenticator` (experimental): it reads the
 //!   `Authorization` header and returns the [`Principal`]. The kernel attaches it to every request.
 //! - A handler that needs sign-in takes `principal: Principal` as a parameter, then calls
 //!   `principal.require(&NOTES_WRITE)?`. A missing permission returns 403 `permission_denied`.
@@ -26,31 +26,45 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod any_of;
-mod authenticator;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod authenticator;
 mod bound;
-mod catalog;
-mod decision;
+pub(crate) mod catalog;
+pub(crate) mod decision;
 mod limits;
-mod oauth;
-mod posting;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod oauth;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod posting;
 #[cfg(test)]
 mod properties;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub(crate) mod share;
-mod step_up;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
+pub(crate) mod step_up;
 mod stopped;
 mod types;
 
-pub use crate::ops::shares::{KeyShares, Shares};
-pub use authenticator::Authenticator;
+// Phần ngoài tập ổn định (G18 cụm E): trong kernel vẫn gọi `crate::access::…`; bên ngoài đi qua
+// `autoxide_kernel::unstable::access::…` (feature `unstable`). Tắt feature thì phần chỉ module dùng thành "không ai
+// gọi": `allow` là vì thế, không phải mã chết.
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use crate::ops::shares::Shares;
+pub(crate) use authenticator::Authenticator;
 pub(crate) use bound::{covered, within_fence};
-pub use catalog::{DualControl, PermissionCatalog, PermissionConflict};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use catalog::{DualControl, PermissionCatalog, PermissionConflict};
 pub use decision::Decision;
 pub(crate) use limits::read_only_access;
-pub use oauth::{AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows};
-pub use posting::{PostingVerification, PostingVerifier};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use oauth::{AuthorizationServer, OAuthAccess, canonical_resource};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use posting::{PostingVerification, PostingVerifier};
 pub(crate) use share::SelfShare;
-pub use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
-pub use step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
+#[cfg_attr(not(feature = "unstable"), allow(unused_imports))]
+pub(crate) use step_up::StepUp;
 pub use types::{AccessPath, ActorKind, Grant, OrgTarget, Permission, Realm, Risk, Scope};
 
 use crate::error::Error;
@@ -369,6 +383,7 @@ impl Principal {
     /// person with every permission of `catalog` (depth `tenant`) except the banned part; permissions are
     /// reloaded on every request, so a permission added later is still present on the next request.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn without(
         self,
         denied: impl IntoIterator<Item = String>,
@@ -382,6 +397,7 @@ impl Principal {
     /// platform sets the maximum permissions for a child tenant, and no role of the child tenant — including
     /// `admin` — can exceed it. `allowed`: `None` when the tenant has no guardrail.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn within(self, allowed: Option<&BTreeSet<String>>, catalog: &PermissionCatalog) -> Self {
         let Some(allowed) = allowed else { return self };
         self.remove(|name| !allowed.contains(name), OUTSIDE_GUARDRAIL, catalog)
@@ -473,7 +489,7 @@ impl Principal {
     /// Records that the permissions `pending` come from a role requiring two-step sign-in that the caller has
     /// not set up yet (so the role is held back). Nothing is granted or removed: a missing permission among them
     /// is then refused with 403 `mfa_enrollment_required` instead of `permission_denied`, telling the caller to
-    /// turn on two-step sign-in. Apply after [`without`](Self::without) and before narrowing to an API key or an
+    /// turn on two-step sign-in. Apply after `without` and before narrowing to an API key or an
     /// OAuth grant ([`only`](Self::only), `within_scope`); a ban or the guardrail still wins.
     #[must_use]
     pub fn awaiting_mfa(mut self, pending: impl IntoIterator<Item = String>) -> Self {
@@ -560,7 +576,7 @@ impl Principal {
     ///
     /// For an API key "for selected records only" ([`has_record_fence`](Self::has_record_fence)) a permission of a
     /// shareable kind has NO grant here: a module that filters by these grants itself reaches none of those records
-    /// (it fails closed), and only [`check_on`](Self::check_on) / [`scope_on`](Self::scope_on) open the records
+    /// (it fails closed), and only `check_on` / `scope_on` (experimental) open the records
     /// shared with the key. The unit fence of an API key ([`fence`](Self::fence)) is NOT applied: a module filtering
     /// by these grants intersects with it itself. Prefer [`check`](Self::check), [`scope`](Self::scope) and their
     /// `*_on` forms, which apply both fences.

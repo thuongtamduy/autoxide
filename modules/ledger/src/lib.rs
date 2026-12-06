@@ -58,9 +58,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{ControlPlane, RecordInfo};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobContext, JobHandler, JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::http::BodyLimit;
 
 use crate::service::LedgerService;
 

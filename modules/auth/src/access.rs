@@ -14,11 +14,12 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Authenticator, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::tenancy::{
     DatabaseRegistry, TenantContext, TenantHint, TenantId, ensure_serving,
 };
+use autoxide_kernel::unstable::access::Authenticator;
 
 use crate::api_key::{self, ApiKeyService};
 use crate::role::RoleService;

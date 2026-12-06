@@ -101,11 +101,11 @@ mod web_tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::JobRegistration;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::mail::Mailer;
 
 use crate::access::RequestAuthenticator;
@@ -288,7 +288,7 @@ impl Module for AuthModule {
             api_keys = api_keys.with_settings(settings);
         }
         // Chia sẻ bản ghi của kernel: key "chỉ bản ghi đã chọn" (bước 54 P4).
-        if let Ok(shares) = context.require::<autoxide_kernel::access::Shares>() {
+        if let Ok(shares) = context.require::<autoxide_kernel::unstable::access::Shares>() {
             api_keys = api_keys.with_shares(shares);
         }
         let api_keys = Arc::new(api_keys);
@@ -345,9 +345,9 @@ impl Module for AuthModule {
         .map(Arc::new);
         let oauth_issuer = oauth.as_ref().map(|oauth| oauth.issuer.clone());
         if let Some(oauth) = &oauth {
-            context.provide::<dyn autoxide_kernel::access::AuthorizationServer>(Arc::new(
-                oauth::Metadata(oauth.clone()),
-            ))?;
+            context.provide::<dyn autoxide_kernel::unstable::access::AuthorizationServer>(
+                Arc::new(oauth::Metadata(oauth.clone())),
+            )?;
         }
         // Xem như người dùng, chỉ đọc (bước 54 P13).
         let view_as = Arc::new(view_as::ViewAsService {

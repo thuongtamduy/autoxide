@@ -485,8 +485,9 @@ async fn khong_sua_role_minh_giu_va_kich_hoat_dong_thoi() {
 /// Cặp quyền xung đột do module khai (bước 54 P7): lưu role giữ cả hai thì vẫn lưu, câu trả lời cảnh báo.
 #[tokio::test]
 async fn luu_role_co_cap_quyen_xung_dot_thi_canh_bao() {
-    use autoxide_kernel::access::{Permission, PermissionConflict};
+    use autoxide_kernel::access::Permission;
     use autoxide_kernel::module::{Manifest, Module};
+    use autoxide_kernel::unstable::access::PermissionConflict;
     const SUPPLIERS: Permission =
         Permission::new("buying.suppliers", "Create suppliers for buying.");
     const PAY: Permission =

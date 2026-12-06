@@ -18,7 +18,7 @@ const HANDLES: &[(&str, &str, bool)] = &[
     ("personal_data_export", "autoxide_kernel::privacy::PersonalDataExport", false),
     ("retention_catalog", "autoxide_kernel::privacy::RetentionCatalog", false),
     ("resources", "autoxide_kernel::resource::ResourceDirectory", false),
-    ("posting_verification", "autoxide_kernel::access::PostingVerification", false),
+    ("posting_verification", "autoxide_kernel::unstable::access::PostingVerification", false),
     ("suggest_sources", "autoxide_kernel::unstable::suggest::SuggestSources", false),
     ("summary_metrics", "autoxide_kernel::unstable::summary::SummaryMetrics", false),
     ("reason_codes", "autoxide_kernel::unstable::reasons::ReasonCodes", false),
@@ -44,7 +44,7 @@ const CONTRIBUTIONS: &[(&str, &str, bool)] = &[
     ("setup_step", "autoxide_kernel::setup::SetupStep", true),
     ("connection_probe", "autoxide_kernel::unstable::connections::ConnectionProbe", true),
     ("reference_source", "autoxide_kernel::unstable::usages::ReferenceSource", false),
-    ("posting_verifier", "autoxide_kernel::access::PostingVerifier", true),
+    ("posting_verifier", "autoxide_kernel::unstable::access::PostingVerifier", true),
 ];
 
 /// Mỗi hàm nhận `&mut StartContext`: (tên tham số, đầu thân hàm, cuối thân hàm). Chỉ đổi lời gọi trong thân hàm

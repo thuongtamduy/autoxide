@@ -406,7 +406,7 @@ async fn token_oauth_khong_tao_khong_duyet_duoc_api_key() {
     TestDatabase::run(async |test| {
         let (services, ada) = setup(test).await;
         let tenant = services.tenant.clone();
-        let oauth = ada.clone().with_oauth(autoxide_kernel::access::OAuthAccess::new(
+        let oauth = ada.clone().with_oauth(autoxide_kernel::unstable::access::OAuthAccess::new(
             Uuid::now_v7(),
             "https://client.example/app.json",
             "https://api.example.com/api/v1",
@@ -420,7 +420,7 @@ async fn token_oauth_khong_tao_khong_duyet_duoc_api_key() {
         // Người duyệt có đủ quyền nhưng gọi bằng token OAuth.
         let approver = Principal::with_all_permissions(ada.user_id())
             .in_tenant(tenant.id())
-            .with_oauth(autoxide_kernel::access::OAuthAccess::new(
+            .with_oauth(autoxide_kernel::unstable::access::OAuthAccess::new(
                 Uuid::now_v7(),
                 "https://client.example/app.json",
                 "https://api.example.com/api/v1",
