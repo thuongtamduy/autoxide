@@ -5,7 +5,7 @@ use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::access::{Authenticator, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
@@ -13,6 +13,7 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{TenantContext, TenantHint};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_testkit::{MemoryIdempotencyStore, TestDatabase};
 use tokio::io::AsyncWriteExt as _;

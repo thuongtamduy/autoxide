@@ -42,7 +42,7 @@ pub(crate) struct Parts {
     /// Số điện thoại đã xác thực của tài khoản (gộp phiếu vãng lai); `None` khi không cài.
     pub accounts: Option<Arc<dyn autoxide_compliance::api::AccountVerification>>,
     /// Quyền hiện tại của người khác (`principal_of`): kiểm người được giao làm được phiếu.
-    pub authenticator: Option<Arc<dyn autoxide_kernel::access::Authenticator>>,
+    pub authenticator: Option<Arc<dyn autoxide_kernel::unstable::access::Authenticator>>,
     /// Sổ đối tượng: kiểm bản ghi được gắn vào phiếu; `None` trong test dựng tay.
     pub resources: Option<autoxide_kernel::unstable::resource::ResourceDirectory>,
     /// Chuyển phiếu thành khiếu nại người tiêu dùng; `None` khi không cài `compliance`.

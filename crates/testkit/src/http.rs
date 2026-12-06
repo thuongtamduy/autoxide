@@ -234,7 +234,7 @@ impl Method {
     }
 }
 
-/// Sends requests straight to a router built by the kernel (`autoxide_kernel::http::build(…).router`), without
+/// Sends requests straight to a router built by the kernel (`autoxide_kernel::unstable::http::build(…).router`), without
 /// [`TestApp`](crate::TestApp): no contract check, no test user — for benchmarks that measure the kernel alone.
 /// Tests use `TestApp`.
 #[derive(Clone)]
@@ -249,8 +249,8 @@ impl fmt::Debug for Client {
 }
 
 impl Client {
-    /// A client of `router` (the `router` field of what `autoxide_kernel::http::build` returns).
-    pub fn new(router: autoxide_kernel::http::AppRouter) -> Client {
+    /// A client of `router` (the `router` field of what `autoxide_kernel::unstable::http::build` returns).
+    pub fn new(router: autoxide_kernel::unstable::http::AppRouter) -> Client {
         Client { router: router.into_axum() }
     }
 

@@ -55,8 +55,8 @@ struct HookOwner {
     shape: HookShape,
 }
 
-fn hook(summary: &'static str) -> autoxide_kernel::http::Webhook {
-    autoxide_kernel::http::Webhook::new("event", summary, "Answer 2xx.")
+fn hook(summary: &'static str) -> autoxide_kernel::unstable::http::Webhook {
+    autoxide_kernel::unstable::http::Webhook::new("event", summary, "Answer 2xx.")
 }
 
 impl Module for HookOwner {

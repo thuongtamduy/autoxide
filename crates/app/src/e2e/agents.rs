@@ -1,7 +1,7 @@
 //! Bề mặt cho AI agent của cả binary (bước 40 P2): `/llms.txt` nêu đủ module và không có link chết,
 //! resource schema khớp OpenAPI, prompt của `content` / `comments` theo permission.
 
-use autoxide_kernel::mcp::SCHEMA_MIME;
+use autoxide_kernel::unstable::mcp::SCHEMA_MIME;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::mcp::{GetPromptRequestParams, ReadResourceRequestParams, ResourceContents};
 use autoxide_testkit::{TestApp, TestDatabase};

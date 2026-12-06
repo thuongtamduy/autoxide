@@ -7,13 +7,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    Download, NoContent, NoStore, Params, Path, Query, Routes, Schema, State, ValidJson, Validate,
-    endpoint,
+    Download, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::NoStore;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

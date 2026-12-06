@@ -2,8 +2,9 @@
 //! đòi phiên vừa xác nhận lại; đổi mô tả, tắt thì không; người gọi không gắn `StepUp` (API key) không bị hỏi. Chạy trên
 //! SQLite và Postgres.
 
-use autoxide_kernel::access::{Principal, StepUp};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::access::StepUp;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

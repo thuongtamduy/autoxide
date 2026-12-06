@@ -14,6 +14,7 @@ impl Principal {
     /// Keeps only the permissions of risk `read` in `catalog` (platform staff entering a tenant under a read-only
     /// support grant): any other permission is refused with `permission_denied` and the reason `read_only`.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn read_only(self, catalog: &PermissionCatalog) -> Self {
         let readable: BTreeSet<&'static str> = catalog
             .iter()
@@ -25,7 +26,7 @@ impl Principal {
         principal
     }
 
-    /// Whether the caller has read-only access ([`read_only`](Self::read_only)).
+    /// Whether the caller has read-only access (`read_only`).
     pub fn is_read_only(&self) -> bool {
         self.read_only
     }

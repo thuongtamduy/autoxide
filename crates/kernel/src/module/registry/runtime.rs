@@ -479,7 +479,7 @@ impl Modules {
 
     /// What the GraphQL endpoint is built from (step 71 G7): the `AUTOXIDE_GRAPHQL_*` configuration the `kernel`
     /// module read and the relations every module declared. Call after [`start`](Self::start); pass it to
-    /// [`Extras::graphql`](crate::http::Extras::graphql).
+    /// `unstable::http::Extras::graphql`.
     pub fn graphql(&self) -> crate::graphql::GraphqlSetup {
         crate::graphql::GraphqlSetup {
             config: self

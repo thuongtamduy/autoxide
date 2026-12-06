@@ -2,9 +2,10 @@
 //! khách gửi bằng chứng mua; cửa hàng gửi thông báo máy chủ. Logic ở `store.rs`.
 
 use autoxide_kernel::http::{
-    Headers, NoContent, Path, Query, RawBody, Routes, Schema, State, ValidJson, Validate, endpoint,
+    Headers, NoContent, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::RawBody;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;

@@ -3,9 +3,10 @@
 //! miền hay `?site=`). Có `ETag` là dấu vân tay của cả câu trả lời (→ 304) và
 //! `Cache-Control: public, no-cache` như `content`.
 
-use autoxide_kernel::http::{Params, Path, PublicCache, Query, Routes, Schema, State, endpoint};
+use autoxide_kernel::http::{Params, Path, Query, Routes, Schema, State, endpoint};
 use autoxide_kernel::routes;
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::http::PublicCache;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 

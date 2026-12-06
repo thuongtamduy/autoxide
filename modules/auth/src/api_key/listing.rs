@@ -4,11 +4,12 @@
 
 use std::collections::HashMap;
 
-use autoxide_kernel::access::{Credential, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries, TenantRead};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::Credential;
 use uuid::Uuid;
 
 use super::entity::{KeyPermissionRow, KeyRow};

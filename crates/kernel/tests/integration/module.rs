@@ -653,10 +653,14 @@ impl Module for Hooks {
 
     fn start(&mut self, context: &mut StartContext<'_>) -> Result<(), Error> {
         context.routes(autoxide_kernel::routes![list_notes].webhook::<HookBody>(
-            autoxide_kernel::http::Webhook::new("event", "Old event.", "Answer 2xx."),
+            autoxide_kernel::unstable::http::Webhook::new("event", "Old event.", "Answer 2xx."),
         ))?;
         context.routes(autoxide_kernel::routes![other].webhook::<HookBody>(
-            autoxide_kernel::http::Webhook::new(self.new_name, "New event.", "Answer 2xx."),
+            autoxide_kernel::unstable::http::Webhook::new(
+                self.new_name,
+                "New event.",
+                "Answer 2xx.",
+            ),
         ))?;
         Ok(())
     }

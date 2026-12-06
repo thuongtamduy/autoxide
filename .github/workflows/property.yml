@@ -31,8 +31,14 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: false
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
+        with:
+          tool: cargo-nextest@0.9.152
       # Chỉ unit test (`--lib`): property test nằm cạnh hàm được thử; test tích hợp đã chạy trong gate.
-      - run: cargo test --workspace --lib --locked --no-fail-fast
+      # Phải là nextest (mỗi test một tiến trình), như gate: `cargo test` chạy cả 394 test e2e của crate
+      # `autoxide` trong MỘT tiến trình, RSS tăng dần tới ~13,6 GB sau ~24 phút (đo trên 4 CPU, kể cả
+      # không có property test nào) và runner 16 GB mất liên lạc ("lost communication") ở phút ~80.
+      - run: cargo nextest run --workspace --lib --locked --no-fail-fast --no-tests pass
 
   # Đỏ thì mở (hay cập nhật) một issue, xanh lại thì đóng: lần chạy đêm đỏ không ai
   # thấy nếu không mở trang Actions. Quyền `issues: write` chỉ ở job này.

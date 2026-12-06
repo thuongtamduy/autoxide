@@ -1,10 +1,9 @@
 //! Endpoint công khai (không cần đăng nhập) dưới `/api/v1/bookings/public`: dịch vụ đang nhận đặt và
 //! giờ trống. Giờ trống cache ngắn bằng HTTP.
 
-use autoxide_kernel::http::{
-    Params, PublicCache, Query, Routes, Schema, State, Validate, endpoint,
-};
+use autoxide_kernel::http::{Params, Query, Routes, Schema, State, Validate, endpoint};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::PublicCache;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 

@@ -581,7 +581,8 @@ async fn nguoi_duyet_phai_phu_pham_vi_cua_agent() {
 /// không; REST và tool MCP `decide_approval` như nhau. Luật tự động không bao giờ quyết.
 #[tokio::test]
 async fn duyet_lenh_rui_ro_cao_doi_xac_nhan_lai() {
-    use autoxide_kernel::access::{AccessPath, StepUp};
+    use autoxide_kernel::access::AccessPath;
+    use autoxide_kernel::unstable::access::StepUp;
     TestDatabase::run(async |test| {
         const MOVE: &str = "kernel.tenants.move";
         let window = SignedDuration::from_mins(15);

@@ -84,9 +84,50 @@ pub mod job {
     pub use crate::job::worker::Worker;
 }
 
-/// The experimental part of the HTTP layer: answers whose shape another standard fixes.
+/// The experimental part of the HTTP layer: assembling the whole app (the test kit and the binary use it), answers
+/// whose shape another standard fixes, cache and download headers, uploads, raw bodies, webhooks a module documents.
+/// The stable part (declaring routes, input and output types) stays in [`crate::http`].
 pub mod http {
+    pub use crate::http::app::{API_PREFIX, Api, AppRouter, build};
+    pub use crate::http::body_limit::BodyLimit;
+    pub use crate::http::detached::DetachedTasks;
+    pub use crate::http::disposition::content_disposition;
+    pub use crate::http::extras::Extras;
+    pub use crate::http::json_schema::JsonSchema;
+    pub use crate::http::llms::LLMS_PATH;
+    pub use crate::http::mcp::MCP_PATH;
+    pub use crate::http::openapi::lint;
+    pub use crate::http::output::{NoStore, PublicCache, Replayed};
+    pub use crate::http::raw_body::RawBody;
     pub use crate::http::reply::Reply;
+    pub use crate::http::security_headers::{API_CSP, DOCS_CSP};
+    pub use crate::http::upload::{StreamedDownload, Upload, UploadFailure};
+    pub use crate::http::webhook::Webhook;
+}
+
+/// The experimental part of access control: the permission catalog and dual control, the authenticator a sign-in
+/// module publishes, OAuth access, step-up, sharing records, verifying who may post content. Checking permissions
+/// ([`crate::access::Principal`], [`crate::access::Permission`]) stays in [`crate::access`].
+pub mod access {
+    pub use crate::ops::shares::{KeyShares, Shares};
+    pub use crate::security::access::authenticator::Authenticator;
+    pub use crate::security::access::catalog::{
+        DualControl, PermissionCatalog, PermissionConflict,
+    };
+    pub use crate::security::access::oauth::{
+        AuthorizationServer, Credential, OAuthAccess, canonical_resource, scope_allows,
+    };
+    pub use crate::security::access::posting::{PostingVerification, PostingVerifier};
+    pub use crate::security::access::share::{ShareKind, ShareRelation, ShareSubject, ShareTarget};
+    pub use crate::security::access::step_up::{ACR_MULTI_FACTOR, ACR_SINGLE_FACTOR, StepUp};
+}
+
+/// The experimental part of MCP: tools that run in the background (MCP tasks), deprecated tools, the media type of
+/// schema resources. Declaring tools, prompts and resources stays in [`crate::mcp`].
+pub mod mcp {
+    pub use crate::mcp::background::Background;
+    pub use crate::mcp::deprecation::ToolDeprecation;
+    pub use crate::mcp::resources::SCHEMA_MIME;
 }
 
 /// The experimental part of multi-tenancy: sandboxes, distribution to child tenants, moving a tenant, custom domains,

@@ -5,8 +5,8 @@
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 
-use autoxide_kernel::access::StepUp;
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::access::StepUp;
 
 use super::{Harness, OWNER, on_order, person};
 use crate::runner::{AWAITING_APPROVAL, FAILED, SUCCEEDED};

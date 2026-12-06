@@ -14,4 +14,4 @@ pub mod telemetry;
 // của chúng, khoá migration) nên code nằm ở kernel, sau
 // feature `host` (`autoxide_kernel::host`). Binary viết `autoxide_host::backup::…`: chuyển code sang crate này về sau
 // không đổi đường dẫn nào của binary.
-pub use autoxide_kernel::host::{backup, migration, tenancy, transfer};
+pub use autoxide_kernel::host::{backup, http, migration, tenancy, transfer};

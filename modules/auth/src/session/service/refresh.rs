@@ -51,8 +51,8 @@ impl SessionService {
         // Token mới mang theo thông tin của phiên.
         let started_at = row.session_started_at.unwrap_or(row.created_at);
         let authenticated_at = row.authenticated_at.unwrap_or(started_at);
-        let multi_factor =
-            row.authenticated_acr.as_deref() == Some(autoxide_kernel::access::ACR_MULTI_FACTOR);
+        let multi_factor = row.authenticated_acr.as_deref()
+            == Some(autoxide_kernel::unstable::access::ACR_MULTI_FACTOR);
         let session = SessionDetails {
             started_at,
             authenticated_at,

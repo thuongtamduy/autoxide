@@ -123,7 +123,7 @@ impl Module for WebhooksModule {
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
         });
         let owners = scope::Owners::new(
-            context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
+            context.require::<dyn autoxide_kernel::unstable::access::Authenticator>().ok(),
             context.permissions().clone(),
             context.events(),
         );

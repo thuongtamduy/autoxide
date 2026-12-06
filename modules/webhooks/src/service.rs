@@ -4,7 +4,8 @@
 use autoxide_kernel::time::Timestamp;
 use std::collections::HashMap;
 
-use autoxide_kernel::access::{Decision, Principal};
+use autoxide_kernel::access::Decision;
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey, max};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};

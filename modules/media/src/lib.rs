@@ -39,9 +39,9 @@ use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
-use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
+use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::storage::Storage;
 
 use crate::config::MediaConfig;

@@ -3,11 +3,12 @@
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{Params, Path, PublicCache, Query, Routes, State, endpoint};
+use autoxide_kernel::http::{Params, Path, Query, Routes, State, endpoint};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageQuery, PageRequest};
 use autoxide_kernel::response::Problem;
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::PublicCache;
 use autoxide_kernel::unstable::tenancy::{Site, SiteQuery};
 use serde::Deserialize;
 

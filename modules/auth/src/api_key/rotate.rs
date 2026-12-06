@@ -135,7 +135,8 @@ pub(super) async fn retire(
         .exec()
         .await?;
     // Bản ghi của key cũ hết hạn cùng key cũ.
-    let key = autoxide_kernel::access::ShareSubject::ApiKey(replacing.id);
-    autoxide_kernel::access::Shares::expire_subject(transaction, tenant, key, until).await?;
+    let key = autoxide_kernel::unstable::access::ShareSubject::ApiKey(replacing.id);
+    autoxide_kernel::unstable::access::Shares::expire_subject(transaction, tenant, key, until)
+        .await?;
     Ok(())
 }

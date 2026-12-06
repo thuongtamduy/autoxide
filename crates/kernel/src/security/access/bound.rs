@@ -23,6 +23,7 @@ impl Principal {
     ///
     /// Reads the tenant's organization tree only when one side has a `subtree` grant at a unit other than the
     /// other side's.
+    #[autoxide_macros::unstable_pub]
     pub async fn bounded_by(
         mut self,
         tenant: &TenantContext,

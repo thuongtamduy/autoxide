@@ -88,7 +88,7 @@ right registry:
 | --- |
 | `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` |
 | `tenancy::SwitchHook` (work to do in the switch step of a split / merge) |
-| `privacy::PersonalData`, `access::PostingVerifier` |
+| `privacy::PersonalData`, `unstable::access::PostingVerifier` |
 | `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
 | `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
 | `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
@@ -581,7 +581,8 @@ deletion), never `serde_json::json!`: the tool's `outputSchema` is generated fro
 `cargo xtask check` rejects a free-form result (`mcp-tool-contract`).
 
 A tool that starts work in the background (an export, an import) declares how to follow it with
-`.runs_in_background(Background::new("<status tool>", "<state field>", |result| …))` and its `working`,
+`.runs_in_background(Background::new("<status tool>", "<state field>", |result| …))` (experimental:
+`unstable::mcp::Background`, kernel feature `unstable`) and its `working`,
 `completed` and `cancelled` states (`cancel_with("<cancel tool>")` when it can stop): MCP clients that take
 tasks then poll it with `tasks/get`. A tool may ask the user for plain input fields a call leaves out with
 `.asks_for(&["title"], "What should the note be called?")` — never for a password, key or payment detail.
@@ -822,7 +823,7 @@ through your REST endpoint — nothing more to write. `modules/notes` is the wor
 - Background work: `StartContext::job` (handlers), `Manifest::schedules` (recurring jobs), and
   `context.kernel::<JobQueue>()?` to enqueue.
 - A route that needs a larger request body than the default declares it in
-  `Manifest::body_limits`.
+  `Manifest::body_limits` (experimental: `unstable::http::BodyLimit`, kernel feature `unstable`).
 - Settings an interface needs (languages, upload limits…) go in `StartContext::client_config`: a
   `ClientSection::new(&value)` of a `Serialize + ToSchema` struct with plain fields. They appear
   under the module's name in `GET /api/v1/kernel/client-config`, which needs no sign-in — put

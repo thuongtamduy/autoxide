@@ -5,12 +5,13 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use autoxide_kernel::access::{PermissionCatalog, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{AllTenantsTx, Cond, ControlPlane, Handle, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox, Subscription};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenancyMode, TenantContext, TenantId};
+use autoxide_kernel::unstable::access::PermissionCatalog;
 use uuid::Uuid;
 
 use super::entity::GuardrailRow;
