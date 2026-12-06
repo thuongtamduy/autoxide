@@ -28,11 +28,16 @@ use crate::scope::{self, Owners, Verdict};
 use crate::service::{Endpoint, now, snapshot};
 use crate::signature;
 
-/// Số lần thử gửi tối đa: backoff 2, 4, 8… giây tới một giờ, tổng gần hai giờ.
-pub(crate) const MAX_ATTEMPTS: i32 = 12;
+/// Số lần thử gửi tối đa. Job queue chờ 2, 4, 8… giây trước lần thử kế (tối đa một giờ): 13 lần là chờ
+/// 2 + 4 + … + 2048 + 3600 giây, khoảng 2 giờ 8 phút — "khoảng hai giờ" như tài liệu API và mô hình mối đe doạ
+/// nói. 12 lần chỉ còn khoảng 68 phút.
+pub(crate) const MAX_ATTEMPTS: i32 = 13;
 
 /// Lần gửi được giữ để xem lại trong ngần này ngày.
 pub(crate) const KEEP_DELIVERIES_DAYS: i64 = 30;
+
+/// Số lần gửi xoá mỗi transaction của lịch dọn.
+const CLEANUP_BATCH: u64 = 500;
 
 /// Độ dài tối đa của lỗi được lưu.
 const MAX_ERROR_LENGTH: usize = 500;
@@ -404,7 +409,43 @@ impl JobHandler for Sender {
             }
         }
     }
+
+    /// Job vào dead-letter queue mà lần gửi chưa kịp ghi kết quả (lỗi trước `finish`: secret không mở được, database
+    /// lỗi; worker chết giữa chừng): lần gửi thành `failed`, để gửi lại được và để lịch dọn xoá nó — không kẹt
+    /// `pending` mãi. Lỗi chi tiết chỉ vào log của máy chủ (như lỗi gửi), lịch sử gửi ghi một câu cố định.
+    async fn gave_up(&self, job: &JobContext, error: &str) {
+        let Ok(input) = serde_json::from_value::<Send>(job.payload.clone()) else { return };
+        let Some(tenant) = job.tenant.as_ref() else { return };
+        let outcome = async {
+            let transaction = tenant.db().begin_write().await?;
+            let updated = transaction
+                .update::<DeliveryRow>()
+                .set(DeliveryRow::STATUS, STATUS_FAILED.to_owned())
+                .set(DeliveryRow::LAST_ERROR, Some(GAVE_UP.to_owned()))
+                .set(DeliveryRow::LAST_ATTEMPT_AT, Some(now()))
+                .filter(DeliveryRow::ID.eq(input.delivery_id))
+                .filter(DeliveryRow::STATUS.eq(STATUS_PENDING.to_owned()))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+            Ok::<u64, Error>(updated)
+        }
+        .await;
+        match outcome {
+            Ok(0) => {}
+            Ok(_) => {
+                tracing::warn!(delivery_id = %input.delivery_id, error, "webhook delivery gave up after an internal error");
+                metrics::counter!("webhooks_failed_total").increment(1);
+            }
+            Err(failure) => {
+                tracing::warn!(delivery_id = %input.delivery_id, error = %failure, "cannot mark a webhook delivery that gave up as failed");
+            }
+        }
+    }
 }
+
+/// Lý do ghi vào lịch sử gửi khi job bỏ cuộc vì lỗi nội bộ (chi tiết ở log của máy chủ).
+const GAVE_UP: &str = "the delivery stopped after an internal error; redeliver it";
 
 impl Sender {
     /// Lần gửi hỏng hẳn `row` thành `pending` lại; `false` nếu nó không còn `failed`.
@@ -488,17 +529,32 @@ pub(crate) struct Cleanup;
 impl JobHandler for Cleanup {
     async fn run(&self, job: &JobContext) -> Result<(), Error> {
         let before = now() - autoxide_kernel::time::Duration::from_hours(24 * KEEP_DELIVERIES_DAYS);
-        let transaction = job
-            .all_tenants("webhook deliveries past retention, every tenant")
-            .begin_write()
-            .await?;
-        let deleted = transaction
-            .delete::<DeliveryRow>()
-            .filter(DeliveryRow::CREATED_AT.lt(before))
-            .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
-            .exec()
-            .await?;
-        transaction.commit().await?;
+        // Lần gửi `pending` (job còn chờ, vd module đang tắt) giữ lại; job bỏ cuộc thì `gave_up` đã đặt nó `failed`.
+        // Xoá theo lô, mỗi lô một transaction ngắn: một câu xoá hàng triệu dòng giữ khoá ghi (SQLite: của cả
+        // database) suốt lúc chạy.
+        let all = job.all_tenants("webhook deliveries past retention, every tenant");
+        let mut deleted = 0;
+        loop {
+            let ids: Vec<(Uuid,)> = all
+                .read()
+                .find::<DeliveryRow>()
+                .filter(DeliveryRow::CREATED_AT.lt(before))
+                .filter(DeliveryRow::STATUS.ne(STATUS_PENDING.to_owned()))
+                .select((DeliveryRow::ID,))
+                .limit(CLEANUP_BATCH)
+                .all()
+                .await?;
+            if ids.is_empty() {
+                break;
+            }
+            let transaction = all.begin_write().await?;
+            deleted += transaction
+                .delete::<DeliveryRow>()
+                .filter(DeliveryRow::ID.is_in(ids.into_iter().map(|(id,)| id)))
+                .exec()
+                .await?;
+            transaction.commit().await?;
+        }
         tracing::info!(deleted, "old webhook deliveries removed");
         Ok(())
     }
@@ -507,4 +563,14 @@ impl JobHandler for Cleanup {
 /// Dùng trong `Arc<dyn …>`.
 pub(crate) fn fanout(owners: Owners, outbox: Outbox) -> Arc<Fanout> {
     Arc::new(Fanout { jobs: JobQueue::new("webhooks"), owners, outbox })
+}
+
+#[cfg(test)]
+mod retry_window {
+    /// Cửa sổ thử lại theo luật chờ của job queue (2^n giây, tối đa một giờ) không ngắn hơn hai giờ mà tài liệu hứa.
+    #[test]
+    fn thu_lai_khoang_hai_gio() {
+        let waits: i64 = (1..super::MAX_ATTEMPTS).map(|attempt| (1i64 << attempt).min(3600)).sum();
+        assert!((7200..3 * 3600).contains(&waits), "{waits} seconds");
+    }
 }

@@ -365,6 +365,45 @@ async fn het_lan_thu_hoac_endpoint_tat_thi_that_bai() {
     .unwrap();
 }
 
+/// Job gửi lỗi trước khi kịp ghi kết quả (secret không mở được, database lỗi, worker chết) rồi bị bỏ vào
+/// dead-letter queue: lần gửi thành `failed` — gửi lại được, được lịch dọn xoá theo hạn — không kẹt `pending` mãi.
+#[tokio::test]
+async fn job_bo_cuoc_thi_lan_gui_that_bai() {
+    TestDatabase::run(async |test| {
+        let setup = setup(test, true).await;
+        let receiver = Receiver::default();
+        let url = receiver.start().await;
+        let input = NewEndpoint {
+            org_id: None,
+            url,
+            description: String::new(),
+            events: vec!["*".to_owned()],
+        };
+        let endpoint = setup.service.create(&setup.tenant, &admin(), input).await.unwrap().endpoint;
+        setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
+        setup.fanout.handle(&event(&setup.database, DEMO_EVENT)).await.unwrap();
+        let rows = deliveries(&setup.database).await;
+        let transaction = all_tenants(&setup.database).begin_write().await.unwrap();
+        transaction
+            .update::<EndpointRow>()
+            .set(EndpointRow::SECRET, "not-a-sealed-secret".to_owned())
+            .filter(EndpointRow::ID.eq(endpoint.id))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let last = job(&setup.database, rows[0].id, crate::delivery::MAX_ATTEMPTS);
+        assert!(setup.sender.run(&last).await.is_err());
+        setup.sender.gave_up(&last, "cannot open the secret").await;
+        let row = find_delivery(&setup.database, rows[0].id).await.unwrap().unwrap();
+        assert_eq!(row.status, "failed");
+        assert_eq!(receiver.requests.lock().unwrap().len(), 0);
+
+    })
+    .await
+    .unwrap();
+}
+
 /// Địa chỉ trong mạng riêng (vd đã lưu trước khi tắt `ALLOW_PRIVATE_NETWORKS`): không gửi,
 /// thất bại hẳn, lịch sử chỉ ghi lý do cố định.
 #[tokio::test]

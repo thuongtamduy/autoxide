@@ -337,3 +337,21 @@ async fn module_tat_van_don_so_doi_theo_han() {
     .await
     .unwrap();
 }
+
+/// `mail.delivery_failed` mang địa chỉ email của người nhận: ai muốn nhận nó ra ngoài (webhook, quy tắc tự động)
+/// phải tự đọc được sổ dội (`mail.bounces.read`), như `auth.user_created` đòi quyền đọc dữ liệu cá nhân. Không khai
+/// thì người chỉ có `webhooks.manage` tạo được endpoint nhận email của mọi thư bị từ chối.
+#[test]
+fn event_thu_bi_tu_choi_chi_toi_nguoi_doc_duoc_email() {
+    use autoxide_kernel::event::EventScope;
+    use autoxide_kernel::module::Module as _;
+    let manifest = crate::module().manifest();
+    let info = manifest
+        .declared_events()
+        .iter()
+        .find(|info| info.name() == "mail.delivery_failed")
+        .unwrap();
+    let readers: Vec<&str> = info.reader_permissions().map(|permission| permission.name()).collect();
+    assert!(readers.contains(&"mail.bounces.read"), "{readers:?}");
+    assert_eq!(info.scope(), Some(EventScope::Tenant));
+}
