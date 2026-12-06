@@ -467,6 +467,12 @@ async fn kiem_dia_chi_va_ten_event() {
         let error = setup.service.create(&setup.tenant, &admin(), all_wrong).await.unwrap_err();
         let fields: Vec<&str> = error.fields().iter().map(|field| field.field.as_str()).collect();
         assert_eq!(fields, ["url", "description", "events[0]"]);
+        // Độ dài tính trên địa chỉ đã chuẩn hoá (ký tự ngoài ASCII thành `%XX`): 2 020 ký tự gõ vào thành hơn
+        // 6 000 ký tự lưu — Postgres từng báo lỗi 500 (cột 2 048), SQLite thì lưu.
+        let long = format!("https://example.com/{}", "é".repeat(2000));
+        let error = setup.service.create(&setup.tenant, &boss, new(&long, DEMO_EVENT)).await.unwrap_err();
+        assert_eq!(error.code(), "validation_failed", "{error:?}");
+        assert_eq!(error.fields()[0].field, "url");
         // Mạng riêng hay máy này: từ chối ngay (SSRF) — kể cả IP viết kiểu khác.
         for private in [
             "https://127.0.0.1/h",

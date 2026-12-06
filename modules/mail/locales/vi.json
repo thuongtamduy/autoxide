@@ -1,5 +1,6 @@
 {
   "field:must be a mail address, like `ada@example.com`": "phải là địa chỉ email, ví dụ `ada@example.com`",
+  "field:must be a mailbox, like `Shop <no-reply@shop.example>` or `no-reply@shop.example`": "phải là một hộp thư, ví dụ `Shop <no-reply@shop.example>` hay `no-reply@shop.example`",
   "mail.bounce_not_found": "Không có bản ghi thư bị dội `{id}`.",
   "mail.smtp_unreachable": "Không dùng được máy chủ SMTP: {reason}.",
   "text:A mail address bounced too many times and is now suppressed for this tenant; `bounce_id` is the record (`GET /api/v1/mail/bounces/{id}`).": "Một địa chỉ email bị dội quá nhiều lần và nay bị chặn ở khách này; `bounce_id` là bản ghi (`GET /api/v1/mail/bounces/{id}`).",

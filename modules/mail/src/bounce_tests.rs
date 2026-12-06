@@ -355,3 +355,31 @@ fn event_thu_bi_tu_choi_chi_toi_nguoi_doc_duoc_email() {
     assert!(readers.contains(&"mail.bounces.read"), "{readers:?}");
     assert_eq!(info.scope(), Some(EventScope::Tenant));
 }
+
+/// Người gửi riêng của khách phải là một hộp thư: giá trị khác bị từ chối lúc lưu (422 nêu trường), không lưu
+/// được rồi làm mọi thư của khách lỗi lúc gửi.
+#[tokio::test]
+async fn nguoi_gui_rieng_phai_la_hop_thu() {
+    use autoxide_testkit::http::StatusCode;
+    TestDatabase::run(async |test| {
+        let app = TestApp::builder(test)
+            .user("admin", 1, &["kernel.settings.manage"])
+            .module(crate::module())
+            .build()
+            .await
+            .unwrap();
+        let put = |value: &str| {
+            app.put("/api/v1/kernel/settings/mail.connection.smtp.from")
+                .token("admin")
+                .json(serde_json::json!({"value": value}))
+                .unchecked()
+                .send()
+        };
+        let refused = put("not a mailbox").await.unwrap();
+        assert_eq!(refused.status_code(), StatusCode::UNPROCESSABLE_ENTITY, "{}", refused.json());
+        let saved = put("Shop <no-reply@shop.example>").await.unwrap();
+        assert_eq!(saved.status_code(), StatusCode::OK, "{}", saved.json());
+    })
+    .await
+    .unwrap();
+}
