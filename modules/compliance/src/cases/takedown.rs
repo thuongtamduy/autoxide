@@ -264,7 +264,7 @@ impl ComplianceService {
             let Ok(tenant) = self.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await else {
                 continue;
             };
-            if self.remind_restrict(&tenant, id).await? {
+            if self.remind_restrict(&tenant, id, at).await? {
                 done += 1;
             }
         }
@@ -331,28 +331,40 @@ impl ComplianceService {
         Ok(true)
     }
 
-    /// Nhắc một lần vụ quá hạn tạm gỡ (`overdue_notified = restrict`).
-    async fn remind_restrict(&self, tenant: &TenantContext, id: Uuid) -> Result<bool, Error> {
-        let db = tenant.db();
-        let Some(row) =
-            db.read().find::<case::Model>().filter(case::Model::ID.eq(id)).one().await?
-        else {
-            return Ok(false);
-        };
-        let Some(due_at) = row.restrict_due_at else { return Ok(false) };
-        let transaction = db.begin_write().await?;
+    /// Nhắc một lần vụ quá hạn tạm gỡ (`overdue_notified = restrict`). Điều kiện "còn phải nhắc" nằm ngay trong
+    /// `UPDATE … WHERE` (nguyên tử trên cả SQLite và Postgres): hai lượt quét cùng lúc thì đúng một lượt đổi được
+    /// dòng. Không so với giá trị vừa đọc — lượt đọc sau khi lượt kia đã commit sẽ thấy `restrict` và từng "claim"
+    /// lại được chính giá trị đó, nhắc hai lần.
+    async fn remind_restrict(
+        &self,
+        tenant: &TenantContext,
+        id: Uuid,
+        at: Timestamp,
+    ) -> Result<bool, Error> {
+        let transaction = tenant.db().begin_write().await?;
         let claimed = transaction
             .update::<case::Model>()
             .set(case::Model::OVERDUE_NOTIFIED, "restrict".to_owned())
             .filter(case::Model::ID.eq(id))
-            .filter(case::Model::OVERDUE_NOTIFIED.eq(row.overdue_notified.clone()))
+            .filter(case::Model::OVERDUE_NOTIFIED.is_in(["".to_owned(), "ack".to_owned()]))
             .filter(case::Model::RESTRICTED.eq(false))
+            .filter(case::Model::RESTRICT_DUE_AT.lt(Some(at)))
+            .filter(case::Model::STATUS.is_in(open_statuses()))
+            .filter(case::Model::OBJECTED_AT.is_null())
+            .filter(case::Model::SPAM_REASON.is_null())
             .exec()
             .await?;
-        if claimed != 1 {
+        // Đọc lại trong cùng transaction ghi: thấy đúng dòng vừa đổi, không phải bản đọc có thể cũ.
+        let row = if claimed == 1 {
+            transaction.find::<case::Model>().filter(case::Model::ID.eq(id)).one().await?
+        } else {
+            None
+        };
+        let Some((row, due_at)) = row.and_then(|row| row.restrict_due_at.map(|due| (row, due)))
+        else {
             transaction.rollback().await?;
             return Ok(false);
-        }
+        };
         let event = events::CaseOverdue {
             case_id: row.id,
             kind: row.kind.clone(),

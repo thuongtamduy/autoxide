@@ -54,6 +54,8 @@ mod verification;
 mod websites;
 
 #[cfg(test)]
+mod cases_deadline_tests;
+#[cfg(test)]
 mod cases_tests;
 #[cfg(test)]
 mod dormant_tests;

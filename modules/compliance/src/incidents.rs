@@ -528,12 +528,15 @@ impl ComplianceService {
             };
             let mark_value = i32::try_from(mark).unwrap_or(i32::MAX);
             let transaction = db.begin_write().await?;
-            // Một mốc một lần, kể cả hai bộ chạy job cùng lúc.
+            // Một mốc một lần, kể cả hai bộ chạy job cùng lúc (`reminded_hours` chỉ tăng, chỉ job này ghi). Kiểm
+            // lại "chưa báo cơ quan" ngay trong `WHERE`: người xử lý vừa đánh dấu đã báo thì thôi nhắc.
             let claimed = transaction
                 .update::<incident::Model>()
                 .set(incident::Model::REMINDED_HOURS, mark_value)
                 .filter(incident::Model::ID.eq(id))
                 .filter(incident::Model::REMINDED_HOURS.eq(row.reminded_hours))
+                .filter(incident::Model::STATUS.is_in(["open".to_owned(), "contained".to_owned()]))
+                .filter(incident::Model::AUTHORITY_NOTIFIED_AT.is_null())
                 .exec()
                 .await?;
             if claimed != 1 {

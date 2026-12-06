@@ -25,8 +25,12 @@ pub struct SoftAuthenticator {
 impl SoftAuthenticator {
     /// `seed` khác nhau cho khoá và credential ID khác nhau.
     pub fn new(seed: u8) -> Self {
+        // Khoá bí mật P-256 phải nằm trong [1, n-1] (n bắt đầu bằng 0xFFFFFFFF00…): `[0xFF; 32]` vượt n nên
+        // không hợp lệ. Byte đầu 0x01 giữ khoá luôn nhỏ hơn n và khác 0 với mọi `seed`; các byte sau theo `seed`.
+        let mut secret = [seed; 32];
+        secret[0] = 0x01;
         SoftAuthenticator {
-            key: SigningKey::from_bytes(&[seed.max(1); 32].into()).unwrap(),
+            key: SigningKey::from_bytes(&secret.into()).unwrap(),
             credential_id: vec![seed; 16],
             user_handle: Vec::new(),
             counter: 0,
@@ -140,6 +144,19 @@ fn head(out: &mut Vec<u8>, major: u8, length: usize) {
         Err(_) => {
             out.push(major | 25);
             out.extend_from_slice(&u16::try_from(length).unwrap().to_be_bytes());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SoftAuthenticator;
+
+    /// Mọi `seed` (kể cả 0 và 0xFF — test khác lấy byte của UUID ngẫu nhiên làm seed) cho khoá hợp lệ.
+    #[test]
+    fn moi_seed_cho_khoa_hop_le() {
+        for seed in 0..=u8::MAX {
+            SoftAuthenticator::new(seed);
         }
     }
 }

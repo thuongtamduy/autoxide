@@ -65,17 +65,9 @@ impl<K: Eq + std::hash::Hash + Copy> Gcra<K> {
     }
 
     fn check(&self, client: K, now: Instant) -> Decision {
-        self.check_state(client, now).0
-    }
-
-    /// Evaluates one request and also says what is left: the number of further requests accepted right now,
-    /// and how long until the whole burst is back (for the `RateLimit` header).
-    fn check_state(&self, client: K, now: Instant) -> (Decision, Option<(u32, Duration)>) {
         let Ok(mut clients) = self.clients.lock() else {
-            // Khoá chỉ "hỏng" khi một thread panic lúc đang giữ nó; không chặn ai cả
-            // còn hơn chặn tất cả. Không biết còn bao nhiêu: `None`, không gửi header RateLimit
-            // (gửi `a=0` thì client làm đúng chuẩn tưởng đã hết hạn mức).
-            return (Decision::Allow, None);
+            // Khoá chỉ "hỏng" khi một thread panic lúc đang giữ nó; không chặn ai cả còn hơn chặn tất cả.
+            return Decision::Allow;
         };
         if self.requests.fetch_add(1, Ordering::Relaxed).is_multiple_of(PRUNE_EVERY) {
             // Mốc đã lùi về quá khứ thì client như mới: bỏ đi cho bảng không phình.
@@ -84,28 +76,38 @@ impl<K: Eq + std::hash::Hash + Copy> Gcra<K> {
         let tat = clients.get(&client).copied().unwrap_or(now).max(now);
         let ahead = tat - now;
         if ahead > self.tolerance {
-            let wait = ahead - self.tolerance;
-            return (Decision::Deny(wait), Some((0, wait)));
+            return Decision::Deny(ahead - self.tolerance);
         }
-        let next = tat + self.interval;
-        clients.insert(client, next);
-        let ahead = next - now;
+        clients.insert(client, tat + self.interval);
+        Decision::Allow
+    }
+
+    /// What is left for `client` now, without counting a request: the number of further requests accepted right
+    /// now, and how long until the whole burst is back (for the `RateLimit` header). `None` when unknown.
+    //
+    // Đọc sau khi request chạy xong, nên đã gồm mọi lượt tính thêm trong lúc chạy (`charge`).
+    fn remaining(&self, client: K, now: Instant) -> Option<(u32, Duration)> {
+        // Khoá hỏng: không biết còn bao nhiêu thì không gửi header (gửi `a=0` thì client làm đúng chuẩn tưởng đã
+        // hết hạn mức).
+        let clients = self.clients.lock().ok()?;
+        let ahead = clients.get(&client).copied().unwrap_or(now).max(now) - now;
         // Request kế được nhận khi `ahead ≤ tolerance`, mỗi request đẩy `ahead` thêm một `interval`: còn
-        // `(tolerance − ahead) / interval + 1` lượt.
-        let available = match self.tolerance.checked_sub(ahead) {
+        // `(tolerance − ahead) / interval + 1` lượt; hết lượt thì báo bao lâu nữa request kế được nhận.
+        Some(match self.tolerance.checked_sub(ahead) {
             Some(room) => {
                 let more = room.as_nanos() / self.interval.as_nanos().max(1);
-                u32::try_from(more + 1).unwrap_or(u32::MAX)
+                (u32::try_from(more + 1).unwrap_or(u32::MAX), ahead)
             }
-            None => 0,
-        };
-        (Decision::Allow, Some((available, ahead)))
+            None => (0, ahead - self.tolerance),
+        })
     }
 }
 
 impl<K: Eq + std::hash::Hash + Copy> Gcra<K> {
-    /// Charges `units` more requests to a request already let through (an expensive one): allowed while the client
-    /// is within the state its request was admitted in, then pushes its next allowed time by `units` intervals.
+    /// Charges `units` more requests to a request already let through (an expensive one), pushing the client's next
+    /// allowed time by `units` intervals. Allowed while that time is at most one interval past the burst tolerance
+    /// (the most a request just admitted can leave); other requests from the same client admitted in between can push
+    /// it further, and then this is denied.
     fn charge(&self, client: K, units: u32, now: Instant) -> Decision {
         let Ok(mut clients) = self.clients.lock() else {
             return Decision::Allow;
@@ -150,14 +152,8 @@ impl RateLimiter {
     }
 
     /// Evaluates one request from `client` at time `now`.
-    #[cfg(test)]
     fn check(&self, client: IpAddr, now: Instant) -> Decision {
         self.cells.check(client, now)
-    }
-
-    /// Evaluates one request from `client` at time `now`, with what is left (see `Gcra::check_state`).
-    fn check_state(&self, client: IpAddr, now: Instant) -> (Decision, Option<(u32, Duration)>) {
-        self.cells.check_state(client, now)
     }
 }
 
@@ -328,25 +324,30 @@ pub(super) async fn limit(
     let Some(client) = request.extensions().get::<ClientIp>().and_then(|ip| ip.0).map(group) else {
         return next.run(request).await;
     };
-    match limiter.check_state(client, Instant::now()) {
-        (Decision::Allow, state) => {
-            let mut response = next.run(request).await;
-            // Bản nháp: tránh gửi ở 3xx (client có thể chần chừ không theo chuyển hướng).
-            if let Some((available, full)) = state
-                && !response.status().is_redirection()
-            {
-                let seconds = full.as_secs() + u64::from(full.subsec_nanos() > 0);
-                super::rate_limit_headers::append(
-                    response.headers_mut(),
-                    limiter.policy,
-                    available,
-                    seconds,
-                );
-            }
-            response
-        }
-        (Decision::Deny(wait), ..) => refused(&limiter, wait).into_response(),
+    if let Decision::Deny(wait) = limiter.check(client, Instant::now()) {
+        return refused(&limiter, wait).into_response();
     }
+    let mut response = next.run(request).await;
+    // Request đã bị từ chối bên trong vì tính thêm (`refused`): lỗi đã mang mục `address` của nó.
+    let reported =
+        response.headers().get_all(super::rate_limit_headers::RATE_LIMIT).iter().any(|value| {
+            value.as_bytes().starts_with(format!("\"{}\"", limiter.policy.name).as_bytes())
+        });
+    // Bản nháp: tránh gửi ở 3xx (client có thể chần chừ không theo chuyển hướng). Trạng thái đọc SAU khi request
+    // chạy, để gồm cả lượt tính thêm cho request nặng.
+    if !reported
+        && !response.status().is_redirection()
+        && let Some((available, full)) = limiter.cells.remaining(client, Instant::now())
+    {
+        let seconds = full.as_secs() + u64::from(full.subsec_nanos() > 0);
+        super::rate_limit_headers::append(
+            response.headers_mut(),
+            limiter.policy,
+            available,
+            seconds,
+        );
+    }
+    response
 }
 
 /// The `429 rate_limited` error for a client that must wait `wait`.
@@ -528,20 +529,24 @@ mod tests {
         let limiter = limiter(60, 3);
         let start = Instant::now();
         let client = ip("203.0.113.9");
-        assert_eq!(
-            limiter.check_state(client, start),
-            (Decision::Allow, Some((2, Duration::from_secs(1))))
-        );
-        assert_eq!(
-            limiter.check_state(client, start),
-            (Decision::Allow, Some((1, Duration::from_secs(2))))
-        );
-        assert_eq!(
-            limiter.check_state(client, start),
-            (Decision::Allow, Some((0, Duration::from_secs(3))))
-        );
-        let wait = Duration::from_secs(1);
-        assert_eq!(limiter.check_state(client, start), (Decision::Deny(wait), Some((0, wait))));
+        let after = |expected: (u32, u64)| {
+            assert_eq!(limiter.check(client, start), Decision::Allow);
+            let (available, seconds) = expected;
+            assert_eq!(
+                limiter.cells.remaining(client, start),
+                Some((available, Duration::from_secs(seconds)))
+            );
+        };
+        after((2, 1));
+        after((1, 2));
+        // Hết lượt: báo bao lâu nữa request kế được nhận.
+        after((0, 1));
+        assert_eq!(limiter.check(client, start), Decision::Deny(Duration::from_secs(1)));
+        // Request nặng tính thêm: trạng thái đọc sau đó gồm cả lượt tính thêm.
+        let other = ip("203.0.113.10");
+        assert_eq!(limiter.check(other, start), Decision::Allow);
+        assert_eq!(limiter.cells.charge(other, 1, start), Decision::Allow);
+        assert_eq!(limiter.cells.remaining(other, start), Some((1, Duration::from_secs(2))));
         assert_eq!(limiter.policy, RateLimitPolicy { name: "address", quota: 3, window: 3 });
     }
 

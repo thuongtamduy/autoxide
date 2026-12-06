@@ -60,8 +60,9 @@ pub(crate) mod case {
         pub updated_at: Timestamp,
     }
 
-    /// Ghi mọi cột của vụ `row` (trừ `id`, `tenant_id`), chỉ khi dòng còn khớp `guard` (phiên bản
-    /// `updated_at`). Trả số dòng đã ghi (0: không dòng nào khớp).
+    /// Ghi mọi cột của vụ `row` (trừ `id`, `tenant_id` và `overdue_notified`), chỉ khi dòng còn khớp `guard`
+    /// (phiên bản `updated_at`). Trả số dòng đã ghi (0: không dòng nào khớp). `overdue_notified` chỉ lịch nhắc hạn
+    /// ghi (không đổi `updated_at`): ghi lại bản đọc cũ ở đây sẽ xoá dấu "đã nhắc" vừa đặt và nhắc lại lần nữa.
     pub(crate) async fn save(
         transaction: &autoxide_kernel::db::TenantTx,
         row: &Model,
@@ -92,7 +93,6 @@ pub(crate) mod case {
             .set(Model::DECIDED_BY, row.decided_by)
             .set(Model::TRACKING_HASH, row.tracking_hash.clone())
             .set(Model::SPAM_REASON, row.spam_reason.clone())
-            .set(Model::OVERDUE_NOTIFIED, row.overdue_notified.clone())
             .set(Model::CREATED_BY, row.created_by)
             .set(Model::RESTRICT_DUE_AT, row.restrict_due_at)
             .set(Model::OBJECTION_DUE_AT, row.objection_due_at)

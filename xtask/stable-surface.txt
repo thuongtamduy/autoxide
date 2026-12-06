@@ -1,0 +1,180 @@
+# Bề mặt Rust ổn định của 1.0: nguồn duy nhất của tập đường Rust có cam kết SemVer (bảng "Rust API for modules" của
+# docs/COMPATIBILITY.md; kiểm kê ở docs/research/stable-surface-1.0.md §3.1). Đọc bởi `cargo xtask stable-signatures`:
+#
+#   - chữ ký của mục ở đây không được nhắc kiểu thư viện kernel bọc hay kiểu thử nghiệm (`unstable::`);
+#   - mục `pub` mới đi tới được ở bản dựng mặc định mà KHÔNG có ở đây → gate đỏ (luật `stable-surface`): phải làm nó
+#     `pub(crate)`, đưa sang `unstable::` / `host::`, hay thêm vào file này có chủ ý — thêm vào là hứa SemVer;
+#   - dòng không khớp đường công khai nào (gõ sai, mục ổn định bị xoá / đổi tên) → đỏ (luật `stable-surface-list`);
+#   - `cargo xtask semver` so cả ba crate này với tag trước.
+#
+# Mỗi dòng một đường đầy đủ; một dòng phủ chính nó và mọi thứ nằm dưới nó (mô-đun, hay hàm / trường / biến thể của một
+# kiểu). Đường do `pub use` tạo ra là đường riêng (`migration::Plan` và `migration::prelude::Plan` đều phải có mặt).
+# Mục ngoài file này đổi tự do ở bản minor. Đổi file này là quyết định về hợp đồng: ghi ở docs/DECISIONS.md.
+
+# ---- autoxide-kernel: khai báo module ----
+autoxide_kernel::module::Module
+autoxide_kernel::module::Manifest
+autoxide_kernel::module::StartContext
+autoxide_kernel::module::DormantContext
+autoxide_kernel::module::Later
+autoxide_kernel::module::Stability
+
+# ---- lỗi ----
+autoxide_kernel::error
+
+# ---- quyền ----
+autoxide_kernel::access::Principal
+autoxide_kernel::access::Permission
+autoxide_kernel::access::Realm
+autoxide_kernel::access::Scope
+autoxide_kernel::access::OrgTarget
+autoxide_kernel::access::ActorKind
+
+# ---- truy vấn ----
+autoxide_kernel::db::Record
+autoxide_kernel::db::RecordInfo
+autoxide_kernel::db::Queries
+autoxide_kernel::db::Find
+autoxide_kernel::db::Col
+autoxide_kernel::db::Expr
+autoxide_kernel::db::Cond
+autoxide_kernel::db::Insert
+autoxide_kernel::db::Update
+autoxide_kernel::db::Delete
+autoxide_kernel::db::TenantDb
+autoxide_kernel::db::TenantTx
+autoxide_kernel::db::ControlPlane
+autoxide_kernel::db::AllTenants
+autoxide_kernel::db::Executor
+autoxide_kernel::db::TenantKey
+autoxide_kernel::db::is_unique_violation
+
+# ---- migration ----
+autoxide_kernel::migration::Migration
+autoxide_kernel::migration::Plan
+autoxide_kernel::migration::Table
+autoxide_kernel::migration::Alter
+autoxide_kernel::migration::Index
+autoxide_kernel::migration::ForeignKey
+autoxide_kernel::migration::ForeignKeyAction
+autoxide_kernel::migration::DataStep
+autoxide_kernel::migration::schema
+autoxide_kernel::migration::prelude
+autoxide_kernel::migration::ModuleMigrations
+autoxide_kernel::migration::HelperTable
+autoxide_kernel::migration::helper_tables
+
+# ---- phân trang, vỏ response ----
+autoxide_kernel::pagination::Page
+autoxide_kernel::pagination::PageQuery
+autoxide_kernel::pagination::NaturalOrderPageQuery
+autoxide_kernel::pagination::SortChoicePageQuery
+autoxide_kernel::response::Data
+autoxide_kernel::response::Created
+autoxide_kernel::response::Problem
+autoxide_kernel::response::ProblemField
+
+# ---- HTTP: khai route, kiểu vào / ra ----
+autoxide_kernel::routes
+autoxide_kernel::async_trait
+autoxide_kernel::http::endpoint
+autoxide_kernel::http::Routes
+autoxide_kernel::http::Schema
+autoxide_kernel::http::Params
+autoxide_kernel::http::Validate
+autoxide_kernel::http::ValidJson
+autoxide_kernel::http::Path
+autoxide_kernel::http::Query
+autoxide_kernel::http::Body
+autoxide_kernel::http::Headers
+autoxide_kernel::http::ClientInfo
+autoxide_kernel::http::NoContent
+autoxide_kernel::http::Download
+autoxide_kernel::http::Redirect
+autoxide_kernel::http::Queued
+
+# ---- event, job ----
+autoxide_kernel::event::Outbox
+autoxide_kernel::event::Event
+autoxide_kernel::event::EventInfo
+autoxide_kernel::event::Actor
+autoxide_kernel::event::Change
+autoxide_kernel::event::Subscription
+autoxide_kernel::event::Delivered
+autoxide_kernel::event::outbox_migration
+autoxide_kernel::event::outbox_actor_migration
+autoxide_kernel::event::outbox_access_migration
+autoxide_kernel::event::tenant_table
+autoxide_kernel::job::JobQueue
+autoxide_kernel::job::EnqueueOptions
+autoxide_kernel::job::JobStatus
+autoxide_kernel::job::JobRegistration
+autoxide_kernel::job::jobs_migration
+autoxide_kernel::job::tenant_table
+
+# ---- MCP: khai tool / prompt / resource ----
+autoxide_kernel::mcp::Tool
+autoxide_kernel::mcp::Prompt
+autoxide_kernel::mcp::PromptArgument
+autoxide_kernel::mcp::PromptArguments
+autoxide_kernel::mcp::PromptMessage
+autoxide_kernel::mcp::McpResource
+
+# ---- cấu hình, bản dịch ----
+autoxide_kernel::config::Setting
+autoxide_kernel::config::ConfigReader
+autoxide_kernel::i18n
+
+# ---- đa khách ----
+autoxide_kernel::tenancy::TenantContext
+autoxide_kernel::tenancy::TenantId
+autoxide_kernel::tenancy::OrgId
+autoxide_kernel::tenancy::OrgTree
+autoxide_kernel::tenancy::root_of
+autoxide_kernel::tenancy::TenantSeed
+autoxide_kernel::tenancy::TenantSetting
+autoxide_kernel::tenancy::TenantSettings
+
+# ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
+autoxide_kernel::privacy::PersonalData
+autoxide_kernel::privacy::USER_DELETED
+autoxide_kernel::privacy::deleted_user
+autoxide_kernel::version::IfMatch
+autoxide_kernel::version::Tagged
+autoxide_kernel::version::MaybeTagged
+autoxide_kernel::version::etag
+autoxide_kernel::version::changed
+autoxide_kernel::version::changed_with
+autoxide_kernel::version::none_match
+autoxide_kernel::time::Timestamp
+autoxide_kernel::time::Date
+autoxide_kernel::time::Duration
+autoxide_kernel::time::TimeZone
+autoxide_kernel::time::DateTime
+autoxide_kernel::time::Weekday
+autoxide_kernel::money::Money
+autoxide_kernel::money::Currency
+autoxide_kernel::money::CURRENCIES
+autoxide_kernel::secret::SecretKey
+autoxide_kernel::secret::random_token
+autoxide_kernel::secret::sha256
+
+# ---- autoxide-testkit: đồ dùng test cho module ----
+autoxide_testkit::TestDatabase
+autoxide_testkit::TestDatabaseError
+autoxide_testkit::TestApp
+autoxide_testkit::TestAppBuilder
+autoxide_testkit::TestAppError
+autoxide_testkit::TestRequest
+autoxide_testkit::TestResponse
+autoxide_testkit::TestStream
+autoxide_testkit::tool
+autoxide_testkit::all_tenants
+autoxide_testkit::control_plane
+autoxide_testkit::http::StatusCode
+autoxide_testkit::http::Method
+autoxide_testkit::ai::FakeTextModel
+autoxide_testkit::ai::FakeEmbedder
+
+# ---- autoxide (thư viện): chỉ `Autoxide` ----
+autoxide::Autoxide
