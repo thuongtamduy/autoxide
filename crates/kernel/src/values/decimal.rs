@@ -25,7 +25,7 @@ use crate::money::{Currency, Money};
 pub use rust_decimal::Decimal;
 
 /// Text form of a decimal at the API: optional `-`, digits, an optional fractional part after the dot.
-pub const PATTERN: &str = "^-?[0-9]+(\\.[0-9]+)?$";
+pub(crate) const PATTERN: &str = "^-?[0-9]+(\\.[0-9]+)?$";
 
 /// Maximum number of digits `rust_decimal` can hold (96-bit mantissa).
 const MAX_DIGITS: usize = 28;
@@ -63,7 +63,7 @@ impl Rounding {
 }
 
 /// `value` rounded to `places` digits after the dot according to `rounding`.
-pub fn round(value: Decimal, places: u32, rounding: Rounding) -> Decimal {
+pub(crate) fn round(value: Decimal, places: u32, rounding: Rounding) -> Decimal {
     value.round_dp_with_strategy(places, rounding.strategy())
 }
 

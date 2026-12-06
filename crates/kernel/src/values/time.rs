@@ -40,7 +40,8 @@ mod tests;
 
 use std::fmt;
 
-pub use civil::{DateTime, TimeOfDay, TimeZone, Weekday, Zone};
+pub(crate) use civil::Zone;
+pub use civil::{DateTime, TimeOfDay, TimeZone, Weekday};
 pub use date::Date;
 pub use duration::Duration;
 pub use timestamp::Timestamp;

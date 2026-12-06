@@ -151,32 +151,27 @@ pub(crate) use check::register_control_plane;
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use check::register_control_plane_for_tests;
-pub use grouped::{GroupKey, Grouped, Having};
+pub use grouped::Having;
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use guard::register_tenant_tables_for_tests;
 pub(crate) use guard::{register_live_tenant_tables, register_tenant_tables};
+pub(crate) use handle::AllTenantsSnapshot;
 #[doc(hidden)]
 pub use handle::Connection;
 pub use handle::{
-    AcceptedBy, Access, AllTenants, AllTenantsLatest, AllTenantsRead, AllTenantsSnapshot,
-    AllTenantsTx, ControlPlane, ControlPlaneOnly, EveryTenant, Executor, GlobalLatest, GlobalRead,
-    GlobalTx, Handle, InTenant, Latest, MigrationDb, Read, Snapshot, TenantDb, TenantLatest,
-    TenantRead, TenantSnapshot, TenantTx, Tx,
+    AcceptedBy, Access, AllTenants, AllTenantsTx, ControlPlane, ControlPlaneOnly, EveryTenant,
+    Executor, GlobalRead, GlobalTx, Handle, InTenant, MigrationDb, TenantDb, TenantLatest,
+    TenantRead, TenantTx, Tx,
 };
 pub(crate) use handle::{Raw, Via, backend_of};
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use handle::{all_tenants_for_tests, control_plane_for_tests};
-pub use query::{Find, HasId, Queries, Sub, With};
+pub use query::{Find, HasId, Queries, Sub};
 pub(crate) use record::scope_kernel_sub;
 pub use record::{
-    Agg, Assignment, Col, ColName, Comparable, Cond, Expr, Fallback, Global, Joined, On, Record,
-    Scope, Selectable, Selection, Tenant, Updated, count, count_distinct, max, min, sum,
+    Agg, Col, Cond, Expr, Global, Record, Selection, Tenant, count, count_distinct, max, min, sum,
 };
-pub use sql::Sql;
-pub use value::{
-    DbValue, FromRow, Integer, Nullable, Row, Settable, SortKey, TenantKey, Text, TieKey, UuidKey,
-    Value,
-};
-pub use write::{Bounds, Delete, Insert, UNIQUE_VIOLATION, Update, is_unique_violation};
+pub use value::{DbValue, FromRow, Row, TenantKey, Text, Value};
+pub use write::{Bounds, Delete, Insert, Update, is_unique_violation};

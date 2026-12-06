@@ -37,7 +37,8 @@ use crate::database::Database;
 use crate::error::Error;
 use crate::tenancy::TenantContext;
 
-pub use claim::{Claim, ClaimRequest, ClaimedJob, PostgresClaim, SqliteClaim, claim_for};
+pub(crate) use claim::ClaimedJob;
+pub use claim::{Claim, ClaimRequest, claim_for};
 pub use migration::{jobs_migration, tenant_table};
 pub use queue::{EnqueueOptions, JobQueue, JobRecord, JobStatus};
 pub use worker::{DEFAULT_MAX_ATTEMPTS, Worker};

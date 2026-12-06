@@ -27,7 +27,7 @@ pub use reqwest::Url;
 
 /// Whether `ip` is a public Internet address (not loopback, private network, link-local,
 /// CGNAT, multicast, documentation-reserved or reserved).
-pub fn is_public(ip: IpAddr) -> bool {
+pub(crate) fn is_public(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => is_public_v4(ip),
         IpAddr::V6(ip) => is_public_v6(ip),
@@ -91,7 +91,7 @@ fn is_public_v6(ip: Ipv6Addr) -> bool {
 }
 
 /// Host names that mean this machine only (`localhost`, `*.localhost`), known without resolving.
-pub fn is_local_name(host: &str) -> bool {
+pub(crate) fn is_local_name(host: &str) -> bool {
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     host == "localhost" || host.ends_with(".localhost")
 }
@@ -103,7 +103,7 @@ pub fn is_public_host(url: &reqwest::Url) -> bool {
 }
 
 /// Like [`is_public_host`], for a bare host (`smtp.example.com`, `10.0.0.1`, `[::1]`).
-pub fn is_public_host_name(host: &str) -> bool {
+pub(crate) fn is_public_host_name(host: &str) -> bool {
     // IPv6 trong URL nằm trong ngoặc vuông: `https://[::1]/`.
     let bare = host.trim_start_matches('[').trim_end_matches(']');
     match bare.parse::<IpAddr>() {
@@ -216,7 +216,7 @@ impl Resolve for PublicOnly {
 /// literal (`http://127.0.0.1/`, `http://[::ffff:127.0.0.1]/`, `http://2130706433/`), so [`PublicOnly`] alone
 /// lets those through; this layer applies the same policy ([`is_public`]) to every connection, name or IP.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct PublicPeer;
+pub(crate) struct PublicPeer;
 
 impl<S> tower::Layer<S> for PublicPeer {
     type Service = PublicPeerService<S>;
@@ -228,7 +228,7 @@ impl<S> tower::Layer<S> for PublicPeer {
 
 /// The service [`PublicPeer`] wraps around reqwest's connector.
 #[derive(Debug, Clone)]
-pub struct PublicPeerService<S> {
+pub(crate) struct PublicPeerService<S> {
     inner: S,
 }
 

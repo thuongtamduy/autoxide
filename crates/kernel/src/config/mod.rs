@@ -20,16 +20,16 @@ mod setting;
 mod source;
 mod trace;
 
-pub use database::{DatabaseBackend, DatabaseConfig, DatabaseUrl, redact_password};
+pub use database::{DatabaseBackend, DatabaseConfig, DatabaseUrl};
 pub use env_example::render_env_example;
-pub use http::{
-    CorsOrigins, HttpConfig, IpRange, RateLimit, RateLimitStore, RequestLogReads, SecurityHeaders,
-};
+pub(crate) use http::RateLimit;
+pub use http::{CorsOrigins, HttpConfig, IpRange, RateLimitStore};
+pub(crate) use http::{RequestLogReads, SecurityHeaders};
 pub use log::{LogConfig, LogFormat, LogLevel};
 pub use manifest::render_config_manifest;
-pub use process::{ProcessConfig, ProcessRole};
+pub(crate) use process::ProcessConfig;
 pub use reader::{
-    ConfigError, ConfigErrors, ConfigReader, Invalid, Origin, Renamed, SettingValue, parse_bool,
+    ConfigError, ConfigErrors, ConfigReader, Invalid, Origin, SettingValue, parse_bool,
     parse_in_range,
 };
 pub use setting::Setting;

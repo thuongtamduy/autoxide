@@ -21,7 +21,7 @@ pub const DELIVERY_FAILED: &str = "mail.delivery_failed";
 
 /// Extra headers that may be set (compared case-insensitively). Other headers are set by the
 /// mail sender itself (`From`, `To`, `Subject`, `Message-ID`…).
-pub const ALLOWED_HEADERS: [&str; 4] =
+pub(crate) const ALLOWED_HEADERS: [&str; 4] =
     ["List-Unsubscribe", "List-Unsubscribe-Post", "List-Id", "Auto-Submitted"];
 
 /// A mail to send. Built with [`Mail::new`] followed by the setters for each field.

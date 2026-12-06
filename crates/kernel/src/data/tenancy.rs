@@ -67,15 +67,18 @@ use crate::database::Database;
 use crate::error::Error;
 
 pub use admin::{
-    NewTenant, PLACEMENTS_READ, Placement, PlacementStorage, TENANTS_MANAGE, TENANTS_READ, Tenant,
-    TenantAdmin, TenantChanges, TenantExpanded, TenantFilter, TenantSeed, require_platform,
+    NewTenant, Placement, Tenant, TenantAdmin, TenantChanges, TenantFilter, TenantSeed,
+    require_platform,
 };
-pub use config::{TenancyConfig, WorkerPlacements};
-pub use current::CurrentTenant;
+pub(crate) use admin::{PLACEMENTS_READ, TENANTS_MANAGE, TENANTS_READ};
+pub use config::TenancyConfig;
+pub(crate) use current::CurrentTenant;
 // Phần thử nghiệm (mở ra ngoài ở `crate::unstable::tenancy`); ở đây chỉ những tên mã trong kernel gọi `tenancy::X`.
 pub(crate) use domains::{DOMAINS_MANAGE, DnsTxtLookup, TenantDomains, normalize_domain};
-pub use erasure::{BeforeTenantErased, TENANTS_DELETE, TenantErasure};
-pub use exports::{DATA_EXPORT, TenantExport, TenantExportLink, TenantExports};
+pub use erasure::BeforeTenantErased;
+pub(crate) use erasure::TENANTS_DELETE;
+pub(crate) use exports::DATA_EXPORT;
+pub use exports::TenantExports;
 pub(crate) use link_token::{OptionalTenant, link_token, resolve_link_token};
 // Hạng nội bộ (mở ra ngoài ở `crate::host::tenancy`, chỉ binary dùng): quản lý placement, migration và nâng cấp của
 // chúng. Trong kernel vẫn viết `crate::tenancy::Placements`…
@@ -89,33 +92,34 @@ pub(crate) fn placement_health(
 }
 pub(crate) use moves::{TENANTS_MOVE, TenantMoves};
 // Dùng chung với xoá, xuất và tách/gộp khách (hạng ổn định), dù khai ở `moves`.
-pub use moves::TenantTableRows;
-pub use org_settings::{OrgSetting, OrgSettingCatalog, OrgSettingCheck};
+pub(crate) use moves::TenantTableRows;
+pub use org_settings::{OrgSetting, OrgSettingCatalog};
 pub use org_tree::{OrgTree, nearest, root_immutable, root_of};
 pub(crate) use placements::{Placements, SchemaState};
-pub use registry::{
-    ChildTenant, DatabaseRegistry, FileStore, PLACEMENT_READ_URL, PLACEMENT_STORAGE, PLACEMENT_URL,
-};
+pub use registry::{DatabaseRegistry, FileStore, PLACEMENT_URL};
+pub(crate) use registry::{PLACEMENT_READ_URL, PLACEMENT_STORAGE};
 pub use relocate::{
-    Merge, RELOCATIONS_REQUEST, RelocateTable, Relocation, RelocationBlocker, RelocationConflict,
-    RelocationContext, RelocationInput, RelocationKind, RelocationPlan, RelocationSwitch,
-    RelocationTable, RelocationWarning, SealedColumn, Split, StrayUnit, SwitchHook,
-    TENANTS_RELOCATE, TablePolicy, TableReport, TenantRelocation, TenantRelocations,
+    Merge, RelocateTable, Relocation, RelocationBlocker, RelocationConflict, RelocationContext,
+    RelocationInput, RelocationKind, RelocationPlan, RelocationSwitch, RelocationTable,
+    RelocationWarning, SealedColumn, Split, StrayUnit, SwitchHook, TablePolicy, TableReport,
+    TenantRelocation, TenantRelocations,
 };
-pub use request::{SignedInTenant, TENANT_HEADER, TenantHint};
+pub(crate) use relocate::{RELOCATIONS_REQUEST, TENANTS_RELOCATE};
+pub(crate) use request::TENANT_HEADER;
+pub use request::{SignedInTenant, TenantHint};
 pub use residency::{Residency, parse_country};
 // `check_return_url` nhận `TenantDomains` (thử nghiệm) nên mở ở `crate::unstable::tenancy`.
-pub use return_url::{RETURN_URL_MAX_LEN, ReturnUrlProblem, invalid_return_origins};
+pub use return_url::{ReturnUrlProblem, invalid_return_origins};
 pub use sample::SampleData;
 pub(crate) use sample::SampleSeed;
 pub(crate) use sandbox::{SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ};
 // Kết quả của `TenantContext::kind` (hạng ổn định), dù khai ở `sandbox`.
 pub use sandbox::TenantKind;
+pub(crate) use settings::PUBLIC_URL;
+pub(crate) use settings::SETTINGS_MANAGE;
 pub use settings::{
-    BUSINESS_MODEL, BUSINESS_MODELS, CONNECTION_GROUP, DOMAIN_GROUP, EffectiveOrgSetting,
-    LINK_GROUP, OrgSettingStore, PUBLIC_URL, SETTINGS_MANAGE, SettingCheck, SettingRule,
-    SettingSystem, SettingValue, SettingsView, SiteLinks, StoredOrgSetting, TenantSetting,
-    TenantSettings, parsed_setting,
+    BUSINESS_MODEL, CONNECTION_GROUP, OrgSettingStore, SettingRule, SettingSystem, SettingValue,
+    SettingsView, SiteLinks, StoredOrgSetting, TenantSetting, TenantSettings, parsed_setting,
 };
 pub(crate) use site::Site;
 
@@ -233,7 +237,7 @@ pub const MAIN_PLACEMENT: PlacementId =
 
 /// `true` since every module has moved to per-tenant data (step 33 B14): the `multi` mode can be
 /// enabled with `AUTOXIDE_TENANCY_MODE`.
-pub const MULTI_TENANT_READY: bool = true;
+pub(crate) const MULTI_TENANT_READY: bool = true;
 
 /// Mode of the installation (`AUTOXIDE_TENANCY_MODE`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

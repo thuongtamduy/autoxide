@@ -424,7 +424,7 @@ pub fn http_client(timeout: Duration, target: Target) -> Result<reqwest::Client,
 
 /// Largest response body read from a provider (connectors and the `ai` module), I-2 of the 2026-11
 /// security review.
-pub const MAX_RESPONSE_BYTES: crate::config::Setting = crate::config::Setting::new(
+pub(crate) const MAX_RESPONSE_BYTES: crate::config::Setting = crate::config::Setting::new(
     "AUTOXIDE_PROVIDER_MAX_RESPONSE_BYTES",
     "Largest response body, in bytes, read from an outside provider (AI, payment, shipping, SMS, \
      e-invoice). A larger answer is dropped and the call fails as if the provider were unreachable, \

@@ -20,8 +20,6 @@ use crate::mcp::Tool;
 
 /// Path of the full text for agents.
 pub const LLMS_FULL_PATH: &str = "/llms-full.txt";
-/// Path of the API catalog (RFC 9727).
-pub const API_CATALOG_PATH: &str = "/.well-known/api-catalog";
 /// Media type of a linkset in JSON (RFC 9264).
 const LINKSET_JSON: &str =
     "application/linkset+json; profile=\"https://www.rfc-editor.org/info/rfc9727\"";

@@ -52,7 +52,7 @@ pub(crate) use raw::{
 };
 pub use sort_choice::SortChoicePageQuery;
 /// Number of rows per page when the client gives no `limit`.
-pub const DEFAULT_LIMIT: u32 = 50;
+pub(crate) const DEFAULT_LIMIT: u32 = 50;
 /// Maximum number of rows per page.
 pub const MAX_LIMIT: u32 = 200;
 

@@ -43,10 +43,12 @@ mod output;
 mod prompts;
 mod resources;
 
-pub use background::{Background, TaskStatus};
-pub use elicit::Elicitation;
+pub use background::Background;
+pub(crate) use background::TaskStatus;
+pub(crate) use elicit::Elicitation;
 pub use prompts::{Prompt, PromptArgument, PromptArguments, PromptMessage};
-pub use resources::{McpResource, RESOURCE_SCHEME, SCHEMA_MIME, schema_document};
+pub(crate) use resources::schema_document;
+pub use resources::{McpResource, SCHEMA_MIME};
 
 use std::future::Future;
 use std::marker::PhantomData;
@@ -146,7 +148,7 @@ impl PageInput {
 //
 // `#[async_trait]`: gọi hàm `async` qua `dyn Trait` (xem `api.rs` của module auth).
 #[async_trait::async_trait]
-pub trait ToolHandler: Send + Sync {
+pub(crate) trait ToolHandler: Send + Sync {
     async fn call(
         &self,
         tenant: TenantContext,

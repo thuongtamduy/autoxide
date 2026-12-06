@@ -37,7 +37,7 @@ use crate::secret::SecretKey;
 use crate::tenancy::TenantContext;
 use crate::throttle::{Outcome, Throttle};
 
-pub use altcha::Altcha;
+pub(crate) use altcha::Altcha;
 pub use nonce::{Claim, antispam_migration, tenant_table};
 
 pub(crate) mod module;
@@ -207,7 +207,7 @@ pub trait ChallengeVerifier: Send + Sync {
 }
 
 /// No challenge: every submission passes this step.
-pub struct NoChallenge;
+pub(crate) struct NoChallenge;
 
 #[async_trait::async_trait]
 impl ChallengeVerifier for NoChallenge {
@@ -248,7 +248,7 @@ pub trait ContentClassifier: Send + Sync {
 }
 
 /// No classification: all content is "not spam".
-pub struct NoClassifier;
+pub(crate) struct NoClassifier;
 
 #[async_trait::async_trait]
 impl ContentClassifier for NoClassifier {

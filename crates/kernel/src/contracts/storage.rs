@@ -159,7 +159,7 @@ pub trait Storage: Send + Sync {
 }
 
 /// Keeps only the bytes in `range` of the stream `content` (read from the start of the file).
-pub fn slice(content: ByteStream, range: Range<u64>) -> ByteStream {
+pub(crate) fn slice(content: ByteStream, range: Range<u64>) -> ByteStream {
     let Range { start, end } = range;
     content
         // `scan` mang theo vị trí đã đọc; trả `None` thì luồng dừng (đã qua `end`, khỏi

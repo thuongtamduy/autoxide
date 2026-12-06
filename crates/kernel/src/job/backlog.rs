@@ -23,20 +23,7 @@ use crate::error::Error;
 use crate::tenancy::DatabaseRegistry;
 
 /// The `database` label for databases beyond the limit.
-pub const OTHER_DATABASE: &str = "other";
-
-/// Names of every gauge [`publish`] sets. The dashboard tests and the alert rules in `deploy/` compare metric
-/// names against this list (along with the kernel's other metrics).
-pub const METRICS: &[&str] = &[
-    "jobs_pending",
-    "jobs_oldest_pending_seconds",
-    "jobs_dead",
-    "events_pending",
-    "events_oldest_pending_seconds",
-    "events_dead",
-    "database_connections",
-    "database_connections_max",
-];
+pub(crate) const OTHER_DATABASE: &str = "other";
 
 /// The backlog of one database.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -207,7 +194,7 @@ fn pools(database: &Database) -> Vec<PoolUsage> {
 /// Sets the gauges from `snapshots`. Beyond `max_database_labels` databases the rest (in the order of
 /// `snapshots`) are merged into the label `database="other"`: counts are summed, the largest age is taken -
 /// so the number of metric series has a ceiling even when each tenant has its own database.
-pub fn publish(snapshots: &[BacklogSnapshot], max_database_labels: usize) {
+pub(crate) fn publish(snapshots: &[BacklogSnapshot], max_database_labels: usize) {
     let (named, rest) = snapshots.split_at(snapshots.len().min(max_database_labels));
     for snapshot in named {
         publish_one(&snapshot.database, &snapshot.modules, &snapshot.pools);
@@ -348,6 +335,19 @@ impl BacklogMonitor {
 
 #[cfg(test)]
 mod tests {
+    /// Names of every gauge [`publish`] sets. The dashboard tests and the alert rules in `deploy/` compare metric
+    /// names against this list (along with the kernel's other metrics).
+    const METRICS: &[&str] = &[
+        "jobs_pending",
+        "jobs_oldest_pending_seconds",
+        "jobs_dead",
+        "events_pending",
+        "events_oldest_pending_seconds",
+        "events_dead",
+        "database_connections",
+        "database_connections_max",
+    ];
+
     use super::*;
 
     fn snapshot(database: &str, pending: u64, oldest: u64) -> BacklogSnapshot {

@@ -57,7 +57,7 @@ pub(crate) use store::CreateRelocations;
 pub use stray::StrayUnit;
 
 /// Splits / merges tenants (platform staff only).
-pub const TENANTS_RELOCATE: Permission = Permission::new(
+pub(crate) const TENANTS_RELOCATE: Permission = Permission::new(
     "kernel.tenants.relocate",
     "Split a branch of a tenant into a tenant of its own, or merge a tenant into another (platform \
      staff only); the tenants answer 503 while it runs.",
@@ -65,7 +65,7 @@ pub const TENANTS_RELOCATE: Permission = Permission::new(
 .with_risk(Risk::Destructive);
 
 /// A tenant administrator sends a split / merge request to platform staff.
-pub const RELOCATIONS_REQUEST: Permission = Permission::new(
+pub(crate) const RELOCATIONS_REQUEST: Permission = Permission::new(
     "kernel.relocations.request",
     "Ask the platform staff to split a branch of your tenant into a tenant of its own, or to merge \
      tenants.",
@@ -86,7 +86,7 @@ pub(crate) const STRAY_UNITS_ATTACHED: EventInfo = EventInfo::of::<stray::StrayU
 );
 
 /// Waits until the tenant's due outbox / jobs are empty before copying.
-pub const DRAIN_SECONDS: Setting = Setting::new(
+pub(crate) const DRAIN_SECONDS: Setting = Setting::new(
     "AUTOXIDE_RELOCATION_DRAIN_SECONDS",
     "Seconds a split or merge of tenants waits for the tenant's queued events and due jobs to run \
      before it gives up (1 to 86400).",
