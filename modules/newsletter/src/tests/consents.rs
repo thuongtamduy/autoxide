@@ -102,6 +102,28 @@ async fn rut_o_compliance_huy_dang_ky_va_chien_dich_bo_qua_nguoi_da_rut() {
 }
 
 #[tokio::test]
+async fn event_rut_toi_tre_khong_huy_dang_ky_vua_dong_y_lai() {
+    // Rút rồi đồng ý lại trước khi event rút tới (outbox chậm, thử lại sau lỗi): event cũ không được huỷ đăng ký
+    // đang có đồng ý — không thì sổ ghi "đồng ý" mà bản tin ghi "đã huỷ" mãi (đồng bộ không bắt cặp này).
+    TestDatabase::run(async |test| {
+        let (h, ledger) = harness(test).await;
+        let weekly = list(&h, "weekly", false).await;
+        subscribe(&h, "an@example.com", &["weekly"], "203.0.113.1").await.unwrap();
+        let key = crate::consents::consent_key(weekly.row.id);
+        let consent_id = ledger.deny(email("an@example.com"), key.clone()).id;
+        ledger.allow(email("an@example.com"), key);
+        let changed =
+            h.service.consent_withdrawn(&h.tenant, consent_id, &scope(&weekly)).await.unwrap();
+        assert_eq!(changed, 0);
+        let rows = subscriptions(&h.database).await;
+        assert_eq!(rows[0].status, "confirmed", "{rows:?}");
+        assert_eq!(rows[0].ledger_state, "granted", "{rows:?}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn backfill_chay_lai_khong_trung_va_so_loi_thi_khong_gui() {
     TestDatabase::run(async |test| {
         let (h, ledger) = harness(test).await;

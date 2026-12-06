@@ -218,7 +218,8 @@ job hằng giờ `newsletter.backfill_consents` (chạy lại không ghi thêm).
 - `GET /subscribers?email=&list_id=&status=&blocked=` — tìm theo một phần địa chỉ, danh sách,
   trạng thái đăng ký, bị chặn hay không.
 - `POST /subscribers/import` — tối đa 1000 người vào các danh sách ở trạng thái `confirmed`, bắt
-  buộc `consent_source` (họ đã đồng ý ở đâu). Người đã huỷ một danh sách thì vẫn là đã huỷ.
+  buộc `consent_source` (họ đã đồng ý ở đâu). Người đã huỷ một danh sách thì vẫn là đã huỷ, kể cả khi
+  sau đó có yêu cầu đăng ký mới bằng địa chỉ đó mà chưa ai xác nhận (yêu cầu ấy hết hạn thì về lại `unsubscribed`).
 - `PATCH /subscribers/{id}` (`If-Match`) — tên, ngôn ngữ, thuộc tính, `blocked`,
   `unsubscribe_list_ids`. `DELETE /subscribers/{id}` xoá hẳn.
 
