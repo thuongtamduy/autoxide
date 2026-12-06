@@ -39,6 +39,19 @@ const KEPT_HEADERS: [HeaderName; 6] = [
 #[derive(Debug, Clone, Copy)]
 pub(super) struct OutcomeUnknown;
 
+/// Marker on a response whose HTTP status reads as success but which carries a failure that will pass (an MCP
+/// tool refused by the rate limit, or failing on the server, answers HTTP 200 with the error inside JSON-RPC): the
+/// idempotency layer drops the run as for a 429 or 5xx, so sending again with the same key does the work.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RetryLater;
+
+/// Whether an error of kind `kind` is temporary for the idempotency layer: a server error or a temporary
+/// status (429, 408, 425). A run that ended so is not kept.
+pub(super) fn is_retryable(kind: crate::error::ErrorKind) -> bool {
+    StatusCode::from_u16(kind.status())
+        .is_ok_and(|status| status.is_server_error() || is_temporary(status))
+}
+
 /// A response larger than this is not stored (replaced by an explanation): the idempotency store does not
 /// bloat from large responses (file reads over MCP...).
 const MAX_STORED_BODY: usize = 256 * 1024;
@@ -329,7 +342,8 @@ async fn settle(
     }
     // Lệnh chờ người duyệt (bước 51 P12): không giữ 202, để agent gửi lại cùng key khi được duyệt.
     let pending = response.extensions().get::<crate::ops::approvals::Pending>().is_some();
-    if status.is_server_error() || is_temporary(status) || pending {
+    let retry_later = response.extensions().get::<RetryLater>().is_some();
+    if status.is_server_error() || is_temporary(status) || pending || retry_later {
         // Lỗi phía máy chủ, hay lỗi tạm (429 vượt giới hạn, 408): không lưu, để client gửi lại
         // được với cùng key khi hết giới hạn.
         return (response, abandon(settings, tenant, id, save_by).await);
