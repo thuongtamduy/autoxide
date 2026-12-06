@@ -235,7 +235,8 @@ async fn hoa_don_dieu_chinh_duoc_nhieu_lan() {
 }
 
 /// Gốc gửi qua nhà cung cấp mà chưa có kết quả (`issued` chờ gửi, `submitting`): chưa sửa sai được — đánh dấu gốc
-/// `adjusted` lúc đó làm job không bao giờ gửi gốc tới cơ quan thuế. Có kết quả rồi thì điều chỉnh được.
+/// `adjusted` lúc đó làm job không bao giờ gửi gốc tới cơ quan thuế. Lỗi tạm `invoices.correction_pending`; có kết quả
+/// rồi thì điều chỉnh được.
 #[tokio::test]
 async fn chua_co_ket_qua_cua_co_quan_thue_thi_chua_sua_sai() {
     TestDatabase::run(async |test| {
@@ -243,13 +244,33 @@ async fn chua_co_ket_qua_cua_co_quan_thue_thi_chua_sua_sai() {
         series(&app, this_year(), Some("fake")).await;
         let original = issued_sale(&app, "S-1", 100_000).await;
         assert_eq!(original.status, "issued");
+        // Lỗi tạm (khác `not_correctable`, vĩnh viễn): bên gọi — vd `plans` khi huỷ kỳ — thử lại sau.
         let refused = adjust(&app, original.id, 20_000, "A-1").await.unwrap_err();
-        assert_eq!(refused.code(), "invoices.not_correctable");
+        assert_eq!(refused.code(), "invoices.correction_pending");
         drain(&app).await;
         assert!(provider.issued.lock().unwrap().iter().any(|sent| sent.document_id == original.id));
         assert_eq!(status(&app, original.id).await, "accepted");
         adjust(&app, original.id, 20_000, "A-2").await.unwrap();
         assert_eq!(status(&app, original.id).await, "adjusted");
+    })
+    .await
+    .unwrap();
+}
+
+/// Các điều chỉnh giảm cộng dồn không vượt chứng từ gốc cộng các điều chỉnh tăng: gốc 110.000 (100.000 + GTGT), giảm
+/// 66.000 rồi xin giảm thêm 55.000 (còn 44.000) bị từ chối ngay lúc lập nháp; giảm đúng 44.000 thì được.
+#[tokio::test]
+async fn dieu_chinh_giam_cong_don_khong_vuot_goc() {
+    TestDatabase::run(async |test| {
+        let Setup { app, .. } = setup(test).await;
+        series(&app, this_year(), None).await;
+        let original = issued_sale(&app, "S-1", 100_000).await;
+        adjust(&app, original.id, 60_000, "A-1").await.unwrap();
+        let refused = adjust(&app, original.id, 50_000, "A-2").await.unwrap_err();
+        assert_eq!(refused.code(), "invoices.adjustment_exceeds_original");
+        adjust(&app, original.id, 40_000, "A-3").await.unwrap();
+        let refused = adjust(&app, original.id, 1, "A-4").await.unwrap_err();
+        assert_eq!(refused.code(), "invoices.adjustment_exceeds_original");
     })
     .await
     .unwrap();

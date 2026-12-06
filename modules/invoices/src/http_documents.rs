@@ -463,7 +463,7 @@ pub(crate) struct ReplaceRequest {
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `invoices.correct`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such document in your scope; code `invoices.document_not_found`.", body = Problem),
-        (status = 409, description = "The document cannot be corrected now; code `invoices.not_correctable`: it is not issued, it was sent through an e-invoice provider and the tax authority has not accepted it yet, or it was adjusted (only further adjustments are taken, not a replacement).", body = Problem),
+        (status = 409, description = "The document cannot be corrected: `invoices.not_correctable` (it is not issued, or it was adjusted — only further adjustments are taken, not a replacement); `invoices.correction_pending` (it is still being sent to the tax authority through an e-invoice provider — try again once it has answered); `invoices.adjustment_exceeds_original` (a decrease adjustment larger than what is left of the original after earlier adjustments, param `remaining`).", body = Problem),
         (status = 422, description = "A value is invalid; every problem in `errors`.", body = Problem),
     )
 )]
@@ -505,7 +505,7 @@ async fn adjust_document(
         (status = 401, description = "Not signed in; see `GET /api/v1/auth/me` for the codes.", body = Problem),
         (status = 403, description = "Missing `invoices.correct`; code `permission_denied`.", body = Problem),
         (status = 404, description = "No such document in your scope; code `invoices.document_not_found`.", body = Problem),
-        (status = 409, description = "The document cannot be corrected now; code `invoices.not_correctable`: it is not issued, it was sent through an e-invoice provider and the tax authority has not accepted it yet, or it was adjusted (only further adjustments are taken, not a replacement).", body = Problem),
+        (status = 409, description = "The document cannot be corrected: `invoices.not_correctable` (it is not issued, or it was adjusted — only further adjustments are taken, not a replacement); `invoices.correction_pending` (it is still being sent to the tax authority through an e-invoice provider — try again once it has answered); `invoices.adjustment_exceeds_original` (a decrease adjustment larger than what is left of the original after earlier adjustments, param `remaining`).", body = Problem),
         (status = 422, description = "A value is invalid; every problem in `errors`.", body = Problem),
     )
 )]

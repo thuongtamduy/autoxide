@@ -36500,6 +36500,10 @@
               "discount": {
                 "$ref": "#/$defs/Money"
               },
+              "excise": {
+                "$ref": "#/$defs/Money",
+                "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+              },
               "fixed_tax": {
                 "oneOf": [
                   {
@@ -36526,7 +36530,7 @@
               },
               "net": {
                 "$ref": "#/$defs/Money",
-                "description": "Amount before taxes."
+                "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
               },
               "prices_include_tax": {
                 "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -36546,7 +36550,8 @@
                 ]
               },
               "tax": {
-                "$ref": "#/$defs/Money"
+                "$ref": "#/$defs/Money",
+                "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
               },
               "tax_category": {
                 "type": [
@@ -36580,6 +36585,7 @@
               "discount",
               "net",
               "tax",
+              "excise",
               "total"
             ],
             "type": "object"
@@ -37029,6 +37035,10 @@
               "discount": {
                 "$ref": "#/$defs/Money"
               },
+              "excise": {
+                "$ref": "#/$defs/Money",
+                "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+              },
               "fixed_tax": {
                 "oneOf": [
                   {
@@ -37055,7 +37065,7 @@
               },
               "net": {
                 "$ref": "#/$defs/Money",
-                "description": "Amount before taxes."
+                "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
               },
               "prices_include_tax": {
                 "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -37075,7 +37085,8 @@
                 ]
               },
               "tax": {
-                "$ref": "#/$defs/Money"
+                "$ref": "#/$defs/Money",
+                "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
               },
               "tax_category": {
                 "type": [
@@ -37109,6 +37120,7 @@
               "discount",
               "net",
               "tax",
+              "excise",
               "total"
             ],
             "type": "object"
@@ -37727,6 +37739,10 @@
               "discount": {
                 "$ref": "#/$defs/Money"
               },
+              "excise": {
+                "$ref": "#/$defs/Money",
+                "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+              },
               "fixed_tax": {
                 "oneOf": [
                   {
@@ -37753,7 +37769,7 @@
               },
               "net": {
                 "$ref": "#/$defs/Money",
-                "description": "Amount before taxes."
+                "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
               },
               "prices_include_tax": {
                 "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -37773,7 +37789,8 @@
                 ]
               },
               "tax": {
-                "$ref": "#/$defs/Money"
+                "$ref": "#/$defs/Money",
+                "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
               },
               "tax_category": {
                 "type": [
@@ -37807,6 +37824,7 @@
               "discount",
               "net",
               "tax",
+              "excise",
               "total"
             ],
             "type": "object"
@@ -38054,6 +38072,10 @@
               "discount": {
                 "$ref": "#/$defs/Money"
               },
+              "excise": {
+                "$ref": "#/$defs/Money",
+                "description": "Excise tax of the line, already included in `net`; zero for goods without excise tax."
+              },
               "fixed_tax": {
                 "oneOf": [
                   {
@@ -38080,7 +38102,7 @@
               },
               "net": {
                 "$ref": "#/$defs/Money",
-                "description": "Amount before taxes."
+                "description": "Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise\ntax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1)."
               },
               "prices_include_tax": {
                 "description": "The line's own price mode (`true`: its price includes tax); `null`: the document's.",
@@ -38100,7 +38122,8 @@
                 ]
               },
               "tax": {
-                "$ref": "#/$defs/Money"
+                "$ref": "#/$defs/Money",
+                "description": "VAT of the line (the excise tax is in `net`, see `excise`)."
               },
               "tax_category": {
                 "type": [
@@ -38134,6 +38157,7 @@
               "discount",
               "net",
               "tax",
+              "excise",
               "total"
             ],
             "type": "object"

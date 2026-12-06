@@ -436,7 +436,13 @@ pub trait Invoices: Send + Sync {
 
     /// Creates a draft adjustment invoice (`direction`: `increase` / `decrease`) for the issued document
     /// `original`, lines being the difference (e.g. returned goods). Same `reference` + same content →
-    /// `Replayed`. Only issuing the draft with [`Invoices::issue`] marks the original document `adjusted`.
+    /// `Replayed`. Only issuing the draft with [`Invoices::issue`] marks the original document `adjusted`. A document
+    /// can be adjusted several times; decrease adjustments together never exceed what the original and its increase
+    /// adjustments add up to.
+    ///
+    /// Errors: `invoices.not_correctable` (409, permanent: the original is not issued, or was replaced or cancelled);
+    /// `invoices.correction_pending` (409, temporary: the original is still being sent to the tax authority through
+    /// an e-invoice provider — call again later); `invoices.adjustment_exceeds_original` (409, param `remaining`).
     async fn adjust(
         &self,
         tenant: &TenantContext,
@@ -453,7 +459,8 @@ pub trait Invoices: Send + Sync {
     /// call again); `invoices.einvoice_not_cancellable` (409, param `legal_basis`) when the document was sent,
     /// or is being sent, to the tax authority through an e-invoice provider and the seller's tax jurisdiction
     /// forbids cancelling it (Vietnam since 2025-06-01) — issue an adjustment with direction `decrease`
-    /// ([`Invoices::adjust`]) or a replacement instead; `invoices.einvoice_cancel_unsupported` (409, param
+    /// ([`Invoices::adjust`]) or a replacement instead (while it is still being sent, that answers
+    /// `invoices.correction_pending`: call again later); `invoices.einvoice_cancel_unsupported` (409, param
     /// `provider`) when the provider cannot cancel a sent invoice — adjust or replace it the same way. A document
     /// the tax authority rejected is cancelled.
     async fn cancel(

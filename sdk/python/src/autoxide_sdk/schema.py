@@ -14110,6 +14110,9 @@ class InvoicesLine(TypedDict):
 
     discount: Money
 
+    #: Excise tax of the line, already included in `net`; zero for goods without excise tax.
+    excise: Money
+
     fixed_tax: NotRequired[Money | None]
 
     item_ref: NotRequired[str | None]
@@ -14118,7 +14121,8 @@ class InvoicesLine(TypedDict):
 
     line_no: int
 
-    #: Amount before taxes.
+    #: Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+    #: tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
     net: Money
 
     #: The line's own price mode (`true`: its price includes tax); `null`: the document's.
@@ -14129,6 +14133,7 @@ class InvoicesLine(TypedDict):
     #: VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
     rate_percent: NotRequired[str | None]
 
+    #: VAT of the line (the excise tax is in `net`, see `excise`).
     tax: Money
 
     tax_category: NotRequired[str | None]

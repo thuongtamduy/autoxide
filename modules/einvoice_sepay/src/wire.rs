@@ -143,9 +143,12 @@ fn item(line: &EInvoiceLine, sales: bool) -> Result<Value, Error> {
     // Thành tiền chưa thuế của dòng là `net`: phần đơn giá × số lượng vượt `net` (chiết khấu của dòng, và phần làm
     // tròn lên đơn giá chưa thuế của dòng nhập giá gồm thuế — kiểm độc lập #733) gửi là chiết khấu theo số tiền, để
     // SePay không tự lấy đơn giá × số lượng làm tiền trước thuế.
+    // Dòng điều chỉnh giảm mang số âm: chiết khấu cùng dấu với dòng (tài liệu "Create Adjustment Invoice API" của
+    // SePay: `discount_amount` theo cùng quy ước dấu với các dòng) — không thì SePay lấy đơn giá × số lượng, lệch `net`.
     let gross = line.unit_price.apply_rate(decimal::parse(&line.quantity)?, Rounding::HalfUp)?;
     let discount = gross.checked_sub(line.net)?;
-    if !line.net.is_negative() && discount.minor() > 0 {
+    let same_sign = if line.net.is_negative() { discount.is_negative() } else { discount.is_positive() };
+    if same_sign {
         item.insert("discount_amount".to_owned(), json!(discount.minor()));
     }
     // Hoá đơn bán hàng (mẫu 2): SePay bỏ qua thuế suất và tiền thuế, nên không gửi.
@@ -262,6 +265,14 @@ mod tests {
         // Khớp đúng: không gửi chiết khấu.
         assert!(sent("1", 27_778, 27_778, 2_222).get("discount_amount").is_none());
         assert!(sent("-1", 50_000, -50_000, -5_000).get("discount_amount").is_none());
+        // Dòng điều chỉnh giảm (số âm): phần dư làm tròn gửi là chiết khấu cùng dấu với dòng (tài liệu "Create
+        // Adjustment Invoice API" của SePay: `discount_amount` theo cùng quy ước dấu với dòng) — đơn giá × số lượng −
+        // chiết khấu = `net`, không lệch 1 đồng.
+        let decrease = sent("3", -9_092, -27_275, -2_728);
+        assert_eq!(
+            (&decrease["unit_price"], &decrease["discount_amount"]),
+            (&json!(-9_092), &json!(-1))
+        );
     }
 
     #[test]

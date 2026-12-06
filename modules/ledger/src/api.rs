@@ -535,6 +535,15 @@ pub async fn refund_unclaimed(
 fn finish_unclaimed(payment: Uuid, result: Result<Submitted<Refund>, Error>) -> Result<(), Error> {
     match result {
         Ok(_) => Ok(()),
+        // Không còn gì để tự hoàn: phần còn lại đã hoàn, hay đã được hứa hoàn tay (mục `refund_failed` còn mở của thanh
+        // toán không đối tác nào hoàn được). Thử lại không đổi được gì — không để event thử lại tới dead-letter.
+        Err(error) if error.code() == "ledger.refund_exceeds_payment" => {
+            tracing::warn!(
+                payment_id = %payment,
+                "unclaimed payment refund: nothing left to refund automatically"
+            );
+            Ok(())
+        }
         Err(error) if refund_refused(&error) && !REQUEST_ERRORS.contains(&error.code()) => {
             // Không đối tác nào hoàn được / đối tác từ chối: `ledger` đã mở mục `refund_failed` cho người vận hành.
             tracing::warn!(

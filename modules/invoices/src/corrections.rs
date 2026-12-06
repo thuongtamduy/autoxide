@@ -8,7 +8,7 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Queries as _, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::money::Currency;
+use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::unstable::einvoice::EInvoiceCancel;
 use autoxide_kernel::unstable::reference::Submitted;
@@ -24,11 +24,64 @@ use crate::service::{InvoicesService, describe, describe_fresh, document_not_fou
 pub(crate) fn not_correctable(status: &str) -> Error {
     Error::conflict(
         "invoices.not_correctable",
-        "This document cannot be adjusted or replaced now (it is `{status}`). Only a document that is issued (and, \
-         when sent through an e-invoice provider, accepted by the tax authority) can be; an adjusted document can \
-         take further adjustments, not a replacement.",
+        "This document cannot be adjusted or replaced (it is `{status}`). Only an issued document can be; an adjusted \
+         document takes further adjustments, not a replacement.",
     )
     .with_param("status", status)
+}
+
+/// Gốc gửi qua nhà cung cấp hoá đơn điện tử còn chờ gửi / chờ kết quả: lỗi tạm — gọi lại khi cơ quan thuế đã trả lời.
+pub(crate) fn correction_pending(status: &str) -> Error {
+    Error::conflict(
+        "invoices.correction_pending",
+        "This document is still being sent to the tax authority (it is `{status}`); adjust or replace it once the tax \
+         authority has answered. Try again later.",
+    )
+    .with_param("status", status)
+}
+
+/// Điều chỉnh giảm vượt phần còn lại của chứng từ gốc (tổng gốc + điều chỉnh tăng − điều chỉnh giảm đã phát hành).
+pub(crate) fn adjustment_exceeds_original(remaining: Money) -> Error {
+    Error::conflict(
+        "invoices.adjustment_exceeds_original",
+        "A decrease adjustment cannot exceed what is left of the original document ({remaining}) after the \
+         adjustments already issued.",
+    )
+    .with_param("remaining", remaining)
+}
+
+/// Trạng thái của chứng từ điều chỉnh đã có hiệu lực (tính vào phần còn lại của gốc).
+const EFFECTIVE: [&str; 4] = ["issued", "submitting", "accepted", "adjusted"];
+
+/// Điều chỉnh giảm tổng `total` (đơn vị nhỏ nhất) của chứng từ gốc `original` không vượt phần còn lại: tổng gốc +
+/// các điều chỉnh tăng − các điều chỉnh giảm đã có hiệu lực, đọc trong `transaction` (gốc đã khoá khi phát hành). Một
+/// hoá đơn điều chỉnh được nhiều lần (vd mỗi lần trả hàng một điều chỉnh), nên phải có trần cộng dồn: không thì doanh
+/// thu, GTGT đầu ra, công nợ âm. Điều chỉnh tăng không có trần.
+pub(crate) async fn check_decrease_within(
+    transaction: &TenantTx,
+    original: &document::Model,
+    direction: &str,
+    total: i64,
+) -> Result<(), Error> {
+    if direction != "decrease" {
+        return Ok(());
+    }
+    let done: Vec<(String, i64)> = transaction
+        .find::<document::Model>()
+        .filter(document::Model::RELATED_DOCUMENT_ID.eq(Some(original.id)))
+        .filter(document::Model::RELATION.eq(Some("adjustment".to_owned())))
+        .filter(document::Model::STATUS.is_in(EFFECTIVE.map(str::to_owned)))
+        .select((document::Model::DIRECTION, document::Model::TOTAL_MINOR))
+        .all()
+        .await?;
+    let remaining = done.iter().fold(original.total_minor, |left, (way, amount)| {
+        if way == "decrease" { left.saturating_sub(*amount) } else { left.saturating_add(*amount) }
+    });
+    if total > remaining {
+        let currency = Currency::parse(&original.currency)?;
+        return Err(adjustment_exceeds_original(Money::new(remaining.max(0), currency)));
+    }
+    Ok(())
 }
 
 /// Chứng từ gốc `original` còn nhận chứng từ sửa sai loại `relation` (`adjustment` / `replacement`) không, đọc trong
@@ -38,7 +91,8 @@ pub(crate) fn not_correctable(status: &str) -> Error {
 /// - `issued`: chỉ khi dãy số không gửi qua nhà cung cấp hoá đơn điện tử (chứng từ nội bộ — `issued` là trạng thái
 ///   cuối). Dãy có nhà cung cấp thì `issued` / `submitting` là đang chờ gửi / chờ kết quả: đánh dấu gốc `adjusted` /
 ///   `replaced` lúc đó làm job gửi bỏ qua gốc — gốc không bao giờ tới cơ quan thuế, hay không bao giờ có mã của cơ
-///   quan thuế.
+///   quan thuế. Lỗi tạm `invoices.correction_pending` (khác `invoices.not_correctable`, vốn là vĩnh viễn): bên gọi
+///   thử lại sau.
 /// - `adjusted`: chỉ điều chỉnh tiếp (một hoá đơn điều chỉnh được nhiều lần — vd hai lần trả hàng của một đơn); hoá
 ///   đơn đã điều chỉnh không thay thế.
 pub(crate) async fn check_correctable(
@@ -58,9 +112,15 @@ pub(crate) async fn check_correctable(
                 .is_none_or(|found| found.einvoice_provider.is_none()),
             None => true,
         },
+        "submitting" => return Err(correction_pending(&original.status)),
         _ => false,
     };
-    if allowed { Ok(()) } else { Err(not_correctable(&original.status)) }
+    match (allowed, original.status.as_str()) {
+        (true, _) => Ok(()),
+        // Dãy có nhà cung cấp, chưa gửi: lỗi tạm như `submitting`.
+        (false, "issued") => Err(correction_pending(&original.status)),
+        (false, status) => Err(not_correctable(status)),
+    }
 }
 
 impl InvoicesService {

@@ -17184,17 +17184,23 @@ export type InvoicesExportRequest = {
 export type InvoicesLine = {
   description: string;
   discount: Money;
+  /** Excise tax of the line, already included in `net`; zero for goods without excise tax. */
+  excise: Money;
   fixed_tax?: Money | null;
   item_ref?: string | null;
   kind: string;
   line_no: number;
-  /** Amount before taxes. */
+  /**
+   * Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+   * tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
+   */
   net: Money;
   /** The line's own price mode (`true`: its price includes tax); `null`: the document's. */
   prices_include_tax?: boolean | null;
   quantity: string;
   /** VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`. */
   rate_percent?: string | null;
+  /** VAT of the line (the excise tax is in `net`, see `excise`). */
   tax: Money;
   tax_category?: string | null;
   total: Money;
@@ -48291,6 +48297,7 @@ export interface paths {
         401: Problem;
         403: Problem;
         404: Problem;
+        409: Problem;
         422: Problem;
         429: Problem;
         default: Problem;

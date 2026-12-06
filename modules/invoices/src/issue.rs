@@ -406,6 +406,15 @@ impl InvoicesService {
                     // Khoá dòng gốc rồi xét: bên sau chờ bên trước commit rồi thấy trạng thái mới.
                     let found = lock_document(&transaction, original).await?;
                     crate::corrections::check_correctable(&transaction, &found, relation).await?;
+                    if relation == "adjustment" {
+                        crate::corrections::check_decrease_within(
+                            &transaction,
+                            &found,
+                            &saved.direction,
+                            saved.total_minor,
+                        )
+                        .await?;
+                    }
                     transaction
                         .update::<document::Model>()
                         .set(document::Model::STATUS, status.to_owned())

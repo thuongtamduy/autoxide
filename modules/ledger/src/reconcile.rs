@@ -313,15 +313,16 @@ pub(crate) async fn close_late_payment_if_refunded(
     .await
 }
 
-/// Trong `transaction`: cộng số tiền mục `refund_failed` `item` bảo hoàn tay vào số đã hoàn của thanh toán của nó,
-/// kẹp ở số đã thu. Mục không mang thanh toán hay số tiền thì bỏ qua.
+/// Trong `transaction`: cộng số tiền mục `item` bảo hoàn tay vào số đã hoàn của thanh toán của nó, kẹp ở số đã thu —
+/// `refund_failed` theo số của mục; `late_payment` (người quyết hoàn khoản về muộn / không được tính) theo số của mục,
+/// không nêu số thì cả phần còn lại. Mục không mang thanh toán hay số tiền thì bỏ qua.
 async fn record_refunded_outside(transaction: &TenantTx, item: &Exception) -> Result<(), Error> {
     let details: Value = serde_json::from_str(&item.details).unwrap_or_default();
     let payment =
         details.get("payment_id").and_then(Value::as_str).and_then(|id| id.parse::<Uuid>().ok());
-    let (Some(payment), Some(amount)) =
-        (payment, crate::payment_refunds::promised_amount(&item.details))
-    else {
+    let amount = crate::payment_refunds::promised_amount(&item.details)
+        .or_else(|| (item.kind == LATE_PAYMENT).then_some(i64::MAX));
+    let (Some(payment), Some(amount)) = (payment, amount) else {
         return Ok(());
     };
     let Some(row) = transaction
@@ -621,7 +622,7 @@ impl LedgerService {
             }
             // Đã hoàn tay phần mục `refund_failed` bảo hoàn: ghi vào số đã hoàn của thanh toán (không vượt số đã
             // thu), để lượt hoàn sau — qua đối tác hay mục hoàn tay mới — không trả lại phần đó lần hai.
-            if row.kind == REFUND_FAILED && label == "refunded_outside" {
+            if (row.kind == REFUND_FAILED || row.kind == LATE_PAYMENT) && label == "refunded_outside" {
                 record_refunded_outside(&transaction, &row).await?;
             }
             let saved = transaction

@@ -388,7 +388,8 @@ impl autoxide_kernel::migration::Migration for AddLineNotDeclared {
     }
 }
 
-/// Thuế tiêu thụ đặc biệt của dòng (`excise_minor`), đã nằm trong `net_minor`: trên hoá đơn GTGT, thành tiền chưa thuế
+/// Index các điều chỉnh của một chứng từ gốc, và thuế tiêu thụ đặc biệt của dòng (`excise_minor`), đã nằm trong
+/// `net_minor`: trên hoá đơn GTGT, thành tiền chưa thuế
 /// của hàng chịu TTĐB là giá đã có TTĐB, tiền thuế chỉ là GTGT (Luật Thuế GTGT 48/2024/QH15 Điều 7 khoản 1 — do AI rà
 /// 06/12/2026); cột này để ghi sổ TTĐB riêng (`tax.excise_payable`). Mặc định 0 nên dòng cũ và bản đang chạy không đổi.
 struct AddLineExcise;
@@ -402,9 +403,19 @@ impl autoxide_kernel::migration::Migration for AddLineExcise {
         plan.alter_table(
             Alter::table("invoices_lines").add_column(schema::big_integer("excise_minor").default(0)),
         );
+        // Các điều chỉnh của một chứng từ gốc (trần cộng dồn của điều chỉnh giảm, mỗi lần lập / phát hành điều chỉnh):
+        // không có index thì mỗi lần quét mọi chứng từ của khách — bảng giữ ít nhất 10 năm.
+        index(
+            plan,
+            "invoices_documents",
+            "invoices_documents_related_idx",
+            &["tenant_id", "related_document_id"],
+            false,
+        );
     }
 
     fn down(&self, plan: &mut Plan) {
+        plan.drop_index("invoices_documents_related_idx", "invoices_documents");
         plan.alter_table(Alter::table("invoices_lines").drop_column("excise_minor"));
     }
 }
