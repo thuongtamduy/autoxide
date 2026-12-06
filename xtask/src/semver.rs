@@ -1,11 +1,12 @@
 //! `cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown]`: báo thay đổi phá vỡ của
 //! hợp đồng Rust so với tag phát hành trước, bằng `cargo semver-checks` (đặc tả 31 A7, bước 70 P4).
 //!
-//! - Hợp đồng (`docs/COMPATIBILITY.md`): `autoxide-kernel`, `autoxide-testkit`, crate `autoxide` (thư viện,
-//!   `autoxide::Autoxide`) và crate của mọi module hạng core / official — đọc từ bảng sinh tự động của
-//!   `docs/MODULES.md`, nên module đổi hạng thì danh sách tự đổi theo. Module thử nghiệm không có cam kết.
-//! - `--changed <rev>`: chỉ kiểm crate có file thuộc phần công khai đổi so với `<rev>` (job CI của pull
-//!   request: kiểm hết ~30 crate mất gần một giờ, nên PR chỉ kiểm thứ nó chạm).
+//! - Hợp đồng (`docs/COMPATIBILITY.md`): chỉ `autoxide-kernel`, `autoxide-testkit` và crate `autoxide` (thư viện,
+//!   `autoxide::Autoxide`). `api` Rust của crate module không còn là hợp đồng nên không kiểm; hợp đồng của module
+//!   official là REST / MCP / event, do `api-diff` giữ.
+//! - Chữ ký nào của ba crate này thuộc hạng ổn định do `xtask/stable-surface.txt` quyết (gate `stable-signatures`
+//!   chặn mục `pub` mới nằm ngoài danh sách); `semver-checks` so cả crate bằng feature mặc định.
+//! - `--changed <rev>`: chỉ kiểm crate có file thuộc phần công khai đổi so với `<rev>` (job CI của pull request).
 //!
 //! - Còn `0.x`: chỉ báo cáo (thoát 0 dù có phá vỡ) — mọi bản minor của `0.x` được phép phá vỡ.
 //!   Từ `1.0.0`, hay với `--deny`: có phá vỡ thì thoát 1.
@@ -58,65 +59,15 @@ impl Contract {
     }
 }
 
-/// Tên module hạng `core` hay `official` trong bảng giữa `<!-- modules:begin -->` và
-/// `<!-- modules:end -->` của `docs/MODULES.md` (bảng do `autoxide` sinh, test của app giữ nó khớp code).
-pub fn stable_modules(modules_md: &str) -> Result<Vec<String>, String> {
-    let begin = modules_md.find("<!-- modules:begin -->");
-    let end = modules_md.find("<!-- modules:end -->");
-    let (Some(begin), Some(end)) = (begin, end) else {
-        return Err(
-            "docs/MODULES.md has no `<!-- modules:begin -->` … `<!-- modules:end -->` table"
-                .to_owned(),
-        );
-    };
-    let mut names = Vec::new();
-    for line in modules_md[begin..end].lines() {
-        // `| `name` | tier | needs | what |`
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
-        let [_, name, tier, ..] = cells.as_slice() else { continue };
-        let Some(name) = name.strip_prefix('`').and_then(|name| name.strip_suffix('`')) else {
-            continue;
-        };
-        if matches!(*tier, "core" | "official") {
-            names.push(name.to_owned());
-        }
-    }
-    if names.is_empty() {
-        return Err("docs/MODULES.md lists no core or official module".to_owned());
-    }
-    Ok(names)
-}
-
-/// Mọi crate thuộc hợp đồng Rust: ba crate nền và crate của module core / official.
-pub fn contract(root: &Path) -> Result<Vec<Contract>, String> {
-    let text = std::fs::read_to_string(root.join("docs/MODULES.md"))
-        .map_err(|error| format!("cannot read docs/MODULES.md: {error}"))?;
-    let mut crates: Vec<Contract> = BASE_CRATES
+/// Mọi crate thuộc hợp đồng Rust: ba crate nền.
+pub fn contract() -> Vec<Contract> {
+    BASE_CRATES
         .iter()
         .map(|(krate, paths)| Contract {
             krate: (*krate).to_owned(),
             paths: paths.iter().map(|path| (*path).to_owned()).collect(),
         })
-        .collect();
-    for module in stable_modules(&text)? {
-        let dir = format!("modules/{module}");
-        if !root.join(&dir).join("Cargo.toml").is_file() {
-            return Err(format!(
-                "docs/MODULES.md lists module `{module}` but {dir}/Cargo.toml is missing"
-            ));
-        }
-        crates.push(Contract {
-            // Quy ước tên crate: `autoxide-<module>`, `_` thành `-` (vd `einvoice_sepay`).
-            krate: format!("autoxide-{}", module.replace('_', "-")),
-            // Module chỉ mở `pub mod api;` và `pub fn module(…)` ở `lib.rs`.
-            paths: vec![
-                format!("{dir}/src/lib.rs"),
-                format!("{dir}/src/api.rs"),
-                format!("{dir}/src/api/"),
-            ],
-        });
-    }
-    Ok(crates)
+        .collect()
 }
 
 /// Phiên bản công cụ đã thử (ghi ở `STACK.md`).
@@ -227,7 +178,7 @@ fn relative(place: &str) -> String {
     else {
         return place.to_owned();
     };
-    let start = ["/crates/", "/modules/"].iter().filter_map(|marker| path.find(marker)).min();
+    let start = path.find("/crates/");
     match start {
         Some(start) => format!("{head}{marker}{}", &path[start + 1..]),
         None => place.to_owned(),
@@ -347,7 +298,7 @@ pub fn run(
     hints: bool,
     shard: Shard,
 ) -> Result<bool, String> {
-    let mut crates = contract(root)?;
+    let mut crates = contract();
     if let Some(since) = changed_since {
         let diff =
             crate::api_diff::git(root, &["diff", "--name-only", &format!("{since}...HEAD")])?;
@@ -518,53 +469,22 @@ Failed in:
      Summary semver requires new major version: 1 major and 0 minor checks failed
 ";
 
-    const MODULES_MD: &str = "intro `x` | y |
-<!-- modules:begin -->
-| Module | Tier | Needs | What it does |
-| --- | --- | --- | --- |
-| `mail` | core | — | Mail. |
-| `catalog` | official | — | Products. |
-| `einvoice_sepay` | experimental | — | E-invoices. |
-<!-- modules:end -->
-| `after` | official | — | Outside the table. |
-";
-
     #[test]
-    fn semver_chi_lay_module_core_va_official() {
-        assert_eq!(stable_modules(MODULES_MD).unwrap(), ["mail", "catalog"]);
-        assert!(stable_modules("no table").is_err());
-    }
-
-    #[test]
-    fn semver_hop_dong_tu_repo_co_ca_crate_nen_va_module_chinh_thuc() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-        let crates: Vec<String> =
-            contract(root).unwrap().into_iter().map(|contract| contract.krate).collect();
-        for krate in
-            ["autoxide-kernel", "autoxide-testkit", "autoxide", "autoxide-auth", "autoxide-content"]
-        {
-            assert!(crates.iter().any(|name| name == krate), "{krate} missing from {crates:?}");
-        }
-        // Module thử nghiệm và module mẫu không có cam kết.
-        for krate in ["autoxide-bookings", "autoxide-notes", "autoxide-sepay", "autoxide-catalog"] {
-            assert!(!crates.iter().any(|name| name == krate), "{krate} must not be in {crates:?}");
-        }
+    fn semver_hop_dong_chi_co_ba_crate_nen() {
+        let crates: Vec<String> = contract().into_iter().map(|contract| contract.krate).collect();
+        assert_eq!(crates, ["autoxide-kernel", "autoxide-testkit", "autoxide"]);
     }
 
     #[test]
     fn semver_chi_kiem_crate_bi_cham_phan_cong_khai() {
         let contract = Contract {
-            krate: "autoxide-catalog".to_owned(),
-            paths: vec![
-                "modules/catalog/src/lib.rs".to_owned(),
-                "modules/catalog/src/api.rs".to_owned(),
-                "modules/catalog/src/api/".to_owned(),
-            ],
+            krate: "autoxide".to_owned(),
+            paths: vec!["crates/app/src/lib.rs".to_owned(), "crates/kernel/".to_owned()],
         };
-        assert!(contract.touched_by(&["modules/catalog/src/api/products.rs"]));
-        assert!(contract.touched_by(&["docs/x.md", "modules/catalog/src/lib.rs"]));
-        assert!(!contract.touched_by(&["modules/catalog/src/products.rs"]));
-        assert!(!contract.touched_by(&["modules/catalog/src/api.rs.bak"]));
+        assert!(contract.touched_by(&["crates/kernel/src/db.rs"]));
+        assert!(contract.touched_by(&["docs/x.md", "crates/app/src/lib.rs"]));
+        assert!(!contract.touched_by(&["crates/app/src/lib.rs.bak"]));
+        assert!(!contract.touched_by(&["modules/catalog/src/api/products.rs"]));
     }
 
     #[test]
@@ -695,9 +615,9 @@ Failed in:
         // Đường dẫn máy build của dạng `in file` cũng bị cắt.
         assert_eq!(
             relative(
-                "struct X in file /b/target/semver-checks/git-v0_14_0/0a/modules/tax/src/api.rs:3"
+                "struct X in file /b/target/semver-checks/git-v0_14_0/0a/crates/kernel/src/api.rs:3"
             ),
-            "struct X in file modules/tax/src/api.rs:3"
+            "struct X in file crates/kernel/src/api.rs:3"
         );
     }
 

@@ -12,6 +12,7 @@ pub(crate) const PROVIDER: Setting = Setting::new(
      Gemini through its OpenAI-compatible endpoint, Ollama, vLLM, LM Studio, OpenRouter… chosen \
      with AUTOXIDE_AI_BASE_URL).",
 )
+.stable()
 .with_default("none");
 
 pub(crate) const API_KEY: Setting = Setting::new(
@@ -19,6 +20,7 @@ pub(crate) const API_KEY: Setting = Setting::new(
     "API key of the AI provider. Required for `anthropic`; for `openai`, leave it empty only \
      for a local server that needs none (Ollama).",
 )
+.stable()
 .secret();
 
 pub(crate) const BASE_URL: Setting = Setting::new(

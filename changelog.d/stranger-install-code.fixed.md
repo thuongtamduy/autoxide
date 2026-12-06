@@ -1,0 +1,3 @@
+- Starting against a PostgreSQL server that refuses the connection now fails at once with the host and port, instead of waiting for the pool timeout (about 10 seconds).
+- The TLS provider is installed without a deprecated rustls call.
+- The README of a module repository made by `cargo autoxide new` now shows how to try the module (migrate, create a user, call the endpoints); the getting-started guide gives the real first-build time (10–25 minutes on 4 cores).

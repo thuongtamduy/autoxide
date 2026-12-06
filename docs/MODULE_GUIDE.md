@@ -972,9 +972,11 @@ mechanical changes and lists the rest; [`docs/UPGRADING-1.0.md`](UPGRADING-1.0.m
 
 ## Stability of the module contract
 
-What a module builds on is the **module contract**: the public items of
-`autoxide-kernel` and `autoxide-testkit`, the entry point `autoxide::Autoxide`, and the `api` of
-the official modules (`autoxide_<name>::api`). A module does not depend on the libraries the kernel
+What a module builds on is the **module contract**: the small stable part of `autoxide-kernel` and
+`autoxide-testkit` listed in [`docs/COMPATIBILITY.md`](COMPATIBILITY.md#rust-api-for-modules) (declaring
+the module, endpoints, data, migrations, events, jobs, permissions) and the entry point
+`autoxide::Autoxide`. Other public items of the kernel are unstable and may change in a minor release;
+the Rust `api` of other modules is not part of the contract (use their REST API and events). A module does not depend on the libraries the kernel
 uses underneath: a new major version of one of them changes the kernel, not your module, and does
 not make a major release of Autoxide.
 

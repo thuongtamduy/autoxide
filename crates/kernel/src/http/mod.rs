@@ -299,6 +299,8 @@ pub fn build(
         translations: Arc::new(extras.translations.clone()),
         schema: std::sync::OnceLock::new(),
         router: std::sync::OnceLock::new(),
+        introspection: crate::graphql::IntrospectionCache::default(),
+        limiter: std::sync::OnceLock::new(),
     });
     root = root.merge(graphql::routes(graphql_state.clone()));
     let mut graphql_routes = Vec::new();
@@ -520,6 +522,7 @@ pub fn build(
         idempotency.clone(),
         limiter.clone(),
     ));
+    let _ = graphql_state.limiter.set(limiter.clone());
     let _ = graphql_state.router.set(graphql::sub_router(
         graphql_routes,
         body_limits.clone(),

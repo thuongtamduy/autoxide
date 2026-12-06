@@ -481,6 +481,13 @@ impl TenantAdmin {
         if row.status != TenantStatus::Provisioning.as_str() {
             return self.describe(row).await;
         }
+        // Có kho khoá thì khách mới có tenant key ngay (không phải chạy lại `autoxide keys init`), trước khi phục vụ.
+        // Gọi ngoài transaction ghi; chạy lại `provision` an toàn (không bao giờ thay khoá đã ghi nhận).
+        if let Some(keys) = self.data_keys()
+            && keys.store().is_some()
+        {
+            keys.init_tenant(context.database(), tenant_id).await?;
+        }
         let row = TenantRow {
             status: TenantStatus::Active.as_str().to_owned(),
             updated_at: now(),

@@ -27,6 +27,7 @@ mod listeners;
 mod media_alts;
 mod migration;
 mod permissions;
+mod preorder_stop;
 mod pricing;
 mod product_parts;
 mod products;

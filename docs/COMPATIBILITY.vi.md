@@ -20,6 +20,18 @@ các crate Rust và SDK TypeScript.
 "Phá vỡ" là mọi thay đổi khiến một client, một bản cài đặt hay một module làm đúng tài liệu không
 còn chạy được nếu không sửa.
 
+## Tóm tắt
+
+Cam kết cố ý hẹp: những gì chương trình và bản cài đặt dùng từ bên ngoài, cộng một Rust API nhỏ để viết
+module. Mọi thứ khác có thể đổi ở bản minor.
+
+| Hạng | Gồm | Cam kết |
+| ---- | --- | ------- |
+| **Ổn định** | Của core và module official: REST API `/api/v1` và `docs/openapi.json` (kèm phần mở rộng và SDK sinh từ nó), mã lỗi, tool MCP, event và webhook, dòng lệnh (`docs/cli.json`), file sao lưu và file xuất, migration không phá bản đang chạy, [biến cấu hình ổn định](#cấu-hình), và [Rust API ổn định cho module](#rust-api-cho-module) | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major |
+| **Thử nghiệm** | Module thử nghiệm (các module nghiệp vụ như catalog, orders, tax, bookings, và năm bộ nối nhà cung cấp; xem [`docs/MODULES.vi.md`](MODULES.vi.md)), operation / tool / event gắn experimental, GraphQL | Đổi được ở bản minor; mọi thay đổi có trong changelog |
+| **Không ổn định** | Phần còn lại của kernel và testkit (`autoxide_kernel::unstable::…`), `api` Rust của mọi module, biến cấu hình nâng cao | Đổi được ở bản minor; thay đổi người dùng thấy có trong changelog |
+| **Nội bộ** | Crate `autoxide-host`, bảng database, dòng log, chữ cho người đọc | Không cam kết |
+
 ## Hợp đồng ổn định gồm những gì
 
 Mọi thứ trong mục này thuộc các module hạng **core** và **official**
@@ -56,7 +68,31 @@ Trường `code` của lỗi (`notes.title_taken`, `validation_failed`…) là h
 
 ### Cấu hình
 
-Các biến môi trường (`.env.example` liệt kê đủ), nghĩa và giá trị mặc định của chúng.
+Các **biến cấu hình ổn định** dưới đây: tên, nghĩa và giá trị mặc định. Đó là những gì một bản cài cần
+(database, secret, HTTP sau proxy, mail, file, sao lưu, log và trace, đa khách, đăng nhập, AI), và là những
+biến [hướng dẫn triển khai](DEPLOY.vi.md) mô tả.
+
+| Nhóm | Biến ổn định |
+| ---- | ------------ |
+| Database | `DATABASE_URL`, `DATABASE_READ_URL`, `AUTOXIDE_DATABASE_READ_CONNECTIONS`, `AUTOXIDE_DATABASE_WRITE_CONNECTIONS` |
+| Secret | `AUTOXIDE_SECRET_KEY`, `AUTOXIDE_SECRET_KEY_PREVIOUS`, `AUTOXIDE_AUTH_TOKEN_SECRET`, `AUTOXIDE_AUTH_TOKEN_SECRET_PREVIOUS`, `AUTOXIDE_KEY_STORE` |
+| Tiến trình | `AUTOXIDE_MODULES`, `AUTOXIDE_PROCESS_ROLE`, `AUTOXIDE_MIGRATE_ON_START`, `AUTOXIDE_STARTUP_TASKS`, `AUTOXIDE_JOBS_CONCURRENCY`, `AUTOXIDE_UPDATE_CHECK` |
+| Quản trị viên đầu tiên | `AUTOXIDE_BOOTSTRAP_ADMIN_EMAIL`, `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD`, `AUTOXIDE_BOOTSTRAP_ADMIN_PASSWORD_FILE` |
+| HTTP | `AUTOXIDE_HTTP_ADDRESS`, `AUTOXIDE_HTTP_PUBLIC_URL`, `AUTOXIDE_HTTP_CORS_ORIGINS`, `AUTOXIDE_HTTP_TRUSTED_PROXIES`, `AUTOXIDE_HTTP_TRUSTED_PROXY_COUNT`, `AUTOXIDE_HTTP_API_DOCS`, `AUTOXIDE_HTTP_BODY_LIMIT_BYTES`, `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`, `AUTOXIDE_HTTP_SHUTDOWN_SECONDS`, `AUTOXIDE_HTTP_METRICS`, `AUTOXIDE_HTTP_METRICS_ADDRESS`, `AUTOXIDE_HTTP_RATE_LIMIT_PER_MINUTE`, `AUTOXIDE_HTTP_RATE_LIMIT_BURST`, `AUTOXIDE_HTTP_RATE_LIMIT_STORE` |
+| Log và trace | `AUTOXIDE_LOG_LEVEL`, `AUTOXIDE_LOG_FORMAT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_SERVICE_NAME` |
+| Mail | `AUTOXIDE_MAIL_SMTP_URL`, `AUTOXIDE_MAIL_FROM` |
+| File | `AUTOXIDE_FILES_DIR`, `AUTOXIDE_FILES_S3_BUCKET`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_ENDPOINT_URL` |
+| Sao lưu | `AUTOXIDE_BACKUP_INTERVAL_HOURS`, `AUTOXIDE_BACKUP_KEEP`, `AUTOXIDE_BACKUP_INCLUDE_FILES` |
+| Đa khách | `AUTOXIDE_TENANCY_MODE`, `AUTOXIDE_TENANCY_SQLITE_DIR` |
+| Đăng nhập | `AUTOXIDE_AUTH_ACCESS_TOKEN_SECONDS`, `AUTOXIDE_AUTH_REFRESH_TOKEN_DAYS`, `AUTOXIDE_AUTH_SELF_REGISTRATION`, `AUTOXIDE_AUTH_PASSWORD_RESET_URL`, `AUTOXIDE_AUTH_EMAIL_VERIFICATION_URL`, `AUTOXIDE_AUTH_INVITATION_URL`, `AUTOXIDE_AUTH_TOTP_ISSUER`, `AUTOXIDE_AUTH_PASSKEY_RP_ID`, `AUTOXIDE_AUTH_PASSKEY_ORIGINS` |
+| AI | `AUTOXIDE_AI_PROVIDER`, `AUTOXIDE_AI_API_KEY` |
+
+Mọi biến khác trong `.env.example` là biến **nâng cao**: tinh chỉnh giới hạn và thời gian, tính năng tuỳ
+chọn, cấu hình của từng module. Biến nâng cao có thể đổi tên, bị bỏ hay đổi mặc định ở bản minor; mọi
+thay đổi như vậy có trong changelog, và khi rẻ thì tên cũ vẫn chạy kèm cảnh báo. Đưa một biến vào danh
+sách ổn định là một quyết định có ghi lại và có trong changelog.
+
+Với biến ổn định:
 
 - Không bỏ hay đổi tên biến trong bản minor. Khi buộc phải đổi tên, tên mới được thêm và **tên cũ
   vẫn chạy**, kèm cảnh báo trong log khởi động nêu tên mới, ít nhất một bản minor và ít nhất sáu
@@ -177,12 +213,35 @@ xuất dữ liệu của một khách (`exports/<id>.jsonl`, tải qua `/api/v1/
 
 ### Rust API cho module
 
-Với người viết module ở repo riêng ([hướng dẫn](guides/writing-a-module.vi.md)), hợp đồng là phần
-Rust công khai của:
+Với người viết module ở repo riêng ([hướng dẫn](guides/writing-a-module.vi.md)), hợp đồng là một phần
+**nhỏ** của Rust công khai: thứ module cần để tự khai báo, phục vụ endpoint, lưu dữ liệu và phản ứng với
+event. Đó đúng là phần `examples/external-module` dùng, không hơn:
 
-- `autoxide-kernel` và `autoxide-testkit`;
-- `autoxide::Autoxide`, thứ công khai duy nhất của crate `autoxide`;
-- `pub mod api` và `pub fn module(…)` của mọi crate module hạng core và official.
+| Đường | Mục ổn định |
+| ----- | ----------- |
+| `autoxide_kernel::module` | `Module`, `Manifest`, `StartContext`, `DormantContext`, `Later`, `Stability` |
+| `autoxide_kernel::error` | `Error` và các hàm tạo |
+| `autoxide_kernel::access` | `Principal`, `Permission` và các kiểu phạm vi dùng khi kiểm permission |
+| `autoxide_kernel::db` | `Record` (derive), `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, các handle `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants`, `Executor` |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations` |
+| `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
+| `autoxide_kernel::response` | `Data`, `Created` |
+| `autoxide_kernel::http` | `#[endpoint]`, `routes!`, derive `Schema`, `Params`, `Validate`, `ValidJson`, các extractor và kiểu trả |
+| `autoxide_kernel::event` | `Outbox`, `EventInfo`, `Subscription`, `outbox_migration` |
+| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions` |
+| `autoxide_kernel::mcp` | khai tool, prompt, resource |
+| `autoxide_kernel::config` | `Setting`, `ConfigReader` |
+| `autoxide_kernel::i18n` | khai bản dịch |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `TenantSeed`, `TenantSetting` |
+| `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`; ETag (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
+| `autoxide_testkit` | `TestDatabase`, `TestApp`, bộ dựng request, bản giả của hợp đồng ổn định |
+| `autoxide` | `Autoxide` |
+
+Mọi thứ công khai khác của `autoxide-kernel` và `autoxide-testkit` là **không ổn định**, và `api` Rust
+của mọi crate module (kể cả core và official) không phải hợp đồng: dùng module qua REST API, tool MCP và
+event của nó. Trước 1.0, các mục không ổn định chuyển vào `autoxide_kernel::unstable::…` (xem
+[Các hạng hợp đồng](#các-hạng-hợp-đồng-của-rust-api)); tới lúc đó, bảng trên là cam kết, dù hôm nay mục
+nằm ở đường nào.
 
 Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo/reference/semver.html):
 
@@ -193,8 +252,9 @@ Luật, theo [hướng dẫn SemVer của Cargo](https://doc.rust-lang.org/cargo
 - Tính năng mới cho module đến dưới dạng hàm builder mới của `Manifest` hay hàm đăng ký mới của
   `StartContext` (xem [Khai báo module](MODULE_GUIDE.vi.md#khai-báo-module)), nên module sẵn có biên dịch
   được mà không phải sửa.
-- `cargo-semver-checks` so các crate này với bản phát hành trước ở mọi pull request chạm vào chúng và
-  ở mọi pull request phát hành; từ 1.0, có phá vỡ thì kiểm tra đỏ.
+- `cargo-semver-checks` so `autoxide-kernel`, `autoxide-testkit` và `autoxide` với bản phát hành trước ở mọi pull
+  request chạm vào chúng và ở mọi pull request phát hành; từ 1.0, phá vỡ ở các đường trong danh sách thì kiểm tra đỏ
+  (mục ngoài danh sách nằm ngoài cam kết).
 - Thư viện bên thứ ba ra phiên bản lớn mới **không** buộc Autoxide ra bản major, và không buộc
   module phải sửa code. Module chạm database, HTTP, OpenAPI, kiểm đầu vào, migration và thời gian qua
   các lớp riêng của kernel (`autoxide_kernel::db`, `http`, `migration`, `time`…), và phần công khai
@@ -218,19 +278,20 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 
 | Hạng | Ở đâu | Cam kết |
 | ---- | ----- | ------- |
-| **Ổn định** | `autoxide_kernel::<mô-đun>`, `autoxide_testkit`, `autoxide::Autoxide`, `api` của module core và official | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
-| **Thử nghiệm** | `autoxide_kernel::unstable::<mô-đun>`, sau Cargo feature `unstable` của kernel (tắt mặc định) | Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì |
+| **Ổn định** | Các mục liệt kê ở [Rust API cho module](#rust-api-cho-module) | Semantic Versioning từ 1.0: chỉ phá vỡ ở bản major, có `#[deprecated]` trước ít nhất một bản minor |
+| **Không ổn định** | `autoxide_kernel::unstable::<mô-đun>`, sau Cargo feature `unstable` của kernel (tắt mặc định): mọi mục công khai khác của kernel và testkit | Đổi được ở bất kỳ bản minor nào; mọi thay đổi có trong changelog. Module dùng nó phải bật feature, nên thấy rõ mình dựa vào gì |
 | **Nội bộ** | Crate `autoxide-host`: thứ chỉ binary `autoxide` dùng (cài đặt log, bộ thu Prometheus và `/metrics`, xuất trace, và `autoxide_host::{backup, transfer, migration, tenancy}`: sao lưu và khôi phục, chép dữ liệu giữa các database, khoá và rollback migration, quản lý placement cùng migration và nâng cấp của chúng). Bốn phần sau là code chính kernel cũng chạy, nên nằm trong kernel sau Cargo feature `host` (`autoxide_kernel::host::…`) mà chỉ `autoxide-host` bật (cùng testkit, qua feature `testing`, cho riêng nó) | Không cam kết: module không được phụ thuộc, không được viết `autoxide_kernel::host` (`cargo autoxide check`, luật `host-tier`) |
 
-Hạng thử nghiệm gồm hợp đồng của bộ nối nhà cung cấp (`einvoice`, `zns`, `voice`, `sms`, `push`, `payment`), tính
+Hạng không ổn định gồm hợp đồng của bộ nối nhà cung cấp (`einvoice`, `zns`, `voice`, `sms`, `push`, `payment`), tính
 năng chưa chốt hình dạng (`blocks`, `analytics`, `report`, `automation`, `custom_fields`, `sync`, các công cụ vận hành như
 `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…) và phần đa khách mở rộng
 (`tenancy::{sandbox, distribution, moves, domains, site, link_token}`). Danh sách đủ ở
-[`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có) (§2.1); đưa
-một mục lên hạng ổn định là một quyết định có ghi lại. Trong [`Manifest`](MODULE_GUIDE.vi.md#khai-báo-module), khái niệm
+[`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có) (§2.1); trước 1.0 mọi mục khác ngoài danh sách ổn định cũng chuyển vào đây (kiểm kê ở
+[`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md)). Đưa một mục lên hạng ổn định là một quyết
+định có ghi lại. Trong [`Manifest`](MODULE_GUIDE.vi.md#khai-báo-module), khái niệm
 thử nghiệm khai qua `Manifest::unstable`.
 
-Dùng hạng thử nghiệm: bật feature cho kernel (và cho testkit nếu dùng bản giả của hợp đồng thử nghiệm như
+Dùng hạng không ổn định: bật feature cho kernel (và cho testkit nếu dùng bản giả của hợp đồng thử nghiệm như
 `FakeSmsSender` hay `FakePaymentGateway`), rồi viết đường `unstable::`:
 
 ```toml
@@ -248,14 +309,13 @@ use autoxide_kernel::unstable::tenancy::Site;
 
 Không bật feature thì các đường này không có, và các mục ổn định nhận hay trả kiểu thử nghiệm (`Manifest::unstable`, các
 hàm lấy registry thử nghiệm của `StartContext`…) cũng không được biên dịch. Từ 0.22, `cargo semver-checks` chạy với
-feature mặc định nên hạng thử nghiệm nằm ngoài báo cáo của nó; `cargo xtask stable-signatures` kiểm không mục ổn định nào
-lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`), và `cargo xtask check` kiểm `api` của
-module core hay official không bao giờ nhắc `unstable::` (luật `module-api-tier`). Phần dùng chung của các lệnh sinh dữ
+feature mặc định nên hạng không ổn định nằm ngoài báo cáo của nó; `cargo xtask stable-signatures` kiểm không mục ổn định nào
+lộ kiểu thử nghiệm hay kiểu của thư viện kernel bọc (`xtask/wrapped-libraries.txt`) ở các mục thuộc `xtask/stable-surface.txt`. Phần dùng chung của các lệnh sinh dữ
 liệu đo chuyển từ `autoxide_kernel::bench_seed` sang `autoxide_testkit::bench_seed`. Đường cũ liệt kê trong changelog ở
 mục **Breaking (Rust)**.
 
-Hạng của **module** (`official` / `experimental`, [`docs/MODULES.vi.md`](MODULES.vi.md)) tách khỏi hạng của API kernel:
-module official được dùng phần thử nghiệm của kernel bên trong, nhưng `api` của nó không bao giờ lộ chúng.
+Hạng của **module** (`official` / `experimental`, [`docs/MODULES.vi.md`](MODULES.vi.md)) tách khỏi hạng của API kernel;
+Rust `api` của crate module không thuộc cam kết.
 
 Enum và struct công khai của hạng ổn định có thể còn lớn thêm mang `#[non_exhaustive]` (dựng struct bằng hàm dựng, thêm
 nhánh `_ =>` khi `match` enum); thêm biến thể hay trường cho chúng không phải phá vỡ. Hiện đã làm cho hợp đồng module
@@ -280,7 +340,11 @@ Những thứ sau có thể đổi ở bất kỳ bản nào, kể cả bản pa
 - Thứ được đánh dấu **experimental** ở chỗ khác: operation OpenAPI có `"x-stability":
   "experimental"`, tool MCP có `"stability": "experimental"`, và tính năng mà tài liệu ghi
   "experimental".
-- Hạng thử nghiệm và hạng nội bộ của Rust API (xem [Các hạng hợp đồng của Rust
+- **Biến cấu hình nâng cao**: mọi biến của `.env.example` không có trong [danh sách ổn định](#cấu-hình).
+- **GraphQL** (`/api/v1/graphql`): chiếu từ các operation REST, nhưng tên field và giới hạn có thể đổi ở
+  bản minor. Chương trình cần cam kết thì dùng REST.
+- `api` Rust của mọi crate module, kể cả module core và official.
+- Hạng không ổn định và hạng nội bộ của Rust API (xem [Các hạng hợp đồng của Rust
   API](#các-hạng-hợp-đồng-của-rust-api)).
 - Phần Rust không công khai: `pub(crate)` và thứ riêng tư, thứ có `#[doc(hidden)]`, và mọi thứ trong
   crate module ngoài `api` và `module(…)`. Module mẫu `notes` và crate `xtask` hoàn toàn không thuộc

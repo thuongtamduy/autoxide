@@ -11,11 +11,12 @@ pub const OTLP_ENDPOINT: Setting = Setting::new(
     "Send traces (and, when turned on, metrics and logs) to this OpenTelemetry collector over OTLP/HTTP, \
      for example `http://localhost:4318`. When unset, nothing is exported (no traces, metrics or logs). Only `http://` is supported: \
      run a collector next to the server and let it forward over TLS.",
-)
+).stable()
 .with_example("http://localhost:4318");
 
 pub const SERVICE_NAME: Setting =
     Setting::new("OTEL_SERVICE_NAME", "Name under which this service appears in traces.")
+        .stable()
         .with_default("autoxide");
 
 // Metrics và log qua OTLP mặc định tắt: Prometheus `/metrics` và log ra stderr vẫn là đường chính; bật thêm

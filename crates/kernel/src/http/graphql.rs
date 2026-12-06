@@ -123,6 +123,10 @@ pub(super) struct GraphqlState {
     pub(super) translations: Arc<crate::i18n::Translations>,
     pub(super) schema: OnceLock<async_graphql::dynamic::Schema>,
     pub(super) router: OnceLock<Router>,
+    // Câu trả lời của câu chỉ hỏi introspection (schema không đổi sau khi khởi động, không theo người gọi).
+    pub(super) introspection: crate::graphql::IntrospectionCache,
+    // Giới hạn theo địa chỉ (chung với REST): lần dựng introspection không trúng cache tính `SCHEMA_WEIGHT` lượt.
+    pub(super) limiter: OnceLock<Option<Arc<super::rate_limit::RateLimiter>>>,
 }
 
 pub(super) fn routes(state: Arc<GraphqlState>) -> OpenApiRouter {
@@ -430,6 +434,15 @@ async fn graphql(
                  for the same field inside it.",
             )));
         }
+        // Thay trần độ sâu của thư viện: introspection chuẩn của client GraphQL lồng `ofType` sâu hơn trần của field
+        // dữ liệu.
+        if crate::graphql::too_deep(document, state.config.max_depth) {
+            return Ok(refuse(Error::new(
+                ErrorKind::BadRequest,
+                "graphql_too_deep",
+                "The query is nested too deeply.",
+            )));
+        }
     }
     // Credential gửi kèm mà hỏng (hết hạn, bị thu hồi): trả 401 / 403 như REST ngay, để client làm mới token rồi gửi
     // lại, thay vì mỗi field một lỗi trong response 200. Kết quả xác thực không đi theo các field (`Caller::new`).
@@ -439,29 +452,94 @@ async fn graphql(
     {
         crate::tenancy::request::authenticate(&authenticator, &mut parts).await?;
     }
-    let caller = Arc::new(Caller::new(
-        router.clone(),
-        &parts.headers,
-        &parts.extensions,
-        parts.version,
-        deadline,
-    ));
+    // Câu chỉ hỏi introspection đã gặp: trả bản đã lưu, không chạy lại (dựng cả schema tốn CPU, không cần đăng nhập).
+    let cache_key = match syntax_error {
+        Some(_) => None,
+        None => {
+            let variables = std::mem::take(&mut request.variables);
+            let key = request
+                .parsed_query()
+                .ok()
+                .and_then(|document| crate::graphql::cache_key(document, &variables));
+            request.variables = variables;
+            key
+        }
+    };
+    // Single-flight: request cùng khoá chưa có trong cache chờ lần dựng đầu rồi đọc cache, không dựng lại.
+    let mut _flight = None;
+    if let Some(key) = cache_key.as_deref() {
+        if let Some(body) = state.introspection.get(key) {
+            tracing::debug!(bytes = body.len(), "graphql introspection answered from cache");
+            return Ok(json_reply(body));
+        }
+        _flight = Some(state.introspection.flight(key).await);
+        if let Some(body) = state.introspection.get(key) {
+            tracing::debug!(bytes = body.len(), "graphql introspection answered from cache");
+            return Ok(json_reply(body));
+        }
+    }
+    // Dựng introspection (không trúng cache) tốn CPU theo cỡ schema mà không cần đăng nhập: tính thêm lượt vào giới
+    // hạn theo địa chỉ, như REST hết lượt thì `429 rate_limited`.
+    let asks_schema = syntax_error.is_none()
+        && request.parsed_query().ok().is_some_and(crate::graphql::asks_schema);
+    // Introspection tắt thì không dựng gì: không tính thêm.
+    if asks_schema
+        && state.config.introspection
+        && let Some(limiter) = state.limiter.get().and_then(Option::as_ref)
+        && let Some(wait) = limiter.charge(parts.extensions.get(), SCHEMA_WEIGHT - 1)
+    {
+        return Err(super::rate_limit::refused(limiter, wait));
+    }
+    let mutation = request.parsed_query().ok().is_some_and(|document| {
+        document.operations.iter().any(|(_, operation)| {
+            operation.node.ty == async_graphql::parser::types::OperationType::Mutation
+        })
+    });
+    let caller = Arc::new(
+        Caller::new(router.clone(), &parts.headers, &parts.extensions, parts.version, deadline)
+            .for_mutation(mutation),
+    );
     let mut response = match syntax_error {
         Some(error) => async_graphql::Response::from_errors(vec![error]),
         None => schema.execute(request.data(caller)).await,
     };
-    // Lớp chặn cuối: cỡ `data` trước khi serialize (thư viện tự trả introspection và `__typename`, không qua ngân sách
-    // byte của các field). Vượt thì bỏ `data`, một lỗi `graphql_response_too_large`.
+    // Lớp chặn cuối: cỡ `data` trước khi serialize (chỗ ngân sách lúc dựng tính thiếu). Vượt thì bỏ `data`: query một
+    // lỗi `graphql_response_too_large`; mutation thì mỗi field gốc đã chạy một lỗi `graphql_result_omitted` ở path
+    // của nó (lệnh đã commit, không để client tưởng thất bại).
+    let mut omitted_roots = Vec::new();
     if crate::graphql::json_size(&response.data, MAX_RESPONSE_BYTES) > MAX_RESPONSE_BYTES {
-        return Ok(refuse(Error::new(
-            ErrorKind::PayloadTooLarge,
-            "graphql_response_too_large",
-            "The answer is too large; select fewer fields or ask for smaller pages.",
-        )));
+        if !mutation {
+            return Ok(refuse(Error::new(
+                ErrorKind::PayloadTooLarge,
+                "graphql_response_too_large",
+                "The answer is too large; select fewer fields or ask for smaller pages.",
+            )));
+        }
+        if let async_graphql::Value::Object(roots) = std::mem::take(&mut response.data) {
+            omitted_roots = roots
+                .into_iter()
+                .filter(|(_, value)| !matches!(value, async_graphql::Value::Null))
+                .map(|(key, _)| key.to_string())
+                .collect();
+        }
     }
     classify_errors(&mut response.errors);
     // Dịch trước khi cắt: câu dịch dựng lại từ lỗi gốc với đủ tham số (đoạn query parser chép vào), nên phải cắt sau.
     crate::graphql::localize(&mut response.errors, &state.translations, language);
+    for key in omitted_roots {
+        let error = Error::new(
+            ErrorKind::PayloadTooLarge,
+            "graphql_result_omitted",
+            "Done, but the result is too large to return; read it back with a query instead of running this again.",
+        );
+        let mut extensions = async_graphql::ErrorExtensionValues::default();
+        extensions.set("code", error.code());
+        let mut omitted =
+            async_graphql::ServerError::new(state.translations.message(&error, language), None);
+        omitted.path = vec![async_graphql::PathSegment::Field(key)];
+        omitted.extensions = Some(extensions);
+        response.errors.insert(0, omitted);
+    }
     let omitted = crate::graphql::trim_errors(&mut response.errors, MAX_ERRORS);
     if omitted > 0 {
         let error = Error::new(
@@ -502,8 +580,27 @@ async fn graphql(
         .collect();
     let data =
         response.data.into_json().ok().filter(|data| !(data.is_null() && !errors.is_empty()));
-    Ok(reply(GraphqlResponse { data, errors }))
+    let body = GraphqlResponse { data, errors };
+    if let Some(key) = cache_key
+        && body.errors.is_empty()
+        && body.data.is_some()
+        && let Ok(bytes) = serde_json::to_vec(&body)
+    {
+        let bytes = axum::body::Bytes::from(bytes);
+        tracing::debug!(bytes = bytes.len(), "graphql introspection answer cached");
+        state.introspection.put(key, bytes.clone());
+        return Ok(json_reply(bytes));
+    }
+    Ok(reply(body))
 }
+
+// Số lượt của giới hạn theo địa chỉ mà một lần dựng introspection tính (request đó đã tính một lượt, nên thêm
+// `SCHEMA_WEIGHT - 1`). Dựng câu introspection chuẩn tốn cỡ hàng trăm ms CPU (ƯỚC LƯỢNG ~170 ms cho schema đầy đủ,
+// suy từ bản debug và cỡ câu trả lời ~2 MB; chưa đo bằng bản release) so với vài ms của một request thường. Trọng số
+// chọn theo con số đó: ở mặc định 600 lượt / phút, một địa chỉ dựng được ~30 lần / phút thay vì 600. Đo lại: dựng bản
+// release, gửi câu introspection chuẩn khác văn bản (để không trúng cache) nhiều lần, lấy thời gian CPU của tiến trình
+// chia số lần. Câu trúng cache không tính thêm.
+const SCHEMA_WEIGHT: u32 = 20;
 
 // Số lỗi nhiều nhất trong một response (sau khi bỏ lỗi trùng); phần thừa gộp thành một lỗi `graphql_too_many_errors`.
 const MAX_ERRORS: usize = 50;
@@ -511,9 +608,9 @@ const MAX_ERRORS: usize = 50;
 // Chuỗi fragment spread sâu nhất (như trần đệ quy của thư viện).
 const MAX_SPREAD_DEPTH: usize = 32;
 
-// Cỡ JSON lớn nhất của `data` một response (đo trước khi serialize). Rộng hơn ngân sách dựng giá trị của các field
-// (32 MiB, `graphql/execute.rs`) và introspection đầy đủ không alias (đo trên schema đầy đủ ~11 MB).
-const MAX_RESPONSE_BYTES: usize = 64 * 1024 * 1024;
+// Cỡ JSON lớn nhất của `data` một response (đo trước khi serialize): lưới cuối, sát trên ngân sách dựng giá trị lúc
+// chạy (32 MiB, `graphql/execute.rs`, tính cả introspection, alias và escape) — chỉ chỗ ngân sách tính thiếu chạm tới.
+const MAX_RESPONSE_BYTES: usize = 40 * 1024 * 1024;
 
 // Trần trên của số phần viết ra / bước kiểm hợp lệ, dù `AUTOXIDE_GRAPHQL_MAX_COMPLEXITY` lớn tới đâu.
 const MAX_PARTS: usize = 10_000;
@@ -536,6 +633,15 @@ fn refused(message: &str, code: &str) -> Response {
             extensions: Some(serde_json::json!({ "code": code })),
         }],
     })
+}
+
+// 200 với thân JSON đã serialize (câu introspection lấy từ cache), cùng header như `reply`.
+fn json_reply(body: axum::body::Bytes) -> Response {
+    let mut response = Response::new(axum::body::Body::from(body));
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 // 200 `application/json`, không lưu cache (kết quả theo người gọi).

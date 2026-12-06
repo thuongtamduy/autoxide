@@ -130,6 +130,8 @@ pub(crate) struct Caller {
     // chính danh sách lỗi lại phình — hàng chục nghìn lỗi bị bỏ vẫn tốn RAM và CPU).
     overrun: std::sync::atomic::AtomicBool,
     bodies: AtomicUsize,
+    // Request là mutation: cây con của field gốc bị cắt vì ngân sách thì báo "đã làm, kết quả bị bỏ" ở field gốc.
+    mutation: bool,
 }
 
 impl Caller {
@@ -165,7 +167,18 @@ impl Caller {
             output: AtomicUsize::new(0),
             overrun: std::sync::atomic::AtomicBool::new(false),
             bodies: AtomicUsize::new(0),
+            mutation: false,
         }
+    }
+
+    // Đánh dấu request là mutation (xem trường `mutation`).
+    pub(crate) fn for_mutation(mut self, mutation: bool) -> Self {
+        self.mutation = mutation;
+        self
+    }
+
+    pub(crate) fn is_mutation(&self) -> bool {
+        self.mutation
     }
 
     // Trừ `bytes` vào ngân sách byte đầu ra của request: alias lặp một field chữ dài trên trang 200 phần tử nhân bản
@@ -194,6 +207,27 @@ pub(crate) fn overrun_error() -> async_graphql::Error {
     ))
 }
 
+// Field gốc không chạy vì ngân sách đầu ra đã hết (field trước đã dùng hết): chưa làm gì, gửi lại riêng được. Lỗi ở
+// đúng path của field, để client không tưởng lệnh ghi đã chạy.
+pub(crate) fn budget_not_started() -> async_graphql::Error {
+    graphql_error(Error::new(
+        ErrorKind::PayloadTooLarge,
+        "graphql_budget_not_started",
+        "Not run: earlier fields used up the size limit of the answer before this one started; nothing was done. \
+         Send it again in another request.",
+    ))
+}
+
+// Lệnh ghi đã chạy (đã commit) nhưng kết quả vượt ngân sách đầu ra: nói rõ đã làm, để client không gửi lại như thất
+// bại (đọc lại bằng query).
+pub(crate) fn result_omitted() -> async_graphql::Error {
+    graphql_error(Error::new(
+        ErrorKind::PayloadTooLarge,
+        "graphql_result_omitted",
+        "Done, but the result is too large to return; read it back with a query instead of running this again.",
+    ))
+}
+
 // Gửi `operation` với đối số `args` qua router REST; trả thân JSON (`Null` khi không thân).
 pub(super) async fn call(
     caller: &Caller,
@@ -207,6 +241,10 @@ pub(super) async fn call(
             "This query makes too many REST calls (top-level fields and relation batches); split it into \
              several requests.",
         )));
+    }
+    // Thân REST đọc về đã quá trần: lời gọi sau không chạy (lệnh ghi không được chạy rồi bỏ kết quả).
+    if caller.bodies.load(Ordering::Relaxed) > MAX_BODY_BYTES_TOTAL {
+        return Err(budget_not_started());
     }
     let mut request = rest_request(caller, operation, args)?;
     let _permit = caller.permits.acquire().await.map_err(|_| internal("permits closed"))?;
@@ -229,11 +267,18 @@ pub(super) async fn call(
         .get(header::RETRY_AFTER)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<u64>().ok());
-    let bytes = axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES)
-        .await
-        .map_err(|_| internal("the REST answer is too large for GraphQL"))?;
+    // Lệnh ghi thành công mà thân trả về quá trần: đã thực hiện, chỉ bỏ kết quả — nói rõ để client không gửi lại.
+    let done = operation.method != axum::http::Method::GET && status.is_success();
+    let bytes = match axum::body::to_bytes(response.into_body(), MAX_RESULT_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(_) if done => return Err(result_omitted()),
+        Err(_) => return Err(internal("the REST answer is too large for GraphQL")),
+    };
     let read = caller.bodies.fetch_add(bytes.len(), Ordering::Relaxed).saturating_add(bytes.len());
     if read > MAX_BODY_BYTES_TOTAL {
+        if done {
+            return Err(result_omitted());
+        }
         return Err(graphql_error(Error::new(
             ErrorKind::PayloadTooLarge,
             "graphql_response_too_large",
@@ -337,15 +382,15 @@ fn rest_request(
 
 // Giá trị field từ thân REST theo kiểu kết quả.
 // Số byte giá trị mà field gốc dựng ra từ `body` (trang: các phần tử được tính khi chọn `nodes` / `edges`).
-// `selected`: số field con được chọn trên field gốc (`shape::copied_bytes`).
-pub(super) fn result_bytes(body: &Json, result: &ResultKind, selected: usize) -> usize {
+// `entries`: tổng byte các mục của mỗi object dựng ra trên field gốc (`shape::copied_bytes`).
+pub(super) fn result_bytes(body: &Json, result: &ResultKind, entries: usize) -> usize {
     match result {
         ResultKind::Empty => shape::PER_VALUE,
-        ResultKind::Page(_) => shape::object_bytes(selected),
-        ResultKind::Whole(kind) => shape::copied_bytes(body, kind, selected),
+        ResultKind::Page(_) => shape::object_bytes(entries),
+        ResultKind::Whole(kind) => shape::copied_bytes(body, kind, entries),
         ResultKind::Data(kind) => body
             .get("data")
-            .map_or(shape::PER_VALUE, |data| shape::copied_bytes(data, kind, selected)),
+            .map_or(shape::PER_VALUE, |data| shape::copied_bytes(data, kind, entries)),
     }
 }
 
@@ -448,7 +493,6 @@ pub(super) fn could_not_answer() -> Error {
 
 /// Kinds of errors `async-graphql` reports itself (parsing, validation, limits).
 pub(super) enum LibraryError {
-    TooDeep,
     TooComplex,
     InvalidQuery,
 }
@@ -457,9 +501,6 @@ pub(super) enum LibraryError {
 // xtask đọc chuỗi mã ngay sau chỗ tạo lỗi, mà ký tự `'"'` trong bộ đếm ngoặc của `limits.rs` làm nó đọc lệch.
 pub(super) fn library_error(kind: LibraryError, detail: &str) -> Error {
     match kind {
-        LibraryError::TooDeep => {
-            Error::new(ErrorKind::BadRequest, "graphql_too_deep", "The query is nested too deeply.")
-        }
         LibraryError::TooComplex => {
             Error::new(ErrorKind::BadRequest, "graphql_too_complex", "Query is too complex.")
         }

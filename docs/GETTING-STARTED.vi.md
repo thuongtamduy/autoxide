@@ -39,7 +39,7 @@ Rồi mở `http://127.0.0.1:8080/api/docs` xem tài liệu API và đăng nhậ
 
 ### Các request đầu tiên
 
-Đăng nhập, giữ token, tạo một bài viết rồi liệt kê lại (`jq` chỉ để lấy token ra; `--json` cần curl 7.82 trở lên).
+Đăng nhập, giữ token, tạo một bài viết rồi liệt kê lại (`jq` chỉ để lấy token ra; `--json` cần curl 7.82 trở lên; `uuidgen` sinh id ngẫu nhiên, Linux tối giản không có thì `cat /proc/sys/kernel/random/uuid` làm cùng việc).
 Dùng mật khẩu demo đã in:
 
 ```bash
@@ -104,12 +104,15 @@ Docker Compose, volume cho dữ liệu, secret của riêng bạn: xem mục Ch�
 ## 3. Module của riêng bạn (`cargo autoxide new`)
 
 Tính năng của bạn nằm trong một module, ở repo của bạn — không cần bản sao Autoxide. Cài lệnh `cargo autoxide` một lần
-(Rust từ [rustup.rs](https://rustup.rs); `vX.Y.Z` là bản bạn dựa vào, xem trang phát hành), rồi tạo và test module:
+(Rust từ [rustup.rs](https://rustup.rs); `vX.Y.Z` là bản bạn dựa vào, xem trang phát hành), rồi tạo và test module. Lệnh cần Rust 1.99 trở lên (`rustup update stable`; `cargo` cũ hơn dừng với
+"requires rustc 1.99 or newer"). Bản phát hành chỉ có lệnh này nếu tag của nó chứa `crates/cli` (`v0.21.0` chưa có): tới
+bản kế tiếp, cài từ nhánh main (`--branch main` thay cho `--tag vX.Y.Z`) và đưa cho `cargo autoxide new` đường dẫn một
+bản checkout Autoxide bằng `--core-path <checkout>`.
 
 ```bash
 cargo install --git https://github.com/thuongtamduy/autoxide --tag vX.Y.Z autoxide-cli
 cargo autoxide new bookmarks     # module `bookmarks`, máy chủ `acme` chạy nó, test, CI, README, AGENTS.md
-cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần build đầu mất vài phút)
+cd bookmarks && ./check.sh       # định dạng, lint, mọi test trên SQLite (lần build đầu mất khoảng 10–25 phút trên máy 4 core: module ngoài biên dịch lại cả core)
 cargo autoxide check             # luật của core, kèm cách sửa từng lỗi
 ```
 

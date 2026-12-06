@@ -61,7 +61,6 @@ mod api_shape;
 mod arazzo;
 mod baseline;
 mod changelog;
-mod contract_tiers;
 mod coverage;
 mod deploy_metrics;
 mod deps;
@@ -86,10 +85,13 @@ mod scaffold;
 mod sdk;
 mod sdk_python;
 mod semver;
+mod setting_tier;
 mod site_links;
 mod stable_signatures;
+mod stable_surface;
 mod test_shards;
 mod toolchain;
+mod unstable_feature;
 mod upgrade;
 
 use std::process::ExitCode;
@@ -103,7 +105,8 @@ const USAGE: &str = "usage: cargo xtask check
        cargo xtask migration-releases record <X.Y.Z> [--from <file>]   record the migrations of a release (at release)
        cargo xtask api-diff [--base <ref>]       default base: the last release tag before HEAD
        cargo xtask semver [--base <rev>] [--changed <rev>] [--deny] [--markdown] [--hints] [--shard <k>/<n>]
-       cargo xtask stable-signatures             the stable public API of kernel and testkit exposes no wrapped library or unstable type
+       cargo xtask stable-signatures [--update-baseline]   the stable Rust surface (xtask/stable-surface.txt) of kernel, testkit and
+                                                 autoxide: no public item outside the list, no wrapped library or unstable type in it
        cargo xtask publish-check [--no-verify]   package every crate as for crates.io (publishes nothing)
        cargo xtask sdk [--check | --extract-examples <dir>]
        cargo xtask deps [--try <crate>]          major versions behind, duplicate crates, ignored advisories; --try: build with the next major
@@ -165,7 +168,8 @@ fn main() -> ExitCode {
         ["api-diff", "--base", base] => api_diff(Some(base)),
         ["semver", rest @ ..] => semver(rest, shard),
         ["publish-check", rest @ ..] => publish_check(rest),
-        ["stable-signatures"] => stable_signatures(),
+        ["stable-signatures"] => stable_signatures(false),
+        ["stable-signatures", "--update-baseline"] => stable_signatures(true),
         ["sdk"] => sdk(false),
         ["sdk", "--check"] => sdk(true),
         ["sdk", "--extract-examples", dir] => sdk_examples(dir),
@@ -413,14 +417,8 @@ fn check() -> ExitCode {
             eprintln!("{warning}");
         }
         violations.extend(payloads.violations);
-        // Ba hạng của phần công khai: `api` của module ổn định không lộ `unstable::`.
-        // Chỗ cũ chờ sửa ở `module-api-tier-baseline.txt`, chỉ giảm.
-        let tiers = contract_tiers::check(&workspace)?;
-        let tiers = baseline::apply_file(&workspace.root, contract_tiers::BASELINE, tiers)?;
-        for warning in &tiers.warnings {
-            eprintln!("{warning}");
-        }
-        violations.extend(tiers.violations);
+        // Crate dùng `autoxide_kernel::unstable::…` phải bật feature `unstable` của kernel.
+        violations.extend(unstable_feature::check(&workspace)?);
         violations.extend(library_layer::check_private_paths(&workspace)?);
         // Hạng nội bộ của kernel (`autoxide_kernel::host`, feature `host`): chỉ `autoxide-host` dùng.
         violations.extend(autoxide_cli::host_tier::check(&workspace)?);
@@ -444,6 +442,8 @@ fn check() -> ExitCode {
         violations.extend(address_keys::check(&workspace.root)?);
         // Link giao diện trong thư theo khách.
         violations.extend(site_links::check(&workspace.root)?);
+        // Biến cấu hình ổn định: một tập giữa `Setting::stable()` và bảng của COMPATIBILITY, ≤ 60, mô tả đủ.
+        violations.extend(setting_tier::check(&workspace.root)?);
         violations.extend(deploy_metrics::check(&workspace.root)?);
         // Handler kiểm quyền trước khi đọc tham số trang.
         violations.extend(permission_first::check(&workspace.root)?);
@@ -502,11 +502,27 @@ fn check() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Chữ ký của phần ổn định: rustdoc JSON của kernel và testkit với feature mặc định.
-fn stable_signatures() -> ExitCode {
+/// Chữ ký và phạm vi của phần ổn định: rustdoc JSON của kernel, testkit và `autoxide` với feature mặc định.
+/// `update_baseline`: hạ số ở `stable-surface-baseline.txt` theo hiện trạng (chỉ giảm).
+fn stable_signatures(update_baseline: bool) -> ExitCode {
     let result = workspace::load().map_err(|error| error.to_string()).and_then(|workspace| {
         let found = stable_signatures::run(&workspace.root)?;
-        baseline::apply_file(&workspace.root, stable_signatures::BASELINE, found)
+        if update_baseline {
+            let path = workspace.root.join(stable_surface::BASELINE);
+            let existing = std::fs::read_to_string(&path).unwrap_or_default();
+            std::fs::write(&path, stable_surface::render_baseline(&found, &existing)?)
+                .map_err(|error| format!("{}: {error}", stable_surface::BASELINE))?;
+            println!("xtask stable-signatures: {} updated", stable_surface::BASELINE);
+        }
+        // Hai chỗ cũ riêng: chữ ký (kiểu thư viện / thử nghiệm) và phạm vi (mục `pub` ngoài danh sách).
+        let (surface, signatures): (Vec<_>, Vec<_>) =
+            found.into_iter().partition(|violation| violation.rule == "stable-surface");
+        let mut filtered =
+            baseline::apply_file(&workspace.root, stable_signatures::BASELINE, signatures)?;
+        let scope = baseline::apply_file(&workspace.root, stable_surface::BASELINE, surface)?;
+        filtered.violations.extend(scope.violations);
+        filtered.warnings.extend(scope.warnings);
+        Ok(filtered)
     });
     match result {
         Ok(filtered) => {
@@ -515,8 +531,10 @@ fn stable_signatures() -> ExitCode {
             }
             if filtered.violations.is_empty() {
                 println!(
-                    "xtask stable-signatures: no wrapped library or unstable type in the stable API beyond {}",
-                    stable_signatures::BASELINE
+                    "xtask stable-signatures: the stable Rust surface ({}) has no wrapped library or unstable type in its signatures, \
+                     and no public item outside it beyond {}",
+                    stable_surface::LIST,
+                    stable_surface::BASELINE
                 );
                 return ExitCode::SUCCESS;
             }

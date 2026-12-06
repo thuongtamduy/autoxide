@@ -55,6 +55,7 @@ pub struct Manifest {
     pub(crate) tenant_settings: Vec<crate::tenancy::TenantSetting>,
     pub(crate) org_settings: Vec<crate::tenancy::OrgSetting>,
     pub(crate) retained_tables: Vec<&'static str>,
+    pub(crate) secret_columns: Vec<(&'static str, &'static str)>,
     pub(crate) retention: Vec<crate::privacy::RetentionPolicy>,
     pub(crate) control_plane_tables: Vec<&'static str>,
     pub(crate) features: Vec<crate::entitlement::Feature>,
@@ -94,6 +95,7 @@ impl Manifest {
             tenant_settings: Vec::new(),
             org_settings: Vec::new(),
             retained_tables: Vec::new(),
+            secret_columns: Vec::new(),
             retention: Vec::new(),
             control_plane_tables: Vec::new(),
             features: Vec::new(),
@@ -265,6 +267,16 @@ impl Manifest {
     /// records kept for the period the law requires.
     pub fn retained_tables(mut self, tables: impl IntoIterator<Item = &'static str>) -> Self {
         self.retained_tables.extend(tables);
+        self
+    }
+
+    /// Columns (`(table, column)`) holding secrets that are not marked as such by their name or by sealing (a
+    /// pick-up code, a sign-in ceremony state): left out of a tenant's data export. Tables are the module's own.
+    pub fn secret_columns(
+        mut self,
+        columns: impl IntoIterator<Item = (&'static str, &'static str)>,
+    ) -> Self {
+        self.secret_columns.extend(columns);
         self
     }
 

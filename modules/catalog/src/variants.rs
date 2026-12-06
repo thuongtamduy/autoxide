@@ -772,6 +772,9 @@ impl CatalogService {
             after.position = position;
         }
         after.updated_at = now();
+        if crate::preorder_stop::stops(&before, &after) {
+            crate::preorder_stop::check(&transaction, principal, product.org_id).await?;
+        }
         // Dòng sản phẩm đã khoá: mọi lệnh sửa biến thể của nó nối đuôi, ghi cả dòng không mất thay đổi của ai.
         let mut update = set_fields!(transaction.update::<VariantRow>(), after, VariantRow {
             sku => SKU,
@@ -839,6 +842,9 @@ impl CatalogService {
             .await?;
         if count <= 1 {
             return Err(errors::variant_required());
+        }
+        if crate::preorder_stop::deleting_stops(&row) {
+            crate::preorder_stop::check(&transaction, principal, product.org_id).await?;
         }
         transaction
             .delete::<BundleComponentRow>()

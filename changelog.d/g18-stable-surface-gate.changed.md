@@ -1,0 +1,1 @@
+- The Rust contract is now a listed surface: `xtask/stable-surface.txt` names the stable paths of `autoxide-kernel`, `autoxide-testkit` and `autoxide`. `cargo xtask stable-signatures` fails on a new `pub` item outside the list and on a list line that matches no public path, and checks signatures only for listed items; `cargo xtask semver` compares only those three crates.

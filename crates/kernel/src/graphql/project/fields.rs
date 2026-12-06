@@ -10,7 +10,9 @@ use serde_json::Value as Json;
 
 use super::super::execute::{self, Operation, Place, ResultKind};
 use super::super::relation::Relation;
-use super::super::shape::{PER_VALUE, Shape, borrowed, copied_bytes, json_bytes, object_bytes};
+use super::super::shape::{
+    PER_VALUE, Shape, borrowed, copied_bytes, entry_bytes, json_bytes, object_bytes,
+};
 use super::{INT64, PAGE_INFO, Projector};
 
 impl Projector<'_> {
@@ -105,14 +107,21 @@ impl Projector<'_> {
                 FieldFuture::new(async move {
                     let run = async {
                         let caller = ctx.data::<Arc<execute::Caller>>()?;
+                        // Field gốc chạy lần lượt với mutation: ngân sách hết thì field sau không chạy, lỗi ở path
+                        // của nó (không im lặng như field lồng bên trong).
                         if caller.spent() {
-                            return Ok(None);
+                            return Err(execute::budget_not_started());
                         }
                         let body =
                             execute::call(caller, &operation, ctx.args.as_index_map()).await?;
                         // Giá trị lá / `JSON` của field gốc bị chép như mọi field: tính vào ngân sách đầu ra.
                         let bytes = execute::result_bytes(&body, &operation.result, selected(&ctx));
-                        if !within_budget(&ctx, bytes) {
+                        if operation.method != Method::GET {
+                            // Lệnh ghi đã chạy: luôn báo ở path của nó rằng đã làm, chỉ bỏ kết quả.
+                            if caller.charge(bytes).is_err() {
+                                return Err(execute::result_omitted());
+                            }
+                        } else if !within_budget(&ctx, bytes) {
                             return Ok(None);
                         }
                         execute::field_value(body, &operation.result)
@@ -270,10 +279,14 @@ pub(super) fn property_field(property: &str, shape: Shape) -> Field {
     })
 }
 
-// Số field con được chọn trên field đang chạy (mở fragment; đếm cả alias và `__typename`). Thư viện chạy riêng từng
-// lần field xuất hiện (không gộp selection của các field cùng tên trả về), nên đếm theo chính field này là đủ.
+// Tổng byte các mục của mỗi object dựng ra trên field đang chạy: mỗi field con được chọn (mở fragment; đếm cả alias
+// và `__typename`) một mục, kèm độ dài tên trả về. Thư viện chạy riêng từng lần field xuất hiện (không gộp selection
+// của các field cùng tên trả về), nên đếm theo chính field này là đủ.
 fn selected(ctx: &async_graphql::dynamic::ResolverContext<'_>) -> usize {
-    ctx.field().selection_set().count()
+    ctx.field()
+        .selection_set()
+        .map(|field| entry_bytes(field.alias().unwrap_or(field.name())))
+        .fold(0, usize::saturating_add)
 }
 
 // Trừ `bytes` vào ngân sách đầu ra của request (`Caller::charge`); vượt thì field thành `null`, lần vượt đầu tiên kèm
@@ -289,10 +302,31 @@ fn within_budget(ctx: &async_graphql::dynamic::ResolverContext<'_>, bytes: usize
         Ok(()) => true,
         Err(first) => {
             if first {
-                let error = execute::overrun_error().into_server_error(ctx.item.pos);
-                ctx.add_error(ctx.set_error_path(error));
+                ctx.add_error(overrun_at(ctx, caller));
             }
             false
         }
     }
+}
+
+// Lỗi của lần vượt ngân sách đầu tiên. Trong mutation, field gốc đã chạy (lệnh đã commit) mà cây con bị cắt: báo
+// `graphql_result_omitted` ở path của field gốc — client biết lệnh đã làm và các field con `null` sau đó là do bị bỏ,
+// không gửi lại. Query: `graphql_response_too_large` ở đúng field bị cắt.
+fn overrun_at(
+    ctx: &async_graphql::dynamic::ResolverContext<'_>,
+    caller: &execute::Caller,
+) -> async_graphql::ServerError {
+    if caller.is_mutation() {
+        let mut node = ctx.path_node.as_ref();
+        while let Some(parent) = node.and_then(|node| node.parent) {
+            node = Some(parent);
+        }
+        if let Some(async_graphql::QueryPathSegment::Name(root)) = node.map(|node| node.segment) {
+            let mut error = execute::result_omitted().into_server_error(ctx.item.pos);
+            error.path = vec![async_graphql::PathSegment::Field((*root).to_owned())];
+            return error;
+        }
+    }
+    let error = execute::overrun_error().into_server_error(ctx.item.pos);
+    ctx.set_error_path(error)
 }

@@ -5,7 +5,7 @@ use autoxide_kernel::time::Timestamp;
 
 impl ComplianceService {
     /// Nhắc mọi vụ còn mở đã quá hạn xác nhận hay hạn quyết định trong `database` (lịch hằng giờ):
-    /// mỗi mốc một lần (`UPDATE … WHERE overdue_notified = <cũ>` đổi đúng một dòng). Trả số lần nhắc.
+    /// mỗi mốc một lần (`UPDATE … WHERE <còn phải nhắc>` đổi đúng một dòng). Trả số lần nhắc.
     pub(crate) async fn remind_cases(&self, database: &AllTenants<'_>) -> Result<u64, Error> {
         let at = Timestamp::now();
         // tenant-scope: việc nền quét mọi khách của database; mỗi vụ sau đó xử lý qua `TenantContext` của đúng khách.
@@ -13,22 +13,7 @@ impl ComplianceService {
         let due: Vec<(TenantKey, Uuid)> = database
             .read()
             .find::<case::Model>()
-            .filter(case::Model::STATUS.is_in(open_statuses()))
-            .filter(case::Model::SPAM_REASON.is_null())
-            .filter(
-                Cond::any()
-                    .with(
-                        Cond::all()
-                            .with(case::Model::OVERDUE_NOTIFIED.eq(String::new()))
-                            .with(case::Model::ACKNOWLEDGED_AT.is_null())
-                            .with(case::Model::ACK_DUE_AT.lt(at)),
-                    )
-                    .with(
-                        Cond::all()
-                            .with(case::Model::OVERDUE_NOTIFIED.ne("decide".to_owned()))
-                            .with(case::Model::DECIDE_BY.lt(at)),
-                    ),
-            )
+            .filter(Cond::any().with(ack_due(at)).with(decide_due(at)))
             .order_asc(case::Model::ID)
             .select((case::Model::TENANT_ID, case::Model::ID))
             .limit(500)
@@ -39,31 +24,28 @@ impl ComplianceService {
             let Ok(tenant) = self.tenant(TenantId::from_uuid(tenant_id.as_uuid())).await else {
                 continue;
             };
-            let db = tenant.db();
-            let Some(row) =
-                db.read().find::<case::Model>().filter(case::Model::ID.eq(id)).one().await?
-            else {
-                continue;
-            };
-            let (step, due_at) = if row.decide_by < at {
-                ("decide", row.decide_by)
+            let transaction = tenant.db().begin_write().await?;
+            // Hạn quyết định trước, rồi hạn xác nhận. Điều kiện "còn phải nhắc mốc này" nằm ngay trong
+            // `UPDATE … WHERE` (nguyên tử trên cả hai database): hai lượt quét cùng lúc thì đúng một lượt đổi được
+            // dòng. Không so với giá trị vừa đọc — bản đọc sau khi lượt kia commit đã mang giá trị mới, "claim"
+            // lại được chính nó và nhắc hai lần.
+            let mut step = "decide";
+            let mut claimed = claim(&transaction, id, step, decide_due(at)).await?;
+            if claimed == 0 {
+                step = "ack";
+                claimed = claim(&transaction, id, step, ack_due(at)).await?;
+            }
+            // Đọc lại trong cùng transaction ghi: thấy đúng dòng vừa đổi.
+            let row = if claimed == 1 {
+                transaction.find::<case::Model>().filter(case::Model::ID.eq(id)).one().await?
             } else {
-                ("ack", row.ack_due_at)
+                None
             };
-            if row.overdue_notified == step {
+            let Some(row) = row else {
+                transaction.rollback().await?;
                 continue;
-            }
-            let transaction = db.begin_write().await?;
-            let claimed = transaction
-                .update::<case::Model>()
-                .set(case::Model::OVERDUE_NOTIFIED, step.to_owned())
-                .filter(case::Model::ID.eq(id))
-                .filter(case::Model::OVERDUE_NOTIFIED.eq(row.overdue_notified.clone()))
-                .exec()
-                .await?;
-            if claimed != 1 {
-                continue;
-            }
+            };
+            let due_at = if step == "decide" { row.decide_by } else { row.ack_due_at };
             let event = events::CaseOverdue {
                 case_id: row.id,
                 kind: row.kind.clone(),
@@ -123,4 +105,39 @@ impl ComplianceService {
             tracing::warn!(case_id = %row.id, error = %error, "cannot queue the case reminder mail");
         }
     }
+}
+
+/// Vụ còn mở, không phải spam, quá hạn xác nhận mà chưa nhắc gì.
+fn ack_due(at: Timestamp) -> Cond<case::Model> {
+    Cond::all()
+        .with(case::Model::STATUS.is_in(open_statuses()))
+        .with(case::Model::SPAM_REASON.is_null())
+        .with(case::Model::OVERDUE_NOTIFIED.eq(String::new()))
+        .with(case::Model::ACKNOWLEDGED_AT.is_null())
+        .with(case::Model::ACK_DUE_AT.lt(at))
+}
+
+/// Vụ còn mở, không phải spam, quá hạn quyết định mà chưa nhắc mốc này.
+fn decide_due(at: Timestamp) -> Cond<case::Model> {
+    Cond::all()
+        .with(case::Model::STATUS.is_in(open_statuses()))
+        .with(case::Model::SPAM_REASON.is_null())
+        .with(case::Model::OVERDUE_NOTIFIED.ne("decide".to_owned()))
+        .with(case::Model::DECIDE_BY.lt(at))
+}
+
+/// Đánh dấu vụ `id` đã nhắc mốc `step` nếu còn khớp `due`; trả số dòng đã đổi (0 hay 1).
+async fn claim(
+    transaction: &TenantTx,
+    id: Uuid,
+    step: &str,
+    due: Cond<case::Model>,
+) -> Result<u64, Error> {
+    transaction
+        .update::<case::Model>()
+        .set(case::Model::OVERDUE_NOTIFIED, step.to_owned())
+        .filter(case::Model::ID.eq(id))
+        .filter(due)
+        .exec()
+        .await
 }

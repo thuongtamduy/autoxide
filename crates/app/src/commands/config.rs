@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use autoxide_kernel::config::{Origin, SettingValue, render_env_example};
+use autoxide_kernel::config::{Origin, SettingValue, render_config_manifest, render_env_example};
 
 use super::report_invalid_configuration;
 use crate::settings;
@@ -13,12 +13,20 @@ pub struct Arguments {
     /// instead of the current values.
     #[arg(long)]
     env_example: bool,
+    /// Print the contents of `docs/config.json` (every setting with its tier)
+    /// as JSON instead of the current values.
+    #[arg(long, conflicts_with = "env_example")]
+    json: bool,
 }
 
 pub fn run(arguments: &Arguments) -> ExitCode {
     if arguments.env_example {
         // Không phụ thuộc cấu hình hiện tại: in được cả khi cấu hình đang sai.
         print!("{}", render_env_example(&settings::describe()));
+        return ExitCode::SUCCESS;
+    }
+    if arguments.json {
+        print!("{}", render_config_manifest(&settings::describe()));
         return ExitCode::SUCCESS;
     }
     match settings::load() {
@@ -108,6 +116,16 @@ mod tests {
             rendered
                 .contains("    warning: AUTOXIDE_OLD_NAME is the old name of AUTOXIDE_NEW_NAME"),
             "{rendered}"
+        );
+    }
+
+    #[test]
+    fn file_config_json_trong_repo_khop_voi_code() {
+        let committed = include_str!("../../../../docs/config.json");
+        assert_eq!(
+            committed,
+            render_config_manifest(&settings::describe()),
+            "`docs/config.json` is out of date; regenerate it with `cargo xtask regen`"
         );
     }
 

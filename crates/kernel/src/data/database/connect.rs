@@ -13,6 +13,15 @@ pub(super) async fn open(
     options: ConnectOptions,
     url: &DatabaseUrl,
 ) -> Result<DatabaseConnection, DatabaseError> {
+    // Cổng bị từ chối hẳn (máy chạy nhưng không ai nghe) thì thử lại cũng vô ích: báo ngay thay vì chờ hết
+    // `acquire_timeout` (mặc định 10 giây). Chỉ "refused" mới dừng sớm; không trả lời / chậm vẫn để driver chờ
+    // như cũ, vì database đang khởi động có thể sắp sẵn sàng. SQLite là tệp cục bộ, không có bước này.
+    if let Some(cause) = refused_cause(url).await {
+        return Err(DatabaseError(format!(
+            "cannot connect to `{}`: {cause} (is the database server running and is the port right?)",
+            url.redacted()
+        )));
+    }
     match sea_orm::Database::connect(options).await {
         Ok(connection) => Ok(connection),
         Err(error) => {
@@ -95,6 +104,26 @@ pub(super) async fn tcp_cause(url: &DatabaseUrl) -> Option<String> {
         Ok(Ok(_)) => None,
         Ok(Err(error)) => Some(format!("cannot reach {host}:{port}: {error}")),
         Err(_) => Some(format!("no answer from {host}:{port} within 3 seconds")),
+    }
+}
+
+// `Some` chỉ khi máy chủ từ chối kết nối TCP rõ ràng (`ConnectionRefused`); mọi trường hợp khác (nghe được, chậm,
+// lỗi DNS, URL không có đích TCP, SQLite) là `None` để luồng kết nối thường chạy.
+pub(super) async fn refused_cause(url: &DatabaseUrl) -> Option<String> {
+    if url.backend() != DatabaseBackend::Postgres {
+        return None;
+    }
+    let (host, port) = probe_target(url.expose())?;
+    let attempt = tokio::time::timeout(
+        Duration::from_secs(3),
+        tokio::net::TcpStream::connect((host.as_str(), port)),
+    )
+    .await;
+    match attempt {
+        Ok(Err(error)) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
+            Some(format!("cannot reach {host}:{port}: {error}"))
+        }
+        _ => None,
     }
 }
 

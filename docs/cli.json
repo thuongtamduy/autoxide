@@ -43,6 +43,12 @@
           "name": "--env-example",
           "required": false,
           "takes_value": false
+        },
+        {
+          "multiple": false,
+          "name": "--json",
+          "required": false,
+          "takes_value": false
         }
       ],
       "path": "config"
