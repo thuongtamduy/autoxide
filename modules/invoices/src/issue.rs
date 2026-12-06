@@ -551,15 +551,6 @@ impl InvoicesService {
             read.find::<line::Model>().filter(line::Model::DOCUMENT_ID.eq(row.id)).all().await?;
         let mut items = Vec::with_capacity(lines.len());
         let mut totals: Vec<EInvoiceTaxTotal> = Vec::new();
-        // Điều chỉnh giảm: tiền gửi đi mang dấu âm. Hợp đồng hoá đơn điện tử không có trường hướng; bộ nối (vd SePay)
-        // chọn điều chỉnh tăng / giảm theo dấu tiền của dòng — số dương thì điều chỉnh giảm thành điều chỉnh tăng ở cơ
-        // quan thuế.
-        let sign: i64 =
-            if row.relation.as_deref() == Some("adjustment") && row.direction == "decrease" {
-                -1
-            } else {
-                1
-            };
         for item in lines.iter().filter(|item| item.kind != "note") {
             let net = Money::new(item.net_minor, currency);
             let tax = Money::new(item.tax_minor, currency);
@@ -573,8 +564,6 @@ impl InvoicesService {
                 Money::new(item.excise_minor, currency),
                 item.tax_inclusive.unwrap_or(row.prices_include_tax),
             )?;
-            let signed = |amount: Money| Money::new(amount.minor().saturating_mul(sign), currency);
-            let (net, tax, unit_price) = (signed(net), signed(tax), signed(unit_price));
             items.push(
                 EInvoiceLine::new(
                     item.line_no,

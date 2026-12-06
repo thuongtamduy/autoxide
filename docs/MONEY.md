@@ -120,8 +120,7 @@ then ask the buyer to pay again in the order's currency, or cancel the order.
   replacement. A document sent through a provider is adjusted or replaced only once the tax authority
   has answered (`invoices.correction_pending` before that: try again later); an adjusted document takes
   further adjustments, not a replacement; decrease adjustments together never exceed the original plus
-  its increase adjustments (`invoices.adjustment_exceeds_original`). A decrease adjustment reaches the
-  provider with negative amounts.
+  its increase adjustments (`invoices.adjustment_exceeds_original`).
   One the tax authority rejected is cancelled locally. Autoxide does not send the error notice
   form 04/SS; lodge it at the provider's or tax authority's portal when it is required.
 - A unit may issue for a seller under a **mandate** (`/invoices/mandates`).

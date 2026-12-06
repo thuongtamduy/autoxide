@@ -1,5 +1,5 @@
 //! Test phát hành và sửa sai chứng từ chạy riêng `invoices` (cả SQLite và Postgres): engine thuế giả (10%), sổ cái giả
-//! (`FakeLedger`) và nhà cung cấp hoá đơn điện tử giả. Điều chỉnh giảm gửi số âm; một hoá đơn điều chỉnh được nhiều lần;
+//! (`FakeLedger`) và nhà cung cấp hoá đơn điện tử giả. Một hoá đơn điều chỉnh được nhiều lần;
 //! chưa có kết quả của cơ quan thuế thì chưa sửa sai được; hạn lưu tính từ ngày lập thật.
 
 use std::sync::Arc;
@@ -192,29 +192,6 @@ async fn drain(app: &TestApp) {
 
 async fn status(app: &TestApp, id: Uuid) -> String {
     invoices(app).document(&app.default_tenant(), id).await.unwrap().unwrap().status
-}
-
-/// Điều chỉnh giảm tới nhà cung cấp mang số âm (tiền dòng, thuế, đơn giá), để bộ nối biết đó là điều chỉnh giảm —
-/// hợp đồng hoá đơn điện tử không có trường hướng, bộ nối SePay chọn `increase` / `decrease` theo dấu.
-#[tokio::test]
-async fn dieu_chinh_giam_gui_so_am_toi_nha_cung_cap() {
-    TestDatabase::run(async |test| {
-        let Setup { app, provider, .. } = setup(test).await;
-        series(&app, this_year(), Some("fake")).await;
-        let original = issued_sale(&app, "S-1", 100_000).await;
-        drain(&app).await;
-        assert_eq!(status(&app, original.id).await, "accepted");
-        let adjusted = adjust(&app, original.id, 20_000, "A-1").await.unwrap();
-        drain(&app).await;
-        let sent = provider.issued.lock().unwrap().clone();
-        let last = sent.iter().find(|invoice| invoice.document_id == adjusted.id).unwrap();
-        let first = &last.lines[0];
-        assert_eq!((first.net.minor(), first.tax.minor()), (-20_000, -2_000), "{last:?}");
-        assert!(first.total.is_negative() && !first.unit_price.is_positive(), "{last:?}");
-        assert_eq!(last.totals[0].net.minor(), -20_000);
-    })
-    .await
-    .unwrap();
 }
 
 /// Một hoá đơn điều chỉnh được nhiều lần (vd hai lần trả hàng của một đơn): gốc đã `adjusted` vẫn nhận điều chỉnh mới.

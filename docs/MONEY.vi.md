@@ -109,8 +109,7 @@ rồi đề nghị người mua trả lại bằng tiền của đơn, hoặc hu
   invoices.einvoice_not_cancellable` kèm căn cứ — lập hoá đơn điều chỉnh (`direction: decrease`) hay thay thế.
   Chứng từ gửi qua nhà cung cấp chỉ điều chỉnh / thay thế được khi cơ quan thuế đã trả lời (trước đó:
   `invoices.correction_pending`, thử lại sau); chứng từ đã điều chỉnh nhận điều chỉnh tiếp, không thay thế; tổng
-  điều chỉnh giảm không vượt gốc cộng điều chỉnh tăng (`invoices.adjustment_exceeds_original`). Điều chỉnh giảm tới
-  nhà cung cấp mang số âm. Hoá đơn bị cơ quan thuế từ chối thì huỷ tại chỗ. Autoxide không gửi thông báo sai sót mẫu 04/SS; khi cần thì
+  điều chỉnh giảm không vượt gốc cộng điều chỉnh tăng (`invoices.adjustment_exceeds_original`). Hoá đơn bị cơ quan thuế từ chối thì huỷ tại chỗ. Autoxide không gửi thông báo sai sót mẫu 04/SS; khi cần thì
   nộp ở cổng của nhà cung cấp hay cơ quan thuế.
 - Một nút lập thay người bán khi có **uỷ nhiệm** (`/invoices/mandates`).
 
