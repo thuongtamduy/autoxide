@@ -12,10 +12,11 @@ use autoxide_kernel::host::backup::{
     BACKUP_PREFIX, BackupManifest, DATABASE_FILE, MANIFEST, StorageSink, new_private_dir,
     open_sqlite, write_backup,
 };
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use futures_util::{StreamExt as _, TryStreamExt as _};

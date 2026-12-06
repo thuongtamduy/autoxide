@@ -4,6 +4,7 @@
 //! tài khoản. Bộ giả không có HTTP client: cả luồng chạy không mở kết nối mạng.
 
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_compliance::api::{AccountVerification, VerificationLevel};

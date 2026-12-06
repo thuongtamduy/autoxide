@@ -2,6 +2,7 @@
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
@@ -450,7 +451,6 @@ async fn ro_ri_giua_khach() {
 /// lỗi với storefront, #246). Postgres từng cho cả hai cùng đọc ngày cũ và cùng phát event.
 #[tokio::test]
 async fn doi_ngay_dat_truoc_dong_thoi_chi_phat_mot_event() {
-    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let (app, tree) = app(test).await;
         let mut body = product_body(tree.a, "PRE-R", "Hàng đặt trước");

@@ -14,6 +14,7 @@ mod sending;
 mod subscribe;
 
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::net::IpAddr;
 
 use autoxide_kernel::database::Database;

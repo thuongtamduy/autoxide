@@ -10,7 +10,6 @@ use autoxide_kernel::module::Manifest;
 use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::mcp::McpClient;
 use autoxide_testkit::{TestApp, TestDatabase, tool};
@@ -19,6 +18,7 @@ use uuid::Uuid;
 
 use crate::api::Notes;
 use crate::service::{NewNote, NoteChanges};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 /// Hai người dùng: `ada` đọc và ghi được, `bob` chỉ đọc được.
 const ADA: Uuid = Uuid::from_u128(0xada);

@@ -6,10 +6,11 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::database::Database;
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::tenancy::migration::{TenantTable, adopt};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestDatabase, schema_snapshot};
 use sea_orm::ConnectionTrait;

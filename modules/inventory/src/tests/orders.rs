@@ -4,9 +4,9 @@
 use super::CatalogExt as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Outbox;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;

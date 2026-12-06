@@ -26,7 +26,7 @@ pub(crate) struct AuditService {
     /// Sổ đối tượng của kernel: tên người làm (`auth.user`) không cần biết module `auth`.
     resources: autoxide_kernel::unstable::resource::ResourceDirectory,
     /// Event của mọi module: câu hoạt động và permission để thấy nó (bước 51 P5).
-    events: autoxide_kernel::event::EventCatalog,
+    events: autoxide_kernel::unstable::event::EventCatalog,
     translations: autoxide_kernel::i18n::Translations,
 }
 
@@ -44,14 +44,14 @@ impl AuditService {
     pub(crate) fn new(resources: autoxide_kernel::unstable::resource::ResourceDirectory) -> Self {
         AuditService {
             resources,
-            events: autoxide_kernel::event::EventCatalog::default(),
+            events: autoxide_kernel::unstable::event::EventCatalog::default(),
             translations: autoxide_kernel::i18n::Translations::default(),
         }
     }
 
     pub(crate) fn with_events(
         mut self,
-        events: autoxide_kernel::event::EventCatalog,
+        events: autoxide_kernel::unstable::event::EventCatalog,
         translations: autoxide_kernel::i18n::Translations,
     ) -> Self {
         self.events = events;

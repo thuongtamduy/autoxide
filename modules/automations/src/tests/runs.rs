@@ -4,6 +4,7 @@
 use autoxide_kernel::access::ActorKind;
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;
@@ -706,7 +707,6 @@ async fn duyet_buoc_nhay_cam_doi_xac_nhan_lai() {
 
 /// Số event `automations.run_failed` trong outbox.
 async fn run_failed_events(harness: &Harness) -> i64 {
-    use autoxide_kernel::db::Queries as _;
     let sql = "SELECT COUNT(*) AS n FROM automations_events WHERE name = :name";
     let rows = autoxide_testkit::all_tenants(harness.tenant.database())
         .read()

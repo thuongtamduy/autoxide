@@ -16,6 +16,7 @@ mod exports;
 mod privacy;
 mod submissions;
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::net::IpAddr;
 use std::time::Duration;
 

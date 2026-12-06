@@ -23,10 +23,14 @@ use crate::error::Error;
 
 /// Code of the error a read with a time limit returns when the database stopped it
 /// ([`is_query_timeout`]).
+// Chỉ đi ra ngoài qua `crate::unstable::db`: tắt feature `unstable` thì không ai gọi.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub const QUERY_TIMEOUT: &str = "db.query_timeout";
 
 /// Whether `error` is a read stopped at its time limit ([`QUERY_TIMEOUT`]); the service turns it into its own
 /// code.
+// Chỉ đi ra ngoài qua `crate::unstable::db`: tắt feature `unstable` thì không ai gọi.
+#[cfg_attr(not(feature = "unstable"), allow(dead_code))]
 pub fn is_query_timeout(error: &Error) -> bool {
     error.code() == QUERY_TIMEOUT
 }
@@ -259,7 +263,7 @@ mod tests {
     // theo dõi câu SQL thấy — như mọi câu khác (đếm câu trong test, bài đo).
     #[tokio::test]
     async fn ham_theo_doi_thay_cau_doc_co_tran() {
-        use crate::db::Queries as _;
+        use crate::db::SqlQueries as _;
         autoxide_testkit::TestDatabase::run(async |test| {
             let source = crate::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
             let mut reader = crate::config::ConfigReader::new(&source);
