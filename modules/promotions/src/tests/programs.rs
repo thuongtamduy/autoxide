@@ -3,6 +3,7 @@
 use super::CatalogExt as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};
@@ -327,7 +328,6 @@ async fn price_events(setup: &super::Setup) -> Vec<serde_json::Value> {
 
 /// Payload của mọi event tên `name` đã ghi, cũ trước.
 async fn events_named(setup: &super::Setup, name: &str) -> Vec<serde_json::Value> {
-    use autoxide_kernel::db::Queries as _;
     autoxide_testkit::all_tenants(setup.app.database())
         .read()
         .sql("SELECT payload FROM promotions_events WHERE name = :name ORDER BY id")

@@ -1,11 +1,12 @@
 //! Bảng role: `auth_role`, permission của role (`auth_role_permission`) và role của
 //! người dùng (`auth_user_role`). Tạo sẵn role `admin` có mọi permission.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{DataStep, ForeignKey, ForeignKeyAction, Index, Plan, Table};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use uuid::Uuid;
 
 pub(crate) struct Migration;

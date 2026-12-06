@@ -24,7 +24,7 @@ use std::process::ExitCode;
 use autoxide_host::migration::MigrationLock;
 use autoxide_host::tenancy::{Placements, UpgradeRun};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::Migrator;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::tenancy::{
     DatabaseRegistry, MAIN_PLACEMENT, PlacementId, TenancyMode,
 };

@@ -40,6 +40,18 @@ pub struct Sql<'h, H> {
     limit: Option<std::time::Duration>,
 }
 
+/// Hand-written SQL on every handle (`use autoxide_kernel::unstable::db::SqlQueries as _;`): the experimental
+/// counterpart of [`Queries`](super::Queries), kept apart because the text of a statement is not checked by the
+/// compiler the way the query builder is.
+pub trait SqlQueries: Handle + Sized {
+    /// Hand-written SQL with named parameters (`:name`); see [`Sql`].
+    fn sql(&self, text: &str) -> Sql<'_, Self> {
+        Sql::new(self, text)
+    }
+}
+
+impl<H: Handle> SqlQueries for H {}
+
 impl<'h, H: Handle> Sql<'h, H> {
     pub(crate) fn new(handle: &'h H, text: &str) -> Self {
         Sql { handle, text: text.to_owned(), binds: Vec::new(), limit: None }
@@ -53,10 +65,12 @@ impl<'h, H: Handle> Sql<'h, H> {
     }
 
     /// Stops the query when it runs longer than `limit`, or when the caller stops waiting: the database ends it
-    /// (Postgres `statement_timeout`, SQLite interrupt) and [`all`](Self::all) returns
-    /// [`QUERY_TIMEOUT`](super::QUERY_TIMEOUT). For reads on a read handle only; on a write transaction `all`
-    /// fails. Use it for queries whose cost depends on what a caller sends (public search).
+    /// (Postgres `statement_timeout`, SQLite interrupt) and [`all`](Self::all) returns an error with code
+    /// `db.query_timeout` (`QUERY_TIMEOUT`). For reads on a read handle only; on a write transaction `all` fails.
+    /// Use it for queries whose cost depends on what a caller sends (public search).
     #[must_use]
+    // Kernel không dùng; module gọi qua `crate::unstable::db` — tắt feature `unstable` thì không ai gọi.
+    #[cfg_attr(not(feature = "unstable"), allow(dead_code))]
     pub fn within(mut self, limit: std::time::Duration) -> Self {
         self.limit = Some(limit);
         self

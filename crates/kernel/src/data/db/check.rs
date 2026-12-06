@@ -165,10 +165,3 @@ pub(crate) fn register_control_plane(tables: impl IntoIterator<Item = &'static s
 pub(crate) fn is_control_plane(table: &str) -> bool {
     control_plane_set().read().unwrap_or_else(PoisonError::into_inner).contains(table)
 }
-
-/// Only for tests: registers control-plane tables without building modules (a test table of a global record).
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub fn register_control_plane_for_tests(tables: &[&'static str]) {
-    register_control_plane(tables.iter().copied());
-}
