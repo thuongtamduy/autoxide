@@ -12,7 +12,7 @@ use uuid::Uuid;
 use crate::api::{Category, Channel, Notification, Outcome, Reason};
 use crate::entity::Message;
 use crate::permissions::{MESSAGES_READ, SEND, SEND_MARKETING};
-use crate::service::{NotificationsService, consent_subject, kind_unknown, link_invalid};
+use crate::service::{NotificationsService, consent_subject, kind_unknown, link_invalid, now};
 
 /// Bộ lọc nhật ký gửi.
 #[derive(Debug, Clone, Default)]
@@ -129,13 +129,20 @@ impl NotificationsService {
             .ok_or_else(link_invalid)?;
         let ledger = self.consents.as_ref().ok_or_else(link_invalid)?;
         let key = ConsentKey::new(row.purpose.clone(), "", channel.consent_channel());
+        // Đã rút rồi (bấm lại, bộ quét thư mở lại link): không ghi thêm bản ghi hay event nào. Còn đồng ý (kể cả đồng
+        // ý lại sau lần rút trước) thì rút — mỗi lần một bản ghi riêng.
+        if !ledger.is_granted(tenant.id(), &subject, &key).await? {
+            return Ok(());
+        }
         ledger
             .withdraw(
                 tenant.id(),
                 subject,
                 key,
                 "unsubscribe_link",
-                &format!("notifications.unsubscribe:{}", row.id),
+                // Mỗi lần bấm một bản ghi (kèm thời điểm): sổ coi cùng `source_ref` là gọi lại và không đổi gì, nên
+                // đồng ý lại rồi bấm lại đúng link cũ sẽ không rút được nữa.
+                &format!("notifications.unsubscribe:{}:{}", row.id, now().as_unix_micros()),
             )
             .await?;
         tracing::info!(message_id = %row.id, "advertising consent withdrawn with an unsubscribe link");
