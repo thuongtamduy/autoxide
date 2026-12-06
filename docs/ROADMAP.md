@@ -798,7 +798,7 @@ Xong khi `stable-signatures` chỉ còn các đường trong `xtask/stable-surfa
 - [ ] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách)
 - [ ] D. db + migration + event + job (`*_for_tests` sang testkit, `Sql` sang `unstable::db`)
 - [ ] E. http + access + mcp (kiểm độc lập: phân quyền)
-- [ ] F. ~30 đường nhỏ chuyển nguyên đường sang `unstable::`
+- [x] F. ~30 đường nhỏ chuyển nguyên đường sang `unstable::` — xong 06/12 (32e27499): 27 đường; baseline 737 → 500
 - [ ] H. Tài liệu module + `examples/external-module` sau C–F
 - [ ] Giảm thời gian build (bản rà soát core: 14,5 phút, 641 crate) — đo lại sau C–F, cắt feature / phụ thuộc thừa
 
