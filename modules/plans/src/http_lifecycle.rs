@@ -99,7 +99,7 @@ impl From<billing_period::Model> for BillingPeriodResponse {
 pub(crate) struct ChangeRequest {
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan.
+    /// An active recurring price of that plan; required when the plan is sold at a price.
     price_id: Option<Uuid>,
     /// Where billing reminders go.
     #[validate(email)]

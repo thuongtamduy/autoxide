@@ -775,7 +775,7 @@ pub(crate) struct ProvisioningRequest {
     name: String,
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan.
+    /// An active recurring price of that plan; required when the plan is sold at a price.
     price_id: Option<Uuid>,
     /// Parent tenant, for chains.
     parent_id: Option<Uuid>,

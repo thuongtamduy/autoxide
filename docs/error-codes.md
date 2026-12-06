@@ -1204,6 +1204,7 @@ A code that is not listed comes from a module outside this repository: see that 
 | Code | HTTP | Message | Tiếng Việt |
 | --- | --- | --- | --- |
 | <a id="plans.addon_not_allowed"></a>`plans.addon_not_allowed` | [422](#status-422) | `{code}` is not the right kind of plan here: a subscription has one base plan and any number of add-ons. | `{code}` không đúng loại gói ở đây: một thuê bao có một gói chính và các gói thêm. |
+| <a id="plans.addon_not_priced"></a>`plans.addon_not_priced` | [409](#status-409) | Add-ons are not billed, so an add-on plan has no prices: platform staff give add-ons with a tenant's subscription. | Gói thêm không được tính tiền nên gói thêm không có giá: nhân sự nền tảng cấp gói thêm cùng thuê bao của khách. |
 | <a id="plans.billing_period_not_found"></a>`plans.billing_period_not_found` | [404](#status-404) | There is no billing period `{id}`. | Không có kỳ thanh toán `{id}`. |
 | <a id="plans.billing_period_not_payable"></a>`plans.billing_period_not_payable` | [409](#status-409) | This billing period is already paid or void. | Kỳ thanh toán này đã trả hoặc đã huỷ. |
 | <a id="plans.billing_period_underpaid"></a>`plans.billing_period_underpaid` | [409](#status-409) | The payment of {received} {received_currency} does not cover the {due} {due_currency} due; the billing period stays open. | Khoản thu {received} {received_currency} không đủ {due} {due_currency} phải trả; kỳ thanh toán vẫn mở. |

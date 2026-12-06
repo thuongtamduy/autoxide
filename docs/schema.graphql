@@ -1022,8 +1022,8 @@ input AssignRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan; without it, periods last a month and nothing is
-	charged.
+	An active recurring price of that plan; required when the plan is sold at a price (a plan
+	without prices bills nothing, and its periods last a month).
 	"""
 	price_id: ID
 	"""
@@ -5322,10 +5322,6 @@ Move your tenant to another plan.
 """
 input ChangeRequestInput {
 	"""
-	Replace the add-ons with these; leave out to keep them.
-	"""
-	addons: [AddonItemInput]
-	"""
 	Where billing reminders go.
 	"""
 	billing_email: String
@@ -5334,7 +5330,7 @@ input ChangeRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 }
@@ -40175,7 +40171,7 @@ input ProvisioningRequestInput {
 	"""
 	plan_id: ID!
 	"""
-	An active recurring price of that plan.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 	"""
@@ -59331,7 +59327,7 @@ input SignupBodyInput {
 	"""
 	plan_code: String!
 	"""
-	An active recurring price of that plan; default: none chosen yet.
+	An active recurring price of that plan; required when the plan is sold at a price.
 	"""
 	price_id: ID
 	"""

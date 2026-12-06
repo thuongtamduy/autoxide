@@ -170,7 +170,7 @@ pub(crate) struct AssignInput {
     tenant_id: Uuid,
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan.
+    /// An active recurring price of that plan; required when the plan is sold at a price.
     price_id: Option<Uuid>,
     /// Start with the plan's trial when the tenant never had one; default `true`.
     trial: Option<bool>,
@@ -203,7 +203,7 @@ pub(crate) struct OverrideInput {
 pub(crate) struct ChangeInput {
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan.
+    /// An active recurring price of that plan; required when the plan is sold at a price.
     price_id: Option<Uuid>,
     /// Where billing reminders go.
     // Cùng luật kiểm với REST (`ChangeRequest`): MCP không đặt được điều REST từ chối.
@@ -529,7 +529,7 @@ pub(crate) struct ProvisionInput {
     name: String,
     /// An active base plan.
     plan_id: Uuid,
-    /// An active recurring price of that plan.
+    /// An active recurring price of that plan; required when the plan is sold at a price.
     price_id: Option<Uuid>,
     /// Parent tenant, for chains.
     parent_id: Option<Uuid>,
