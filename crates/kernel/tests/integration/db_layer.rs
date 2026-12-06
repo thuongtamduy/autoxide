@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{
     Bounds, Cond, Expr, Queries as _, Record, TenantKey, all_tenants_for_tests,
@@ -12,8 +12,10 @@ use autoxide_kernel::db::{
     register_tenant_tables_for_tests, sum,
 };
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
 use serde_json::Value;
 use uuid::Uuid;

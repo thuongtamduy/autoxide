@@ -309,10 +309,13 @@ struct Controls;
 impl autoxide_kernel::module::Module for Controls {
     fn manifest(&self) -> autoxide_kernel::module::Manifest {
         autoxide_kernel::module::Manifest::new("controls", "").org_settings([
-            autoxide_kernel::tenancy::OrgSetting::new("controls.second_person", "Two people.")
-                .with_default("false")
-                .with_schema(r#"{"type":"boolean"}"#)
-                .needs_step_up(),
+            autoxide_kernel::unstable::tenancy::OrgSetting::new(
+                "controls.second_person",
+                "Two people.",
+            )
+            .with_default("false")
+            .with_schema(r#"{"type":"boolean"}"#)
+            .needs_step_up(),
         ])
     }
 }
@@ -394,7 +397,7 @@ struct Guarded;
 impl autoxide_kernel::module::Module for Guarded {
     fn manifest(&self) -> autoxide_kernel::module::Manifest {
         autoxide_kernel::module::Manifest::new("guarded", "").permissions([GUARD]).org_settings([
-            autoxide_kernel::tenancy::OrgSetting::new("guarded.threshold", "Threshold.")
+            autoxide_kernel::unstable::tenancy::OrgSetting::new("guarded.threshold", "Threshold.")
                 .with_default("100")
                 .with_schema(r#"{"type":"integer"}"#)
                 .guarded_by(&GUARD),

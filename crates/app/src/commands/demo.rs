@@ -12,8 +12,8 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::http;
+use autoxide_kernel::unstable::config::ConfigSource;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 

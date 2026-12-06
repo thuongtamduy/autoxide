@@ -4,7 +4,8 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::Currency;
-use autoxide_kernel::tenancy::{OrgId, OrgSetting, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::tenancy::OrgSetting;
 use autoxide_tax::api::BuyerKind;
 use serde_json::Value;
 

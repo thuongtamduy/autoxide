@@ -8,16 +8,19 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{DataUpgrade, UpgradeContext};
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules};
+use autoxide_kernel::module::Module;
 use autoxide_kernel::secret::{SecretKey, is_sealed};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 

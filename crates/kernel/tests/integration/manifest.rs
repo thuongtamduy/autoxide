@@ -7,16 +7,18 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, EventInfo, Outbox, Subscription};
 use autoxide_kernel::http::endpoint;
 use autoxide_kernel::mcp::{NoInput, Tool};
-use autoxide_kernel::module::{Manifest, Module, Modules, Stability, StartContext};
+use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 
 const MEMO_READ: Permission = Permission::new("memo.read", "Read memos.");

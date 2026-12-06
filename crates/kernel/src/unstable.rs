@@ -41,30 +41,93 @@ pub mod approvals {
     };
 }
 
+/// The experimental part of configuration: the kernel's own configuration ([`config::Config`]), the source of raw
+/// values, the errors of a whole pass, and the value types of some kernel variables. The stable part (declaring and
+/// reading a module's own variables) stays in [`crate::config`].
+pub mod config {
+    pub use crate::config::database::{DatabaseConfig, DatabaseUrl};
+    pub use crate::config::http::ip_range::IpRange;
+    pub use crate::config::http::{CorsOrigins, HttpConfig, RateLimitStore};
+    pub use crate::config::kernel::Config;
+    pub use crate::config::reader::{ConfigError, ConfigErrors, Origin, SettingValue};
+    pub use crate::config::source::ConfigSource;
+}
+
+/// The experimental part of the module contract: the registry of modules (to start a set of modules in a test or a
+/// tool), the sections a module adds to the client configuration, and the UI navigation a module declares.
+pub mod module {
+    pub use crate::module::registry::Modules;
+    pub use crate::ops::client_config::{ClientSection, TenantClientSection};
+
+    /// Sub-area groups and menu items a module declares for the UI ([`Manifest::navigation`](crate::module::Manifest)).
+    pub mod navigation {
+        pub use crate::module::navigation::{
+            MobileHint, MobilePlacement, NavGroup, NavItem, Navigation, Space,
+        };
+    }
+}
+
 /// The experimental part of the HTTP layer: answers whose shape another standard fixes.
 pub mod http {
     pub use crate::http::reply::Reply;
 }
 
-/// The experimental part of multi-tenancy: sandboxes, distribution to child tenants, moving a tenant, custom domains,
-/// sites, link tokens, and checking a return address against the tenant's domains. The stable part stays in
-/// [`crate::tenancy`] (including `TenantKind` and `TenantTableRows`, which stable items use).
+/// The experimental part of multi-tenancy: tenant administration, statuses and placements, the database registry,
+/// moving / splitting / merging tenants, sandboxes, distribution to child tenants, custom domains, sites, link
+/// tokens, organization-tree settings, and checking a return address against the tenant's domains. The stable part
+/// stays in [`crate::tenancy`].
 pub mod tenancy {
+    pub use crate::data::tenancy::admin::view::{
+        NewTenant, Placement, Tenant, TenantChanges, TenantFilter,
+    };
+    pub use crate::data::tenancy::admin::{TenantAdmin, require_platform};
+    pub use crate::data::tenancy::config::TenancyConfig;
     pub use crate::data::tenancy::domains::{
         CHALLENGE_PREFIX, CHALLENGE_VALUE_PREFIX, DOMAINS_MANAGE, DnsTxtLookup, DomainRecord,
         TenantDomain, TenantDomains, normalize_domain,
     };
+    pub use crate::data::tenancy::erasure::BeforeTenantErased;
+    pub use crate::data::tenancy::exports::TenantExports;
     pub use crate::data::tenancy::link_token::{
         OptionalTenant, link_token, resolve_link_token, split_link_token,
     };
     pub use crate::data::tenancy::moves::{
         TENANTS_MOVE, TenantMove, TenantMoveBlocker, TenantMovePlan, TenantMoves,
     };
-    pub use crate::data::tenancy::return_url::check_return_url;
-    pub use crate::data::tenancy::sandbox::{
-        NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantSandboxes,
+    pub use crate::data::tenancy::org_settings::{OrgSetting, OrgSettingCatalog};
+    pub use crate::data::tenancy::org_tree::{OrgNodes, nearest, root_immutable};
+    pub use crate::data::tenancy::registry::{DatabaseRegistry, FileStore, PLACEMENT_URL};
+    pub use crate::data::tenancy::relocate::{
+        Merge, RelocateTable, Relocation, RelocationBlocker, RelocationConflict, RelocationContext,
+        RelocationInput, RelocationKind, RelocationPlan, RelocationSwitch, RelocationTable,
+        RelocationWarning, SealedColumn, Split, StrayUnit, SwitchHook, TablePolicy, TableReport,
+        TenantRelocation, TenantRelocations,
     };
+    pub use crate::data::tenancy::request::{SignedInTenant, TenantHint};
+    pub use crate::data::tenancy::residency::{Residency, parse_country};
+    pub use crate::data::tenancy::return_url::{
+        ReturnUrlProblem, check_return_url, invalid_return_origins,
+    };
+    pub use crate::data::tenancy::sample::SampleData;
+    pub use crate::data::tenancy::sandbox::{
+        NewSandbox, SANDBOXES_LIMIT, SANDBOXES_MANAGE, SANDBOXES_READ, Sandbox, TenantKind,
+        TenantSandboxes,
+    };
+    pub use crate::data::tenancy::settings::links::SiteLinks;
+    pub use crate::data::tenancy::settings::system::{
+        OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting,
+    };
+    pub use crate::data::tenancy::settings::{BUSINESS_MODEL, CONNECTION_GROUP};
     pub use crate::data::tenancy::site::{SITE_PARAM, Site, SiteQuery, site_not_found};
+    pub use crate::data::tenancy::status::{
+        DEFAULT_TENANT, MAIN_PLACEMENT, NO_TENANT, PlacementId, PlacementKind, TenancyMode,
+        TenantStatus, ensure_serving,
+    };
+
+    /// Errors of multi-tenancy that a module or a test raises or compares with.
+    pub mod errors {
+        pub use crate::data::tenancy::errors::{tenant_domain_dns_failed, tenant_slug_taken};
+    }
 
     /// Copying a tenant's data into a sandbox and promoting it back.
     pub mod sandbox {

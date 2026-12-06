@@ -28,7 +28,7 @@ use opentelemetry_sdk::trace::SdkTracerProvider;
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::filter_fn;
 
-use autoxide_kernel::config::TraceConfig;
+use autoxide_kernel::host::config::TraceConfig;
 
 use crate::logging::BoxedLayer;
 

@@ -60,7 +60,7 @@ struct CustomersModule {
 // gì cần service (route, tool MCP, job, event nghe, kiểm tra, trait cho module khác).
 impl Module for CustomersModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
         let navigation = Navigation::default()
             .group(NavGroup::new("customers", "Customers", "users", 60))
             .item(

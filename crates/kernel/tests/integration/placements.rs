@@ -5,15 +5,18 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::host::tenancy::{NewPlacement, Placements, SchemaState};
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, NewTenant, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin, TenantId,
+use autoxide_kernel::module::Module;
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::config::{Config, ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    DatabaseRegistry, NewTenant, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
     ensure_serving,
 };
 use autoxide_testkit::TestDatabase;
@@ -256,7 +259,7 @@ async fn two_behind(test: &TestDatabase, setup: &Setup) {
     }
     setup.placements.up_all().await.unwrap();
     for (id, _, database) in setup.registry.databases().await.unwrap() {
-        if id != autoxide_kernel::tenancy::MAIN_PLACEMENT {
+        if id != autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT {
             setup.modules.migrator().unwrap().down(&database, "shop", 1).await.unwrap();
         }
     }
@@ -445,7 +448,7 @@ async fn dong_pool_placement_tra_ket_noi() {
             .unwrap();
         setup.placements.up_all().await.unwrap();
         let id = setup.placements.list().await.unwrap().into_iter().find(|p| p.name == "p1");
-        let id = autoxide_kernel::tenancy::PlacementId::from_uuid(id.unwrap().id);
+        let id = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id.unwrap().id);
         let p1 = setup.registry.placement_database(id).await.unwrap();
         let select = Query::select().expr(Expr::val(1)).to_owned();
         p1.read().query_one(&select).await.unwrap();

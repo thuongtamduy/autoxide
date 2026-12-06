@@ -3,7 +3,8 @@
 //! sử và liên kết về cuộc trò chuyện (sổ đối tượng); gọi lại không tạo phiếu thứ hai.
 
 use autoxide_kernel::access::{Principal, Scope};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

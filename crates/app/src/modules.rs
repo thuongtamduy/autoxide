@@ -8,8 +8,10 @@
 //! danh sách này qua `Modules::select`. Nửa sau file là các câu báo cho người cài về lựa chọn đó
 //! (log khởi động, `autoxide doctor`).
 
+use autoxide_host::module::DormantModule;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::module::{DormantModule, Module, Modules};
+use autoxide_kernel::module::Module;
+use autoxide_kernel::unstable::module::Modules;
 
 /// Mọi module của chương trình, theo thứ tự đăng ký.
 pub fn all() -> Vec<Box<dyn Module>> {
@@ -283,7 +285,7 @@ fn setting_disabling(configured: Option<&str>, names: &[&str]) -> String {
             entries.push(off);
         }
     }
-    format!("{}={}", autoxide_kernel::module::MODULES.name, entries.join(","))
+    format!("{}={}", autoxide_host::module::MODULES.name, entries.join(","))
 }
 
 /// Kiểm lúc `serve` khởi động và ghi log: module nào chạy, module nào tắt. Module tắt mà database còn dữ liệu của
@@ -356,9 +358,9 @@ pub async fn check_at_start(
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::ConfigSource;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::tenancy::TenantContext;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::{
         TestDatabase, schema_ownership_violations, schema_snapshot, schema_tenancy_violations,
     };

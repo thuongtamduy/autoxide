@@ -10,8 +10,9 @@ use std::sync::Arc;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::unstable::payment::{PaymentGateway, PayoutGateway};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{
     FakePaymentGateway, FakePayoutGateway, FakePayoutOutcome, TestApp, TestDatabase, tool,

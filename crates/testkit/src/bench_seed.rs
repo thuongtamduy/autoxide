@@ -20,8 +20,9 @@ use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::task::{TaskArgs, TaskArgument};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
 /// Required value of the `confirm` parameter.
 pub const CONFIRM: &str = "yes-this-is-a-benchmark-database";

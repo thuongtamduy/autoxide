@@ -735,15 +735,15 @@ impl TenantSettings for SettingsService {
 }
 
 mod catalog;
-mod links;
+pub(crate) mod links;
 mod rest;
-mod system;
+pub(crate) mod system;
 mod tools;
 pub(crate) use catalog::{Catalog, copy_plain, declaration_problems};
 pub(crate) use links::LinkTrust;
 pub use links::{DOMAIN_GROUP, LINK_GROUP, SiteLinks};
 pub(crate) use rest::routes;
-pub use system::{OrgSettingStore, SettingRule, SettingSystem, SettingsView, StoredOrgSetting};
+pub(crate) use system::SettingSystem;
 pub(crate) use tools::tools;
 
 /// The `kernel_tenant_settings` table (tenant level, has `tenant_id` from the start).

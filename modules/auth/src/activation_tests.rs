@@ -729,7 +729,8 @@ async fn xoa_tai_khoan_rut_yeu_cau_kich_hoat_dang_cho() {
 /// dù sau đó dựng lại quyền ngoài request (không biết địa chỉ) sẽ coi điều kiện là thoả.
 #[tokio::test]
 async fn nguoi_duyet_xet_theo_quyen_luc_bam_duyet() {
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
     TestDatabase::run(async |test| {
         let (app, services) = crate::http::test_support::app_built(test, false, |builder| {
             builder

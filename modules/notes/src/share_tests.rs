@@ -4,7 +4,8 @@
 //! và đọc từng ghi chú (`require_on`) luôn khớp. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::access::{Principal, Scope, Shares};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

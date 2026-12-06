@@ -2,8 +2,8 @@
 //! bản cài mới chưa có ai thì không ai đăng nhập quản lý được, lỗi hay gặp nhất của người tự cài;
 //! và đã đặt khoá ký access token (`AUTOXIDE_AUTH_TOKEN_SECRET`) chưa.
 
-use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
 use crate::role::count_active_admins_unlocked;
 
@@ -86,8 +86,9 @@ mod tests {
         TestDatabase::run(async |test| {
             let services = crate::testing::services(test).await;
             let tenant = services.tenant.clone();
-            let databases =
-                autoxide_kernel::tenancy::DatabaseRegistry::single(services.database.clone());
+            let databases = autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
+                services.database.clone(),
+            );
             let probe = Administrator { databases };
 
             let finding = probe.probe().await;

@@ -364,7 +364,8 @@ async fn ngon_ngu_mac_dinh_va_cache() {
 #[tokio::test]
 async fn hai_khach_cung_khoa_khong_lo_menu_va_cache() {
     TestDatabase::run(async |test| {
-        use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+        use autoxide_kernel::tenancy::{TenantContext, TenantId};
+        use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 
         let harness = harness(test).await;
         let (service, a) = (&harness.service, &harness.tenant);
@@ -531,7 +532,8 @@ impl autoxide_organizations::api::OrgDirectory for SiteLanguages {
 /// trên website đó; website của cả khách vẫn theo cấu hình máy chủ.
 #[tokio::test]
 async fn ngon_ngu_cua_menu_theo_website() {
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
     use autoxide_kernel::unstable::tenancy::Site;
     TestDatabase::run(async |test| {
         let harness = harness(test).await;
@@ -564,7 +566,7 @@ async fn ngon_ngu_cua_menu_theo_website() {
 /// Dữ liệu mẫu (bước 71 G6): tạo menu `main` qua service; chạy lại không tạo bản thứ hai.
 #[tokio::test]
 async fn du_lieu_mau_tao_menu_main_va_chay_lai_khong_trung() {
-    use autoxide_kernel::tenancy::SampleData;
+    use autoxide_kernel::unstable::tenancy::SampleData;
     TestDatabase::run(async |test| {
         let harness = harness(test).await;
         let (service, t) = (&harness.service, &harness.tenant);

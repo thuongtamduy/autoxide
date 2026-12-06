@@ -51,7 +51,7 @@ pub async fn render(settings: Settings) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
 
     /// `docs/openapi.json` là hợp đồng của API, nằm trong repo để mọi thay đổi API

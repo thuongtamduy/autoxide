@@ -11,7 +11,7 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{
@@ -22,11 +22,13 @@ use autoxide_kernel::job::{
     jobs_migration,
 };
 use autoxide_kernel::migration::Plan;
-use autoxide_kernel::module::{Module, Modules, StartContext};
+use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::migration::adopt;
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext,
-    TenantId,
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::config::{Config, ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode,
 };
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
@@ -203,8 +205,8 @@ async fn setup(test: &TestDatabase, schedules: Vec<Schedule>, placement: bool) -
             .await
             .unwrap()
             .seal(
-                autoxide_kernel::tenancy::NO_TENANT,
-                autoxide_kernel::tenancy::PLACEMENT_URL,
+                autoxide_kernel::unstable::tenancy::NO_TENANT,
+                autoxide_kernel::unstable::tenancy::PLACEMENT_URL,
                 &id.to_string(),
                 url.as_bytes(),
             )

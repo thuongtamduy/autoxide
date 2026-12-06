@@ -5,7 +5,7 @@
 //! giới hạn cũng vậy (sống vài chục phút). Test `e2e::relocation::split_and_merge_with_every_module` đỏ khi một
 //! bảng có `tenant_id` bị quên.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

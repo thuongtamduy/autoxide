@@ -37,38 +37,125 @@ pub(crate) const UNSTABLE_MODULES: [&str; 26] = [
     "resolve",
 ];
 
-/// Phần của `autoxide_kernel::tenancy` chuyển sang `autoxide_kernel::unstable::tenancy`.
-const UNSTABLE_TENANCY: [&str; 30] = [
-    "sandbox",
-    "distribution",
-    "CHALLENGE_PREFIX",
-    "CHALLENGE_VALUE_PREFIX",
-    "DOMAINS_MANAGE",
-    "DnsTxtLookup",
-    "DomainRecord",
-    "TenantDomain",
-    "TenantDomains",
-    "normalize_domain",
-    "OptionalTenant",
-    "link_token",
-    "resolve_link_token",
-    "split_link_token",
-    "TENANTS_MOVE",
-    "TenantMove",
-    "TenantMoveBlocker",
-    "TenantMovePlan",
-    "TenantMoves",
-    "check_return_url",
-    "NewSandbox",
-    "SANDBOXES_LIMIT",
-    "SANDBOXES_MANAGE",
-    "SANDBOXES_READ",
-    "Sandbox",
-    "TenantSandboxes",
-    "SITE_PARAM",
-    "Site",
-    "SiteQuery",
-    "site_not_found",
+/// Phần của `autoxide_kernel::{tenancy, module, config}` chuyển sang `autoxide_kernel::unstable::<mô-đun>` (mục
+/// của `tenancy::relocate` lên thẳng `unstable::tenancy`).
+const UNSTABLE_ITEMS: &[(&str, &[&str])] = &[
+    (
+        "tenancy",
+        &[
+            "sandbox",
+            "distribution",
+            "errors",
+            "CHALLENGE_PREFIX",
+            "CHALLENGE_VALUE_PREFIX",
+            "DOMAINS_MANAGE",
+            "DnsTxtLookup",
+            "DomainRecord",
+            "TenantDomain",
+            "TenantDomains",
+            "normalize_domain",
+            "OptionalTenant",
+            "link_token",
+            "resolve_link_token",
+            "split_link_token",
+            "TENANTS_MOVE",
+            "TenantMove",
+            "TenantMoveBlocker",
+            "TenantMovePlan",
+            "TenantMoves",
+            "check_return_url",
+            "NewSandbox",
+            "SANDBOXES_LIMIT",
+            "SANDBOXES_MANAGE",
+            "SANDBOXES_READ",
+            "Sandbox",
+            "TenantSandboxes",
+            "SITE_PARAM",
+            "Site",
+            "SiteQuery",
+            "site_not_found",
+            "NewTenant",
+            "Placement",
+            "Tenant",
+            "TenantAdmin",
+            "TenantChanges",
+            "TenantFilter",
+            "require_platform",
+            "TenancyConfig",
+            "BeforeTenantErased",
+            "TenantExports",
+            "OrgSetting",
+            "OrgSettingCatalog",
+            "OrgNodes",
+            "nearest",
+            "root_immutable",
+            "DatabaseRegistry",
+            "FileStore",
+            "PLACEMENT_URL",
+            "Merge",
+            "RelocateTable",
+            "Relocation",
+            "RelocationBlocker",
+            "RelocationConflict",
+            "RelocationContext",
+            "RelocationInput",
+            "RelocationKind",
+            "RelocationPlan",
+            "RelocationSwitch",
+            "RelocationTable",
+            "RelocationWarning",
+            "SealedColumn",
+            "Split",
+            "StrayUnit",
+            "SwitchHook",
+            "TablePolicy",
+            "TableReport",
+            "TenantRelocation",
+            "TenantRelocations",
+            "SignedInTenant",
+            "TenantHint",
+            "Residency",
+            "parse_country",
+            "ReturnUrlProblem",
+            "invalid_return_origins",
+            "SampleData",
+            "TenantKind",
+            "BUSINESS_MODEL",
+            "CONNECTION_GROUP",
+            "OrgSettingStore",
+            "SettingRule",
+            "SettingSystem",
+            "SettingsView",
+            "SiteLinks",
+            "StoredOrgSetting",
+            "DEFAULT_TENANT",
+            "MAIN_PLACEMENT",
+            "NO_TENANT",
+            "PlacementId",
+            "PlacementKind",
+            "TenancyMode",
+            "TenantStatus",
+            "ensure_serving",
+        ],
+    ),
+    ("module", &["Modules", "ClientSection", "TenantClientSection", "navigation"]),
+    (
+        "config",
+        &[
+            "Config",
+            "ConfigSource",
+            "ConfigError",
+            "ConfigErrors",
+            "Origin",
+            "SettingValue",
+            "IpRange",
+            "DatabaseConfig",
+            "DatabaseUrl",
+            "HttpConfig",
+            "CorsOrigins",
+            "RateLimitStore",
+        ],
+    ),
 ];
 
 /// Đổi tên cố định (không phụ thuộc file).
@@ -119,12 +206,18 @@ pub(crate) fn rules(extra: &[Rule]) -> Vec<Rule> {
             &["autoxide_kernel", "unstable", module],
         ));
     }
-    for item in UNSTABLE_TENANCY {
-        rules.push(Rule::new(
-            &["autoxide_kernel", "tenancy", item],
-            &["autoxide_kernel", "unstable", "tenancy", item],
-        ));
+    for (module, items) in UNSTABLE_ITEMS {
+        for item in *items {
+            rules.push(Rule::new(
+                &["autoxide_kernel", module, item],
+                &["autoxide_kernel", "unstable", module, item],
+            ));
+        }
     }
+    rules.push(Rule::new(
+        &["autoxide_kernel", "tenancy", "relocate"],
+        &["autoxide_kernel", "unstable", "tenancy"],
+    ));
     rules.extend(extra.iter().cloned());
     rules
 }
@@ -177,6 +270,15 @@ mod tests {
             mapped("autoxide_kernel::tenancy::sandbox::SandboxCopy").as_deref(),
             Some("autoxide_kernel::unstable::tenancy::sandbox::SandboxCopy")
         );
+        assert_eq!(
+            mapped("autoxide_kernel::tenancy::relocate::TablePolicy").as_deref(),
+            Some("autoxide_kernel::unstable::tenancy::TablePolicy")
+        );
+        assert_eq!(
+            mapped("autoxide_kernel::module::navigation::NavItem").as_deref(),
+            Some("autoxide_kernel::unstable::module::navigation::NavItem")
+        );
+        assert_eq!(mapped("autoxide_kernel::config::Setting"), None);
     }
 
     #[test]

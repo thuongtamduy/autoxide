@@ -63,8 +63,10 @@ struct MediaModule {
 
 impl Module for MediaModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
-        use autoxide_kernel::tenancy::Relocation;
+        use autoxide_kernel::unstable::module::navigation::{
+            MobilePlacement, NavGroup, NavItem, Navigation,
+        };
+        use autoxide_kernel::unstable::tenancy::Relocation;
         let navigation =
             Navigation::default().group(NavGroup::new("content", "Content", "file", 50)).item(
                 NavItem::new("content.media", "content", "Media library", 40)
@@ -141,7 +143,7 @@ impl Module for MediaModule {
                 .with_resources(context.kernel()?)
                 .with_settings(context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?),
         );
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         // Ngôn ngữ dịch `alt` là cấu hình theo khách: request xác định được khách thì lấy của khách.
         if let Some(section) = section {
             context.client_config(
@@ -247,7 +249,7 @@ impl MediaModule {
 #[cfg(feature = "bench-seed")]
 fn bench_tasks(
     service: Arc<MediaService>,
-    databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
 ) -> Vec<autoxide_kernel::unstable::task::Task> {
     vec![bench_seed::task(service, databases)]
 }
@@ -255,7 +257,7 @@ fn bench_tasks(
 #[cfg(not(feature = "bench-seed"))]
 fn bench_tasks(
     _: Arc<MediaService>,
-    _: autoxide_kernel::tenancy::DatabaseRegistry,
+    _: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
 ) -> Vec<autoxide_kernel::unstable::task::Task> {
     Vec::new()
 }
@@ -280,10 +282,11 @@ pub(crate) mod testing {
     use std::sync::Arc;
 
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
     use autoxide_kernel::unstable::storage::ByteStream;
     use autoxide_testkit::{MemoryStorage, TestDatabase};
     use bytes::Bytes;
@@ -341,7 +344,7 @@ pub(crate) mod testing {
         let (config, _) = reader.finish(config).unwrap();
         let database = Database::connect(&config.database).await.unwrap();
         // Bảng của kernel: cây tổ chức (bước 34) mà kiểm quyền theo nút đọc tới.
-        autoxide_kernel::module::Modules::new(Vec::new())
+        autoxide_kernel::unstable::module::Modules::new(Vec::new())
             .unwrap()
             .migrator()
             .unwrap()

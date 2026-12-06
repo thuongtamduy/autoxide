@@ -197,7 +197,7 @@ async fn chi_kho_hay_cua_hang_giu_ton() {
         assert_eq!((status, problem["code"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("inventory.not_a_warehouse")));
         // Cửa hàng và nút gốc giữ được.
         stock_in(&shop, shop.tree.store, item, 1, None).await;
-        stock_in(&shop, autoxide_kernel::tenancy::root_of(autoxide_kernel::tenancy::DEFAULT_TENANT), item, 1, None).await;
+        stock_in(&shop, autoxide_kernel::tenancy::root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT), item, 1, None).await;
         // Biến thể không theo dõi tồn (combo) và biến thể không có.
         let bundle = shop.catalog.bundle(&[(item, 2)]);
         for (variant, code) in [(bundle, "inventory.not_tracked"), (Uuid::now_v7(), "inventory.variant_not_found")] {

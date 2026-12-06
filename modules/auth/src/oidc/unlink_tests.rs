@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 

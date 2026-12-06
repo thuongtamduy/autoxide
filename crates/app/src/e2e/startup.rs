@@ -3,8 +3,8 @@
 //! database.
 
 use autoxide_auth::api::TenantAdmins;
-use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 
@@ -171,7 +171,7 @@ async fn migrate_luc_khoi_dong_nang_ca_placement() {
     }
 
     use autoxide_host::tenancy::{NewPlacement, SchemaState};
-    use autoxide_kernel::tenancy::{PlacementKind, TenancyConfig, TenancyMode};
+    use autoxide_kernel::unstable::tenancy::{PlacementKind, TenancyConfig, TenancyMode};
     use sea_orm::ConnectionTrait as _;
 
     TestDatabase::run(async |test| {

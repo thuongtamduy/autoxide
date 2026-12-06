@@ -123,6 +123,10 @@ autoxide_kernel::mcp::McpResource
 # ---- cấu hình, bản dịch ----
 autoxide_kernel::config::Setting
 autoxide_kernel::config::ConfigReader
+autoxide_kernel::config::Invalid
+autoxide_kernel::config::parse_in_range
+autoxide_kernel::config::parse_bool
+autoxide_kernel::config::DatabaseBackend
 autoxide_kernel::i18n
 
 # ---- đa khách ----
@@ -134,6 +138,9 @@ autoxide_kernel::tenancy::root_of
 autoxide_kernel::tenancy::TenantSeed
 autoxide_kernel::tenancy::TenantSetting
 autoxide_kernel::tenancy::TenantSettings
+autoxide_kernel::tenancy::SettingValue
+autoxide_kernel::tenancy::parsed_setting
+autoxide_kernel::tenancy::migration
 
 # ---- dữ liệu cá nhân, phiên bản (ETag), thời gian, tiền, secret ----
 autoxide_kernel::privacy::PersonalData

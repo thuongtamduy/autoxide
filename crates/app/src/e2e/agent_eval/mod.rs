@@ -15,7 +15,7 @@ mod task;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use autoxide_kernel::config::ConfigSource;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 

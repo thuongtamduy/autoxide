@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::process::ExitCode;
 
 use autoxide_kernel::database::Database;
-use autoxide_kernel::module::Modules;
+use autoxide_kernel::unstable::module::Modules;
 use serde::Serialize;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
@@ -163,7 +163,7 @@ fn table(rows: &[Row]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
 
     fn settings_with(database: &TestDatabase, modules: &str) -> settings::Settings {

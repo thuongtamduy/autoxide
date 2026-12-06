@@ -11,10 +11,9 @@ use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Order, Page, PageRequest, Pagination};
-use autoxide_kernel::tenancy::{
-    DatabaseRegistry, OrgId, OrgTree, TenantContext, TenantId, root_of,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use crate::events;

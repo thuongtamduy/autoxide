@@ -201,7 +201,8 @@ async fn insert_fields(app: &TestApp, rows: &[(String, &str, i32)]) {
     use sea_orm::ConnectionTrait;
     use sea_orm::sea_query::{Alias, Query};
     let tenant =
-        autoxide_kernel::tenancy::DatabaseRegistry::single(app.database().clone()).default_tenant();
+        autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(app.database().clone())
+            .default_tenant();
     let write = tenant.database().write();
     for chunk in rows.chunks(200) {
         let mut insert = Query::insert();

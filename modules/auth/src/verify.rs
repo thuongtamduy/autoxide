@@ -18,8 +18,9 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::JobQueue;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use uuid::Uuid;
@@ -75,7 +76,7 @@ pub(crate) struct EmailVerifications {
     /// Hàng đợi job của `auth`: mail báo địa chỉ cũ khi đổi email (`email_report.rs`).
     pub jobs: JobQueue,
     /// Link theo tên miền của khách (`kernel.public_url`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     /// Trang báo "không phải tôi", có `{token}`; `None`: mail chứa token.

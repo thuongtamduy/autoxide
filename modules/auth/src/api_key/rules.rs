@@ -1,9 +1,9 @@
 //! Luật chi tiết của API key (bước 54 P4, như token chi tiết của GitHub): hạn bắt buộc có trần cấu
 //! hình, và dải IP được gọi.
 
-use autoxide_kernel::config::IpRange;
 use autoxide_kernel::error::FieldError;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::config::IpRange;
 
 /// Số dải IP tối đa của một key.
 pub(super) const MAX_NETWORKS: usize = 50;

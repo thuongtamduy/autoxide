@@ -112,7 +112,7 @@ async fn luat_cua_nut_con_chay_voi_event_theo_don_vi() {
         };
         let kind = json!({"code": "store", "name": "Store"});
         call("/api/v1/organizations/unit-types", kind).await;
-        let root = autoxide_kernel::tenancy::root_of(autoxide_kernel::tenancy::DEFAULT_TENANT).as_uuid();
+        let root = autoxide_kernel::tenancy::root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT).as_uuid();
         let unit = |name: &str, parent: &str| json!({"parent_id": parent, "unit_type": "store", "name": name});
         let north = call("/api/v1/organizations/units", unit("North", &root.to_string())).await;
         let shop = call("/api/v1/organizations/units", unit("North shop", &north)).await;

@@ -74,7 +74,7 @@ struct NotificationsModule {
 // gì cần service (route, tool MCP, job, event nghe, bản sao sandbox, trait cho module khác).
 impl Module for NotificationsModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
         let navigation =
             Navigation::default().group(NavGroup::new("settings", "Settings", "gear", 110)).item(
                 NavItem::new("settings.notifications", "settings", "Notification templates", 60)
@@ -133,7 +133,7 @@ impl Module for NotificationsModule {
                 .map(|key| (*key).clone()),
             users: context.require::<dyn autoxide_auth::api::Users>().ok(),
             admins: context.require::<dyn autoxide_auth::api::TenantAdmins>().ok(),
-            tenants: context.require::<autoxide_kernel::tenancy::TenantAdmin>().ok(),
+            tenants: context.require::<autoxide_kernel::unstable::tenancy::TenantAdmin>().ok(),
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok(),
             consents: context.require::<dyn autoxide_compliance::api::ConsentLedger>().ok(),
             rules: context.require::<dyn autoxide_compliance::api::ComplianceRules>().ok(),
@@ -158,7 +158,7 @@ impl Module for NotificationsModule {
                 Duration::from_secs(3_600),
             )?,
             links: context
-                .require::<autoxide_kernel::tenancy::SiteLinks>()
+                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
         });
@@ -265,8 +265,8 @@ impl NotificationsModule {
 }
 
 // Tách / gộp khách (bước 38).
-fn relocation() -> autoxide_kernel::tenancy::Relocation {
-    use autoxide_kernel::tenancy::Relocation;
+fn relocation() -> autoxide_kernel::unstable::tenancy::Relocation {
+    use autoxide_kernel::unstable::tenancy::Relocation;
     Relocation::new()
         .copy_on_split(&[
             "notifications_template_drafts",

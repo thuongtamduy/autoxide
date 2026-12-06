@@ -20,7 +20,7 @@ use autoxide_host::migration::MigrationLock;
 use autoxide_host::migration::{DryRunLimits, RollbackPlan, rollback, rollback_plan};
 use autoxide_host::tenancy::Placements;
 use autoxide_kernel::migration::Migrator;
-use autoxide_kernel::tenancy::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId};
+use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, MAIN_PLACEMENT, PlacementId};
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::releases::{MigrationReleases, compare};

@@ -216,7 +216,7 @@ async fn huy_ky_co_hoa_don_dien_tu_thi_dieu_chinh_giam() {
         let app = app_with(test, Arc::new(FakePaymentGateway::new()), Some(provider.clone())).await;
         let pack: Value = serde_json::from_str(include_str!("../../../../modules/tax/packs/vn.json")).unwrap();
         ok(&app, Method::POST, "/tax/packs", "ops", Some(json!({"pack": pack}))).await;
-        let root = autoxide_kernel::tenancy::root_of(autoxide_kernel::tenancy::DEFAULT_TENANT).as_uuid();
+        let root = autoxide_kernel::tenancy::root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT).as_uuid();
         ok(&app, Method::PUT, &format!("/tax/profiles/{root}"), "ops", Some(json!({"jurisdiction": "VN", "regime": "vat_credit"}))).await;
         let vietnam = autoxide_kernel::time::TimeZone::get("Asia/Ho_Chi_Minh").unwrap();
         let year = Timestamp::now().date_in(&vietnam).year();

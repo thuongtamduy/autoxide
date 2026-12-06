@@ -182,8 +182,13 @@ pub struct ConfigReader<'a> {
 // `<'a>`: reader MƯỢN source, không sở hữu. Trình biên dịch dùng `'a` để bảo đảm
 // source sống lâu hơn reader.
 impl<'a> ConfigReader<'a> {
-    pub fn new(source: &'a ConfigSource) -> Self {
-        ConfigReader { source, errors: Vec::new(), values: Vec::new() }
+    // Dựng reader và `finish` / `values` là việc của người dựng cấu hình (binary, test), nhận kiểu thử nghiệm: module
+    // chỉ nhận reader đã dựng sẵn.
+    unstable_pub! {
+        /// A reader on `source` (the binary and tests build it; a module receives one).
+        fn new(source: &'a ConfigSource) -> Self {
+            ConfigReader { source, errors: Vec::new(), values: Vec::new() }
+        }
     }
 
     /// A fresh reader on the same source (turned-off modules read their configuration on the side: their
@@ -254,22 +259,24 @@ impl<'a> ConfigReader<'a> {
         self.fail(setting, problem.into())
     }
 
-    /// Finishes reading. If there are any errors, returns all of them; otherwise returns the built value
-    /// together with the list of variables read (to print or to generate `.env.example`).
-    pub fn finish<T>(
-        self,
-        value: Result<T, Invalid>,
-    ) -> Result<(T, Vec<SettingValue>), ConfigErrors> {
-        match value {
-            Ok(value) if self.errors.is_empty() => Ok((value, self.values)),
-            Ok(_) => Err(ConfigErrors(self.errors)),
-            Err(Invalid) if !self.errors.is_empty() => Err(ConfigErrors(self.errors)),
-            // `Invalid` mà không có lỗi nào được ghi: code đọc cấu hình tự tạo
-            // `Invalid` thay vì đi qua reader. Vẫn phải báo, không được coi là hợp lệ.
-            Err(Invalid) => Err(ConfigErrors::single(ConfigError {
-                subject: "configuration".to_owned(),
-                problem: "a setting was rejected without an explanation (this is a bug)".to_owned(),
-            })),
+    unstable_pub! {
+        /// Finishes reading. If there are any errors, returns all of them; otherwise returns the built value
+        /// together with the list of variables read (to print or to generate `.env.example`).
+        fn finish<T>(
+            self,
+            value: Result<T, Invalid>,
+        ) -> Result<(T, Vec<SettingValue>), ConfigErrors> {
+            match value {
+                Ok(value) if self.errors.is_empty() => Ok((value, self.values)),
+                Ok(_) => Err(ConfigErrors(self.errors)),
+                Err(Invalid) if !self.errors.is_empty() => Err(ConfigErrors(self.errors)),
+                // `Invalid` mà không có lỗi nào được ghi: code đọc cấu hình tự tạo
+                // `Invalid` thay vì đi qua reader. Vẫn phải báo, không được coi là hợp lệ.
+                Err(Invalid) => Err(ConfigErrors::single(ConfigError {
+                    subject: "configuration".to_owned(),
+                    problem: "a setting was rejected without an explanation (this is a bug)".to_owned(),
+                })),
+            }
         }
     }
 
@@ -280,9 +287,11 @@ impl<'a> ConfigReader<'a> {
         self.source.get_setting(setting)
     }
 
-    /// The list of variables read so far, including when there are errors.
-    pub fn values(&self) -> &[SettingValue] {
-        &self.values
+    unstable_pub! {
+        /// The list of variables read so far, including when there are errors.
+        fn values(&self) -> &[SettingValue] {
+            &self.values
+        }
     }
 
     /// Gets the raw value (set, or default) and records the variable in the list of variables read.

@@ -2,8 +2,9 @@
 //! không tự làm; sửa phần khác của biến thể đặt trước vẫn chỉ cần `catalog.products.write`.
 
 use autoxide_kernel::access::{ActorKind, Principal, Scope};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestDatabase, tool};
 use serde_json::json;

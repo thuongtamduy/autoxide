@@ -17,8 +17,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature, Limit, Period};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};
 use serde_json::{Value, json};

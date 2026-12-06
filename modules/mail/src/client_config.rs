@@ -3,7 +3,7 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::module::ClientSection;
+use autoxide_kernel::unstable::module::ClientSection;
 use serde::Serialize;
 
 use crate::config::MailConfig;

@@ -19,7 +19,8 @@ use crate::events;
 use crate::role::RoleService;
 use crate::token;
 use autoxide_kernel::event::{Actor, Change, Outbox};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use uuid::fmt::Simple;
 
 /// Mọi API key bắt đầu bằng chuỗi này: nhìn là biết đây là API key (không phải access

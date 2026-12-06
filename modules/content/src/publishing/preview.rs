@@ -12,8 +12,9 @@
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, TenantId, ensure_serving};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, ensure_serving};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, KeyInit, Mac};

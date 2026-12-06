@@ -23,7 +23,7 @@ async fn with_reminders(shop: &Shop) {
 async fn abandon(shop: &Shop, user: u128) -> Uuid {
     let cart = Uuid::now_v7();
     shop.order_event(&Abandoned(json!({"after": {
-        "cart_id": cart, "tenant_id": autoxide_kernel::tenancy::DEFAULT_TENANT, "org_id": shop.tree.a,
+        "cart_id": cart, "tenant_id": autoxide_kernel::unstable::tenancy::DEFAULT_TENANT, "org_id": shop.tree.a,
         "buyer_user_id": Uuid::from_u128(user), "currency": "VND", "lines": [],
     }})))
     .await;

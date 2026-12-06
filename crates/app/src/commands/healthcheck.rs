@@ -11,7 +11,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use autoxide_kernel::config::HttpConfig;
+use autoxide_kernel::unstable::config::HttpConfig;
 
 use super::{EXIT_FAILURE, report_invalid_configuration};
 use crate::settings;

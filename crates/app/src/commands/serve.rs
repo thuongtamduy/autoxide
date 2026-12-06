@@ -10,7 +10,7 @@ use std::future::Future;
 use std::process::ExitCode;
 
 use autoxide_kernel::http::{self, Shutdown};
-use autoxide_kernel::tenancy::TenancyMode;
+use autoxide_kernel::unstable::tenancy::TenancyMode;
 use tokio::net::TcpListener;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
@@ -52,14 +52,14 @@ pub fn run() -> ExitCode {
 /// Tệp SQLite (và các thư mục chứa nó) chưa có trước lần chạy này. `Database::connect` tạo chúng ngay cả khi
 /// `serve` rồi từ chối chạy (còn migration chưa áp dụng, cổng bận…), để lại tệp 4 KB không có bảng nào.
 struct CreatedByThisRun {
-    config: autoxide_kernel::config::DatabaseConfig,
+    config: autoxide_kernel::unstable::config::DatabaseConfig,
     file: Option<std::path::PathBuf>,
     /// Thư mục chưa có lúc bắt đầu, từ sâu nhất lên (xoá theo thứ tự này, thư mục nào còn gì thì dừng).
     directories: Vec<std::path::PathBuf>,
 }
 
 impl CreatedByThisRun {
-    fn watch(config: &autoxide_kernel::config::DatabaseConfig) -> Self {
+    fn watch(config: &autoxide_kernel::unstable::config::DatabaseConfig) -> Self {
         let Some(file) = config.url.sqlite_path().filter(|path| !path.exists()) else {
             return Self { config: config.clone(), file: None, directories: Vec::new() };
         };
@@ -398,16 +398,18 @@ where
 mod tests {
     use super::CreatedByThisRun;
 
-    fn config_for(path: &std::path::Path) -> autoxide_kernel::config::DatabaseConfig {
+    fn config_for(path: &std::path::Path) -> autoxide_kernel::unstable::config::DatabaseConfig {
         let url = format!("sqlite://{}", path.display());
-        let source =
-            autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", url.as_str())]);
+        let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([(
+            "DATABASE_URL",
+            url.as_str(),
+        )]);
         crate::settings::read_with(&source, Vec::new()).unwrap().config.database
     }
 
     fn sqlite_settings(file: &std::path::Path, address: &str) -> crate::settings::Settings {
         let url = format!("sqlite://{}", file.display());
-        let source = autoxide_kernel::config::ConfigSource::from_pairs([
+        let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([
             ("DATABASE_URL", url.as_str()),
             ("AUTOXIDE_HTTP_ADDRESS", address),
         ]);
@@ -523,10 +525,10 @@ mod tests {
     use autoxide_kernel::module::Manifest;
     use std::io::{Read, Write};
 
-    use autoxide_kernel::config::ConfigSource;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::module::Module;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
 
     struct CreateNote;

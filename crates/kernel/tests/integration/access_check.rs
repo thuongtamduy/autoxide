@@ -13,8 +13,10 @@ use std::collections::BTreeSet;
 use autoxide_kernel::access::{Decision, Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, register_tenant_tables_for_tests};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantStatus};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::tenancy::{OrgId, OrgTree};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 

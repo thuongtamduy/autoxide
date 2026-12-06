@@ -7,10 +7,11 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Change};
-use autoxide_kernel::tenancy::{
-    OrgId, OrgSetting, OrgSettingStore, SettingSystem, StoredOrgSetting, TenantContext,
-};
+use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{TimeZone, Timestamp};
+use autoxide_kernel::unstable::tenancy::{
+    OrgSetting, OrgSettingStore, SettingSystem, StoredOrgSetting,
+};
 use serde_json::Value;
 use uuid::Uuid;
 

@@ -5,8 +5,9 @@
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::tenancy::{TenantExports, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::TenantExports;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use jiff::SignedDuration;

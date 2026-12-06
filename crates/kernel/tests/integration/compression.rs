@@ -4,8 +4,9 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::http::{self, Api};
+use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, Request, StatusCode, header};

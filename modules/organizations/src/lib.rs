@@ -52,8 +52,8 @@ struct OrganizationsModule {
 // gì cần service (route, tool MCP, seed khách mới, trait cho module khác).
 impl Module for OrganizationsModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        use autoxide_kernel::tenancy::{Relocation, TablePolicy};
+        use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::tenancy::{Relocation, TablePolicy};
         let navigation = Navigation::default()
             .group(NavGroup::new("organization", "Organization", "sitemap", 90))
             .item(
@@ -110,7 +110,7 @@ impl Module for OrganizationsModule {
             OrgService::new(context.kernel()?, config, context.kernel()?).with_units(units);
         service.entitlements = context.kernel()?;
         // Kho giá trị theo nút cắm vào hệ cài đặt của kernel: đọc có cache, lưu có kiểm chéo.
-        let settings = context.require::<autoxide_kernel::tenancy::SettingSystem>()?;
+        let settings = context.require::<autoxide_kernel::unstable::tenancy::SettingSystem>()?;
         settings.use_org_store(Arc::new(settings::Store))?;
         service.settings = Some(settings.as_ref().clone());
         context.usage_counter(&service::UNITS_LIMIT, Arc::new(service::UnitCounter))?;
@@ -126,7 +126,7 @@ impl Module for OrganizationsModule {
         context.routes(http::routes(service.clone()))?;
         context.tools(tools::all(&service))?;
         // Kernel hỏi "nút này có thuộc khách không" (gắn tên miền với một cửa hàng…).
-        context.provide::<dyn autoxide_kernel::tenancy::OrgNodes>(service.clone())?;
+        context.provide::<dyn autoxide_kernel::unstable::tenancy::OrgNodes>(service.clone())?;
         context.provide::<dyn api::OrgGroups>(service.clone())?;
         context.provide::<dyn api::OrgDirectory>(service)
     }

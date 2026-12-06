@@ -9,15 +9,17 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Authenticator, Principal};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules};
-use autoxide_kernel::tenancy::{
-    CONNECTION_GROUP, MAIN_PLACEMENT, TenantContext, TenantHint, TenantId, TenantSetting,
-    TenantSettings, TenantStatus,
+use autoxide_kernel::module::Module;
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSetting, TenantSettings};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    CONNECTION_GROUP, MAIN_PLACEMENT, TenantHint, TenantStatus,
 };
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, tool};

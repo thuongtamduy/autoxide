@@ -8,7 +8,8 @@ use crate::error::Error;
 use crate::event::Subscription;
 use crate::job::JobRegistration;
 
-use super::{ClientSection, Manifest, Module, StartContext};
+use super::{Manifest, Module, StartContext};
+use crate::ops::client_config::ClientSection;
 
 /// What a module registered in `start`.
 #[derive(Clone, Default)]
@@ -116,14 +117,16 @@ impl StartContext<'_> {
         Ok(())
     }
 
-    /// Non-secret configuration the UI needs, served without sign-in at `GET /api/v1/kernel/client-config` under
-    /// the module name: only values anyone may see.
-    pub fn client_config(&mut self, section: ClientSection) -> Result<(), Error> {
-        let registered = &mut self.registered;
-        if registered.client_config.replace(section).is_some() {
-            return Err(Error::internal("client configuration registered twice".to_owned()));
+    unstable_pub! {
+        /// Non-secret configuration the UI needs, served without sign-in at `GET /api/v1/kernel/client-config`
+        /// under the module name: only values anyone may see.
+        fn client_config(&mut self, section: ClientSection) -> Result<(), Error> {
+            let registered = &mut self.registered;
+            if registered.client_config.replace(section).is_some() {
+                return Err(Error::internal("client configuration registered twice".to_owned()));
+            }
+            Ok(())
         }
-        Ok(())
     }
 
     /// Runs `step` on what this module registered once every module has started and the file storage is known (the

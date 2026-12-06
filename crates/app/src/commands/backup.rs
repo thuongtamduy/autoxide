@@ -185,7 +185,7 @@ pub(crate) fn file_store(runtime: &runtime::Runtime) -> Option<Arc<dyn Storage>>
 /// Migrator và danh sách module để chép `database`: module đang bật (`names`) cùng module tắt mà `database` có bảng
 /// (chế độ "nghỉ") — bảng của chúng đi theo bản chép, không bỏ lại dữ liệu.
 pub(crate) async fn with_dormant<'a>(
-    modules: &autoxide_kernel::module::Modules,
+    modules: &autoxide_kernel::unstable::module::Modules,
     database: &Database,
     names: &[&'a str],
 ) -> Result<(autoxide_kernel::migration::Migrator, Vec<&'a str>), String> {
@@ -224,10 +224,10 @@ pub(crate) async fn migrations_behind(
 /// được chép (bước 39 làm đủ). Trả lời cảnh báo để in
 /// (rỗng khi không có placement nào khác), và ghi log.
 async fn skipped_placements(
-    registry: Option<&autoxide_kernel::tenancy::DatabaseRegistry>,
+    registry: Option<&autoxide_kernel::unstable::tenancy::DatabaseRegistry>,
 ) -> Result<String, String> {
     let Some(registry) = registry else { return Ok(String::new()) };
-    if registry.mode() != autoxide_kernel::tenancy::TenancyMode::Multi {
+    if registry.mode() != autoxide_kernel::unstable::tenancy::TenancyMode::Multi {
         return Ok(String::new());
     }
     let others: Vec<String> = registry
@@ -235,7 +235,7 @@ async fn skipped_placements(
         .await
         .map_err(describe)?
         .into_iter()
-        .filter(|(id, _, _)| *id != autoxide_kernel::tenancy::MAIN_PLACEMENT)
+        .filter(|(id, _, _)| *id != autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT)
         .map(|(_, name, _)| name)
         .collect();
     if others.is_empty() {
@@ -459,8 +459,8 @@ pub(crate) fn describe(error: Error) -> String {
 mod tests {
     use super::*;
     use autoxide_auth::api::{Accounts, NewAccount};
-    use autoxide_kernel::config::ConfigSource;
     use autoxide_kernel::tenancy::TenantContext;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
     use futures_util::{StreamExt as _, TryStreamExt as _};
     use serde_json::Value;
@@ -572,7 +572,9 @@ mod tests {
     #[tokio::test]
     async fn multi_backup_all_roi_restore_placement() {
         use autoxide_host::tenancy::NewPlacement;
-        use autoxide_kernel::tenancy::{PlacementId, PlacementKind, TenancyConfig, TenancyMode};
+        use autoxide_kernel::unstable::tenancy::{
+            PlacementId, PlacementKind, TenancyConfig, TenancyMode,
+        };
         TestDatabase::run(async |test| {
             let scratch = Scratch::new();
             let files = scratch.0.join("files");
@@ -597,7 +599,7 @@ mod tests {
             let single = autoxide_host::tenancy::registry(
                 database.clone(),
                 settings.config.database.clone(),
-                autoxide_kernel::tenancy::TenancyConfig::default(),
+                autoxide_kernel::unstable::tenancy::TenancyConfig::default(),
             );
             assert_eq!(skipped_placements(Some(&single)).await.unwrap(), "");
             let registry = autoxide_host::tenancy::registry(

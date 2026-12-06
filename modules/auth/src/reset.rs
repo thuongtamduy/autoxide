@@ -15,8 +15,9 @@ use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
@@ -94,7 +95,7 @@ pub(crate) struct PasswordResets {
     pub translations: Translations,
     pub outbox: Outbox,
     /// Link theo tên miền của khách (`kernel.public_url`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     /// Sổ database: tìm khách ghi trong token của link.
@@ -449,7 +450,7 @@ mod tests {
                 mailer: services.resets.mailer.clone(),
                 translations: services.resets.translations.clone(),
                 outbox: services.resets.outbox.clone(),
-                links: autoxide_kernel::tenancy::SiteLinks::new(settings.clone()),
+                links: autoxide_kernel::unstable::tenancy::SiteLinks::new(settings.clone()),
                 url: Some("https://www.example.com/reset?token={token}".to_owned()),
                 databases: services.resets.databases.clone(),
             };

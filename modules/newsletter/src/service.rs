@@ -13,11 +13,11 @@ use autoxide_kernel::event::Outbox;
 use autoxide_kernel::i18n::Translations;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::antispam::SpamGuard;
 use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_kernel::unstable::public_url::PublicUrl;
 use autoxide_kernel::unstable::resource::ResourceDirectory;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tokens::OneTimeTokens;
 use uuid::Uuid;
 
@@ -40,7 +40,7 @@ pub(crate) struct NewsletterService {
     pub(crate) databases: DatabaseRegistry,
     pub(crate) config: NewsletterConfig,
     /// Link trong thư theo tên miền của khách (`kernel.public_url`); mặc định: địa chỉ máy chủ.
-    pub(crate) links: autoxide_kernel::tenancy::SiteLinks,
+    pub(crate) links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Sổ đồng ý của `compliance`; `None` khi chương trình không có `compliance`.
     pub(crate) consents: Option<Arc<dyn autoxide_compliance::api::ConsentLedger>>,
     /// Trần thư quảng cáo 24 giờ dùng chung với `notifications` (NĐ 91/2020 Điều 13 khoản 5).
@@ -128,7 +128,10 @@ impl NewsletterService {
     }
 
     /// Link trong thư theo tên miền của khách.
-    pub(crate) fn with_links(mut self, links: autoxide_kernel::tenancy::SiteLinks) -> Self {
+    pub(crate) fn with_links(
+        mut self,
+        links: autoxide_kernel::unstable::tenancy::SiteLinks,
+    ) -> Self {
         self.links = links;
         self
     }

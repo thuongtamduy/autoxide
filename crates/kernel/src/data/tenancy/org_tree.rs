@@ -28,7 +28,7 @@ use sea_orm::{
 };
 use uuid::Uuid;
 
-use super::{OrgId, TenantId};
+use super::{OrgId, TenantContext, TenantId};
 use crate::error::{Error, ErrorKind};
 use crate::rows;
 
@@ -669,4 +669,19 @@ mod migration {
             plan.drop_table("kernel_org_units");
         }
     }
+}
+
+/// A tenant's organization tree as the kernel sees it: it only asks "does this node belong to the tenant".
+/// The module that holds the organization tree (step 34) publishes `context.provide::<dyn OrgNodes>(…)` in
+/// `Module::start`; until a module publishes it, the kernel treats the tenant as having no nodes (e.g. a
+/// domain can only be attached to `null`).
+///
+/// Distinct from `OrgDirectory` of the `organizations` module (step 34, the full contract of the organization
+/// tree for other modules): this is the narrow part the kernel needs, and the kernel depends on no module.
+//
+// `#[async_trait]`: gọi hàm `async` qua `dyn Trait`.
+#[async_trait::async_trait]
+pub trait OrgNodes: Send + Sync {
+    /// `org` is a node (still usable) in the organization tree of tenant `tenant`.
+    async fn has_node(&self, tenant: &TenantContext, org: OrgId) -> Result<bool, Error>;
 }

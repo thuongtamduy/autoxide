@@ -2,11 +2,12 @@
 //! tính lại bằng `search::fold`; `down` trả `name_key` về `search::normalize`. Chạy trên database test đang chọn
 //! (gate chạy cả SQLite và Postgres).
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_testkit::{TestDatabase, all_tenants};
 use uuid::Uuid;
 

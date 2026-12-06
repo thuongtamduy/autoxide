@@ -1,7 +1,8 @@
 //! Tài khoản SePay của một khách: cấu hình nhóm `connection`, khách tự đặt qua
 //! `PUT /api/v1/kernel/settings/{name}`. Trường bí mật không bao giờ được trả lại.
 
-use autoxide_kernel::tenancy::{CONNECTION_GROUP, TenantSetting};
+use autoxide_kernel::tenancy::TenantSetting;
+use autoxide_kernel::unstable::tenancy::CONNECTION_GROUP;
 
 /// API token của SePay API v2 (đọc giao dịch để đối soát, thử kết nối).
 pub(crate) const API_TOKEN: TenantSetting = TenantSetting::new(

@@ -38,11 +38,12 @@ use autoxide_kernel::db::{
 };
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::tenancy::{TenantId, TenantStatus};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Precision, Timestamp};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn, KeyKind};
+use autoxide_kernel::unstable::tenancy::TenantStatus;
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 

@@ -31,8 +31,9 @@ use std::time::Duration;
 use uuid::Uuid;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::unstable::tenancy::resolve_link_token;
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
 
 /// Giá trị `iss` của mọi token Autoxide cấp.
 const ISSUER: &str = "autoxide";

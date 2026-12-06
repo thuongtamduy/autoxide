@@ -14,6 +14,23 @@
 // `#[derive(Record)]` sinh mã gọi `::autoxide_kernel::…`; dòng này cho chính kernel dùng được derive đó.
 extern crate self as autoxide_kernel;
 
+// Hàm của kiểu ổn định mà chữ ký nhắc kiểu thử nghiệm (`unstable::…`): công khai khi bật feature `unstable`, còn lại
+// chỉ mã trong kernel gọi được. Viết một lần thay vì chép hàm hai bản `#[cfg(…)]`; dùng được trong khối `impl`.
+macro_rules! unstable_pub {
+    ($(#[$meta:meta])* async fn $($item:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$meta])* pub async fn $($item)*
+        #[cfg(not(feature = "unstable"))]
+        $(#[$meta])* pub(crate) async fn $($item)*
+    };
+    ($(#[$meta:meta])* fn $($item:tt)*) => {
+        #[cfg(feature = "unstable")]
+        $(#[$meta])* pub fn $($item)*
+        #[cfg(not(feature = "unstable"))]
+        $(#[$meta])* pub(crate) fn $($item)*
+    };
+}
+
 mod contracts;
 mod data;
 mod ops;

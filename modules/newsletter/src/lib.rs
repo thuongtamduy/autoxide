@@ -63,8 +63,8 @@ struct NewsletterModule {
 // gì cần service (route, tool MCP, job, nghe event, dữ liệu cá nhân, số liệu, thao tác hàng loạt).
 impl Module for NewsletterModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        use autoxide_kernel::tenancy::Relocation;
+        use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::tenancy::Relocation;
         let navigation = Navigation::default()
             .group(NavGroup::new("marketing", "Marketing", "megaphone", 40))
             .item(NavItem::new("marketing.newsletter", "marketing", "Newsletter", 30).permissions(
@@ -132,7 +132,7 @@ impl Module for NewsletterModule {
         let config = self.config.clone().ok_or_else(|| {
             Error::internal("module `newsletter` started before it was configured")
         })?;
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let parts = Parts {
             outbox: context.kernel()?,
             guard: context.require::<SpamGuard>()?,
@@ -151,7 +151,7 @@ impl Module for NewsletterModule {
             context.events().contains(autoxide_kernel::unstable::mail::DELIVERY_FAILED);
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `newsletter.link.*` (kernel kiểm host).
         let links = context
-            .require::<autoxide_kernel::tenancy::SiteLinks>()
+            .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
             .map(|links| (*links).clone())
             .unwrap_or_default();
         let settings = context.require::<dyn autoxide_kernel::tenancy::TenantSettings>().ok();
@@ -292,15 +292,17 @@ pub(crate) mod testing {
     /// Bên gửi mail giả dùng chung (testkit).
     pub use autoxide_testkit::FakeMailer;
 
-    use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+    use autoxide_kernel::tenancy::TenantContext;
+    use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
     use std::sync::Arc;
     use std::time::Duration;
 
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard};
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
 
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::i18n::Translations;

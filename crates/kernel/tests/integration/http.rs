@@ -9,11 +9,12 @@
 use autoxide_kernel::time::Timestamp;
 use std::time::{Duration, Instant};
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, CorsOrigins, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Validate;
 use autoxide_kernel::http::{self, Api, Shutdown, ValidJson};
 use autoxide_kernel::response::{Data, Problem};
+use autoxide_kernel::unstable::config::{ConfigSource, CorsOrigins, HttpConfig};
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query};

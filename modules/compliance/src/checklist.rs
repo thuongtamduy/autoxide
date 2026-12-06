@@ -16,9 +16,10 @@ use std::sync::{Arc, RwLock};
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantId};
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
 use autoxide_kernel::unstable::template::Output;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use serde::Serialize;
 use serde_json::{Value, json};
 use uuid::Uuid;

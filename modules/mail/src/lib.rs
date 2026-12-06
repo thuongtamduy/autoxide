@@ -27,9 +27,9 @@ use autoxide_kernel::event::EventInfo;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::connections::ConnectionProbe;
 use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::MailConfig;
 use crate::service::{MailService, Sender};

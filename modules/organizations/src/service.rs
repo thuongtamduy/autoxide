@@ -17,9 +17,10 @@ use autoxide_kernel::db::{Col, Queries, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_immutable, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::search::fold;
+use autoxide_kernel::unstable::tenancy::root_immutable;
 
 use uuid::Uuid;
 
@@ -80,21 +81,21 @@ pub(crate) struct OrgService {
     pub(crate) outbox: Outbox,
     config: OrganizationsConfig,
     /// Cài đặt theo nút mọi module đã khai (bước 34 mục 4).
-    pub(crate) catalog: autoxide_kernel::tenancy::OrgSettingCatalog,
+    pub(crate) catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
     /// Kiểm địa chỉ của hồ sơ công khai (module `address`); `None`: app không có module đó.
     pub(crate) units: Option<std::sync::Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Hạn mức số nút theo gói (bước 35).
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Hệ cài đặt của kernel: đọc giá trị hiệu lực qua cache, kiểm luật chéo lúc
     /// lưu. `None` chỉ khi app không có module `kernel` (không xảy ra ở app thật).
-    pub(crate) settings: Option<autoxide_kernel::tenancy::SettingSystem>,
+    pub(crate) settings: Option<autoxide_kernel::unstable::tenancy::SettingSystem>,
 }
 
 impl OrgService {
     pub(crate) fn new(
         outbox: Outbox,
         config: OrganizationsConfig,
-        catalog: autoxide_kernel::tenancy::OrgSettingCatalog,
+        catalog: autoxide_kernel::unstable::tenancy::OrgSettingCatalog,
     ) -> Self {
         OrgService {
             outbox,

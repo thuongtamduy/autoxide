@@ -2,7 +2,8 @@
 
 use autoxide_kernel::access::{ActorKind, Scope};
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;

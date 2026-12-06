@@ -12,16 +12,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{
     ClaimRequest, EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
     JobStatus, Schedule, claim_for, jobs_migration, tenant_table,
 };
-use autoxide_kernel::module::{Module, Modules};
+use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 use serde::Serialize;

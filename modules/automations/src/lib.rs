@@ -33,8 +33,8 @@ use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
+use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::unstable::summary::SummaryMetrics;
 use autoxide_kernel::unstable::work::WorkSource;
 

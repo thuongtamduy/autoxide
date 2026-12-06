@@ -90,8 +90,8 @@ impl JobHandler for SealEntries {
 // thân webhook và chu kỳ kéo biến động lấy từ cấu hình), `start` dựng service rồi đăng ký những gì cần service.
 impl Module for LedgerModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        use autoxide_kernel::tenancy::{Relocation, TablePolicy};
+        use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::tenancy::{Relocation, TablePolicy};
         use std::time::Duration;
         let navigation =
             Navigation::default().group(NavGroup::new("finance", "Finance", "wallet", 80)).item(

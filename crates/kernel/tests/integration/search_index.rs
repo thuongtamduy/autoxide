@@ -12,11 +12,12 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::pagination::{Order, Page, PageQuery, PageRequest, Pagination};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::search::{
     SearchBackend, SearchDoc, SearchHit, SearchHits, SearchIndex, SearchKind, SearchRequest,
     SearchSource,
 };
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 

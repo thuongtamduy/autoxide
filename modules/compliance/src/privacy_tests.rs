@@ -402,7 +402,7 @@ async fn so_yeu_cau_chu_the_han_la_du_lieu_va_xoa_gia_tri() {
         };
         ledger
             .grant(
-                autoxide_kernel::tenancy::DEFAULT_TENANT,
+                autoxide_kernel::unstable::tenancy::DEFAULT_TENANT,
                 email.clone(),
                 ConsentKey::new("marketing", "", "email"),
                 evidence,
@@ -473,7 +473,7 @@ async fn muc_dich_kem_so_nguoi_dong_y_va_da_rut() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
         let ledger = app.api::<dyn ConsentLedger>().unwrap();
-        let tenant = autoxide_kernel::tenancy::DEFAULT_TENANT;
+        let tenant = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
         let evidence = || ConsentEvidence {
             text: "Send me news".to_owned(),
             text_version: "1".to_owned(),

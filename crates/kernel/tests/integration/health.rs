@@ -5,9 +5,10 @@
 // Trong `src/` thì KHÔNG được khai dòng này (`cargo xtask check` chặn).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::http::{self, Api};
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_testkit::TestDatabase;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};

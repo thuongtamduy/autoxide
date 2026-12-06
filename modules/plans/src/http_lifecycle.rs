@@ -327,7 +327,7 @@ async fn suspend_tenant(
 ) -> Result<NoContent, Error> {
     operator(&principal, &SUBSCRIPTIONS_MANAGE)?;
     let tenant = TenantId::from_uuid(tenant_id);
-    if tenant == autoxide_kernel::tenancy::DEFAULT_TENANT {
+    if tenant == autoxide_kernel::unstable::tenancy::DEFAULT_TENANT {
         return Err(Error::validation(vec![FieldError::new(
             "tenant_id",
             "not_allowed",

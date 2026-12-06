@@ -10,8 +10,9 @@ use std::sync::{Arc, Mutex};
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
 use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::unstable::tenancy::Site;
 use serde_json::json;
 
@@ -525,8 +526,8 @@ async fn banner_khach_khac_khong_thay() {
             TenantId::from_uuid(Uuid::now_v7()),
             "other",
             "Other",
-            autoxide_kernel::tenancy::TenantStatus::Active,
-            autoxide_kernel::tenancy::MAIN_PLACEMENT,
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             h.tenant.database().clone(),
         );
         let write = autoxide_testkit::all_tenants(other.database()).begin_write().await.unwrap();

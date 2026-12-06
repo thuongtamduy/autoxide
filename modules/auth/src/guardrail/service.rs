@@ -10,7 +10,8 @@ use autoxide_kernel::db::{AllTenantsTx, Cond, ControlPlane, Handle, Queries as _
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, Outbox, Subscription};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenancyMode, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, TenancyMode};
 use uuid::Uuid;
 
 use super::entity::GuardrailRow;
@@ -388,13 +389,13 @@ pub(crate) fn subscriptions(service: Option<Arc<GuardrailService>>) -> Vec<Subsc
 pub(crate) struct GuardrailSwitch(pub(crate) Arc<GuardrailService>);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::tenancy::SwitchHook for GuardrailSwitch {
+impl autoxide_kernel::unstable::tenancy::SwitchHook for GuardrailSwitch {
     async fn switch(
         &self,
         control: &AllTenantsTx,
-        relocation: &autoxide_kernel::tenancy::RelocationSwitch,
+        relocation: &autoxide_kernel::unstable::tenancy::RelocationSwitch,
     ) -> Result<(), Error> {
-        if relocation.kind != autoxide_kernel::tenancy::RelocationKind::Split {
+        if relocation.kind != autoxide_kernel::unstable::tenancy::RelocationKind::Split {
             return Ok(());
         }
         let (source, target) = (relocation.source.as_uuid(), relocation.target.as_uuid());

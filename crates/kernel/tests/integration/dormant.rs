@@ -16,9 +16,10 @@ use autoxide_kernel::i18n::Language;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, Plan, Table};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{DormantContext, Module, Modules, StartContext};
+use autoxide_kernel::module::{DormantContext, Module, StartContext};
 use autoxide_kernel::privacy::{PersonalData, USER_DELETED, deleted_user};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::sea_query::{Alias, Expr, Query};
@@ -80,7 +81,7 @@ impl EventHandler for LegacyPrivacy {
 const BLOCKER: Uuid = Uuid::from_u128(0xB10C);
 
 #[async_trait::async_trait]
-impl autoxide_kernel::tenancy::BeforeTenantErased for LegacyPrivacy {
+impl autoxide_kernel::unstable::tenancy::BeforeTenantErased for LegacyPrivacy {
     async fn before_erase(&self, tenant: &TenantContext) -> Result<(), Error> {
         // Đọc bảng của module: database chưa có bảng thì lỗi — kernel không được gọi hook ở đó.
         if notes(tenant, BLOCKER).await > 0 {
@@ -411,7 +412,7 @@ pub(super) async fn placement(app: &TestApp, name: &str) -> autoxide_kernel::dat
         .to_owned();
     let row = app.database().write().query_one(&select).await.unwrap().unwrap();
     let id: Uuid = row.try_get("", "id").unwrap();
-    let id = autoxide_kernel::tenancy::PlacementId::from_uuid(id);
+    let id = autoxide_kernel::unstable::tenancy::PlacementId::from_uuid(id);
     app.registry().placement_database(id).await.unwrap()
 }
 

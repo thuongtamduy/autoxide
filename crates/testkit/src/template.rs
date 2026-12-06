@@ -27,9 +27,10 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use autoxide_kernel::config::{DatabaseBackend, DatabaseConfig, DatabaseUrl};
+use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::Migrator;
+use autoxide_kernel::unstable::config::{DatabaseConfig, DatabaseUrl};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend};
 use uuid::Uuid;
 

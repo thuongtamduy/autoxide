@@ -7,7 +7,7 @@ use autoxide_kernel::db::{Cond, ControlPlane, Find, GlobalRead, Queries as _};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest};
-use autoxide_kernel::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
 use crate::api::{Address, AddressInput, AdministrativeUnit};
 use crate::entity::{Dataset, Unit};

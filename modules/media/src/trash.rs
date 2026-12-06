@@ -8,9 +8,10 @@ use autoxide_kernel::db::{AllTenants, Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
 use crate::entity::item::Model as Item;
 use crate::events;

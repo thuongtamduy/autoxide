@@ -3,7 +3,7 @@
 //! nhóm; bộ đếm chống dò và mã chống spam là dữ liệu
 //! tạm, không đi đâu cả.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

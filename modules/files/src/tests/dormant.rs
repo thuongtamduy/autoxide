@@ -3,10 +3,10 @@
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler};
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::storage::Storage as _;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;

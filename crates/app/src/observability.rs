@@ -3,7 +3,7 @@
 
 use autoxide_host::logging;
 use autoxide_host::telemetry::OtlpExport;
-use autoxide_kernel::config::Config;
+use autoxide_kernel::unstable::config::Config;
 
 /// Tay nắm của phần observability đang chạy. Gọi [`shutdown`](Self::shutdown) trước
 /// khi tiến trình thoát (sau khi runtime tokio đã dừng).

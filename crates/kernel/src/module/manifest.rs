@@ -171,9 +171,11 @@ impl Manifest {
         &self.tenant_settings
     }
 
-    /// The declared organization-tree settings.
-    pub fn declared_org_settings(&self) -> &[crate::tenancy::OrgSetting] {
-        &self.org_settings
+    unstable_pub! {
+        /// The declared organization-tree settings.
+        fn declared_org_settings(&self) -> &[crate::tenancy::OrgSetting] {
+            &self.org_settings
+        }
     }
 
     /// The declared translations: `(language, JSON content)`.
@@ -255,13 +257,15 @@ impl Manifest {
         self
     }
 
-    /// Settings inherited down the organization tree (step 34), named `<module>.<name>`.
-    pub fn org_settings(
-        mut self,
-        settings: impl IntoIterator<Item = crate::tenancy::OrgSetting>,
-    ) -> Self {
-        self.org_settings.extend(settings);
-        self
+    unstable_pub! {
+        /// Settings inherited down the organization tree (step 34), named `<module>.<name>`.
+        fn org_settings(
+            mut self,
+            settings: impl IntoIterator<Item = crate::tenancy::OrgSetting>,
+        ) -> Self {
+            self.org_settings.extend(settings);
+            self
+        }
     }
 
     /// Tenant-level tables that must be KEPT when a tenant is permanently deleted, such as accounting
@@ -412,10 +416,12 @@ impl Manifest {
         self
     }
 
-    /// Sub-area groups and menu items for the UI (step 51 P1).
-    pub fn navigation(mut self, navigation: Navigation) -> Self {
-        self.navigation = navigation;
-        self
+    unstable_pub! {
+        /// Sub-area groups and menu items for the UI (step 51 P1).
+        fn navigation(mut self, navigation: Navigation) -> Self {
+            self.navigation = navigation;
+            self
+        }
     }
 
     /// Reason lists (step 51 P18), named `<module>.<action>`. Experimental: needs the feature `unstable`.
@@ -439,11 +445,13 @@ impl Manifest {
         self
     }
 
-    /// How each tenant-level table travels when a branch is split off or two tenants are merged (step 38).
-    /// Without it the policy is inferred from the columns.
-    pub fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
-        self.relocation = relocation;
-        self
+    unstable_pub! {
+        /// How each tenant-level table travels when a branch is split off or two tenants are merged (step 38).
+        /// Without it the policy is inferred from the columns.
+        fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
+            self.relocation = relocation;
+            self
+        }
     }
 
     /// Declarations of the experimental tier: their shape may change in a minor

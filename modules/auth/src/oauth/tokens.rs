@@ -114,7 +114,7 @@ impl OAuthService {
             .tenant(id)
             .await
             .map_err(|_| OAuthError::invalid_grant("The code or token is not valid."))?;
-        autoxide_kernel::tenancy::ensure_serving(&tenant)
+        autoxide_kernel::unstable::tenancy::ensure_serving(&tenant)
             .map_err(|_| OAuthError::invalid_grant("The code or token is not valid."))?;
         Ok(tenant)
     }
@@ -356,7 +356,7 @@ impl OAuthService {
         let invalid = crate::token::invalid_token;
         let tenant_id = tenant_of(token, ACCESS_PREFIX).ok_or_else(invalid)?;
         let tenant = self.databases.tenant(tenant_id).await.map_err(|_| invalid())?;
-        autoxide_kernel::tenancy::ensure_serving(&tenant)?;
+        autoxide_kernel::unstable::tenancy::ensure_serving(&tenant)?;
         let now = Timestamp::now();
         let read = tenant.db().read();
         let row = read

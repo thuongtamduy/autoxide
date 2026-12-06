@@ -52,7 +52,7 @@ struct MenusModule {
 // gì cần service (route, tool MCP, khối, cấu hình cho giao diện…).
 impl Module for MenusModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
         // Không nhầm với sổ điều hướng của trang quản trị: đây chính là sổ đó, mục "Menus" của nhóm nội dung.
         let navigation =
             Navigation::default().group(NavGroup::new("content", "Content", "file", 50)).item(
@@ -98,8 +98,8 @@ impl Module for MenusModule {
         };
         // Luật chéo lúc lưu: ngôn ngữ mặc định đã đặt phải thuộc danh sách ngôn ngữ.
         let server_locales = config.locales.clone();
-        context.require::<autoxide_kernel::tenancy::SettingSystem>()?.rule(
-            autoxide_kernel::tenancy::SettingRule::new(
+        context.require::<autoxide_kernel::unstable::tenancy::SettingSystem>()?.rule(
+            autoxide_kernel::unstable::tenancy::SettingRule::new(
                 &[config::TENANT_LOCALES.name(), config::TENANT_DEFAULT_LOCALE.name()],
                 move |view| config::locales_fit(view, &server_locales),
             ),
@@ -111,7 +111,7 @@ impl Module for MenusModule {
         // Khối `menus.menu` của trang dựng từ khối (bước 67).
         context.block_data(blocks::MENU.name, Arc::new(blocks::MenuBlocks(service.clone())))?;
         // Dữ liệu mẫu cho khách mới (gói có `sample_data`) và cho `autoxide demo`.
-        context.contribute::<dyn autoxide_kernel::tenancy::SampleData>(Arc::new(
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::SampleData>(Arc::new(
             sample::SampleMenus(service.clone()),
         ))?;
         // Ngôn ngữ là cấu hình theo khách: request xác định được khách thì lấy của khách.

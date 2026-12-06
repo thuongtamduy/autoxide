@@ -9,15 +9,17 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use autoxide_kernel::access::{Authenticator, Principal};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http;
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules, StartContext};
-use autoxide_kernel::tenancy::{
-    OrgSetting, OrgSettingStore, SettingRule, SettingSystem, StoredOrgSetting, TenantContext,
-    TenantHint, TenantSetting, root_of,
+use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::tenancy::{TenantContext, TenantSetting, root_of};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    OrgSetting, OrgSettingStore, SettingRule, SettingSystem, StoredOrgSetting, TenantHint,
 };
 use autoxide_testkit::TestDatabase;
 use axum::Router;

@@ -13,7 +13,7 @@ use autoxide_kernel::access::{Authenticator, Permission, Principal};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantHint};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantHint};
 use autoxide_testkit::{TestApp, TestDatabase};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};

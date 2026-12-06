@@ -13,9 +13,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, root_of};
+use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::unstable::storage::Storage as _;
 use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};

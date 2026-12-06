@@ -18,10 +18,11 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{MAX_LIMIT, NaturalOrderPageQuery, Page, PageRequest};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::entitlement::{
     EntitlementsHandle, TenantAccess, TenantEntitlements,
 };
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
 use uuid::Uuid;
 
 use crate::entity::{
@@ -150,14 +151,14 @@ pub(crate) struct PlansService {
     /// Hạn của một chỗ giữ chưa xác nhận.
     pub hold: time::Duration,
     /// Sổ khách của kernel: khoá hẳn khách (`suspend`, xoá sau thời hạn lưu).
-    pub tenants: Option<Arc<autoxide_kernel::tenancy::TenantAdmin>>,
+    pub tenants: Option<Arc<autoxide_kernel::unstable::tenancy::TenantAdmin>>,
     /// Gửi mail nhắc thanh toán (module `mail`); `None` thì không nhắc.
     pub mailer: Option<Arc<dyn autoxide_kernel::unstable::mail::Mailer>>,
     pub translations: autoxide_kernel::i18n::Translations,
     /// `AUTOXIDE_PLANS_REMINDER_DAYS`: nhắc trước hạn chừng này ngày.
     pub reminder_days: Vec<u32>,
     /// Xuất dữ liệu khách của kernel: tự xin một lượt khi thuê bao bị huỷ.
-    pub exports: Option<Arc<autoxide_kernel::tenancy::TenantExports>>,
+    pub exports: Option<Arc<autoxide_kernel::unstable::tenancy::TenantExports>>,
     /// Kiểm địa chỉ của hồ sơ xuất hoá đơn (module `address`); `None` thì không nhận địa chỉ.
     pub units: Option<Arc<dyn autoxide_address::api::AdministrativeUnits>>,
     /// Hàng đợi job của module (cấp phát khách chạy nền).

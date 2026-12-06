@@ -45,7 +45,7 @@ pub(crate) struct PasskeyService {
     /// Cấu hình của máy chủ; `None`: passkey tắt ở khách chưa đặt `auth.passkey_rp_id`.
     server: Option<PasskeyConfig>,
     /// Đọc `auth.passkey_rp_id` của khách, kiểm còn là tên miền đã xác minh của khách đó.
-    links: autoxide_kernel::tenancy::SiteLinks,
+    links: autoxide_kernel::unstable::tenancy::SiteLinks,
 }
 
 impl PasskeyService {
@@ -64,12 +64,15 @@ impl PasskeyService {
             sessions,
             outbox,
             server: config.cloned(),
-            links: autoxide_kernel::tenancy::SiteLinks::default(),
+            links: autoxide_kernel::unstable::tenancy::SiteLinks::default(),
         })
     }
 
     /// Đọc RP ID theo khách (`auth.passkey_rp_id`) qua `links` của kernel.
-    pub(crate) fn with_links(mut self, links: autoxide_kernel::tenancy::SiteLinks) -> Self {
+    pub(crate) fn with_links(
+        mut self,
+        links: autoxide_kernel::unstable::tenancy::SiteLinks,
+    ) -> Self {
         self.links = links;
         self
     }

@@ -11,13 +11,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use autoxide_kernel::access::{Authenticator, Principal};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
 use autoxide_kernel::response::Data;
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext,
-    TenantHint, TenantId,
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
+use autoxide_kernel::unstable::tenancy::{
+    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantHint,
 };
 use autoxide_testkit::TestDatabase;
 use axum::Router;

@@ -21,8 +21,9 @@ use autoxide_kernel::db::{AllTenantsTx, Executor, Handle, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::store::{AppStore, PurchaseState, StorePurchase, StorePurchases};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use uuid::Uuid;
 
 use crate::entity::{plan, subscription};
