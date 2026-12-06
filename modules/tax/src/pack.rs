@@ -816,4 +816,15 @@ mod tests {
         }
         assert_eq!(BuyerKind::parse("company"), None);
     }
+
+    /// Hồ sơ thuế đọc từ JSON thiếu `tax_resident` (bản cũ): mặc định là cư trú.
+    #[test]
+    fn ho_so_thieu_cu_tru_la_cu_tru() {
+        let profile: crate::api::TaxProfile = serde_json::from_value(serde_json::json!({
+            "org_id": uuid::Uuid::nil(), "jurisdiction": "VN", "tax_code": null, "regime": "vat_credit",
+            "business_lines": [], "annual_revenue": null, "legal_name": null, "address": null
+        }))
+        .unwrap();
+        assert!(profile.tax_resident);
+    }
 }
