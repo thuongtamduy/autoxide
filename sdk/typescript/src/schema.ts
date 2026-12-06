@@ -12964,7 +12964,8 @@ export type Data_RuleResponse = {
      * Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,
      * `credential_revoked` (the API key that created or enabled it was revoked), or
      * `owner_access_revoked` (the account it runs as was locked out, recovered by email,
-     * disabled or deleted; a person must check the rule and enable it again).
+     * disabled or deleted; a person must check the rule and enable it again), or
+     * `trigger_invalid` (its stored trigger can no longer be read; edit the trigger).
      */
     status_reason?: string | null;
     /** IANA time zone of the schedule. */
@@ -26551,7 +26552,8 @@ export type Page_RuleResponse = {
      * Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,
      * `credential_revoked` (the API key that created or enabled it was revoked), or
      * `owner_access_revoked` (the account it runs as was locked out, recovered by email,
-     * disabled or deleted; a person must check the rule and enable it again).
+     * disabled or deleted; a person must check the rule and enable it again), or
+     * `trigger_invalid` (its stored trigger can no longer be read; edit the trigger).
      */
     status_reason?: string | null;
     /** IANA time zone of the schedule. */
@@ -31388,7 +31390,8 @@ export type RuleResponse = {
    * Why the rule paused: `rate_limit`, `permission_lost`, `owner_unavailable`,
    * `credential_revoked` (the API key that created or enabled it was revoked), or
    * `owner_access_revoked` (the account it runs as was locked out, recovered by email,
-   * disabled or deleted; a person must check the rule and enable it again).
+   * disabled or deleted; a person must check the rule and enable it again), or
+   * `trigger_invalid` (its stored trigger can no longer be read; edit the trigger).
    */
   status_reason?: string | null;
   /** IANA time zone of the schedule. */
