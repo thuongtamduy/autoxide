@@ -37,13 +37,13 @@ use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
-use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::analytics::{AnalyticsCatalog, AnalyticsEvent, Source};
+use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::summary::SummaryMetric;
 
 use crate::config::AnalyticsConfig;

@@ -5,11 +5,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::http::{NoStore, State, ValidJson, Validate, endpoint};
+use autoxide_kernel::http::{State, ValidJson, Validate, endpoint};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Created;
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::NoStore;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, all_tenants};
 use serde::Deserialize;

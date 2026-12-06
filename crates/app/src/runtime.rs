@@ -4,14 +4,14 @@
 
 use autoxide_host::metrics::{self, Metrics};
 use autoxide_host::telemetry;
-use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::config::Config;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Dispatcher;
-use autoxide_kernel::http::{self, Api};
 use autoxide_kernel::job::Worker;
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::http::Api;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 
 use crate::settings::Settings;
@@ -28,7 +28,7 @@ pub struct Runtime {
     /// Worker chạy job; `serve` chạy nó nền; `autoxide jobs` dùng nó để xem, chạy lại.
     pub worker: Worker,
     /// Cờ "đang tắt" mà `/health/ready` đọc; `serve` bật nó khi nhận tín hiệu dừng.
-    pub draining: http::Draining,
+    pub draining: autoxide_host::http::Draining,
     /// Router chỉ có `/metrics`, khi số đo có port riêng (`AUTOXIDE_HTTP_METRICS_ADDRESS`):
     /// `serve` mở port đó; `/metrics` khi ấy không có trên port của API.
     pub metrics: Option<axum::Router>,
@@ -109,8 +109,8 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
             return Err(error.to_string());
         }
     };
-    let draining = http::Draining::default();
-    let mut root = http::health_routes(database.clone(), draining.clone());
+    let draining = autoxide_host::http::Draining::default();
+    let mut root = autoxide_host::http::health_routes(database.clone(), draining.clone());
     let mut metrics_router = None;
     // Bộ thu số đo là toàn tiến trình: bật một lần, ở đây — khi phục vụ `/metrics`, khi gửi số đo qua OTLP,
     // hay cả hai (mỗi số đo đi tới cả hai nơi).
@@ -161,9 +161,11 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     let public_url = modules
         .api::<autoxide_kernel::unstable::public_url::PublicUrl>()
         .and_then(|url| url.base().ok().map(str::to_owned));
-    let mut extras = http::Extras::default()
+    let mut extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(authenticator)
-        .authorization_server(modules.api::<dyn autoxide_kernel::access::AuthorizationServer>())
+        .authorization_server(
+            modules.api::<dyn autoxide_kernel::unstable::access::AuthorizationServer>(),
+        )
         .idempotency(modules.api::<dyn IdempotencyStore>())
         .translations(modules.translations().clone())
         .permissions(modules.permissions().clone())
@@ -181,7 +183,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     if let Some(registry) = modules.tenancy() {
         extras = extras.tenancy(registry);
     }
-    let api = http::build(&config.http, root, routes, extras);
+    let api = autoxide_kernel::unstable::http::build(&config.http, root, routes, extras);
     Ok(Runtime {
         config,
         database,

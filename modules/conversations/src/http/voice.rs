@@ -9,12 +9,12 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    Headers, Params, Path, Query, RawBody, Schema, State, StreamedDownload, ValidJson, Validate,
-    endpoint,
+    Headers, Params, Path, Query, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::{RawBody, StreamedDownload};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

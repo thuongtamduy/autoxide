@@ -14,11 +14,11 @@ pub(crate) mod validate;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{EventCatalog, Outbox};
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::tenancy::DatabaseRegistry;
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::automation::AutomationDirectory;
 use autoxide_kernel::unstable::template::TemplateEngine;
 use uuid::Uuid;
@@ -48,7 +48,7 @@ pub(crate) struct Automations {
     /// Số liệu dùng được làm kích hoạt `metric`.
     pub metrics: crate::metrics::MetricSources,
     /// Mọi permission đã khai (permission không theo nút thì giới hạn chỉ theo tên).
-    pub permissions: autoxide_kernel::access::PermissionCatalog,
+    pub permissions: autoxide_kernel::unstable::access::PermissionCatalog,
     pub config: AutomationsConfig,
 }
 
@@ -94,7 +94,7 @@ pub(crate) async fn bounded(
     tenant: &autoxide_kernel::tenancy::TenantContext,
     owner: autoxide_kernel::access::Principal,
     rule: &crate::entity::rule::Model,
-    catalog: &autoxide_kernel::access::PermissionCatalog,
+    catalog: &autoxide_kernel::unstable::access::PermissionCatalog,
 ) -> Result<autoxide_kernel::access::Principal, Error> {
     let Some(raw) = &rule.run_as_limit else { return Ok(owner) };
     let limit: autoxide_kernel::access::PrincipalSnapshot =
@@ -107,7 +107,7 @@ pub(crate) async fn bounded(
     // Loại credential của người lưu luật nằm trong bản chụp: client OAuth thì luật chạy dưới danh nghĩa grant đó (loại
     // `agent`, audit thấy grant; `run_as_api_key` giữ ID grant để tạm dừng khi grant bị thu hồi), API key thì gắn key.
     if let Some(oauth) = limit.oauth() {
-        bounded = bounded.with_oauth(autoxide_kernel::access::OAuthAccess::new(
+        bounded = bounded.with_oauth(autoxide_kernel::unstable::access::OAuthAccess::new(
             oauth.grant_id(),
             oauth.client_id().to_owned(),
             String::new(),

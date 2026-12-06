@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use autoxide_kernel::http::AppRouter;
+use autoxide_kernel::unstable::http::AppRouter;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};

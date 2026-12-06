@@ -39,12 +39,12 @@ use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Event, Subscription};
-use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::mail::Mailer;
 
 use crate::config::CommentsConfig;
@@ -292,12 +292,13 @@ pub(crate) mod testing {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use autoxide_kernel::access::{PostingVerification, Principal};
+    use autoxide_kernel::access::Principal;
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
     use autoxide_kernel::error::Error;
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::i18n::Translations;
+    use autoxide_kernel::unstable::access::PostingVerification;
     use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard};
 
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};

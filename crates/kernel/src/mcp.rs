@@ -37,18 +37,20 @@
 //! .read_only();
 //! ```
 
-mod background;
+pub(crate) mod background;
+pub(crate) mod deprecation;
 mod elicit;
 mod output;
 mod prompts;
-mod resources;
+pub(crate) mod resources;
 
-pub use background::Background;
+pub(crate) use background::Background;
 pub(crate) use background::TaskStatus;
+pub(crate) use deprecation::ToolDeprecation;
 pub(crate) use elicit::Elicitation;
 pub use prompts::{Prompt, PromptArgument, PromptArguments, PromptMessage};
+pub use resources::McpResource;
 pub(crate) use resources::schema_document;
-pub use resources::{McpResource, SCHEMA_MIME};
 
 use std::future::Future;
 use std::marker::PhantomData;
@@ -157,33 +159,6 @@ pub(crate) trait ToolHandler: Send + Sync {
     ) -> Result<Value, Error>;
 }
 
-/// A deprecated tool (declared with `Deprecation::tool` in `Manifest::deprecations`): the date,
-/// the removal date and the replacement tool, full names.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub struct ToolDeprecation {
-    /// `YYYY-MM-DD` (UTC).
-    pub since: String,
-    /// Date the tool is removed, `YYYY-MM-DD` (UTC), if decided.
-    pub sunset: Option<String>,
-    /// The replacement tool, full name `<module>.<name>`.
-    pub successor: Option<String>,
-}
-
-impl ToolDeprecation {
-    /// The English sentence appended to the tool's description and to the warning in the result.
-    pub fn sentence(&self, tool: &str) -> String {
-        let mut text = format!("Tool `{tool}` is deprecated since {}.", self.since);
-        if let Some(sunset) = &self.sunset {
-            text.push_str(&format!(" It will be removed on {sunset}."));
-        }
-        if let Some(successor) = &self.successor {
-            text.push_str(&format!(" Use `{successor}` instead."));
-        }
-        text
-    }
-}
-
 /// An MCP tool declared by a module.
 #[derive(Clone)]
 pub struct Tool {
@@ -287,12 +262,16 @@ impl Tool {
     /// The tool starts work in the background (an export, a move, an import) and returns its first state:
     /// a client that takes MCP tasks gets a task it follows with `tasks/get` and may stop with `tasks/cancel`
     /// (see [`Background`]). The status and cancel tools must be tools of the same module.
+    /// Experimental tier: feature `unstable`.
+    // Kiểu `Background` ở hạng thử nghiệm nên hàm nhắc nó chỉ `pub` khi bật feature (`#[unstable_pub]`).
+    #[autoxide_macros::unstable_pub]
     pub fn runs_in_background(mut self, background: Background) -> Self {
         self.background = Some(background);
         self
     }
 
-    /// Xem [`runs_in_background`](Self::runs_in_background).
+    /// Xem [`runs_in_background`](Self::runs_in_background). Experimental tier: feature `unstable`.
+    #[autoxide_macros::unstable_pub]
     pub fn background(&self) -> Option<&Background> {
         self.background.as_ref()
     }
@@ -454,6 +433,8 @@ impl Tool {
     }
 
     /// Present when the tool is deprecated (set by `Modules::tools` from `Manifest::deprecations`).
+    /// Experimental tier: feature `unstable`.
+    #[autoxide_macros::unstable_pub]
     pub fn deprecation(&self) -> Option<&ToolDeprecation> {
         self.deprecation.as_ref()
     }

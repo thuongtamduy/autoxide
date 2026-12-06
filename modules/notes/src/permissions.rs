@@ -1,7 +1,8 @@
 //! Permission của module `notes`: `<module>.<việc>`. Handler REST gọi
 //! `principal.require(&…)`; tool MCP khai `.requires(…)`.
 
-use autoxide_kernel::access::{Permission, ShareKind, ShareRelation};
+use autoxide_kernel::access::Permission;
+use autoxide_kernel::unstable::access::{ShareKind, ShareRelation};
 
 // Theo nút (bước 34): độ sâu `own` = chỉ ghi chú của mình; `unit` / `subtree` = ghi chú của nút /
 // nhánh; `tenant` = mọi ghi chú của khách.

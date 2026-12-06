@@ -249,6 +249,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
 
     /// Declares a request this module sends out (a webhook) with body type `T` (a type with `#[derive(Schema)]`): it
     /// appears in the OpenAPI document's `webhooks` section.
+    #[autoxide_macros::unstable_pub]
     pub fn webhook<T: super::Schema>(mut self, webhook: super::Webhook) -> Self {
         let document = self.router.get_openapi_mut();
         if document.webhooks.as_ref().is_some_and(|known| known.paths.contains_key(webhook.name()))
@@ -269,7 +270,7 @@ impl<S: Clone + Send + Sync + 'static> Routes<S> {
 
     /// Every response of the routes added so far — errors included — carries `Cache-Control: no-store`: no proxy,
     /// browser or idempotency layer keeps it. For routes whose answers may hold a secret shown once (tokens,
-    /// new keys, recovery codes). [`NoStore`](super::NoStore) does the same for one success response. Routes added
+    /// new keys, recovery codes). `unstable::http::NoStore` does the same for one success response. Routes added
     /// after this call are not marked.
     #[must_use]
     pub fn no_store(self) -> Self {

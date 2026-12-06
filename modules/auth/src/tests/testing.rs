@@ -91,7 +91,7 @@ pub async fn services(test: &TestDatabase) -> Services {
         )
         .unwrap(),
     );
-    let catalog = autoxide_kernel::access::PermissionCatalog::new(vec![
+    let catalog = autoxide_kernel::unstable::access::PermissionCatalog::new(vec![
         ("auth", crate::permissions::all()),
         (
             "notes",

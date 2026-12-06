@@ -201,7 +201,7 @@ async fn event_khach_a_khong_gui_toi_endpoint_khach_b() {
         let event = Delivered::new(a.clone(), "demo", DEMO_EVENT.to_owned(), json!({"after": {}}));
         let owners = crate::scope::Owners::new(
             None,
-            autoxide_kernel::access::PermissionCatalog::default(),
+            autoxide_kernel::unstable::access::PermissionCatalog::default(),
             &EventCatalog::default(),
         );
         let fanout = Fanout {

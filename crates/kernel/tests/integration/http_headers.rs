@@ -13,14 +13,14 @@ use autoxide_kernel::http;
 use super::http::*;
 
 fn localized_app() -> Router {
-    let extras = http::Extras::default().translations(
+    let extras = autoxide_kernel::unstable::http::Extras::default().translations(
         autoxide_kernel::i18n::Translations::new(vec![(
             "notes",
             vec![("vi", r#"{"notes.note_not_found": "Không có ghi chú {id}."}"#)],
         )])
         .unwrap(),
     );
-    http::build(
+    autoxide_kernel::unstable::http::build(
         &default_config(),
         autoxide_kernel::http::Routes::new(),
         vec![("notes", notes_routes().into())],
@@ -70,8 +70,9 @@ async fn endpoint_deprecated_co_header_va_danh_dau_trong_tai_lieu() {
     let deprecation = http::Deprecation::get("/{id}", "2026-11-01")
         .sunset("2027-05-01")
         .successor("/api/v2/notes/{id}");
-    let extras = http::Extras::default().deprecations(vec![("notes", deprecation)]);
-    let api = http::build(
+    let extras = autoxide_kernel::unstable::http::Extras::default()
+        .deprecations(vec![("notes", deprecation)]);
+    let api = autoxide_kernel::unstable::http::build(
         &default_config(),
         autoxide_kernel::http::Routes::new(),
         vec![("notes", notes_routes().into())],

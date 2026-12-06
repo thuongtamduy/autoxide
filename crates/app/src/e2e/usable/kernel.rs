@@ -151,7 +151,7 @@ async fn sandbox_tao_gia_han_va_dua_ban_ghi_ve_khach_that_bang_tool() {
             },
         ));
         let client = autoxide_testkit::mcp::McpClient::new(
-            autoxide_kernel::http::AppRouter::from_axum(router),
+            autoxide_kernel::unstable::http::AppRouter::from_axum(router),
             "/mcp",
             Some(admin),
         );

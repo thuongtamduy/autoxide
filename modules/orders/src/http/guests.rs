@@ -290,7 +290,7 @@ pub(crate) async fn cancel_guest_order(
     headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<GuestCancelRequest>,
-) -> Result<autoxide_kernel::http::Replayed<Data<GuestOrderResponse>>, Error> {
+) -> Result<autoxide_kernel::unstable::http::Replayed<Data<GuestOrderResponse>>, Error> {
     let access = access(&service, &tenant, &headers).await?;
     let key = idempotency_key(&headers).unwrap_or_else(|| Uuid::now_v7().to_string());
     let submitted = service.guest_cancel(&tenant, &access, id, input.reason, &key).await?;
@@ -381,7 +381,7 @@ pub(crate) async fn change_address(
     headers: Headers,
     Path(id): Path<Uuid>,
     ValidJson(input): ValidJson<AddressRequest>,
-) -> Result<autoxide_kernel::http::Replayed<Data<GuestOrderResponse>>, Error> {
+) -> Result<autoxide_kernel::unstable::http::Replayed<Data<GuestOrderResponse>>, Error> {
     let access = access(&service, &tenant, &headers).await?;
     let key = idempotency_key(&headers).unwrap_or_else(|| Uuid::now_v7().to_string());
     let change = AddressChange {

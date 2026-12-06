@@ -2,8 +2,9 @@
 // kiểu dữ liệu vừa để dựng thân (serde) vừa để khai schema (`Schema` của kernel), nên tài liệu không lệch khỏi thứ thật sự gửi.
 
 use autoxide_kernel::event::Delivered;
-use autoxide_kernel::http::{Schema, Webhook};
+use autoxide_kernel::http::Schema;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::Webhook;
 use serde::Serialize;
 use uuid::Uuid;
 

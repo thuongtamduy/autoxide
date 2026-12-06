@@ -1,8 +1,9 @@
 //! Đọc công khai vị trí banner (bước 55): không cần đăng nhập; khách theo tên miền /
 //! header, website theo `site`. `Cache-Control: public, max-age=<tới mốc gần nhất>` và `ETag` (→ 304).
 
-use autoxide_kernel::http::{Params, Path, PublicCache, Query, Schema, State, endpoint};
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, endpoint};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::http::PublicCache;
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;

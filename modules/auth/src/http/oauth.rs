@@ -38,10 +38,10 @@ const MAX_BODY: usize = 16 * 1024;
 const READ_LIMIT: usize = 64 * 1024;
 
 /// Giới hạn thân request của các endpoint OAuth (đường dẫn trong module `auth`).
-pub(crate) fn body_limits() -> Vec<autoxide_kernel::http::BodyLimit> {
+pub(crate) fn body_limits() -> Vec<autoxide_kernel::unstable::http::BodyLimit> {
     ["/oauth/token", "/oauth/revoke", "/oauth/register"]
         .into_iter()
-        .map(|path| autoxide_kernel::http::BodyLimit::post(path, READ_LIMIT))
+        .map(|path| autoxide_kernel::unstable::http::BodyLimit::post(path, READ_LIMIT))
         .collect()
 }
 

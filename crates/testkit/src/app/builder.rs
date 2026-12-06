@@ -7,15 +7,16 @@ use std::sync::Arc;
 use crate::statements::StatementLog;
 
 use crate::host_bridge::{self, NewPlacement};
-use autoxide_kernel::access::{Authenticator, Grant, Principal};
+use autoxide_kernel::access::{Grant, Principal};
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{self, Extras};
 use autoxide_kernel::module::{Module, Modules, Selection, StartContext};
 use autoxide_kernel::tenancy::{
     NewTenant, OrgId, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
 };
+use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::http::Extras;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 use autoxide_kernel::unstable::tenancy::TenantDomains;
 use uuid::Uuid;
@@ -343,7 +344,9 @@ impl<'a> TestAppBuilder<'a> {
         };
         let mut extras = Extras::default()
             .authenticator(authenticator)
-            .authorization_server(modules.api::<dyn autoxide_kernel::access::AuthorizationServer>())
+            .authorization_server(
+                modules.api::<dyn autoxide_kernel::unstable::access::AuthorizationServer>(),
+            )
             .idempotency(modules.api::<dyn IdempotencyStore>())
             .deprecations(modules.deprecations())
             .experimental(modules.experimental())
@@ -368,8 +371,12 @@ impl<'a> TestAppBuilder<'a> {
         if self.without_permission_gate {
             extras = extras.without_permission_gate();
         }
-        let root = http::health_routes(database.clone(), http::Draining::default());
-        let api = http::build(&config.http, root, modules.routes(), extras);
+        let root = crate::host_bridge::health_routes(
+            database.clone(),
+            crate::host_bridge::Draining::default(),
+        );
+        let api =
+            autoxide_kernel::unstable::http::build(&config.http, root, modules.routes(), extras);
         if !api.schema_conflicts.is_empty() {
             return Err(fail("openapi", api.schema_conflicts.join(", ")));
         }

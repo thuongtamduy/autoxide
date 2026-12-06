@@ -315,7 +315,7 @@ pub(crate) async fn public_type_entries(
     Query(query): Query<TypeEntriesQuery>,
     Query(paging): Query<PageQuery>,
     Query(raw): Query<std::collections::HashMap<String, String>>,
-) -> Result<autoxide_kernel::http::PublicCache<Page<PublicEntryResponse>>, Error> {
+) -> Result<autoxide_kernel::unstable::http::PublicCache<Page<PublicEntryResponse>>, Error> {
     let mut problems = Vec::new();
     let languages = service.site_languages(&tenant, &site).await?;
     let locale = service.check_locale(&languages, query.locale.as_deref(), "locale", &mut problems);

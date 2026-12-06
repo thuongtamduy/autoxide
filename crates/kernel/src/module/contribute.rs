@@ -1,7 +1,7 @@
 //! Contributions to the kernel's own extension points through [`StartContext::contribute`]: one registration call
 //! for every "many modules plug in an implementation" concept - [`TenantSeed`](crate::tenancy::TenantSeed),
 //! [`SampleData`](crate::tenancy::SampleData), `SandboxCopy` (experimental), [`SwitchHook`](crate::tenancy::SwitchHook),
-//! [`PersonalData`](crate::privacy::PersonalData), [`PostingVerifier`](crate::access::PostingVerifier), `WorkSource`,
+//! [`PersonalData`](crate::privacy::PersonalData), `PostingVerifier` (experimental), `WorkSource`,
 //! `FinderSource`, `SuggestSource`, `SummaryMetric`, `ExportSource`, `BulkAction`, `CodeResolver`, `SetupStep`,
 //! `ConnectionProbe`, `ReferenceSource`.
 

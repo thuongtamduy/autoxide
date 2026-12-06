@@ -9,9 +9,10 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Principal, StepUp};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting, TenantSettings, parsed_setting};
+use autoxide_kernel::unstable::access::StepUp;
 
 /// Cấu hình theo khách: đòi xác nhận lại cho việc nhạy cảm, và bằng cách nào.
 pub(crate) const STEP_UP: TenantSetting = TenantSetting::new(
