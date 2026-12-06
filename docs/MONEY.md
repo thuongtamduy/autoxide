@@ -35,7 +35,11 @@ never JSON numbers.
   lines in one currency. A mistake is corrected with a reversing entry (`POST
   /ledger/entries/{id}/reverse`); an entry can be reversed once.
 - **Every write takes a `reference`**: sending the same reference with the same content returns the
-  first result (200); with other content it is refused (`reference_reused`).
+  first result (200); with other content it is refused (`reference_reused`). Entries and reversals
+  posted by hand (REST, MCP) carry the source module `ledger.manual`, apart from the entries `ledger`
+  writes itself.
+- **Accounts**: a floor stops a balance from going below it; an account is closed only at a zero
+  balance (`ledger.account_not_empty`).
 - **Monthly periods** can be closed (`POST /ledger/periods/{id}/close`); a closed period takes no
   entry — post an adjustment in an open period. Closed periods do not reopen.
 - **Tamper evidence**: entries are sealed into a hash chain within seconds; `autoxide doctor` reports

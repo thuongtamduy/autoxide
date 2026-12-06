@@ -33,7 +33,10 @@ JSON.
 - **Bút toán kép, chỉ thêm**: tổng nợ bằng tổng có, mọi dòng dương, một bút toán một loại tiền. Sửa sai
   bằng bút toán đảo (`POST /ledger/entries/{id}/reverse`); mỗi bút toán đảo được một lần.
 - **Mọi lệnh ghi nhận `reference`**: gửi lại cùng reference, cùng nội dung → trả kết quả lần đầu (200);
-  nội dung khác → bị từ chối (`reference_reused`).
+  nội dung khác → bị từ chối (`reference_reused`). Bút toán và bút toán đảo ghi tay (REST, MCP) mang
+  module nguồn `ledger.manual`, tách khỏi bút toán `ledger` tự ghi.
+- **Tài khoản**: sàn chặn số dư xuống dưới sàn; chỉ đóng được tài khoản có số dư 0
+  (`ledger.account_not_empty`).
 - **Kỳ tháng** khoá được (`POST /ledger/periods/{id}/close`); kỳ đã khoá không nhận bút toán — ghi bút
   toán điều chỉnh vào kỳ đang mở. Kỳ đã khoá không mở lại.
 - **Chống sửa**: bút toán được niêm phong vào chuỗi băm trong vài giây; `autoxide doctor` báo bút toán

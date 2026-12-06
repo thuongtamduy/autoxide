@@ -58,6 +58,7 @@
   "field:send both `counterparty_kind` and `counterparty_id`, or neither": "gửi cả `counterparty_kind` và `counterparty_id`, hoặc không gửi cả hai",
   "field:there is no organization unit with this id": "không có nút tổ chức mang ID này",
   "ledger.account_closed": "Tài khoản đã đóng, không nhận bút toán mới.",
+  "ledger.account_not_empty": "Tài khoản còn số dư {balance}; ghi bút toán đưa số dư về 0 rồi mới đóng.",
   "ledger.account_not_found": "Không tìm thấy tài khoản sổ cái này.",
   "ledger.already_reversed": "Bút toán này đã được đảo.",
   "ledger.amount_too_large": "Số tiền quá lớn so với số dư tài khoản.",
