@@ -8,6 +8,7 @@
 use autoxide_compliance::api::testing::FakeConsentLedger;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::{Duration as Span, TimeUnit, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::FakeMailer;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

@@ -285,8 +285,9 @@ pub(crate) mod testing {
     use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Outbox;
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::unstable::config::{Config, ConfigSource};
+    use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_kernel::unstable::storage::ByteStream;
     use autoxide_testkit::{MemoryStorage, TestDatabase};
     use bytes::Bytes;

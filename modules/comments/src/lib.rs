@@ -305,8 +305,10 @@ pub(crate) mod testing {
     use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard};
     use autoxide_kernel::unstable::config::{Config, ConfigSource};
 
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
+
     use autoxide_kernel::secret::SecretKey;
+    use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_kernel::unstable::resource::{Resource, ResourceDirectory, ResourceResolver};
     use autoxide_testkit::{TestApp, TestDatabase};
     use uuid::Uuid;

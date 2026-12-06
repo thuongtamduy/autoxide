@@ -3,8 +3,8 @@
 //! khoá không ghi được, người làm ở nhiều nút phải chọn nút. Chạy trên SQLite và Postgres.
 
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check};

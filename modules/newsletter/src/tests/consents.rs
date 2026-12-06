@@ -3,6 +3,7 @@
 //! trùng, sổ lỗi thì không gửi; chiến dịch `template` cá nhân hoá từng người nhận.
 
 use autoxide_compliance::api::testing::FakeConsentLedger;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_compliance::api::{ConsentKey, ConsentSubject};

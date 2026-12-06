@@ -4,6 +4,7 @@
 //! vết IP, XSS, `If-Match` bắt buộc, sửa / xoá bằng token sửa, báo cáo, cấm, đích, xuất / xoá
 //! theo email, giới hạn thân request, tool MCP. Gate chạy trên cả SQLite và Postgres.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
@@ -204,7 +205,7 @@ async fn vong_doi_qua_http() {
         assert_eq!(full.json()["data"][0]["author_email"], "ada@example.com");
         // Vân tay mạng của người viết cũng che (như ở `forms`). Request của test không mang địa chỉ: đặt thẳng.
         {
-            use autoxide_kernel::db::Queries as _;
+
             let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
             write.sql("UPDATE comments_comments SET ip_fingerprint = 'fp-ada-1'").execute().await.unwrap();
             write.commit().await.unwrap();

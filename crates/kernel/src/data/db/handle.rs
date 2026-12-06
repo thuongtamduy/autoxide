@@ -18,6 +18,7 @@ mod migration;
 
 pub use latest::{AllTenantsLatest, GlobalLatest, Latest, TenantLatest};
 pub use migration::MigrationDb;
+#[cfg(feature = "host")]
 pub(crate) use migration::backend_of;
 
 mod sealed {
@@ -502,7 +503,8 @@ impl ControlPlane {
 /// See [`ControlPlane::all_tenants`].
 #[derive(Debug, Clone, Copy)]
 pub struct AllTenants<'a> {
-    database: &'a Database,
+    // `pub(crate)`: bộ dựng cho test kit (`host::testing::all_tenants`) mở handle không qua đếm số đo.
+    pub(crate) database: &'a Database,
 }
 
 impl<'a> AllTenants<'a> {
@@ -549,22 +551,6 @@ impl<'a> AllTenants<'a> {
             access: EveryTenant,
         })
     }
-}
-
-/// Only for tests: handles across every tenant of `database`, used by the test kit to look at tables
-/// directly. Turned on by `autoxide-testkit` (feature `testing`); never in an application.
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub fn all_tenants_for_tests(database: &Database) -> AllTenants<'_> {
-    AllTenants { database }
-}
-
-/// Only for tests: the control-plane handle module `module` gets at start, for a test that builds a service by
-/// hand. Turned on by `autoxide-testkit` (feature `testing`); never in an application.
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub fn control_plane_for_tests(database: &Database, module: &'static str) -> ControlPlane {
-    ControlPlane::new(database.clone(), module)
 }
 
 /// Whether the handle accepts records of `R` (always true where it compiles; the bound is the check).

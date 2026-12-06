@@ -5,6 +5,7 @@
 
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -655,7 +656,6 @@ async fn ho_so_kyc_kem_ten_chu_the_co_thieu_giay_to_va_ghi_chu_duyet() {
 
 #[tokio::test]
 async fn hai_callback_cung_luot_chi_phat_mot_event() {
-    use autoxide_kernel::db::Queries as _;
     TestDatabase::run(async |test| {
         let (app, verifier) = app(test).await;
         let (_, reference) = start(&app, "alice").await;

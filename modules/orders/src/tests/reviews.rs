@@ -4,6 +4,7 @@
 //! `verified_buyer`.
 
 use super::CatalogExt as _;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -459,7 +460,6 @@ async fn tom_tat_ai_chi_cong_khai_khi_da_duyet() {
 
 /// Thân các event `name` đã ghi, theo thứ tự ghi.
 async fn event_payloads(shop: &Shop, name: &str) -> Vec<Value> {
-    use autoxide_kernel::db::Queries as _;
     let rows: Vec<(String,)> = autoxide_testkit::all_tenants(shop.database())
         .read()
         .sql("SELECT payload FROM orders_events WHERE name = :name ORDER BY id")

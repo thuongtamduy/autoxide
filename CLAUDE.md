@@ -169,8 +169,8 @@ Quy trình chi tiết (công tắc `GATE_LOCAL`, nhánh, gộp `develop` → `ma
   phát hành** không sửa — thêm migration mới. Từ 1.0: không phá bản đang chạy (mở rộng rồi thu hẹp; gate `migration-safety`).
 - **Truy vấn qua `autoxide_kernel::db`:** `#[derive(Record)]` + `tenant.db()`; module không khai `sea-orm` / `sea-query`
   (gate `wrapped-libraries`; module chưa chuyển nằm trong `xtask/library-baseline.txt`, chỉ giảm — sửa kiểu cũ tới khi chuyển
-  cả module). SQL viết tay (`db.sql`) chỉ ở chỗ đã đo là chậm, chạy trên cả hai database, ghi lý do vào `docs/DECISIONS.md`;
-  dựng bằng `db.sql(…)` của handle.
+  cả module). SQL viết tay (`db.sql`, hạng thử nghiệm: `use autoxide_kernel::unstable::db::SqlQueries as _;`) chỉ ở chỗ
+  đã đo là chậm, chạy trên cả hai database, ghi lý do vào `docs/DECISIONS.md`; dựng bằng `db.sql(…)` của handle.
 
 ## Luật code
 

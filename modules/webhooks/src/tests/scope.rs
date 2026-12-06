@@ -2,17 +2,18 @@
 //! endpoint đó chỉ nhận event của nhánh, và tạm dừng khi chủ mất tài khoản, quyền hay credential. Endpoint của cả
 //! khách giữ hành vi cũ.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Delivered, EventCatalog, EventHandler as _, Outbox};
+use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::PageRequest;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::event::EventCatalog;
 use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantHint};
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
@@ -515,7 +516,8 @@ async fn doi_mo_ta_hay_tat_khong_doi_quyen_doc_event() {
 #[tokio::test]
 async fn m0009_tam_dung_endpoint_cu_cho_ra_lai() {
     TestDatabase::run(async |test| {
-        use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+        use autoxide_kernel::migration::ModuleMigrations;
+        use autoxide_kernel::unstable::migration::Migrator;
         let (setup, tree, directory) = tree_setup(test).await;
         let service = &setup.service;
         let boss = staff(0x40, tree.root, Scope::Tenant, &[MANAGE, "demo.read"]);
