@@ -254,6 +254,18 @@ impl PlansService {
                         .set(subscription::Model::CANCELED_AT, None)
                         .set(subscription::Model::DELETE_AFTER, None)
                         .set(subscription::Model::CANCEL_AT_PERIOD_END, false);
+                } else if current.price_id.is_none()
+                    && chosen_price.is_some()
+                    && current.cancel_at_period_end
+                    && transaction
+                        .find::<crate::store::entity::purchase::Model>()
+                        .filter(crate::store::entity::purchase::Model::TENANT_ID.eq(key(tenant)))
+                        .exists()
+                        .await?
+                {
+                    // Thuê bao cửa hàng thu tiền (luôn hẹn huỷ cuối kỳ, cửa hàng gia hạn) sang nhà vận hành thu: bỏ hẹn
+                    // huỷ đó — không thì hết kỳ cửa hàng là huỷ, thay vì gia hạn theo giá vừa gán.
+                    update = update.set(subscription::Model::CANCEL_AT_PERIOD_END, false);
                 }
                 let row = saved_subscription(
                     update

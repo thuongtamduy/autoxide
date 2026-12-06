@@ -226,7 +226,7 @@ impl PlansService {
         let horizon = at + Duration::from_hours(24 * (i64::from(longest.max(0))));
         let mut opened = 0;
         let mut after = Uuid::nil();
-        for _ in 0..MAX_BATCHES {
+        loop {
             let due = read
                 .find::<subscription::Model>()
                 .filter(

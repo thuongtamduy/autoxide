@@ -140,7 +140,7 @@ Thay đổi có hiệu lực ngay ở máy chủ làm thay đổi, và sau tối
 | `active` | đầy đủ | hết kỳ: kỳ kế đã trả (hay miễn phí) → kỳ mới; chưa trả → `past_due` |
 | `past_due` | đầy đủ (ân hạn) | trả → `active`; quá `grace_days` → `suspended` |
 | `suspended` | chỉ đọc | trả → `active`; quá `suspend_days` → `canceled` |
-| `canceled` | chỉ đọc | tiếp tục trước `delete_after` → `active`; quá `retention_days` → `deleted` |
+| `canceled` | chỉ đọc | tiếp tục trước `delete_after` → gói miễn phí `active`, gói có giá `suspended` tới khi trả kỳ `initial`; quá `retention_days` → `deleted` |
 | `deleted` | không | khách và dữ liệu bị xoá hẳn (giữ chứng từ kế toán module phải lưu) |
 
 Một job chuyển trạng thái mỗi 5 phút. Trước khi hết kỳ `renewal_lead_days`, kỳ thanh toán kế được lập

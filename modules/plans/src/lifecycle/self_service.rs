@@ -161,8 +161,8 @@ impl PlansService {
                 return Err(invalid_transition(&sub.status));
             }
             // Kỳ gia hạn kế đã lập sẵn: không gia hạn nữa thì huỷ nó (không nhắc trả, link thôi thu); đã trả thì từ chối
-            // — huỷ cuối kỳ sẽ bỏ mất kỳ đã trả. Thuê bao quá hạn vẫn nợ kỳ gia hạn đang chạy: giữ.
-            if ["trialing", "active"].contains(&sub.status.as_str())
+            // — huỷ cuối kỳ sẽ bỏ mất kỳ đã trả. Kỳ đang chạy đã hết (quá hạn vì nợ chính kỳ gia hạn): giữ, đó là nợ.
+            if sub.current_period_end > at
                 && !sub.cancel_at_period_end
                 && let Some(found) = super::renewals::next_renewal(&transaction, &sub).await?
             {
@@ -206,14 +206,19 @@ impl PlansService {
             "canceled" if sub.delete_after.is_none_or(|after| after > at) => {
                 let price = price_of(&transaction, sub.price_id).await?;
                 let end = period_end(at, price.as_ref())?;
+                // Đăng ký lại gói có giá: chỉ đọc (tạm khoá) tới khi trả kỳ đầu — không có ân hạn mới. Có ân hạn thì
+                // huỷ ngay (kỳ nợ bị huỷ) rồi tiếp tục, lặp lại mỗi `grace_days`, là dùng đủ quyền mãi không trả.
+                let charged = price.as_ref().is_some_and(|row| row.amount_minor > 0);
+                let to = if charged { "suspended" } else { "active" };
+                let suspended_at = charged.then_some(at);
                 let after = self
-                    .move_to(&transaction, sub, "active", at, |row| {
+                    .move_to(&transaction, sub, to, at, |row| {
                         row.set(subscription::Model::CURRENT_PERIOD_START, at)
                             .set(subscription::Model::CURRENT_PERIOD_END, end)
                             .set(subscription::Model::CANCELED_AT, None)
                             .set(subscription::Model::DELETE_AFTER, None)
                             .set(subscription::Model::CANCEL_AT_PERIOD_END, false)
-                            .set(subscription::Model::SUSPENDED_AT, None)
+                            .set(subscription::Model::SUSPENDED_AT, suspended_at)
                             .set(subscription::Model::GRACE_ENDS_AT, None)
                     })
                     .await?;

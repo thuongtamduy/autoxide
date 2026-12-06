@@ -35,7 +35,7 @@ impl PlansService {
             );
         let mut sent = 0;
         let mut after = Uuid::nil();
-        for _ in 0..MAX_BATCHES {
+        loop {
             let open = read
                 .find::<billing_period::Model>()
                 .filter(billing_period::Model::STATUS.eq("open".to_owned()))

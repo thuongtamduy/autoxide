@@ -151,7 +151,7 @@ period already opened (once paid, `plans.renewal_already_paid`), and resuming op
 | `active` | full | period ends: next period paid (or free) → new period; unpaid → `past_due` |
 | `past_due` | full (grace) | paid → `active`; `grace_days` pass → `suspended` |
 | `suspended` | read-only | paid → `active`; `suspend_days` pass → `canceled` |
-| `canceled` | read-only | resumed before `delete_after` → `active`; `retention_days` pass → `deleted` |
+| `canceled` | read-only | resumed before `delete_after` → free plan `active`, priced plan `suspended` until its `initial` period is paid; `retention_days` pass → `deleted` |
 | `deleted` | none | the tenant and its data are deleted for good (accounting records modules must keep stay) |
 
 A job moves subscriptions every 5 minutes. `renewal_lead_days` before a period ends, the next

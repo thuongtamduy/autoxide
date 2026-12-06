@@ -354,6 +354,37 @@ async fn thong_bao_cua_chuoi_cu_khong_doi_thue_bao_dang_tra_bang_duong_khac() {
             (json!("active"), price_id),
             "{sub}"
         );
+        // Nhà vận hành thu tiền từ nay: bỏ hẹn huỷ cuối kỳ của cửa hàng (không thì hết kỳ là huỷ).
+        assert_eq!(sub["data"]["cancel_at_period_end"], false, "{sub}");
+    })
+    .await
+    .unwrap();
+}
+
+/// Khách đang trả nhà vận hành (kỳ đầu còn mở) chuyển sang mua trong ứng dụng: kỳ của nhà vận hành bị huỷ — không bị coi
+/// là nợ (job khoá khách đã trả cửa hàng) hay nhắc trả lần hai.
+#[tokio::test]
+async fn mua_qua_cua_hang_huy_ky_con_mo_cua_nha_van_hanh() {
+    TestDatabase::run(async |test| {
+        let app = app(test).await;
+        setup(&app).await;
+        let body = json!({"code": "biz", "name": "Biz", "status": "active"});
+        let biz = ok(&app, Method::POST, "/plans/plans", "ops", Some(body)).await;
+        let biz = biz["data"]["id"].as_str().unwrap().to_owned();
+        let price = json!({"kind": "recurring", "interval": "month", "amount": {"amount": "500000", "currency": "VND"}});
+        let biz = ok(&app, Method::POST, &format!("/plans/plans/{biz}/prices"), "ops", Some(price))
+            .await;
+        let acme = tenant(&app, "acme").await;
+        let body = json!({"plan_id": biz["data"]["id"], "price_id": biz["data"]["prices"][0]["id"], "trial": false});
+        ok(&app, Method::PUT, &format!("/plans/tenants/{acme}/subscription"), "ops", Some(body))
+            .await;
+        let proof = store().proof(&chain(PurchaseState::Active, 30, "orig-1", "t1"));
+        assert_eq!(claim(&app, "owner", &proof).await.0, StatusCode::OK);
+        let rows = ok(&app, Method::GET, "/plans/billing-periods", "owner", None).await;
+        assert!(rows["data"].as_array().unwrap().iter().all(|row| row["status"] != "open"), "{rows}");
+        tick(&app).await;
+        let sub = ok(&app, Method::GET, "/plans/subscription", "owner", None).await;
+        assert_eq!(sub["data"]["status"], "active", "{sub}");
     })
     .await
     .unwrap();

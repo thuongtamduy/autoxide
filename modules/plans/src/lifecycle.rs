@@ -111,9 +111,6 @@ async fn plan_of<H: Handle>(connection: &H, id: Uuid) -> Result<plan::Model, Err
 /// Lô thuê bao mỗi câu đọc của job.
 const BATCH: u64 = 100;
 
-/// Số lô tối đa mỗi lượt job (phần còn lại lượt sau làm tiếp): một lượt không chạy quá lâu.
-const MAX_BATCHES: usize = 20;
-
 /// Đổi gói do chính khách yêu cầu.
 #[derive(Debug, Clone)]
 pub(crate) struct ChangeInput {
@@ -133,8 +130,9 @@ impl PlansService {
     /// Chuyển các thuê bao tới hạn tại `at` theo bảng vòng đời; trả số thuê bao đã đổi.
     ///
     /// Chỉ chọn thuê bao THẬT SỰ tới hạn (thuê bao `suspended` chỉ khi đã qua `suspend_days` của gói), duyệt hết theo
-    /// keyset trên `id` (lô [`BATCH`], tối đa [`MAX_BATCHES`] lô mỗi lượt): dòng không tiến được không chiếm chỗ của dòng
-    /// sau. Lỗi của một khách chỉ ghi log rồi sang khách kế; cả lượt chỉ lỗi khi không khách nào chạy được.
+    /// keyset trên `id` (lô [`BATCH`], tới hết trong một lượt — lượt sau lại từ đầu, nên không giới hạn số lô: giới hạn
+    /// thì đuôi danh sách không bao giờ tới lượt): dòng không tiến được không chiếm chỗ của dòng sau. Lỗi của một khách
+    /// chỉ ghi log rồi sang khách kế; cả lượt chỉ lỗi khi mọi khách đều lỗi.
     pub(crate) async fn run_lifecycle(&self, at: Timestamp) -> Result<usize, Error> {
         let read = self.every("step the subscriptions of every tenant").read();
         let text = |value: &str| value.to_owned();
@@ -177,7 +175,7 @@ impl PlansService {
         }
         let mut tenants = Vec::new();
         let mut after = Uuid::nil();
-        for _ in 0..MAX_BATCHES {
+        loop {
             let rows: Vec<(Uuid, TenantKey)> = read
                 .find::<subscription::Model>()
                 .filter(due.clone())
@@ -199,7 +197,7 @@ impl PlansService {
         // Kỳ đầu / tỉ lệ chưa trả tới hạn của thuê bao còn đang dùng: thành quá hạn. Thuê bao đã quá hạn / tạm khoá
         // vẫn còn kỳ mở — không chọn lại chúng (không làm gì được, lại chiếm lô).
         let mut after = Uuid::nil();
-        for _ in 0..MAX_BATCHES {
+        loop {
             let using = read
                 .sub(subscription::Model::ID)
                 .filter(subscription::Model::STATUS.is_in([text("trialing"), text("active")]));
@@ -228,6 +226,7 @@ impl PlansService {
         tenants.dedup();
         let mut changed = 0;
         let mut failed = 0;
+        let attempted = tenants.len() as u64;
         let mut first_error = None;
         for tenant in tenants {
             let tenant = TenantId::from_uuid(tenant.as_uuid());
@@ -242,7 +241,7 @@ impl PlansService {
             }
         }
         match first_error {
-            Some(error) if changed == 0 => Err(error),
+            Some(error) if failed == attempted => Err(error),
             _ => {
                 if failed > 0 {
                     metrics::counter!("plans_lifecycle_failures_total").increment(failed);

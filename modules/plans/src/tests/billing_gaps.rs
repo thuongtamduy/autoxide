@@ -377,3 +377,71 @@ async fn huy_ky_va_nhan_tien_dong_thoi() {
     .await
     .unwrap();
 }
+
+/// Huỷ ngay (kỳ nợ bị huỷ) rồi tiếp tục gói có giá: chỉ đọc tới khi trả kỳ đầu — không có ân hạn mới (trước đây
+/// `active` ngay, lặp lại mỗi `grace_days` là dùng đủ quyền mãi không trả).
+#[tokio::test]
+async fn tiep_tuc_sau_huy_goi_co_gia_chi_doc_toi_khi_tra_ky_dau() {
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let pro = priced(&app, "pro", 199_000, 0).await;
+        assign_unpaid(&app, &pro, false).await;
+        tick(&app).await;
+        assert_eq!(subscription(&app).await["status"], "past_due");
+        let now = json!({"at_period_end": false});
+        ok(&app, Method::POST, "/plans/subscription/cancel", "owner", Some(now)).await;
+        ok(&app, Method::POST, "/plans/subscription/resume", "owner", None).await;
+        assert_eq!(subscription(&app).await["status"], "suspended");
+        let rights = ok(&app, Method::GET, "/plans/entitlements", "owner", None).await;
+        assert_eq!(rights["data"]["access"], "read_only");
+        let rows = periods(&app).await;
+        let initial = of_kind(&rows, "initial", "open");
+        assert_eq!(initial.len(), 1, "{rows:?}");
+        let id = initial[0]["id"].as_str().unwrap().to_owned();
+        let body = json!({"provider_reference": "VCB-2"});
+        ok(
+            &app,
+            Method::POST,
+            &format!("/plans/billing-periods/{id}/mark-paid"),
+            "ops",
+            Some(body),
+        )
+        .await;
+        assert_eq!(subscription(&app).await["status"], "active");
+    })
+    .await
+    .unwrap();
+}
+
+/// Huỷ cuối kỳ khi đang quá hạn vì kỳ tỉ lệ (kỳ đang chạy chưa hết): kỳ gia hạn của kỳ sau đã lập sẵn bị huỷ như mọi
+/// lần huỷ cuối kỳ — không để khách trả kỳ đó rồi bị huỷ.
+#[tokio::test]
+async fn huy_cuoi_ky_khi_qua_han_vi_ky_ti_le_huy_ky_gia_han() {
+    TestDatabase::run(async |test| {
+        let mails = Arc::new(Outbox::default());
+        let app = app(test, &mails).await;
+        let pro = priced(&app, "pro", 300_000, 14).await;
+        let max = priced(&app, "max", 900_000, 0).await;
+        assign(&app, &pro, true).await;
+        sql(&app, "UPDATE plans_subscription SET status = 'active'").await;
+        let soon = Timestamp::now() + Duration::from_hours(24);
+        sql(
+            &app,
+            &format!("UPDATE plans_subscription SET current_period_end = '{}'", soon.to_rfc3339()),
+        )
+        .await;
+        tick(&app).await;
+        assert_eq!(of_kind(&periods(&app).await, "renewal", "open").len(), 1);
+        let up = json!({"plan_id": max.0, "price_id": max.1});
+        ok(&app, Method::POST, "/plans/subscription/change", "owner", Some(up)).await;
+        tick(&app).await;
+        assert_eq!(subscription(&app).await["status"], "past_due");
+        ok(&app, Method::POST, "/plans/subscription/cancel", "owner", Some(json!({}))).await;
+        let rows = periods(&app).await;
+        assert!(of_kind(&rows, "renewal", "open").is_empty(), "{rows:?}");
+        assert_eq!(of_kind(&rows, "proration", "open").len(), 1, "nợ kỳ tỉ lệ vẫn còn");
+    })
+    .await
+    .unwrap();
+}

@@ -401,13 +401,19 @@ impl PlansService {
                     .await?;
             }
         }
+        let mut voided = Vec::new();
         if self.governs_subscription(&transaction, owner, tenant.is_none(), bought, at).await? {
-            self.set_store_subscription(&transaction, actor, owner, bought, plan_id, at).await?;
+            voided = self
+                .set_store_subscription(&transaction, actor, owner, bought, plan_id, at)
+                .await?;
         } else {
             tracing::info!(tenant_id = %owner, store = bought.store.as_str(), "store purchase recorded; it does not pay for the current subscription");
         }
         transaction.commit().await?;
         self.cache.forget(owner);
+        for period in voided {
+            self.cancel_period_payments(period).await;
+        }
         tracing::info!(tenant_id = %owner, store = bought.store.as_str(), state = state_name(bought.state), "store purchase applied");
         Ok(())
     }
@@ -424,14 +430,16 @@ impl PlansService {
         bought: &StorePurchase,
         at: Timestamp,
     ) -> Result<bool, Error> {
-        if notified
-            && crate::lifecycle::lock_subscription(connection, tenant)
-                .await?
-                .is_some_and(|sub| sub.price_id.is_some())
-        {
+        // Khoá thuê bao trước khi đọc các chuỗi khác (cả khi khách tự gửi): thông báo của chuỗi khác chạy song song đợi.
+        let sub = crate::lifecycle::lock_subscription(connection, tenant).await?;
+        if notified && sub.is_some_and(|sub| sub.price_id.is_some()) {
             return Ok(false);
         }
-        let mine = bought.expires_at.unwrap_or(at);
+        // Chuỗi không còn hiệu lực (hết hạn, hoàn tiền, thu hồi) chỉ trả tới bây giờ, dù hạn cũ của nó muộn hơn.
+        let mine = match bought.state {
+            PurchaseState::Active => bought.expires_at.unwrap_or(at),
+            _ => at,
+        };
         let others = connection
             .find::<purchase::Model>()
             .filter(purchase::Model::TENANT_ID.eq(key(tenant)))
@@ -454,13 +462,14 @@ impl PlansService {
         bought: &StorePurchase,
         plan_id: Option<Uuid>,
         at: Timestamp,
-    ) -> Result<(), Error> {
+    ) -> Result<Vec<Uuid>, Error> {
         let subject = format!("plans.subscription:{tenant}");
+        let mut voided = Vec::new();
         let current = crate::lifecycle::lock_subscription(connection, tenant).await?;
         let active = bought.state == PurchaseState::Active;
         let end = bought.expires_at.unwrap_or(at + Duration::from_hours(24 * 36500));
         match (current, active) {
-            (None, false) => return Ok(()),
+            (None, false) => return Ok(voided),
             (None, true) => {
                 let plan_id =
                     plan_id.ok_or_else(|| Error::internal("active purchase without a plan"))?;
@@ -503,6 +512,9 @@ impl PlansService {
                 if plan_id != sub.plan_id {
                     check_store_plan(connection, plan_id).await?;
                 }
+                // Cửa hàng thu tiền từ nay: kỳ còn mở của nhà vận hành (kỳ đầu, gia hạn, tỉ lệ) không còn đòi — không
+                // để job coi là nợ (khoá khách đã trả cửa hàng) hay nhắc trả lần hai.
+                voided = self.void_open_periods(connection, &sub).await?;
                 let before = SubscriptionSnapshot::of(&sub);
                 let from = sub.status.clone();
                 let renewing =
@@ -545,7 +557,7 @@ impl PlansService {
                 let revoke =
                     matches!(bought.state, PurchaseState::Refunded | PurchaseState::Revoked);
                 if from == "canceled" || !(revoke || sub.price_id.is_none()) {
-                    return Ok(());
+                    return Ok(voided);
                 }
                 let retention = connection
                     .find::<plan::Model>()
@@ -580,7 +592,8 @@ impl PlansService {
             }
         }
         let event = events::EntitlementsChanged { tenant_id: tenant.as_uuid() };
-        self.record(connection, actor, subject, &event).await
+        self.record(connection, actor, subject, &event).await?;
+        Ok(voided)
     }
 
     async fn status_event<C: Executor>(
