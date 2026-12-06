@@ -116,6 +116,7 @@ fn computed(input: NewDocumentLine) -> ComputedLine {
         rate_percent: None,
         vat_not_declared: false,
         tax: vnd(0),
+        excise: vnd(0),
         total: net,
     }
 }
@@ -284,7 +285,15 @@ fn don_gia_gui_di_la_gia_chua_thue() {
     let price =
         |unit: i64, quantity: &str, discount: i64, net: i64, total: i64, inclusive: bool| {
             let quantity = autoxide_kernel::unstable::decimal::parse(quantity).unwrap();
-            invoiced_unit_price(vnd(unit), quantity, vnd(discount), vnd(net), vnd(total), inclusive)
+            invoiced_unit_price(
+                vnd(unit),
+                quantity,
+                vnd(discount),
+                vnd(net),
+                vnd(total),
+                vnd(0),
+                inclusive,
+            )
                 .unwrap()
                 .minor()
         };

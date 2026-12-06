@@ -36,7 +36,10 @@ pub(crate) struct ComputedLine {
     pub rate_percent: Option<String>,
     /// GTGT "không kê khai, tính nộp" (engine thuế trả `not_declared`); `rate_percent` rỗng.
     pub vat_not_declared: bool,
+    /// Chỉ thuế GTGT (và thuế khác không thuộc giá tính GTGT); TTĐB nằm trong `net`, số của nó ở `excise`.
     pub tax: Money,
+    /// Thuế tiêu thụ đặc biệt của dòng, đã nằm trong `net`.
+    pub excise: Money,
     pub total: Money,
 }
 
@@ -131,6 +134,7 @@ impl InvoicesService {
                     rate_percent: None,
                     vat_not_declared: false,
                     tax: zero,
+                    excise: zero,
                     total: zero,
                 });
                 continue;
@@ -198,6 +202,7 @@ impl InvoicesService {
                 rate_percent: None,
                 vat_not_declared: false,
                 tax: zero,
+                excise: zero,
                 total: net,
             });
         }
@@ -275,6 +280,7 @@ impl InvoicesService {
                 total_minor: item.total.minor(),
                 tax_inclusive: item.input.prices_include_tax,
                 fixed_tax_minor: item.input.fixed_tax.map(Money::minor),
+                excise_minor: item.excise.minor(),
             })
             .collect();
         // Danh sách rỗng thì `insert_many` không gửi gì.

@@ -31,6 +31,7 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
             ],
         ),
         Box::new(AddLineNotDeclared),
+        Box::new(AddLineExcise),
     ]
 }
 
@@ -384,5 +385,26 @@ impl autoxide_kernel::migration::Migration for AddLineNotDeclared {
 
     fn down(&self, plan: &mut Plan) {
         plan.alter_table(Alter::table("invoices_lines").drop_column("vat_not_declared"));
+    }
+}
+
+/// Thuế tiêu thụ đặc biệt của dòng (`excise_minor`), đã nằm trong `net_minor`: trên hoá đơn GTGT, thành tiền chưa thuế
+/// của hàng chịu TTĐB là giá đã có TTĐB, tiền thuế chỉ là GTGT (Luật Thuế GTGT 48/2024/QH15 Điều 7 khoản 1 — do AI rà
+/// 06/12/2026); cột này để ghi sổ TTĐB riêng (`tax.excise_payable`). Mặc định 0 nên dòng cũ và bản đang chạy không đổi.
+struct AddLineExcise;
+
+impl autoxide_kernel::migration::Migration for AddLineExcise {
+    fn name(&self) -> &'static str {
+        "m0011_line_excise"
+    }
+
+    fn up(&self, plan: &mut Plan) {
+        plan.alter_table(
+            Alter::table("invoices_lines").add_column(schema::big_integer("excise_minor").default(0)),
+        );
+    }
+
+    fn down(&self, plan: &mut Plan) {
+        plan.alter_table(Alter::table("invoices_lines").drop_column("excise_minor"));
     }
 }

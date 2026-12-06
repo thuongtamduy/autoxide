@@ -449,10 +449,27 @@ impl InvoicesService {
             self.reverse_posting(tenant, original, &format!("invoices:{original}:replaced"))
                 .await?;
         }
-        if let Some(entry) = issue_entry(row)? {
+        let excise = Self::excise_of(tenant, row.id).await?;
+        if let Some(entry) = issue_entry(row, excise)? {
             self.ledger.post(tenant, Actor::system(), entry).await?;
         }
         Ok(())
+    }
+
+    /// Tổng TTĐB của các dòng chứng từ `id` (đã nằm trong thành tiền chưa thuế), đọc bản commit mới nhất — chứng từ vừa
+    /// phát hành (dòng tính lại ngay trong transaction phát hành).
+    async fn excise_of(tenant: &TenantContext, id: Uuid) -> Result<i64, Error> {
+        let rows: Vec<(i64,)> = tenant
+            .db()
+            .read_latest()
+            .find::<line::Model>()
+            .filter(line::Model::DOCUMENT_ID.eq(id))
+            .select((line::Model::EXCISE_MINOR,))
+            .all()
+            .await?;
+        rows.into_iter()
+            .try_fold(0_i64, |sum, (excise,)| sum.checked_add(excise))
+            .ok_or_else(|| Error::internal("the excise tax of a document overflows"))
     }
 
     /// Đảo bút toán phát hành của chứng từ `original` (huỷ, thay thế).
@@ -472,7 +489,8 @@ impl InvoicesService {
             .ok_or_else(document_not_found)?;
         // Cùng `reference` + cùng nội dung → `dyn Ledger::post` trả lại bút toán đã ghi (không ghi
         // thêm): lấy ID bút toán gốc mà không đọc bảng của `ledger`.
-        let Some(entry) = issue_entry(&found)? else { return Ok(()) };
+        let excise = Self::excise_of(tenant, found.id).await?;
+        let Some(entry) = issue_entry(&found, excise)? else { return Ok(()) };
         let posted = self.ledger.post(tenant, Actor::system(), entry).await?;
         let entry = match posted {
             Submitted::Created(entry) | Submitted::Replayed(entry) => entry.id,
@@ -536,6 +554,7 @@ impl InvoicesService {
                 Money::new(item.discount_minor, currency),
                 net,
                 Money::new(item.total_minor, currency),
+                Money::new(item.excise_minor, currency),
                 item.tax_inclusive.unwrap_or(row.prices_include_tax),
             )?;
             let signed = |amount: Money| Money::new(amount.minor().saturating_mul(sign), currency);
@@ -835,9 +854,11 @@ impl InvoicesService {
 }
 
 /// Bút toán phát hành của chứng từ bán hàng `row`: Nợ `receivable.customer` / Có `revenue.sales`,
-/// `tax.vat_output` (chứng từ điều chỉnh giảm thì ngược lại), vào sổ của người bán. `None`: chứng từ
-/// không ghi sổ (không phải chứng từ bán hàng, chưa phát hành, tổng 0).
-fn issue_entry(row: &document::Model) -> Result<Option<NewEntry>, Error> {
+/// `tax.excise_payable` (TTĐB `excise`, đã nằm trong thành tiền chưa thuế), `tax.vat_output` (chứng từ điều chỉnh giảm
+/// thì ngược lại), vào sổ của người bán. `None`: chứng từ không ghi sổ (không phải chứng từ bán hàng, chưa phát hành,
+/// tổng 0). Chứng từ lập trước khi có cột TTĐB có `excise` 0: bút toán dựng lại y như đã ghi (đảo bút toán khi huỷ /
+/// thay thế tìm lại được bút toán gốc theo cùng nội dung).
+fn issue_entry(row: &document::Model, excise: i64) -> Result<Option<NewEntry>, Error> {
     // Bên lập (vd `orders`) đã tự ghi doanh thu theo nghiệp vụ của nó: chứng từ không ghi lần hai.
     if row.booked_by_source
         || !is_sales_kind(&row.kind)
@@ -847,11 +868,13 @@ fn issue_entry(row: &document::Model) -> Result<Option<NewEntry>, Error> {
         return Ok(None);
     }
     let currency = Currency::parse(&row.currency)?;
-    let (subtotal, tax, total) = (
+    let (subtotal, tax, total, excise) = (
         Money::new(row.subtotal_minor, currency),
         Money::new(row.tax_minor, currency),
         Money::new(row.total_minor, currency),
+        Money::new(excise, currency),
     );
+    let revenue = subtotal.checked_sub(excise)?;
     let book = OrgId::from_uuid(row.on_behalf_of_org_id.unwrap_or(row.org_id));
     let account = |purpose: &str| LineAccount::Key(AccountKey::new(book, purpose, currency));
     let decrease = row.direction == "decrease";
@@ -863,8 +886,11 @@ fn issue_entry(row: &document::Model) -> Result<Option<NewEntry>, Error> {
         }
     };
     let mut lines = vec![side(true, account("receivable.customer"), total)];
-    if subtotal.is_positive() {
-        lines.push(side(false, account("revenue.sales"), subtotal));
+    if revenue.is_positive() {
+        lines.push(side(false, account("revenue.sales"), revenue));
+    }
+    if excise.is_positive() {
+        lines.push(side(false, account("tax.excise_payable"), excise));
     }
     if tax.is_positive() {
         lines.push(side(false, account("tax.vat_output"), tax));

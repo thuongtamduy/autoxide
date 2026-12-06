@@ -94,14 +94,21 @@ rồi đề nghị người mua trả lại bằng tiền của đơn, hoặc hu
 - **Nháp** chưa có số; thuế tính theo nhóm thuế của từng dòng.
 - **Phát hành** (`POST /invoices/documents/{id}/issue`) cấp số tiếp theo của ký hiệu, **không nhảy số**,
   kể cả khi phát hành đồng thời; phát hành lại trả cùng số. Chứng từ bán hàng được ghi vào sổ người bán
-  (phải thu, doanh thu, GTGT đầu ra).
+  (phải thu, doanh thu, GTGT đầu ra, TTĐB phải nộp).
+- **Hàng chịu thuế tiêu thụ đặc biệt** (TTĐB, vd `excise.beer`): giá tính GTGT là giá đã có TTĐB, chưa có
+  GTGT (Luật Thuế GTGT 48/2024/QH15 Điều 7 khoản 1; do AI rà 06/12/2026). Dòng chứng từ ghi đúng như vậy:
+  `net` gồm TTĐB, `tax` chỉ là GTGT, `excise` là phần TTĐB nằm trong `net`; bảng tổng hợp GTGT chỉ cộng GTGT;
+  sổ cái ghi Có `tax.excise_payable` số TTĐB và `revenue.sales` giá chưa có TTĐB. Bia 100 000 đồng, TTĐB 65%:
+  `net` 165 000, `tax` 16 500, `excise` 65 000, `total` 181 500.
 - **Hoá đơn điện tử** gửi tới nhà cung cấp (`EInvoiceProvider`, kể cả hoá đơn từ máy tính tiền) trong
   job nền; bị từ chối thì sửa rồi gửi lại cùng số. Chứng từ đã phát hành chỉ sửa bằng chứng từ điều
   chỉnh, thay thế, hay huỷ. Hoá đơn điện tử đã gửi cơ quan thuế không huỷ được khi luật của vùng thuế người
   bán cấm (Việt Nam từ 01/6/2025, NĐ 70/2025/NĐ-CP, và từ 01/7/2026 TT 91/2026/TT-BTC Điều 10; quy tắc gói thuế
   `einvoice.cancel_after_submission`): `409
   invoices.einvoice_not_cancellable` kèm căn cứ — lập hoá đơn điều chỉnh (`direction: decrease`) hay thay thế.
-  Hoá đơn bị cơ quan thuế từ chối thì huỷ tại chỗ. Autoxide không gửi thông báo sai sót mẫu 04/SS; khi cần thì
+  Chứng từ gửi qua nhà cung cấp chỉ điều chỉnh / thay thế được khi cơ quan thuế đã chấp nhận (trước đó:
+  `invoices.not_correctable`); chứng từ đã điều chỉnh nhận điều chỉnh tiếp, không thay thế. Điều chỉnh giảm tới
+  nhà cung cấp mang số âm. Hoá đơn bị cơ quan thuế từ chối thì huỷ tại chỗ. Autoxide không gửi thông báo sai sót mẫu 04/SS; khi cần thì
   nộp ở cổng của nhà cung cấp hay cơ quan thuế.
 - Một nút lập thay người bán khi có **uỷ nhiệm** (`/invoices/mandates`).
 

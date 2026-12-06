@@ -364,6 +364,7 @@ pub(crate) fn sample_document(kind: &str) -> Document {
             rate_percent: Some("8".to_owned()),
             vat_not_declared: false,
             tax: vnd(80_000),
+            excise: vnd(0),
             total: vnd(1_080_000),
             prices_include_tax: None,
             fixed_tax: None,

@@ -102,7 +102,13 @@ then ask the buyer to pay again in the order's currency, or cancel the order.
 - A **draft** has no number; taxes are computed from the tax categories of its lines.
 - **Issuing** (`POST /invoices/documents/{id}/issue`) gives the next number of the series with **no
   gaps**, even under concurrent issues; issuing again returns the same number. Sales documents are
-  booked in the seller's ledger (receivable, revenue, output VAT).
+  booked in the seller's ledger (receivable, revenue, output VAT, and excise tax payable).
+- **Goods under excise tax** (special consumption tax, e.g. `excise.beer`): the VAT base is the price
+  with the excise tax and without VAT (Law on VAT 48/2024/QH15, Article 7.1; reviewed by AI on
+  2026-12-06). A document line shows it that way: `net` includes the excise tax, `tax` is the VAT
+  only, `excise` is the excise tax inside `net`; the VAT summary counts VAT only; the ledger credits
+  `tax.excise_payable` with the excise tax and `revenue.sales` with the price without it. Beer at
+  100 000 VND with 65% excise tax: `net` 165 000, `tax` 16 500, `excise` 65 000, `total` 181 500.
 - **E-invoices** go to a provider (`EInvoiceProvider`, including invoices from cash registers) in a
   background job; a refused invoice is fixed and sent again with the same number. Issued documents
   are corrected only by an adjustment or a replacement, or cancelled. An e-invoice already sent to the tax
@@ -110,7 +116,10 @@ then ask the buyer to pay again in the order's currency, or cancel the order.
   Decree 70/2025/ND-CP, and from 2026-07-01 Circular 91/2026/TT-BTC Article 10; tax pack rule
   `einvoice.cancel_after_submission`): `409
   invoices.einvoice_not_cancellable` with the legal basis — issue an adjustment (`direction: decrease`) or a
-  replacement. One the tax authority rejected is cancelled locally. Autoxide does not send the error notice
+  replacement. A document sent through a provider is adjusted or replaced only once the tax authority
+  has accepted it (`invoices.not_correctable` before that); an adjusted document takes further
+  adjustments, not a replacement. A decrease adjustment reaches the provider with negative amounts.
+  One the tax authority rejected is cancelled locally. Autoxide does not send the error notice
   form 04/SS; lodge it at the provider's or tax authority's portal when it is required.
 - A unit may issue for a seller under a **mandate** (`/invoices/mandates`).
 

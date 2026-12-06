@@ -305,7 +305,8 @@ pub struct DocumentLine {
     pub quantity: String,
     pub unit_price: Money,
     pub discount: Money,
-    /// Amount before taxes.
+    /// Amount before VAT. For goods under excise tax it includes the excise tax (the VAT base is the price with excise
+    /// tax, without VAT — Vietnam: Law on VAT 48/2024/QH15, Article 7.1).
     pub net: Money,
     pub tax_category: Option<String>,
     /// VAT rate applied, e.g. `"8"`; `null` when not subject to VAT or when `vat_not_declared`.
@@ -314,7 +315,10 @@ pub struct DocumentLine {
     /// enterprise buyer from 2026-01-01; "KKKNT" on the invoice). The tax is 0 and it is not "not subject to VAT".
     #[serde(default)]
     pub vat_not_declared: bool,
+    /// VAT of the line (the excise tax is in `net`, see `excise`).
     pub tax: Money,
+    /// Excise tax of the line, already included in `net`; zero for goods without excise tax.
+    pub excise: Money,
     pub total: Money,
     /// The line's own price mode (`true`: its price includes tax); `null`: the document's.
     pub prices_include_tax: Option<bool>,
