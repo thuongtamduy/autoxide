@@ -3,14 +3,16 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{Queries as _, all_tenants_for_tests, is_query_timeout};
 use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::unstable::db::is_query_timeout;
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::all_tenants;
 use uuid::Uuid;
 
 async fn open(test: &TestDatabase) -> (Database, TenantContext) {
@@ -147,7 +149,7 @@ async fn nguoi_goi_thoi_cho_thi_cau_dung_that() {
         match backend {
             DatabaseBackend::Postgres => {
                 // Không còn tiến trình nào chạy câu mang dấu (dấu ghép lúc chạy để câu đếm không tự khớp chính nó).
-                let watch = all_tenants_for_tests(&database);
+                let watch = all_tenants(&database);
                 loop {
                     let active: Vec<(i64,)> = watch
                         .read()

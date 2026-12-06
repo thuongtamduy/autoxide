@@ -1,13 +1,13 @@
 //! Tắt máy chủ đầu-cuối qua `run_server`: lệnh có `Idempotency-Key` mà client đã ngắt vẫn chạy tiếp trong task tách
 //! ra; máy chủ chờ nó chạy xong (đọc được database) và lưu kết quả rồi mới đóng database.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use autoxide_kernel::access::{Authenticator, Principal};
 use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;

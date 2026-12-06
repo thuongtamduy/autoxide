@@ -13,10 +13,10 @@ mod stored_value;
 mod wishlist_alerts;
 
 pub(crate) use autoxide_compliance::api::testing::FakeConsentLedger;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

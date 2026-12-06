@@ -5,6 +5,7 @@ use super::money;
 use autoxide_kernel::tenancy::OrgId;
 use autoxide_kernel::time::Duration as Span;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
@@ -326,7 +327,6 @@ async fn run_mark_abandoned(shop: &super::Shop) -> u64 {
 }
 
 async fn count_abandoned_events(shop: &super::Shop) -> u64 {
-    use autoxide_kernel::db::Queries as _;
     let rows: Vec<(i64,)> = autoxide_testkit::all_tenants(shop.database())
         .read()
         .sql("SELECT COUNT(*) FROM orders_events WHERE name = :name")

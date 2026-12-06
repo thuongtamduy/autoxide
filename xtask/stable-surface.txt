@@ -48,6 +48,38 @@ autoxide_kernel::db::AllTenants
 autoxide_kernel::db::Executor
 autoxide_kernel::db::TenantKey
 autoxide_kernel::db::is_unique_violation
+# Từ vựng mà chữ ký của các mục trên cần (handle đọc / ghi, phạm vi record, cột, tổng hợp, giá trị); `sql`, `FromRow`,
+# trần thời gian của câu đọc ở `unstable::db`.
+autoxide_kernel::db::Handle
+autoxide_kernel::db::Access
+autoxide_kernel::db::AcceptedBy
+autoxide_kernel::db::InTenant
+autoxide_kernel::db::ControlPlaneOnly
+autoxide_kernel::db::EveryTenant
+autoxide_kernel::db::TenantRead
+autoxide_kernel::db::TenantLatest
+autoxide_kernel::db::Tx
+autoxide_kernel::db::GlobalRead
+autoxide_kernel::db::GlobalTx
+autoxide_kernel::db::AllTenantsTx
+autoxide_kernel::db::MigrationDb
+autoxide_kernel::db::Tenant
+autoxide_kernel::db::Global
+autoxide_kernel::db::HasId
+autoxide_kernel::db::Sub
+autoxide_kernel::db::Selection
+autoxide_kernel::db::Agg
+autoxide_kernel::db::Having
+autoxide_kernel::db::count
+autoxide_kernel::db::count_distinct
+autoxide_kernel::db::max
+autoxide_kernel::db::min
+autoxide_kernel::db::sum
+autoxide_kernel::db::DbValue
+autoxide_kernel::db::Value
+autoxide_kernel::db::Row
+autoxide_kernel::db::Text
+autoxide_kernel::db::Bounds
 
 # ---- migration ----
 autoxide_kernel::migration::Migration
@@ -63,6 +95,8 @@ autoxide_kernel::migration::prelude
 autoxide_kernel::migration::ModuleMigrations
 autoxide_kernel::migration::HelperTable
 autoxide_kernel::migration::helper_tables
+autoxide_kernel::migration::DataUpgrade
+autoxide_kernel::migration::UpgradeContext
 
 # ---- phân trang, vỏ response ----
 autoxide_kernel::pagination::Page
@@ -101,6 +135,8 @@ autoxide_kernel::event::Actor
 autoxide_kernel::event::Change
 autoxide_kernel::event::Subscription
 autoxide_kernel::event::Delivered
+autoxide_kernel::event::EventHandler
+autoxide_kernel::event::EventScope
 autoxide_kernel::event::outbox_migration
 autoxide_kernel::event::outbox_actor_migration
 autoxide_kernel::event::outbox_access_migration
@@ -109,6 +145,10 @@ autoxide_kernel::job::JobQueue
 autoxide_kernel::job::EnqueueOptions
 autoxide_kernel::job::JobStatus
 autoxide_kernel::job::JobRegistration
+autoxide_kernel::job::Job
+autoxide_kernel::job::JobContext
+autoxide_kernel::job::JobHandler
+autoxide_kernel::job::Schedule
 autoxide_kernel::job::jobs_migration
 autoxide_kernel::job::tenant_table
 

@@ -139,13 +139,13 @@ async fn numbering_scopes_and_tenants_independent() {
 /// cho câu upsert của `kernel_sequences` chạy; hai khách cùng tên dãy đếm riêng.
 #[tokio::test]
 async fn numbering_next_on_a_tenant_handle() {
-    use autoxide_kernel::db::register_tenant_tables_for_tests;
     use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantStatus};
+    use autoxide_testkit::register_tenant_tables;
 
     TestDatabase::run(async |test| {
         let database = database(test).await;
         // Trong app thật bảng cấp khách của kernel được đăng ký lúc khởi động; ở đây đăng ký tay để chốt chặn chạy.
-        register_tenant_tables_for_tests(&["kernel_sequences"]);
+        register_tenant_tables(&["kernel_sequences"]);
         let context = |id: TenantId| {
             TenantContext::new(
                 id,

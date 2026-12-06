@@ -10,8 +10,9 @@ use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{MigrationState, Migrator, ModuleMigrations};
+use autoxide_kernel::unstable::migration::{MigrationState, Migrator};
 use autoxide_testkit::{TestDatabase, schema_snapshot_where};
 
 /// Migration tạo một bảng chỉ có cột `id`; `down` xoá bảng đó.

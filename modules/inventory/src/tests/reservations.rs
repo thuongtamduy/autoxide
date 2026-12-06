@@ -4,10 +4,10 @@
 use super::CatalogExt as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_catalog::api::SaleMode;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::tenancy::OrgId;
 use autoxide_kernel::unstable::reference::Submitted;

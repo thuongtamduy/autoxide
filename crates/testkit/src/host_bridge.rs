@@ -4,3 +4,7 @@
 // testkit nhắc `autoxide_kernel::host` ở file khác, và chặn `pub` không kèm `(crate)` ở file này.
 
 pub(crate) use autoxide_kernel::host::tenancy::{NewPlacement, Placements, placements, registry};
+// Handle bỏ lọc khách và đăng ký bảng không cần dựng module: chỉ cho test (`crate::all_tenants`, `crate::control_plane`…).
+pub(crate) use autoxide_kernel::host::testing::{all_tenants, control_plane};
+#[cfg(feature = "unstable")]
+pub(crate) use autoxide_kernel::host::testing::{register_control_plane, register_tenant_tables};

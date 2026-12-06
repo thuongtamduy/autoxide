@@ -258,7 +258,7 @@ async fn restore_into(
 /// Một lần restore placement đã qua kiểm, chạy khi giữ lock migration.
 struct Restore<'a> {
     name: &'a str,
-    migrator: &'a autoxide_kernel::migration::Migrator,
+    migrator: &'a autoxide_kernel::unstable::migration::Migrator,
     /// Module được chép: module đang bật và module tắt có bảng trong bản backup.
     names: &'a [&'a str],
     source: &'a autoxide_kernel::database::Database,

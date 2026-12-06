@@ -10,8 +10,8 @@ use std::process::ExitCode;
 use autoxide_host::migration::MigrationLock;
 use autoxide_host::tenancy::{PlacementFailure, PlacementMigrations, Placements, SchemaState};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::{MigrationState, Migrator};
 use autoxide_kernel::tenancy::TenancyMode;
+use autoxide_kernel::unstable::migration::{MigrationState, Migrator};
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::settings;

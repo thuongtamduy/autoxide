@@ -2,8 +2,8 @@
 //! đúng quyền của người bị xem, mọi lệnh ghi bị chặn; không xem chính mình, chủ khách hay người quyền cao hơn mình;
 //! người mua phải cấp mã; kết thúc và mất quyền có hiệu lực ở request kế.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestApp;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;

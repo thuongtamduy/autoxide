@@ -7,11 +7,12 @@
 //! dừng (`paused_reason` = `review_after_upgrade`); người quản lý webhook cho cả khách rà rồi bật lại (bật lại kiểm
 //! quyền của họ với mọi event của endpoint, như lúc tạo), hay xoá / tạo lại cho một nút.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Alter, DataStep, Plan};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 pub(crate) struct Migration;
 

@@ -4,8 +4,8 @@
 
 use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::Migrator;
 use autoxide_kernel::module::{Module, Modules};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::{TestDatabase, schema_snapshot};
 use serde_json::json;
 

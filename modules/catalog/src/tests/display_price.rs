@@ -1,6 +1,7 @@
 //! Event `catalog.display_price_changed`: phát khi giá công khai đổi thật, không phát khi
 //! dựng lại mà giá như cũ.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
@@ -11,7 +12,6 @@ use super::public::{drain, on_sale, price_list};
 
 /// `after.price.amount` của mọi event giá hiển thị, theo thứ tự ghi.
 async fn display_prices(app: &TestApp) -> Vec<Value> {
-    use autoxide_kernel::db::Queries as _;
     let sql = "SELECT payload FROM catalog_events WHERE name = 'catalog.display_price_changed' \
                ORDER BY id";
     autoxide_testkit::all_tenants(app.database())

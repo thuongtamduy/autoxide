@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use autoxide_kernel::access::{Decision, Principal};
 use autoxide_kernel::db::{Col, Executor, Queries as _, TenantKey, max};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Actor, Change, EventCatalog, Outbox};
+use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::event::EventCatalog;
 use serde_json::Value;
 use uuid::Uuid;
 

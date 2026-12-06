@@ -29,7 +29,7 @@ use std::time::SystemTime;
 
 use autoxide_kernel::config::{DatabaseBackend, DatabaseConfig, DatabaseUrl};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::Migrator;
+use autoxide_kernel::unstable::migration::Migrator;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend};
 use uuid::Uuid;
 

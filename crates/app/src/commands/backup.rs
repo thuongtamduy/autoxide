@@ -188,7 +188,7 @@ pub(crate) async fn with_dormant<'a>(
     modules: &autoxide_kernel::module::Modules,
     database: &Database,
     names: &[&'a str],
-) -> Result<(autoxide_kernel::migration::Migrator, Vec<&'a str>), String> {
+) -> Result<(autoxide_kernel::unstable::migration::Migrator, Vec<&'a str>), String> {
     let dormant = modules.dormant_installed(database).await.map_err(describe)?;
     let migrator = modules.migrator_with(&dormant).map_err(|error| error.to_string())?;
     let mut all = names.to_vec();
@@ -199,7 +199,7 @@ pub(crate) async fn with_dormant<'a>(
 /// Số migration của chương trình này chưa áp dụng vào `database`. Database đã được một bản Autoxide MỚI hơn
 /// migrate (có migration chương trình này không biết): báo rõ thay vì lỗi nội bộ.
 pub(crate) async fn migrations_behind(
-    migrator: &autoxide_kernel::migration::Migrator,
+    migrator: &autoxide_kernel::unstable::migration::Migrator,
     database: &Database,
 ) -> Result<usize, String> {
     match migrator.status(database).await {
@@ -317,7 +317,7 @@ async fn restore_checked(
 
 /// Restore chỉ nhận database chưa có bảng nào của Autoxide.
 pub(crate) async fn refuse_non_empty(
-    migrator: &autoxide_kernel::migration::Migrator,
+    migrator: &autoxide_kernel::unstable::migration::Migrator,
     target: &Database,
     what: &str,
 ) -> Result<(), String> {

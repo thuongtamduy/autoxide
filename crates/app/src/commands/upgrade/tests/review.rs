@@ -10,7 +10,7 @@ use super::*;
 /// cùng một database khi `same_database`), đã migrate.
 struct Multi {
     database: Database,
-    migrator: autoxide_kernel::migration::Migrator,
+    migrator: autoxide_kernel::unstable::migration::Migrator,
     urls: Vec<String>,
 }
 

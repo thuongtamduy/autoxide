@@ -3,6 +3,7 @@
 //! đồng thời không vượt số đã thu, đối soát báo thiếu và lệch, xử lý tay một mục chờ.
 
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
@@ -335,7 +336,6 @@ async fn doi_soat_bao_thieu_va_lech_roi_xu_ly_tay() {
 
 /// Số tiền (`amount.amount`) của event `ledger.payment_succeeded` cho thanh toán `id`.
 async fn succeeded_amount(app: &TestApp, id: Uuid) -> String {
-    use autoxide_kernel::db::Queries as _;
     let all = autoxide_testkit::all_tenants(app.database());
     let sql = "SELECT payload FROM ledger_events WHERE name = 'ledger.payment_succeeded'";
     let rows: Vec<(String,)> = all.read().sql(sql).all().await.unwrap();

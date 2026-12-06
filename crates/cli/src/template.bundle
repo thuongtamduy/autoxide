@@ -1129,7 +1129,7 @@ fn snapshot(bookmark: &Bookmark) -> BookmarkSnapshot {
     BookmarkSnapshot { url: bookmark.url.clone(), title: bookmark.title.clone() }
 }
 
-file: bookmarks/src/tests.rs 13799
+file: bookmarks/src/tests.rs 14160
 //! Tests of the module, on the database `TEST_DATABASE_URL` selects: unset is SQLite, a
 //! `postgres://…` URL is PostgreSQL. Run them on both — `../check.sh` does.
 //!
@@ -1183,10 +1183,25 @@ async fn create(app: &TestApp, token: &str, url: &str, title: &str) -> (StatusCo
 /// The names of the events in the outbox table of the module, oldest first. A test reads a table
 /// across every tenant with `autoxide_testkit::all_tenants`; a service never does.
 async fn events(app: &TestApp) -> Vec<String> {
-    let sql = "SELECT name FROM bookmarks_events ORDER BY id";
-    let rows: Vec<(String,)> =
-        autoxide_testkit::all_tenants(app.database()).read().sql(sql).all().await.unwrap();
-    rows.into_iter().map(|(name,)| name).collect()
+    let rows = autoxide_testkit::all_tenants(app.database())
+        .read()
+        .find::<OutboxRow>()
+        .order_asc(OutboxRow::ID)
+        .all()
+        .await
+        .unwrap();
+    rows.into_iter().map(|row| row.name).collect()
+}
+
+/// The columns of the outbox table (`HelperTable::Events`) these tests read. Test code only, so
+/// it is not declared in `Manifest::records`.
+#[derive(autoxide_kernel::db::Record, Clone, Debug)]
+#[record(table = "bookmarks_events", scope = tenant)]
+struct OutboxRow {
+    #[record(primary_key)]
+    id: Uuid,
+    tenant_id: TenantKey,
+    name: String,
 }
 
 /// Puts a bookmark created `age_days` ago into the table of `tenant`.

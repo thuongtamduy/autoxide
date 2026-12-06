@@ -17,7 +17,7 @@ use std::sync::Arc;
 use autoxide_compliance::api::{ConsentKey, ConsentLedger, ConsentSubject};
 use autoxide_kernel::access::Scope;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::event::{Delivered, EventCatalog, EventInfo};
+use autoxide_kernel::event::{Delivered, EventInfo};
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::secret::SecretKey;
@@ -25,6 +25,7 @@ use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, TenantContext, ro
 use autoxide_kernel::unstable::analytics::{
     AnalyticsCatalog, AnalyticsEvent, Funnel, Prop, PropKind, ServerHit,
 };
+use autoxide_kernel::unstable::event::EventCatalog;
 use autoxide_kernel::unstable::report::org_field;
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_testkit::{TestApp, TestDatabase};

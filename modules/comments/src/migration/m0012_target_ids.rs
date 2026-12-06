@@ -4,9 +4,10 @@
 //! khi tạo. Cột để nullable vì SQLite không thêm được cột `NOT NULL` không có mặc định; index duy
 //! nhất giữ không trùng.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{Alter, DataStep, Index, Plan, schema};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 pub(crate) struct Migration;
 

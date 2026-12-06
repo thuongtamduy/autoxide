@@ -306,8 +306,10 @@ pub(crate) mod testing {
     use autoxide_kernel::i18n::Translations;
     use autoxide_kernel::job::JobQueue;
 
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
+
     use autoxide_kernel::secret::SecretKey;
+    use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_kernel::unstable::public_url::PublicUrl;
     use autoxide_kernel::unstable::resource::ResourceDirectory;
     use autoxide_testkit::TestDatabase;

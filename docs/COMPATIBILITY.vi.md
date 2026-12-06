@@ -222,13 +222,13 @@ event. Đó đúng là phần `examples/external-module` dùng, không hơn:
 | `autoxide_kernel::module` | `Module`, `Manifest`, `StartContext`, `DormantContext`, `Later`, `Stability` |
 | `autoxide_kernel::error` | `Error` và các hàm tạo |
 | `autoxide_kernel::access` | `Principal`, `Permission` và các kiểu phạm vi dùng khi kiểm permission |
-| `autoxide_kernel::db` | `Record` (derive), `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, các handle `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants`, `Executor` |
-| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations` |
+| `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, hàm tổng hợp (`count`, `sum`…), các handle `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` và thứ chúng trả, `Executor` |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, nâng cấp dữ liệu (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
 | `autoxide_kernel::response` | `Data`, `Created` |
 | `autoxide_kernel::http` | `#[endpoint]`, `routes!`, derive `Schema`, `Params`, `Validate`, `ValidJson`, các extractor và kiểu trả |
-| `autoxide_kernel::event` | `Outbox`, `EventInfo`, `Subscription`, `outbox_migration` |
-| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions` |
+| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
+| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::mcp` | khai tool, prompt, resource |
 | `autoxide_kernel::config` | `Setting`, `ConfigReader` |
 | `autoxide_kernel::i18n` | khai bản dịch |
@@ -285,7 +285,7 @@ Phần Rust công khai chia ba hạng. Chỉ hạng đầu chịu các luật �
 Hạng không ổn định gồm hợp đồng của bộ nối nhà cung cấp (`einvoice`, `zns`, `voice`, `sms`, `push`, `payment`), tính
 năng chưa chốt hình dạng (`blocks`, `analytics`, `report`, `automation`, `custom_fields`, `sync`, các công cụ vận hành như
 `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…) và phần đa khách mở rộng
-(`tenancy::{sandbox, distribution, moves, domains, site, link_token}`) và các dịch vụ dùng chung chưa chốt hình dạng: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `numbering`, `reference`, `task`, `doctor` và các giá trị dùng chung `template`, `decimal`, `csv`, `email`, `slug`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`; bản giả của `ai` là `autoxide_testkit::ai`, sau feature `unstable` của testkit). Danh sách đủ ở
+(`tenancy::{sandbox, distribution, moves, domains, site, link_token}`) và các dịch vụ dùng chung chưa chốt hình dạng: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`, `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`, `numbering`, `reference`, `task`, `doctor` và các giá trị dùng chung `template`, `decimal`, `csv`, `email`, `slug`, `phone`, `public_url` (cả đường chuyển, ví dụ `autoxide_kernel::unstable::search`; bản giả của `ai` là `autoxide_testkit::ai`, sau feature `unstable` của testkit). Các đường dữ liệu giữ phần ổn định tại chỗ, phần còn lại chuyển: SQL viết tay (`unstable::db::SqlQueries` cho mọi handle hàm `sql(…)`; `Sql`, `FromRow`, `QUERY_TIMEOUT`), chạy migration (`unstable::migration::Migrator` và lỗi của nó), danh mục event, bộ phát và luồng event (`unstable::event`), worker của hàng đợi job, `JobRecord`, `runs` và `backlog` (`unstable::job`); handle chỉ dành cho test là `autoxide_testkit::{all_tenants, control_plane}`. Danh sách đủ ở
 [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có) (§2.1); trước 1.0 mọi mục khác ngoài danh sách ổn định cũng chuyển vào đây (kiểm kê ở
 [`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md)). Đưa một mục lên hạng ổn định là một quyết
 định có ghi lại. Trong [`Manifest`](MODULE_GUIDE.vi.md#khai-báo-module), khái niệm

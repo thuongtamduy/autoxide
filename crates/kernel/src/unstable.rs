@@ -41,6 +41,49 @@ pub mod approvals {
     };
 }
 
+/// The experimental part of the database layer: hand-written SQL ([`db::SqlQueries::sql`]) for the few queries the
+/// builder cannot express, the rows it reads, and the error code of a read stopped at its time limit. The query
+/// builder itself stays in [`crate::db`].
+pub mod db {
+    pub use crate::data::db::bounded::{QUERY_TIMEOUT, is_query_timeout};
+    pub use crate::data::db::sql::{Sql, SqlQueries};
+    pub use crate::data::db::value::FromRow;
+}
+
+/// The experimental part of migrations: running every module's migrations ([`migration::Migrator`], used by module
+/// tests to migrate a test database) and its errors. Declaring migrations stays in [`crate::migration`].
+pub mod migration {
+    pub use crate::data::migration::migrator::{
+        DatabaseNewer, MigrationError, MigrationState, Migrator,
+    };
+}
+
+/// The experimental part of events: the catalog of every kind of event in the program, the dispatcher that delivers
+/// them, and the live stream hub (SSE) — the binary runs the last two.
+pub mod event {
+    pub use crate::event::catalog::EventCatalog;
+    pub use crate::event::dispatcher::{Dispatcher, MAX_ATTEMPTS};
+    pub use crate::event::signals::SignalTopics;
+    pub use crate::event::stream::StreamHub;
+}
+
+/// The experimental part of the job queue: the worker that runs jobs (module tests drive it), the jobs it lists, the
+/// record of a long run (`runs::track`) and the queue backlog the binary reports.
+pub mod job {
+    /// How many jobs wait, per module, and how busy the database pools are.
+    pub mod backlog {
+        pub use crate::job::backlog::*;
+    }
+
+    pub use crate::job::queue::JobRecord;
+
+    /// Recording a long run of a job (an export, a rebuild) so a caller can follow it.
+    pub mod runs {
+        pub use crate::job::runs::*;
+    }
+    pub use crate::job::worker::Worker;
+}
+
 /// The experimental part of the HTTP layer: answers whose shape another standard fixes.
 pub mod http {
     pub use crate::http::reply::Reply;

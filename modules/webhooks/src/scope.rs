@@ -19,8 +19,9 @@ use autoxide_kernel::access::{
 };
 use autoxide_kernel::db::Executor;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::event::{Delivered, EventCatalog};
+use autoxide_kernel::event::Delivered;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::event::EventCatalog;
 use uuid::Uuid;
 
 use crate::permissions::WEBHOOKS_MANAGE;

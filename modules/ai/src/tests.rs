@@ -7,8 +7,9 @@ use std::time::Duration;
 
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::unstable::ai::{Effort, EmbedKind, Embedder, Part, Prompt, TextModel};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, Reply, TestDatabase};
 use serde_json::{Value, json};
 

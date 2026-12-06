@@ -59,3 +59,38 @@ pub mod tenancy {
         registry.placement_storage(id).await
     }
 }
+
+/// Claiming jobs from the queue by hand and the default attempt limit (the worker does both itself).
+pub mod job {
+    pub use crate::job::claim::{Claim, ClaimRequest, claim_for};
+    pub use crate::job::worker::DEFAULT_MAX_ATTEMPTS;
+}
+
+/// For the test kit only (feature `testing`, which `autoxide-testkit` turns on; never in an application): handles
+/// that skip the tenant filter and the registration of tables without building modules. Tests reach them through
+/// `autoxide_testkit`.
+#[cfg(feature = "testing")]
+pub mod testing {
+    use crate::database::Database;
+    use crate::db::{AllTenants, ControlPlane};
+
+    /// Handles across every tenant of `database`, to look at tables directly.
+    pub fn all_tenants(database: &Database) -> AllTenants<'_> {
+        AllTenants { database }
+    }
+
+    /// The control-plane handle module `module` gets at start, for a test that builds a service by hand.
+    pub fn control_plane(database: &Database, module: &'static str) -> ControlPlane {
+        ControlPlane::new(database.clone(), module)
+    }
+
+    /// Registers tenant tables without building modules.
+    pub fn register_tenant_tables(tables: &[&'static str]) {
+        crate::db::register_tenant_tables(tables.iter().copied());
+    }
+
+    /// Registers control-plane tables without building modules (a test table of a global record).
+    pub fn register_control_plane(tables: &[&'static str]) {
+        crate::db::register_control_plane(tables.iter().copied());
+    }
+}

@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::config::DatabaseBackend;
-use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
 use autoxide_kernel::time::Timestamp;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -21,6 +21,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::entity::Note;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 const NOTES: usize = 3000;
 const SHARED: usize = 20;

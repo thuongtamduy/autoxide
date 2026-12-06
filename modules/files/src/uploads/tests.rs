@@ -2,6 +2,7 @@
 //! cấp link), và trên S3 thật khi `TEST_S3_ENDPOINT` được đặt (gate luôn đặt, dùng moto).
 
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -41,7 +42,6 @@ async fn presigning(test: &TestDatabase) -> (Arc<FileService>, Arc<MemoryStorage
 }
 
 async fn count(database: &Database, sql: &str) -> i64 {
-    use autoxide_kernel::db::Queries as _;
     let rows = autoxide_testkit::all_tenants(database).read().sql(sql).all::<(i64,)>().await;
     rows.unwrap()[0].0
 }

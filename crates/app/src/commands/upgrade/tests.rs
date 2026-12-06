@@ -344,10 +344,11 @@ fn thu_muc_sao_luu_mac_dinh() {
 /// Module chỉ có trong test: `m0002` hỏng khi database có bảng `trap_block` — để thử nhánh database hỏng giữa chừng.
 mod trap {
     use autoxide_kernel::config::DatabaseBackend;
-    use autoxide_kernel::db::{MigrationDb, Queries as _};
+    use autoxide_kernel::db::MigrationDb;
     use autoxide_kernel::error::Error;
     use autoxide_kernel::migration::prelude::*;
     use autoxide_kernel::module::{Manifest, Module};
+    use autoxide_kernel::unstable::db::SqlQueries as _;
 
     struct CreateItems;
 
@@ -449,7 +450,7 @@ async fn trap_upgrade(test: &TestDatabase, dir: &std::path::Path, mode: &'static
 /// Đưa `database` về "bản trước": gỡ `trap/m0002`, và (nếu `block`) đặt bẫy để lần nâng sau hỏng.
 async fn prepare_trap(
     database: &Database,
-    migrator: &autoxide_kernel::migration::Migrator,
+    migrator: &autoxide_kernel::unstable::migration::Migrator,
     block: bool,
 ) {
     migrator.up(database).await.unwrap();

@@ -15,9 +15,10 @@ use std::time::Duration;
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::host::job::{ClaimRequest, claim_for};
 use autoxide_kernel::job::{
-    ClaimRequest, EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
-    JobStatus, Schedule, claim_for, jobs_migration, tenant_table,
+    EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, JobStatus, Schedule,
+    jobs_migration, tenant_table,
 };
 use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::tenancy::TenantContext;
@@ -280,7 +281,8 @@ async fn claim_dong_thoi_tra_ve_cac_tap_roi_nhau() {
         for index in 0..30 {
             enqueue(&database, &format!("user-{index}"), EnqueueOptions::default()).await;
         }
-        let claim: Arc<dyn autoxide_kernel::job::Claim> = Arc::from(claim_for(database.backend()));
+        let claim: Arc<dyn autoxide_kernel::host::job::Claim> =
+            Arc::from(claim_for(database.backend()));
 
         let tasks: Vec<_> = (0..5)
             .map(|worker| {

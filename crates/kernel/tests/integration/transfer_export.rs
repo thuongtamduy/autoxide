@@ -8,11 +8,12 @@
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::host::transfer::{CopiedTable, TenantTables};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::migration::{Plan, Table};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 use sea_orm::sea_query::{Alias, Query};

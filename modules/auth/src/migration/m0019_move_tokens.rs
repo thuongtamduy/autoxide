@@ -1,10 +1,11 @@
 //! Token đặt lại mật khẩu và xác minh email chuyển sang bảng chung của kernel (`auth_tokens`). Token còn hạn, chưa dùng được chép sang (link trong mail đã gửi vẫn dùng được); hai
 //! bảng cũ bị bỏ.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{DataStep, Plan};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tokens::tokens_migration;
 use uuid::Uuid;
 
@@ -76,9 +77,10 @@ impl DataStep for CopyTokens {
 mod tests {
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::secret::sha256;
     use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_kernel::unstable::tokens::OneTimeTokens;
     use autoxide_testkit::TestDatabase;
 

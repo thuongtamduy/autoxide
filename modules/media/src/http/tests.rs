@@ -2,6 +2,7 @@
 //! `Range`, 304, `If-Match`, permission của từng endpoint và từng tool. Gate chạy trên cả
 //! SQLite và Postgres.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;

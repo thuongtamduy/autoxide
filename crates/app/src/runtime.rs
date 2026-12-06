@@ -7,12 +7,12 @@ use autoxide_host::telemetry;
 use autoxide_kernel::access::Authenticator;
 use autoxide_kernel::config::Config;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::event::Dispatcher;
 use autoxide_kernel::http::{self, Api};
-use autoxide_kernel::job::Worker;
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::event::Dispatcher;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
+use autoxide_kernel::unstable::job::Worker;
 
 use crate::settings::Settings;
 

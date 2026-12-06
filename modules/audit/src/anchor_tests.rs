@@ -13,6 +13,7 @@ use serde_json::json;
 use super::*;
 use crate::chain::tests::{database, keys, probe_with, recorder};
 use crate::entity::ChainHead;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 /// Thư mục tạm cho checkpoint, xoá khi hết test.
 struct Scratch(PathBuf);

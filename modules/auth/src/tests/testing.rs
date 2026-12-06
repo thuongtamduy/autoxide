@@ -1,8 +1,8 @@
 //! Đồ dùng chung cho test trong crate này.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 /// Bên gửi mail giả dùng chung (testkit).
 pub use autoxide_testkit::FakeMailer;
 
@@ -10,8 +10,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::TestDatabase;
 
 /// Kết nối tới database trống của test và áp dụng mọi migration của module.

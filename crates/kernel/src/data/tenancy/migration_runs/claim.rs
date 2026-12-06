@@ -10,6 +10,7 @@
 // `running` của người khác thì người đó đã chết giữa chừng: đánh dấu `failed` (phần đã áp dụng vẫn còn, chạy lại
 // sẽ bỏ qua). Dòng `pending` là job đã xếp mà chưa chạy: để yên, trừ khi quá [`STALE_PENDING_SECONDS`] (job đã mất).
 
+use crate::db::SqlQueries as _;
 use uuid::Uuid;
 
 use super::{ACTIVE, PlacementMigrationList, RunRow, now};

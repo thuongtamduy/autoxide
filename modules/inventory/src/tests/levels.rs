@@ -1,7 +1,7 @@
 //! Dòng tồn, sổ biến động, điều chỉnh có lý do, giá vốn bình quân, cảnh báo tồn thấp, rò rỉ.
 
 use super::CatalogExt as _;
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check, leak_check, tool};
 use serde_json::json;

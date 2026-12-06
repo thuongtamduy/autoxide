@@ -12,9 +12,10 @@
 //! - Index trang (`tenant_id`, `kind`, `id`): danh sách theo loại rồi ID.
 
 use autoxide_kernel::config::DatabaseBackend;
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{Alter, DataStep, Index, Plan, schema};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use uuid::Uuid;
 
 pub(crate) struct Migration;
@@ -99,8 +100,9 @@ impl DataStep for FillIds {
 mod tests {
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_testkit::TestDatabase;
 
     use super::*;

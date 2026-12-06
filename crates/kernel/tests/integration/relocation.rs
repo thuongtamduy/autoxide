@@ -8,12 +8,12 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::tenancy::{
     OrgId, OrgTree, RelocationInput, RelocationKind, TenantContext, TenantId, TenantRelocations,
 };
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::ExprTrait as _;
@@ -619,7 +619,7 @@ async fn hook_buoc_chuyen_loi_thi_khach_moi_khong_mo() {
         assert_eq!(service.get(started.id).await.unwrap().state, "verified");
         assert!(gate.seen.lock().unwrap().is_empty());
         let switched = async || -> Vec<(uuid::Uuid,)> {
-            autoxide_kernel::db::all_tenants_for_tests(app.database())
+            autoxide_testkit::all_tenants(app.database())
                 .read()
                 .sql("SELECT tenant_id FROM shop_settings WHERE key = 'switched'")
                 .all()

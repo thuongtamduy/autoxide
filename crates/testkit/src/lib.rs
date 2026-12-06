@@ -114,7 +114,7 @@ pub use tenancy::{FakeTenantSettings, schema_tenancy_violations};
 pub fn all_tenants(
     database: &autoxide_kernel::database::Database,
 ) -> autoxide_kernel::db::AllTenants<'_> {
-    autoxide_kernel::db::all_tenants_for_tests(database)
+    host_bridge::all_tenants(database)
 }
 
 /// The control-plane handle module `module` gets at start (`context.kernel::<ControlPlane>()`), for a test that
@@ -123,7 +123,20 @@ pub fn control_plane(
     database: &autoxide_kernel::database::Database,
     module: &'static str,
 ) -> autoxide_kernel::db::ControlPlane {
-    autoxide_kernel::db::control_plane_for_tests(database, module)
+    host_bridge::control_plane(database, module)
+}
+
+/// Registers tenant tables without building modules, for a test of the kernel's query layer on tables no module
+/// declares: the tenant guard then checks statements on them. Tests only.
+#[cfg(feature = "unstable")]
+pub fn register_tenant_tables(tables: &[&'static str]) {
+    host_bridge::register_tenant_tables(tables);
+}
+
+/// Registers control-plane tables without building modules (a test table of a global record). Tests only.
+#[cfg(feature = "unstable")]
+pub fn register_control_plane(tables: &[&'static str]) {
+    host_bridge::register_control_plane(tables);
 }
 #[cfg(feature = "unstable")]
 pub use voice::{FAKE_RECORDING, FAKE_VOICE_PROVIDER, FakeVoiceProvider};

@@ -3,7 +3,8 @@
 
 use std::process::ExitCode;
 
-use autoxide_kernel::job::{JobRecord, JobStatus};
+use autoxide_kernel::job::JobStatus;
+use autoxide_kernel::unstable::job::JobRecord;
 use uuid::Uuid;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};

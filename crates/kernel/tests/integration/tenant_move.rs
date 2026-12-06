@@ -590,7 +590,7 @@ async fn job_doi_khach_het_luot_thu_danh_dau_bo_cuoc() {
             .unwrap();
         let last = Query::update()
             .table(Alias::new("kernel_jobs"))
-            .value(Alias::new("attempts"), autoxide_kernel::job::DEFAULT_MAX_ATTEMPTS - 1)
+            .value(Alias::new("attempts"), autoxide_kernel::host::job::DEFAULT_MAX_ATTEMPTS - 1)
             .value(Alias::new("failed_at"), Option::<Timestamp>::None)
             .value(Alias::new("run_at"), Timestamp::now() - SignedDuration::from_secs(1))
             .and_where(Expr::col(Alias::new("kind")).eq("kernel.move_tenant"))

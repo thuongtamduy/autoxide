@@ -18,6 +18,7 @@ mod posting;
 mod questions;
 mod tenancy;
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::net::IpAddr;
 
 use autoxide_kernel::access::Principal;
