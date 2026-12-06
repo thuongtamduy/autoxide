@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

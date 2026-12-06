@@ -355,7 +355,8 @@ async fn don_dep_xoa_bai_mo_coi() {
 #[tokio::test]
 async fn migration_go_ban_sao_dau_vet_ip_khoi_bang_chung_dong_y() {
     // Bài cũ chép dấu vết IP vào JSON bằng chứng đồng ý: bước dữ liệu gỡ bản sao đó (hạn lưu IP chỉ xoá cột).
-    use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+    use autoxide_kernel::migration::ModuleMigrations;
+    use autoxide_kernel::unstable::migration::Migrator;
     TestDatabase::run(async |test| {
         let (service, _, database) = service(test, FormsConfig::default()).await;
         let tenant = autoxide_kernel::tenancy::TenantContext::default_on(database.clone());
