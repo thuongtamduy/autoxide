@@ -383,3 +383,24 @@ async fn nguoi_gui_rieng_phai_la_hop_thu() {
     .await
     .unwrap();
 }
+
+/// Thư đã xếp hàng TRƯỚC khi địa chỉ bị chặn (vd một đợt gửi hàng loạt, trong lúc đó các thư đầu dội cứng) không
+/// được gửi nữa: job kiểm lại lúc gửi.
+#[tokio::test]
+async fn thu_da_xep_hang_khong_gui_toi_dia_chi_vua_bi_chan() {
+    TestDatabase::run(async |test| {
+        let (port, received) = fake_smtp_answering(b"250 ok\r\n").await;
+        let url = format!("smtp://127.0.0.1:{port}");
+        let (mailer, worker, database) =
+            setup_with_database(test, &[("AUTOXIDE_MAIL_SMTP_URL", url.as_str())]).await;
+        let tenant = DatabaseRegistry::single(database.clone()).default_tenant();
+        mailer.send(&tenant, Mail::new("ghost@example.com", "News", "Hello")).await.unwrap();
+        // Bị chặn sau khi thư đã vào hàng đợi.
+        assert!(bounce(&bounces(1), &tenant, "ghost@example.com").await);
+        assert_eq!(worker.run_once().await.unwrap(), 1);
+        let lines = received.lock().unwrap().clone();
+        assert!(!lines.iter().any(|line| line.starts_with("RCPT TO")), "{lines:?}");
+    })
+    .await
+    .unwrap();
+}

@@ -8,3 +8,5 @@
   on SQLite.
 - Module `mail`: `mail.connection.smtp.from` must be a mailbox when it is saved (422); a wrong value used to
   be stored and made every mail of the tenant fail when sent.
+- Module `mail`: a mail queued before its address was suppressed (for example during a bulk send whose first
+  mails bounced) is no longer sent; the job checks the suppression list again when it sends.
