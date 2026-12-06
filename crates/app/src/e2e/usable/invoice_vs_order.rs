@@ -257,7 +257,12 @@ async fn hang_hai_tang_thue_khong_bao_nham() {
             .cloned();
         let line = line.unwrap_or_else(|| panic!("{invoice}"));
         assert_eq!(
-            (amount(&line["net"]), amount(&line["tax"]), amount(&line["excise"]), amount(&line["total"])),
+            (
+                amount(&line["net"]),
+                amount(&line["tax"]),
+                amount(&line["excise"]),
+                amount(&line["total"])
+            ),
             (165_000, 16_500, 65_000, 181_500),
             "{invoice}"
         );
