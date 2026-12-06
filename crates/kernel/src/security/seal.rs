@@ -217,4 +217,17 @@ mod tests {
         assert!(error.to_string().contains("AUTOXIDE_SECRET_KEY_PREVIOUS"), "{error}");
         assert!(format!("{rotated:?}").contains(rotated.current_key_id()));
     }
+
+    // Phần đã đóng gói ngắn hơn nonce, đúng bằng nonce (không có tag): báo không đọc được, không panic.
+    #[test]
+    fn ban_ma_ngan_bao_loi_khong_panic() {
+        let sealer = Sealer::new(key(1), Vec::new()).unwrap();
+        let id = sealer.current_key_id().to_owned();
+        for length in [0, 1, NONCE_LEN - 1, NONCE_LEN, NONCE_LEN + 1] {
+            let packed = URL_SAFE_NO_PAD.encode(vec![7u8; length]);
+            let sealed = format!("{PREFIX}{id}:{packed}");
+            let error = sealer.open(DEFAULT_TENANT, "p", "r", &sealed).unwrap_err();
+            assert_eq!(error.kind(), crate::error::ErrorKind::Internal, "{length}");
+        }
+    }
 }

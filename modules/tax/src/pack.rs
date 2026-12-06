@@ -792,10 +792,28 @@ mod tests {
             "buyer_kinds": ["enterprise"]}),
         );
         assert!(has(&problems, "must not be empty"), "{problems:?}");
+        // Mỗi danh sách rỗng riêng lẻ cũng bị báo.
+        let problems =
+            with(serde_json::json!({"tax_kind": "vat", "categories": ["a"], "seller_regimes": [],
+            "buyer_kinds": ["enterprise"]}));
+        assert!(has(&problems, "must not be empty"), "{problems:?}");
+        let problems = with(serde_json::json!({"tax_kind": "vat", "categories": ["a"],
+            "seller_regimes": ["vat_credit"], "buyer_kinds": []}));
+        assert!(has(&problems, "must not be empty"), "{problems:?}");
         let problems = with(serde_json::json!({"categories": ["a"]}));
         assert!(has(&problems, "`value` must be"), "{problems:?}");
         let problems = with(serde_json::json!({"tax_kind": "excise", "categories": ["a"],
             "seller_regimes": ["vat_credit"], "buyer_kinds": ["enterprise"]}));
         assert!(has(&problems, "category a has no excise rate"), "{problems:?}");
+    }
+
+    /// Tên loại người mua trong API và trong quy tắc của gói đọc ngược được; tên lạ thì không đoán.
+    #[test]
+    fn ten_loai_nguoi_mua_doc_lai_duoc() {
+        use crate::api::BuyerKind;
+        for kind in [BuyerKind::Consumer, BuyerKind::Business, BuyerKind::Enterprise] {
+            assert_eq!(BuyerKind::parse(kind.as_str()), Some(kind), "{}", kind.as_str());
+        }
+        assert_eq!(BuyerKind::parse("company"), None);
     }
 }
