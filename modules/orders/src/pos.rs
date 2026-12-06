@@ -25,9 +25,9 @@ use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Duration;
+use autoxide_kernel::unstable::reference::{Submitted, fingerprint};
 use autoxide_ledger::api::{
     AccountKey, Counterparty, LineAccount, NewEntry, NewLine, OpenAccount, Side,
 };
@@ -799,7 +799,7 @@ impl OrdersService {
             if inserted == 0 {
                 return Ok(false);
             }
-            let sequence = autoxide_kernel::numbering::next(
+            let sequence = autoxide_kernel::unstable::numbering::next(
                 &transaction,
                 tenant.id(),
                 &format!("orders.order:{year}"),

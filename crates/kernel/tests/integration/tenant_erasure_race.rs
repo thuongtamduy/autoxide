@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::storage::{ByteStream, Storage, StoredFile};
+use autoxide_kernel::unstable::storage::{ByteStream, Storage, StoredFile};
 use autoxide_testkit::{MemoryStorage, TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};

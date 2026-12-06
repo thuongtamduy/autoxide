@@ -384,7 +384,7 @@ fn is_web_link(url: &str) -> bool {
 
 /// Dạng đem so của từ / tên: không hoa thường, không dấu, mỗi từ cách một khoảng trắng.
 pub(crate) fn words_key(text: &str) -> String {
-    autoxide_kernel::search::fold(text)
+    autoxide_kernel::unstable::search::fold(text)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
         .collect::<Vec<_>>()
@@ -666,8 +666,8 @@ mod tests {
 
     #[test]
     fn email_va_ten() {
-        assert!(autoxide_kernel::email::is_valid("ada@example.com"));
-        assert!(!autoxide_kernel::email::is_valid("ada@example"));
+        assert!(autoxide_kernel::unstable::email::is_valid("ada@example.com"));
+        assert!(!autoxide_kernel::unstable::email::is_valid("ada@example"));
         let mut problems = Vec::new();
         assert_eq!(clean_name("  Ada   Lovelace ", "name", &mut problems), "Ada Lovelace");
         assert!(problems.is_empty());

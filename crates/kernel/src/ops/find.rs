@@ -1,7 +1,7 @@
 //! Cross-module search (step 51 P3, the UI's Ctrl K box): a module declares **search sources** for its record
 //! kinds; `GET /api/v1/kernel/find?q=` queries the sources the caller has permission for, each source with a
 //! time limit like the work inbox, and groups results by kind. Matching ignores diacritics
-//! (`autoxide_kernel::search`): a source searches a precomputed search-key column, like every module's search
+//! (`autoxide_kernel::unstable::search`): a source searches a precomputed search-key column, like every module's search
 //! box.
 //!
 //! Commands ("create new", "go to screen…") are built by the UI from the navigation registry; the core has no

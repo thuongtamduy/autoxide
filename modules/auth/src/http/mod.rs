@@ -188,8 +188,8 @@ pub(crate) mod test_support {
 
     use autoxide_kernel::access::Permission;
     use autoxide_kernel::event::Actor;
-    use autoxide_kernel::mail::Mailer;
     use autoxide_kernel::module::{Manifest, Module};
+    use autoxide_kernel::unstable::mail::Mailer;
     use autoxide_testkit::http::{Method, StatusCode};
     use autoxide_testkit::{TestApp, TestAppBuilder, TestDatabase};
     use serde_json::Value;

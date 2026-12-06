@@ -6,14 +6,14 @@
 //! a sales document (Debit `receivable.customer` / Credit `revenue.sales`, `tax.vat_output`): the calling
 //! module does not number, compute tax, or post to the ledger for documents itself.
 
-use autoxide_kernel::decimal::DecimalString;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::http::Schema;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::decimal::DecimalString;
+use autoxide_kernel::unstable::reference::Submitted;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

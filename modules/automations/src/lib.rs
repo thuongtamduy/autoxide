@@ -117,11 +117,13 @@ impl Module for AutomationsModule {
             jobs: context.kernel()?,
             directory: context.kernel()?,
             events: context.events().clone(),
-            templates: (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),
+            templates: (*context
+                .require::<autoxide_kernel::unstable::template::TemplateEngine>()?)
+            .clone(),
             authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
             idempotency: context
-                .require::<dyn autoxide_kernel::idempotency::IdempotencyStore>()
+                .require::<dyn autoxide_kernel::unstable::idempotency::IdempotencyStore>()
                 .ok(),
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
             metrics: metrics::MetricSources::new(&sources, summary),

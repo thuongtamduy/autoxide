@@ -62,8 +62,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::resource::{ResourceChange, ResourceEvent};
 use autoxide_kernel::unstable::custom_fields::CustomFieldTarget;
+use autoxide_kernel::unstable::resource::{ResourceChange, ResourceEvent};
 use autoxide_kernel::unstable::texts::OverridableText;
 use autoxide_media::api::Media;
 
@@ -231,8 +231,8 @@ impl Module for ContentModule {
             .ok_or_else(|| Error::internal("module `content` started before it was configured"))?;
         let dependencies = crate::service::Dependencies {
             media: context.require::<dyn Media>()?,
-            ai: context.require::<dyn autoxide_kernel::ai::TextModel>()?,
-            embedder: context.require::<dyn autoxide_kernel::ai::Embedder>()?,
+            ai: context.require::<dyn autoxide_kernel::unstable::ai::TextModel>()?,
+            embedder: context.require::<dyn autoxide_kernel::unstable::ai::Embedder>()?,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
         };
         // Luật chéo lúc lưu: ngôn ngữ mặc định đã đặt phải thuộc danh sách ngôn ngữ.
@@ -262,7 +262,8 @@ impl Module for ContentModule {
             .with_tools(context.kernel()?)
             // Mẫu trang bắt buộc: biến từ hồ sơ pháp lý của `compliance` khi app có module đó.
             .with_templates(
-                (*context.require::<autoxide_kernel::template::TemplateEngine>()?).clone(),
+                (*context.require::<autoxide_kernel::unstable::template::TemplateEngine>()?)
+                    .clone(),
                 context.require::<dyn autoxide_compliance::api::LegalProfiles>().ok(),
             ),
         );
@@ -426,8 +427,8 @@ pub(crate) mod testing {
     pub async fn service_with(
         test: &TestDatabase,
         config: ContentConfig,
-        ai: Arc<dyn autoxide_kernel::ai::TextModel>,
-        embedder: Arc<dyn autoxide_kernel::ai::Embedder>,
+        ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
+        embedder: Arc<dyn autoxide_kernel::unstable::ai::Embedder>,
     ) -> (Arc<ContentService>, Arc<FakeMedia>, Database) {
         build(test, config, ai, embedder, None).await
     }
@@ -437,8 +438,8 @@ pub(crate) mod testing {
     pub async fn service_in(
         test: &TestDatabase,
         config: ContentConfig,
-        ai: Arc<dyn autoxide_kernel::ai::TextModel>,
-        embedder: Arc<dyn autoxide_kernel::ai::Embedder>,
+        ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
+        embedder: Arc<dyn autoxide_kernel::unstable::ai::Embedder>,
         app: &autoxide_testkit::TestApp,
     ) -> (Arc<ContentService>, Arc<FakeMedia>, Database) {
         let settings = app.api::<dyn autoxide_kernel::tenancy::TenantSettings>().unwrap();
@@ -448,8 +449,8 @@ pub(crate) mod testing {
     async fn build(
         test: &TestDatabase,
         config: ContentConfig,
-        ai: Arc<dyn autoxide_kernel::ai::TextModel>,
-        embedder: Arc<dyn autoxide_kernel::ai::Embedder>,
+        ai: Arc<dyn autoxide_kernel::unstable::ai::TextModel>,
+        embedder: Arc<dyn autoxide_kernel::unstable::ai::Embedder>,
         tenancy: Option<(DatabaseRegistry, Arc<dyn autoxide_kernel::tenancy::TenantSettings>)>,
     ) -> (Arc<ContentService>, Arc<FakeMedia>, Database) {
         let (registry, settings) = tenancy.unzip();

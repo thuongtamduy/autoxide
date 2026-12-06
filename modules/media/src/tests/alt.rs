@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::ai::Part;
+use autoxide_kernel::unstable::ai::Part;
 use autoxide_testkit::ai::FakeTextModel;
 use image::ImageFormat;
 

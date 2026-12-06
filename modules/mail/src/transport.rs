@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::net;
+use autoxide_kernel::unstable::net;
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::transport::smtp::client::{Tls, TlsParameters};
 use lettre::transport::smtp::extension::ClientId;

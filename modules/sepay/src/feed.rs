@@ -6,16 +6,16 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Headers;
-use autoxide_kernel::provider::{
-    ProviderAccounts, ProviderReply, Target, WebhookAck, constant_time_eq, hex, hmac_sha256,
-    http_client, not_configured, send,
-};
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::connections::{ConnectionProbe, ConnectionStatus};
 use autoxide_kernel::unstable::payment::{
     BankAccountRef, BankBatch, BankFeed, BankTransaction, provider_rejected, provider_unavailable,
     signature_invalid,
+};
+use autoxide_kernel::unstable::provider::{
+    ProviderAccounts, ProviderReply, Target, WebhookAck, constant_time_eq, hex, hmac_sha256,
+    http_client, not_configured, send,
 };
 
 use crate::api::PROVIDER;

@@ -5,9 +5,9 @@ use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::storage::Storage as _;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::storage::Storage as _;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 use uuid::Uuid;
@@ -75,9 +75,10 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
         assert!(left.unwrap().is_some());
 
         // `files` tắt vẫn mở kho từ cấu hình của nó và chia cho kernel: xoá tài khoản xoá cả nội dung file.
-        assert!(app.api::<dyn autoxide_kernel::storage::Storage>().is_none());
+        assert!(app.api::<dyn autoxide_kernel::unstable::storage::Storage>().is_none());
         let storage = app.registry().shared_storage().expect("dormant `files` shares its storage");
-        let store = autoxide_kernel::storage::TenantStorage::new(storage.clone(), &tenant);
+        let store =
+            autoxide_kernel::unstable::storage::TenantStorage::new(storage.clone(), &tenant);
         let key = crate::entity::storage_key(id);
         let body = futures_util::stream::iter([Ok(bytes::Bytes::from_static(b"abc"))]);
         store.put(&key, Box::pin(body)).await.unwrap();
@@ -98,11 +99,11 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
 struct FailingDeletes(autoxide_testkit::MemoryStorage);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::storage::Storage for FailingDeletes {
+impl autoxide_kernel::unstable::storage::Storage for FailingDeletes {
     async fn put(
         &self,
         key: &str,
-        content: autoxide_kernel::storage::ByteStream,
+        content: autoxide_kernel::unstable::storage::ByteStream,
     ) -> Result<u64, autoxide_kernel::error::Error> {
         self.0.put(key, content).await
     }
@@ -110,7 +111,8 @@ impl autoxide_kernel::storage::Storage for FailingDeletes {
     async fn get(
         &self,
         key: &str,
-    ) -> Result<Option<autoxide_kernel::storage::StoredFile>, autoxide_kernel::error::Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::storage::StoredFile>, autoxide_kernel::error::Error>
+    {
         self.0.get(key).await
     }
 
@@ -142,7 +144,7 @@ async fn xoa_noi_dung_loi_thi_giu_dong_va_bao_loi() {
             created_at: Timestamp::now(),
         };
         insert(&tenant, row).await;
-        let storage: std::sync::Arc<dyn autoxide_kernel::storage::Storage> =
+        let storage: std::sync::Arc<dyn autoxide_kernel::unstable::storage::Storage> =
             std::sync::Arc::new(FailingDeletes(autoxide_testkit::MemoryStorage::default()));
         let privacy = crate::service::DormantPrivacy { storage: Some(storage) };
         assert!(privacy.handle(&user_deleted(&tenant, user)).await.is_err());

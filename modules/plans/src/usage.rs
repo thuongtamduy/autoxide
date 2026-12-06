@@ -11,11 +11,11 @@ use std::collections::BTreeMap;
 use autoxide_kernel::db::{
     Bounds, Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx, count, is_unique_violation,
 };
-use autoxide_kernel::entitlement::{
-    Limit, LimitKind, UsageCounter, limit_exceeded, quota_exhausted, reference_reused,
-};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::entitlement::{
+    Limit, LimitKind, UsageCounter, limit_exceeded, quota_exhausted, reference_reused,
+};
 use uuid::Uuid;
 
 use crate::entity::{reservation, usage, usage_record};
@@ -40,7 +40,7 @@ pub(crate) fn seconds_to_next_month(at: Timestamp) -> u64 {
 pub(crate) type Usage = BTreeMap<String, i64>;
 
 impl PlansService {
-    /// Xem [`Entitlements::reserve`](autoxide_kernel::entitlement::Entitlements::reserve).
+    /// Xem [`Entitlements::reserve`](autoxide_kernel::unstable::entitlement::Entitlements::reserve).
     pub(crate) async fn reserve(
         &self,
         tenant: TenantId,
@@ -51,7 +51,7 @@ impl PlansService {
         self.reserve_key(tenant, limit.key(), false, amount, reference).await
     }
 
-    /// Xem [`Entitlements::reserve_part`](autoxide_kernel::entitlement::Entitlements::reserve_part).
+    /// Xem [`Entitlements::reserve_part`](autoxide_kernel::unstable::entitlement::Entitlements::reserve_part).
     pub(crate) async fn reserve_part(
         &self,
         tenant: TenantId,
@@ -163,7 +163,7 @@ impl PlansService {
         self.confirm_key(tenant, limit.key(), reference).await
     }
 
-    /// Xem [`Entitlements::confirm_part`](autoxide_kernel::entitlement::Entitlements::confirm_part).
+    /// Xem [`Entitlements::confirm_part`](autoxide_kernel::unstable::entitlement::Entitlements::confirm_part).
     pub(crate) async fn confirm_part(
         &self,
         tenant: TenantId,
@@ -202,7 +202,7 @@ impl PlansService {
             Some(row) if row.status == "confirmed" => Ok(()),
             // Khách không giới hạn không ghi chỗ giữ (xem `reserve`).
             None if self.snapshot(tenant).await?.unrestricted => Ok(()),
-            _ => Err(autoxide_kernel::entitlement::hold_missing(key, reference)),
+            _ => Err(autoxide_kernel::unstable::entitlement::hold_missing(key, reference)),
         }
     }
 
@@ -216,7 +216,7 @@ impl PlansService {
         self.release_key(tenant, limit.key(), reference, false).await
     }
 
-    /// Xem [`Entitlements::release_part`](autoxide_kernel::entitlement::Entitlements::release_part).
+    /// Xem [`Entitlements::release_part`](autoxide_kernel::unstable::entitlement::Entitlements::release_part).
     pub(crate) async fn release_part(
         &self,
         tenant: TenantId,

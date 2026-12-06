@@ -362,7 +362,7 @@ async fn luot_bo_do_sau_khi_tien_trinh_chet_duoc_don() {
     .unwrap();
 }
 
-async fn placements_check(setup: &Setup) -> autoxide_kernel::doctor::Finding {
+async fn placements_check(setup: &Setup) -> autoxide_kernel::unstable::doctor::Finding {
     let (_, check) = setup
         .modules
         .checks()
@@ -376,7 +376,7 @@ async fn placements_check(setup: &Setup) -> autoxide_kernel::doctor::Finding {
 /// đã dừng, và chỉ cách sửa; migrate xong thì đạt.
 #[tokio::test]
 async fn doctor_bao_placement_chua_san_sang() {
-    use autoxide_kernel::doctor::Status;
+    use autoxide_kernel::unstable::doctor::Status;
 
     TestDatabase::run(async |test| {
         let setup = setup(test).await;

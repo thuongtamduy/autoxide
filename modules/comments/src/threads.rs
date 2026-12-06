@@ -14,8 +14,8 @@
 use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::pagination::{Page, PageRequest, Pagination};
-use autoxide_kernel::search;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::search;
 use uuid::Uuid;
 
 use crate::entity::comment;

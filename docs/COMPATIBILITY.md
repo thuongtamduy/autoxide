@@ -302,7 +302,12 @@ The public Rust API has three tiers. Only the first is covered by the rules abov
 The unstable tier holds the contracts of provider connectors (`einvoice`, `zns`, `voice`, `sms`, `push`,
 `payment`), features whose shape is still settling (`blocks`, `analytics`, `report`, `automation`,
 `custom_fields`, `sync`, the operations helpers such as `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…)
-and the advanced multi-tenant parts (`tenancy::{sandbox, distribution, moves, domains, site, link_token}`). The
+the advanced multi-tenant parts (`tenancy::{sandbox, distribution, moves, domains, site, link_token}`)
+and the shared services whose shape is not settled: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`,
+`resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
+`numbering`, `reference`, `task`, `doctor` and the value helpers `template`, `decimal`, `csv`, `email`, `slug`,
+`phone`, `public_url` (each whole path moved, for example `autoxide_kernel::unstable::search`; the testkit fakes
+of `ai` are `autoxide_testkit::ai` behind the testkit feature `unstable`). The
 full list is in [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có)
 (§2.1); before 1.0 every other item outside the stable list moves there too (the inventory is in
 [`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md), in Vietnamese). Moving an item to
@@ -310,7 +315,7 @@ the stable tier is a recorded decision. In a [`Manifest`](MODULE_GUIDE.md#declar
 the experimental concepts are declared through `Manifest::unstable`.
 
 Using the unstable tier: turn the feature on for the kernel (and, for the fakes of experimental contracts such as
-`FakeSmsSender` or `FakePaymentGateway`, for the testkit too), then write the `unstable::` path:
+`FakeSmsSender`, `FakePaymentGateway` or `FakeTextModel`, for the testkit too), then write the `unstable::` path:
 
 ```toml
 [dependencies]

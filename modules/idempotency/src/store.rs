@@ -7,10 +7,10 @@
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use uuid::Uuid;
 
 use crate::entity::IdempotencyRecord as Row;

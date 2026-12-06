@@ -8,9 +8,9 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::voice::VoiceProvider;
 use uuid::Uuid;
 

@@ -44,9 +44,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::ActorKind;
 use autoxide_kernel::db::{Queries as _, TenantTx};
-use autoxide_kernel::entitlement::{EntitlementsHandle, Feature};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature};
 use uuid::Uuid;
 
 use self::entity::{ScimMemberRow, ScimUserRow};

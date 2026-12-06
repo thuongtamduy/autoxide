@@ -42,7 +42,7 @@ impl UserService {
         input: NewUser,
         realm: Realm,
     ) -> Result<PreparedUser, Error> {
-        let email = autoxide_kernel::email::normalize(&input.email);
+        let email = autoxide_kernel::unstable::email::normalize(&input.email);
         let name = input.name.trim().to_owned();
         let mut problems = Vec::new();
         problems.extend(check_email_field("email", &email));

@@ -20,8 +20,8 @@ use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::job::{JobContext, JobHandler};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::Throttle;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::throttle::Throttle;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

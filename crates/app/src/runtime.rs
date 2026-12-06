@@ -9,10 +9,10 @@ use autoxide_kernel::config::Config;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Dispatcher;
 use autoxide_kernel::http::{self, Api};
-use autoxide_kernel::idempotency::IdempotencyStore;
 use autoxide_kernel::job::Worker;
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::idempotency::IdempotencyStore;
 
 use crate::settings::Settings;
 
@@ -159,7 +159,7 @@ pub async fn start(settings: Settings, migrations: Migrations) -> Result<Runtime
     };
     let (tools, resources, prompts) = mcp;
     let public_url = modules
-        .api::<autoxide_kernel::public_url::PublicUrl>()
+        .api::<autoxide_kernel::unstable::public_url::PublicUrl>()
         .and_then(|url| url.base().ok().map(str::to_owned));
     let mut extras = http::Extras::default()
         .authenticator(authenticator)

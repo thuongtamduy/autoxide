@@ -32,17 +32,17 @@ mod tests;
 
 use std::sync::Arc;
 
-use autoxide_kernel::antispam::SpamGuard;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::db::RecordInfo;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::public_url::PublicUrl;
 use autoxide_kernel::secret::SecretKey;
+use autoxide_kernel::unstable::antispam::SpamGuard;
+use autoxide_kernel::unstable::mail::Mailer;
+use autoxide_kernel::unstable::public_url::PublicUrl;
 
 use crate::config::NewsletterConfig;
 use crate::service::{NewsletterService, Parts};
@@ -147,7 +147,8 @@ impl Module for NewsletterModule {
         // Nghe event của module khác bằng tên — chỉ khi module đó có trong chương trình (đăng ký
         // nhận một event không ai khai là lỗi khởi động).
         let listens_published = context.events().contains(campaigns::new_posts::ENTRY_PUBLISHED);
-        let listens_failures = context.events().contains(autoxide_kernel::mail::DELIVERY_FAILED);
+        let listens_failures =
+            context.events().contains(autoxide_kernel::unstable::mail::DELIVERY_FAILED);
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `newsletter.link.*` (kernel kiểm host).
         let links = context
             .require::<autoxide_kernel::tenancy::SiteLinks>()
@@ -160,7 +161,7 @@ impl Module for NewsletterModule {
         let listens_consents = consents.is_some()
             && context.events().contains(autoxide_compliance::api::CONSENT_WITHDRAWN);
         let templates = context
-            .require::<autoxide_kernel::template::TemplateEngine>()
+            .require::<autoxide_kernel::unstable::template::TemplateEngine>()
             .map(|engine| (*engine).clone())
             .unwrap_or_default();
         let service = Arc::new(
@@ -202,7 +203,7 @@ impl Module for NewsletterModule {
         }
         if listens_failures {
             context.subscribe(Subscription::new(
-                autoxide_kernel::mail::DELIVERY_FAILED,
+                autoxide_kernel::unstable::mail::DELIVERY_FAILED,
                 Arc::new(audience::bounces::DeliveryFailures(service.clone())),
             ))?;
         }
@@ -246,7 +247,7 @@ impl Module for NewsletterModule {
                 Arc::new(retention::DormantCleanup {
                     config: config.clone(),
                     databases: context.tenancy(),
-                    guard: context.api::<autoxide_kernel::antispam::SpamGuard>(),
+                    guard: context.api::<autoxide_kernel::unstable::antispam::SpamGuard>(),
                 }),
             ))?;
         } else {
@@ -297,18 +298,18 @@ pub(crate) mod testing {
     use std::time::Duration;
 
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::antispam::{AntispamConfig, SpamGuard};
     use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
     use autoxide_kernel::database::Database;
+    use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard};
 
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::i18n::Translations;
     use autoxide_kernel::job::JobQueue;
 
     use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-    use autoxide_kernel::public_url::PublicUrl;
-    use autoxide_kernel::resource::ResourceDirectory;
     use autoxide_kernel::secret::SecretKey;
+    use autoxide_kernel::unstable::public_url::PublicUrl;
+    use autoxide_kernel::unstable::resource::ResourceDirectory;
     use autoxide_testkit::TestDatabase;
     use uuid::Uuid;
 

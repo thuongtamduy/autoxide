@@ -789,10 +789,11 @@ Xong khi `stable-signatures` chỉ còn các đường trong `xtask/stable-surfa
 `autoxide`, và `docs/config.json` có ≤ 60 biến ổn định. Chặn 1.0.
 
 - [x] Giai đoạn 1: chốt phạm vi, sửa COMPATIBILITY / README / MODULE_GUIDE (EN + VI), kiểm kê (5916fce9, 05/12)
-- [ ] A. Danh sách + gate: `xtask/stable-surface.txt`; `stable-signatures` chặn mục mới ngoài danh sách; `semver` bỏ crate
+- [x] A. Danh sách + gate: `xtask/stable-surface.txt`; `stable-signatures` chặn mục mới ngoài danh sách; `semver` bỏ crate
       module; gỡ `module-api-tier`
-- [ ] G. Cấu hình: `Setting::stable()`, `docs/config.json` + `api-diff`, luật hạng biến, tách mục Advanced trong
-      `.env.example` và DEPLOY (EN + VI)
+      — xong 05/12 (dd2ba6b6): semver chỉ kernel, testkit, autoxide; baseline `stable-surface-baseline.txt` chỉ giảm
+- [x] G. Cấu hình: `Setting::stable()`, `docs/config.json` + `api-diff`, luật hạng biến, tách mục Advanced trong
+      `.env.example` và DEPLOY (EN + VI) — xong 05/12 (3b660290): 60 ổn định / 301 advanced, gate `setting-tier`
 - [ ] B. ~430 mục `pub` không ai ngoài kernel dùng → `pub(crate)` (sau A)
 - [ ] C. tenancy + module + config sang `unstable::` / `host::` (kiểm độc lập: cách ly khách)
 - [ ] D. db + migration + event + job (`*_for_tests` sang testkit, `Sql` sang `unstable::db`)

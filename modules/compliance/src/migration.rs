@@ -34,20 +34,26 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         ),
         Box::new(AccountVerification),
         // Bảng `compliance_throttle`: giới hạn số mã một lần theo số, người dùng, IP băm.
-        autoxide_kernel::throttle::throttle_migration("m0010_create_throttle", "compliance"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0010_create_throttle",
+            "compliance",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0011_tenancy_throttle",
-            vec![autoxide_kernel::throttle::tenant_table("compliance")],
+            vec![autoxide_kernel::unstable::throttle::tenant_table("compliance")],
         ),
         Box::new(MoitWebsites),
         Box::new(Privacy),
         Box::new(Tracking),
         Box::new(Cases),
         // Bảng `compliance_antispam_nonces`: nonce của token form của hai kênh báo công khai.
-        autoxide_kernel::antispam::antispam_migration("m0016_create_antispam_nonces", "compliance"),
+        autoxide_kernel::unstable::antispam::antispam_migration(
+            "m0016_create_antispam_nonces",
+            "compliance",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0017_tenancy_antispam_nonces",
-            vec![autoxide_kernel::antispam::tenant_table("compliance")],
+            vec![autoxide_kernel::unstable::antispam::tenant_table("compliance")],
         ),
         Box::new(ConsentStatsIndex),
         Box::new(KycReviewNote),

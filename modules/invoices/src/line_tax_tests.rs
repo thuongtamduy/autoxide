@@ -2,11 +2,11 @@
 //! tự nhóm, ảnh chụp gộp, chứng từ một nhóm giữ nguyên số và ảnh chụp của engine, thuế cố định chỉ giữ khi khớp, đơn
 //! giá chưa thuế gửi nhà cung cấp hoá đơn điện tử. Engine thuế giả ở đây: thuế suất theo mã loại thuế.
 
-use autoxide_kernel::decimal::{Decimal, DecimalString, Rounding};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::decimal::{Decimal, DecimalString, Rounding};
 use autoxide_tax::api::{
     BuyerKind, InvoiceRequirements, InvoiceType, PriceMode, TaxEngine, TaxProfile, TaxQuote,
     TaxQuoteRequest, WithholdingQuote, WithholdingRequest,
@@ -283,7 +283,7 @@ async fn lech_tung_dong_mot_dong_khong_cong_don_qua_dung_sai() {
 fn don_gia_gui_di_la_gia_chua_thue() {
     let price =
         |unit: i64, quantity: &str, discount: i64, net: i64, total: i64, inclusive: bool| {
-            let quantity = autoxide_kernel::decimal::parse(quantity).unwrap();
+            let quantity = autoxide_kernel::unstable::decimal::parse(quantity).unwrap();
             invoiced_unit_price(vnd(unit), quantity, vnd(discount), vnd(net), vnd(total), inclusive)
                 .unwrap()
                 .minor()

@@ -133,12 +133,12 @@ impl ContentService {
         let mut select = read.find::<Author>();
         if let Some(search) = search.map(str::trim).filter(|search| !search.is_empty()) {
             // Như tìm danh mục: so tên bỏ dấu trong bộ nhớ.
-            let wanted = autoxide_kernel::search::fold(search);
+            let wanted = autoxide_kernel::unstable::search::fold(search);
             let names: Vec<(Uuid, String)> =
                 read.find::<Author>().select((Author::ID, Author::DISPLAY_NAME)).all().await?;
             let ids: Vec<Uuid> = names
                 .into_iter()
-                .filter(|(_, name)| autoxide_kernel::search::fold(name).contains(&wanted))
+                .filter(|(_, name)| autoxide_kernel::unstable::search::fold(name).contains(&wanted))
                 .map(|(id, _)| id)
                 .collect();
             select = select.filter(Author::ID.is_in(ids));
@@ -447,7 +447,7 @@ impl ContentService {
         }
         match input.slug.as_deref().map(str::trim) {
             Some(slug) if !slug.is_empty() => {
-                if !autoxide_kernel::slug::is_valid(slug) {
+                if !autoxide_kernel::unstable::slug::is_valid(slug) {
                     problems.push(FieldError::new(
                         "slug",
                         "invalid",
@@ -457,7 +457,7 @@ impl ContentService {
                 row.slug = slug.to_owned();
             }
             _ if row.slug.is_empty() => {
-                row.slug = autoxide_kernel::slug::from_title(&row.display_name, row.id)
+                row.slug = autoxide_kernel::unstable::slug::from_title(&row.display_name, row.id)
             }
             _ => {}
         }

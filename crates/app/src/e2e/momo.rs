@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::{Currency, Money};
-use autoxide_kernel::provider::{hex, hmac_sha256};
 use autoxide_kernel::tenancy::{TenantContext, root_of};
+use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
 use autoxide_ledger::api::{AccountKey, Counterparty, Ledger, NewPayment, NewRefund, Payment};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeProviderServer, ProviderRequest, TestApp, TestDatabase};

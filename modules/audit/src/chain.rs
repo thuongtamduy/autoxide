@@ -36,12 +36,12 @@
 use autoxide_kernel::db::{
     AcceptedBy, Access, ControlPlane, Handle, Queries as _, Tenant, TenantKey, Tx,
 };
-use autoxide_kernel::doctor::{Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::privacy::USER_DELETED;
-use autoxide_kernel::provider::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::tenancy::{TenantId, TenantStatus};
 use autoxide_kernel::time::{Precision, Timestamp};
+use autoxide_kernel::unstable::doctor::{Finding, Probe};
+use autoxide_kernel::unstable::provider::{constant_time_eq, hex, hmac_sha256};
 use autoxide_kernel::unstable::security::{DataKey, DataKeys, DataKeysOn, KeyKind};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;

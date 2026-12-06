@@ -109,8 +109,8 @@ async fn module_tat_van_xuat_va_xoa_du_lieu_ca_nhan() {
 async fn module_tat_van_don_theo_han() {
     use std::sync::Arc;
 
-    use autoxide_kernel::storage::{Storage, TenantStorage};
     use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 
     TestDatabase::run(async |test| {
         let storage: Arc<dyn Storage> = Arc::new(autoxide_testkit::MemoryStorage::default());
@@ -248,8 +248,8 @@ async fn module_tat_van_don_theo_han() {
 async fn module_tat_xoa_ban_xuat_o_kho_rieng_cua_placement() {
     use std::sync::Arc;
 
-    use autoxide_kernel::storage::{Storage, TenantStorage};
     use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 
     TestDatabase::run(async |test| {
         let (app, tenant) = dormant_app(test).await;

@@ -10,10 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, sum};
-use autoxide_kernel::doctor::{Check, Finding, Probe};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::doctor::{Check, Finding, Probe};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use uuid::Uuid;
 
 use crate::entity::{level, movement, reservation, reservation_line};

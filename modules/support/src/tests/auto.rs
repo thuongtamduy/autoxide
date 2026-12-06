@@ -4,9 +4,9 @@
 use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::ai::TextModel;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::TextModel;
 use autoxide_testkit::ai::FakeTextModel;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};

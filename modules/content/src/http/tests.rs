@@ -6,8 +6,8 @@ use autoxide_kernel::db::Queries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::ai::{Embedder, TextModel};
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
 use autoxide_testkit::http::{Method, StatusCode};

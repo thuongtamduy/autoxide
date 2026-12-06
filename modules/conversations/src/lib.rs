@@ -151,13 +151,13 @@ impl Module for ConversationsModule {
             media: context.require::<dyn autoxide_media::api::Media>().ok(),
             intake: context.require::<dyn autoxide_support::api::SupportIntake>().ok(),
             responder: context.require::<dyn autoxide_support::api::AutoResponder>().ok(),
-            ai: context.require::<dyn autoxide_kernel::ai::TextModel>().ok(),
+            ai: context.require::<dyn autoxide_kernel::unstable::ai::TextModel>().ok(),
             authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
             resources: Some(context.kernel()?),
             // Bộ nối nhà cung cấp thoại đăng ký TRƯỚC module này; không có thì không gọi điện.
             voice: context.contributions::<dyn autoxide_kernel::unstable::voice::VoiceProvider>(),
             accounts: context.require::<dyn autoxide_compliance::api::AccountVerification>().ok(),
-            storage: context.require::<dyn autoxide_kernel::storage::Storage>().ok(),
+            storage: context.require::<dyn autoxide_kernel::unstable::storage::Storage>().ok(),
             secret: context
                 .require::<autoxide_kernel::secret::SecretKey>()
                 .ok()

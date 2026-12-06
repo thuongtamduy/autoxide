@@ -93,7 +93,7 @@ async fn xuat_danh_sach_bai_theo_bo_loc() {
         let media: Arc<dyn Media> = Arc::new(FakeMedia::new().tagging_locale());
         let text: Arc<dyn TextModel> = Arc::new(FakeTextModel::disabled());
         let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::disabled());
-        let storage: Arc<dyn autoxide_kernel::storage::Storage> =
+        let storage: Arc<dyn autoxide_kernel::unstable::storage::Storage> =
             Arc::new(autoxide_testkit::MemoryStorage::new());
         let app = TestApp::builder(test)
             .user("admin", 1, &["content.read", "content.write"])
@@ -101,7 +101,7 @@ async fn xuat_danh_sach_bai_theo_bo_loc() {
             .provide::<dyn Media>(media)
             .provide::<dyn TextModel>(text)
             .provide::<dyn Embedder>(embedder)
-            .provide::<dyn autoxide_kernel::storage::Storage>(storage)
+            .provide::<dyn autoxide_kernel::unstable::storage::Storage>(storage)
             .module(crate::module())
             .build()
             .await

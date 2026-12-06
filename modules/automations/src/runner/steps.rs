@@ -2,9 +2,9 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::idempotency::{Begin, StoredResponse};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::idempotency::{Begin, StoredResponse};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 

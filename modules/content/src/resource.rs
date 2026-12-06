@@ -11,8 +11,8 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::resource::{Resource, ResourceRef, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::resource::{Resource, ResourceRef, ResourceResolver};
 use uuid::Uuid;
 
 use crate::entity::entry::EntryRow;

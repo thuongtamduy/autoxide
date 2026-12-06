@@ -11,12 +11,12 @@ use autoxide_kernel::db::{
 };
 use autoxide_kernel::error::{Error, ErrorKind};
 use autoxide_kernel::event::{Actor, Event};
-use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{TenantChanges, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::mail::MailTemplate;
 use uuid::Uuid;
 
 use crate::entity::{addon, billing_period, plan, price, subscription};

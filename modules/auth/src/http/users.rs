@@ -495,7 +495,7 @@ async fn request_registration(
 ) -> Result<Accepted<RegistrationResponse>, Error> {
     let customer = registration_open(&state, &tenant, input.realm).await?;
     let realm = input.realm;
-    let email = autoxide_kernel::email::normalize(&input.email);
+    let email = autoxide_kernel::unstable::email::normalize(&input.email);
     let input = NewUser { email: input.email, name: input.name, password: Some(input.password) };
     // Kiểm đầu vào và hash mật khẩu xảy ra ở cả hai nhánh (trong `create`): thời gian trả lời
     // không cho biết email đã có tài khoản hay chưa.

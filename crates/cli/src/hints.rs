@@ -6,7 +6,7 @@
 const FIXES: &[(&str, &str)] = &[
     (
         "address-key",
-        "Build the key with `autoxide_kernel::throttle::address_key(kind, ip)` so IPv6 clients are limited by block; if the string is already built from a bucketed value, add `// address-key: <reason>` on that line or the one above.",
+        "Build the key with `autoxide_kernel::unstable::throttle::address_key(kind, ip)` so IPv6 clients are limited by block; if the string is already built from a bucketed value, add `// address-key: <reason>` on that line or the one above.",
     ),
     (
         "api-approval",

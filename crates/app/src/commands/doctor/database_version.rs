@@ -5,8 +5,8 @@
 
 use autoxide_kernel::config::DatabaseBackend;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::doctor::{Finding, Status};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::doctor::{Finding, Status};
 
 /// Các bản lớn PostgreSQL được hỗ trợ và ngày hãng ngừng vá (EOL, theo
 /// <https://www.postgresql.org/support/versioning/>). Sửa bảng này cùng `docs/COMPATIBILITY.md` (EN + VI) và ma trận

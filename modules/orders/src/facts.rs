@@ -6,8 +6,8 @@
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::i18n::{Language, Translations};
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_support::api::{FactIntent, FactSource, Requester};
 use serde_json::{Value, json};
 

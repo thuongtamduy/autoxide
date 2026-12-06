@@ -15,6 +15,7 @@ pub(crate) mod client_config;
 pub mod connections;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod custom_fields;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod doctor;
 pub(crate) mod filter_parse;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
@@ -40,6 +41,7 @@ pub mod suggest;
 pub mod summary;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod tags;
+#[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]
 pub mod task;
 pub mod telemetry;
 #[cfg_attr(not(feature = "unstable"), allow(dead_code, unused_imports))]

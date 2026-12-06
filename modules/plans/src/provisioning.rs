@@ -31,9 +31,9 @@ use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::{NewTenant, TenantId};
+use autoxide_kernel::unstable::reference::Submitted;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -200,7 +200,7 @@ impl PlansService {
             problems.push(FieldError::new("name", "length", "must be 1 to 200 characters long"));
         }
         let email = request.admin_email.trim().to_owned();
-        if !autoxide_kernel::email::is_valid(&email) {
+        if !autoxide_kernel::unstable::email::is_valid(&email) {
             problems.push(FieldError::new("admin_email", "email", "must be an email address"));
         }
         let admin_name =

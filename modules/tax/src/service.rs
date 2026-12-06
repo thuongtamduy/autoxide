@@ -7,12 +7,12 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Col, ControlPlane, Queries as _, TenantKey};
-use autoxide_kernel::decimal::{Decimal, from_column, to_column};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, OrgTree, TenantContext};
+use autoxide_kernel::unstable::decimal::{Decimal, from_column, to_column};
 use serde_json::json;
 use uuid::Uuid;
 

@@ -5,8 +5,8 @@ use autoxide_kernel::time::Duration;
 use std::sync::Arc;
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::pagination::Order;
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::{TestApp, TestDatabase};
 
 use super::{KIND, POST, guest, open_config, page, signed, visitor};

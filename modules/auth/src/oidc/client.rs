@@ -1,6 +1,6 @@
 //! Gọi nhà cung cấp đăng nhập (bước 40 P3): discovery, JWKS, đổi `code` lấy token, API kiểu
 //! GitHub. Quản trị khách khai được issuer, nên mọi lần gọi đi qua bộ lọc SSRF của kernel
-//! ([`autoxide_kernel::net`]) trừ khi máy chủ đặt `AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true`.
+//! ([`autoxide_kernel::unstable::net`]) trừ khi máy chủ đặt `AUTOXIDE_AUTH_OIDC_ALLOW_PRIVATE_NETWORKS=true`.
 //!
 //! Discovery và JWKS giữ trong bộ nhớ theo `Cache-Control: max-age` (kẹp trong 5 phút – 24 giờ).
 //! Gặp `kid` lạ thì tải lại JWKS (nhà cung cấp vừa xoay khoá), nhưng mỗi issuer tối đa một lần mỗi
@@ -62,7 +62,7 @@ impl OidcClient {
             .no_proxy()
             .user_agent(concat!("Autoxide/", env!("CARGO_PKG_VERSION")));
         if !allow_private_networks {
-            builder = builder.dns_resolver(autoxide_kernel::net::PublicOnly);
+            builder = builder.dns_resolver(autoxide_kernel::unstable::net::PublicOnly);
         }
         let http = builder
             .build()
@@ -86,7 +86,7 @@ impl OidcClient {
             _ => return Err(UrlProblem::Scheme),
         }
         // reqwest không hỏi bộ phân giải khi host là IP: phải kiểm ở đây.
-        if !self.allow_private_networks && !autoxide_kernel::net::is_public_host(&url) {
+        if !self.allow_private_networks && !autoxide_kernel::unstable::net::is_public_host(&url) {
             return Err(UrlProblem::Private);
         }
         Ok(url)

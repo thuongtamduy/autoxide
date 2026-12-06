@@ -13,10 +13,10 @@ use std::sync::Arc;
 use autoxide_catalog::api::{Catalog, MAX_IDS, VariantSnapshot};
 use autoxide_kernel::access::{OrgTarget, Permission, Principal};
 use autoxide_kernel::db::{Executor, Queries as _, TenantDb};
-use autoxide_kernel::entitlement::{EntitlementsHandle, Feature, Limit};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::tenancy::{DatabaseRegistry, OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::entitlement::{EntitlementsHandle, Feature, Limit};
 use autoxide_kernel::unstable::reasons::ReasonCodes;
 use autoxide_organizations::api::OrgDirectory;
 use uuid::Uuid;
@@ -75,7 +75,7 @@ pub(crate) struct Parts {
     /// `dyn Notifier` của `notifications` khi đã cài: báo khi có hàng lại.
     pub notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
     /// Chống spam cho form công khai (đăng ký báo có hàng lại).
-    pub guard: Arc<autoxide_kernel::antispam::SpamGuard>,
+    pub guard: Arc<autoxide_kernel::unstable::antispam::SpamGuard>,
     /// Link trong thư theo khách (`kernel.public_url`, `inventory.link.restock_confirm`).
     pub links: autoxide_kernel::tenancy::SiteLinks,
 }
@@ -91,7 +91,7 @@ pub(crate) struct InventoryService {
     pub(crate) reasons: ReasonCodes,
     pub(crate) ledger: Option<Arc<dyn autoxide_ledger::api::Ledger>>,
     pub(crate) notifier: Option<Arc<dyn autoxide_notifications::api::Notifier>>,
-    pub(crate) guard: Arc<autoxide_kernel::antispam::SpamGuard>,
+    pub(crate) guard: Arc<autoxide_kernel::unstable::antispam::SpamGuard>,
     pub(crate) links: autoxide_kernel::tenancy::SiteLinks,
     pub(crate) config: InventoryConfig,
 }
@@ -265,10 +265,12 @@ pub(crate) fn check_quantity(
 pub(crate) async fn submit_once<T, F, Work>(
     db: &TenantDb<'_>,
     mut work: F,
-) -> Result<autoxide_kernel::reference::Submitted<T>, Error>
+) -> Result<autoxide_kernel::unstable::reference::Submitted<T>, Error>
 where
     F: FnMut() -> Work,
-    Work: std::future::Future<Output = Result<autoxide_kernel::reference::Submitted<T>, Error>>,
+    Work: std::future::Future<
+            Output = Result<autoxide_kernel::unstable::reference::Submitted<T>, Error>,
+        >,
 {
     let mut raced = false;
     loop {

@@ -15,7 +15,7 @@ use autoxide_kernel::host::backup::{
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
 use autoxide_kernel::migration::{Plan, Table};
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use futures_util::{StreamExt as _, TryStreamExt as _};
 use sea_orm::sea_query::{Alias, Query};

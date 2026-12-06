@@ -4,9 +4,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use autoxide_kernel::entitlement::{Entitlements, Limit, TenantEntitlements, TenantPlanView};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::entitlement::{
+    Entitlements, Limit, TenantEntitlements, TenantPlanView,
+};
 
 use crate::service::PlansService;
 
@@ -20,7 +22,7 @@ impl Entitlements for Provider {
 
     async fn plans_offering(
         &self,
-        need: &autoxide_kernel::entitlement::PlanNeed,
+        need: &autoxide_kernel::unstable::entitlement::PlanNeed,
     ) -> Result<Vec<String>, Error> {
         Ok(self
             .0

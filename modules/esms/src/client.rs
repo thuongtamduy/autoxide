@@ -4,12 +4,12 @@
 use std::time::Duration;
 
 use autoxide_kernel::error::{Error, ErrorKind};
-use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::provider::{
-    Environment, ProviderAccounts, ProviderReply, Target, hex, hmac_sha256, send,
-};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::connections::{ConnectionProbe, ConnectionStatus};
+use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::provider::{
+    Environment, ProviderAccounts, ProviderReply, Target, hex, hmac_sha256, send,
+};
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsReceipt, SmsSender};
 use serde_json::{Value, json};
 
@@ -36,7 +36,7 @@ pub(crate) struct Esms {
 impl Esms {
     pub(crate) fn new(accounts: ProviderAccounts, api_url: String) -> Result<Self, Error> {
         // `Target::Fixed`: địa chỉ do người vận hành đặt, không phải do khách chọn.
-        let client = autoxide_kernel::provider::http_client(TIMEOUT, Target::Fixed)?;
+        let client = autoxide_kernel::unstable::provider::http_client(TIMEOUT, Target::Fixed)?;
         Ok(Esms { accounts, client, api_url })
     }
 

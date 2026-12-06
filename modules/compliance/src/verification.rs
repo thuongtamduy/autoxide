@@ -14,11 +14,11 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Expr, Handle, InTenant, Queries as _, TenantKey};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::sha256;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, sms_disabled};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -334,7 +334,7 @@ impl ComplianceService {
         if let Some(ip) = ip {
             limits.push((
                 Throttle::new("compliance", otp.per_ip_per_hour, HOUR)?,
-                autoxide_kernel::throttle::address_key("otp-ip", ip),
+                autoxide_kernel::unstable::throttle::address_key("otp-ip", ip),
             ));
         }
         for (throttle, key) in &limits {
@@ -343,7 +343,7 @@ impl ComplianceService {
             }
         }
         // Ngân sách chung (mạng rộng hơn, trần cả khách) tiêu SAU hạn mức riêng: lượt bị chặn ở trên không tốn.
-        let used = autoxide_kernel::throttle::SmsCodeUse::PhoneVerification;
+        let used = autoxide_kernel::unstable::throttle::SmsCodeUse::PhoneVerification;
         if let Outcome::Limited { retry_after } = self.sms_codes.spend(tenant, ip, used).await? {
             return Err(otp_throttled(retry_after));
         }

@@ -513,12 +513,12 @@ pub(crate) const STORE: &str = "organizations.store";
 pub(crate) struct StoreResolver;
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::resource::ResourceResolver for StoreResolver {
+impl autoxide_kernel::unstable::resource::ResourceResolver for StoreResolver {
     async fn resolve(
         &self,
         tenant: &TenantContext,
         id: &str,
-    ) -> Result<Option<autoxide_kernel::resource::Resource>, Error> {
+    ) -> Result<Option<autoxide_kernel::unstable::resource::Resource>, Error> {
         let Ok(id) = id.parse::<Uuid>() else { return Ok(None) };
         let read = tenant.db().read();
         let Some(unit) = read.find::<Unit>().filter(Unit::ID.eq(id)).one().await? else {
@@ -527,7 +527,7 @@ impl autoxide_kernel::resource::ResourceResolver for StoreResolver {
         let row = find_profile(&read, id).await?;
         let profile = profile_of(&unit, row.as_ref());
         let shown = profile.public && unit.status == "active";
-        let mut resource = autoxide_kernel::resource::Resource::new(if shown {
+        let mut resource = autoxide_kernel::unstable::resource::Resource::new(if shown {
             profile.display_name.clone()
         } else {
             String::new()

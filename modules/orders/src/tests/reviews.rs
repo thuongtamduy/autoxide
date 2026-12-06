@@ -7,8 +7,8 @@ use super::CatalogExt as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::TextModel;
 use autoxide_kernel::event::Event;
+use autoxide_kernel::unstable::ai::TextModel;
 use autoxide_kernel::unstable::moderation::ModerationPolicy;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::ai::FakeTextModel;

@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::doctor::{Finding, Probe};
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::doctor::{Finding, Probe};
+use autoxide_kernel::unstable::storage::Storage;
 use bytes::Bytes;
 use futures_util::{StreamExt as _, stream};
 use uuid::Uuid;
@@ -65,7 +65,7 @@ async fn round_trip(storage: &dyn Storage, key: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::doctor::Status;
+    use autoxide_kernel::unstable::doctor::Status;
 
     use super::*;
     use crate::store::ObjectStorage;

@@ -604,7 +604,7 @@ async fn missing_manifests(
         return Ok(Vec::new());
     }
     let runtime = crate::runtime::start(reload()?, crate::runtime::Migrations::Ignore).await?;
-    let storage = runtime.modules.api::<dyn autoxide_kernel::storage::Storage>();
+    let storage = runtime.modules.api::<dyn autoxide_kernel::unstable::storage::Storage>();
     let result = async {
         let Some(storage) = storage else {
             return Err("`--backup recent`: no file storage (module `files`) to read the scheduled backups \

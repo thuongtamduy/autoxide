@@ -24,11 +24,11 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler};
-use autoxide_kernel::mail::MailTemplate;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
-use autoxide_kernel::tokens::{OneTimeTokens, TokenRejection};
+use autoxide_kernel::unstable::mail::MailTemplate;
 use autoxide_kernel::unstable::tenancy::link_token;
+use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -265,7 +265,7 @@ mod tests {
     use crate::passkey::testing::SoftAuthenticator;
     use crate::testing::{Services, take_jobs};
     use crate::user::NewUser;
-    use autoxide_kernel::tokens::OneTimeTokens;
+    use autoxide_kernel::unstable::tokens::OneTimeTokens;
 
     const PASSWORD: &str = "correct horse battery staple";
 

@@ -14,12 +14,14 @@ use autoxide_kernel::db::{
     Access, AllTenants, ControlPlane, Executor, Handle, Queries as _, TenantKey, Tx, count,
     is_unique_violation,
 };
-use autoxide_kernel::entitlement::{EntitlementsHandle, TenantAccess, TenantEntitlements};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Event, Outbox};
 use autoxide_kernel::money::Money;
 use autoxide_kernel::pagination::{MAX_LIMIT, NaturalOrderPageQuery, Page, PageRequest};
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry, TenantId};
+use autoxide_kernel::unstable::entitlement::{
+    EntitlementsHandle, TenantAccess, TenantEntitlements,
+};
 use uuid::Uuid;
 
 use crate::entity::{
@@ -150,7 +152,7 @@ pub(crate) struct PlansService {
     /// Sổ khách của kernel: khoá hẳn khách (`suspend`, xoá sau thời hạn lưu).
     pub tenants: Option<Arc<autoxide_kernel::tenancy::TenantAdmin>>,
     /// Gửi mail nhắc thanh toán (module `mail`); `None` thì không nhắc.
-    pub mailer: Option<Arc<dyn autoxide_kernel::mail::Mailer>>,
+    pub mailer: Option<Arc<dyn autoxide_kernel::unstable::mail::Mailer>>,
     pub translations: autoxide_kernel::i18n::Translations,
     /// `AUTOXIDE_PLANS_REMINDER_DAYS`: nhắc trước hạn chừng này ngày.
     pub reminder_days: Vec<u32>,
@@ -176,7 +178,7 @@ pub(crate) struct PlansService {
     /// Ghi chấp nhận điều khoản của người đăng ký (module `compliance`); `None` thì bỏ qua.
     pub acceptance: Option<Arc<dyn autoxide_compliance::api::AcceptanceGate>>,
     /// Chống spam cho đăng ký công khai (kernel).
-    pub guard: Arc<autoxide_kernel::antispam::SpamGuard>,
+    pub guard: Arc<autoxide_kernel::unstable::antispam::SpamGuard>,
     /// `AUTOXIDE_PLANS_SIGNUP*`.
     pub signup: crate::config::SignupConfig,
     /// Kết nối tới cửa hàng ứng dụng (bước 69 P4), module kết nối góp; rỗng: không mua trong app.
@@ -557,7 +559,7 @@ impl PlansService {
                 let metered = self.entitlements.catalog().limit(key).is_some_and(|found| {
                     matches!(
                         found.limit.kind(),
-                        autoxide_kernel::entitlement::LimitKind::Metered { .. }
+                        autoxide_kernel::unstable::entitlement::LimitKind::Metered { .. }
                     )
                 });
                 if !metered {

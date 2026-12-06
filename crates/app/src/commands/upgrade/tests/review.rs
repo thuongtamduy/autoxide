@@ -1,7 +1,7 @@
 //! Ca của kiểm độc lập #687 (bước 71 G3), trên cả SQLite và Postgres.
 
-use autoxide_kernel::storage::Storage;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::storage::Storage;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};
 
 use super::*;
@@ -101,7 +101,7 @@ async fn scheduled_backup(
         let runtime =
             crate::runtime::start(settings, crate::runtime::Migrations::Ignore).await.unwrap();
         let storage = runtime.modules.api::<dyn Storage>().unwrap();
-        let body: autoxide_kernel::storage::ByteStream =
+        let body: autoxide_kernel::unstable::storage::ByteStream =
             Box::pin(futures_util::stream::once(async { Ok(bytes::Bytes::from_static(b"{}")) }));
         storage.put(&format!("{prefix}backup.json"), body).await.unwrap();
         runtime.database.close().await.unwrap();

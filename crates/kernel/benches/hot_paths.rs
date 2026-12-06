@@ -5,10 +5,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use autoxide_kernel::access::{Permission, Principal};
-use autoxide_kernel::decimal::{self, Rounding};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::text_key_cursor;
-use autoxide_kernel::{email, slug};
+use autoxide_kernel::unstable::decimal::{self, Rounding};
+use autoxide_kernel::unstable::{email, slug};
 use divan::black_box;
 use uuid::Uuid;
 

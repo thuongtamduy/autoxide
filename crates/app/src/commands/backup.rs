@@ -18,7 +18,7 @@ use std::sync::Arc;
 use autoxide_host::transfer::{CopiedTable, copy_modules};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::storage::Storage;
 
 use super::{report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};

@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 
 /// Trần lần sai của cả một email so với trần của một cặp email + IP.
 const ACCOUNT_FACTOR: u32 = 10;
@@ -111,7 +111,7 @@ fn key(email: &str) -> String {
 /// địa chỉ đúng: xoay địa chỉ trong khối không mở thêm lượt thử.
 fn pair_key(email: &str, ip: Option<IpAddr>) -> String {
     let block = match ip {
-        Some(ip) => autoxide_kernel::throttle::address_key("login-ip", ip),
+        Some(ip) => autoxide_kernel::unstable::throttle::address_key("login-ip", ip),
         None => "login-ip:-".to_owned(),
     };
     format!("{block}|{}", email.trim().to_lowercase())

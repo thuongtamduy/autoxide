@@ -9,8 +9,8 @@ use autoxide_kernel::db::{Col, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::search;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::search;
 use uuid::Uuid;
 
 use crate::api::{ProductKind, ProductStatus};
@@ -39,7 +39,7 @@ pub(crate) const DESCRIPTION_MAX: usize = 50_000;
 #[derive(Debug, Clone, Default)]
 pub(crate) struct TextInput {
     pub name: String,
-    /// Trống: sinh từ tên (`autoxide_kernel::slug`).
+    /// Trống: sinh từ tên (`autoxide_kernel::unstable::slug`).
     pub slug: Option<String>,
     pub short_description: String,
     /// Chữ thuần, xuống dòng là đoạn; giao diện hiển thị Markdown tối giản (không lưu HTML).
@@ -225,7 +225,7 @@ pub(crate) fn check_text(
     let given = text.slug.as_deref().map(str::trim).filter(|slug| !slug.is_empty());
     let slug = match given {
         Some(slug) => {
-            if !autoxide_kernel::slug::is_valid(slug) {
+            if !autoxide_kernel::unstable::slug::is_valid(slug) {
                 problems.push(FieldError::new(
                     "slug",
                     "format",
@@ -234,7 +234,7 @@ pub(crate) fn check_text(
             }
             slug.to_owned()
         }
-        None => autoxide_kernel::slug::from_title(&name, product_id),
+        None => autoxide_kernel::unstable::slug::from_title(&name, product_id),
     };
     TextInput {
         name,
@@ -264,7 +264,7 @@ pub(crate) async fn free_slug(
         .lock_key(&format!("catalog.slug:{}:{locale}:{base}", tenant.id().as_uuid()))
         .await?;
     for window in 0.. {
-        let wanted = autoxide_kernel::slug::candidates(base, window);
+        let wanted = autoxide_kernel::unstable::slug::candidates(base, window);
         let taken: Vec<String> = transaction
             .find::<TranslationRow>()
             .filter(TranslationRow::LOCALE.eq(locale.to_owned()))

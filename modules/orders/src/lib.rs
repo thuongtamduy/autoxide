@@ -163,7 +163,9 @@ impl Module for OrdersModule {
             media: context.require::<dyn autoxide_media::api::Media>().ok(),
             sms: context.require::<dyn autoxide_kernel::unstable::sms::SmsSender>().ok(),
             // Ngân sách mã SMS chung (kernel luôn cung cấp): chặn dội SMS qua tra đơn / đổi địa chỉ.
-            sms_codes: (*context.require::<autoxide_kernel::throttle::SmsCodeBudget>()?).clone(),
+            sms_codes: (*context
+                .require::<autoxide_kernel::unstable::throttle::SmsCodeBudget>()?)
+            .clone(),
             // `support` đăng ký trước `orders`; chưa cài thì nút "mở hỗ trợ" trả 404.
             support: context.require::<dyn autoxide_support::api::SupportIntake>().ok(),
             translations: context.translations().clone(),
@@ -172,7 +174,7 @@ impl Module for OrdersModule {
             invoices: context.require::<dyn autoxide_invoices::api::Invoices>().ok(),
             notifier: context.require::<dyn autoxide_notifications::api::Notifier>().ok(),
             posting: context.kernel()?,
-            text_model: context.require::<dyn autoxide_kernel::ai::TextModel>().ok(),
+            text_model: context.require::<dyn autoxide_kernel::unstable::ai::TextModel>().ok(),
             custom_fields: context.kernel()?,
             // `compliance` đăng ký trước `orders`: ẩn đánh giá chỉ vì lý do luật cho (LG-12).
             moderation: context

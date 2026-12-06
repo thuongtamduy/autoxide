@@ -10,7 +10,7 @@ use autoxide_kernel::time::Timestamp;
 use sha2::{Digest, Sha256};
 
 fn sha(content: &[u8]) -> String {
-    autoxide_kernel::upload::hex(&Sha256::digest(content))
+    autoxide_kernel::unstable::upload::hex(&Sha256::digest(content))
 }
 
 fn start(name: &str, content_type: &str, content: &[u8]) -> StartMediaUpload {

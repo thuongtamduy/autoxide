@@ -273,7 +273,7 @@ impl InventoryService {
         id: Uuid,
         csv: &str,
     ) -> Result<Count, Error> {
-        let rows = autoxide_kernel::csv::read(csv, MAX_LINES + 1).map_err(|error| {
+        let rows = autoxide_kernel::unstable::csv::read(csv, MAX_LINES + 1).map_err(|error| {
             Error::validation(vec![
                 FieldError::new("csv", "format", "is not a valid CSV file: {problem}")
                     .with_param("problem", error.to_string()),

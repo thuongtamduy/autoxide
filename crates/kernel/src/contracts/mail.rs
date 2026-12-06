@@ -123,7 +123,7 @@ pub trait Mailer: Send + Sync {
 /// `<key>.text` (`cargo xtask check` verifies they are complete).
 ///
 /// ```
-/// use autoxide_kernel::mail::MailTemplate;
+/// use autoxide_kernel::unstable::mail::MailTemplate;
 ///
 /// const WELCOME: MailTemplate = MailTemplate::new(
 ///     "notes.mail.welcome",

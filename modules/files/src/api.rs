@@ -1,6 +1,6 @@
 //! Contract of the `files` module:
 //!
-//! - the shared trait `autoxide_kernel::storage::Storage` (where files are stored); other modules get it with
+//! - the shared trait `autoxide_kernel::unstable::storage::Storage` (where files are stored); other modules get it with
 //!   `context.require::<dyn Storage>()` (registered AFTER `files`);
 //! - the [`Files`] trait: reads a file a user uploaded through `/api/v1/files`, under exactly the viewing
 //!   rule of `files` (the file owner or `files.manage`). Other modules use it to receive a file a user
@@ -9,9 +9,9 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::storage::ByteStream;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::storage::ByteStream;
 use uuid::Uuid;
 
 /// Information about an uploaded file.

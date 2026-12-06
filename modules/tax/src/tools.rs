@@ -4,13 +4,13 @@ use autoxide_kernel::time::{Date, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::decimal::Rounding;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{NaturalOrderPageQuery, Page, PageRequest, page_of};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::decimal::Rounding;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -113,13 +113,13 @@ pub(crate) fn all(service: &Arc<TaxService>) -> Vec<Tool> {
                     let mut lines = Vec::with_capacity(input.lines.len());
                     for item in input.lines {
                         let amount = Money::from_decimal(
-                            autoxide_kernel::decimal::parse(&item.amount)?,
+                            autoxide_kernel::unstable::decimal::parse(&item.amount)?,
                             currency,
                             Rounding::HalfUp,
                         )?;
                         let mut line = TaxableLine::new(item.line_id, item.category, amount);
                         if let Some(quantity) = item.quantity {
-                            line = line.with_quantity(autoxide_kernel::decimal::parse(&quantity)?);
+                            line = line.with_quantity(autoxide_kernel::unstable::decimal::parse(&quantity)?);
                         }
                         lines.push(line);
                     }

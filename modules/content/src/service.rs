@@ -8,11 +8,11 @@
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::ai::{Embedder, TextModel};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantSettings, parsed_setting};
+use autoxide_kernel::unstable::ai::{Embedder, TextModel};
 use autoxide_media::api::Media;
 use autoxide_organizations::api::OrgDirectory;
 
@@ -41,14 +41,14 @@ pub(crate) struct ContentService {
     /// không đăng ký `organizations` (test của riêng module): mọi website dùng ngôn ngữ của khách.
     pub(crate) orgs: Option<Arc<dyn OrgDirectory>>,
     /// Tính năng theo gói (bước 35): gợi ý AI cần `content.ai_suggestions`.
-    pub(crate) entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+    pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     /// Sổ đối tượng của kernel: tên người sửa (`auth.user`) mà không phụ thuộc module `auth`.
     /// Rỗng (test dựng tay, app không có `auth`): không có tên.
-    pub(crate) resources: autoxide_kernel::resource::ResourceDirectory,
+    pub(crate) resources: autoxide_kernel::unstable::resource::ResourceDirectory,
     /// Trường tự định nghĩa của khách (bước 51 P19). Không có loại nào khai: không nhận trường nào.
     pub(crate) custom_fields: autoxide_kernel::unstable::custom_fields::CustomFields,
     /// Bộ dựng mẫu của kernel: điền biến của mẫu trang bắt buộc.
-    pub(crate) templates: autoxide_kernel::template::TemplateEngine,
+    pub(crate) templates: autoxide_kernel::unstable::template::TemplateEngine,
     /// Hồ sơ pháp lý (module `compliance`) làm biến của mẫu trang bắt buộc; `None` khi app không
     /// đăng ký `compliance` (test của riêng module): người gọi tự gửi mọi biến.
     pub(crate) legal: Option<Arc<dyn autoxide_compliance::api::LegalProfiles>>,
@@ -64,8 +64,8 @@ pub(crate) struct ContentService {
 }
 
 /// Tính năng theo gói (bước 35): gợi ý và bản nháp do AI soạn (SEO, dịch).
-pub(crate) const AI_SUGGESTIONS: autoxide_kernel::entitlement::Feature =
-    autoxide_kernel::entitlement::Feature::new(
+pub(crate) const AI_SUGGESTIONS: autoxide_kernel::unstable::entitlement::Feature =
+    autoxide_kernel::unstable::entitlement::Feature::new(
         "content.ai_suggestions",
         "AI suggestions and drafts for content: SEO checks and translations.",
     );
@@ -125,7 +125,7 @@ impl ContentService {
 
     pub(crate) fn with_templates(
         mut self,
-        templates: autoxide_kernel::template::TemplateEngine,
+        templates: autoxide_kernel::unstable::template::TemplateEngine,
         legal: Option<Arc<dyn autoxide_compliance::api::LegalProfiles>>,
     ) -> Self {
         self.templates = templates;
@@ -148,7 +148,7 @@ impl ContentService {
 
     pub(crate) fn with_resources(
         mut self,
-        resources: autoxide_kernel::resource::ResourceDirectory,
+        resources: autoxide_kernel::unstable::resource::ResourceDirectory,
     ) -> Self {
         self.resources = resources;
         self
@@ -177,7 +177,7 @@ impl ContentService {
     /// Tính năng theo gói (bước 35).
     pub(crate) fn with_entitlements(
         mut self,
-        entitlements: autoxide_kernel::entitlement::EntitlementsHandle,
+        entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
     ) -> Self {
         self.entitlements = entitlements;
         self

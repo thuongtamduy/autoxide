@@ -12,9 +12,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::antispam::{
-    AntispamConfig, Claim, Limits, SpamGuard, Submission, Verdict, antispam_migration, content_hash,
-};
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::http::ClientInfo;
@@ -22,7 +19,10 @@ use autoxide_kernel::module::{Module, Modules};
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
-use autoxide_kernel::throttle::{Throttle, throttle_migration};
+use autoxide_kernel::unstable::antispam::{
+    AntispamConfig, Claim, Limits, SpamGuard, Submission, Verdict, antispam_migration, content_hash,
+};
+use autoxide_kernel::unstable::throttle::{Throttle, throttle_migration};
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 
@@ -37,8 +37,8 @@ impl Module for Demo {
                 adopt(
                     "m0003_tenancy",
                     vec![
-                        autoxide_kernel::throttle::tenant_table("demo"),
-                        autoxide_kernel::antispam::tenant_table("demo"),
+                        autoxide_kernel::unstable::throttle::tenant_table("demo"),
+                        autoxide_kernel::unstable::antispam::tenant_table("demo"),
                     ],
                 ),
             ]
@@ -396,7 +396,7 @@ fn solve(challenge: &serde_json::Value) -> String {
 /// giải của token này cho token khác thì `challenge_failed`.
 #[tokio::test]
 async fn de_altcha() {
-    use autoxide_kernel::antispam::ChallengeKind;
+    use autoxide_kernel::unstable::antispam::ChallengeKind;
     TestDatabase::run(async |test| {
         let (database, _) = setup(test).await;
         let tenant = TenantContext::default_on(database.clone());

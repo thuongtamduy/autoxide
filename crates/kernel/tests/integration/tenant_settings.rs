@@ -562,7 +562,7 @@ async fn tool_dat_va_bo_cau_hinh_khong_nhan_secret() {
 /// đường của nó.
 #[tokio::test]
 async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
-    use autoxide_kernel::provider::{ProviderAccounts, WebhookEndpoint};
+    use autoxide_kernel::unstable::provider::{ProviderAccounts, WebhookEndpoint};
 
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)
@@ -623,8 +623,8 @@ async fn tai_khoan_nha_cung_cap_theo_tung_khach() {
 #[tokio::test]
 async fn tai_khoan_nha_cung_cap_doi_xac_thuc_lai_gan_day() {
     use autoxide_kernel::access::StepUp;
-    use autoxide_kernel::provider::ProviderAccounts;
     use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::provider::ProviderAccounts;
 
     TestDatabase::run(async |test| {
         let window = jiff::SignedDuration::from_mins(15);

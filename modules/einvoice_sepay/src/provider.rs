@@ -64,7 +64,9 @@ impl SepayEInvoice {
             .unwrap_or_default();
         match active.as_slice() {
             [only] => Ok((*only).to_owned()),
-            _ => Err(autoxide_kernel::provider::not_configured(PROVIDER_ACCOUNT_ID.name())),
+            _ => {
+                Err(autoxide_kernel::unstable::provider::not_configured(PROVIDER_ACCOUNT_ID.name()))
+            }
         }
     }
 

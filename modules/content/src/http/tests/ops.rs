@@ -196,7 +196,7 @@ async fn truong_cong_khai_va_cot_xuat() {
         let media: Arc<dyn Media> = Arc::new(FakeMedia::new().tagging_locale());
         let text: Arc<dyn TextModel> = Arc::new(FakeTextModel::disabled());
         let embedder: Arc<dyn Embedder> = Arc::new(FakeEmbedder::disabled());
-        let storage: Arc<dyn autoxide_kernel::storage::Storage> =
+        let storage: Arc<dyn autoxide_kernel::unstable::storage::Storage> =
             Arc::new(autoxide_testkit::MemoryStorage::new());
         let app = TestApp::builder(test)
             .user(
@@ -207,7 +207,7 @@ async fn truong_cong_khai_va_cot_xuat() {
             .provide::<dyn Media>(media)
             .provide::<dyn TextModel>(text)
             .provide::<dyn Embedder>(embedder)
-            .provide::<dyn autoxide_kernel::storage::Storage>(storage)
+            .provide::<dyn autoxide_kernel::unstable::storage::Storage>(storage)
             .module(crate::module())
             .build()
             .await

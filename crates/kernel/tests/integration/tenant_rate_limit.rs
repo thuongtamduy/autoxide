@@ -230,17 +230,17 @@ struct Rate {
 }
 
 #[async_trait::async_trait]
-impl autoxide_kernel::entitlement::Entitlements for Rate {
+impl autoxide_kernel::unstable::entitlement::Entitlements for Rate {
     async fn snapshot(
         &self,
         tenant: autoxide_kernel::tenancy::TenantId,
     ) -> Result<
-        std::sync::Arc<autoxide_kernel::entitlement::TenantEntitlements>,
+        std::sync::Arc<autoxide_kernel::unstable::entitlement::TenantEntitlements>,
         autoxide_kernel::error::Error,
     > {
         let level = (*self.limited.lock().unwrap() == Some(tenant)).then_some(1);
         Ok(std::sync::Arc::new(
-            autoxide_kernel::entitlement::TenantEntitlements::default()
+            autoxide_kernel::unstable::entitlement::TenantEntitlements::default()
                 .set_limit("kernel.api_rate_per_minute", level),
         ))
     }
@@ -248,7 +248,7 @@ impl autoxide_kernel::entitlement::Entitlements for Rate {
     async fn reserve(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: i64,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
@@ -258,7 +258,7 @@ impl autoxide_kernel::entitlement::Entitlements for Rate {
     async fn confirm(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         Ok(())
@@ -267,7 +267,7 @@ impl autoxide_kernel::entitlement::Entitlements for Rate {
     async fn release(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
         Ok(())
@@ -276,7 +276,7 @@ impl autoxide_kernel::entitlement::Entitlements for Rate {
     async fn record_usage(
         &self,
         _: autoxide_kernel::tenancy::TenantId,
-        _: &autoxide_kernel::entitlement::Limit,
+        _: &autoxide_kernel::unstable::entitlement::Limit,
         _: i64,
         _: &str,
     ) -> Result<(), autoxide_kernel::error::Error> {
@@ -289,13 +289,14 @@ impl autoxide_kernel::entitlement::Entitlements for Rate {
 async fn muc_theo_goi() {
     TestDatabase::run(async |test| {
         let plan = std::sync::Arc::new(Rate { limited: std::sync::Mutex::new(None) });
-        let provider: std::sync::Arc<dyn autoxide_kernel::entitlement::Entitlements> = plan.clone();
+        let provider: std::sync::Arc<dyn autoxide_kernel::unstable::entitlement::Entitlements> =
+            plan.clone();
         let app = TestApp::builder(test)
             .tenant("a")
             .tenant("b")
             .user_in("a", "owner-a", 1, &["kernel.settings.manage"])
             .user_in("b", "owner-b", 2, &["kernel.settings.manage"])
-            .provide::<dyn autoxide_kernel::entitlement::Entitlements>(provider)
+            .provide::<dyn autoxide_kernel::unstable::entitlement::Entitlements>(provider)
             .build()
             .await
             .unwrap();

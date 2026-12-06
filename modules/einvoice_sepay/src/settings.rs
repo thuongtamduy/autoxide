@@ -30,7 +30,7 @@ pub(crate) const ENVIRONMENT: TenantSetting = TenantSetting::new(
     "`production` (the default) or `sandbox`: which SePay eInvoice environment this tenant's \
      account belongs to. A sandbox account issues test invoices only.",
 )
-.checked(autoxide_kernel::provider::Environment::check)
+.checked(autoxide_kernel::unstable::provider::Environment::check)
 .group(CONNECTION_GROUP);
 
 pub(crate) fn all() -> Vec<TenantSetting> {

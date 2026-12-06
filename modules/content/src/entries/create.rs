@@ -285,8 +285,9 @@ impl ContentService {
             ParentFilter::Id(id) => select.filter(Entry::PARENT_KEY.eq(id)),
         };
         if let Some(search) = filter.search.as_deref().filter(|search| !search.trim().is_empty()) {
-            select =
-                select.filter(Entry::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)));
+            select = select.filter(
+                Entry::SEARCH_KEY.contains(&autoxide_kernel::unstable::search::fold(search)),
+            );
         }
         if let Some(group) = filter.translation_group_id {
             select = select.filter(Entry::TRANSLATION_GROUP_ID.eq(group));

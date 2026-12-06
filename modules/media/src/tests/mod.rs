@@ -25,7 +25,7 @@ use autoxide_kernel::error::ErrorKind;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::pagination::{Order, PageQuery, PageRequest};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::storage::Storage;
+use autoxide_kernel::unstable::storage::Storage;
 use autoxide_testkit::TestDatabase;
 use futures_util::TryStreamExt as _;
 use serde_json::json;

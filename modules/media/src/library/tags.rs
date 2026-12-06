@@ -84,8 +84,11 @@ pub(crate) fn check_tags(
             invalid = true;
             continue;
         }
-        let key = autoxide_kernel::search::normalize(name);
-        if !kept.iter().any(|existing| autoxide_kernel::search::normalize(existing) == key) {
+        let key = autoxide_kernel::unstable::search::normalize(name);
+        if !kept
+            .iter()
+            .any(|existing| autoxide_kernel::unstable::search::normalize(existing) == key)
+        {
             kept.push(name.to_owned());
         }
     }
@@ -148,7 +151,7 @@ async fn ensure_tag(
     tenant: &TenantContext,
     name: &str,
 ) -> Result<Uuid, Error> {
-    let key = autoxide_kernel::search::normalize(name);
+    let key = autoxide_kernel::unstable::search::normalize(name);
     // Vài lần: lệnh xoá nhãn có thể chen vào giữa lúc tạo và lúc khoá.
     for _ in 0..3 {
         let now = now();
@@ -157,7 +160,7 @@ async fn ensure_tag(
             tenant_id: TenantKey::new(tenant.id()),
             name: name.to_owned(),
             name_key: key.clone(),
-            search_key: autoxide_kernel::search::fold(name),
+            search_key: autoxide_kernel::unstable::search::fold(name),
             created_at: now,
             updated_at: now,
         };
@@ -231,7 +234,7 @@ pub(crate) async fn find_tag<H: Queries>(db: &H, name: &str) -> Result<Option<Uu
 where
     Tenant: AcceptedBy<H::Access>,
 {
-    let key = autoxide_kernel::search::normalize(name);
+    let key = autoxide_kernel::unstable::search::normalize(name);
     Ok(db.find::<Tag>().filter(tag::Model::NAME_KEY.eq(key)).one().await?.map(|tag| tag.id))
 }
 
@@ -259,8 +262,9 @@ impl MediaService {
         let read = tenant.db().read();
         let mut select = read.find::<Tag>();
         if let Some(search) = search.filter(|search| !search.trim().is_empty()) {
-            select = select
-                .filter(tag::Model::SEARCH_KEY.contains(&autoxide_kernel::search::fold(search)));
+            select = select.filter(
+                tag::Model::SEARCH_KEY.contains(&autoxide_kernel::unstable::search::fold(search)),
+            );
         }
         let page = match sort {
             TagSort::CreatedAt => select.page(tag::Model::ID, page).await?,
@@ -325,8 +329,8 @@ impl MediaService {
             .ok_or_else(|| tag_not_found(id))?;
         let mut update = transaction
             .update::<Tag>()
-            .set(tag::Model::NAME_KEY, autoxide_kernel::search::normalize(&name))
-            .set(tag::Model::SEARCH_KEY, autoxide_kernel::search::fold(&name))
+            .set(tag::Model::NAME_KEY, autoxide_kernel::unstable::search::normalize(&name))
+            .set(tag::Model::SEARCH_KEY, autoxide_kernel::unstable::search::fold(&name))
             .set(tag::Model::NAME, name.clone())
             .set(tag::Model::UPDATED_AT, now())
             .filter(tag::Model::ID.eq(id));

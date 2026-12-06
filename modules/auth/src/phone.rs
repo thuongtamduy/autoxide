@@ -14,11 +14,11 @@ use autoxide_kernel::db::{Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::module::Later;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::VerifiedPhoneTokens;
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use uuid::Uuid;
 
 use crate::api::{AuthExtensions, PhoneCodeSent, PhoneCodes};
@@ -191,7 +191,7 @@ impl PhoneSignIn {
         if let Some(ip) = ip {
             let hour = std::time::Duration::from_secs(3600);
             let throttle = Throttle::new("auth", SIGNUPS_PER_IP_PER_HOUR, hour)?;
-            let key = autoxide_kernel::throttle::address_key("phone-signup-ip", ip);
+            let key = autoxide_kernel::unstable::throttle::address_key("phone-signup-ip", ip);
             if let Outcome::Limited { retry_after } = throttle.hit(tenant, &key).await? {
                 return Err(signups_throttled(retry_after));
             }

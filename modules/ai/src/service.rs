@@ -10,11 +10,11 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use autoxide_kernel::ai::{
-    Capabilities, EmbedKind, Embedder, Generation, Part, Prompt, TextModel, Usage, schema,
-};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{CONNECTION_GROUP, TenantContext, TenantSetting, TenantSettings};
+use autoxide_kernel::unstable::ai::{
+    Capabilities, EmbedKind, Embedder, Generation, Part, Prompt, TextModel, Usage, schema,
+};
 
 use crate::config::{Provider as ProviderKind, TextConfig};
 use crate::embedding::OpenAiEmbeddings;

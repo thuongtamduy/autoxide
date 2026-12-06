@@ -7,13 +7,13 @@
 use std::sync::Mutex;
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::ai::Prompt;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Schema, Validate};
 use autoxide_kernel::mcp::Tool;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
-use autoxide_kernel::resource::{Resource, ResourceResolver};
+use autoxide_kernel::unstable::ai::Prompt;
+use autoxide_kernel::unstable::resource::{Resource, ResourceResolver};
 use serde::Deserialize;
 
 use super::*;

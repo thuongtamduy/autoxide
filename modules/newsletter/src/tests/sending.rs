@@ -5,8 +5,8 @@ use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 
-use autoxide_kernel::mail::Mailer;
 use autoxide_kernel::pagination::{Order, PageRequest};
+use autoxide_kernel::unstable::mail::Mailer;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::json;
 
@@ -122,7 +122,7 @@ trait Dedupe {
     fn mail_dedupe(&self) -> String;
 }
 
-impl Dedupe for autoxide_kernel::mail::Mail {
+impl Dedupe for autoxide_kernel::unstable::mail::Mail {
     fn mail_dedupe(&self) -> String {
         self.dedupe_key.clone().unwrap_or_default()
     }
@@ -388,7 +388,7 @@ async fn bounce_chan_dia_chi() {
         send(&h, draft.row.id).await;
         drain(&h).await;
         let mail = h.mailer.to(&people[0]).remove(0);
-        let failed = Delivered::new(h.tenant.clone(), "mail", autoxide_kernel::mail::DELIVERY_FAILED.to_owned(), json!({"to": format!("Reader <{}>", people[0]), "dedupe_key": mail.dedupe_key, "code": "550", "enhanced": "5.1.1", "hard": true}));
+        let failed = Delivered::new(h.tenant.clone(), "mail", autoxide_kernel::unstable::mail::DELIVERY_FAILED.to_owned(), json!({"to": format!("Reader <{}>", people[0]), "dedupe_key": mail.dedupe_key, "code": "550", "enhanced": "5.1.1", "hard": true}));
         let handler = DeliveryFailures(h.service.clone());
         handler.handle(&failed).await.unwrap();
         handler.handle(&failed).await.unwrap();
@@ -764,7 +764,7 @@ async fn loi_ben_gui_khong_chan_nguoi_dang_ky() {
             let failed = Delivered::new(
                 h.tenant.clone(),
                 "mail",
-                autoxide_kernel::mail::DELIVERY_FAILED.to_owned(),
+                autoxide_kernel::unstable::mail::DELIVERY_FAILED.to_owned(),
                 payload,
             );
             DeliveryFailures(h.service.clone()).handle(&failed).await.unwrap();

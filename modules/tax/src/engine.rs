@@ -13,9 +13,9 @@
 
 use std::collections::BTreeMap;
 
-use autoxide_kernel::decimal::{Decimal, Rounding, to_column};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::money::{Currency, Money};
+use autoxide_kernel::unstable::decimal::{Decimal, Rounding, to_column};
 use uuid::Uuid;
 
 use crate::api::{PriceMode, TaxComponent, TaxTotal, TaxableLine, TaxedLine};

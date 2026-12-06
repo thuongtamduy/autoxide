@@ -6,7 +6,7 @@ use autoxide_kernel::time::{Duration, Timestamp};
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::ai::{Embedder, TextModel};
+use autoxide_kernel::unstable::ai::{Embedder, TextModel};
 use autoxide_media::api::Media;
 use autoxide_testkit::ai::{FakeEmbedder, FakeTextModel};
 use autoxide_testkit::http::{Method, StatusCode};

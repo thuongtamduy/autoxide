@@ -19,14 +19,14 @@ use autoxide_kernel::db::{Bounds, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::phone::PhoneNumber;
-use autoxide_kernel::reference::{Submitted, fingerprint};
 use autoxide_kernel::secret::{random_token, sha256};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, TenantSetting};
-use autoxide_kernel::throttle::{SmsCodeUse, Throttle};
+use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::reference::{Submitted, fingerprint};
 use autoxide_kernel::unstable::sms::{
     SMS_TEMPLATE_GROUP, SmsMessage, SmsPurpose, check_sms_template, tenant_sms_text,
 };
+use autoxide_kernel::unstable::throttle::{SmsCodeUse, Throttle};
 use autoxide_shipping::api::{QuoteItem, QuoteRequest};
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -270,15 +270,16 @@ impl OrdersService {
         let hour = std::time::Duration::from_secs(3600);
         if let Some(ip) = client {
             let by_ip = Throttle::new("orders", self.config.lookup_ip_per_hour, hour)?;
-            if let autoxide_kernel::throttle::Outcome::Limited { retry_after } =
-                by_ip.hit(tenant, &autoxide_kernel::throttle::address_key("lookup-ip", ip)).await?
+            if let autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } = by_ip
+                .hit(tenant, &autoxide_kernel::unstable::throttle::address_key("lookup-ip", ip))
+                .await?
             {
                 return Err(errors::lookup_too_many(retry_after));
             }
         }
         let by_pair = Throttle::new("orders", self.config.lookup_per_hour, hour)?;
         let pair = format!("lookup:{}|{}", number.trim(), phone.as_str());
-        if let autoxide_kernel::throttle::Outcome::Limited { retry_after } =
+        if let autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } =
             by_pair.hit(tenant, &pair).await?
         {
             return Err(errors::lookup_too_many(retry_after));
@@ -319,7 +320,7 @@ impl OrdersService {
         }
         // Ngân sách mã SMS chung của kernel (mạng /48 · /24, trần cả khách), tiêu sau hạn mức riêng
         // của module ở trên: xoay địa chỉ trong một mạng hay dội nhiều đơn vẫn không vượt trần.
-        if let autoxide_kernel::throttle::Outcome::Limited { retry_after } =
+        if let autoxide_kernel::unstable::throttle::Outcome::Limited { retry_after } =
             self.sms_codes.spend(tenant, client, SmsCodeUse::Guest).await?
         {
             return Err(errors::too_many_codes(retry_after));

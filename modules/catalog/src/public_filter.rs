@@ -4,9 +4,9 @@
 
 use autoxide_kernel::db::{Cond, Queries as _, TenantRead};
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::search;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::search;
 use autoxide_kernel::unstable::tenancy::Site;
 
 use crate::attributes::scale_decimal;

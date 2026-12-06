@@ -10,13 +10,13 @@
 use autoxide_kernel::time::{Date, Timestamp};
 use std::collections::BTreeMap;
 
-use autoxide_kernel::ai::{Part, Prompt};
 use autoxide_kernel::db::{Executor, Queries as _, TenantKey, is_unique_violation};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{Job, JobContext, JobHandler};
-use autoxide_kernel::search::fold;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext};
+use autoxide_kernel::unstable::ai::{Part, Prompt};
+use autoxide_kernel::unstable::search::fold;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;

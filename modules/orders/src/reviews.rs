@@ -21,7 +21,6 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Decision, OrgTarget, Principal};
-use autoxide_kernel::ai::{Part, Prompt};
 use autoxide_kernel::db::{Col, Cond, Expr, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Delivered, EventHandler, Subscription};
@@ -29,9 +28,10 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration,
 };
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::resource::BadgeResolver;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
-use autoxide_kernel::throttle::{Outcome, Throttle};
+use autoxide_kernel::unstable::ai::{Part, Prompt};
+use autoxide_kernel::unstable::resource::BadgeResolver;
+use autoxide_kernel::unstable::throttle::{Outcome, Throttle};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;

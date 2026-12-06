@@ -24,11 +24,17 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         autoxide_kernel::job::jobs_migration("m0004_create_jobs", "comments"),
         // Bảng `comments_throttle`: giới hạn theo IP băm, email, người dùng; báo cáo; mail xác
         // minh.
-        autoxide_kernel::throttle::throttle_migration("m0005_create_throttle", "comments"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0005_create_throttle",
+            "comments",
+        ),
         // Bảng `comments_antispam_nonces`: nonce của token form — gửi lại là trả kết quả cũ.
-        autoxide_kernel::antispam::antispam_migration("m0006_create_antispam_nonces", "comments"),
+        autoxide_kernel::unstable::antispam::antispam_migration(
+            "m0006_create_antispam_nonces",
+            "comments",
+        ),
         // Bảng `comments_tokens`: xác minh email của khách, huỷ theo dõi trả lời.
-        autoxide_kernel::tokens::tokens_migration("m0007_create_tokens", "comments"),
+        autoxide_kernel::unstable::tokens::tokens_migration("m0007_create_tokens", "comments"),
         // Khoá tên so theo dạng "khung": tên giả chữ Latin bằng chữ Kirin / Hy Lạp.
         Box::new(m0008_name_key_lookalikes::Migration),
         // Hỏi đáp: nhãn tác giả, khoá tìm đúng dấu, số câu hỏi theo đích.
@@ -41,9 +47,9 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
             vec![
                 autoxide_kernel::event::tenant_table("comments"),
                 autoxide_kernel::job::tenant_table("comments"),
-                autoxide_kernel::throttle::tenant_table("comments"),
-                autoxide_kernel::tokens::tenant_table("comments"),
-                autoxide_kernel::antispam::tenant_table("comments"),
+                autoxide_kernel::unstable::throttle::tenant_table("comments"),
+                autoxide_kernel::unstable::tokens::tenant_table("comments"),
+                autoxide_kernel::unstable::antispam::tenant_table("comments"),
             ],
         ),
         // ID của đích, để liệt kê theo trang.

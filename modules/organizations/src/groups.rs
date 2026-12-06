@@ -13,9 +13,9 @@ use autoxide_kernel::db::{Col, Cond, Queries, TenantKey, count, is_unique_violat
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::search::fold;
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::search::fold;
 
 use uuid::Uuid;
 

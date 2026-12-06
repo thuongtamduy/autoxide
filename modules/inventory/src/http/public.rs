@@ -7,10 +7,10 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{Params, PublicCache, Query, Routes, State, endpoint};
-use autoxide_kernel::reference::fingerprint;
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::reference::fingerprint;
 use serde::Deserialize;
 use uuid::Uuid;
 

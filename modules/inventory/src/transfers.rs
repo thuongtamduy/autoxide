@@ -11,9 +11,9 @@ use autoxide_kernel::db::{Bounds, Col, Cond, Executor, Handle, InTenant, Queries
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::money::Money;
-use autoxide_kernel::numbering;
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::numbering;
 use uuid::Uuid;
 
 use crate::entity::{level, transfer, transfer_line};

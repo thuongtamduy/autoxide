@@ -7,8 +7,8 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::ErrorKind;
-use autoxide_kernel::storage::{Storage, TenantStorage};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use sha2::{Digest, Sha256};
 
@@ -20,7 +20,7 @@ fn uploader() -> Principal {
 }
 
 fn sha(content: &[u8]) -> String {
-    autoxide_kernel::upload::hex(&Sha256::digest(content))
+    autoxide_kernel::unstable::upload::hex(&Sha256::digest(content))
 }
 
 fn request(name: &str, content: &[u8]) -> StartUpload {

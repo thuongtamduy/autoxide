@@ -152,7 +152,7 @@ mod tests {
 
     use crate::testing::{no_limits, service};
 
-    fn content(text: &'static str) -> autoxide_kernel::storage::ByteStream {
+    fn content(text: &'static str) -> autoxide_kernel::unstable::storage::ByteStream {
         futures_util::stream::iter([Ok(Bytes::from_static(text.as_bytes()))]).boxed()
     }
 

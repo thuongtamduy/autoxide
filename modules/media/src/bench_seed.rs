@@ -13,9 +13,9 @@ use std::sync::Arc;
 
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::error::Error;
-use autoxide_kernel::storage::Storage as _;
-use autoxide_kernel::task::{Task, TaskArgs, TaskRun};
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, root_of};
+use autoxide_kernel::unstable::storage::Storage as _;
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskRun};
 use autoxide_testkit::bench_seed::{self, Pseudo, SeedArgs};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -111,7 +111,7 @@ impl Seed {
                 id,
                 tenant_id: TenantKey::new(tenant.id()),
                 folder_id: ROOT,
-                name_key: autoxide_kernel::search::fold(&name),
+                name_key: autoxide_kernel::unstable::search::fold(&name),
                 name,
                 content_type: "image/jpeg".to_owned(),
                 size: i64::try_from(sample.original.len()).map_err(Error::internal)?,

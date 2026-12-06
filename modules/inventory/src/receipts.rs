@@ -21,8 +21,8 @@ use autoxide_kernel::event::Actor;
 use autoxide_kernel::job::{EnqueueOptions, Job, JobQueue};
 use autoxide_kernel::money::{Currency, Money};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::{self, Reference, Submitted};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::reference::{self, Reference, Submitted};
 use autoxide_ledger::api::{
     AccountKey, Counterparty, LineAccount, NewEntry, NewLine, OpenAccount, Side,
 };

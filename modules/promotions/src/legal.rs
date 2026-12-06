@@ -15,7 +15,7 @@ use autoxide_kernel::db::{Cond, Queries as _};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::pagination::{Page, PageRequest, page_of};
-use autoxide_kernel::task::{Task, TaskArgs, TaskArgument, TaskRun};
+use autoxide_kernel::unstable::task::{Task, TaskArgs, TaskArgument, TaskRun};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -614,9 +614,9 @@ impl TaskRun for LoadTask {
 pub(crate) struct LegalCheck(pub Arc<PromotionsService>);
 
 #[autoxide_kernel::async_trait]
-impl autoxide_kernel::doctor::Probe for LegalCheck {
-    async fn probe(&self) -> autoxide_kernel::doctor::Finding {
-        use autoxide_kernel::doctor::Finding;
+impl autoxide_kernel::unstable::doctor::Probe for LegalCheck {
+    async fn probe(&self) -> autoxide_kernel::unstable::doctor::Finding {
+        use autoxide_kernel::unstable::doctor::Finding;
         let jurisdiction = self.0.config.jurisdiction.clone();
         let today = Timestamp::now().date_utc();
         match self.0.legal().await {

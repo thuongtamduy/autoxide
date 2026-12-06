@@ -173,8 +173,6 @@ autoxide_testkit::all_tenants
 autoxide_testkit::control_plane
 autoxide_testkit::http::StatusCode
 autoxide_testkit::http::Method
-autoxide_testkit::ai::FakeTextModel
-autoxide_testkit::ai::FakeEmbedder
 
 # ---- autoxide (thư viện): chỉ `Autoxide` ----
 autoxide::Autoxide

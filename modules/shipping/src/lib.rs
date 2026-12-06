@@ -42,11 +42,11 @@ mod tests;
 use std::sync::Arc;
 
 use autoxide_kernel::config::{ConfigReader, Invalid};
-use autoxide_kernel::doctor::{Check, Finding, Probe};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::{Manifest, Module, Stability, StartContext};
 use autoxide_kernel::privacy::PersonalData;
+use autoxide_kernel::unstable::doctor::{Check, Finding, Probe};
 
 use crate::api::CarrierRegistry;
 use crate::config::ShippingConfig;
@@ -119,7 +119,9 @@ impl Module for ShippingModule {
             entitlements: context.kernel()?,
             databases: context.kernel()?,
             secret: (*context.require::<autoxide_kernel::secret::SecretKey>()?).clone(),
-            providers: (*context.require::<autoxide_kernel::provider::ProviderAccounts>()?).clone(),
+            providers: (*context
+                .require::<autoxide_kernel::unstable::provider::ProviderAccounts>()?)
+            .clone(),
             carriers: registry.clone(),
             // `ledger` đăng ký trước `shipping`; chưa cài thì không ghi sổ COD.
             ledger: context.require::<dyn autoxide_ledger::api::Ledger>().ok(),

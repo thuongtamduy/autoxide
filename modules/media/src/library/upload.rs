@@ -12,8 +12,8 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change};
-use autoxide_kernel::storage::{ByteStream, Storage as _};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
+use autoxide_kernel::unstable::storage::{ByteStream, Storage as _};
 use futures_util::StreamExt as _;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -206,7 +206,7 @@ impl MediaService {
         checked: NewUpload,
         received: Received,
     ) -> Result<Option<Item>, Error> {
-        use autoxide_kernel::upload::UploadStatus;
+        use autoxide_kernel::unstable::upload::UploadStatus;
         let transaction = tenant.db().begin_write().await?;
         let locked = self.uploads.lock(&transaction, tenant, ids.0).await?;
         if !locked.is_some_and(|upload| upload.status == UploadStatus::Pending) {
@@ -245,7 +245,7 @@ impl MediaService {
             id,
             tenant_id: TenantKey::new(tenant.id()),
             folder_id: folder,
-            name_key: autoxide_kernel::search::fold(&name),
+            name_key: autoxide_kernel::unstable::search::fold(&name),
             name,
             content_type: received.content_type,
             size: received.size,

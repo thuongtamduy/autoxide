@@ -9,7 +9,7 @@
 //! - đối số của `.hit(…)` (bộ đếm `Throttle`) có `<địa chỉ>.to_string()`;
 //! - `let <tên có key>… = <địa chỉ>.to_string()`.
 //!
-//! Dùng `autoxide_kernel::throttle::address_key(kind, ip)`. Đối số đi qua `ip_hash::…` hay `address_key(…)` là đã
+//! Dùng `autoxide_kernel::unstable::throttle::address_key(kind, ip)`. Đối số đi qua `ip_hash::…` hay `address_key(…)` là đã
 //! gom theo khối. Chuỗi đã dựng từ thứ đã gom theo khối cách khác thì ghi `// address-key: <lý do>` trên dòng đầu,
 //! một dòng bên trong lời gọi, hay dòng ngay trên. Luật đọc chữ, không đọc kiểu: bắt cách viết hay gặp, không
 //! thay được việc rà soát.
@@ -73,7 +73,7 @@ fn check_text(file: &str, text: &str) -> Vec<Violation> {
             location: format!("{file}:{}", first + 1),
             message: "a limit key built from a raw client address: a client rotating addresses inside \
                       its own /64 (IPv6) escapes the limit — build it with \
-                      `autoxide_kernel::throttle::address_key(kind, ip)`, or mark a key already grouped \
+                      `autoxide_kernel::unstable::throttle::address_key(kind, ip)`, or mark a key already grouped \
                       by block with `// address-key: <reason>`"
                 .to_owned(),
         });

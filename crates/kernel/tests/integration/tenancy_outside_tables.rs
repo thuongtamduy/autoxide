@@ -6,16 +6,16 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::antispam::{AntispamConfig, SpamGuard, Submission};
 use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::storage::{Storage, TenantStorage};
 use autoxide_kernel::tenancy::{
     DEFAULT_TENANT, MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus,
 };
+use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard, Submission};
+use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use bytes::Bytes;
 use futures_util::{StreamExt as _, TryStreamExt as _};
@@ -40,7 +40,7 @@ fn other(database: &Database) -> TenantContext {
     )
 }
 
-fn body(text: &'static str) -> autoxide_kernel::storage::ByteStream {
+fn body(text: &'static str) -> autoxide_kernel::unstable::storage::ByteStream {
     futures_util::stream::iter([Ok(Bytes::from_static(text.as_bytes()))]).boxed()
 }
 
@@ -99,13 +99,13 @@ async fn token_ky_cua_khach_a_bi_tu_choi_o_khach_b() {
 
         let config = AntispamConfig::default()
             .min_fill(std::time::Duration::ZERO)
-            .challenge(autoxide_kernel::antispam::ChallengeKind::None);
+            .challenge(autoxide_kernel::unstable::antispam::ChallengeKind::None);
         let guard = SpamGuard::new(secret, config);
         let ours = TenantContext::default_on(database.clone());
         let issued = guard.issue(&ours, "forms:contact").await.unwrap();
         let client = ClientInfo::from_ip("203.0.113.9".parse().unwrap());
         let submission = Submission::new("forms:contact", &client).form_token(Some(&issued.token));
-        let limits = autoxide_kernel::antispam::Limits::default();
+        let limits = autoxide_kernel::unstable::antispam::Limits::default();
         assert!(guard.check(&ours, &submission, &limits).await.is_ok());
         let refused = guard.check(&other, &submission, &limits).await.unwrap_err();
         assert_eq!(refused.code(), "antispam.token_invalid");

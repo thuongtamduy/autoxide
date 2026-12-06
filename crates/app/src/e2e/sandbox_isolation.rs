@@ -8,11 +8,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_auth::api::{Accounts, NewAccount};
-use autoxide_kernel::mail::{Mail, Mailer};
 use autoxide_kernel::money::Money;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::mail::{Mail, Mailer};
 use autoxide_kernel::unstable::payment::{GatewayPaymentStatus, PaymentGateway, PaymentIntent};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use autoxide_kernel::unstable::sms::{SmsMessage, SmsPurpose, SmsSender};
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakePaymentGateway, FakeSmsSender, TestApp, TestDatabase};

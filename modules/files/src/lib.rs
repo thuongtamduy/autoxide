@@ -2,7 +2,7 @@
 //!
 //! Có `AUTOXIDE_FILES_S3_BUCKET` thì lưu trên S3 (hay dịch vụ tương thích S3); không có
 //! thì lưu trong thư mục `AUTOXIDE_FILES_DIR`. Module khác dùng `dyn Storage`
-//! (`autoxide_kernel::storage`) mà không cần biết file nằm ở đâu.
+//! (`autoxide_kernel::unstable::storage`) mà không cần biết file nằm ở đâu.
 //!
 //! Người dùng tải file lên, xem, tải xuống và xoá qua `/api/v1/files`; thông
 //! tin file nằm trong bảng `files_file`, có giới hạn kích thước và loại.
@@ -31,8 +31,8 @@ use autoxide_kernel::http::BodyLimit;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::storage::Storage;
 use autoxide_kernel::tenancy::{DatabaseRegistry, Relocation};
+use autoxide_kernel::unstable::storage::Storage;
 
 use crate::config::{Backend, FilesConfig};
 use crate::service::FileService;
@@ -106,7 +106,7 @@ impl Module for FilesModule {
             }
         };
         let storage: Arc<dyn Storage> = Arc::new(ObjectStorage::open(&config.backend)?);
-        context.check(autoxide_kernel::doctor::Check::new(
+        context.check(autoxide_kernel::unstable::doctor::Check::new(
             "storage",
             "Files can be written, read back and deleted where they are stored.",
             Arc::new(doctor::StorageProbe { storage: storage.clone(), location }),
@@ -140,7 +140,9 @@ impl Module for FilesModule {
         // `Arc<FileService>` tự đổi thành `Arc<dyn Files>`: module khác chỉ thấy trait.
         context.provide::<dyn api::Files>(service)?;
         // Nơi lưu riêng của placement (bước 33) mở bằng cùng cài đặt.
-        context.provide::<dyn autoxide_kernel::storage::StorageOpener>(Arc::new(store::Opener))?;
+        context.provide::<dyn autoxide_kernel::unstable::storage::StorageOpener>(Arc::new(
+            store::Opener,
+        ))?;
         context.provide::<dyn Storage>(storage)
     }
 
@@ -200,7 +202,7 @@ pub(crate) mod testing {
     pub async fn service_on(
         test: &TestDatabase,
         limits: Limits,
-        storage: Arc<dyn autoxide_kernel::storage::Storage>,
+        storage: Arc<dyn autoxide_kernel::unstable::storage::Storage>,
     ) -> (Arc<FileService>, Database) {
         let source = ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
         let mut reader = ConfigReader::new(&source);

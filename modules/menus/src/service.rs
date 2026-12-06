@@ -14,9 +14,9 @@ use autoxide_kernel::db::{
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::resource::ResourceDirectory;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::resource::ResourceDirectory;
 use autoxide_kernel::unstable::tenancy::Site;
 use autoxide_media::api::Media;
 use uuid::Uuid;

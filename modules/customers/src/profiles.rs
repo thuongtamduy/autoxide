@@ -9,9 +9,9 @@ use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Cond, Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::phone::PhoneNumber;
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::time::{Date, Timestamp};
+use autoxide_kernel::unstable::phone::PhoneNumber;
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
@@ -386,7 +386,7 @@ impl CustomersService {
             details.email = if email.trim().is_empty() {
                 Some(String::new())
             } else {
-                autoxide_kernel::email::checked(email, "email", problems)
+                autoxide_kernel::unstable::email::checked(email, "email", problems)
             };
         }
         if let Some(gender) = &details.gender
@@ -561,10 +561,12 @@ impl CustomersService {
             return Ok(profile::Model::PHONE_KEY.eq(Some(key)));
         }
         if q.contains('@') {
-            return Ok(profile::Model::EMAIL_LOWER.eq(Some(autoxide_kernel::email::normalize(q))));
+            return Ok(profile::Model::EMAIL_LOWER
+                .eq(Some(autoxide_kernel::unstable::email::normalize(q))));
         }
         // Cột lưu dạng `fold` (thường, không dấu): so nguyên văn với `fold(q)`, NULL không khớp.
-        Ok(profile::Model::FULL_NAME_SEARCH.contains_verbatim(&autoxide_kernel::search::fold(q)))
+        Ok(profile::Model::FULL_NAME_SEARCH
+            .contains_verbatim(&autoxide_kernel::unstable::search::fold(q)))
     }
 }
 
@@ -612,13 +614,13 @@ fn apply_details(row: &mut profile::Model, details: Details) -> Vec<&'static str
     let mut changed = Vec::new();
     if let Some(name) = details.full_name {
         let empty = name.is_empty();
-        row.full_name_search = (!empty).then(|| autoxide_kernel::search::fold(&name));
+        row.full_name_search = (!empty).then(|| autoxide_kernel::unstable::search::fold(&name));
         row.full_name = (!empty).then_some(name);
         changed.push("full_name");
     }
     if let Some(email) = details.email {
         let empty = email.is_empty();
-        row.email_lower = (!empty).then(|| autoxide_kernel::email::normalize(&email));
+        row.email_lower = (!empty).then(|| autoxide_kernel::unstable::email::normalize(&email));
         row.email = (!empty).then_some(email);
         changed.push("email");
     }

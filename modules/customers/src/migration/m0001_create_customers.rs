@@ -42,7 +42,7 @@ impl autoxide_kernel::migration::Migration for Migration {
                 .column(schema::string_len_null("email", 320))
                 .column(schema::string_len_null("email_lower", 320))
                 .column(schema::string_len_null("full_name", 200))
-                // Tên chữ thường không dấu (`autoxide_kernel::search::fold`) để tìm.
+                // Tên chữ thường không dấu (`autoxide_kernel::unstable::search::fold`) để tìm.
                 .column(schema::string_len_null("full_name_search", 200))
                 .column(schema::date_null("birthday"))
                 .column(schema::string_len_null("gender", 16))

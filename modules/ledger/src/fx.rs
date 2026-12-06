@@ -11,13 +11,13 @@
 
 use autoxide_kernel::access::{OrgTarget, Principal};
 use autoxide_kernel::db::{Queries as _, TenantKey};
-use autoxide_kernel::decimal::{self, Decimal, DecimalString};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::pagination::{Page, PageRequest};
-use autoxide_kernel::reference::Submitted;
 use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::decimal::{self, Decimal, DecimalString};
+use autoxide_kernel::unstable::reference::Submitted;
 use uuid::Uuid;
 
 use crate::api::ExchangeRate;

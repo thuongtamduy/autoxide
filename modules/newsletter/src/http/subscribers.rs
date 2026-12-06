@@ -465,7 +465,7 @@ pub(crate) async fn get_email_data(
     let found = service.email_data(&tenant, &principal, email).await?;
     Ok(Data {
         data: EmailDataResponse {
-            email: autoxide_kernel::email::normalize(email),
+            email: autoxide_kernel::unstable::email::normalize(email),
             subscriber: found.subscriber.map(Into::into),
             deliveries: found.deliveries.into_iter().map(Into::into).collect(),
             suppression: found.suppression.map(Into::into),

@@ -15,12 +15,15 @@ pub(crate) fn all() -> Vec<Box<dyn Migration>> {
         // Bảng `analytics_jobs`: job gộp mỗi giờ và dọn mỗi ngày.
         autoxide_kernel::job::jobs_migration("m0002_create_jobs", "analytics"),
         // Bảng `analytics_throttle`: giới hạn số sự kiện theo khối mạng đã băm.
-        autoxide_kernel::throttle::throttle_migration("m0003_create_throttle", "analytics"),
+        autoxide_kernel::unstable::throttle::throttle_migration(
+            "m0003_create_throttle",
+            "analytics",
+        ),
         autoxide_kernel::tenancy::migration::adopt(
             "m0004_tenancy_helpers",
             vec![
                 autoxide_kernel::job::tenant_table("analytics"),
-                autoxide_kernel::throttle::tenant_table("analytics"),
+                autoxide_kernel::unstable::throttle::tenant_table("analytics"),
             ],
         ),
         // `traceparent` của bảng job / event: lần chạy job, lượt giao event nối vào trace của request.

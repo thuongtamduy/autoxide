@@ -14,13 +14,13 @@ use autoxide_kernel::db::{
 };
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::identity::{
-    OutcomeStatus, PartyType, VerificationMethod, VerificationOutcome, VerificationRequest,
-    VerificationSession, verification_disabled,
-};
 use autoxide_kernel::job::{EnqueueOptions, Job};
 use autoxide_kernel::pagination::{Page, PageRequest};
 use autoxide_kernel::tenancy::{OrgId, TenantContext};
+use autoxide_kernel::unstable::identity::{
+    OutcomeStatus, PartyType, VerificationMethod, VerificationOutcome, VerificationRequest,
+    VerificationSession, verification_disabled,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;

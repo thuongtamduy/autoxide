@@ -16,8 +16,10 @@ use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::migration::{Migrator, ModuleMigrations};
-use autoxide_kernel::resource::{Resource, ResourceDirectory, ResourceRef, ResourceResolver};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::resource::{
+    Resource, ResourceDirectory, ResourceRef, ResourceResolver,
+};
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
 

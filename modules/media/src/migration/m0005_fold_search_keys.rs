@@ -18,7 +18,7 @@ impl autoxide_kernel::migration::Migration for Migration {
             Alter::table("media_tag").add_column(schema::text("search_key").default("")),
         );
         // Dùng chính hàm của kernel: đổi cách bỏ dấu về sau thì phải thêm migration tính lại.
-        let fold = autoxide_kernel::search::fold;
+        let fold = autoxide_kernel::unstable::search::fold;
         plan.data(Rewrite { table: "media_item", column: "name_key", compute: fold });
         plan.data(Rewrite { table: "media_tag", column: "search_key", compute: fold });
     }
@@ -27,7 +27,7 @@ impl autoxide_kernel::migration::Migration for Migration {
         plan.data(Rewrite {
             table: "media_item",
             column: "name_key",
-            compute: autoxide_kernel::search::normalize,
+            compute: autoxide_kernel::unstable::search::normalize,
         });
         plan.alter_table(Alter::table("media_tag").drop_column("search_key"));
     }

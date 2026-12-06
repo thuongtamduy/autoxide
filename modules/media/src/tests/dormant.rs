@@ -114,8 +114,8 @@ async fn module_tat_van_don_thung_rac_theo_han() {
     use std::sync::Arc;
 
     use autoxide_kernel::job::JobStatus;
-    use autoxide_kernel::storage::{Storage, TenantStorage};
     use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 
     use crate::entity::item::{Model as Item, storage_key};
 
@@ -205,7 +205,7 @@ async fn module_tat_van_don_noi_dung_mo_coi() {
     use std::sync::Arc;
 
     use autoxide_kernel::job::JobStatus;
-    use autoxide_kernel::storage::Storage;
+    use autoxide_kernel::unstable::storage::Storage;
 
     use crate::entity::item::Model as Item;
 
@@ -285,7 +285,7 @@ async fn module_tat_xoa_thung_rac_o_kho_rieng_cua_placement() {
     use std::sync::Arc;
 
     use autoxide_kernel::event::Actor;
-    use autoxide_kernel::storage::{Storage, TenantStorage};
+    use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
 
     use crate::entity::item::Model as Item;
 

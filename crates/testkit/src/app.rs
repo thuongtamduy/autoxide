@@ -244,10 +244,11 @@ impl TestApp {
     /// Gives placement `name` its own file storage (`None`: back to the shared storage), as `autoxide placement
     /// storage` does. Refused with `tenant_placement_storage_in_use` when tenants are on the placement, unless
     /// `force` (the new storage already holds their files).
+    #[cfg(feature = "unstable")]
     pub async fn set_placement_storage(
         &self,
         name: &str,
-        location: Option<autoxide_kernel::storage::StorageLocation>,
+        location: Option<autoxide_kernel::unstable::storage::StorageLocation>,
         force: bool,
     ) -> Result<(), Error> {
         self.placements()?.set_storage(name, location, force).await.map(|_| ())

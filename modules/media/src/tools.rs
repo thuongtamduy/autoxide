@@ -174,7 +174,7 @@ pub(crate) fn all(service: &Arc<MediaService>) -> Vec<Tool> {
                 let service = start.clone();
                 async move {
                     let (upload, link) = service.start_upload(&tenant, &principal, input.into()).await?;
-                    Ok::<_, Error>(autoxide_kernel::upload::UploadLink::new(upload.id, link))
+                    Ok::<_, Error>(autoxide_kernel::unstable::upload::UploadLink::new(upload.id, link))
                 }
             },
         )

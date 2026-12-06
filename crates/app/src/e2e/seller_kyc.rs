@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Scope;
-use autoxide_kernel::identity::IdentityVerifier;
 use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::identity::IdentityVerifier;
 use autoxide_testkit::http::{Method, StatusCode};
 use autoxide_testkit::{FakeIdentityVerifier, TestApp, TestDatabase, tool};
 use sea_orm::ConnectionTrait as _;

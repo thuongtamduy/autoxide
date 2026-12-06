@@ -27,8 +27,8 @@ use autoxide_kernel::event::Subscription;
 use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::resource::RecordHistory;
 use autoxide_kernel::tenancy::{DatabaseRegistry, TenantSeed};
+use autoxide_kernel::unstable::resource::RecordHistory;
 use autoxide_kernel::unstable::security::DataKeys;
 
 use crate::recorder::Recorder;
@@ -121,7 +121,7 @@ impl Module for AuditModule {
                 databases: databases.clone(),
             }),
         ))?;
-        context.task(autoxide_kernel::task::Task::new(
+        context.task(autoxide_kernel::unstable::task::Task::new(
             "verify_anchors",
             "Check every tenant's audit chain against every checkpoint kept outside the database. \
              Changes nothing.",
@@ -136,7 +136,7 @@ impl Module for AuditModule {
             }),
         ))?;
         context.check(
-            autoxide_kernel::doctor::Check::new(
+            autoxide_kernel::unstable::doctor::Check::new(
                 "chain",
                 "No audit log entry was changed, removed or inserted after it was written \
                  (hash chain).",
