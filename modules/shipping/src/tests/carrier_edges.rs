@@ -352,3 +352,32 @@ async fn webhook_cua_hang_qua_han_giu_bi_xoa() {
     .await
     .unwrap();
 }
+
+/// Tách vận đơn: cân của kiện gốc giảm đúng phần hàng chuyển đi, khai giá chia theo số lượng (tổng giữ nguyên) —
+/// không để hãng tính cước và bảo hiểm hai lần cho cùng món hàng.
+#[tokio::test]
+async fn tach_van_don_khong_tinh_can_va_khai_gia_hai_lan() {
+    TestDatabase::run(async |test| {
+        let (app, tree, _fake, method, _) = carrier_shop(test, false).await;
+        let created = create(&app, request(&tree, &method, Uuid::now_v7(), "all")).await;
+        let id = created["id"].as_str().unwrap();
+        assert_eq!(created["parcels"][0]["weight_grams"], 1100, "{created}");
+        let (code, split) = call(
+            &app,
+            "POST",
+            &format!("/shipments/{id}/split"),
+            "boss",
+            Some(json!({"lines": {"l2": 1}})),
+        )
+        .await;
+        assert_eq!(code, StatusCode::CREATED, "{split}");
+        let (_, original) = call(&app, "GET", &format!("/shipments/{id}"), "boss", None).await;
+        assert_eq!(split["data"]["parcels"][0]["weight_grams"], 500);
+        assert_eq!(original["data"]["parcels"][0]["weight_grams"], 600, "{original}");
+        let declared = |body: &Value| body["declared_value"]["amount"].as_str().unwrap().parse::<i64>().unwrap();
+        assert_eq!(declared(&original["data"]) + declared(&split["data"]), 500_000);
+        assert_eq!(declared(&split["data"]), 166_667, "one item of three");
+    })
+    .await
+    .unwrap();
+}

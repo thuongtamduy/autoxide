@@ -22,3 +22,7 @@
 - Module `shipping`: importing the same COD statement twice at the same moment answers the statement of the
   first import instead of `db.unique_violation`; a statement reference longer than 100 characters is refused
   (422) instead of being cut, which made importing it again fail.
+- Module `shipping`: splitting a shipment takes the weight of the items moved out of the original parcels and
+  shares the declared value between the two shipments by item count (the total stays the same); the original
+  kept the full weight and both shipments declared the full value, so the carrier charged and insured the
+  moved items twice.
