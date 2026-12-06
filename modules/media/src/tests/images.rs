@@ -3,6 +3,7 @@
 use super::*;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 /// Loại của mọi job đang có trong hàng đợi của module.
 async fn job_kinds(database: &Database) -> Vec<String> {

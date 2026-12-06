@@ -2,9 +2,10 @@
 //! cả hai chiều, trên database test đang chọn (gate chạy cả SQLite và Postgres).
 
 use super::*;
-use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::all_tenants;
 
 const INSERT_OLD: &str = "INSERT INTO shipping_carrier_accounts \

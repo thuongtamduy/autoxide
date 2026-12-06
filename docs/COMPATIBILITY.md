@@ -236,13 +236,13 @@ more:
 | `autoxide_kernel::module` | `Module`, `Manifest`, `StartContext`, `DormantContext`, `Later`, `Stability` |
 | `autoxide_kernel::error` | `Error` and its constructors |
 | `autoxide_kernel::access` | `Principal` (and `PrincipalSnapshot`), `Permission`, `Risk` and the scope types used to check a permission (`Realm`, `Scope`, `Grant`, `OrgTarget`, `ActorKind`, `AccessPath`) |
-| `autoxide_kernel::db` | `Record` (derive), `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants`, `Executor` |
-| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations` |
+| `autoxide_kernel::db` | `Record` (derive), `Queries`, `Find`, `Col`, `Expr`, `Cond`, `Insert`, `Update`, `Delete`, aggregates (`count`, `sum`…), the handles `TenantDb`, `TenantTx`, `ControlPlane`, `AllTenants` and what they return, `Executor` |
+| `autoxide_kernel::migration` | `Migration`, `Plan`, `Table`, `Alter`, `Index`, `ForeignKey`, `DataStep`, `schema`, `ModuleMigrations`, `HelperTable`, data upgrades (`DataUpgrade`, `UpgradeContext`) |
 | `autoxide_kernel::pagination` | `Page`, `PageQuery`, `NaturalOrderPageQuery`, `SortChoicePageQuery` |
 | `autoxide_kernel::response` | `Data`, `Created` |
 | `autoxide_kernel::http` | `#[endpoint]`, `routes!`, `Routes`, `Endpoint`, `Deprecation`, `OpenApiDocument`, the derives `Schema`, `Params`, `Validate`, `ValidJson`, the extractors (`Path`, `Query`, `Body`, `State`, `Headers`, `ClientInfo`) and response types (`NoContent`, `Download`, `Redirect`, `Queued`) |
-| `autoxide_kernel::event` | `Outbox`, `EventInfo`, `Subscription`, `outbox_migration` |
-| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions` |
+| `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
+| `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::mcp` | declaring tools, prompts and resources (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
 | `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
@@ -312,7 +312,11 @@ parts above are stable: `unstable::http` holds assembling the app (`build`, `Ext
 download headers, uploads, raw bodies and webhooks; `unstable::access` the permission catalog, dual control, the
 `Authenticator` a sign-in module publishes, OAuth access, step-up, sharing and `PostingVerifier`; `unstable::mcp`
 background tools and tool deprecations. Serving the app (`serve`, the health routes) is internal
-(`autoxide_host::http`). The
+(`autoxide_host::http`). The data paths keep their stable part in
+place and moved the rest: hand-written SQL (`unstable::db::SqlQueries` gives every handle `sql(…)`; `Sql`,
+`FromRow`, `QUERY_TIMEOUT`), running migrations (`unstable::migration::Migrator` and its errors), the event catalog,
+dispatcher and stream hub (`unstable::event`), and the job worker, `JobRecord`, `runs` and `backlog`
+(`unstable::job`); the test-only handles are `autoxide_testkit::{all_tenants, control_plane}`. The
 full list is in [`docs/research/kernel-contract-1-0.md`](research/kernel-contract-1-0.md#21-phân-loại-70-mô-đun-hiện-có)
 (§2.1); before 1.0 every other item outside the stable list moves there too (the inventory is in
 [`docs/research/stable-surface-1.0.md`](research/stable-surface-1.0.md), in Vietnamese). Moving an item to

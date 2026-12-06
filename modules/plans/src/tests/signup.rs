@@ -4,6 +4,7 @@
 //! slug; danh sách cho nhân sự nền tảng. Cả SQLite và Postgres. Luồng có định danh nằm ở
 //! `crates/app/src/e2e/signup.rs` (cần module `compliance` thật).
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_auth::api::Invitations;
@@ -327,7 +328,6 @@ async fn hai_nguoi_cung_slug_nguoi_den_sau_bi_tu_choi() {
 }
 
 async fn sql(app: &TestApp, text: &str) {
-    use autoxide_kernel::db::Queries as _;
     let transaction =
         autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
     transaction.sql(text).execute().await.unwrap();

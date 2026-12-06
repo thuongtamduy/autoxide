@@ -1,7 +1,7 @@
 //! Che người đăng ký (bước 54 P8, rủi ro còn lại): thiếu `newsletter.read_personal` thì không chỉ email mà cả tên và giá
 //! trị của `attributes` (quản trị / file nhập ghi số điện thoại, địa chỉ… vào đó) bị che.
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 use super::*;
 

@@ -1,9 +1,10 @@
 //! Tính lại `auth_user.search_text` dạng bỏ dấu (`search::fold`), để "dat" tìm ra "Đạt"
 //! như nhau trên SQLite và Postgres.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{DataStep, Plan};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use uuid::Uuid;
 
 pub(crate) struct Migration;

@@ -4,6 +4,7 @@
 
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::tenancy::TenantId;
@@ -117,7 +118,6 @@ pub(super) async fn assign_unpaid(
 }
 
 pub(super) async fn sql(app: &TestApp, text: &str) {
-    use autoxide_kernel::db::Queries as _;
     let transaction =
         autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
     transaction.sql(text).execute().await.unwrap();

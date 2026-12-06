@@ -69,8 +69,8 @@ host = []
 # audit can compare the documented permissions with what the services accept. Never turn it on in an application.
 permission-audit = []
 # For tests only: turned on by `autoxide-testkit` so tests can read and write any table directly
-# (`db::all_tenants_for_tests`), and build an app with placements (the internal tier `host`). Never turn it on in an
-# application.
+# (`autoxide_testkit::all_tenants`, through `host::testing`), and build an app with placements (the internal tier
+# `host`). Never turn it on in an application.
 testing = ["host"]
 
 [dev-dependencies]

@@ -13,12 +13,12 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use autoxide_kernel::db::{
-    Cond, QUERY_TIMEOUT, Queries as _, Record, TenantKey, TenantRead, TenantTx, is_query_timeout,
-};
+use autoxide_kernel::db::{Cond, Queries as _, Record, TenantKey, TenantRead, TenantTx};
+
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::{QUERY_TIMEOUT, is_query_timeout};
 use uuid::Uuid;
 
 /// Số ID tối đa một lần tìm trả về (mới đăng trước): kết quả tìm chữ phủ chừng này bài khớp mới nhất.

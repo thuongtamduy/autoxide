@@ -39,8 +39,8 @@ const SESSION_CHANGES: &[&str] = &[
 async fn sql_doi_trang_thai_phien_bi_tu_choi_tren_moi_handle() {
     TestDatabase::run(async |test| {
         let database = open(test).await;
-        let everyone = all_tenants_for_tests(&database);
-        let control = control_plane_for_tests(&database, "kernel");
+        let everyone = all_tenants(&database);
+        let control = control_plane(&database, "kernel");
         for text in SESSION_CHANGES {
             let read = everyone.read().sql(text).all::<(String,)>().await;
             assert!(refused_by_guard(read), "read: {text}");
@@ -80,7 +80,7 @@ async fn sql_trong_transaction_duoc_khoa_cap_transaction() {
         if database.backend() != DatabaseBackend::Postgres {
             return;
         }
-        let everyone = all_tenants_for_tests(&database);
+        let everyone = all_tenants(&database);
         let tx = everyone.begin_write().await.unwrap();
         let locked: Vec<(String,)> =
             tx.sql("SELECT pg_advisory_xact_lock(42)::text").all().await.unwrap();

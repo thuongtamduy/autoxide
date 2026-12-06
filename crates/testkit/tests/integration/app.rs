@@ -4,6 +4,7 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
@@ -278,7 +279,6 @@ async fn count_logged(
     tenant: autoxide_kernel::tenancy::TenantContext,
     _principal: Principal,
 ) -> Result<Data<i64>, Error> {
-    use autoxide_kernel::db::Queries as _;
     let rows = tenant
         .db()
         .read()

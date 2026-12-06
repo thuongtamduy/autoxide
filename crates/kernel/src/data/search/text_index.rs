@@ -26,7 +26,7 @@ use sea_orm::sea_query::{
 };
 use sea_orm::{ConnectionTrait as _, DatabaseConnection, DbBackend, DbErr};
 
-use crate::db::{MigrationDb, Queries as _};
+use crate::db::{MigrationDb, SqlQueries as _};
 use crate::error::Error;
 use crate::migration::{DataStep, Plan};
 

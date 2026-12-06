@@ -8,13 +8,12 @@
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{
-    Queries as _, Record, all_tenants_for_tests, control_plane_for_tests,
-    register_control_plane_for_tests,
-};
+use autoxide_kernel::db::{Queries as _, Record};
 use autoxide_kernel::pagination::{Order, Page, PageRequest};
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
+use autoxide_testkit::{all_tenants, control_plane, register_control_plane};
 use uuid::Uuid;
 
 // Bảng control-plane (`scope = global`): trang theo `Find::page`, cùng con đường mà mọi danh sách của kernel đi.
@@ -31,8 +30,8 @@ async fn connect(database: &TestDatabase) -> Database {
     let mut reader = ConfigReader::new(&source);
     let config = DatabaseConfig::read(&mut reader);
     let db = Database::connect(&reader.finish(config).unwrap().0).await.unwrap();
-    register_control_plane_for_tests(&["kernel_t_item"]);
-    let tx = all_tenants_for_tests(&db).begin_write().await.unwrap();
+    register_control_plane(&["kernel_t_item"]);
+    let tx = all_tenants(&db).begin_write().await.unwrap();
     tx.sql("CREATE TABLE kernel_t_item (id uuid PRIMARY KEY, kind varchar(10) NOT NULL)")
         .execute()
         .await
@@ -43,7 +42,7 @@ async fn connect(database: &TestDatabase) -> Database {
 
 /// Thêm `count` dòng, xen kẽ kind `a` / `b`; trả về ID theo thứ tự tạo.
 async fn insert_items(db: &Database, count: usize) -> Vec<Uuid> {
-    let tx = control_plane_for_tests(db, "kernel").begin_write().await.unwrap();
+    let tx = control_plane(db, "kernel").begin_write().await.unwrap();
     let mut ids = Vec::new();
     for index in 0..count {
         let id = Uuid::now_v7();
@@ -56,13 +55,13 @@ async fn insert_items(db: &Database, count: usize) -> Vec<Uuid> {
 }
 
 async fn page(db: &Database, request: &PageRequest) -> Page<Item> {
-    let control = control_plane_for_tests(db, "kernel");
+    let control = control_plane(db, "kernel");
     control.read().find::<Item>().page(Item::ID, request).await.unwrap()
 }
 
 /// Trang của các dòng kind `a`.
 async fn page_of_a(db: &Database, request: &PageRequest) -> Page<Item> {
-    let control = control_plane_for_tests(db, "kernel");
+    let control = control_plane(db, "kernel");
     let only_a = Item::KIND.eq("a".to_owned());
     control.read().find::<Item>().filter(only_a).page(Item::ID, request).await.unwrap()
 }

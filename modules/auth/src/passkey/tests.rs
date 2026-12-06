@@ -1,9 +1,9 @@
 //! Test passkey trên database gate đang chọn (gate chạy cả SQLite và Postgres), với
 //! authenticator phần mềm thay cho thiết bị thật.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::error::ErrorKind;

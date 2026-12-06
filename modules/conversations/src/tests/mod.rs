@@ -10,6 +10,7 @@ mod stream;
 mod voice;
 
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
 use std::sync::{Arc, Mutex};
 
@@ -156,7 +157,7 @@ pub(crate) async fn run_jobs(app: &TestApp) {
 /// Đưa mọi job đang hẹn giờ của module về tới hạn ngay (thay cho chờ thật).
 pub(crate) async fn due_now(app: &TestApp) {
     let past = Timestamp::now() - Duration::from_mins(1);
-    use autoxide_kernel::db::Queries as _;
+
     let transaction = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
     transaction
         .sql("UPDATE conversations_jobs SET run_at = :past WHERE completed_at IS NULL")

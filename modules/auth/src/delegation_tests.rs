@@ -1,7 +1,7 @@
 //! Uỷ quyền theo cây khách hàng (bước 34 mục 10), qua REST với module `auth` thật trên
 //! hai khách cha – con (cả SQLite và Postgres).
 
-use autoxide_kernel::db::Queries as _;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
 use autoxide_kernel::event::Actor;

@@ -2,6 +2,7 @@
 //! transaction, kỳ bị huỷ đúng lúc đó thì hoá đơn vừa phát hành phải bị huỷ theo.
 
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::{Arc, Mutex};
 
 use autoxide_invoices::api::{
@@ -466,7 +467,7 @@ async fn huy_ky_co_hoa_don_khi_invoices_tat_thi_tu_choi_truoc_khi_ghi() {
         let app = app_without_invoices(test).await;
         let id = open_period_without_invoices(&app).await;
         // Như một kỳ được lập hoá đơn lúc `invoices` còn bật.
-        use autoxide_kernel::db::Queries as _;
+
         let period: Uuid = id.parse().unwrap();
         let transaction =
             autoxide_testkit::all_tenants(app.registry().control()).begin_write().await.unwrap();
@@ -498,7 +499,7 @@ async fn job_hoa_don_khi_invoices_tat_thi_loi_khong_coi_la_xong() {
     TestDatabase::run(async |test| {
         let app = app_without_invoices(test).await;
         let id: Uuid = open_period_without_invoices(&app).await.parse().unwrap();
-        use autoxide_kernel::db::Queries as _;
+
         let all = autoxide_testkit::all_tenants(app.registry().control());
         let transaction = all.begin_write().await.unwrap();
         autoxide_kernel::job::JobQueue::new("plans")

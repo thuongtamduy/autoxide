@@ -2,6 +2,7 @@
 // `clean_from` của bảng, nhận đúng số dòng bảng trả về. Snapshot của nguồn mở được khi transaction ở đích (cùng
 // database) đang mở.
 
+use crate::db::SqlQueries as _;
 use std::collections::HashSet;
 
 use autoxide_testkit::TestDatabase;
@@ -10,7 +11,7 @@ use uuid::Uuid;
 use super::{RelocateTable, RelocationContext, RelocationKind, TableReport};
 use crate::config::{ConfigReader, ConfigSource, DatabaseConfig};
 use crate::database::Database;
-use crate::db::{AllTenantsTx, Queries as _};
+use crate::db::AllTenantsTx;
 use crate::error::Error;
 use crate::tenancy::{OrgId, TenantId};
 
