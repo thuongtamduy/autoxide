@@ -401,7 +401,8 @@ impl autoxide_kernel::migration::Migration for AddLineExcise {
 
     fn up(&self, plan: &mut Plan) {
         plan.alter_table(
-            Alter::table("invoices_lines").add_column(schema::big_integer("excise_minor").default(0)),
+            Alter::table("invoices_lines")
+                .add_column(schema::big_integer("excise_minor").default(0)),
         );
         // Các điều chỉnh của một chứng từ gốc (trần cộng dồn của điều chỉnh giảm, mỗi lần lập / phát hành điều chỉnh):
         // không có index thì mỗi lần quét mọi chứng từ của khách — bảng giữ ít nhất 10 năm.

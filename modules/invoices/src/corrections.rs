@@ -50,34 +50,42 @@ pub(crate) fn adjustment_exceeds_original(remaining: Money) -> Error {
     .with_param("remaining", remaining)
 }
 
-/// Trạng thái của chứng từ điều chỉnh đã có hiệu lực (tính vào phần còn lại của gốc).
-const EFFECTIVE: [&str; 4] = ["issued", "submitting", "accepted", "adjusted"];
+/// Trạng thái của chứng từ điều chỉnh đã phát hành (tính vào phần còn lại của gốc). `rejected` vẫn tính: nó được sửa
+/// rồi gửi lại cùng số mà không qua kiểm trần lần nữa.
+const EFFECTIVE: [&str; 5] = ["issued", "submitting", "accepted", "adjusted", "rejected"];
 
 /// Điều chỉnh giảm tổng `total` (đơn vị nhỏ nhất) của chứng từ gốc `original` không vượt phần còn lại: tổng gốc +
 /// các điều chỉnh tăng − các điều chỉnh giảm đã có hiệu lực, đọc trong `transaction` (gốc đã khoá khi phát hành). Một
 /// hoá đơn điều chỉnh được nhiều lần (vd mỗi lần trả hàng một điều chỉnh), nên phải có trần cộng dồn: không thì doanh
-/// thu, GTGT đầu ra, công nợ âm. Điều chỉnh tăng không có trần.
+/// thu, GTGT đầu ra, công nợ âm. Điều chỉnh tăng không có trần. `adjustment`: chính chứng từ điều chỉnh đang xét
+/// (lúc phát hành nó đã mang trạng thái `issued` trong cùng transaction) — không tính nó hai lần. Mỗi điều chỉnh giảm
+/// làm tròn thuế riêng (trả hàng từng phần), nên trần nới một đơn vị nhỏ nhất cho mỗi điều chỉnh giảm.
 pub(crate) async fn check_decrease_within(
     transaction: &TenantTx,
     original: &document::Model,
+    adjustment: Option<Uuid>,
     direction: &str,
     total: i64,
 ) -> Result<(), Error> {
     if direction != "decrease" {
         return Ok(());
     }
-    let done: Vec<(String, i64)> = transaction
+    let mut done = transaction
         .find::<document::Model>()
         .filter(document::Model::RELATED_DOCUMENT_ID.eq(Some(original.id)))
         .filter(document::Model::RELATION.eq(Some("adjustment".to_owned())))
-        .filter(document::Model::STATUS.is_in(EFFECTIVE.map(str::to_owned)))
-        .select((document::Model::DIRECTION, document::Model::TOTAL_MINOR))
-        .all()
-        .await?;
+        .filter(document::Model::STATUS.is_in(EFFECTIVE.map(str::to_owned)));
+    if let Some(id) = adjustment {
+        done = done.filter(document::Model::ID.ne(id));
+    }
+    let done: Vec<(String, i64)> =
+        done.select((document::Model::DIRECTION, document::Model::TOTAL_MINOR)).all().await?;
     let remaining = done.iter().fold(original.total_minor, |left, (way, amount)| {
         if way == "decrease" { left.saturating_sub(*amount) } else { left.saturating_add(*amount) }
     });
-    if total > remaining {
+    let decreases = done.iter().filter(|(way, _)| way == "decrease").count();
+    let tolerance = i64::try_from(decreases).unwrap_or(i64::MAX).saturating_add(1);
+    if total > remaining.saturating_add(tolerance) {
         let currency = Currency::parse(&original.currency)?;
         return Err(adjustment_exceeds_original(Money::new(remaining.max(0), currency)));
     }

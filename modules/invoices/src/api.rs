@@ -140,12 +140,19 @@ pub struct NewDocumentLine {
     /// minor unit of it, and the fixed taxes of all lines at that rate add up to within one minor unit of the
     /// computed ones; otherwise (the rate changed since) the computed tax is used. An exempt, non-taxable or 0%
     /// line never keeps it. With a tax-inclusive price, the line
-    /// total stays the line amount and the tax is taken out of it; otherwise the tax is added to it.
+    /// total stays the line amount and the tax is taken out of it; otherwise the tax is added to it. It is the VAT
+    /// only: for goods under excise tax the excise tax is part of the line's amount before VAT, not of its tax.
     pub fixed_tax: Option<Money>,
 }
 
 fn goods() -> String {
     "goods".to_owned()
+}
+
+/// Mặc định của `DocumentLine::excise` khi đọc JSON của bản cũ (chưa có trường này): 0. Chỉ số đơn vị nhỏ nhất có
+/// nghĩa (loại tiền 0 không dùng tới).
+fn zero_excise() -> Money {
+    Money::zero(autoxide_kernel::money::Currency::VND)
 }
 
 impl NewDocumentLine {
@@ -318,6 +325,7 @@ pub struct DocumentLine {
     /// VAT of the line (the excise tax is in `net`, see `excise`).
     pub tax: Money,
     /// Excise tax of the line, already included in `net`; zero for goods without excise tax.
+    #[serde(default = "zero_excise")]
     pub excise: Money,
     pub total: Money,
     /// The line's own price mode (`true`: its price includes tax); `null`: the document's.

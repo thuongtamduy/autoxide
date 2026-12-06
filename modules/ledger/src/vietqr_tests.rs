@@ -830,8 +830,10 @@ async fn hai_lenh_hoan_tay_dong_thoi_khong_vuot_so_da_thu() {
             }
         };
         let (first, second) = tokio::join!(refund("R-A"), refund("R-B"));
-        let exceeded =
-            [&first, &second].iter().filter(|code| **code == "ledger.refund_exceeds_payment").count();
+        let exceeded = [&first, &second]
+            .iter()
+            .filter(|code| **code == "ledger.refund_exceeds_payment")
+            .count();
         assert_eq!(exceeded, 1, "{first} {second}");
         assert_eq!(exceptions(&app).await.len(), 1);
     })
@@ -840,7 +842,8 @@ async fn hai_lenh_hoan_tay_dong_thoi_khong_vuot_so_da_thu() {
 }
 
 /// Khoản module nguồn không tính (`refund_unclaimed`) trên thanh toán không đối tác nào hoàn được, khi một phần đã được
-/// hứa hoàn tay (mục `refund_failed` còn mở): không còn gì để tự hoàn — xong, không để event thử lại tới dead-letter.
+/// hứa hoàn tay (mục `refund_failed` còn mở): hoàn đúng phần còn lại (mở mục hoàn tay cho nó) — không vào dead-letter,
+/// không bỏ sót; gọi lại (event nhận lại) không mở thêm.
 #[tokio::test]
 async fn hoan_khoan_khong_tinh_khi_da_hua_hoan_tay_khong_ket() {
     TestDatabase::run(async |test| {
@@ -865,7 +868,21 @@ async fn hoan_khoan_khong_tinh_khi_da_hua_hoan_tay_khong_ket() {
         )
         .await
         .unwrap();
-        assert_eq!(exceptions(&app).await.len(), 1);
+        let open = exceptions(&app).await;
+        assert_eq!(open.len(), 2, "{open:?}");
+        let rest = open.iter().find(|item| item["details"]["reference"] == "U-1").unwrap();
+        assert_eq!(rest["details"]["amount"]["amount"], "100000", "{rest}");
+        crate::api::refund_unclaimed(
+            ledger.as_ref(),
+            &tenant,
+            id,
+            None,
+            "source_cancelled",
+            "U-1".to_owned(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(exceptions(&app).await.len(), 2);
     })
     .await
     .unwrap();

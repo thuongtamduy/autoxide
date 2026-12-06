@@ -238,7 +238,7 @@ async fn don_tron_hai_che_do_gia_hoa_don_khop_don() {
 /// Hàng chịu hai tầng thuế — bia: TTĐB rồi GTGT trên giá đã có TTĐB (V4). Giá tính GTGT gồm TTĐB (Luật Thuế GTGT
 /// 48/2024/QH15 Điều 7 khoản 1 — do AI rà 06/12/2026): dòng hoá đơn ghi thành tiền chưa thuế 165.000 (đã gồm TTĐB
 /// 65.000), tiền thuế chỉ là GTGT 16.500, tổng 181.500 bằng số khách trả; TTĐB + GTGT của dòng hoá đơn bằng thuế dòng
-/// đơn, nên cờ lệch đơn `false`. Sổ người bán: GTGT vào `tax.vat_output`, TTĐB vào `tax.excise_payable`.
+/// đơn, nên cờ lệch đơn `false`.
 #[tokio::test]
 async fn hang_hai_tang_thue_khong_bao_nham() {
     TestDatabase::run(async |test| {

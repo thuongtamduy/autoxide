@@ -410,6 +410,7 @@ impl InvoicesService {
                         crate::corrections::check_decrease_within(
                             &transaction,
                             &found,
+                            Some(saved.id),
                             &saved.direction,
                             saved.total_minor,
                         )
@@ -458,6 +459,9 @@ impl InvoicesService {
             self.reverse_posting(tenant, original, &format!("invoices:{original}:replaced"))
                 .await?;
         }
+        if !books(row) {
+            return Ok(());
+        }
         let excise = Self::excise_of(tenant, row.id).await?;
         if let Some(entry) = issue_entry(row, excise)? {
             self.ledger.post(tenant, Actor::system(), entry).await?;
@@ -498,6 +502,9 @@ impl InvoicesService {
             .ok_or_else(document_not_found)?;
         // Cùng `reference` + cùng nội dung → `dyn Ledger::post` trả lại bút toán đã ghi (không ghi
         // thêm): lấy ID bút toán gốc mà không đọc bảng của `ledger`.
+        if !books(&found) {
+            return Ok(());
+        }
         let excise = Self::excise_of(tenant, found.id).await?;
         let Some(entry) = issue_entry(&found, excise)? else { return Ok(()) };
         let posted = self.ledger.post(tenant, Actor::system(), entry).await?;
@@ -868,12 +875,7 @@ impl InvoicesService {
 /// tổng 0). Chứng từ lập trước khi có cột TTĐB có `excise` 0: bút toán dựng lại y như đã ghi (đảo bút toán khi huỷ /
 /// thay thế tìm lại được bút toán gốc theo cùng nội dung).
 fn issue_entry(row: &document::Model, excise: i64) -> Result<Option<NewEntry>, Error> {
-    // Bên lập (vd `orders`) đã tự ghi doanh thu theo nghiệp vụ của nó: chứng từ không ghi lần hai.
-    if row.booked_by_source
-        || !is_sales_kind(&row.kind)
-        || row.number.is_none()
-        || row.total_minor <= 0
-    {
+    if !books(row) {
         return Ok(None);
     }
     let currency = Currency::parse(&row.currency)?;
@@ -921,6 +923,12 @@ fn issue_entry(row: &document::Model, excise: i64) -> Result<Option<NewEntry>, E
         entry = entry.exchange_rate(autoxide_kernel::unstable::decimal::from_column(rate)?);
     }
     Ok(Some(entry))
+}
+
+/// Chứng từ `row` có bút toán phát hành không: chứng từ bán hàng đã có số, tổng dương, mà bên lập (vd `orders`) chưa
+/// tự ghi doanh thu theo nghiệp vụ của nó (không ghi lần hai).
+fn books(row: &document::Model) -> bool {
+    !row.booked_by_source && is_sales_kind(&row.kind) && row.number.is_some() && row.total_minor > 0
 }
 
 /// Job `invoices.submit_einvoice`.

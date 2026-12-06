@@ -147,7 +147,8 @@ fn item(line: &EInvoiceLine, sales: bool) -> Result<Value, Error> {
     // SePay: `discount_amount` theo cùng quy ước dấu với các dòng) — không thì SePay lấy đơn giá × số lượng, lệch `net`.
     let gross = line.unit_price.apply_rate(decimal::parse(&line.quantity)?, Rounding::HalfUp)?;
     let discount = gross.checked_sub(line.net)?;
-    let same_sign = if line.net.is_negative() { discount.is_negative() } else { discount.is_positive() };
+    let same_sign =
+        if gross.is_negative() { discount.is_negative() } else { discount.is_positive() };
     if same_sign {
         item.insert("discount_amount".to_owned(), json!(discount.minor()));
     }
@@ -273,6 +274,8 @@ mod tests {
             (&decrease["unit_price"], &decrease["discount_amount"]),
             (&json!(-9_092), &json!(-1))
         );
+        // Dòng giảm được chiết khấu hết (thành tiền 0): chiết khấu bằng cả đơn giá × số lượng.
+        assert_eq!(sent("2", -5_000, 0, 0)["discount_amount"], json!(-10_000));
     }
 
     #[test]

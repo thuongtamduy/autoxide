@@ -107,7 +107,8 @@ then ask the buyer to pay again in the order's currency, or cancel the order.
   with the excise tax and without VAT (Law on VAT 48/2024/QH15, Article 7.1; reviewed by AI on
   2026-12-06). A document line shows it that way: `net` includes the excise tax, `tax` is the VAT
   only, `excise` is the excise tax inside `net`; the VAT summary counts VAT only; the ledger credits
-  `tax.excise_payable` with the excise tax and `revenue.sales` with the price without it. Beer at
+  `tax.excise_payable` with the excise tax and `revenue.sales` with the price without it (when `invoices`
+  books the document; `orders` books its own sales). Beer at
   100 000 VND with 65% excise tax: `net` 165 000, `tax` 16 500, `excise` 65 000, `total` 181 500.
 - **E-invoices** go to a provider (`EInvoiceProvider`, including invoices from cash registers) in a
   background job; a refused invoice is fixed and sent again with the same number. Issued documents
@@ -117,8 +118,10 @@ then ask the buyer to pay again in the order's currency, or cancel the order.
   `einvoice.cancel_after_submission`): `409
   invoices.einvoice_not_cancellable` with the legal basis — issue an adjustment (`direction: decrease`) or a
   replacement. A document sent through a provider is adjusted or replaced only once the tax authority
-  has accepted it (`invoices.not_correctable` before that); an adjusted document takes further
-  adjustments, not a replacement. A decrease adjustment reaches the provider with negative amounts.
+  has answered (`invoices.correction_pending` before that: try again later); an adjusted document takes
+  further adjustments, not a replacement; decrease adjustments together never exceed the original plus
+  its increase adjustments (`invoices.adjustment_exceeds_original`). A decrease adjustment reaches the
+  provider with negative amounts.
   One the tax authority rejected is cancelled locally. Autoxide does not send the error notice
   form 04/SS; lodge it at the provider's or tax authority's portal when it is required.
 - A unit may issue for a seller under a **mandate** (`/invoices/mandates`).

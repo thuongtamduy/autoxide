@@ -408,6 +408,7 @@ impl InvoicesService {
                 crate::corrections::check_decrease_within(
                     &transaction,
                     &found,
+                    None,
                     direction,
                     computed.total.minor(),
                 )

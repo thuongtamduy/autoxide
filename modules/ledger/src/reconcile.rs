@@ -622,7 +622,9 @@ impl LedgerService {
             }
             // Đã hoàn tay phần mục `refund_failed` bảo hoàn: ghi vào số đã hoàn của thanh toán (không vượt số đã
             // thu), để lượt hoàn sau — qua đối tác hay mục hoàn tay mới — không trả lại phần đó lần hai.
-            if (row.kind == REFUND_FAILED || row.kind == LATE_PAYMENT) && label == "refunded_outside" {
+            if (row.kind == REFUND_FAILED || row.kind == LATE_PAYMENT)
+                && label == "refunded_outside"
+            {
                 record_refunded_outside(&transaction, &row).await?;
             }
             let saved = transaction

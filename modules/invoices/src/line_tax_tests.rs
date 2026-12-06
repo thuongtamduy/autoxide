@@ -294,8 +294,8 @@ fn don_gia_gui_di_la_gia_chua_thue() {
                 vnd(0),
                 inclusive,
             )
-                .unwrap()
-                .minor()
+            .unwrap()
+            .minor()
         };
     // Giá chưa thuế: nguyên đơn giá.
     assert_eq!(price(100_000, "2", 10_000, 190_000, 209_000, false), 100_000);

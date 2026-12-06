@@ -325,7 +325,8 @@ async fn ttdb_thuoc_thanh_tien_chua_thue_khong_thuoc_tien_thue() {
             "demo",
             "BEER-1",
         );
-        let created = invoices(&app).create_document(&tenant, Actor::system(), draft).await.unwrap();
+        let created =
+            invoices(&app).create_document(&tenant, Actor::system(), draft).await.unwrap();
         let issued =
             invoices(&app).issue(&tenant, Actor::system(), created.into_inner().id).await.unwrap();
         let line = &issued.lines[0];
@@ -340,7 +341,8 @@ async fn ttdb_thuoc_thanh_tien_chua_thue_khong_thuoc_tien_thue() {
             (165_000, 16_500, 181_500)
         );
         let book = root_of(DEFAULT_TENANT);
-        let key = |purpose: &str| autoxide_ledger::api::AccountKey::new(book, purpose, Currency::VND);
+        let key =
+            |purpose: &str| autoxide_ledger::api::AccountKey::new(book, purpose, Currency::VND);
         assert_eq!(ledger.net_debit(&key("receivable.customer")), 181_500);
         assert_eq!(ledger.net_debit(&key("revenue.sales")), -100_000);
         assert_eq!(ledger.net_debit(&key("tax.excise_payable")), -65_000);
