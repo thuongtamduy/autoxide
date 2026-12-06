@@ -11,9 +11,10 @@
 
 use std::collections::HashMap;
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{Alter, DataStep, Plan, schema};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use uuid::Uuid;
 
 pub(crate) struct Migration;

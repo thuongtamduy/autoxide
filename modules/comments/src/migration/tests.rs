@@ -4,10 +4,11 @@
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::Queries as _;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::{TestDatabase, all_tenants};
 use uuid::Uuid;
 
@@ -54,7 +55,10 @@ fn text(value: &str) -> Bind {
     Bind::Text(value.to_owned())
 }
 
-async fn read<T: autoxide_kernel::db::FromRow + Send>(database: &Database, sql: &str) -> Vec<T> {
+async fn read<T: autoxide_kernel::unstable::db::FromRow + Send>(
+    database: &Database,
+    sql: &str,
+) -> Vec<T> {
     let transaction = all_tenants(database).begin_write().await.unwrap();
     let rows = transaction.sql(sql).all::<T>().await.unwrap();
     transaction.rollback().await.unwrap();

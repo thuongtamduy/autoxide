@@ -3,8 +3,8 @@
 //! từ chối, huỷ, tắt hẳn; lần cấp chỉ đọc; lần cấp giữ kín theo văn bản của cơ quan có thẩm quyền; nhận lại kết quả
 //! duyệt đồng thời chỉ cấp một lần.
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::Actor;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

@@ -1,7 +1,6 @@
 //! Module mẫu `shop` của test tách / gộp: bảng, chính sách cho từng bảng, hook của bước chuyển (tách khỏi
 //! `relocation.rs`, chỉ di chuyển code).
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::outbox_migration;
 use autoxide_kernel::job::jobs_migration;
 use autoxide_kernel::migration::prelude::*;
@@ -9,6 +8,7 @@ use autoxide_kernel::migration::{ForeignKey, Index, Plan, Table};
 use autoxide_kernel::module::{Manifest, Module};
 use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::tenancy::migration::adopt;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::{Relocation, RelocationKind, TablePolicy};
 
 /// Bảng của module mẫu `shop`.

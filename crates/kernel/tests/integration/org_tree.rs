@@ -6,15 +6,17 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::db::{Queries as _, Record, TenantKey, register_tenant_tables_for_tests};
+use autoxide_kernel::db::{Queries as _, Record, TenantKey};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus, nearest};
+use autoxide_testkit::register_tenant_tables;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 
@@ -100,7 +102,7 @@ async fn tree(test: &TestDatabase) -> (TestApp, Tree) {
 }
 
 async fn create_records(database: &Database) {
-    register_tenant_tables_for_tests(&["kernel_t_org_record"]);
+    register_tenant_tables(&["kernel_t_org_record"]);
     let all = autoxide_testkit::all_tenants(database).begin_write().await.unwrap();
     all.sql(
         "CREATE TABLE kernel_t_org_record (id uuid PRIMARY KEY, tenant_id uuid NOT NULL, \

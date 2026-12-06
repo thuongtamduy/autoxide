@@ -2,7 +2,8 @@
 //! (trên database test đang chọn; gate chạy cả SQLite và Postgres).
 
 use super::*;
-use autoxide_kernel::migration::{Migrator, ModuleMigrations};
+use autoxide_kernel::migration::ModuleMigrations;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::schema_snapshot_where;
 
 #[tokio::test]

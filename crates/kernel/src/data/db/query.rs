@@ -69,11 +69,6 @@ pub trait Queries: Handle + Sized {
         };
         Sub { statement, subs, _marker: PhantomData }
     }
-
-    /// Hand-written SQL with named parameters (`:name`); see [`Sql`](super::Sql).
-    fn sql(&self, text: &str) -> super::sql::Sql<'_, Self> {
-        super::sql::Sql::new(self, text)
-    }
 }
 
 impl<H: Handle> Queries for H {}
@@ -239,7 +234,7 @@ impl<'h, H: Handle, R: Record> Find<'h, H, R> {
     }
 
     /// Stops the query when it runs longer than `limit`, or when the caller stops waiting: the database ends it
-    /// and [`all`](Self::all) returns [`QUERY_TIMEOUT`](super::QUERY_TIMEOUT). Every way of reading honours it
+    /// and [`all`](Self::all) returns an error with code `db.query_timeout`. Every way of reading honours it
     /// (`all`, `one`, `exists`, `count`, `select`, and `page`, whose count and rows each get `limit`). For reads on a read handle only
     /// (on a write transaction the read fails). Use it for queries whose cost depends on what a caller sends
     /// (public search).

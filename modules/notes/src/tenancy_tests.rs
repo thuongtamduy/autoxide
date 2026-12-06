@@ -3,11 +3,10 @@
 //! ghi và giao đúng khách. Chạy trên cả SQLite và Postgres.
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
-use autoxide_kernel::migration::Migrator;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, leak_check};
@@ -15,6 +14,7 @@ use serde_json::{Value, json};
 use uuid::Uuid;
 
 use crate::service::{NewNote, NoteService};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 
 /// Cùng một người dùng (cùng ID) ở hai khách: chỉ ranh giới khách giữ dữ liệu tách nhau.
 const ADA: u128 = 0xada;

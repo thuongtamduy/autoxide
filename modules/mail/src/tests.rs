@@ -1,6 +1,7 @@
 //! Test của module `mail` trên database gate đang chọn: mail vào job queue, job gửi qua
 //! file hoặc qua một máy chủ SMTP giả chạy ngay trong test.
 
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -36,7 +37,7 @@ impl Drop for TempDir {
 async fn setup(
     test: &TestDatabase,
     pairs: &[(&str, &str)],
-) -> (Arc<dyn Mailer>, autoxide_kernel::job::Worker, TenantContext) {
+) -> (Arc<dyn Mailer>, autoxide_kernel::unstable::job::Worker, TenantContext) {
     let (mailer, worker, database) = setup_with_database(test, pairs).await;
     (
         mailer,
@@ -48,7 +49,7 @@ async fn setup(
 pub(crate) async fn setup_with_database(
     test: &TestDatabase,
     pairs: &[(&str, &str)],
-) -> (Arc<dyn Mailer>, autoxide_kernel::job::Worker, Database) {
+) -> (Arc<dyn Mailer>, autoxide_kernel::unstable::job::Worker, Database) {
     let mut all = vec![("DATABASE_URL", test.url())];
     all.extend_from_slice(pairs);
     let source = ConfigSource::from_pairs(all);
@@ -226,7 +227,7 @@ async fn reply_to_header_rieng_va_chong_trung() {
 
 pub(crate) async fn failures(database: &Database) -> Vec<String> {
     let sql = "SELECT payload FROM mail_events WHERE name = 'mail.delivery_failed'";
-    use autoxide_kernel::db::Queries as _;
+
     let rows: Vec<(String,)> =
         autoxide_testkit::all_tenants(database).read().sql(sql).all().await.unwrap();
     rows.into_iter().map(|(payload,)| payload).collect()

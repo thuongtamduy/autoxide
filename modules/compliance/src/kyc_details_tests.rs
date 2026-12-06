@@ -1,8 +1,8 @@
 //! Định danh người bán theo NĐ 248/2026 Điều 18 (LG-3c) và cổng KYC không mở khi quy tắc hỏng (cả SQLite và
 //! Postgres).
 
-use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::time::{Date, Duration, Timestamp};
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::identity::{OutcomeStatus, VerificationOutcome};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;

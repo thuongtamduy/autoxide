@@ -2,10 +2,11 @@
 //! do_tim_phieu -- --ignored --nocapture`, thêm `TEST_DATABASE_URL` để đo Postgres).
 
 use autoxide_kernel::access::{Grant, Principal, Scope};
-use autoxide_kernel::db::{Queries as _, TenantKey};
+use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::pagination::{Order, PageRequest};
 use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;

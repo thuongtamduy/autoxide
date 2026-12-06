@@ -330,7 +330,7 @@ Truy vấn, đặt cạnh nhau:
 | `Entity::delete_many().filter(…).scoped(tenant).exec(&tx)` (`rows_affected`) | `tx.delete::<Bookmark>().filter(…).exec().await` (số dòng) |
 | `rows::lock_one`, `rows::adjust` | `Find::for_update`, `Tx::lock_key`, `Update::adjust` |
 | Job của cả database: `Entity::delete_many()….exec(job.database.write())` | `let sweep = job.all_tenants("<lý do>"); let tx = sweep.begin_write().await?; …; tx.commit().await?` |
-| SQL viết tay: `ConnectionTrait::query_all_raw(Statement::from_string(…))` | `let rows: Vec<(String,)> = handle.sql("SELECT …").all().await?` (chạy trên cả hai database) |
+| SQL viết tay: `ConnectionTrait::query_all_raw(Statement::from_string(…))` | `let rows: Vec<(String,)> = handle.sql("SELECT …").all().await?` (chạy trên cả hai database; thử nghiệm: `use autoxide_kernel::unstable::db::SqlQueries as _;`, feature `unstable` của kernel) |
 
 Cột `tenant_id` có kiểu `TenantKey` (`TenantKey::new(tenant.id())`). Hàm của kernel tham gia transaction của bạn
 (`Outbox::record`, `Principal::require_write_at`, `JobQueue::enqueue_database`…) nhận handle, không nhận transaction
@@ -513,7 +513,7 @@ người, từ chối).
 | `TestRequest::body(Body)` | `bytes(…)` / `chunks(…)`; thân không bao giờ hết: `open_stream()` |
 | `TestDatabase::connect()` (kết nối SeaORM) | `Database` của kernel |
 | `schema_snapshot(app.database().write())` | `schema_snapshot(app.database())` |
-| SQL xuyên khách trong test: `app.database().read().query_all_raw(…)` | `autoxide_testkit::all_tenants(app.database()).read().sql("…").all().await` |
+| SQL xuyên khách trong test: `app.database().read().query_all_raw(…)` | `autoxide_testkit::all_tenants(app.database()).read().sql("…").all().await` (cùng `SqlQueries` ở trên), hay `find::<Record>()` |
 | `JobQueue::enqueue_database(app.database().write(), …)` | `let tx = autoxide_testkit::all_tenants(app.database()).begin_write().await?; …enqueue_database(&tx, …); tx.commit()` |
 | `db::executor_for_tests` | `autoxide_testkit::all_tenants(&database)` |
 | `bench_seed::insert_all` (entity SeaORM) | `bench_seed::insert_records` |

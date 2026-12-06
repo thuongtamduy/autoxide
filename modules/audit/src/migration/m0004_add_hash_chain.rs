@@ -5,10 +5,11 @@
 //! Migration này gọi cách băm ở `crate::chain` thay vì chép lại: cách băm `v1` là định dạng lưu
 //! trữ, không bao giờ được sửa (bản mới là `v2` riêng), nên migration không đổi theo code.
 
-use autoxide_kernel::db::{MigrationDb, Queries};
+use autoxide_kernel::db::MigrationDb;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::{Alter, DataStep, Index, Plan, Table, schema};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::db::SqlQueries as _;
 use uuid::Uuid;
 
 use crate::chain::{self, Link};
