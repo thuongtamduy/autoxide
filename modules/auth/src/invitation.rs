@@ -10,7 +10,8 @@ use autoxide_kernel::time::Timestamp;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Decision, OrgTarget, Principal, Realm};
+use autoxide_kernel::access::Decision;
+use autoxide_kernel::access::{OrgTarget, Principal, Realm};
 use autoxide_kernel::db::{Col, Queries as _, Record, TenantKey};
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::event::{Actor, Change, Outbox};

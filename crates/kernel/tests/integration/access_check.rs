@@ -10,7 +10,8 @@
 
 use std::collections::BTreeSet;
 
-use autoxide_kernel::access::{Decision, Grant, OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::access::Decision;
+use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, Record, TenantKey, register_tenant_tables_for_tests};
 use autoxide_kernel::tenancy::TenantContext;

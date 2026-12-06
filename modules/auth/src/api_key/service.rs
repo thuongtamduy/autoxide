@@ -9,9 +9,10 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use autoxide_kernel::access::ActorKind;
-use autoxide_kernel::access::{Credential, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::db::{Cond, Handle, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
+use autoxide_kernel::unstable::access::Credential;
 use uuid::Uuid;
 
 use super::entity::{KeyPermissionRow, KeyRow};
@@ -130,7 +131,7 @@ pub(crate) struct ApiKeyService {
     /// Cấu hình theo khách (`auth.api_keys.require_approval`); `None`: không cần duyệt.
     pub(super) settings: Option<Arc<dyn autoxide_kernel::tenancy::TenantSettings>>,
     /// Chia sẻ bản ghi của kernel: bản ghi của key "chỉ bản ghi đã chọn" (bước 54 P4); `None`: không chọn được.
-    pub(super) shares: Option<Arc<autoxide_kernel::access::Shares>>,
+    pub(super) shares: Option<Arc<autoxide_kernel::unstable::access::Shares>>,
 }
 
 /// Mặc định của `AUTOXIDE_AUTH_API_KEY_MAX_DAYS`.
@@ -166,7 +167,10 @@ impl ApiKeyService {
     }
 
     /// Chia sẻ bản ghi của kernel, để tạo key "chỉ bản ghi đã chọn" (bước 54 P4).
-    pub(crate) fn with_shares(mut self, shares: Arc<autoxide_kernel::access::Shares>) -> Self {
+    pub(crate) fn with_shares(
+        mut self,
+        shares: Arc<autoxide_kernel::unstable::access::Shares>,
+    ) -> Self {
         self.shares = Some(shares);
         self
     }
@@ -512,7 +516,7 @@ impl ApiKeyService {
         creator: &Principal,
         records: &[(String, Uuid, String)],
         problems: &mut Vec<FieldError>,
-    ) -> Result<autoxide_kernel::access::KeyShares, Error> {
+    ) -> Result<autoxide_kernel::unstable::access::KeyShares, Error> {
         if records.len() > MAX_RECORDS {
             problems.push(
                 FieldError::new("records", "too_many", "must list at most {max} records")
@@ -805,8 +809,8 @@ fn now() -> Timestamp {
 async fn delete_key(transaction: &TenantTx, tenant: &TenantContext, id: Uuid) -> Result<(), Error> {
     transaction.delete::<KeyRow>().filter(KeyRow::ID.eq(id)).exec().await?;
     // Bản ghi của key (bước 54 P4) đi cùng key.
-    let key = autoxide_kernel::access::ShareSubject::ApiKey(id);
-    autoxide_kernel::access::Shares::forget_subject(transaction, tenant, key).await?;
+    let key = autoxide_kernel::unstable::access::ShareSubject::ApiKey(id);
+    autoxide_kernel::unstable::access::Shares::forget_subject(transaction, tenant, key).await?;
     Ok(())
 }
 

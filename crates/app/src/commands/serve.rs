@@ -9,7 +9,7 @@ use autoxide_kernel::time::Timestamp;
 use std::future::Future;
 use std::process::ExitCode;
 
-use autoxide_kernel::http::{self, Shutdown};
+use autoxide_host::http::Shutdown;
 use autoxide_kernel::unstable::tenancy::TenancyMode;
 use tokio::net::TcpListener;
 
@@ -41,7 +41,7 @@ pub fn run() -> ExitCode {
         for (old, new, warning) in settings::rename_warnings(&settings.values) {
             tracing::warn!(variable = old, renamed_to = new, "{warning}");
         }
-        serve(settings, http::shutdown_signal()).await
+        serve(settings, autoxide_host::http::shutdown_signal()).await
     };
     match run_with_observability(&config, task) {
         Ok(()) => ExitCode::SUCCESS,
@@ -243,9 +243,9 @@ where
             let stop = async move {
                 let _ = stopped.wait_for(|stop| *stop).await;
             };
-            if let Err(error) = http::serve(
+            if let Err(error) = autoxide_host::http::serve(
                 listener,
-                autoxide_kernel::http::AppRouter::from_axum(router),
+                autoxide_kernel::unstable::http::AppRouter::from_axum(router),
                 stop,
                 grace,
             )
@@ -327,7 +327,7 @@ where
 
     // Tín hiệu dừng tới thì chưa ngừng nhận kết nối ngay: bật cờ để `/health/ready` trả 503, vẫn
     // phục vụ thêm `drain` để bộ cân bằng tải kịp chuyển request sang tiến trình khác. Hết khoảng
-    // đó future này mới xong, và `http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
+    // đó future này mới xong, và `autoxide_host::http::serve` mới bắt đầu tắt (đếm `shutdown_grace` từ lúc ấy).
     open_files::warn_if_over_open_files(config.http.max_connections);
     let drain = config.http.drain;
     // Stream event (SSE) không tự kết thúc: đóng chúng ngay khi bắt đầu tắt, client nối lại sang
@@ -347,7 +347,7 @@ where
         }
         let _ = closing_tx.send(tokio::time::Instant::now());
     };
-    let outcome = http::serve_with_limit(
+    let outcome = autoxide_host::http::serve_with_limit(
         listener,
         router,
         shutdown,

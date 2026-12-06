@@ -181,7 +181,7 @@ pub(crate) fn service_of() -> Arc<crate::service::ConversationsService> {
         outbox: autoxide_kernel::event::Outbox::standalone("conversations", crate::events::all()),
         jobs: autoxide_kernel::job::JobQueue::new("conversations"),
         settings: crate::settings::Settings::default(),
-        verification: autoxide_kernel::access::PostingVerification::default(),
+        verification: autoxide_kernel::unstable::access::PostingVerification::default(),
         notifier: None,
         media: None,
         intake: None,

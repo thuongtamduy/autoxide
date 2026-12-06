@@ -133,6 +133,7 @@ pub enum Credential {
 
 impl Principal {
     /// The credential the request arrived with.
+    #[autoxide_macros::unstable_pub]
     pub fn credential(&self) -> Credential {
         match (&self.oauth, self.api_key_id()) {
             (Some(access), _) => Credential::OAuthGrant(access.grant_id),
@@ -157,12 +158,14 @@ impl Principal {
 
     /// Marks the caller as an OAuth client acting for the user (see [`OAuthAccess`]).
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn with_oauth(mut self, access: OAuthAccess) -> Self {
         self.oauth = Some(Arc::new(access));
         self
     }
 
     /// The OAuth grant, when the request arrived with an OAuth access token.
+    #[autoxide_macros::unstable_pub]
     pub fn oauth(&self) -> Option<&OAuthAccess> {
         self.oauth.as_deref()
     }
@@ -172,6 +175,7 @@ impl Principal {
     /// the client can ask the user to approve more (permissions the user lacks keep the reason `missing` —
     /// re-approving would not help). `catalog` expands "every permission" (role `admin`) into names.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn within_scope(mut self, scopes: &[String], catalog: &PermissionCatalog) -> Self {
         let allows = |name: &str| scope_allows(scopes.iter().map(String::as_str), name);
         self.forget_awaiting_mfa(allows);

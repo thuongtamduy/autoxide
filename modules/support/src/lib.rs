@@ -109,7 +109,9 @@ impl Module for SupportModule {
             media: context.require::<dyn autoxide_media::api::Media>().ok(),
             accounts: context.require::<dyn autoxide_compliance::api::AccountVerification>().ok(),
             // Hỏi quyền của người được giao (`principal_of`); không có thì không tự giao cho ai.
-            authenticator: context.require::<dyn autoxide_kernel::access::Authenticator>().ok(),
+            authenticator: context
+                .require::<dyn autoxide_kernel::unstable::access::Authenticator>()
+                .ok(),
             resources: Some(context.kernel()?),
             complaints: context.require::<dyn autoxide_compliance::api::ComplaintIntake>().ok(),
             ai: context.require::<dyn autoxide_kernel::unstable::ai::TextModel>().ok(),

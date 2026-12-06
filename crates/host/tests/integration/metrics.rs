@@ -9,7 +9,7 @@
 use autoxide_host::metrics::{self as host_metrics, Metrics};
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{self, Path, endpoint};
+use autoxide_kernel::http::{Path, endpoint};
 use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
@@ -39,11 +39,11 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
     let config = HttpConfig::read(&mut reader);
     let config = reader.finish(config).unwrap().0;
     let notes = autoxide_kernel::routes![get_note];
-    let api = http::build(
+    let api = autoxide_kernel::unstable::http::build(
         &config,
         host_metrics::routes(metrics),
         vec![("notes", notes)],
-        http::Extras::default(),
+        autoxide_kernel::unstable::http::Extras::default(),
     );
     let send = async |path: &str| {
         let request = Request::builder().uri(path).body(Body::empty()).unwrap();
@@ -97,5 +97,5 @@ async fn so_do_cua_request_duoc_thu_va_phuc_vu_o_metrics() {
 
     // `/metrics` có trong tài liệu OpenAPI và đủ mô tả.
     assert!(api.openapi.has_path("/metrics"));
-    assert_eq!(http::lint(&api.openapi), Vec::<String>::new());
+    assert_eq!(autoxide_kernel::unstable::http::lint(&api.openapi), Vec::<String>::new());
 }

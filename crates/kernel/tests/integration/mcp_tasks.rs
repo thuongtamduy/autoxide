@@ -7,17 +7,19 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::access::{Authenticator, Permission, Principal};
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
 use autoxide_kernel::http::Validate;
-use autoxide_kernel::mcp::{Background, NoInput, Tool};
+use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::mcp::Background;
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::TestDatabase;
@@ -146,13 +148,18 @@ async fn router(test: &TestDatabase, board: Board) -> axum::Router {
     let database = Database::connect(&database).await.unwrap();
     let mut modules = Modules::new(vec![Box::new(Works(board))]).unwrap();
     modules.start(&database).unwrap();
-    let extras = http::Extras::default()
+    let extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras)
-        .router
-        .into_axum()
+    autoxide_kernel::unstable::http::build(
+        &config,
+        autoxide_kernel::http::Routes::new(),
+        Vec::new(),
+        extras,
+    )
+    .router
+    .into_axum()
 }
 
 fn with_tasks(client: McpClient) -> McpClient {
@@ -173,12 +180,12 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
         let board = Board::default();
         let router = router(test, board.clone()).await;
         let plain = McpClient::new(
-            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            autoxide_kernel::unstable::http::AppRouter::from_axum(router.clone()),
             "/mcp",
             Some("runner"),
         );
         let runner = with_tasks(McpClient::new(
-            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            autoxide_kernel::unstable::http::AppRouter::from_axum(router.clone()),
             "/mcp",
             Some("runner"),
         ));
@@ -249,7 +256,7 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
 
         // Người không có permission, hay id giả: như task không tồn tại.
         let other = with_tasks(McpClient::new(
-            autoxide_kernel::http::AppRouter::from_axum(router.clone()),
+            autoxide_kernel::unstable::http::AppRouter::from_axum(router.clone()),
             "/mcp",
             Some("other"),
         ));
@@ -267,7 +274,7 @@ async fn tool_chay_nen_tra_task_doc_lai_va_huy_duoc() {
 
         // Bản cũ không có extension này.
         let legacy = McpClient::legacy(
-            autoxide_kernel::http::AppRouter::from_axum(router),
+            autoxide_kernel::unstable::http::AppRouter::from_axum(router),
             "/mcp",
             Some("runner"),
             "2025-11-25",

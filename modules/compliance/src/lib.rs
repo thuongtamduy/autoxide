@@ -233,7 +233,9 @@ impl Module for ComplianceModule {
         // Phiếu hỗ trợ chuyển thành khiếu nại người tiêu dùng (bước 53).
         context.provide::<dyn api::ComplaintIntake>(provider.clone())?;
         // Bộ hỏi "đã xác thực để đăng nội dung chưa" của kernel — `comments` hỏi qua nó.
-        context.contribute::<dyn autoxide_kernel::access::PostingVerifier>(provider.clone())?;
+        context.contribute::<dyn autoxide_kernel::unstable::access::PostingVerifier>(
+            provider.clone(),
+        )?;
         context.provide::<dyn api::ComplianceRules>(provider)
     }
 

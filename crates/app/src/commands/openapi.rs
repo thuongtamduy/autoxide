@@ -2,8 +2,6 @@
 
 use std::process::ExitCode;
 
-use autoxide_kernel::http;
-
 use super::{report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime;
 use crate::settings::{self, Settings};
@@ -25,10 +23,10 @@ pub fn run() -> ExitCode {
 }
 
 /// Tài liệu OpenAPI dạng JSON dễ đọc, kết thúc bằng một dòng trống. Tài liệu chưa
-/// đủ để gọi API mà không đọc mã nguồn (xem `http::lint`) thì là lỗi.
+/// đủ để gọi API mà không đọc mã nguồn (xem `autoxide_kernel::unstable::http::lint`) thì là lỗi.
 pub async fn render(settings: Settings) -> Result<String, String> {
     let runtime = runtime::start(settings, runtime::Migrations::Ignore).await?;
-    let mut problems = http::lint(&runtime.api.openapi);
+    let mut problems = autoxide_kernel::unstable::http::lint(&runtime.api.openapi);
     problems.extend(runtime.api.schema_conflicts.iter().cloned());
     // Qua `Value` để mọi khoá được sắp theo tên: extension của operation (`x-permissions`,
     // `x-sunset`) nằm trong một `HashMap` của utoipa, thứ tự đổi giữa các lần sinh.

@@ -10,14 +10,14 @@ use autoxide_kernel::time::Timestamp;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use autoxide_kernel::access::{Authenticator, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::http;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{Config, ConfigSource, HttpConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::{
@@ -126,13 +126,16 @@ async fn setup(test: &TestDatabase, mode: TenancyMode) -> Setup {
     );
     modules.start_in(&registry).unwrap();
     let admin = modules.api::<TenantAdmin>().unwrap();
-    let extras = http::Extras::default()
+    let extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .translations(modules.translations().clone())
         .tenancy(registry.clone());
-    let app = http::build(
+    let app = autoxide_kernel::unstable::http::build(
         &http_config,
-        http::health_routes(database, http::Draining::default()),
+        autoxide_kernel::host::http::health_routes(
+            database,
+            autoxide_kernel::host::http::Draining::default(),
+        ),
         modules.routes(),
         extras,
     )

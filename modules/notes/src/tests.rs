@@ -339,7 +339,7 @@ async fn tai_lieu_openapi_du_mo_ta() {
     TestDatabase::run(async |test| {
         let app = app(test).await;
 
-        assert_eq!(autoxide_kernel::http::lint(app.openapi()), Vec::<String>::new());
+        assert_eq!(autoxide_kernel::unstable::http::lint(app.openapi()), Vec::<String>::new());
         assert!(app.openapi().has_path("/api/v1/notes/{id}"));
     })
     .await

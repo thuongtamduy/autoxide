@@ -11,10 +11,12 @@ use std::time::{Duration, Instant};
 
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::host::http::Shutdown;
 use autoxide_kernel::http::Validate;
-use autoxide_kernel::http::{self, Api, Shutdown, ValidJson};
+use autoxide_kernel::http::{self, ValidJson};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::unstable::config::{ConfigSource, CorsOrigins, HttpConfig};
+use autoxide_kernel::unstable::http::Api;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, Query};
@@ -142,11 +144,11 @@ pub(super) fn default_config() -> HttpConfig {
 }
 
 pub(super) fn api_with(config: &HttpConfig) -> Api {
-    http::build(
+    autoxide_kernel::unstable::http::build(
         config,
         autoxide_kernel::http::Routes::new(),
         vec![("notes", notes_routes().into()), ("empty", OpenApiRouter::new().into())],
-        http::Extras::default(),
+        autoxide_kernel::unstable::http::Extras::default(),
     )
 }
 
@@ -390,9 +392,11 @@ async fn body_qua_lon_bi_tu_choi() {
 async fn route_khai_gioi_han_rieng() {
     let mut config = default_config();
     config.body_limit = 1024;
-    let extras =
-        http::Extras::default().body_limits(vec![("notes", http::BodyLimit::post("/echo", 4096))]);
-    let api = http::build(
+    let extras = autoxide_kernel::unstable::http::Extras::default().body_limits(vec![(
+        "notes",
+        autoxide_kernel::unstable::http::BodyLimit::post("/echo", 4096),
+    )]);
+    let api = autoxide_kernel::unstable::http::build(
         &config,
         autoxide_kernel::http::Routes::new(),
         vec![("notes", notes_routes().into())],
@@ -512,9 +516,9 @@ async fn tat_may_chu_cho_request_dang_chay_xong() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(http::serve(
+    let server = tokio::spawn(autoxide_kernel::host::http::serve(
         listener,
-        autoxide_kernel::http::AppRouter::from_axum(app()),
+        autoxide_kernel::unstable::http::AppRouter::from_axum(app()),
         async {
             let _ = stopped.await;
         },
@@ -540,9 +544,9 @@ async fn tat_may_chu_khong_cho_qua_thoi_gian_cho_phep() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
-    let server = tokio::spawn(http::serve(
+    let server = tokio::spawn(autoxide_kernel::host::http::serve(
         listener,
-        autoxide_kernel::http::AppRouter::from_axum(app()),
+        autoxide_kernel::unstable::http::AppRouter::from_axum(app()),
         async {
             let _ = stopped.await;
         },
@@ -672,13 +676,13 @@ async fn own_language() {}
 
 #[tokio::test]
 async fn header_chung_khong_bi_khai_lan_hai() {
-    let api = http::build(
+    let api = autoxide_kernel::unstable::http::build(
         &default_config(),
         autoxide_kernel::http::Routes::new(),
         vec![("notes", OpenApiRouter::new().routes(routes!(own_language)).into())],
-        http::Extras::default(),
+        autoxide_kernel::unstable::http::Extras::default(),
     );
-    assert_eq!(http::lint(&api.openapi), Vec::<String>::new());
+    assert_eq!(autoxide_kernel::unstable::http::lint(&api.openapi), Vec::<String>::new());
     let document = serde_json::to_value(api.openapi).unwrap();
     let parameters = document["paths"]["/api/v1/notes/own-language"]["get"]["parameters"]
         .as_array()
@@ -693,21 +697,24 @@ async fn header_chung_khong_bi_khai_lan_hai() {
 #[tokio::test]
 async fn bo_kiem_tai_lieu_bat_endpoint_thieu_mo_ta() {
     // Tài liệu của các route mẫu đạt.
-    assert_eq!(http::lint(&api_with(&default_config()).openapi), Vec::<String>::new());
+    assert_eq!(
+        autoxide_kernel::unstable::http::lint(&api_with(&default_config()).openapi),
+        Vec::<String>::new()
+    );
 
     let routes = notes_routes()
         .routes(routes!(undocumented))
         .routes(routes!(duplicate::duplicate))
         .routes(routes!(header_twice));
-    let api = http::build(
+    let api = autoxide_kernel::unstable::http::build(
         &default_config(),
         autoxide_kernel::http::Routes::new(),
         vec![("notes", routes.into())],
-        http::Extras::default(),
+        autoxide_kernel::unstable::http::Extras::default(),
     );
 
     assert_eq!(
-        http::lint(&api.openapi),
+        autoxide_kernel::unstable::http::lint(&api.openapi),
         [
             "GET /api/v1/notes/duplicate: operationId `notes_list_notes` is used twice",
             // Hợp đồng quyền: permission khai phải được nói tới trong chữ; không khai gì là lỗi.
@@ -768,7 +775,7 @@ mod clash {
 #[test]
 fn trung_ten_schema_khac_noi_dung_bi_bao() {
     let build = |second: OpenApiRouter| {
-        http::build(
+        autoxide_kernel::unstable::http::build(
             &default_config(),
             autoxide_kernel::http::Routes::new(),
             vec![
@@ -781,7 +788,7 @@ fn trung_ten_schema_khac_noi_dung_bi_bao() {
                 ),
                 ("beta", second.into()),
             ],
-            http::Extras::default(),
+            autoxide_kernel::unstable::http::Extras::default(),
         )
     };
     let api = build(OpenApiRouter::new().routes(routes!(clash::second::second)));

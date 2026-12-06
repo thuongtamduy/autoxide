@@ -326,11 +326,11 @@ async fn endpoint_lay_token() {
         let mut reader = ConfigReader::new(&source);
         let config = autoxide_kernel::unstable::config::HttpConfig::read(&mut reader);
         let http = reader.finish(config).unwrap().0;
-        let api = autoxide_kernel::http::build(
+        let api = autoxide_kernel::unstable::http::build(
             &http,
             autoxide_kernel::http::Routes::new(),
             modules.routes(),
-            autoxide_kernel::http::Extras::default().tenancy(modules.tenancy().unwrap()),
+            autoxide_kernel::unstable::http::Extras::default().tenancy(modules.tenancy().unwrap()),
         );
         let get = |uri: &str| Request::builder().uri(uri).body(Body::empty()).unwrap();
         let ok = api

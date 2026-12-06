@@ -726,9 +726,9 @@ fn new_refresh_token(
 /// Giá trị cột `authenticated_acr` / claim `acr`.
 pub(crate) fn acr(multi_factor: bool) -> &'static str {
     if multi_factor {
-        autoxide_kernel::access::ACR_MULTI_FACTOR
+        autoxide_kernel::unstable::access::ACR_MULTI_FACTOR
     } else {
-        autoxide_kernel::access::ACR_SINGLE_FACTOR
+        autoxide_kernel::unstable::access::ACR_SINGLE_FACTOR
     }
 }
 

@@ -7,13 +7,13 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{
-    Headers, NoContent, Params, Path, Query, Routes, Schema, State, StreamedDownload, Upload,
-    UploadFailure, ValidJson, Validate, endpoint,
+    Headers, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::{StreamedDownload, Upload, UploadFailure};
 use autoxide_kernel::unstable::storage::ByteStream;
 use autoxide_kernel::unstable::upload::UploadLink;
 use serde::{Deserialize, Serialize};
@@ -431,7 +431,10 @@ mod tests {
             assert_eq!(headers.header("content-type"), "text/plain");
             assert_eq!(headers.header("content-length"), "5");
             assert_eq!(headers.header("x-content-type-options"), "nosniff");
-            assert_eq!(headers.header("content-security-policy"), autoxide_kernel::http::API_CSP);
+            assert_eq!(
+                headers.header("content-security-policy"),
+                autoxide_kernel::unstable::http::API_CSP
+            );
             let disposition = headers.header("content-disposition");
             assert!(disposition.ends_with("filename*=UTF-8''b%C3%A1o.txt"), "{disposition}");
 
@@ -496,7 +499,7 @@ mod tests {
     #[test]
     fn ten_file_trong_content_disposition() {
         assert_eq!(
-            autoxide_kernel::http::content_disposition(
+            autoxide_kernel::unstable::http::content_disposition(
                 autoxide_kernel::http::Disposition::Attachment,
                 "báo cáo \"Q1\".pdf"
             ),

@@ -74,11 +74,10 @@ impl DormantContext<'_> {
         self.module
     }
 
-    unstable_pub! {
-        /// The database registry: a tenant's database through `tenancy().tenant(id)`.
-        fn tenancy(&self) -> DatabaseRegistry {
-            self.tenancy.clone()
-        }
+    /// The database registry: a tenant's database through `tenancy().tenant(id)`.
+    #[autoxide_macros::unstable_pub]
+    pub fn tenancy(&self) -> DatabaseRegistry {
+        self.tenancy.clone()
     }
 
     /// Translations of every module.
@@ -174,24 +173,23 @@ impl DormantContext<'_> {
         Ok(())
     }
 
-    unstable_pub! {
-        /// Registers what the module does before a tenant is erased for good (the same
-        /// [`BeforeTenantErased`](crate::tenancy::BeforeTenantErased) it contributes in `start`), e.g. deleting call
-        /// recordings still held by a provider. Called only for tenants whose database has the module's tables.
-        fn before_tenant_erased(
-            &mut self,
-            hook: Arc<dyn crate::tenancy::BeforeTenantErased>,
-        ) -> Result<(), Error> {
-            if self.erase_hooks.iter().any(|(module, _)| *module == self.module) {
-                return Err(Error::internal(format!(
-                    "module `{}` registers its dormant tenant-erasure hook twice; register it once",
-                    self.module
-                )));
-            }
-            let hook = Arc::new(EraseWhenInstalled { module: self.module, inner: hook });
-            self.erase_hooks.push((self.module, hook));
-            Ok(())
+    /// Registers what the module does before a tenant is erased for good (the same
+    /// [`BeforeTenantErased`](crate::tenancy::BeforeTenantErased) it contributes in `start`), e.g. deleting call
+    /// recordings still held by a provider. Called only for tenants whose database has the module's tables.
+    #[autoxide_macros::unstable_pub]
+    pub fn before_tenant_erased(
+        &mut self,
+        hook: Arc<dyn crate::tenancy::BeforeTenantErased>,
+    ) -> Result<(), Error> {
+        if self.erase_hooks.iter().any(|(module, _)| *module == self.module) {
+            return Err(Error::internal(format!(
+                "module `{}` registers its dormant tenant-erasure hook twice; register it once",
+                self.module
+            )));
         }
+        let hook = Arc::new(EraseWhenInstalled { module: self.module, inner: hook });
+        self.erase_hooks.push((self.module, hook));
+        Ok(())
     }
 }
 

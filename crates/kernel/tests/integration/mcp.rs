@@ -6,17 +6,19 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Authenticator, Permission, Principal};
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
+use autoxide_kernel::http;
 use autoxide_kernel::http::Validate;
-use autoxide_kernel::http::{self, MCP_PATH};
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::unstable::http::MCP_PATH;
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::TestDatabase;
@@ -129,13 +131,18 @@ async fn router(test: &TestDatabase) -> axum::Router {
     let database = Database::connect(&database).await.unwrap();
     let mut modules = Modules::new(vec![Box::new(Notes)]).unwrap();
     modules.start(&database).unwrap();
-    let extras = http::Extras::default()
+    let extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(FakeAuthenticator)))
         .tools(modules.tools().unwrap())
         .tenancy(DatabaseRegistry::single(database));
-    http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras)
-        .router
-        .into_axum()
+    autoxide_kernel::unstable::http::build(
+        &config,
+        autoxide_kernel::http::Routes::new(),
+        Vec::new(),
+        extras,
+    )
+    .router
+    .into_axum()
 }
 
 /// Router của app và đường dẫn MCP (`url.at("/notes")`: endpoint riêng của một module). Client của
@@ -158,7 +165,7 @@ async fn serve(test: &TestDatabase) -> Endpoint {
 
 async fn client(endpoint: &Endpoint, token: &str) -> McpClient {
     McpClient::new(
-        autoxide_kernel::http::AppRouter::from_axum(endpoint.router.clone()),
+        autoxide_kernel::unstable::http::AppRouter::from_axum(endpoint.router.clone()),
         &endpoint.path,
         Some(token),
     )
@@ -595,7 +602,7 @@ async fn client_ban_cu_bat_tay_va_dung_duoc_moi_phien_ban() {
         let url = serve(test).await;
         for version in ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"] {
             let legacy = McpClient::legacy(
-                autoxide_kernel::http::AppRouter::from_axum(url.router.clone()),
+                autoxide_kernel::unstable::http::AppRouter::from_axum(url.router.clone()),
                 &url.path,
                 Some("writer"),
                 version,
@@ -859,12 +866,17 @@ async fn tools_list_phan_trang_bang_cursor() {
         let database = Database::connect(&database).await.unwrap();
         let mut modules = Modules::new(vec![Box::new(Many)]).unwrap();
         modules.start(&database).unwrap();
-        let extras = http::Extras::default()
+        let extras = autoxide_kernel::unstable::http::Extras::default()
             .authenticator(Some(Arc::new(FakeAuthenticator)))
             .tools(modules.tools().unwrap())
             .tenancy(DatabaseRegistry::single(database));
-        let router =
-            http::build(&config, autoxide_kernel::http::Routes::new(), Vec::new(), extras).router;
+        let router = autoxide_kernel::unstable::http::build(
+            &config,
+            autoxide_kernel::http::Routes::new(),
+            Vec::new(),
+            extras,
+        )
+        .router;
         let mcp = McpClient::new(router, "/mcp/many", Some("reader"));
 
         let (first, next) = mcp.list_page("tools/list", "tools", None).await.unwrap();

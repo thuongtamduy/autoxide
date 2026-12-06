@@ -6,11 +6,10 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http::{
-    NoStore, Params, Path, Query, Schema, State, StreamedDownload, endpoint,
-};
+use autoxide_kernel::http::{Params, Path, Query, Schema, State, endpoint};
 use autoxide_kernel::response::{Created, Data, Problem};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::{NoStore, StreamedDownload};
 use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;

@@ -110,7 +110,8 @@ async fn ngung_ban_dat_truoc_can_quyen_rieng() {
 /// động không tự ngừng bán được, người giữ quyền ở nhánh khác không chạm sản phẩm của nút này.
 #[tokio::test]
 async fn ngung_ban_dat_truoc_doi_xac_nhan_lai_va_dung_pham_vi() {
-    use autoxide_kernel::access::{AccessPath, StepUp};
+    use autoxide_kernel::access::AccessPath;
+    use autoxide_kernel::unstable::access::StepUp;
 
     TestDatabase::run(async |test| {
         let mut names: Vec<String> = ALL.iter().map(|name| (*name).to_owned()).collect();

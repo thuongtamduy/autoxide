@@ -8,8 +8,6 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;
 
-use autoxide_kernel::http;
-
 use super::http::*;
 
 /// Request GET `path` đến từ địa chỉ `client` (như khi đi qua socket thật).
@@ -54,7 +52,10 @@ async fn qua_gioi_han_thi_429_kem_retry_after() {
     assert!(limited.headers().contains_key("x-request-id"));
     // Header bảo mật có cả trên 429 (lớp đặt ngoài rate limiting).
     assert_eq!(limited.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
-    assert_eq!(limited.headers()[header::CONTENT_SECURITY_POLICY], http::API_CSP);
+    assert_eq!(
+        limited.headers()[header::CONTENT_SECURITY_POLICY],
+        autoxide_kernel::unstable::http::API_CSP
+    );
     problem(limited, 429, "rate_limited").await;
     // Client khác vẫn được phục vụ; health check không bị đếm.
     let other = app.clone().into_axum().oneshot(from_client("/api/v1/notes", [192, 0, 2, 2])).await;

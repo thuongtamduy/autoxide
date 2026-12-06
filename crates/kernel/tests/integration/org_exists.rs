@@ -6,7 +6,8 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::access::{Decision, Grant, OrgTarget, Permission, Principal, Scope};
+use autoxide_kernel::access::Decision;
+use autoxide_kernel::access::{Grant, OrgTarget, Permission, Principal, Scope};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantId, root_of};
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};

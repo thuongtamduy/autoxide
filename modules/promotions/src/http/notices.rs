@@ -4,12 +4,11 @@ use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http::{
-    Download, NoStore, Params, Path, Query, Routes, Schema, State, endpoint,
-};
+use autoxide_kernel::http::{Download, Params, Path, Query, Routes, Schema, State, endpoint};
 use autoxide_kernel::response::{Data, Problem};
 use autoxide_kernel::routes;
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::http::NoStore;
 use serde::Deserialize;
 use uuid::Uuid;
 

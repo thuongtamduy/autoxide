@@ -302,7 +302,7 @@ async fn luat_tao_qua_client_oauth_giu_loai_credential() {
             .owner
             .clone()
             .only(["automations.read", "automations.manage", "shop.write", "shop.read"])
-            .with_oauth(autoxide_kernel::access::OAuthAccess::new(
+            .with_oauth(autoxide_kernel::unstable::access::OAuthAccess::new(
                 grant,
                 "https://client.example/app.json",
                 "https://api.example.com/mcp",
@@ -312,7 +312,10 @@ async fn luat_tao_qua_client_oauth_giu_loai_credential() {
         let rule = harness.rule_by(&by_client, on_order(), json!(null), actions).await.unwrap();
         assert_eq!(rule.run_as_api_key, Some(grant));
         let runner = harness.service.rule_principal(&harness.tenant, &rule).await.unwrap().unwrap();
-        assert_eq!(runner.credential(), autoxide_kernel::access::Credential::OAuthGrant(grant));
+        assert_eq!(
+            runner.credential(),
+            autoxide_kernel::unstable::access::Credential::OAuthGrant(grant)
+        );
         assert_eq!(runner.api_key_id(), None);
         assert_eq!(runner.actor_kind(), ActorKind::Agent);
         let run = Uuid::now_v7();
@@ -329,8 +332,8 @@ async fn luat_tao_qua_client_oauth_giu_loai_credential() {
 /// gọi REST — token cũ không lưu được luật để làm hộ việc REST đòi xác nhận.
 #[tokio::test]
 async fn luu_luat_tool_nhay_cam_doi_xac_nhan_lai() {
-    use autoxide_kernel::access::StepUp;
     use autoxide_kernel::time::{Duration, Timestamp};
+    use autoxide_kernel::unstable::access::StepUp;
 
     TestDatabase::run(async |test| {
         let harness = Harness::new(test).await;

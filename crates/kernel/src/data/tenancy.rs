@@ -211,60 +211,56 @@ struct Inner {
 
 impl TenantContext {
     // Hàm nhận / trả kiểu thử nghiệm (trạng thái khách, placement, kho file riêng, loại khách): công khai khi bật
-    // `unstable` (`unstable_pub!` ở lib.rs).
-    unstable_pub! {
-        /// Context of tenant `id` on `database` (built by the database registry and testkit; modules do not build
-        /// it themselves).
-        fn new(
-            id: TenantId,
-            slug: impl Into<String>,
-            name: impl Into<String>,
-            status: TenantStatus,
-            placement: PlacementId,
-            database: Database,
-        ) -> Self {
-            TenantContext(Arc::new(Inner {
-                id,
-                slug: slug.into(),
-                name: name.into(),
-                status,
-                placement,
-                database,
-                schema_ready: true,
-                storage: None,
-                read_only: false,
-                sandbox: None,
-                from_page_origin: false,
-                secret: None,
-            }))
-        }
+    // `unstable` (`#[autoxide_macros::unstable_pub]`).
+    /// Context of tenant `id` on `database` (built by the database registry and testkit; modules do not build
+    /// it themselves).
+    #[autoxide_macros::unstable_pub]
+    pub fn new(
+        id: TenantId,
+        slug: impl Into<String>,
+        name: impl Into<String>,
+        status: TenantStatus,
+        placement: PlacementId,
+        database: Database,
+    ) -> Self {
+        TenantContext(Arc::new(Inner {
+            id,
+            slug: slug.into(),
+            name: name.into(),
+            status,
+            placement,
+            database,
+            schema_ready: true,
+            storage: None,
+            read_only: false,
+            sandbox: None,
+            from_page_origin: false,
+            secret: None,
+        }))
     }
 
-    unstable_pub! {
-        /// Same tenant, with files stored at `storage` (the placement's own store) instead of the shared store.
-        /// Built by the database registry; tests build it to try a placement with its own store.
-        #[must_use]
-        fn with_storage(self, storage: Arc<dyn crate::storage::Storage>) -> Self {
-            let inner = Arc::unwrap_or_clone(self.0);
-            TenantContext(Arc::new(Inner { storage: Some(storage), ..inner }))
-        }
+    /// Same tenant, with files stored at `storage` (the placement's own store) instead of the shared store.
+    /// Built by the database registry; tests build it to try a placement with its own store.
+    #[must_use]
+    #[autoxide_macros::unstable_pub]
+    pub fn with_storage(self, storage: Arc<dyn crate::storage::Storage>) -> Self {
+        let inner = Arc::unwrap_or_clone(self.0);
+        TenantContext(Arc::new(Inner { storage: Some(storage), ..inner }))
     }
 
-    unstable_pub! {
-        /// The own file store of the tenant's placement; `None`: the tenant uses the shared store.
-        /// [`TenantStorage::new`](crate::storage::TenantStorage::new) chooses it automatically.
-        fn own_storage(&self) -> Option<&Arc<dyn crate::storage::Storage>> {
-            self.0.storage.as_ref()
-        }
+    /// The own file store of the tenant's placement; `None`: the tenant uses the shared store.
+    /// [`TenantStorage::new`](crate::storage::TenantStorage::new) chooses it automatically.
+    #[autoxide_macros::unstable_pub]
+    pub fn own_storage(&self) -> Option<&Arc<dyn crate::storage::Storage>> {
+        self.0.storage.as_ref()
     }
 
-    unstable_pub! {
-        /// The placement with its own store that the tenant uses; `None`: the tenant uses the shared store. The
-        /// job that cleans up orphan files compares against [`FileStore::placement`] so it only considers
-        /// tenants of the store being scanned.
-        fn storage_placement(&self) -> Option<PlacementId> {
-            self.0.storage.as_ref().map(|_| self.0.placement)
-        }
+    /// The placement with its own store that the tenant uses; `None`: the tenant uses the shared store. The
+    /// job that cleans up orphan files compares against [`FileStore::placement`] so it only considers
+    /// tenants of the store being scanned.
+    #[autoxide_macros::unstable_pub]
+    pub fn storage_placement(&self) -> Option<PlacementId> {
+        self.0.storage.as_ref().map(|_| self.0.placement)
     }
 
     /// Same tenant, with the server's root key cell of the database registry (filled at startup).
@@ -345,11 +341,10 @@ impl TenantContext {
         self.0.sandbox.and_then(|(_, at)| at)
     }
 
-    unstable_pub! {
-        /// Kind of tenant.
-        fn kind(&self) -> TenantKind {
-            if self.is_sandbox() { TenantKind::Sandbox } else { TenantKind::Production }
-        }
+    /// Kind of tenant.
+    #[autoxide_macros::unstable_pub]
+    pub fn kind(&self) -> TenantKind {
+        if self.is_sandbox() { TenantKind::Sandbox } else { TenantKind::Production }
     }
 
     /// The default tenant on `database`: `single` mode, and the transition path for code that has not yet
@@ -378,19 +373,17 @@ impl TenantContext {
         &self.0.name
     }
 
-    unstable_pub! {
-        /// The tenant's status (suspended, in maintenance…); a request to a tenant that is not serving never
-        /// reaches a module.
-        fn status(&self) -> TenantStatus {
-            self.0.status
-        }
+    /// The tenant's status (suspended, in maintenance…); a request to a tenant that is not serving never
+    /// reaches a module.
+    #[autoxide_macros::unstable_pub]
+    pub fn status(&self) -> TenantStatus {
+        self.0.status
     }
 
-    unstable_pub! {
-        /// The placement (database) that holds the tenant's data.
-        fn placement(&self) -> PlacementId {
-            self.0.placement
-        }
+    /// The placement (database) that holds the tenant's data.
+    #[autoxide_macros::unstable_pub]
+    pub fn placement(&self) -> PlacementId {
+        self.0.placement
     }
 
     /// The tenant's database handles (`crate::db`): every tenant record is filtered by this tenant.

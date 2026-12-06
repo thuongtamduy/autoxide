@@ -146,7 +146,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
     ));
     let owners = crate::scope::Owners::new(
         None,
-        autoxide_kernel::access::PermissionCatalog::new(vec![
+        autoxide_kernel::unstable::access::PermissionCatalog::new(vec![
             ("demo", vec![DEMO_READ]),
             ("webhooks", crate::permissions::all()),
         ])

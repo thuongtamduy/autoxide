@@ -171,11 +171,10 @@ impl Manifest {
         &self.tenant_settings
     }
 
-    unstable_pub! {
-        /// The declared organization-tree settings.
-        fn declared_org_settings(&self) -> &[crate::tenancy::OrgSetting] {
-            &self.org_settings
-        }
+    /// The declared organization-tree settings.
+    #[autoxide_macros::unstable_pub]
+    pub fn declared_org_settings(&self) -> &[crate::tenancy::OrgSetting] {
+        &self.org_settings
     }
 
     /// The declared translations: `(language, JSON content)`.
@@ -257,15 +256,14 @@ impl Manifest {
         self
     }
 
-    unstable_pub! {
-        /// Settings inherited down the organization tree (step 34), named `<module>.<name>`.
-        fn org_settings(
-            mut self,
-            settings: impl IntoIterator<Item = crate::tenancy::OrgSetting>,
-        ) -> Self {
-            self.org_settings.extend(settings);
-            self
-        }
+    /// Settings inherited down the organization tree (step 34), named `<module>.<name>`.
+    #[autoxide_macros::unstable_pub]
+    pub fn org_settings(
+        mut self,
+        settings: impl IntoIterator<Item = crate::tenancy::OrgSetting>,
+    ) -> Self {
+        self.org_settings.extend(settings);
+        self
     }
 
     /// Tenant-level tables that must be KEPT when a tenant is permanently deleted, such as accounting
@@ -337,6 +335,7 @@ impl Manifest {
 
     /// Pairs of permissions one person should not hold together (separation of duties, step 54 P7). Every permission
     /// named must exist (of any module). Saving a role that holds both is allowed but warned about.
+    #[autoxide_macros::unstable_pub]
     pub fn conflicts(
         mut self,
         conflicts: impl IntoIterator<Item = crate::access::PermissionConflict>,
@@ -347,6 +346,7 @@ impl Manifest {
 
     /// Commands that need a second person (maker-checker, step 54 P7), named `<module>.<name>`; the module calls
     /// `autoxide_kernel::unstable::approvals::second_person` where the command runs.
+    #[autoxide_macros::unstable_pub]
     pub fn dual_control(
         mut self,
         commands: impl IntoIterator<Item = crate::access::DualControl>,
@@ -392,6 +392,7 @@ impl Manifest {
 
     /// Routes that need a request body larger than the shared limit (`AUTOXIDE_HTTP_BODY_LIMIT_BYTES`), such as
     /// file uploads. Read after `configure`, so the limit may come from the module's configuration.
+    #[autoxide_macros::unstable_pub]
     pub fn body_limits(mut self, limits: impl IntoIterator<Item = crate::http::BodyLimit>) -> Self {
         self.body_limits.extend(limits);
         self
@@ -416,12 +417,11 @@ impl Manifest {
         self
     }
 
-    unstable_pub! {
-        /// Sub-area groups and menu items for the UI (step 51 P1).
-        fn navigation(mut self, navigation: Navigation) -> Self {
-            self.navigation = navigation;
-            self
-        }
+    /// Sub-area groups and menu items for the UI (step 51 P1).
+    #[autoxide_macros::unstable_pub]
+    pub fn navigation(mut self, navigation: Navigation) -> Self {
+        self.navigation = navigation;
+        self
     }
 
     /// Reason lists (step 51 P18), named `<module>.<action>`. Experimental: needs the feature `unstable`.
@@ -445,13 +445,12 @@ impl Manifest {
         self
     }
 
-    unstable_pub! {
-        /// How each tenant-level table travels when a branch is split off or two tenants are merged (step 38).
-        /// Without it the policy is inferred from the columns.
-        fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
-            self.relocation = relocation;
-            self
-        }
+    /// How each tenant-level table travels when a branch is split off or two tenants are merged (step 38).
+    /// Without it the policy is inferred from the columns.
+    #[autoxide_macros::unstable_pub]
+    pub fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
+        self.relocation = relocation;
+        self
     }
 
     /// Declarations of the experimental tier: their shape may change in a minor

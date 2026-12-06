@@ -673,8 +673,8 @@ async fn chay_cung_luc_khong_vuot_so_lan_moi_gio() {
 /// REST — người duyệt có quyền nhưng phiên cũ thì `step_up_required`.
 #[tokio::test]
 async fn duyet_buoc_nhay_cam_doi_xac_nhan_lai() {
-    use autoxide_kernel::access::StepUp;
     use autoxide_kernel::time::{Duration, Timestamp};
+    use autoxide_kernel::unstable::access::StepUp;
 
     TestDatabase::run(async |test| {
         let harness = Harness::new(test).await;

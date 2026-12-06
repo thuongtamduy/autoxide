@@ -5,3 +5,5 @@
 
 pub(crate) use autoxide_kernel::host::module::Selection;
 pub(crate) use autoxide_kernel::host::tenancy::{NewPlacement, Placements, placements, registry};
+// Đường health (`/health`, `/ready`) của app thật, để `TestApp` trả lời như binary.
+pub(crate) use autoxide_kernel::host::http::{Draining, health_routes};

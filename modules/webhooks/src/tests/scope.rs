@@ -5,13 +5,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::access::{Authenticator, Grant, Principal, Scope};
+use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventCatalog, EventHandler as _, Outbox};
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::PageRequest;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantHint};
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
@@ -112,7 +113,7 @@ async fn tree_setup(test: &TestDatabase) -> (Setup, Tree, Arc<Directory>) {
         ("webhooks", crate::events::all()),
     ])
     .unwrap();
-    let permissions = autoxide_kernel::access::PermissionCatalog::new(vec![
+    let permissions = autoxide_kernel::unstable::access::PermissionCatalog::new(vec![
         ("demo", vec![DEMO_READ, DEMO_PERSONAL]),
         ("webhooks", crate::permissions::all()),
     ])

@@ -5,9 +5,10 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Authenticator, Grant, Principal, Scope};
+use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantHint};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};

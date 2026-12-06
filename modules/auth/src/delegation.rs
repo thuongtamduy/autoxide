@@ -55,7 +55,7 @@ pub(crate) struct DelegationService {
     pub databases: DatabaseRegistry,
     pub outbox: Outbox,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
-    pub catalog: autoxide_kernel::access::PermissionCatalog,
+    pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
 }
 
 fn now() -> Timestamp {

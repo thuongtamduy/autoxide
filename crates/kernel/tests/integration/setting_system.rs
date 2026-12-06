@@ -8,14 +8,14 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use autoxide_kernel::access::{Authenticator, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::{Error, FieldError};
-use autoxide_kernel::http;
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::{TenantContext, TenantSetting, root_of};
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
 use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::{
@@ -138,13 +138,16 @@ async fn start(test: &TestDatabase) -> Setup {
     modules.start(&db).unwrap();
     let tenancy = modules.tenancy().unwrap();
     let tenant = tenancy.default_tenant();
-    let extras = http::Extras::default()
+    let extras = autoxide_kernel::unstable::http::Extras::default()
         .authenticator(Some(Arc::new(Admin)))
         .translations(modules.translations().clone())
         .tenancy(tenancy);
-    let router = http::build(
+    let router = autoxide_kernel::unstable::http::build(
         &http_config,
-        http::health_routes(db.clone(), http::Draining::default()),
+        autoxide_kernel::host::http::health_routes(
+            db.clone(),
+            autoxide_kernel::host::http::Draining::default(),
+        ),
         modules.routes(),
         extras,
     )

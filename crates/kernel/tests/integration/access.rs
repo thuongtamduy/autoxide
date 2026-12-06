@@ -6,11 +6,11 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::access::{Authenticator, Permission, Principal};
+use autoxide_kernel::access::{Permission, Principal};
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http;
 use autoxide_kernel::response::Data;
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
 use axum::Router;
 use axum::body::Body;
@@ -53,11 +53,11 @@ fn app(authenticator: Option<Arc<dyn Authenticator>>) -> Router {
     let config = HttpConfig::read(&mut reader);
     let config = reader.finish(config).unwrap().0;
     let routes = OpenApiRouter::new().routes(routes!(write));
-    http::build(
+    autoxide_kernel::unstable::http::build(
         &config,
         autoxide_kernel::http::Routes::new(),
         vec![("notes", routes.into())],
-        http::Extras::default().authenticator(authenticator),
+        autoxide_kernel::unstable::http::Extras::default().authenticator(authenticator),
     )
     .router
     .into_axum()

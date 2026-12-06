@@ -268,7 +268,7 @@ impl Principal {
     }
 
     /// Marks an API key "for selected records only": on every kind that declares shares, the key reaches only
-    /// the records shared with it ([`ShareSubject::ApiKey`]), within what its owner reaches. `permissions` are the
+    /// the records shared with it (`ShareSubject::ApiKey`), within what its owner reaches. `permissions` are the
     /// permissions of every shareable kind (`Shares::shared_permissions`): through the paths that ignore shares
     /// (`check`, `scope`, `require_at`…) the key gets none of their records — it fails closed.
     pub fn with_record_fence(mut self, permissions: impl IntoIterator<Item = String>) -> Self {
@@ -319,6 +319,7 @@ impl Principal {
     /// The single decision for one shareable record `id` of kind `kind`, whose unit and owner are `target`: like
     /// [`check`](Self::check), plus the shares of the record (and, for an API key for selected records, only
     /// what is shared with the key).
+    #[autoxide_macros::unstable_pub]
     pub async fn check_on<D: crate::db::Executor>(
         &self,
         db: &D,
@@ -350,6 +351,7 @@ impl Principal {
     /// [`require_at`](Self::require_at) for a shareable record: `permission_denied` without the permission,
     /// `org_out_of_scope` when neither the scope nor a share reaches the record. For a read the service answers
     /// 404 instead (the record's existence is not revealed).
+    #[autoxide_macros::unstable_pub]
     pub async fn require_on<D: crate::db::Executor>(
         &self,
         db: &D,
@@ -367,6 +369,7 @@ impl Principal {
 
     /// [`require_on`](Self::require_on), plus the record's unit and its ancestors must be active (otherwise
     /// `org_frozen`). Call it INSIDE the module's write transaction.
+    #[autoxide_macros::unstable_pub]
     pub async fn require_write_on<D: crate::db::Executor>(
         &self,
         transaction: &D,
@@ -384,6 +387,7 @@ impl Principal {
     /// caller's scope OR a live share of the row (record ID column `id`), within the caller's unit fence; for an
     /// API key for selected records, only rows shared with the key. The same rule as
     /// [`check_on`](Self::check_on). `tenant` is the request's tenant: the subquery reads its shares only.
+    #[autoxide_macros::unstable_pub]
     pub fn scope_on<R, T, U>(
         &self,
         tenant: &TenantContext,

@@ -6,14 +6,14 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::{Error, FieldError};
 use autoxide_kernel::http::{
-    Download, NoContent, NoStore, Params, Path, Query, Routes, Schema, State, ValidJson, Validate,
-    endpoint,
+    Download, NoContent, Params, Path, Query, Routes, Schema, State, ValidJson, Validate, endpoint,
 };
 use autoxide_kernel::money::Currency;
 use autoxide_kernel::pagination::{Page, PageQuery, PageRequest};
 use autoxide_kernel::response::{Created, Data, Problem, Saved};
 use autoxide_kernel::tenancy::{OrgId, TenantContext, root_of};
 use autoxide_kernel::unstable::einvoice::EInvoiceFormat;
+use autoxide_kernel::unstable::http::NoStore;
 use autoxide_kernel::unstable::reference::Submitted;
 use autoxide_kernel::version::{IfMatch, Tagged};
 use serde::{Deserialize, Deserializer};

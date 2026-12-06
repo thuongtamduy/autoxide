@@ -99,7 +99,7 @@ pub(crate) struct SupportService {
     /// `AUTOXIDE_AUTH_SUPPORT_ACCESS_MAX_HOURS`.
     pub max_hours: u32,
     /// Mọi permission của chương trình: mở role toàn quyền khi có role cấm (bước 54).
-    pub catalog: autoxide_kernel::access::PermissionCatalog,
+    pub catalog: autoxide_kernel::unstable::access::PermissionCatalog,
     /// Hàng job của `auth`: mở yêu cầu duyệt ở khách (bước 54 P12).
     pub jobs: autoxide_kernel::job::JobQueue,
 }

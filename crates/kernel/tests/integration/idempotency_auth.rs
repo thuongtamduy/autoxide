@@ -10,12 +10,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use autoxide_kernel::access::{Authenticator, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::http;
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
 use autoxide_kernel::unstable::tenancy::{
     DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantHint,
@@ -81,7 +81,7 @@ fn app(registry: DatabaseRegistry, authenticator: Arc<Counting>) -> Router {
     app_with(registry, authenticator, &[])
 }
 
-// Router dựng tay bằng `http::build` (không qua `TestApp`): bài cần bộ xác thực đếm số lần được gọi và kho idempotency
+// Router dựng tay bằng `autoxide_kernel::unstable::http::build` (không qua `TestApp`): bài cần bộ xác thực đếm số lần được gọi và kho idempotency
 // trong bộ nhớ, thứ `TestApp` không cho thay.
 fn app_with(
     registry: DatabaseRegistry,
@@ -96,11 +96,11 @@ fn app_with(
     let config = reader.finish(config).unwrap().0;
     let routes = OpenApiRouter::new().routes(routes!(create));
     let authenticator: Arc<dyn Authenticator> = authenticator;
-    http::build(
+    autoxide_kernel::unstable::http::build(
         &config,
         autoxide_kernel::http::Routes::new(),
         vec![("notes", routes.into())],
-        http::Extras::default()
+        autoxide_kernel::unstable::http::Extras::default()
             .authenticator(Some(authenticator))
             .idempotency(Some(Arc::new(autoxide_testkit::MemoryIdempotencyStore::default())))
             .tenancy(registry),

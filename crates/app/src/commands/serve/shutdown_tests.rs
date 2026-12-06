@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::access::{Authenticator, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::Queries as _;
 use autoxide_kernel::error::Error;
@@ -12,6 +12,7 @@ use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::response::Data;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_kernel::unstable::idempotency::{Begin, IdempotencyStore, StoredResponse};
 use autoxide_kernel::unstable::tenancy::TenantHint;

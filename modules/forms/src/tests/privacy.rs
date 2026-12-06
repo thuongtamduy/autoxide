@@ -1,8 +1,9 @@
 //! Che dữ liệu cá nhân của bài gửi (bước 54 P8, rủi ro còn lại): `forms.read_personal` chỉ có hiệu lực ở đơn vị nó được
 //! trao, phiên cần xác nhận lại báo rõ thay vì che lặng lẽ, địa chỉ trang / referrer / dấu vân tay mạng bị che.
 
-use autoxide_kernel::access::{Grant, Scope, StepUp};
+use autoxide_kernel::access::{Grant, Scope};
 use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
+use autoxide_kernel::unstable::access::StepUp;
 use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
 use super::*;

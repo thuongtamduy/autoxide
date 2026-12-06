@@ -87,7 +87,7 @@ Trait `Module` chỉ có bốn hàm: `manifest`, `configure`, `start`, `dormant`
 | --- |
 | `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
 | `unstable::tenancy::SwitchHook` (việc phải làm ở bước chuyển của tách / gộp) |
-| `privacy::PersonalData`, `access::PostingVerifier` |
+| `privacy::PersonalData`, `unstable::access::PostingVerifier` |
 | `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
 | `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
 | `ops::resolve::CodeResolver`, `ops::setup::SetupStep`, `ops::connections::ConnectionProbe`, `ops::usages::ReferenceSource` |
@@ -563,7 +563,8 @@ Trả một giá trị có kiểu (struct derive `Schema`, `Page<T>`, hay `autox
 (`mcp-tool-contract`).
 
 Tool bắt đầu việc chạy nền (xuất, nhập dữ liệu) khai cách theo dõi bằng
-`.runs_in_background(Background::new("<tool trạng thái>", "<trường trạng thái>", |result| …))` cùng các trạng thái
+`.runs_in_background(Background::new("<tool trạng thái>", "<trường trạng thái>", |result| …))` (thử nghiệm:
+`unstable::mcp::Background`, feature `unstable` của kernel) cùng các trạng thái
 `working`, `completed`, `cancelled` (`cancel_with("<tool huỷ>")` khi dừng được): client MCP nhận task rồi hỏi bằng
 `tasks/get`. Tool có thể hỏi người dùng các trường phẳng mà lần gọi bỏ trống bằng
 `.asks_for(&["title"], "What should the note be called?")` — không bao giờ hỏi mật khẩu, key hay thông tin thanh toán.
@@ -796,7 +797,7 @@ của module — không phải viết gì thêm. Ví dụ đầy đủ ở `modu
   `cargo run -p autoxide -- config --env-example > .env.example`.
 - Việc nền: `StartContext::job` (bộ chạy), `Manifest::schedules` (job định kỳ), và
   `context.kernel::<JobQueue>()?` để đưa job vào hàng đợi.
-- Route cần thân request lớn hơn mặc định thì khai trong `Manifest::body_limits`.
+- Route cần thân request lớn hơn mặc định thì khai trong `Manifest::body_limits` (thử nghiệm: `unstable::http::BodyLimit`, feature `unstable` của kernel).
 - Cấu hình giao diện cần (ngôn ngữ, giới hạn tải lên…) khai trong `StartContext::client_config`: một
   `ClientSection::new(&value)` của struct `Serialize + ToSchema` có trường đơn giản. Nó hiện dưới
   tên module trong `GET /api/v1/kernel/client-config`, endpoint không cần đăng nhập — chỉ đưa giá

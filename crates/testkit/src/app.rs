@@ -90,7 +90,7 @@ fn fail(step: &str, error: impl fmt::Display) -> TestAppError {
 pub struct TestApp {
     router: Router,
     /// The tasks requests left running (see [`TestApp::detached`]).
-    detached: autoxide_kernel::http::DetachedTasks,
+    detached: autoxide_kernel::unstable::http::DetachedTasks,
     openapi: OpenApiDocument,
     /// `openapi` as JSON, for the contract-based response checker.
     contract: Value,
@@ -270,13 +270,16 @@ impl TestApp {
     }
 
     /// The full router (every HTTP layer of the kernel), for sending requests yourself when the helpers are not enough.
-    pub fn router(&self) -> autoxide_kernel::http::AppRouter {
-        autoxide_kernel::http::AppRouter::from_axum(self.router.clone())
+    /// Experimental tier: feature `unstable` of the test kit.
+    #[cfg(feature = "unstable")]
+    pub fn router(&self) -> autoxide_kernel::unstable::http::AppRouter {
+        autoxide_kernel::unstable::http::AppRouter::from_axum(self.router.clone())
     }
 
     /// The tasks requests left running after they returned (an idempotent command whose client disconnected), which
-    /// the server waits for on shutdown.
-    pub fn detached(&self) -> &autoxide_kernel::http::DetachedTasks {
+    /// the server waits for on shutdown. Experimental tier: feature `unstable` of the test kit.
+    #[cfg(feature = "unstable")]
+    pub fn detached(&self) -> &autoxide_kernel::unstable::http::DetachedTasks {
         &self.detached
     }
 
@@ -352,7 +355,7 @@ impl TestApp {
 
     /// An MCP client connected to the app's `/mcp`, authenticated with `token` (like [`TestRequest::token`]).
     /// Speaks the new spec version (`2026-07-28`); for the old one (`initialize`) use [`McpClient::legacy`]
-    /// with [`TestApp::router`].
+    /// with `TestApp::router` (feature `unstable`).
     pub async fn mcp(&self, token: &str) -> Result<McpClient, TestAppError> {
         self.mcp_at(token, "/mcp").await
     }
@@ -363,7 +366,8 @@ impl TestApp {
     /// After connecting it calls `server/discover` (as a client does in its handshake): a caller that cannot
     /// reach the endpoint (wrong token, locked tenant…) fails right here.
     pub async fn mcp_at(&self, token: &str, path: &str) -> Result<McpClient, TestAppError> {
-        let client = McpClient::new(self.router(), path, Some(token));
+        let router = autoxide_kernel::unstable::http::AppRouter::from_axum(self.router.clone());
+        let client = McpClient::new(router, path, Some(token));
         client.discover().await.map_err(|e| fail("mcp", e))?;
         Ok(client)
     }

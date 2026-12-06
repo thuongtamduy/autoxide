@@ -7,7 +7,7 @@
 //! - Mọi câu "đánh dấu đã dùng" là MỘT câu `UPDATE … WHERE used_at IS NULL`: hai request đồng thời, đúng một thắng
 //!   trên cả hai database.
 
-use autoxide_kernel::access::{ActorKind, OAuthAccess, Principal};
+use autoxide_kernel::access::{ActorKind, Principal};
 use autoxide_kernel::db::{Handle, InTenant, Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
@@ -15,6 +15,7 @@ use autoxide_kernel::http::Schema;
 use autoxide_kernel::secret::random_token;
 use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::access::OAuthAccess;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};

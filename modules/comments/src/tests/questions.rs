@@ -5,12 +5,13 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::access::{PostingVerifier, Principal};
+use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler};
 use autoxide_kernel::http::ClientInfo;
 use autoxide_kernel::pagination::{Order, PageQuery, PageRequest};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::access::PostingVerifier;
 use autoxide_kernel::unstable::resource::{
     BadgeResolver, Resource, ResourceChange, ResourceEvent, ResourceResolver,
 };

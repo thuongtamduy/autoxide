@@ -5,8 +5,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::config::ConfigReader;
-use autoxide_kernel::http::{self, Api};
 use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
+use autoxide_kernel::unstable::http::Api;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderValue, Request, StatusCode, header};
@@ -66,11 +66,11 @@ fn app(compression: bool) -> Router {
         .route("/image", axum::routing::get(image))
         .route("/events", axum::routing::get(events))
         .route("/part", axum::routing::get(part));
-    let Api { router, .. } = http::build(
+    let Api { router, .. } = autoxide_kernel::unstable::http::build(
         &config,
         autoxide_kernel::http::Routes::new(),
         vec![("x", routes.into())],
-        http::Extras::default(),
+        autoxide_kernel::unstable::http::Extras::default(),
     );
     router.into_axum()
 }

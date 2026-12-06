@@ -468,7 +468,7 @@ async fn principal_of_that_mang_danh_sach_khach_danh_dau() {
         let tokens = login(&app, "root@example.com").await;
         let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
         let authenticator =
-            app.modules().api::<dyn autoxide_kernel::access::Authenticator>().unwrap();
+            app.modules().api::<dyn autoxide_kernel::unstable::access::Authenticator>().unwrap();
         let before = authenticator.principal_of(&tenant, root.id).await.unwrap().unwrap();
         assert!(before.step_up().is_none(), "chưa đánh dấu: không gắn gì");
         set_setting(&app, &bearer, "auth.step_up_permissions", "auth.roles.read").await;
@@ -533,7 +533,7 @@ async fn luat_tu_dong_chay_thay_xet_khung_gio_luc_chay() {
         let night = person("night@example.com", hours).await;
         let office = person("office@example.com", json!({"allowed_ips": ["203.0.113.0/24"]})).await;
         let authenticator =
-            app.modules().api::<dyn autoxide_kernel::access::Authenticator>().unwrap();
+            app.modules().api::<dyn autoxide_kernel::unstable::access::Authenticator>().unwrap();
         let standing = authenticator.principal_of(&tenant, night).await.unwrap().unwrap();
         assert!(standing.allows("auth.users.read"), "quyền thường trực không đổi");
         let acting = authenticator.acting_principal_of(&tenant, night).await.unwrap().unwrap();
