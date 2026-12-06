@@ -213,6 +213,75 @@ async fn partial_return_refunds_proportionally_restocks_and_reverses_revenue() {
     .unwrap();
 }
 
+/// Tool MCP `orders.refund_return` (khai `orders.refund`): người có quyền hoàn được đúng một lượt, gọi lại không hoàn
+/// thêm; người chỉ có `orders.returns.manage` bị từ chối và không mất đồng nào.
+#[tokio::test]
+async fn tool_hoan_tien_doi_tra_can_quyen_hoan_va_khong_hoan_hai_lan() {
+    use autoxide_kernel::access::Scope;
+    TestDatabase::run(async |test| {
+        let shop = super::shop_with(test, |builder, tree| {
+            builder.member(
+                "returns_clerk",
+                41,
+                tree.a,
+                &[("orders.returns.manage", Scope::Unit), ("orders.read", Scope::Unit)],
+            )
+        })
+        .await;
+        let (id, shirt) = delivered_order(&shop).await;
+        let (status, asked) = Call::as_user(&shop, "buyer1")
+            .send(
+                "POST",
+                &format!("/me/orders/{id}/returns"),
+                Some(return_body(shirt, 1, "changed_mind")),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{asked}");
+        let return_id = asked["data"]["id"].as_str().unwrap().to_owned();
+        for action in ["approve", "receive"] {
+            let (status, done) = step(&shop, &return_id, json!({"action": action})).await;
+            assert_eq!(status, StatusCode::OK, "{done}");
+        }
+        let call = |arguments: Value| {
+            autoxide_testkit::mcp::CallToolRequestParams::new("orders.refund_return".to_owned())
+                .with_arguments(arguments.as_object().unwrap().clone())
+        };
+
+        // Thiếu `orders.refund`: bị từ chối, chưa hoàn gì.
+        let clerk = shop.mcp("returns_clerk").await.unwrap();
+        let refused = clerk.call_tool(call(json!({"id": return_id}))).await;
+        assert!(
+            refused.as_ref().map_or(true, |answer| answer.is_error == Some(true)),
+            "{refused:?}"
+        );
+        clerk.cancel().await.unwrap();
+        drain(&shop).await;
+        let refunds_of = async || {
+            let (_, found) =
+                Call::as_user(&shop, "boss").send("GET", &format!("/{id}/refunds"), None).await;
+            found["data"].as_array().unwrap().len()
+        };
+        assert_eq!(refunds_of().await, 0, "không hoàn gì");
+        let (_, still) =
+            Call::as_user(&shop, "boss").send("GET", &format!("/returns/{return_id}"), None).await;
+        assert_eq!(still["data"]["status"], "received", "{still}");
+
+        // Có quyền: hoàn thành công, gọi lại vẫn trả bản đã hoàn và không hoàn thêm.
+        let boss = shop.mcp("boss").await.unwrap();
+        for attempt in 0..2 {
+            let answer = boss.call_tool(call(json!({"id": return_id}))).await.unwrap();
+            assert_ne!(answer.is_error, Some(true), "lần {attempt}: {answer:?}");
+            assert_eq!(answer.structured_content.unwrap()["data"]["status"], "refunded");
+        }
+        boss.cancel().await.unwrap();
+        drain(&shop).await;
+        assert_eq!(refunds_of().await, 1, "gọi lại không hoàn thêm");
+        assert_eq!(count_events(&shop, "orders.refund_completed").await, 1);
+    })
+    .await
+    .unwrap();
+}
+
 #[tokio::test]
 async fn seller_fault_return_refunds_shipping_and_reject_needs_listed_reason() {
     TestDatabase::run(async |test| {
