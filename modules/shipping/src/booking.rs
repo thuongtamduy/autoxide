@@ -13,7 +13,7 @@ use autoxide_kernel::time::Duration;
 use uuid::Uuid;
 
 use crate::api::{
-    CarrierParcel, CarrierRegistry, CarrierShipment, CarrierShipmentRequest, Direction, Label,
+    CarrierParcel, CarrierShipment, CarrierShipmentRequest, Direction, Label,
     ShipmentStatus, events as names,
 };
 use crate::carriers::within;
@@ -419,12 +419,5 @@ impl ShippingService {
             .await?;
         }
         Ok(())
-    }
-
-    /// Hãng của vận đơn không gửi webhook: lịch `shipping.poll_tracking` hỏi định kỳ.
-    pub(crate) async fn polls(&self, tenant: &TenantContext, id: Uuid) -> Result<bool, Error> {
-        let row = find_shipment(&tenant.db().read(), id).await?;
-        let Some(code) = row.carrier_code else { return Ok(false) };
-        Ok(self.carriers.get(&code).is_some_and(|carrier| !carrier.capabilities().webhooks))
     }
 }

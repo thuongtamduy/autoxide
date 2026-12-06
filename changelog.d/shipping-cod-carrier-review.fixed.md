@@ -11,3 +11,11 @@
 - Module `shipping`: cancelling a shipment while it is being booked cancels the order at the carrier too,
   and a carrier order created after the shipment stopped waiting for it (cancelled, or booking lost) is
   cancelled at the carrier instead of being left behind.
+- Module `shipping`: the tracking poll only picks shipments of carriers that send no webhooks, oldest first;
+  more than 200 moving shipments of a webhook carrier used to fill every slot, so shipments of a polled
+  carrier were never polled. The two schedules that look for due shipments use a new index instead of
+  reading the whole table.
+- Module `shipping`: carrier webhooks as received (body and headers, which may hold the recipient's name,
+  phone and address) are deleted 30 days after they were processed (schedule
+  `shipping.cleanup_webhook_inbox`, also while the module is off); they used to be kept forever. The module
+  declares this retention period.

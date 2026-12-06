@@ -154,3 +154,201 @@ async fn cap_nhat_cu_khong_keo_lui_giao_that_bai() {
     .await
     .unwrap();
 }
+
+/// Hãng chỉ hỏi định kỳ (không webhook): bọc hãng giả, đếm số lần bị hỏi hành trình.
+struct PollOnly {
+    inner: FakeCarrier,
+    tracked: std::sync::atomic::AtomicU64,
+}
+
+#[autoxide_kernel::async_trait]
+impl ShippingCarrier for PollOnly {
+    fn code(&self) -> &'static str {
+        "poll"
+    }
+    fn capabilities(&self) -> crate::api::CarrierCapabilities {
+        let mut capabilities = crate::api::CarrierCapabilities::all();
+        capabilities.webhooks = false;
+        capabilities
+    }
+    async fn check(&self, account: &CarrierAccount) -> Result<(), autoxide_kernel::error::Error> {
+        self.inner.check(account).await
+    }
+    async fn quote(
+        &self,
+        account: &CarrierAccount,
+        request: &crate::api::CarrierQuoteRequest,
+    ) -> Result<Vec<crate::api::CarrierRate>, autoxide_kernel::error::Error> {
+        self.inner.quote(account, request).await
+    }
+    async fn create_shipment(
+        &self,
+        account: &CarrierAccount,
+        request: &CarrierShipmentRequest,
+    ) -> Result<crate::api::CarrierShipment, autoxide_kernel::error::Error> {
+        self.inner.create_shipment(account, request).await
+    }
+    async fn find_by_reference(
+        &self,
+        account: &CarrierAccount,
+        reference: &str,
+    ) -> Result<Option<crate::api::CarrierShipment>, autoxide_kernel::error::Error> {
+        self.inner.find_by_reference(account, reference).await
+    }
+    async fn cancel(
+        &self,
+        account: &CarrierAccount,
+        tracking: &str,
+    ) -> Result<(), autoxide_kernel::error::Error> {
+        self.inner.cancel(account, tracking).await
+    }
+    async fn label(
+        &self,
+        account: &CarrierAccount,
+        tracking: &str,
+    ) -> Result<crate::api::Label, autoxide_kernel::error::Error> {
+        self.inner.label(account, tracking).await
+    }
+    async fn track(
+        &self,
+        account: &CarrierAccount,
+        tracking: &str,
+    ) -> Result<Vec<crate::api::CarrierUpdate>, autoxide_kernel::error::Error> {
+        self.tracked.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.track(account, tracking).await
+    }
+    fn parse_webhook(
+        &self,
+        account: &CarrierAccount,
+        headers: &autoxide_kernel::http::Headers,
+        body: &[u8],
+    ) -> Result<Vec<crate::api::CarrierUpdate>, autoxide_kernel::error::Error> {
+        self.inner.parse_webhook(account, headers, body)
+    }
+}
+
+/// Hơn 200 vận đơn đang đi của hãng có webhook (không cần hỏi) không chiếm hết lượt của lịch hỏi hành trình: vận
+/// đơn của hãng chỉ hỏi định kỳ vẫn được hỏi.
+#[tokio::test]
+async fn lich_hoi_hanh_trinh_khong_bi_hang_co_webhook_chiem_cho() {
+    use crate::entity::ShipmentRow;
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    TestDatabase::run(async |test| {
+        let (app, tree, _fake, method, _) = carrier_shop(test, false).await;
+        let poll = Arc::new(PollOnly { inner: FakeCarrier::new(), tracked: Default::default() });
+        app.api::<dyn crate::api::CarrierRegistry>().unwrap().register(poll.clone()).unwrap();
+        let body = json!({"org_id": tree.chain.as_uuid(), "carrier_code": "poll", "name": "Poll",
+                          "credentials": {"token": "t", "webhook_secret": "s"}});
+        let (code, account) = call(&app, "POST", "/carrier-accounts", "boss", Some(body)).await;
+        assert_eq!(code, StatusCode::CREATED, "{account}");
+        let polled = super::rates::method(
+            &app,
+            "boss",
+            tree.chain,
+            "slow",
+            json!({"kind": "carrier", "carrier_account_id": account["data"]["id"], "service_code": "standard"}),
+        )
+        .await;
+        let webhook_one = create(&app, request(&tree, &method, Uuid::now_v7(), "w")).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        book(&app, &webhook_one).await;
+        // 200 bản sao của vận đơn hãng có webhook, cùng quá hạn hỏi; vận đơn hãng hỏi định kỳ cũng quá hạn.
+        let tenant = app.default_tenant();
+        let read = tenant.db().read();
+        let template = crate::shipments::find_shipment(&read, Uuid::parse_str(&webhook_one).unwrap())
+            .await
+            .unwrap();
+        let old = Timestamp::now() - Duration::from_hours(2);
+        let transaction = tenant.db().begin_write().await.unwrap();
+        for number in 0..200 {
+            let mut copy: ShipmentRow = template.clone();
+            copy.id = Uuid::now_v7();
+            copy.order_id = Uuid::now_v7();
+            copy.tracking_number = Some(format!("COPY{number:05}"));
+            copy.status_at = old - Duration::from_hours(1);
+            transaction.insert(copy).exec().await.unwrap();
+        }
+        transaction.commit().await.unwrap();
+        // Vận đơn của hãng hỏi định kỳ tạo sau cùng, quá hạn ít hơn: cuối mọi thứ tự quét.
+        let polled_one = create(&app, request(&tree, &polled, Uuid::now_v7(), "p")).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        book(&app, &polled_one).await;
+        let transaction = tenant.db().begin_write().await.unwrap();
+        transaction
+            .update::<ShipmentRow>()
+            .set(ShipmentRow::STATUS_AT, old)
+            .filter(ShipmentRow::ID.is_in([
+                Uuid::parse_str(&webhook_one).unwrap(),
+                Uuid::parse_str(&polled_one).unwrap(),
+            ]))
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+
+        let job = JobContext::for_database(
+            app.database().clone(),
+            crate::jobs::POLL_TRACKING,
+            json!({}),
+            1,
+        );
+        crate::jobs::Poll(service_of(&app)).run(&job).await.unwrap();
+        assert_eq!(poll.tracked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    })
+    .await
+    .unwrap();
+}
+
+/// Webhook của hãng đã xử lý (thân thô có thể mang tên, số điện thoại người nhận) bị xoá sau hạn giữ; webhook
+/// chưa xử lý giữ lại.
+#[tokio::test]
+async fn webhook_cua_hang_qua_han_giu_bi_xoa() {
+    use crate::entity::WebhookInboxRow;
+    use autoxide_kernel::db::Queries as _;
+    use autoxide_kernel::job::{JobContext, JobHandler as _};
+    TestDatabase::run(async |test| {
+        let (app, tree, _fake, method, token) = carrier_shop(test, false).await;
+        let id = create(&app, request(&tree, &method, Uuid::now_v7(), "k")).await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let tracking = book(&app, &id).await["tracking_number"].as_str().unwrap().to_owned();
+        let line = |event: &str| {
+            json!([{"event_id": event, "tracking_number": tracking, "status": "picked_up",
+                    "occurred_at": Timestamp::now()}])
+        };
+        assert_eq!(webhook(&app, &token, "hook-secret", line("e1")).await, StatusCode::ACCEPTED);
+        drain(&app).await;
+        assert_eq!(webhook(&app, &token, "hook-secret", line("e2")).await, StatusCode::ACCEPTED);
+        let all = autoxide_testkit::all_tenants(app.database());
+        let old = Timestamp::now()
+            - Duration::from_hours(24 * (crate::jobs::KEEP_INBOX_DAYS + 1));
+        let transaction = all.begin_write().await.unwrap();
+        transaction
+            .update::<WebhookInboxRow>()
+            .set(WebhookInboxRow::RECEIVED_AT, old)
+            .exec()
+            .await
+            .unwrap();
+        transaction.commit().await.unwrap();
+        let job =
+            JobContext::for_database(app.database().clone(), crate::jobs::CLEANUP_INBOX, json!({}), 1);
+        crate::jobs::InboxCleanup.run(&job).await.unwrap();
+        let left: Vec<String> = all
+            .read()
+            .find::<WebhookInboxRow>()
+            .all()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|row| row.status)
+            .collect();
+        assert_eq!(left, vec!["received".to_owned()], "only the unprocessed webhook stays");
+    })
+    .await
+    .unwrap();
+}
