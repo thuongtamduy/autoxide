@@ -228,7 +228,11 @@ impl EventHandler for ServerHits {
             return Ok(());
         };
         match extract(delivered)? {
-            Some(hit) => self.service.record_server_hit(&self.declared, delivered, hit).await,
+            Some(hit) => {
+                self.service
+                    .record_server_hit(&self.declared, delivered, hit, crate::service::now())
+                    .await
+            }
             None => Ok(()),
         }
     }

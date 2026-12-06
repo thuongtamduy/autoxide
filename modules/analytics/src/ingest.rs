@@ -37,7 +37,7 @@ use sha2::Sha256;
 use uuid::Uuid;
 
 use crate::client::{host_of, is_bot, request_host, short_agent, without_www};
-use crate::entity::{DayKeyRow, EventRow};
+use crate::entity::{DayKeyRow, EventRow, RollupRow};
 use crate::service::{AnalyticsService, day_of};
 use crate::shared::valid_kind;
 
@@ -308,8 +308,19 @@ impl AnalyticsService {
         declared: &AnalyticsEvent,
         delivered: &Delivered,
         hit: ServerHit,
+        now: Timestamp,
     ) -> Result<(), Error> {
         let tenant = &delivered.tenant;
+        let day = day_of(hit.occurred_at);
+        // Ngày đã (hay sắp) bị dọn sự kiện thô: số gộp của nó đã chốt. Ghi vào thì lần gộp kế tiếp
+        // tính lại ngày đó từ đúng sự kiện này và xoá mất số cũ. Lấy ngày trước ngày cắt: ngày cắt
+        // có thể đã bị dọn một phần.
+        let retention = i64::from(self.config.raw_retention_days);
+        let raw_cutoff = day_of(now - autoxide_kernel::time::Duration::from_hours(24 * retention));
+        if day <= raw_cutoff {
+            tracing::debug!(event_id = %delivered.id, day, "analytics server hit too old, dropped");
+            return Ok(());
+        }
         // Mỗi event một "phiên" riêng, bắt đầu bằng `~` (không có trong bảng chữ base64url của khoá
         // phiên trình duyệt): đếm phễu theo số event, không lẫn với khách xem trang.
         let session = format!("~{}", &delivered.id.simple().to_string()[..31]);
@@ -323,11 +334,11 @@ impl AnalyticsService {
         };
         let site = hit.org_id.unwrap_or_else(|| root_of(tenant.id()));
         let row = EventRow {
-            id: Uuid::now_v7(),
+            id: server_hit_id(delivered.id, declared.key),
             tenant_id: TenantKey::from(tenant.id()),
             site_org_id: site.as_uuid(),
             occurred_at: hit.occurred_at,
-            day: day_of(hit.occurred_at),
+            day: day.clone(),
             r#type: declared.key.to_owned(),
             session_key: session.clone(),
             user_id,
@@ -343,20 +354,32 @@ impl AnalyticsService {
             object,
             props: None,
         };
-        // Kiểm "đã ghi chưa" và ghi trong cùng transaction ghi (nhận lại event thì không ghi trùng).
+        // ID suy từ event và loại sự kiện: nhận lại (kể cả hai lần giao song song) đụng khoá chính và
+        // bị bỏ qua — atomic trên cả hai database, không cần quét bảng tìm bản đã ghi.
         let tx = tenant.db().begin_write().await?;
-        let exists = tx
-            .find::<EventRow>()
-            .filter(EventRow::SESSION_KEY.eq(session))
-            .filter(EventRow::TYPE.eq(declared.key.to_owned()))
-            .exists()
-            .await?;
-        if !exists {
-            tx.insert(row).exec().await?;
+        let inserted = tx.insert(row).on_conflict_do_nothing([EventRow::ID.key()]).exec().await?;
+        // Ngày đã gộp, ngoài cửa sổ gộp lại mỗi giờ: bỏ dấu "đã gộp" để lần gộp kế tiếp tính lại ngày
+        // đó (sự kiện thô của nó vẫn đủ, xem `raw_cutoff`).
+        if inserted > 0 {
+            tx.delete::<RollupRow>().filter(RollupRow::DAY.eq(day)).exec().await?;
         }
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// ID của sự kiện phía máy chủ rút từ event `event` cho loại `kind`: giữ phần thời gian và phiên bản
+/// của UUIDv7 của event, trộn băm của loại vào phần ngẫu nhiên. Cùng (event, loại) luôn ra cùng ID.
+fn server_hit_id(event: Uuid, kind: &str) -> Uuid {
+    use sha2::Digest as _;
+    let mut bytes = *event.as_bytes();
+    let hash = Sha256::digest(kind.as_bytes());
+    for (byte, mix) in bytes[8..].iter_mut().zip(hash.iter()) {
+        *byte ^= mix;
+    }
+    // Giữ biến thể RFC 9562 (hai bit đầu `10`).
+    bytes[8] = (bytes[8] & 0x3F) | 0x80;
+    Uuid::from_bytes(bytes)
 }
 
 /// Cửa sổ của trần mỗi ngày.
