@@ -73,6 +73,28 @@ async fn points_earned_on_completion_not_on_payment() {
 }
 
 #[tokio::test]
+async fn hoan_tat_la_event_dau_tien_van_cong_tong_chi_va_tich_diem() {
+    // Event đặt đơn tới sau (thử lại theo từng bên nhận) hay đơn đặt trước khi cài module: lần đầu thấy đơn đã là
+    // "hoàn tất". Đơn vẫn phải được cộng tổng chi và tích điểm, đúng một lần.
+    TestDatabase::run(async |test| {
+        let shop = shop(test).await;
+        with_rule(&shop).await;
+        let order = Order::of(BUYER, shop.tree.a, 300_000);
+        shop.order_event(&order.status("completed")).await;
+        shop.order_event(&order.status("completed")).await;
+        shop.order_event(&order.placed()).await;
+        drain(&shop).await;
+        let points = my_points(&shop).await;
+        assert_eq!(points["balance"], 30, "{points}");
+        let (_, me) = call(&shop, "GET", "/me", "buyer", None).await;
+        assert_eq!(me["data"]["orders_count"], 1, "{me}");
+        assert_eq!(me["data"]["total_spent"]["amount"], "300000", "{me}");
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn points_expire_fifo_by_lot() {
     TestDatabase::run(async |test| {
         let shop = shop(test).await;
