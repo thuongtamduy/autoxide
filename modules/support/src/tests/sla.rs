@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use autoxide_kernel::db::Col;
+use autoxide_kernel::db::{Col, Queries as _};
 use autoxide_kernel::time::{Duration, Timestamp};
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
@@ -97,6 +97,88 @@ async fn dong_ho_sla_dung_khi_cho_nguoi_mua() {
                            "form_token": super::form_token(app).await});
         let (status, problem) = call(app, "POST", "/public/tickets", "", Some(guest)).await;
         assert_eq!((status, problem["code"].as_str()), (StatusCode::FORBIDDEN, Some("support.guest_tickets_disabled")));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn doi_trang_thai_va_uu_tien_cung_luc_giu_phut_vua_cho() {
+    // Một lần sửa vừa hết chờ người mua vừa đổi ưu tiên: hạn giải quyết tính lại theo ưu tiên mới phải cộng cả số
+    // phút vừa chờ (không lấy số phút cũ trước lần sửa).
+    TestDatabase::run(async |test| {
+        let harness = harness(test).await;
+        let app = &harness.app;
+        set_policy(app, always_open()).await;
+        let body = json!({"category": "order", "subject": "Hỏi", "body": "?"});
+        let (_, opened) = call(app, "POST", "/public/tickets", "buyer", Some(body)).await;
+        let id = opened["data"]["id"].as_str().unwrap().to_owned();
+        let created = time(&opened["data"]["created_at"]);
+        let waiting = json!({"status": "pending_customer"});
+        let (status, body) =
+            call(app, "PATCH", &format!("/tickets/{id}"), "agent", Some(waiting)).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        shift(app, &id, ticket::Model::SLA_PAUSED_AT, Timestamp::now() - Duration::from_hours(3))
+            .await;
+        let both = json!({"status": "pending_agent", "priority": "high"});
+        let (status, got) =
+            call(app, "PATCH", &format!("/tickets/{id}"), "agent", Some(both)).await;
+        assert_eq!(status, StatusCode::OK, "{got}");
+        // Ưu tiên cao: 300 phút giải quyết + ~180 phút đã chờ (lịch nghỉ một phút mỗi đêm cho lệch vài phút).
+        let due = time(&got["data"]["resolve_due_at"]).since(created);
+        assert!(
+            (Duration::from_mins(478)..=Duration::from_mins(484)).contains(&due),
+            "{due} {got}"
+        );
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn tu_dong_khong_ket_sau_mot_lo_phieu_chua_toi_han() {
+    // Hơn một lô phiếu `solved` chưa tới hạn tự đóng đứng trước: phiếu đã tới hạn phía sau vẫn phải được đóng.
+    TestDatabase::run(async |test| {
+        let harness = harness(test).await;
+        let app = &harness.app;
+        set_policy(app, always_open()).await;
+        let body = json!({"category": "order", "subject": "Xong", "body": "?"});
+        let (_, opened) = call(app, "POST", "/public/tickets", "buyer", Some(body.clone())).await;
+        let seed = opened["data"]["id"].as_str().unwrap().parse::<Uuid>().unwrap();
+        let tenant = app.default_tenant();
+        let template = tenant
+            .db()
+            .read_latest()
+            .find::<ticket::Model>()
+            .filter(ticket::Model::ID.eq(seed))
+            .one()
+            .await
+            .unwrap()
+            .unwrap();
+        // Chính sách tự đóng sau 2 ngày: các phiếu này mới giải quyết 1,5 ngày.
+        let recent = Timestamp::now() - Duration::from_hours(36);
+        let write = tenant.db().begin_write().await.unwrap();
+        for index in 0..501_i64 {
+            let mut row = template.clone();
+            row.id = Uuid::now_v7();
+            row.number = format!("T-SEED-{index}");
+            row.reference = Some(format!("seed-{index}"));
+            row.status = "solved".to_owned();
+            row.solved_at = Some(recent);
+            write.insert(row).exec().await.unwrap();
+        }
+        write.commit().await.unwrap();
+        let (_, due) = call(app, "POST", "/public/tickets", "buyer", Some(body)).await;
+        let due = due["data"]["id"].as_str().unwrap().to_owned();
+        call(app, "PATCH", &format!("/tickets/{due}"), "agent", Some(json!({"status": "solved"})))
+            .await;
+        shift(app, &due, ticket::Model::SOLVED_AT, Timestamp::now() - Duration::from_hours(24 * 3))
+            .await;
+
+        let service = service_of(app);
+        assert_eq!(service.auto_close(&tenant, Timestamp::now()).await.unwrap(), 1);
+        let (_, got) = call(app, "GET", &format!("/tickets/{due}"), "agent", None).await;
+        assert_eq!(got["data"]["status"], "closed", "{got}");
     })
     .await
     .unwrap();
@@ -326,6 +408,56 @@ async fn gio_lam_tinh_theo_mui_gio_cua_nut() {
             calendar.add(start, 120).unwrap(),
             "2026-11-20T11:00:00+07:00".parse::<Timestamp>().unwrap()
         );
+    })
+    .await
+    .unwrap();
+}
+
+#[derive(Debug, serde::Serialize)]
+struct AutoCloseNow {}
+
+impl autoxide_kernel::job::Job for AutoCloseNow {
+    const KIND: &'static str = crate::sla::AUTO_CLOSE;
+}
+
+#[tokio::test]
+async fn job_hang_gio_don_nonce_het_han() {
+    // Nonce của token form (khách vãng lai mở phiếu) hết hạn phải được dọn, như mọi module nhận bài công khai —
+    // không thì bảng lớn mãi.
+    TestDatabase::run(async |test| {
+        let harness = harness(test).await;
+        let app = &harness.app;
+        let tenant = autoxide_kernel::db::TenantKey::new(app.default_tenant().id());
+        let write = autoxide_testkit::all_tenants(app.database()).begin_write().await.unwrap();
+        for (hash, at) in [
+            ("a".repeat(64), Timestamp::now() - Duration::from_hours(1)),
+            ("b".repeat(64), Timestamp::now() + Duration::from_hours(1)),
+        ] {
+            write
+                .sql(
+                    "INSERT INTO support_antispam_nonces (tenant_id, nonce_hash, result, expires_at) \
+                     VALUES (:tenant_id, :hash, NULL, :at)",
+                )
+                .bind("tenant_id", tenant)
+                .bind("hash", hash)
+                .bind("at", at)
+                .execute()
+                .await
+                .unwrap();
+        }
+        autoxide_kernel::job::JobQueue::new("support")
+            .enqueue_database(&write, &AutoCloseNow {}, autoxide_kernel::job::EnqueueOptions::default())
+            .await
+            .unwrap();
+        write.commit().await.unwrap();
+        app.modules().worker(4).unwrap().blocked_delay(std::time::Duration::ZERO).run_once().await.unwrap();
+        let left: Vec<(String,)> = autoxide_testkit::all_tenants(app.database())
+            .read()
+            .sql("SELECT nonce_hash FROM support_antispam_nonces")
+            .all()
+            .await
+            .unwrap();
+        assert_eq!(left, [("b".repeat(64),)]);
     })
     .await
     .unwrap();

@@ -331,7 +331,7 @@ impl SupportService {
         };
         match self.decide(tenant, &inbound, Some(&row)).await? {
             ReplyDecision::Send { text, source } => {
-                self.send_auto_reply(tenant, &row, &message_ref, text, source).await
+                self.send_auto_reply(tenant, &row, message_id, &message_ref, text, source).await
             }
             ReplyDecision::Draft { .. } => {
                 // Câu không đủ điều kiện: soạn sẵn bản nháp cho nhân viên (lỗi AI chỉ ghi log).
@@ -348,6 +348,7 @@ impl SupportService {
         &self,
         tenant: &TenantContext,
         before: &Ticket,
+        question_id: Uuid,
         message_ref: &str,
         text: String,
         source: AutoSource,
@@ -358,7 +359,18 @@ impl SupportService {
         // trả lời tự động, hay vừa có một lượt trả lời tự động khác chen vào (giới hạn lượt liên
         // tiếp đã tính trên số cũ) thì thôi.
         let current = crate::service::lock_ticket(&transaction, before.id).await?;
-        if current.status == Status::Closed.as_str()
+        // Nhân viên đã trả lời sau tin này (job chạy chậm): người đã lo, máy không chen vào. Lượt nhân viên trả lời
+        // đặt lại `auto_replies_in_row` về 0 nên điều kiện đếm lượt ở dưới không bắt được trường hợp này.
+        let answered = transaction
+            .find::<message::Model>()
+            .filter(message::Model::TICKET_ID.eq(before.id))
+            .filter(message::Model::ID.gt(question_id))
+            .filter(message::Model::AUTHOR_KIND.eq(AuthorKind::Agent.as_str().to_owned()))
+            .filter(message::Model::KIND.eq(MessageKind::Public.as_str().to_owned()))
+            .exists()
+            .await?;
+        if answered
+            || current.status == Status::Closed.as_str()
             || current.auto_reply_paused
             || current.auto_replies_in_row > before.auto_replies_in_row
         {

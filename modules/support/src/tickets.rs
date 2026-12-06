@@ -494,13 +494,10 @@ impl SupportService {
             && priority.as_str() != before.priority
         {
             row.priority = priority.as_str().to_owned();
-            // Đổi ưu tiên: tính lại hạn từ lúc tạo, giữ phút đã chờ người mua.
-            let (first, resolve) = crate::sla::due_dates(
-                &policy,
-                before.created_at,
-                priority,
-                before.sla_paused_minutes,
-            );
+            // Đổi ưu tiên: tính lại hạn từ lúc tạo, giữ phút đã chờ người mua — lấy từ `row`, vì cùng lần sửa
+            // này có thể vừa hết chờ và cộng thêm số phút vừa chờ (`sla::transition` ở trên).
+            let (first, resolve) =
+                crate::sla::due_dates(&policy, before.created_at, priority, row.sla_paused_minutes);
             row.first_response_due_at = first;
             row.resolve_due_at = resolve;
             lines.push(format!("priority:{}", priority.as_str()));
