@@ -60,6 +60,18 @@ pub(super) async fn etag(shop: &Shop, id: Uuid) -> String {
     answer.header("etag").to_owned()
 }
 
+async fn order_row(shop: &Shop, id: Uuid) -> Order {
+    shop.default_tenant()
+        .db()
+        .read_latest()
+        .find::<Order>()
+        .filter(Order::ID.eq(id))
+        .one()
+        .await
+        .unwrap()
+        .unwrap()
+}
+
 pub(super) async fn status_of(shop: &Shop, id: Uuid) -> String {
     let (_, found) = Call::as_user(shop, "boss").send("GET", &format!("/{id}"), None).await;
     found["data"]["status"].as_str().unwrap().to_owned()
@@ -84,9 +96,34 @@ async fn staff_moves_order_with_if_match_and_table_rejects_others() {
         let (status, error) = transition(&shop, id, "preparing", None).await;
         assert_eq!(status, StatusCode::PRECONDITION_REQUIRED, "{error}");
         let stale = etag(&shop, id).await;
+        let placed = order_row(&shop, id).await;
         let (status, moved) = transition(&shop, id, "preparing", Some(&stale)).await;
         assert_eq!(status, StatusCode::OK, "{moved}");
         assert_eq!(moved["data"]["status"], "preparing");
+        // Mỗi lần chuyển tăng phiên bản đúng một; mốc xác nhận của đơn mới giữ nguyên.
+        let after = order_row(&shop, id).await;
+        assert_eq!(after.version, placed.version + 1);
+        assert!(placed.confirmed_at.is_some(), "COD xác nhận ngay khi đặt");
+        assert_eq!(after.confirmed_at, placed.confirmed_at);
+        // Lịch sử: dòng tạo đơn (không có trạng thái trước) rồi dòng chuyển của nhân viên.
+        let history: Vec<(Option<String>, String, String)> =
+            autoxide_testkit::all_tenants(shop.database())
+                .read()
+                .sql(
+                    "SELECT from_status, to_status, cause FROM orders_status_history \
+                     WHERE order_id = :order ORDER BY id",
+                )
+                .bind("order", id)
+                .all()
+                .await
+                .unwrap();
+        assert_eq!(history.len(), 2, "{history:?}");
+        assert_eq!(history[0].0, None);
+        assert_eq!(history[0].1, placed.status);
+        assert_eq!(
+            history[1],
+            (Some(placed.status.clone()), "preparing".to_owned(), "staff".to_owned())
+        );
         // Bản đã đọc cũ rồi: 412.
         let (status, _) = transition(&shop, id, "shipping", Some(&stale)).await;
         assert_eq!(status, StatusCode::PRECONDITION_FAILED);

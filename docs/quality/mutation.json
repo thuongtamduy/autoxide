@@ -1,5 +1,5 @@
 {
-  "note": "Phạm vi và ngưỡng của mutation testing hằng tuần (.github/workflows/mutants.yml, scripts/mutants-report.py). `units`: mỗi mục là một nhóm file của một crate, chia `shards` phần cho các job chạy song song. `baseline`: số mutant sống (missed) TỐI ĐA cho phép của từng nhóm; null = chưa đo, lần chạy đầu in ra số để điền. Chỉ được hạ số này xuống, không nâng lên (tệ đi thì job đỏ). Số đầu đo ở lần chạy tay đầu tiên (run 45883433205, commit e4f5e6d, 26/11/2026): các nhóm đủ shard dùng số mutant sống đo được. `tax` vẫn null: shard 1/2 mất (runner dừng giữa chừng, không có artifact), mới có kết quả của shard 0; đặt số khi một lần chạy có đủ hai shard. Shard 1/2 mất hai lần vì một mutant của `Split::repair` (vòng lặp vô hạn cấp phát bộ nhớ) ăn hết RAM của runner; từ issue #658 tiến trình test chạy dưới trần bộ nhớ (`prlimit` trong workflow) nên mutant đó bị tính là bắt được. `tax` hạ 72 → 14 ngày 02/12/2026 (chạy tay đủ 544 mutant trên máy 4 CPU, cùng lệnh với workflow): 14 còn sống là tương đương hay chỉ đổi lựa chọn hợp lệ — `TablesCache::get` (`<`/`<=` với TTL), `settle` (`take > 0` / `>= 0`), dấu của `rate / 100` khi tìm tầng dương, `by_weights` (trọng số 0 có phần lẻ 0), `requeue` / `augment` (đổi dòng nhận nhưng vẫn là cách chia hợp lệ), nhánh hai máy chủ cùng nhập gói của `import_bundled`, và `buyer_kind` của `POST /tax/quote` (service chưa dùng — đã báo phiên điều phối).",
+  "note": "Phạm vi và ngưỡng của mutation testing hằng tuần (.github/workflows/mutants.yml, scripts/mutants-report.py). `units`: mỗi mục là một nhóm file của một crate, chia `shards` phần cho các job chạy song song. `baseline`: số mutant sống (missed) TỐI ĐA cho phép của từng nhóm; null = chưa đo, lần chạy đầu in ra số để điền. Chỉ được hạ số này xuống, không nâng lên (tệ đi thì job đỏ). Số đầu đo ở lần chạy tay đầu tiên (run 45883433205, commit e4f5e6d, 26/11/2026): các nhóm đủ shard dùng số mutant sống đo được. `tax` vẫn null: shard 1/2 mất (runner dừng giữa chừng, không có artifact), mới có kết quả của shard 0; đặt số khi một lần chạy có đủ hai shard. Shard 1/2 mất hai lần vì một mutant của `Split::repair` (vòng lặp vô hạn cấp phát bộ nhớ) ăn hết RAM của runner; từ issue #658 tiến trình test chạy dưới trần bộ nhớ (`prlimit` trong workflow) nên mutant đó bị tính là bắt được. `tax` hạ 72 → 14 ngày 02/12/2026 (chạy tay đủ 544 mutant trên máy 4 CPU, cùng lệnh với workflow): 14 còn sống là tương đương hay chỉ đổi lựa chọn hợp lệ — `TablesCache::get` (`<`/`<=` với TTL), `settle` (`take > 0` / `>= 0`), dấu của `rate / 100` khi tìm tầng dương, `by_weights` (trọng số 0 có phần lẻ 0), `requeue` / `augment` (đổi dòng nhận nhưng vẫn là cách chia hợp lệ), nhánh hai máy chủ cùng nhập gói của `import_bundled`, và `buyer_kind` của `POST /tax/quote` (service chưa dùng — đã báo phiên điều phối). Hạ ngày 06/12/2026 (nhánh claude/mutants-kill-r1): `kernel-values` 78 → 52 và `ledger-posting` 60 → 55 theo run 47594603970 (main 9848f33); `tax` giữ 14 và `orders-lifecycle` 21 → 15 theo lần chạy tay cùng lệnh workflow trên develop (tax 618 mutant: 14 còn sống là 11 mục tương đương ở trên, và `compute` của khấu trừ thay (`||` → `&&` giữa người trả và chế độ người nhận: gói `vn` chỉ có tỉ lệ cho `marketplace` / `household` nên hai nhánh cho cùng kết quả) — test thêm: `BuyerKind::parse`, danh sách rỗng của `vat.not_declared`, ảnh chụp ghi quy tắc một lần, mặc định `tax_resident`, lùi một bước migration m0007; orders: phiên bản +1, lịch sử trạng thái, mốc xác nhận của đơn mới). `kernel-access` giữ 114 tới khi CI đo lại sau đợt test mới (đường bảo mật: ensure_may_write, read_only, admits, without/within, rào bản ghi của key, check/check_on/require_on, bounded_by…). Mutant tương đương đã biết trong kernel: mặc định `Authenticator::enter` / `principal_of` và `PostingVerifier::required_everywhere` (thân đã là `Ok(None)` / `Ok(false)`), `Sealer::open` `<` → `<=` (bản mã dài đúng bằng nonce cũng không mở được, cùng lỗi).",
   "units": [
     {
       "name": "kernel-values",
@@ -59,11 +59,11 @@
     }
   ],
   "baseline": {
-    "kernel-values": 78,
+    "kernel-values": 52,
     "kernel-access": 114,
     "tax": 14,
-    "ledger-posting": 60,
+    "ledger-posting": 55,
     "promotions-engine": 97,
-    "orders-lifecycle": 20
+    "orders-lifecycle": 15
   }
 }
