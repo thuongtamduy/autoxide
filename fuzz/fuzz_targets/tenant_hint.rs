@@ -2,19 +2,16 @@
 //! any header bytes must produce a hint (possibly empty), never a panic.
 #![no_main]
 
-use autoxide_kernel::tenancy::TenantHint;
-use http::{HeaderMap, HeaderValue, header};
+use autoxide_kernel::unstable::tenancy::TenantHint;
+use http::HeaderValue;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|input: (&[u8], &[u8])| {
     let (host, tenant) = input;
-    let mut headers = HeaderMap::new();
-    if let Ok(value) = HeaderValue::from_bytes(host) {
-        headers.insert(header::HOST, value);
-    }
-    if let Ok(value) = HeaderValue::from_bytes(tenant) {
-        headers.insert(autoxide_kernel::tenancy::TENANT_HEADER, value);
-    }
-    let hint = TenantHint::from_headers(&headers);
+    // Như kernel đọc header: giá trị không phải chữ hiển thị được thì coi như không có.
+    let text = |bytes: &[u8]| {
+        HeaderValue::from_bytes(bytes).ok().and_then(|value| value.to_str().ok().map(str::to_owned))
+    };
+    let hint = TenantHint::new(text(host), text(tenant));
     let _ = (hint.host(), hint.tenant());
 });

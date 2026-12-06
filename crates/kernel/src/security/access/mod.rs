@@ -451,9 +451,11 @@ impl Principal {
         self
     }
 
+    // `IpRange` là kiểu thử nghiệm (`unstable::config`): chỉ module dựng `Principal` (auth) gọi hàm này.
     /// Accepts requests only from the ranges `networks` (the API key declares `allowed_ips`). An empty list
     /// means no restriction.
     #[must_use]
+    #[autoxide_macros::unstable_pub]
     pub fn with_networks(mut self, networks: Vec<crate::config::IpRange>) -> Self {
         self.networks = (!networks.is_empty()).then(|| Arc::new(networks));
         self

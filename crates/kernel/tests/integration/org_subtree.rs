@@ -7,10 +7,8 @@ use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::BTreeSet;
 
 use autoxide_kernel::db::{Queries as _, Record, TenantKey};
-
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, MAIN_PLACEMENT, OrgId, OrgTree, TenantContext, TenantId, TenantStatus,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, TenantId};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::{TestApp, TestDatabase};
 use autoxide_testkit::{all_tenants, register_tenant_tables};
 use uuid::Uuid;

@@ -5,8 +5,8 @@ use std::sync::Arc;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::event::EventHandler;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
 use autoxide_kernel::unstable::doctor::{Probe, Status};
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, DatabaseRegistry};
 use autoxide_testkit::{TestDatabase, all_tenants};
 use serde_json::json;
 

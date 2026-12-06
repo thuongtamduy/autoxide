@@ -3,7 +3,8 @@
 //! chế độ giá (hoá đơn mang chế độ giá của từng dòng và thuế cố định của phí giao nên ra đúng số khách trả), hàng chịu
 //! hai tầng thuế (TTĐB rồi GTGT).
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 

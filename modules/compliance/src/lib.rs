@@ -201,7 +201,7 @@ impl Module for ComplianceModule {
             case_tracking_url: self.config.case_tracking_url.clone(),
             purposes_tenant_max: self.config.purposes_tenant_max,
             links: context
-                .require::<autoxide_kernel::tenancy::SiteLinks>()
+                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
         });
@@ -413,8 +413,8 @@ impl ComplianceModule {
 }
 
 // Menu của giao diện quản trị.
-fn navigation() -> autoxide_kernel::module::navigation::Navigation {
-    use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+fn navigation() -> autoxide_kernel::unstable::module::navigation::Navigation {
+    use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
     Navigation::default().group(NavGroup::new("compliance", "Compliance", "shield", 100)).item(
         NavItem::new("compliance.overview", "compliance", "Compliance", 10).permissions(&[
             crate::permissions::KYC_READ,
@@ -427,8 +427,8 @@ fn navigation() -> autoxide_kernel::module::navigation::Navigation {
     )
 }
 
-fn relocation() -> autoxide_kernel::tenancy::Relocation {
-    use autoxide_kernel::tenancy::Relocation;
+fn relocation() -> autoxide_kernel::unstable::tenancy::Relocation {
+    use autoxide_kernel::unstable::tenancy::Relocation;
     Relocation::new()
         .copy_on_split(&["compliance_policies", "compliance_documents", "compliance_purposes"])
         .follow("compliance_document_versions", "document_id", "compliance_documents")
@@ -441,7 +441,7 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
         ])
         .table(
             "compliance_website_pages",
-            autoxide_kernel::tenancy::TablePolicy::FollowParent {
+            autoxide_kernel::unstable::tenancy::TablePolicy::FollowParent {
                 parent_table: "compliance_websites",
                 column: "website_id",
                 parent_column: "id",
@@ -449,7 +449,7 @@ fn relocation() -> autoxide_kernel::tenancy::Relocation {
         )
         .table(
             "compliance_cases",
-            autoxide_kernel::tenancy::TablePolicy::ByOrg { column: "respondent_org_id" },
+            autoxide_kernel::unstable::tenancy::TablePolicy::ByOrg { column: "respondent_org_id" },
         )
         .follow("compliance_case_respondents", "case_id", "compliance_cases")
         .follow("compliance_case_entries", "case_id", "compliance_cases")

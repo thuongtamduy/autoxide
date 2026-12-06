@@ -244,9 +244,9 @@ more:
 | `autoxide_kernel::event` | `Outbox`, `Event`, `EventInfo`, `Subscription`, `EventHandler`, `Delivered`, `outbox_migration` |
 | `autoxide_kernel::job` | `JobQueue`, `EnqueueOptions`, `Job`, `JobRegistration`, `JobHandler`, `JobContext`, `Schedule` |
 | `autoxide_kernel::mcp` | declaring tools, prompts and resources (`Tool`, `Prompt…`, `McpResource`, `NoInput`, `PageInput`, `Deleted`) |
-| `autoxide_kernel::config` | `Setting`, `ConfigReader` |
+| `autoxide_kernel::config` | `Setting`, `ConfigReader`, `Invalid`, `parse_in_range`, `parse_bool`, `DatabaseBackend` |
 | `autoxide_kernel::i18n` | declaring translations |
-| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `TenantSeed`, `TenantSetting` |
+| `autoxide_kernel::tenancy` | `TenantContext`, `TenantId`, `OrgId`, `OrgTree`, `root_of`, `TenantSeed`, `TenantSetting`, `TenantSettings`, `SettingValue`, `parsed_setting`, `migration` (upgrading a table to per-tenant keys) |
 | `autoxide_kernel::{privacy, version, time, money, secret}` | `PersonalData`; ETags (`IfMatch`); `Timestamp`, `Date`, `Duration`, `TimeZone`; `Money`; `SecretKey` |
 | `autoxide_testkit` | `TestDatabase`, `TestApp`, the request builders, the fakes of stable contracts |
 | `autoxide` | `Autoxide` |
@@ -297,12 +297,12 @@ The public Rust API has three tiers. Only the first is covered by the rules abov
 | ---- | ----- | ------- |
 | **Stable** | The items listed in [Rust API for modules](#rust-api-for-modules) | Semantic Versioning from 1.0: breaks only in a major release, `#[deprecated]` for at least one minor release first |
 | **Unstable** | `autoxide_kernel::unstable::<module>`, behind the kernel Cargo feature `unstable` (off by default): every other public item of the kernel and the test kit | May change in any minor release; every change is in the changelog. A module that uses it turns the feature on, so it is plain what it relies on |
-| **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, transfer, migration, tenancy, http}`: backup and restore, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades, serving the HTTP app). The last five are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
+| **Internal** | The `autoxide-host` crate: what only the `autoxide` binary uses (logging setup, the Prometheus exporter and `/metrics`, trace export, and `autoxide_host::{backup, config, module, transfer, migration, tenancy, http}`: backup and restore, the binary's log / trace configuration and generated `.env.example`, choosing the modules of a process, copying data between databases, the migration lock and rollback, managing placements and their migrations and upgrades, serving the HTTP app). The last seven are code the kernel itself also runs, kept in the kernel behind the Cargo feature `host` (`autoxide_kernel::host::…`) that only `autoxide-host` turns on (and the test kit, through the feature `testing`, for its own use) | None: modules may not depend on it or name `autoxide_kernel::host` (`cargo autoxide check`, rule `host-tier`) |
 
 The unstable tier holds the contracts of provider connectors (`einvoice`, `zns`, `voice`, `sms`, `push`,
 `payment`), features whose shape is still settling (`blocks`, `analytics`, `report`, `automation`,
 `custom_fields`, `sync`, the operations helpers such as `find`, `suggest`, `summary`, `work`, `tags`, `bulk`…)
-the advanced multi-tenant parts (`tenancy::{sandbox, distribution, moves, domains, site, link_token}`)
+everything of multi-tenancy outside the stable list (`unstable::tenancy`: tenant administration and statuses, `DEFAULT_TENANT`, placements, `DatabaseRegistry`, splitting and merging (`Relocation`), organization-tree settings, `SiteLinks`, sandboxes, distribution, moves, domains, sites, link tokens), of the module contract (`unstable::module`: the registry `Modules`, client-configuration sections, `navigation`), of configuration (`unstable::config`: the kernel's own `Config`, `ConfigSource`, the configuration errors and value types such as `IpRange`),
 and the shared services whose shape is not settled: `ai`, `accounts`, `identity`, `mail`, `storage`, `provider`,
 `resource`, `entitlement`, `search`, `antispam`, `throttle`, `tokens`, `net`, `ip_hash`, `idempotency`, `upload`,
 `numbering`, `reference`, `task`, `doctor` and the value helpers `template`, `decimal`, `csv`, `email`, `slug`,

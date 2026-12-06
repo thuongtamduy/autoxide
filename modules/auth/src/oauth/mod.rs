@@ -27,10 +27,11 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantId};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::access::PermissionCatalog;
 use autoxide_kernel::unstable::http::Reply;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use serde_json::{Map, Value, json};
 
 pub(crate) use self::clients::{
@@ -110,7 +111,7 @@ impl OAuthService {
 
     /// Khách của issuer (nền tảng): nơi lưu client đăng ký động và yêu cầu uỷ quyền đang chờ.
     pub(crate) async fn platform(&self) -> Result<TenantContext, Error> {
-        self.databases.tenant(autoxide_kernel::tenancy::DEFAULT_TENANT).await
+        self.databases.tenant(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT).await
     }
 
     /// `POST /oauth/register` (RFC 7591): hạn mức theo địa chỉ, rồi lưu client.

@@ -2,8 +2,9 @@
 //! thư tới địa chỉ đang chặn không xếp hàng mà để dấu vết, chặn theo từng khách, gỡ chặn và xoá qua REST.
 
 use autoxide_kernel::event::Outbox;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::{Mail, Mailer};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::Value;
@@ -292,8 +293,8 @@ async fn loi_ben_gui_khong_vao_so_doi() {
 #[tokio::test]
 async fn module_tat_van_don_so_doi_theo_han() {
     use autoxide_kernel::job::JobStatus;
-    use autoxide_kernel::module::Modules;
     use autoxide_kernel::time::{Duration, Timestamp};
+    use autoxide_kernel::unstable::module::Modules;
 
     TestDatabase::run(async |test| {
         let app = TestApp::builder(test)

@@ -108,7 +108,7 @@ pub(crate) const TENANT_DEFAULT_LOCALE: autoxide_kernel::tenancy::TenantSetting 
 /// Luật chéo lúc lưu: `menus.default_locale` đã đặt phải thuộc `menus.locales` (chưa đặt thì danh sách của máy chủ).
 /// Mặc định chưa đặt thì không kiểm — đổi bộ ngôn ngữ: bỏ mặc định, đổi danh sách, đặt lại mặc định.
 pub(crate) fn locales_fit(
-    view: &autoxide_kernel::tenancy::SettingsView<'_>,
+    view: &autoxide_kernel::unstable::tenancy::SettingsView<'_>,
     server_locales: &[String],
 ) -> Result<(), autoxide_kernel::error::FieldError> {
     let Some(default) = view.text(TENANT_DEFAULT_LOCALE.name()).and_then(canonical_locale) else {
@@ -165,7 +165,7 @@ pub(crate) fn canonical_locale(raw: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     fn read(pairs: &[(&str, &str)]) -> Result<MenusConfig, String> {
         let source = ConfigSource::from_pairs(pairs.iter().copied());

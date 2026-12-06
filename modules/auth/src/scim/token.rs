@@ -6,8 +6,9 @@ use autoxide_kernel::db::{Queries as _, TenantKey, TenantTx};
 use autoxide_kernel::error::{Error, ErrorKind, FieldError};
 use autoxide_kernel::event::{Actor, Change};
 use autoxide_kernel::secret as token;
-use autoxide_kernel::tenancy::{TenantContext, TenantId, ensure_serving};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::{Duration, Timestamp};
+use autoxide_kernel::unstable::tenancy::ensure_serving;
 use uuid::Uuid;
 
 use super::entity::ScimTokenRow;

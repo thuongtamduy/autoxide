@@ -5,8 +5,9 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_kernel::access::{Grant, Permission, Principal, Scope};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
 use autoxide_kernel::unstable::access::PermissionCatalog;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 

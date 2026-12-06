@@ -6,10 +6,11 @@
 // Trong `src/` thì KHÔNG được khai dòng này (`cargo xtask check` chặn).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, Record};
 use autoxide_kernel::pagination::{Order, Page, PageRequest};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::{all_tenants, control_plane, register_control_plane};
@@ -255,7 +256,8 @@ async fn history_page_mac_dinh_bo_total_khi_cham_tran() {
     use autoxide_kernel::unstable::resource::{HISTORY_PAGE_FALLBACK_LIMIT, RecordHistory};
     TestDatabase::run(async |database| {
         let db = connect(database).await;
-        let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(db).default_tenant();
+        let tenant =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(db).default_tenant();
         let language = autoxide_kernel::i18n::Language::En;
         let first = PageRequest::first(3, Order::Desc).counted();
 

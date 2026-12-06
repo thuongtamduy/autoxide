@@ -2,7 +2,7 @@
 //! luật và lượt chạy theo nút; khoá chống chạy lặp đi theo lượt chạy; bộ đếm số liệu theo giờ và
 //! sổ event đã thấy là dữ liệu tạm, không đi đâu cả.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

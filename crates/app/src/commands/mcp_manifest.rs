@@ -114,7 +114,7 @@ fn describe(tool: &Tool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
 
     /// `docs/mcp-tools.json` là hợp đồng tool MCP; phải luôn khớp code. Lệch thì sinh lại:

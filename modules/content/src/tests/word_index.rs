@@ -103,8 +103,8 @@ async fn moi_khach_chi_thay_bai_cua_minh() {
             autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
             "b".to_owned(),
             "B".to_owned(),
-            autoxide_kernel::tenancy::TenantStatus::Active,
-            autoxide_kernel::tenancy::MAIN_PLACEMENT,
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         );
         let ada = editor();

@@ -113,7 +113,7 @@ impl MailConfig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     fn read(pairs: &[(&str, &str)]) -> Result<MailConfig, String> {
         let source = ConfigSource::from_pairs(pairs.iter().copied());

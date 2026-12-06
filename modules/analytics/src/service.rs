@@ -7,8 +7,9 @@ use std::sync::Arc;
 use autoxide_compliance::api::{ConsentKey, ConsentLedger, ConsentSubject};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::analytics::AnalyticsCatalog;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use crate::config::AnalyticsConfig;

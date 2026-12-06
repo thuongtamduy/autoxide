@@ -9,11 +9,13 @@
 use std::sync::{Arc, Mutex};
 
 use autoxide_kernel::access::Permission;
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Later, Module, Modules, StartContext};
+use autoxide_kernel::module::{Later, Module, StartContext};
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 
 /// Hợp đồng mà module `users` công bố (trong module thật, nó nằm ở `users::api`).

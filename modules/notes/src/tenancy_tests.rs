@@ -4,9 +4,10 @@
 
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::event::{Delivered, EventHandler, Outbox};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::migration::Migrator;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, leak_check};
 use serde_json::{Value, json};

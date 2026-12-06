@@ -3,9 +3,10 @@
 //! trên cả SQLite và Postgres; giữ hàng qua `dyn Inventory` như `orders` sẽ gọi.
 
 use autoxide_inventory::api::{Inventory, ReserveLine, ReserveRequest};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext, root_of};
+use autoxide_kernel::tenancy::{TenantContext, root_of};
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use axum::http::StatusCode;
 use serde_json::json;

@@ -6,19 +6,23 @@ use std::sync::Arc;
 
 use crate::statements::StatementLog;
 
+use crate::host_bridge::Selection;
 use crate::host_bridge::{self, NewPlacement};
 use autoxide_kernel::access::{Grant, Principal};
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::module::{Module, Modules, Selection, StartContext};
-use autoxide_kernel::tenancy::{
-    NewTenant, OrgId, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
-};
+use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::tenancy::OrgId;
 use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::http::Extras;
 use autoxide_kernel::unstable::idempotency::IdempotencyStore;
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::TenantDomains;
+use autoxide_kernel::unstable::tenancy::{
+    NewTenant, PlacementKind, TenancyConfig, TenancyMode, TenantAdmin,
+};
 use uuid::Uuid;
 
 use crate::dns::FakeDns;
@@ -422,7 +426,7 @@ impl Authenticator for FakeAuthenticator {
     async fn authenticate(
         &self,
         authorization: Option<&str>,
-        _: &autoxide_kernel::tenancy::TenantHint,
+        _: &autoxide_kernel::unstable::tenancy::TenantHint,
     ) -> Result<Principal, Error> {
         let user = authorization
             .and_then(|value| value.strip_prefix("Bearer "))

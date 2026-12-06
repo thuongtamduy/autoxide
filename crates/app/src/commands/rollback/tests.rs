@@ -4,11 +4,11 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use autoxide_host::tenancy::NewPlacement;
-use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::migration::prelude::*;
 use autoxide_kernel::migration::{DataUpgrade, ModuleMigrations, UpgradeContext};
-use autoxide_kernel::tenancy::{PlacementKind, TenancyConfig, TenancyMode};
+use autoxide_kernel::unstable::config::ConfigSource;
+use autoxide_kernel::unstable::tenancy::{PlacementKind, TenancyConfig, TenancyMode};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::ExprTrait as _;

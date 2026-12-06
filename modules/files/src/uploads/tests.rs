@@ -8,8 +8,9 @@ use std::sync::Arc;
 use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::ErrorKind;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::storage::{Storage, TenantStorage};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::{MemoryStorage, TestDatabase};
 use sha2::{Digest, Sha256};
 
@@ -264,8 +265,8 @@ async fn khoa_luu_co_tien_to_khach() {
             autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
             "other",
             "Other",
-            autoxide_kernel::tenancy::TenantStatus::Active,
-            autoxide_kernel::tenancy::MAIN_PLACEMENT,
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         );
         let ada = uploader();
@@ -292,7 +293,7 @@ async fn tai_thang_len_s3_that() {
         return;
     };
     TestDatabase::run(async |test| {
-        let source = autoxide_kernel::config::ConfigSource::from_pairs(
+        let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs(
             settings.iter().map(|(name, value)| (*name, value.as_str())),
         );
         let mut reader = autoxide_kernel::config::ConfigReader::new(&source);

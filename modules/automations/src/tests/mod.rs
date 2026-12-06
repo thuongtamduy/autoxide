@@ -84,7 +84,7 @@ impl autoxide_organizations::api::OrgDirectory for TreeOrgs {
 
 /// Người dùng `id` với các permission `permissions` cho cả khách.
 pub(crate) fn person(id: u128, permissions: &[&str]) -> Principal {
-    let root = root_of(autoxide_kernel::tenancy::DEFAULT_TENANT);
+    let root = root_of(autoxide_kernel::unstable::tenancy::DEFAULT_TENANT);
     Principal::with_grants(
         Uuid::from_u128(id),
         permissions
@@ -527,7 +527,7 @@ let tag = |tag: &str| {
         async fn authenticate(
             &self,
             authorization: Option<&str>,
-            _: &autoxide_kernel::tenancy::TenantHint,
+            _: &autoxide_kernel::unstable::tenancy::TenantHint,
         ) -> Result<Principal, Error> {
             let id = authorization
                 .and_then(|value| value.strip_prefix("Bearer "))

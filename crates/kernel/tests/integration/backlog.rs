@@ -9,7 +9,7 @@ use autoxide_kernel::time::Timestamp;
 use jiff::SignedDuration;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Actor, Event, EventInfo, Outbox, outbox_migration};
@@ -17,10 +17,12 @@ use autoxide_kernel::job::{
     EnqueueOptions, Job, JobContext, JobHandler, JobQueue, JobRegistration, jobs_migration,
     tenant_table,
 };
-use autoxide_kernel::module::{Module, Modules, StartContext};
+use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_kernel::unstable::job::backlog::{ModuleBacklog, backlog};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 use serde::Serialize;

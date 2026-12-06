@@ -10,9 +10,9 @@ mod update_check;
 use std::process::ExitCode;
 
 use autoxide_kernel::database::Database;
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::unstable::doctor::{Finding, Status};
+use autoxide_kernel::unstable::module::Modules;
 use serde::Serialize;
 
 use super::{EXIT_FAILURE, EXIT_INVALID_CONFIGURATION};
@@ -298,7 +298,7 @@ pub(crate) async fn probe_dormant(modules: &Modules, database: &Database) -> Opt
 }
 
 /// Biến đặt bằng tên cũ (`Setting::renamed_from`): vẫn chạy tới bản major sau, nên chỉ cảnh báo.
-fn probe_renamed(values: &[autoxide_kernel::config::SettingValue]) -> Option<Finding> {
+fn probe_renamed(values: &[autoxide_kernel::unstable::config::SettingValue]) -> Option<Finding> {
     let warnings: Vec<String> =
         settings::rename_warnings(values).into_iter().map(|(_, _, warning)| warning).collect();
     (!warnings.is_empty()).then(|| {
@@ -311,8 +311,8 @@ fn probe_renamed(values: &[autoxide_kernel::config::SettingValue]) -> Option<Fin
 /// API công khai qua `https` mà không gửi HSTS (bước 40 P1): gợi ý, không lỗi. Không có URL công
 /// khai `https` thì không có bước này.
 fn probe_hsts(
-    values: &[autoxide_kernel::config::SettingValue],
-    http: &autoxide_kernel::config::HttpConfig,
+    values: &[autoxide_kernel::unstable::config::SettingValue],
+    http: &autoxide_kernel::unstable::config::HttpConfig,
 ) -> Option<Finding> {
     let public = values
         .iter()
@@ -344,8 +344,9 @@ fn probe_hsts(
 
 /// Đếm rate limit trong database mà dùng SQLite (bước 40 P6): vẫn đúng nhưng vô ích — SQLite chỉ
 /// cho một tiến trình máy chủ — và thêm lệnh ghi lên kết nối ghi duy nhất. Gợi ý, không lỗi.
-fn probe_rate_limit_store(config: &autoxide_kernel::config::Config) -> Option<Finding> {
-    let shared = config.http.rate_limit_store == autoxide_kernel::config::RateLimitStore::Database;
+fn probe_rate_limit_store(config: &autoxide_kernel::unstable::config::Config) -> Option<Finding> {
+    let shared =
+        config.http.rate_limit_store == autoxide_kernel::unstable::config::RateLimitStore::Database;
     let sqlite = config.database.url.backend() == autoxide_kernel::config::DatabaseBackend::Sqlite;
     (shared && sqlite).then(|| {
         Finding::warning(
@@ -397,7 +398,7 @@ fn render(lines: &[Line], healthy: bool) -> String {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
     use sea_orm::ConnectionTrait as _;
 

@@ -79,7 +79,7 @@ fn describe(module: &str, event: &EventInfo, experimental: bool) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
     use autoxide_testkit::TestDatabase;
 
     /// `docs/events.json` là hợp đồng event; phải luôn khớp code. Lệch thì sinh lại: `cargo xtask regen`.

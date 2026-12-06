@@ -18,8 +18,9 @@ use autoxide_kernel::event::{Actor, Outbox};
 use autoxide_kernel::i18n::{Language, Translations};
 use autoxide_kernel::job::{EnqueueOptions, Job, JobContext, JobHandler, JobQueue};
 use autoxide_kernel::secret::{random_token, sha256};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::mail::{MailTemplate, Mailer};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::tenancy::link_token;
 use autoxide_kernel::unstable::tokens::{OneTimeTokens, TokenRejection};
 use serde::{Deserialize, Serialize};
@@ -96,7 +97,7 @@ pub(crate) struct LoginLinks {
     pub translations: Translations,
     pub outbox: Outbox,
     /// Link theo tên miền của khách (`kernel.public_url`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Trang của giao diện, có `{token}`; `None`: mail chứa token.
     pub url: Option<String>,
     pub minutes: i64,
@@ -357,7 +358,7 @@ mod tests {
             links: Default::default(),
             url: None,
             minutes: 15,
-            databases: autoxide_kernel::tenancy::DatabaseRegistry::single(
+            databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
                 services.database.clone(),
             ),
         }

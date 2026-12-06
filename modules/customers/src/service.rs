@@ -8,9 +8,10 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Outbox;
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::custom_fields::CustomFields;
 use autoxide_kernel::unstable::phone::PhoneNumber;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
 /// Mã nước mặc định khi chuẩn hoá số điện thoại nhập không có `+` (Việt Nam).
 pub(crate) const DEFAULT_COUNTRY: &str = "84";

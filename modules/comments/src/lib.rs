@@ -69,8 +69,10 @@ struct CommentsModule {
 // thời hạn lưu lấy được từ cấu hình), `start` dựng service rồi đăng ký những gì cần service.
 impl Module for CommentsModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
-        use autoxide_kernel::tenancy::Relocation;
+        use autoxide_kernel::unstable::module::navigation::{
+            MobilePlacement, NavGroup, NavItem, Navigation,
+        };
+        use autoxide_kernel::unstable::tenancy::Relocation;
         let navigation = Navigation::default()
             .group(NavGroup::new("marketing", "Marketing", "megaphone", 40))
             .item(
@@ -147,7 +149,7 @@ impl Module for CommentsModule {
         // đích được bật — kernel đã kiểm event có thật, nên không cần biết module nào có mặt.
         let owner_events =
             posting::targets::owner_events(context.resource_events(), &config.target_types);
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let parts = Parts {
             databases: databases.clone(),
             outbox: context.kernel()?,
@@ -159,7 +161,7 @@ impl Module for CommentsModule {
             verification: context.kernel()?,
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             links: context
-                .require::<autoxide_kernel::tenancy::SiteLinks>()
+                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
         };
@@ -288,18 +290,20 @@ pub(crate) mod testing {
     /// Bên gửi mail giả dùng chung (testkit).
     pub use autoxide_testkit::FakeMailer;
 
-    use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext, TenantSettings};
+    use autoxide_kernel::tenancy::{TenantContext, TenantSettings};
+    use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
     use std::sync::Arc;
     use std::time::Duration;
 
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::error::Error;
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::i18n::Translations;
     use autoxide_kernel::unstable::access::PostingVerification;
     use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard};
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
 
     use autoxide_kernel::migration::ModuleMigrations;
 
@@ -411,7 +415,7 @@ pub(crate) mod testing {
             translations,
             resources,
             verification: PostingVerification::default(),
-            links: autoxide_kernel::tenancy::SiteLinks::new(settings.clone()),
+            links: autoxide_kernel::unstable::tenancy::SiteLinks::new(settings.clone()),
             settings,
         };
         let tenant = TenantContext::default_on(database.clone());

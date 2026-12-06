@@ -30,9 +30,9 @@ use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
-use autoxide_kernel::tenancy::{DatabaseRegistry, Relocation};
 use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::storage::Storage;
+use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, Relocation};
 
 use crate::config::{Backend, FilesConfig};
 use crate::service::FileService;
@@ -181,10 +181,11 @@ pub(crate) mod testing {
 
     use std::sync::Arc;
 
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::migration::ModuleMigrations;
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
     use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_testkit::TestDatabase;
 

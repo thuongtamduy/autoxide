@@ -3,6 +3,7 @@
 // không được trả hay nhận kiểu ở đây (module dùng testkit thì không bao giờ thấy hạng nội bộ). Gate `host-tier` chặn
 // testkit nhắc `autoxide_kernel::host` ở file khác, và chặn `pub` không kèm `(crate)` ở file này.
 
+pub(crate) use autoxide_kernel::host::module::Selection;
 pub(crate) use autoxide_kernel::host::tenancy::{NewPlacement, Placements, placements, registry};
 // Đường health (`/health`, `/ready`) của app thật, để `TestApp` trả lời như binary.
 pub(crate) use autoxide_kernel::host::http::{Draining, health_routes};

@@ -113,7 +113,7 @@ pub(crate) const KYC_RETURN_ORIGINS: autoxide_kernel::tenancy::TenantSetting =
     .checked(check_return_origins);
 
 fn check_return_origins(raw: &str) -> Result<(), autoxide_kernel::error::FieldError> {
-    let bad = autoxide_kernel::tenancy::invalid_return_origins(raw);
+    let bad = autoxide_kernel::unstable::tenancy::invalid_return_origins(raw);
     if bad.is_empty() {
         return Ok(());
     }

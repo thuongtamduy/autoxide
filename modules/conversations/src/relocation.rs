@@ -2,7 +2,7 @@
 //! đi theo cuộc trò chuyện; đường dây, yêu cầu gọi lại, cuộc gọi theo nút; bộ đếm throttle và
 //! webhook thoại là dữ liệu tạm, không đi đâu cả.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

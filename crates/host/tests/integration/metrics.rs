@@ -7,9 +7,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use autoxide_host::metrics::{self as host_metrics, Metrics};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::{Path, endpoint};
+use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use tower::ServiceExt;

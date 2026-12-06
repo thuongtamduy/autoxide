@@ -4,9 +4,10 @@
 
 use super::*;
 use crate::library::direct::StartMediaUpload;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use sha2::{Digest, Sha256};
 
 fn sha(content: &[u8]) -> String {

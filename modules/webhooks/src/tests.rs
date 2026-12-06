@@ -7,13 +7,14 @@ use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{Queries as _, TenantKey};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, EventInfo, Outbox};
 use autoxide_kernel::job::{JobContext, JobHandler, JobQueue};
 use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::module::Module;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
 use autoxide_kernel::unstable::event::EventCatalog;
 use autoxide_kernel::unstable::migration::Migrator;
 use autoxide_testkit::http::{Method, StatusCode};
@@ -114,7 +115,7 @@ async fn setup(test: &TestDatabase, allow_http: bool) -> Setup {
     let (config, _) = reader.finish(config).unwrap();
     let database = Database::connect(&config.database).await.unwrap();
     // Bảng của kernel (`kernel_secrets`: khoá gốc mã hoá secret ký).
-    autoxide_kernel::module::Modules::new(Vec::new())
+    autoxide_kernel::unstable::module::Modules::new(Vec::new())
         .unwrap()
         .migrator()
         .unwrap()

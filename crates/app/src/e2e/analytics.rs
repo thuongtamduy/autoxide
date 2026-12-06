@@ -4,7 +4,7 @@
 //! qua bộ phát event) thì gỡ. Chạy trên cả SQLite và Postgres.
 
 use autoxide_compliance::api::{ConsentEvidence, ConsentKey, ConsentLedger, ConsentSubject};
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait;

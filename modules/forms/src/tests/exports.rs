@@ -332,7 +332,7 @@ async fn xoa_theo_email_xoa_form_va_don_dep_xoa_file_xuat() {
         FormsService::run_export(&service, &tenant, view.row.id, &[]).await.unwrap();
         let cleaned = service
             .cleanup(
-                &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                 &database,
                 autoxide_testkit::all_tenants(&database),
                 now() + Duration::from_hours(23),
@@ -342,7 +342,7 @@ async fn xoa_theo_email_xoa_form_va_don_dep_xoa_file_xuat() {
         assert_eq!(cleaned.exports, 0);
         let cleaned = service
             .cleanup(
-                &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone()),
                 &database,
                 autoxide_testkit::all_tenants(&database),
                 now() + Duration::from_hours(25),
@@ -368,8 +368,8 @@ async fn ban_xuat_cua_khach_khac_nam_rieng() {
             autoxide_kernel::tenancy::TenantId::from_uuid(Uuid::now_v7()),
             "other",
             "Other",
-            autoxide_kernel::tenancy::TenantStatus::Active,
-            autoxide_kernel::tenancy::MAIN_PLACEMENT,
+            autoxide_kernel::unstable::tenancy::TenantStatus::Active,
+            autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT,
             database.clone(),
         );
         // Cùng `key` ở hai khách: không đụng nhau.

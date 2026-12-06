@@ -772,7 +772,8 @@ async fn du_lieu_ca_nhan_xuat_va_xoa_theo_tai_khoan() {
 #[tokio::test]
 async fn nguoi_chi_co_quyen_o_mot_nut_khong_thay_lich_nut_khac() {
     use autoxide_kernel::access::Scope;
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
     TestDatabase::run(async |test| {
         let branch = OrgId::from_uuid(uuid::Uuid::now_v7());

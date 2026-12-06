@@ -16,7 +16,8 @@ pub(crate) use autoxide_notifications::api::testing::FakeNotifier;
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Principal, Scope};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_media::api::Media;
 use autoxide_notifications::api::Notifier;
 use autoxide_testkit::http::{Method, StatusCode};
@@ -127,7 +128,7 @@ pub(crate) fn service_of(app: &TestApp) -> Arc<crate::service::SupportService> {
         ai: None,
         facts: crate::facts::FactRegistry::default(),
         jobs: autoxide_kernel::job::JobQueue::new("support"),
-        links: autoxide_kernel::tenancy::SiteLinks::default(),
+        links: autoxide_kernel::unstable::tenancy::SiteLinks::default(),
         orgs: app.api::<dyn autoxide_organizations::api::OrgDirectory>(),
     };
     Arc::new(crate::service::SupportService::new(parts, Default::default()))

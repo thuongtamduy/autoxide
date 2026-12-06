@@ -5,8 +5,9 @@
 
 use std::time::{Duration, Instant};
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::host::migration::MigrationLock;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
 use autoxide_testkit::TestDatabase;
 
 fn config_for(url: &str) -> DatabaseConfig {

@@ -1,7 +1,7 @@
 //! Cài đặt theo cây tổ chức do `auth` khai: đọc ở nút gốc của khách qua
 //! `OrgDirectory::setting` của module `organizations`.
 
-use autoxide_kernel::tenancy::OrgSetting;
+use autoxide_kernel::unstable::tenancy::OrgSetting;
 use serde_json::Value;
 
 /// Khách cho người mua tự tạo tài khoản (`POST /registrations` với `realm: customer`).

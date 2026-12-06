@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseBackend, DatabaseConfig};
+use autoxide_kernel::config::{ConfigReader, DatabaseBackend};
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::AllTenantsTx;
 use autoxide_kernel::error::Error;
@@ -29,8 +29,10 @@ use autoxide_kernel::job::{
     jobs_migration,
 };
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules, StartContext};
+use autoxide_kernel::module::{Module, StartContext};
 use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait;
 use serde::Serialize;

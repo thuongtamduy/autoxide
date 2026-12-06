@@ -4,10 +4,11 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::numbering;
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
@@ -139,7 +140,8 @@ async fn numbering_scopes_and_tenants_independent() {
 /// cho câu upsert của `kernel_sequences` chạy; hai khách cùng tên dãy đếm riêng.
 #[tokio::test]
 async fn numbering_next_on_a_tenant_handle() {
-    use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantStatus};
+    use autoxide_kernel::tenancy::TenantContext;
+    use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
     use autoxide_testkit::register_tenant_tables;
 
     TestDatabase::run(async |test| {

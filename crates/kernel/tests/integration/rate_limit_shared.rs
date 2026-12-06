@@ -7,13 +7,15 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::module::Modules;
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantId};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
 use autoxide_kernel::unstable::http::MCP_PATH;
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::TestDatabase;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
@@ -31,7 +33,7 @@ impl Authenticator for Keys {
     async fn authenticate(
         &self,
         authorization: Option<&str>,
-        _: &autoxide_kernel::tenancy::TenantHint,
+        _: &autoxide_kernel::unstable::tenancy::TenantHint,
     ) -> Result<Principal, Error> {
         let tenant = match authorization {
             Some("Bearer a") => 1,

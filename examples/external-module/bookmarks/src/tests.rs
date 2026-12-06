@@ -245,13 +245,13 @@ async fn tables_follow_the_rules() {
         let app = app(test).await;
         let connection = test.connect().await.unwrap();
         let ownership =
-            autoxide_testkit::schema_ownership_violations(&connection, &app.modules().names())
+            autoxide_testkit::schema_ownership_violations(&connection, &app.module_names())
                 .await
                 .unwrap();
         assert_eq!(ownership, Vec::<String>::new());
 
         let snapshot = autoxide_testkit::schema_snapshot(app.database()).await.unwrap();
-        let control_plane = app.modules().control_plane_tables();
+        let control_plane = app.control_plane_tables();
         let tenancy = autoxide_testkit::schema_tenancy_violations(&snapshot, &control_plane);
         assert_eq!(tenancy, Vec::<String>::new());
     })
@@ -290,8 +290,7 @@ async fn the_retention_job_deletes_old_bookmarks() {
             .await
             .unwrap();
         transaction.commit().await.unwrap();
-        let worker = app.modules().worker(1).unwrap();
-        assert_eq!(worker.run_once().await.unwrap(), 1);
+        assert_eq!(app.run_jobs().await.unwrap(), 1);
 
         let list = app.get("/api/v1/bookmarks").token("ada").send().await.unwrap();
         let urls: Vec<Value> =

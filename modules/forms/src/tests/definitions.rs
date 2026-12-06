@@ -239,7 +239,8 @@ async fn doi_noi_nhan_mail_bao_can_quyen_doc() {
 #[tokio::test]
 async fn form_theo_nut_va_nhanh() {
     use autoxide_kernel::access::{Grant, Principal, Scope};
-    use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree};
+    use autoxide_kernel::tenancy::{OrgId, OrgTree};
+    use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 
     TestDatabase::run(async |test| {
         let (service, _, database) = service(test, FormsConfig::default()).await;

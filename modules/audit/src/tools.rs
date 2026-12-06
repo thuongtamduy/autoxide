@@ -103,7 +103,7 @@ mod tests {
             let recorder = crate::chain::tests::recorder(&database);
             for (module, name) in [("auth", "auth.user_updated"), ("files", "files.file_deleted")] {
                 let event = Delivered::new(
-                    autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
+                    autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
                         .default_tenant(),
                     module,
                     name.to_owned(),
@@ -111,8 +111,9 @@ mod tests {
                 );
                 recorder.handle(&event).await.unwrap();
             }
-            let tenant = autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone())
-                .default_tenant();
+            let tenant =
+                autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(database.clone())
+                    .default_tenant();
             let tools = all(&Arc::new(AuditService::new(Default::default())));
             let auditor = Principal::new(Uuid::now_v7(), ["audit.read".to_owned()]);
             let nobody = Principal::new(Uuid::now_v7(), []);

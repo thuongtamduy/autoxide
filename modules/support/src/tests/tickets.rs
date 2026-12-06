@@ -3,7 +3,8 @@
 
 use autoxide_kernel::event::Delivered;
 use autoxide_kernel::event::EventHandler;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::StatusCode;
 use serde_json::{Value, json};

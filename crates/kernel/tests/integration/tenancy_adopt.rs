@@ -8,10 +8,10 @@
 use autoxide_kernel::database::Database;
 use autoxide_kernel::migration::ModuleMigrations;
 use autoxide_kernel::migration::prelude::*;
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
 use autoxide_kernel::tenancy::migration::{TenantTable, adopt};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::migration::Migrator;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestDatabase, schema_snapshot};
 use sea_orm::ConnectionTrait;
 use uuid::Uuid;
@@ -84,9 +84,10 @@ fn migrator(steps: Vec<Box<dyn Migration>>) -> Migrator {
 }
 
 async fn connect(test: &TestDatabase) -> Database {
-    let source = autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+    let source =
+        autoxide_kernel::unstable::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
     let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
-    let config = autoxide_kernel::config::Config::read(&mut reader);
+    let config = autoxide_kernel::unstable::config::Config::read(&mut reader);
     let (config, _) = reader.finish(config).unwrap();
     Database::connect(&config.database).await.unwrap()
 }
@@ -345,7 +346,7 @@ async fn adopt_down_giu_dong_cua_ca_database() {
             &database,
             "INSERT INTO demo_parent (tenant_id, id, name) VALUES (?, ?, ?)",
             vec![
-                autoxide_kernel::tenancy::NO_TENANT.as_uuid().into(),
+                autoxide_kernel::unstable::tenancy::NO_TENANT.as_uuid().into(),
                 Uuid::now_v7().into(),
                 "whole database".into(),
             ],
@@ -356,7 +357,11 @@ async fn adopt_down_giu_dong_cua_ca_database() {
         run(
             &database,
             "INSERT INTO demo_kv (tenant_id, key, value) VALUES (?, ?, ?)",
-            vec![autoxide_kernel::tenancy::NO_TENANT.as_uuid().into(), "k".into(), "twin".into()],
+            vec![
+                autoxide_kernel::unstable::tenancy::NO_TENANT.as_uuid().into(),
+                "k".into(),
+                "twin".into(),
+            ],
         )
         .await;
         full().down(&database, "demo", 1).await.unwrap();
@@ -379,7 +384,7 @@ async fn adopt_down_khong_xoa_ban_trung_khoa_dang_duoc_tham_chieu() {
             &database,
             "INSERT INTO demo_parent (tenant_id, id, name) VALUES (?, ?, ?)",
             vec![
-                autoxide_kernel::tenancy::NO_TENANT.as_uuid().into(),
+                autoxide_kernel::unstable::tenancy::NO_TENANT.as_uuid().into(),
                 Uuid::now_v7().into(),
                 "Ada".into(),
             ],

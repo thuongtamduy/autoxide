@@ -7,7 +7,7 @@ use axum::http::HeaderName;
 
 use super::{ConfigReader, Invalid, Setting, parse_bool, parse_in_range};
 
-mod ip_range;
+pub(crate) mod ip_range;
 
 pub use ip_range::IpRange;
 use ip_range::parse_ranges;

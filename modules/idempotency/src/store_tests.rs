@@ -449,7 +449,7 @@ impl Module for Memos {
 /// sau khi khách ghi được lại thì lệnh chạy thật (đối chiếu thiết kế 2, A-3.11).
 #[tokio::test]
 async fn khach_chi_doc_khong_luu_cau_tu_choi() {
-    use autoxide_kernel::tenancy::{TenantAdmin, TenantChanges};
+    use autoxide_kernel::unstable::tenancy::{TenantAdmin, TenantChanges};
     TestDatabase::run(async |test| {
         let counter = Arc::new(Counter::default());
         let app = TestApp::builder(test)

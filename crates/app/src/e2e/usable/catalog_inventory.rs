@@ -2,7 +2,8 @@
 //! cách giao theo bảng cân; sản phẩm, giá, bản dịch, thuộc tính, bộ sưu tập, giá sàn, nhập CSV; tồn,
 //! nhà cung cấp, đơn mua, nhận hàng, kiểm kê, chuyển kho, trả nhà cung cấp.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::TestDatabase;
 use serde_json::{Value, json};
 

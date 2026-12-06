@@ -2,7 +2,7 @@
 
 use std::process::ExitCode;
 
-use autoxide_kernel::module::Modules;
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::task::Task;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
@@ -148,9 +148,10 @@ pub(crate) mod tests {
     }
 
     pub(crate) async fn started(url: &str, list: Vec<Box<dyn Module>>) -> Modules {
-        let source = autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", url)]);
+        let source =
+            autoxide_kernel::unstable::config::ConfigSource::from_pairs([("DATABASE_URL", url)]);
         let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
-        let config = autoxide_kernel::config::DatabaseConfig::read(&mut reader);
+        let config = autoxide_kernel::unstable::config::DatabaseConfig::read(&mut reader);
         let config = reader.finish(config).unwrap().0;
         let database = autoxide_kernel::database::Database::connect(&config).await.unwrap();
         let mut modules = Modules::new(list).unwrap();
@@ -196,8 +197,10 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn lenh_cua_binary_hop_le() {
         autoxide_testkit::TestDatabase::run(async |test| {
-            let source =
-                autoxide_kernel::config::ConfigSource::from_pairs([("DATABASE_URL", test.url())]);
+            let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([(
+                "DATABASE_URL",
+                test.url(),
+            )]);
             let settings = crate::settings::read(&source).unwrap();
             let runtime = runtime::start(settings, Migrations::Ignore).await.unwrap();
             let listed = execute(&runtime.modules, None, &[]).await.unwrap();

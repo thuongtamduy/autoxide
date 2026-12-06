@@ -49,7 +49,7 @@ impl WebhooksConfig {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     use super::*;
 

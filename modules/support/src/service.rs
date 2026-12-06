@@ -54,7 +54,7 @@ pub(crate) struct Parts {
     /// Hàng đợi job (trả lời tự động).
     pub jobs: autoxide_kernel::job::JobQueue,
     /// Link trong thư theo khách (`kernel.public_url`, `support.link.guest_ticket`).
-    pub links: autoxide_kernel::tenancy::SiteLinks,
+    pub links: autoxide_kernel::unstable::tenancy::SiteLinks,
     /// Sổ đơn vị tổ chức: múi giờ của nút (`organizations.timezone`); `None` khi không cài `organizations`.
     pub orgs: Option<Arc<dyn autoxide_organizations::api::OrgDirectory>>,
 }

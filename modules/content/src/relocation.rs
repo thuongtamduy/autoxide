@@ -2,7 +2,7 @@
 //! bài theo nút của bài, mọi thứ của bài đi theo bài; phân loại, tác giả là cấu hình chép
 //! sang khách mới.
 
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 pub(crate) fn relocation() -> Relocation {
     Relocation::new()

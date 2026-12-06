@@ -49,8 +49,10 @@ use autoxide_kernel::access::Principal;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::OpenApiDocument;
-use autoxide_kernel::module::{Module, Modules, StartContext};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::module::{Module, StartContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use axum::Router;
 use serde_json::Value;
 
@@ -177,6 +179,7 @@ impl TestApp {
     }
 
     /// The app's database registry (mode, placement, tenant lookup).
+    #[cfg(feature = "unstable")]
     pub fn registry(&self) -> &DatabaseRegistry {
         &self.registry
     }
@@ -224,7 +227,7 @@ impl TestApp {
     /// `AUTOXIDE_HTTP_REQUEST_TIMEOUT_SECONDS`.
     pub fn skip_relocation_wait(&self) -> Result<(), TestAppError> {
         let relocations = self
-            .api::<autoxide_kernel::tenancy::TenantRelocations>()
+            .api::<autoxide_kernel::unstable::tenancy::TenantRelocations>()
             .ok_or_else(|| fail("skip_relocation_wait", "the kernel has no relocation service"))?;
         relocations.skip_settle();
         Ok(())
@@ -285,7 +288,26 @@ impl TestApp {
         &self.openapi
     }
 
+    /// Names of the app's modules, for [`schema_ownership_violations`](crate::schema_ownership_violations).
+    pub fn module_names(&self) -> Vec<&'static str> {
+        self.modules.names()
+    }
+
+    /// Tables the app's modules keep in the control database only, for
+    /// [`schema_tenancy_violations`](crate::schema_tenancy_violations).
+    pub fn control_plane_tables(&self) -> Vec<&'static str> {
+        self.modules.control_plane_tables()
+    }
+
+    /// Runs the due jobs once with one worker, as the server's worker does on each round (scheduled jobs are
+    /// queued first); returns how many ran.
+    pub async fn run_jobs(&self) -> Result<usize, Error> {
+        let worker = self.modules.worker(1).map_err(|error| Error::internal(error.to_string()))?;
+        worker.run_once().await
+    }
+
     /// The started modules (fetch published traits, workers, dispatchers…).
+    #[cfg(feature = "unstable")]
     pub fn modules(&self) -> &Modules {
         &self.modules
     }

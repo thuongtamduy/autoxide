@@ -19,7 +19,7 @@ pub(crate) struct Parts {
     pub outbox: autoxide_kernel::event::Outbox,
     pub jobs: autoxide_kernel::job::JobQueue,
     pub entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
-    pub databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    pub databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
     pub secret: autoxide_kernel::secret::SecretKey,
     pub providers: autoxide_kernel::unstable::provider::ProviderAccounts,
     pub carriers: Arc<crate::registry::Registry>,
@@ -64,7 +64,7 @@ pub(crate) struct ShippingService {
     pub(crate) outbox: autoxide_kernel::event::Outbox,
     pub(crate) jobs: autoxide_kernel::job::JobQueue,
     pub(crate) entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle,
-    pub(crate) databases: autoxide_kernel::tenancy::DatabaseRegistry,
+    pub(crate) databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry,
     /// Khoá gốc: mã hoá thông tin đăng nhập hãng.
     pub(crate) secret: autoxide_kernel::secret::SecretKey,
     /// Định tuyến webhook về đúng khách từ định danh trong URL.

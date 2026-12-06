@@ -143,7 +143,7 @@ async fn xoa_khach_khi_con_luot_xuat_va_khong_xuat_lai_duoc() {
             .await
             .unwrap();
         let id = app.tenant("a").await.unwrap().id().as_uuid();
-        let exports = app.api::<autoxide_kernel::tenancy::TenantExports>().unwrap();
+        let exports = app.api::<autoxide_kernel::unstable::tenancy::TenantExports>().unwrap();
         let tenant = autoxide_kernel::tenancy::TenantId::from_uuid(id);
         exports.request(autoxide_kernel::event::Actor::system(), tenant, "manual").await.unwrap();
         suspend(&app, id).await;

@@ -6,9 +6,10 @@
 //! vận đơn GHN tự đặt → GHN báo đã giao → hoá đơn điện tử qua SePay eInvoice. Mọi nhà cung cấp là
 //! `FakeProviderServer` trả lời đúng tài liệu. Từng lệnh khớp hướng dẫn `docs/guides/shop.md`.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgTree, root_of};
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::provider::{hex, hmac_sha256};
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{FakeProviderServer, TestDatabase};
 use axum::http::StatusCode;
 use serde_json::{Value, json};

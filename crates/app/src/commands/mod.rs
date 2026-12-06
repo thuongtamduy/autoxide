@@ -33,7 +33,7 @@ pub mod user;
 use std::future::Future;
 use std::process::ExitCode;
 
-use autoxide_kernel::config::ConfigErrors;
+use autoxide_kernel::unstable::config::ConfigErrors;
 
 /// Mã thoát khi cấu hình sai: tách khỏi lỗi lúc chạy (1) để script phân biệt được.
 pub const EXIT_INVALID_CONFIGURATION: u8 = 2;
@@ -96,7 +96,7 @@ pub fn report_failure(error: &str) -> ExitCode {
 /// tokio, rồi đẩy nốt trace còn lại. Mọi lệnh như vậy đi qua hàm này để hành vi
 /// giống nhau.
 pub fn run_with_observability<T>(
-    config: &autoxide_kernel::config::Config,
+    config: &autoxide_kernel::unstable::config::Config,
     task: impl Future<Output = Result<T, String>>,
 ) -> Result<T, String> {
     // Thứ tự quan trọng: xuất trace phải được bật và tắt NGOÀI runtime tokio.

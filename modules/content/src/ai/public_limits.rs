@@ -19,7 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::{PlacementId, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
+use autoxide_kernel::unstable::tenancy::PlacementId;
 use autoxide_kernel::unstable::throttle::address_key;
 
 /// Trần thời gian trả lời một lượt tìm công khai.
@@ -216,7 +217,7 @@ pub(crate) fn timed_out() -> Error {
 mod tests {
     use super::*;
 
-    const MAIN: PlacementId = autoxide_kernel::tenancy::MAIN_PLACEMENT;
+    const MAIN: PlacementId = autoxide_kernel::unstable::tenancy::MAIN_PLACEMENT;
 
     fn ip(text: &str) -> Option<IpAddr> {
         text.parse().ok()

@@ -97,7 +97,7 @@ impl DnsTxtLookup for FakeDns {
             let _ = hold.gate.acquire().await;
         }
         if *self.failing.lock().unwrap_or_else(PoisonError::into_inner) {
-            return Err(autoxide_kernel::tenancy::errors::tenant_domain_dns_failed(
+            return Err(autoxide_kernel::unstable::tenancy::errors::tenant_domain_dns_failed(
                 "the fake DNS server is down",
             ));
         }

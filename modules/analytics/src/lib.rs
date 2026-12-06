@@ -41,10 +41,10 @@ use autoxide_kernel::job::{JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::PersonalData;
 use autoxide_kernel::secret::SecretKey;
-use autoxide_kernel::tenancy::Relocation;
 use autoxide_kernel::unstable::analytics::{AnalyticsCatalog, AnalyticsEvent, Source};
 use autoxide_kernel::unstable::http::BodyLimit;
 use autoxide_kernel::unstable::summary::SummaryMetric;
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::AnalyticsConfig;
 use crate::service::AnalyticsService;

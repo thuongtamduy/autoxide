@@ -88,7 +88,9 @@ struct ContentModule {
 
 impl Module for ContentModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{MobilePlacement, NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::module::navigation::{
+            MobilePlacement, NavGroup, NavItem, Navigation,
+        };
         let navigation = Navigation::default()
             .group(NavGroup::new("content", "Content", "file", 50))
             .item(
@@ -237,8 +239,8 @@ impl Module for ContentModule {
         };
         // Luật chéo lúc lưu: ngôn ngữ mặc định đã đặt phải thuộc danh sách ngôn ngữ.
         let server_locales = config.locales.clone();
-        context.require::<autoxide_kernel::tenancy::SettingSystem>()?.rule(
-            autoxide_kernel::tenancy::SettingRule::new(
+        context.require::<autoxide_kernel::unstable::tenancy::SettingSystem>()?.rule(
+            autoxide_kernel::unstable::tenancy::SettingRule::new(
                 &[config::TENANT_LOCALES.name(), config::TENANT_DEFAULT_LOCALE.name()],
                 move |view| config::locales_fit(view, &server_locales),
             ),
@@ -385,13 +387,14 @@ impl Module for ContentModule {
 pub(crate) mod testing {
     //! Đồ dùng chung cho test trong crate này.
 
-    use autoxide_kernel::tenancy::DatabaseRegistry;
+    use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
     use std::sync::Arc;
 
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
 
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::migration::ModuleMigrations;
@@ -463,7 +466,7 @@ pub(crate) mod testing {
         let (kernel, _) = reader.finish(kernel).unwrap();
         let database = Database::connect(&kernel.database).await.unwrap();
         // Bảng của kernel: cây tổ chức (bước 34) mà kiểm quyền theo nút đọc tới.
-        autoxide_kernel::module::Modules::new(Vec::new())
+        autoxide_kernel::unstable::module::Modules::new(Vec::new())
             .unwrap()
             .migrator()
             .unwrap()

@@ -263,7 +263,8 @@ async fn don_dang_ky_chua_xac_nhan() {
         let weekly = list(&h, "weekly", true).await;
         subscribe(&h, "ada@example.com", &["weekly"], "203.0.113.9").await.unwrap();
         import(&h, weekly.row.id, &["bob@example.com".to_owned()]).await;
-        let registry = autoxide_kernel::tenancy::DatabaseRegistry::single(h.database.clone());
+        let registry =
+            autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(h.database.clone());
         let all = || autoxide_testkit::all_tenants(&h.database);
         assert_eq!(
             h.service.cleanup(&registry, all(), Timestamp::now()).await.unwrap().subscriptions,

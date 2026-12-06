@@ -12,16 +12,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::http::ClientInfo;
-use autoxide_kernel::module::{Module, Modules};
+use autoxide_kernel::module::Module;
 use autoxide_kernel::secret::SecretKey;
 use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::tenancy::migration::adopt;
 use autoxide_kernel::unstable::antispam::{
     AntispamConfig, Claim, Limits, SpamGuard, Submission, Verdict, antispam_migration, content_hash,
 };
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::throttle::{Throttle, throttle_migration};
 use autoxide_testkit::TestDatabase;
 use uuid::Uuid;
@@ -322,7 +324,7 @@ async fn endpoint_lay_token() {
         let (_, modules) = setup(test).await;
         let source = ConfigSource::default();
         let mut reader = ConfigReader::new(&source);
-        let config = autoxide_kernel::config::HttpConfig::read(&mut reader);
+        let config = autoxide_kernel::unstable::config::HttpConfig::read(&mut reader);
         let http = reader.finish(config).unwrap().0;
         let api = autoxide_kernel::unstable::http::build(
             &http,

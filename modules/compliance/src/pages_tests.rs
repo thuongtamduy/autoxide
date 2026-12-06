@@ -2,7 +2,7 @@
 //! theo phiên bản (keyset trên `GROUP BY`), đồng ý của tôi; sổ mục đích, thời hạn lưu, nhà cung cấp mã theo dõi
 //! (`page_of`); tool MCP trả đúng trang REST trả.
 
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::mcp::CallToolRequestParams;
 use autoxide_testkit::{TestApp, TestDatabase};

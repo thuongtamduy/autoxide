@@ -3,7 +3,8 @@
 
 use autoxide_kernel::module::Manifest;
 use autoxide_kernel::module::Module;
-use autoxide_kernel::tenancy::{SiteLinks, TenantSetting};
+use autoxide_kernel::tenancy::TenantSetting;
+use autoxide_kernel::unstable::tenancy::SiteLinks;
 use autoxide_kernel::unstable::tenancy::TenantDomains;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};

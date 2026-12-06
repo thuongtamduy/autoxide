@@ -3,7 +3,8 @@
 //! (khiếu nại, vi phạm) và nhật ký, sự cố dữ liệu cá nhân, yêu cầu của chủ thể dữ liệu, hồ sơ định danh
 //! người bán (KYC) xét tay bằng giấy tờ tải lên; các tool tra cứu và ghi của module.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};
 

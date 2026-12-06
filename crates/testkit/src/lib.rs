@@ -352,7 +352,8 @@ impl TestDatabase {
 
     /// Opens the kernel's `Database` on this database (write and read pools, the settings an application uses).
     pub async fn connect(&self) -> Result<autoxide_kernel::database::Database, TestDatabaseError> {
-        use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+        use autoxide_kernel::config::ConfigReader;
+        use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
         // Nhiều test chạy song song, mỗi test một pool: giữ pool đọc nhỏ để không chạm giới hạn kết nối của
         // Postgres.
         let source = ConfigSource::from_pairs([

@@ -11,11 +11,10 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::{Delivered, EventHandler as _, Outbox};
 use autoxide_kernel::job::JobQueue;
 use autoxide_kernel::pagination::PageRequest;
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, OrgId, OrgTree, TenantContext, TenantHint, root_of,
-};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, TenantContext, root_of};
 use autoxide_kernel::unstable::access::Authenticator;
 use autoxide_kernel::unstable::event::EventCatalog;
+use autoxide_kernel::unstable::tenancy::{DEFAULT_TENANT, TenantHint};
 use autoxide_testkit::TestDatabase;
 use serde_json::json;
 use uuid::Uuid;

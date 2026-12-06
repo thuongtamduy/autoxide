@@ -290,7 +290,7 @@ pub(crate) fn is_locale(raw: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     fn read(pairs: &[(&str, &str)]) -> Result<MediaConfig, String> {
         let source = ConfigSource::from_pairs(pairs.iter().copied());

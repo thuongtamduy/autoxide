@@ -17,11 +17,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
-use autoxide_kernel::module::Modules;
 use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::{Config, ConfigSource};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::http::{Client, Method, StatusCode};
 use uuid::Uuid;
@@ -38,7 +39,7 @@ impl Authenticator for Writer {
     async fn authenticate(
         &self,
         _: Option<&str>,
-        _: &autoxide_kernel::tenancy::TenantHint,
+        _: &autoxide_kernel::unstable::tenancy::TenantHint,
     ) -> Result<Principal, Error> {
         let permissions = ["notes.read".to_owned(), "notes.write".to_owned()];
         Ok(Principal::new(Uuid::from_u128(1), permissions))

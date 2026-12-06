@@ -4,8 +4,9 @@
 use autoxide_kernel::access::{Permission, Scope};
 use autoxide_kernel::event::{Actor, Delivered, EventHandler, EventInfo};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, OrgId, OrgTree, root_of};
+use autoxide_kernel::tenancy::{OrgId, OrgTree, root_of};
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase};
 use serde_json::{Value, json};

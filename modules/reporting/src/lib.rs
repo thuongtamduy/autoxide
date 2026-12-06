@@ -45,7 +45,7 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
 use autoxide_kernel::job::{JobQueue, JobRegistration, Schedule};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::tenancy::{DatabaseRegistry, Relocation};
+use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, Relocation};
 
 use crate::config::ReportingConfig;
 use crate::service::Reporting;

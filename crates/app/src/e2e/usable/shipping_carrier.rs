@@ -2,7 +2,8 @@
 //! Giao Hàng Nhanh: tài khoản hãng của khách, vận đơn đặt bằng tool, huỷ, bảng đối soát thu hộ lệch số
 //! tiền, hỏi lại hãng lịch sử vận đơn.
 
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{FakeProviderServer, TestDatabase};
 use serde_json::{Value, json};
 use uuid::Uuid;

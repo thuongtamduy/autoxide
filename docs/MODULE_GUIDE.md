@@ -86,8 +86,8 @@ right registry:
 
 | Contribute `dyn …` |
 | --- |
-| `tenancy::TenantSeed`, `tenancy::SampleData`, `tenancy::sandbox::SandboxCopy` |
-| `tenancy::SwitchHook` (work to do in the switch step of a split / merge) |
+| `tenancy::TenantSeed`, `unstable::tenancy::SampleData`, `unstable::tenancy::sandbox::SandboxCopy` |
+| `unstable::tenancy::SwitchHook` (work to do in the switch step of a split / merge) |
 | `privacy::PersonalData`, `unstable::access::PostingVerifier` |
 | `ops::work::WorkSource`, `ops::find::FinderSource`, `ops::suggest::SuggestSource` |
 | `ops::summary::SummaryMetric`, `ops::list_exports::ExportSource`, `ops::bulk::BulkAction` |
@@ -310,7 +310,7 @@ has the id of the tenant. `modules/notes` is the full example.
   Do not keep a copy of these values in your own tables.
 - **Your own data that units override** (a price set by the chain, changed by one store): keep a
   row per unit that sets it, read the unit's chain with `OrgTree::ancestors` (nearest first) and
-  take the nearest value with `tenancy::nearest` — one query for the chain, one for the rows.
+  take the nearest value with `unstable::tenancy::nearest` — one query for the chain, one for the rows.
 - **Branch leak test.** Give two people `subtree` scopes on sibling units with
   `TestApp::builder(…).member(token, user, org, &[("notes.read", Scope::Subtree)])`, build the tree
   with `OrgTree`, write data in one branch, and check the other sees nothing:
@@ -326,13 +326,13 @@ has the id of the tenant. `modules/notes` is the full example.
 
 Platform staff can split a branch of a tenant into a tenant of its own, or merge tenants
 (`autoxide tenant split|merge`, [DEPLOY.md](DEPLOY.md#splitting-a-branch-into-its-own-tenant-and-merging-tenants)).
-Declare how each of your tenant-level tables moves in `Manifest::relocation`; a table you forget is
+Declare how each of your tenant-level tables moves in `Manifest::relocation` (experimental tier: the crate turns on the kernel feature `unstable`); a table you forget is
 treated by its columns (with `org_id`: by unit; otherwise it stays) and the end-to-end test of the
 binary fails until you declare it.
 
 ```rust
-fn relocation(&self) -> autoxide_kernel::tenancy::Relocation {
-    autoxide_kernel::tenancy::Relocation::new()
+fn relocation(&self) -> autoxide_kernel::unstable::tenancy::Relocation {
+    autoxide_kernel::unstable::tenancy::Relocation::new()
         .by_org(&["shop_orders"])                          // goes with the unit in `org_id`
         .follow("shop_order_lines", "order_id", "shop_orders") // goes with its parent row
         .copy_on_split(&["shop_settings"])                 // settings: the new tenant gets a copy
@@ -546,7 +546,7 @@ reports of the whole customer tree (`/api/v1/reporting`, also from tenants on ot
 into `Fact`s (helpers `org_field`, `money_field`). Facts never hold personal data: no names, emails or user ids.
 
 **Sending records to child tenants.** A parent tenant (a chain head office) can push a record (a category, a price
-list) to its child tenants, also those on other databases: add `tenancy::distribution::distribution_migration`, call
+list) to its child tenants, also those on other databases: add `unstable::tenancy::distribution::distribution_migration`, call
 `context.kernel::<Distributor>()?` in `start`, `publish` in the write transaction of the parent's record, and register
 `distributor.job("<module>.distribute", apply)` in `StartContext::job`. Your `DistributionApply` writes the child's copy
 through your own service and must be safe to run again: find the copy by `item.reference()` and update it only when
@@ -925,7 +925,9 @@ let client = app.mcp("ada").await.unwrap();             // a real MCP client
 let result = client.call_tool(tool("notes.list_notes", json!({}))).await.unwrap();
 ```
 
-`app.database()`, `app.modules()` and `app.api::<dyn Trait>()` give access to the rest.
+`app.database()`, `app.api::<dyn Trait>()`, `app.run_jobs()` (run the due jobs once), `app.module_names()` and
+`app.control_plane_tables()` give access to the rest; `app.modules()` and `app.registry()` need the test kit feature
+`unstable`.
 `modules/notes/src/tests.rs` is the full example. Anything written concurrently (unique
 names, single-use tokens, counters) needs a concurrency test.
 

@@ -98,10 +98,11 @@ impl DataStep for FillIds {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::time::Timestamp;
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
     use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_testkit::TestDatabase;
 

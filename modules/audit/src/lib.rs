@@ -24,12 +24,13 @@ use std::sync::Arc;
 use autoxide_kernel::db::{ControlPlane, RecordInfo, TenantKey};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
-use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
 use autoxide_kernel::privacy::{DataCategory, Keep, RetentionPolicy};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantSeed};
+use autoxide_kernel::tenancy::TenantSeed;
+use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::unstable::resource::RecordHistory;
 use autoxide_kernel::unstable::security::DataKeys;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
 use crate::recorder::Recorder;
 use crate::service::AuditService;

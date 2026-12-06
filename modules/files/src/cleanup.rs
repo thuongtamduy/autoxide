@@ -21,7 +21,8 @@ use autoxide_kernel::error::Error;
 use autoxide_kernel::job::{JobContext, JobHandler};
 use uuid::Uuid;
 
-use autoxide_kernel::tenancy::{DatabaseRegistry, FileStore, TenantId};
+use autoxide_kernel::tenancy::TenantId;
+use autoxide_kernel::unstable::tenancy::{DatabaseRegistry, FileStore};
 
 use crate::entity::FileRow;
 use crate::service::FileService;
@@ -48,7 +49,10 @@ impl JobHandler for CleanOrphans {
 /// Khách và ID file của khoá `key` ở nơi lưu chung; `None` khi không phải khoá nội dung file.
 fn parse_key(key: &str) -> Option<(TenantId, Uuid)> {
     if let Some(id) = key.strip_prefix(PREFIX) {
-        return Some((autoxide_kernel::tenancy::DEFAULT_TENANT, Uuid::parse_str(id).ok()?));
+        return Some((
+            autoxide_kernel::unstable::tenancy::DEFAULT_TENANT,
+            Uuid::parse_str(id).ok()?,
+        ));
     }
     let rest = key.strip_prefix("tenants/")?;
     let (tenant, id) = rest.split_once('/')?;
@@ -176,7 +180,9 @@ mod tests {
             assert_eq!(
                 files
                     .clean_orphans(
-                        &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                        &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
+                            database.clone()
+                        ),
                         Timestamp::now()
                     )
                     .await
@@ -187,7 +193,9 @@ mod tests {
             assert_eq!(
                 files
                     .clean_orphans(
-                        &autoxide_kernel::tenancy::DatabaseRegistry::single(database.clone()),
+                        &autoxide_kernel::unstable::tenancy::DatabaseRegistry::single(
+                            database.clone()
+                        ),
                         later
                     )
                     .await

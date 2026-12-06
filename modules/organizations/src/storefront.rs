@@ -10,8 +10,9 @@
 
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http::Schema;
-use autoxide_kernel::tenancy::{OrgSetting, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::{TimeOfDay, TimeZone, Timestamp};
+use autoxide_kernel::unstable::tenancy::OrgSetting;
 use autoxide_kernel::unstable::tenancy::Site;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

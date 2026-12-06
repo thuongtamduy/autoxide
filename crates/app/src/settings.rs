@@ -5,10 +5,13 @@
 
 use std::path::Path;
 
-use autoxide_kernel::config::{
-    Config, ConfigError, ConfigErrors, ConfigReader, ConfigSource, Invalid, Setting, SettingValue,
+use autoxide_host::module::{MODULES, Selection, SelectionError};
+use autoxide_kernel::config::{ConfigReader, Invalid, Setting};
+use autoxide_kernel::module::Module;
+use autoxide_kernel::unstable::config::{
+    Config, ConfigError, ConfigErrors, ConfigSource, SettingValue,
 };
-use autoxide_kernel::module::{MODULES, Module, Modules, Selection, SelectionError};
+use autoxide_kernel::unstable::module::Modules;
 
 use crate::registry;
 use crate::startup::StartupConfig;

@@ -6,14 +6,16 @@
 // File trong `tests/` toàn là code test: hỏng thì phải dừng ngay và báo rõ chỗ.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
-use autoxide_kernel::module::Modules;
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantId,
-    TenantStatus, ensure_serving,
-};
+use autoxide_kernel::tenancy::TenantId;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::config::{Config, ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    DEFAULT_TENANT, DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantStatus,
+    ensure_serving,
+};
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, ExprTrait as _, Query};
@@ -51,8 +53,8 @@ async fn placement(database: &Database, name: &str, dir: &std::path::Path) -> Uu
         .await
         .unwrap()
         .seal(
-            autoxide_kernel::tenancy::NO_TENANT,
-            autoxide_kernel::tenancy::PLACEMENT_URL,
+            autoxide_kernel::unstable::tenancy::NO_TENANT,
+            autoxide_kernel::unstable::tenancy::PLACEMENT_URL,
             &id.to_string(),
             url.as_bytes(),
         )
@@ -251,14 +253,15 @@ mod request {
     use std::sync::Arc;
 
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::config::{ConfigReader, ConfigSource, HttpConfig};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::error::Error;
     use autoxide_kernel::response::Data;
-    use autoxide_kernel::tenancy::{
-        DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantContext, TenantHint,
-        TenantId,
-    };
+    use autoxide_kernel::tenancy::{TenantContext, TenantId};
     use autoxide_kernel::unstable::access::Authenticator;
+    use autoxide_kernel::unstable::config::{ConfigSource, HttpConfig};
+    use autoxide_kernel::unstable::tenancy::{
+        DatabaseRegistry, MAIN_PLACEMENT, TenancyConfig, TenancyMode, TenantHint,
+    };
     use autoxide_testkit::TestDatabase;
     use axum::Router;
     use axum::body::Body;
@@ -365,7 +368,7 @@ mod request {
             let b = tenant(&database, "b", "active", main).await;
             let locked = tenant(&database, "locked", "suspended", main).await;
             domain(&database, b, "shop-b.example", "verified").await;
-            let platform = autoxide_kernel::tenancy::DEFAULT_TENANT;
+            let platform = autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
             let user = |tenant: TenantId, permissions: &[&str]| {
                 Principal::new(Uuid::now_v7(), permissions.iter().map(|p| (*p).to_owned()))
                     .in_tenant(tenant)

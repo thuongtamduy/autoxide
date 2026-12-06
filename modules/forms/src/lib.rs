@@ -59,8 +59,8 @@ struct FormsModule {
 // thời hạn lưu và giới hạn thân request lấy được từ cấu hình), `start` dựng service rồi đăng ký những gì cần service.
 impl Module for FormsModule {
     fn manifest(&self) -> Manifest {
-        use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
-        use autoxide_kernel::tenancy::Relocation;
+        use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+        use autoxide_kernel::unstable::tenancy::Relocation;
         let navigation = Navigation::default()
             .group(NavGroup::new("marketing", "Marketing", "megaphone", 40))
             .item(
@@ -134,7 +134,7 @@ impl Module for FormsModule {
             settings: context.require::<dyn autoxide_kernel::tenancy::TenantSettings>()?,
             sensitive: context.require::<autoxide_kernel::privacy::SensitiveReads>()?,
         };
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let service = Arc::new(FormsService::new(parts, config));
         context.contribute::<dyn PersonalData>(service.clone())?;
         context.contribute::<dyn autoxide_kernel::unstable::work::WorkSource>(Arc::new(
@@ -244,9 +244,10 @@ pub(crate) mod testing {
     use std::time::Duration;
 
     use autoxide_kernel::access::Principal;
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::unstable::antispam::{AntispamConfig, SpamGuard};
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
 
     use autoxide_kernel::event::Outbox;
     use autoxide_kernel::i18n::Translations;
@@ -305,7 +306,7 @@ pub(crate) mod testing {
         let (kernel, _) = reader.finish(kernel).unwrap();
         let database = Database::connect(&kernel.database).await.unwrap();
         // Bảng của kernel: cây tổ chức (bước 34) mà kiểm quyền theo nút đọc tới.
-        autoxide_kernel::module::Modules::new(Vec::new())
+        autoxide_kernel::unstable::module::Modules::new(Vec::new())
             .unwrap()
             .migrator()
             .unwrap()

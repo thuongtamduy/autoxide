@@ -4,9 +4,10 @@
 use autoxide_kernel::access::{Grant, Principal, Scope};
 use autoxide_kernel::db::TenantKey;
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, root_of};
+use autoxide_kernel::tenancy::root_of;
 use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::{TestApp, TestDatabase};
 use uuid::Uuid;
 

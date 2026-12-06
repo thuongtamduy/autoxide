@@ -7,17 +7,20 @@
 use std::sync::Arc;
 
 use autoxide_kernel::access::{Permission, Principal};
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::http;
 use autoxide_kernel::http::Validate;
 use autoxide_kernel::mcp::{NoInput, Tool};
 use autoxide_kernel::module::Manifest;
-use autoxide_kernel::module::{Module, Modules};
-use autoxide_kernel::tenancy::{DatabaseRegistry, TenantContext};
+use autoxide_kernel::module::Module;
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig, HttpConfig};
 use autoxide_kernel::unstable::http::MCP_PATH;
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::mcp::{CallToolRequestParams, McpClient};
 use axum::body::Body;
@@ -105,7 +108,7 @@ impl Authenticator for FakeAuthenticator {
     async fn authenticate(
         &self,
         authorization: Option<&str>,
-        _: &autoxide_kernel::tenancy::TenantHint,
+        _: &autoxide_kernel::unstable::tenancy::TenantHint,
     ) -> Result<Principal, Error> {
         match authorization {
             Some("Bearer writer") => Ok(Principal::new(Uuid::nil(), ["notes.write".to_owned()])),

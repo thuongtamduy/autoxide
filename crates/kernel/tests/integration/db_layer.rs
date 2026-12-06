@@ -5,14 +5,16 @@
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::collections::HashMap;
 
-use autoxide_kernel::config::{ConfigReader, ConfigSource, DatabaseConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::db::{
     Bounds, Cond, Expr, Queries as _, Record, TenantKey, is_unique_violation, max, sum,
 };
 use autoxide_kernel::pagination::{Order, PageRequest};
-use autoxide_kernel::tenancy::{MAIN_PLACEMENT, TenantContext, TenantId, TenantStatus};
+use autoxide_kernel::tenancy::{TenantContext, TenantId};
 use autoxide_kernel::time::Date;
+use autoxide_kernel::unstable::config::{ConfigSource, DatabaseConfig};
+use autoxide_kernel::unstable::tenancy::{MAIN_PLACEMENT, TenantStatus};
 use autoxide_testkit::TestDatabase;
 use autoxide_testkit::{
     all_tenants, control_plane, register_control_plane, register_tenant_tables,

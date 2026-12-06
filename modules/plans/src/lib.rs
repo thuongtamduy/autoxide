@@ -42,9 +42,9 @@ use std::sync::Arc;
 use autoxide_kernel::config::{ConfigReader, Invalid};
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Subscription;
-use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
 use autoxide_kernel::module::{Manifest, Module, StartContext};
-use autoxide_kernel::tenancy::Relocation;
+use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
+use autoxide_kernel::unstable::tenancy::Relocation;
 
 use crate::config::PlansConfig;
 use crate::service::{Cache, PlansService};
@@ -149,11 +149,11 @@ impl Module for PlansModule {
             entitlements: context.kernel()?,
             cache: Cache::new(config.cache),
             hold: config.hold,
-            tenants: context.require::<autoxide_kernel::tenancy::TenantAdmin>().ok(),
+            tenants: context.require::<autoxide_kernel::unstable::tenancy::TenantAdmin>().ok(),
             mailer: context.require::<dyn autoxide_kernel::unstable::mail::Mailer>().ok(),
             translations: context.translations().clone(),
             reminder_days: config.reminder_days.clone(),
-            exports: context.require::<autoxide_kernel::tenancy::TenantExports>().ok(),
+            exports: context.require::<autoxide_kernel::unstable::tenancy::TenantExports>().ok(),
             units: context.require::<dyn autoxide_address::api::AdministrativeUnits>().ok(),
             jobs: context.kernel()?,
             invitations: context.require::<dyn autoxide_auth::api::Invitations>().ok(),

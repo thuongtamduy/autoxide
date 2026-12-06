@@ -196,7 +196,7 @@ impl PlansService {
 
     /// Khách mang quyền dùng của `tenant`: khách gốc khi `tenant` là sandbox, còn lại chính nó.
     async fn entitled_tenant(&self, tenant: TenantId) -> Result<TenantId, Error> {
-        if self.databases.mode() == autoxide_kernel::tenancy::TenancyMode::Single {
+        if self.databases.mode() == autoxide_kernel::unstable::tenancy::TenancyMode::Single {
             return Ok(tenant);
         }
         match self.databases.tenant(tenant).await {

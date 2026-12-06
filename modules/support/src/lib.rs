@@ -118,7 +118,7 @@ impl Module for SupportModule {
             facts: facts::FactRegistry::default(),
             jobs: context.kernel()?,
             links: context
-                .require::<autoxide_kernel::tenancy::SiteLinks>()
+                .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
                 .map(|links| (*links).clone())
                 .unwrap_or_default(),
             orgs: context.require::<dyn autoxide_organizations::api::OrgDirectory>().ok(),
@@ -146,7 +146,7 @@ impl Module for SupportModule {
             events::MessageAdded::NAME,
             Arc::new(notify::MessageNotices(service.clone())),
         ))?;
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         for kind in [sla::SLA_CHECK, sla::AUTO_CLOSE] {
             let sweep = sla::Sweep { service: service.clone(), databases: databases.clone(), kind };
             context.job(JobRegistration::new(kind, Arc::new(sweep)))?;

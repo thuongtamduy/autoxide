@@ -8,11 +8,11 @@
 use autoxide_kernel::database::Database;
 use autoxide_kernel::event::Actor;
 use autoxide_kernel::i18n::Language;
-use autoxide_kernel::module::{Module, Modules};
-use autoxide_kernel::tenancy::{
-    OrgId, OrgTree, RelocationInput, RelocationKind, TenantRelocations,
-};
+use autoxide_kernel::module::Module;
+use autoxide_kernel::tenancy::{OrgId, OrgTree};
+use autoxide_kernel::unstable::module::Modules;
 use autoxide_kernel::unstable::tenancy::TenantMoves;
+use autoxide_kernel::unstable::tenancy::{RelocationInput, RelocationKind, TenantRelocations};
 use autoxide_testkit::{TestApp, TestDatabase};
 use sea_orm::ConnectionTrait as _;
 use sea_orm::sea_query::{Alias, Expr, ExprTrait as _, Query};

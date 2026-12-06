@@ -99,12 +99,12 @@ async fn sau_hai_proxy_dung_dia_chi_thu_hai_tu_cuoi() {
 async fn dai_proxy_tin_cay_chi_doc_header_tu_proxy() {
     let mut config = default_config();
     config.client_ip_header = Some("x-forwarded-for".to_owned());
-    let source = autoxide_kernel::config::ConfigSource::from_pairs([
+    let source = autoxide_kernel::unstable::config::ConfigSource::from_pairs([
         ("AUTOXIDE_HTTP_CLIENT_IP_HEADER", "X-Forwarded-For"),
         ("AUTOXIDE_HTTP_TRUSTED_PROXIES", "10.0.0.0/24, 192.0.2.200"),
     ]);
     let mut reader = autoxide_kernel::config::ConfigReader::new(&source);
-    let read = autoxide_kernel::config::HttpConfig::read(&mut reader);
+    let read = autoxide_kernel::unstable::config::HttpConfig::read(&mut reader);
     config.trusted_proxies = reader.finish(read).unwrap().0.trusted_proxies;
     let app = api_with(&config).router;
     let call = |connection: [u8; 4], list: &str| {

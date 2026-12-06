@@ -20,8 +20,8 @@ use autoxide_kernel::db::{
     AcceptedBy, Access, ControlPlane, Handle, Queries as _, Tenant, TenantKey, Tx,
 };
 use autoxide_kernel::error::Error;
-use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::unstable::doctor::{Finding, Probe};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 use uuid::Uuid;
 
 use crate::entity::{ChainHead, Entry as EntryRow, Line, Seal};

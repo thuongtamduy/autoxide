@@ -188,7 +188,7 @@ impl Module for AuthModule {
             .ok_or_else(|| Error::internal("module `auth` started before it was configured"))?;
         // Service không giữ database: mỗi hàm nhận khách của request (bước 33).
         // `kernel::<…>()`: một cách lấy mọi handle của kernel; kiểu đích cho trình biên dịch biết lấy handle nào.
-        let databases: autoxide_kernel::tenancy::DatabaseRegistry = context.kernel()?;
+        let databases: autoxide_kernel::unstable::tenancy::DatabaseRegistry = context.kernel()?;
         let outbox: autoxide_kernel::event::Outbox = context.kernel()?;
         let jobs: autoxide_kernel::job::JobQueue = context.kernel()?;
         let entitlements: autoxide_kernel::unstable::entitlement::EntitlementsHandle =
@@ -245,7 +245,7 @@ impl Module for AuthModule {
         // Link trong thư theo khách: `kernel.public_url` và trang riêng `auth.link.*` (kernel kiểm host); cũng đọc
         // RP ID passkey theo khách (`auth.passkey_rp_id`, tên miền đã xác minh của khách).
         let links = context
-            .require::<autoxide_kernel::tenancy::SiteLinks>()
+            .require::<autoxide_kernel::unstable::tenancy::SiteLinks>()
             .map(|links| (*links).clone())
             .unwrap_or_default();
         let passkeys = Arc::new(
@@ -603,7 +603,7 @@ impl AuthModule {
             Arc::new(sandbox::RoleCopy { roles: state.roles.clone() }),
         )?;
         // Rào quyền chép sang khách mới ngay trong bước mở nó.
-        context.contribute::<dyn autoxide_kernel::tenancy::SwitchHook>(Arc::new(
+        context.contribute::<dyn autoxide_kernel::unstable::tenancy::SwitchHook>(Arc::new(
             guardrail::GuardrailSwitch(state.guardrails.clone()),
         ))?;
         // Passkey và tự đăng ký là cấu hình theo khách: request xác định được khách thì lấy của khách.
@@ -643,8 +643,8 @@ impl AuthModule {
 }
 
 // Menu của giao diện quản trị.
-fn navigation() -> autoxide_kernel::module::navigation::Navigation {
-    use autoxide_kernel::module::navigation::{NavGroup, NavItem, Navigation};
+fn navigation() -> autoxide_kernel::unstable::module::navigation::Navigation {
+    use autoxide_kernel::unstable::module::navigation::{NavGroup, NavItem, Navigation};
     Navigation::default()
         .group(NavGroup::new("organization", "Organization", "sitemap", 90))
         .group(NavGroup::new("customers", "Customers", "users", 60))
@@ -659,7 +659,7 @@ fn navigation() -> autoxide_kernel::module::navigation::Navigation {
         )
         .item(
             NavItem::new("settings.api_keys", "settings", "API keys", 20)
-                .mobile(autoxide_kernel::module::navigation::MobilePlacement::Hidden, 20),
+                .mobile(autoxide_kernel::unstable::module::navigation::MobilePlacement::Hidden, 20),
         )
 }
 

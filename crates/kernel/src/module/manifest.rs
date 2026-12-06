@@ -172,6 +172,7 @@ impl Manifest {
     }
 
     /// The declared organization-tree settings.
+    #[autoxide_macros::unstable_pub]
     pub fn declared_org_settings(&self) -> &[crate::tenancy::OrgSetting] {
         &self.org_settings
     }
@@ -256,6 +257,7 @@ impl Manifest {
     }
 
     /// Settings inherited down the organization tree (step 34), named `<module>.<name>`.
+    #[autoxide_macros::unstable_pub]
     pub fn org_settings(
         mut self,
         settings: impl IntoIterator<Item = crate::tenancy::OrgSetting>,
@@ -416,6 +418,7 @@ impl Manifest {
     }
 
     /// Sub-area groups and menu items for the UI (step 51 P1).
+    #[autoxide_macros::unstable_pub]
     pub fn navigation(mut self, navigation: Navigation) -> Self {
         self.navigation = navigation;
         self
@@ -444,6 +447,7 @@ impl Manifest {
 
     /// How each tenant-level table travels when a branch is split off or two tenants are merged (step 38).
     /// Without it the policy is inferred from the columns.
+    #[autoxide_macros::unstable_pub]
     pub fn relocation(mut self, relocation: crate::tenancy::Relocation) -> Self {
         self.relocation = relocation;
         self

@@ -10,8 +10,8 @@ use std::process::ExitCode;
 use autoxide_host::migration::MigrationLock;
 use autoxide_host::tenancy::{PlacementFailure, PlacementMigrations, Placements, SchemaState};
 use autoxide_kernel::database::Database;
-use autoxide_kernel::tenancy::TenancyMode;
 use autoxide_kernel::unstable::migration::{MigrationState, Migrator};
+use autoxide_kernel::unstable::tenancy::TenancyMode;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::settings;
@@ -313,7 +313,7 @@ fn render_lines(changed: &[(&str, &str)], verb: &str, nothing: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use autoxide_kernel::config::ConfigSource;
+    use autoxide_kernel::unstable::config::ConfigSource;
 
     use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::migration::prelude::*;
@@ -470,7 +470,7 @@ mod tests {
             let url = test.extra_database().await.unwrap();
             let new = autoxide_host::tenancy::NewPlacement::new(
                 "p1",
-                autoxide_kernel::tenancy::PlacementKind::Shared,
+                autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                 url.parse().unwrap(),
             );
             placements.add(new).await.unwrap();
@@ -525,7 +525,7 @@ mod tests {
             for (name, url) in [("a-broken", &broken), ("b-good", &good)] {
                 let new = autoxide_host::tenancy::NewPlacement::new(
                     name,
-                    autoxide_kernel::tenancy::PlacementKind::Dedicated,
+                    autoxide_kernel::unstable::tenancy::PlacementKind::Dedicated,
                     url.parse().unwrap(),
                 );
                 placements.add(new).await.unwrap();

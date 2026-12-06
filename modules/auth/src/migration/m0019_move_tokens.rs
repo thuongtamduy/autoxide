@@ -75,11 +75,12 @@ impl DataStep for CopyTokens {
 
 #[cfg(test)]
 mod tests {
-    use autoxide_kernel::config::{Config, ConfigReader, ConfigSource};
+    use autoxide_kernel::config::ConfigReader;
     use autoxide_kernel::database::Database;
     use autoxide_kernel::migration::ModuleMigrations;
     use autoxide_kernel::secret::sha256;
     use autoxide_kernel::time::Duration;
+    use autoxide_kernel::unstable::config::{Config, ConfigSource};
     use autoxide_kernel::unstable::migration::Migrator;
     use autoxide_kernel::unstable::tokens::OneTimeTokens;
     use autoxide_testkit::TestDatabase;

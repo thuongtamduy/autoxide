@@ -1,7 +1,7 @@
 //! `autoxide upgrade` trên cả SQLite và Postgres (bước 71 G3).
 
-use autoxide_kernel::config::ConfigSource;
 use autoxide_kernel::database::Database;
+use autoxide_kernel::unstable::config::ConfigSource;
 use autoxide_testkit::TestDatabase;
 use sea_orm::ConnectionTrait as _;
 
@@ -191,7 +191,7 @@ async fn nhieu_khach_nang_ca_placement() {
             placements
                 .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
-                    autoxide_kernel::tenancy::PlacementKind::Shared,
+                    autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
                 ))
                 .await
@@ -516,7 +516,7 @@ async fn mot_placement_hong() {
             placements
                 .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
-                    autoxide_kernel::tenancy::PlacementKind::Shared,
+                    autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
                 ))
                 .await
@@ -574,7 +574,7 @@ async fn nhieu_khach_song_song_luot_upgrade() {
             placements
                 .add(autoxide_host::tenancy::NewPlacement::new(
                     name,
-                    autoxide_kernel::tenancy::PlacementKind::Shared,
+                    autoxide_kernel::unstable::tenancy::PlacementKind::Shared,
                     url.parse().unwrap(),
                 ))
                 .await

@@ -5,7 +5,7 @@ use autoxide_kernel::time::Timestamp;
 use autoxide_kernel::unstable::db::SqlQueries as _;
 use std::sync::Arc;
 
-use autoxide_kernel::tenancy::DEFAULT_TENANT;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_testkit::http::StatusCode;
 use autoxide_testkit::{TestApp, TestDatabase, branch_leak_check, leak_check, tool};
 use serde_json::json;

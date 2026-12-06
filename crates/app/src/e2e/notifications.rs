@@ -7,8 +7,9 @@ use autoxide_auth::api::{Accounts, NewAccount};
 use autoxide_compliance::api::{
     ComplianceRules, ConsentEvidence, ConsentKey, ConsentLedger, ConsentSubject,
 };
-use autoxide_kernel::tenancy::{DEFAULT_TENANT, TenantContext};
+use autoxide_kernel::tenancy::TenantContext;
 use autoxide_kernel::time::Timestamp;
+use autoxide_kernel::unstable::tenancy::DEFAULT_TENANT;
 use autoxide_notifications::api::{
     Category, Channel, Notification, NotificationKind, NotificationTemplate, Notifier, Recipient,
 };

@@ -5,7 +5,7 @@
 
 use std::process::ExitCode;
 
-use autoxide_kernel::module::Modules;
+use autoxide_kernel::unstable::module::Modules;
 
 use super::{EXIT_FAILURE, report_failure, report_invalid_configuration, run_with_observability};
 use crate::runtime::{self, Migrations};

@@ -9,9 +9,9 @@ use std::sync::Arc;
 use autoxide_kernel::db::{AllTenants, Record, TenantKey};
 use autoxide_kernel::event::{Delivered, EventHandler, Subscription};
 use autoxide_kernel::job::{JobContext, JobHandler, Schedule};
-use autoxide_kernel::tenancy::DatabaseRegistry;
 use autoxide_kernel::time::Duration;
 use autoxide_kernel::unstable::approvals::{ApprovalDecided, NewApproval};
+use autoxide_kernel::unstable::tenancy::DatabaseRegistry;
 
 use super::*;
 

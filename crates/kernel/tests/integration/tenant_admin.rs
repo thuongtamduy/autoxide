@@ -11,16 +11,19 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use autoxide_kernel::access::Principal;
-use autoxide_kernel::config::{Config, ConfigReader, ConfigSource, HttpConfig};
+use autoxide_kernel::config::ConfigReader;
 use autoxide_kernel::database::Database;
 use autoxide_kernel::error::Error;
 use autoxide_kernel::event::Actor;
-use autoxide_kernel::module::{Module, Modules};
-use autoxide_kernel::tenancy::{
-    DEFAULT_TENANT, DatabaseRegistry, NewTenant, TenancyConfig, TenancyMode, TenantAdmin,
-    TenantChanges, TenantContext, TenantHint, TenantId, TenantSeed,
-};
+use autoxide_kernel::module::Module;
+use autoxide_kernel::tenancy::{TenantContext, TenantId, TenantSeed};
 use autoxide_kernel::unstable::access::Authenticator;
+use autoxide_kernel::unstable::config::{Config, ConfigSource, HttpConfig};
+use autoxide_kernel::unstable::module::Modules;
+use autoxide_kernel::unstable::tenancy::{
+    DEFAULT_TENANT, DatabaseRegistry, NewTenant, TenancyConfig, TenancyMode, TenantAdmin,
+    TenantChanges, TenantHint,
+};
 use autoxide_testkit::TestDatabase;
 use axum::Router;
 use axum::body::Body;
@@ -289,7 +292,7 @@ async fn admin_khach_thuong_khong_quan_ly_duoc_khach_khac() {
         let operating = Principal::new(Uuid::now_v7(), ALL.map(str::to_owned))
             .operating(TenantId::from_uuid(acme.id));
         assert_eq!(
-            autoxide_kernel::tenancy::require_platform(&operating).unwrap_err().code(),
+            autoxide_kernel::unstable::tenancy::require_platform(&operating).unwrap_err().code(),
             "tenant_platform_only"
         );
     })
